@@ -631,6 +631,7 @@ final class LazyScrollTests: XCTestCase {
     let wrapper: String?
     let spliced_repeaters: [String]?
     let reason: String?
+    let item_max_width: Double?
   }
 
   private func runfileURL(suffix: String) -> URL? {
@@ -689,6 +690,9 @@ final class LazyScrollTests: XCTestCase {
           XCTAssertEqual(
             unwrappedPlan.splicedRepeaterIds, entry.spliced_repeaters ?? [],
             "\(loc) spliced_repeaters")
+          XCTAssertEqual(
+            unwrappedPlan.itemMaxWidth.map(Double.init), entry.item_max_width,
+            "\(loc) item_max_width")
         } else {
           switch entry.reason {
           case "Disabled", "Horizontal", "NestedUnbounded", "OptedOut":

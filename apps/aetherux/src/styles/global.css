@@ -147,6 +147,15 @@
     background-color: var(--color-surface);
   }
 
+  /* A tutorial page's content column: full width on phones, a centered
+     reading width on tablets and desktops. */
+  .tutorial-column {
+    width: 100%;
+    max-width: 760px;
+    align-self: center;
+    box-sizing: border-box;
+  }
+
   .tutorial-card-interactive {
     padding: var(--space-4);
     background-color: var(--color-surface);
@@ -383,6 +392,9 @@
     background-color: var(--color-surface);
     border-bottom: 1px solid var(--color-border);
     box-sizing: border-box;
+  }
+
+  .tutorial-header-row {
     flex-wrap: wrap;
     gap: var(--space-2);
   }

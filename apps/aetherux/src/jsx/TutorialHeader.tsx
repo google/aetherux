@@ -33,47 +33,51 @@ export default function TutorialHeader({
   const router = useRouter();
 
   return (
-    <HStack
+    <VStack
       className="tutorial-header-container"
       component_name="TutorialHeader"
-      style={{
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        width: '100%',
-      }}>
-      {/* Tutorial Overview Hub button */}
-      <Button
-        variant="ghost"
-        size="sm"
-        className="tutorial-nav-pill"
-        style={{fontSize: 'var(--text-xs)', fontWeight: 600}}
-        onClick={() => router.push(homePath, {prefetch: 'hover', transition: 'fade'})}>
-        {homeLabel}
-      </Button>
+      style={{width: '100%'}}>
+      {/* The bar spans the screen; its contents line up with the page column. */}
+      <HStack
+        className="tutorial-header-row tutorial-column"
+        style={{
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}>
+        {/* Tutorial Overview Hub button */}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="tutorial-nav-pill"
+          style={{fontSize: 'var(--text-xs)', fontWeight: 600}}
+          onClick={() => router.push(homePath, {prefetch: 'hover', transition: 'fade'})}>
+          {homeLabel}
+        </Button>
 
-      {/* Prev / Next action pill group */}
-      <HStack style={{alignItems: 'center', gap: 8}}>
-        {prevPath ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="tutorial-nav-pill"
-            style={{fontSize: 'var(--text-xs)', fontWeight: 600}}
-            onClick={() => router.push(prevPath, {prefetch: 'hover', transition: 'slide-right'})}>
-            {prevLabel}
-          </Button>
-        ) : null}
-        {nextPath ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="tutorial-nav-pill"
-            style={{fontSize: 'var(--text-xs)', fontWeight: 600}}
-            onClick={() => router.push(nextPath, {prefetch: 'eager', transition: 'slide-left'})}>
-            {nextLabel}
-          </Button>
-        ) : null}
+        {/* Prev / Next action pill group */}
+        <HStack style={{alignItems: 'center', gap: 8}}>
+          {prevPath ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="tutorial-nav-pill"
+              style={{fontSize: 'var(--text-xs)', fontWeight: 600}}
+              onClick={() => router.push(prevPath, {prefetch: 'hover', transition: 'slide-right'})}>
+              {prevLabel}
+            </Button>
+          ) : null}
+          {nextPath ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="tutorial-nav-pill"
+              style={{fontSize: 'var(--text-xs)', fontWeight: 600}}
+              onClick={() => router.push(nextPath, {prefetch: 'eager', transition: 'slide-left'})}>
+              {nextLabel}
+            </Button>
+          ) : null}
+        </HStack>
       </HStack>
-    </HStack>
+    </VStack>
   );
 }

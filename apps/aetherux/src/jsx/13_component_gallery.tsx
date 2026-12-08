@@ -49,7 +49,7 @@ export default function ComponentGallery(props: ComponentGalleryProps) {
         <TutorialHeader prevPath="12_streaming_ssr" nextPath="14_offline" />
 
         <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-          <VStack style={{padding: 16, gap: 16}}>
+          <VStack className="tutorial-column" style={{padding: 16, gap: 16}}>
             {/* Header introduction card */}
             <div
               style={{

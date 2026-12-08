@@ -171,7 +171,7 @@ export default function TodoMVCCard(props: any) {
           nextPath="10_device_integrations"
         />
 
-        <VStack
+        <VStack className="tutorial-column"
           style={{
             padding: 16,
             gap: 16,

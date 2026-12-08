@@ -1079,7 +1079,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
 
       let items = FlatItems.of(plan: plan, vp: vp)
       let rawContentW =
-        CGFloat(mountWidthPx) - (plan.padding.leading + plan.padding.trailing) * CGFloat(density)
+        plan.itemSpan(boundsWidth: CGFloat(mountWidthPx), density: CGFloat(density)).width
       let contentWidthPx = Int32(max(0, rawContentW.rounded(.down)))
       let rev = c_upb_tree_revision(vp)
       var measuredHeightsPx: [Int32]? = nil

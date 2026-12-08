@@ -46,7 +46,7 @@ export default function ScrollRepeatingFeeds(props: {
             flexDirection: 'column',
             flexGrow: 1,
           }}>
-          <VStack
+          <VStack className="tutorial-column"
             style={{
               padding: 16,
               gap: 16,

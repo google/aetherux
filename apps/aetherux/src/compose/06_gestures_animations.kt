@@ -52,216 +52,218 @@ fun GesturesAnimationsScreen() {
     }
     var draggedIdx by remember { mutableIntStateOf(-1) }
 
-    Column(
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-      modifier = Modifier.weight(1.0f).verticalScroll(rememberScrollState()).padding(16.dp),
-    ) {
-      // Lesson Intro Card
+    Column(modifier = Modifier.weight(1.0f).verticalScroll(rememberScrollState())) {
       Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier =
-          Modifier.padding(16.dp)
-            .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.tutorialColumn().padding(16.dp),
       ) {
-        Text(
-          text = "Lesson 6: Gestures and micro-animations",
-          modifier = Modifier.tutorialTitleLarge().a11yHeadingLevel(1),
-        )
-        Text(
-          text =
-            "Learn how to handle double taps, long presses, drag offsets, and drag-and-drop card reordering.",
-          modifier = Modifier.tutorialBodyMedium(),
-        )
-      }
+        // Lesson Intro Card
+        Column(
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+          modifier =
+            Modifier.padding(16.dp)
+              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+        ) {
+          Text(
+            text = "Lesson 6: Gestures and micro-animations",
+            modifier = Modifier.tutorialTitleLarge().a11yHeadingLevel(1),
+          )
+          Text(
+            text =
+              "Learn how to handle double taps, long presses, drag offsets, and drag-and-drop card reordering.",
+            modifier = Modifier.tutorialBodyMedium(),
+          )
+        }
 
-      Text(
-        text = "Advanced interactions",
-        modifier = Modifier.tutorialTitleMedium().a11yHeadingLevel(2),
-      )
+        Text(
+          text = "Advanced interactions",
+          modifier = Modifier.tutorialTitleMedium().a11yHeadingLevel(2),
+        )
 
-      // Section 1: Double Tap & Long Press
-      Box(
-        modifier =
-          Modifier.padding(16.dp)
-            .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp))
-      ) {
+        // Section 1: Double Tap & Long Press
+        Box(
+          modifier =
+            Modifier.padding(16.dp)
+              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp))
+        ) {
+          Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Text(text = "Tap gestures", modifier = Modifier.a11yHeadingLevel(3))
+            Text(
+              text = "Double-tap or long-press the card below.",
+              color = AetherTheme.colors.textMuted,
+              fontSize = 12.sp,
+              modifier = Modifier.paragraph(),
+            )
+
+            // Telemetry Indicator
+            Text(
+              text = "Last Gesture: $lastGesture",
+              color = AetherTheme.colors.primary,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.id("telemetry_label"),
+            )
+
+            // Platform-Agnostic Reactive Gesture Card
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
+                Modifier.id("gesture_card")
+                  .align(Alignment.CenterHorizontally)
+                  .padding(24.dp)
+                  .background(
+                    if (isPressed) AetherTheme.colors.primary else AetherTheme.colors.surfaceSubtle,
+                    RoundedCornerShape(12.dp),
+                  )
+                  .border(
+                    3.dp,
+                    if (isPressed) Color("#fff") else AetherTheme.colors.primary,
+                    RoundedCornerShape(12.dp),
+                  )
+                  .combinedClickable(
+                    onClick = {},
+                    onDoubleClick = {
+                      isPressed = true
+                      lastGesture = "Double-tapped"
+                    },
+                    onLongClick = {
+                      isPressed = false
+                      lastGesture = "Long-pressed"
+                    },
+                  ),
+            ) {
+              Text(
+                text = if (isPressed) "Long press to reset" else "Double-tap or long-press",
+                color = if (isPressed) Color("#fff") else AetherTheme.colors.text,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.id("card_text"),
+              )
+            }
+          }
+        }
+
+        // Section 2: Drag Bindings
         Column(
           verticalArrangement = Arrangement.spacedBy(12.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
+          modifier =
+            Modifier.padding(16.dp)
+              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
         ) {
-          Text(text = "Tap gestures", modifier = Modifier.a11yHeadingLevel(3))
+          Text(text = "Horizontal swipe coordinates", modifier = Modifier.a11yHeadingLevel(3))
           Text(
-            text = "Double-tap or long-press the card below.",
+            text =
+              "Drag the card left and right to see reactive translation coordinates in real time.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
             modifier = Modifier.paragraph(),
           )
 
-          // Telemetry Indicator
+          // Drag Container Track
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .height(60.dp)
+                .background(AetherTheme.colors.surfaceSubtle, RoundedCornerShape(30.dp))
+                .padding(4.dp)
+                .clip(RoundedCornerShape(30.dp))
+          ) {
+            // Swipeable Thumb
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
+                Modifier.size(52.dp)
+                  .background(AetherTheme.colors.primary, RoundedCornerShape(26.dp))
+                  .transform("translate(${dragX}px, 0px)")
+                  .gestureDragXKey("dragX"),
+            ) {
+              Text(
+                text = "↔",
+                color = AetherTheme.colors.onPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.lineHeight("100%"),
+              )
+            }
+          }
+
           Text(
-            text = "Last Gesture: $lastGesture",
+            text = "Drag Offset: ${dragX.roundToInt()}px",
             color = AetherTheme.colors.primary,
-            fontSize = 14.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.id("telemetry_label"),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.id("drag_offset_label"),
+          )
+        }
+
+        // Section 3: Drag & Drop Card Reordering
+        Column(
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier =
+            Modifier.padding(16.dp)
+              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+        ) {
+          Text(text = "Drag and drop card reordering", modifier = Modifier.a11yHeadingLevel(3))
+          Text(
+            text = "Drag and drop the cards to reorder them in the list.",
+            color = AetherTheme.colors.textMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
 
-          // Platform-Agnostic Reactive Gesture Card
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-              Modifier.id("gesture_card")
-                .align(Alignment.CenterHorizontally)
-                .padding(24.dp)
-                .background(
-                  if (isPressed) AetherTheme.colors.primary else AetherTheme.colors.surfaceSubtle,
-                  RoundedCornerShape(12.dp),
-                )
-                .border(
-                  3.dp,
-                  if (isPressed) Color("#fff") else AetherTheme.colors.primary,
-                  RoundedCornerShape(12.dp),
-                )
-                .combinedClickable(
-                  onClick = {},
-                  onDoubleClick = {
-                    isPressed = true
-                    lastGesture = "Double-tapped"
-                  },
-                  onLongClick = {
-                    isPressed = false
-                    lastGesture = "Long-pressed"
-                  },
-                ),
-          ) {
-            Text(
-              text = if (isPressed) "Long press to reset" else "Double-tap or long-press",
-              color = if (isPressed) Color("#fff") else AetherTheme.colors.text,
-              fontSize = 16.sp,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier.id("card_text"),
-            )
-          }
-        }
-      }
-
-      // Section 2: Drag Bindings
-      Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier =
-          Modifier.padding(16.dp)
-            .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
-      ) {
-        Text(text = "Horizontal swipe coordinates", modifier = Modifier.a11yHeadingLevel(3))
-        Text(
-          text =
-            "Drag the card left and right to see reactive translation coordinates in real time.",
-          color = AetherTheme.colors.textMuted,
-          fontSize = 12.sp,
-          modifier = Modifier.paragraph(),
-        )
-
-        // Drag Container Track
-        Box(
-          modifier =
-            Modifier.fillMaxWidth()
-              .height(60.dp)
-              .background(AetherTheme.colors.surfaceSubtle, RoundedCornerShape(30.dp))
-              .padding(4.dp)
-              .clip(RoundedCornerShape(30.dp))
-        ) {
-          // Swipeable Thumb
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-              Modifier.size(52.dp)
-                .background(AetherTheme.colors.primary, RoundedCornerShape(26.dp))
-                .transform("translate(${dragX}px, 0px)")
-                .gestureDragXKey("dragX"),
-          ) {
-            Text(
-              text = "↔",
-              color = AetherTheme.colors.onPrimary,
-              fontSize = 20.sp,
-              fontWeight = FontWeight.Bold,
-              textAlign = TextAlign.Center,
-              modifier = Modifier.lineHeight("100%"),
-            )
-          }
-        }
-
-        Text(
-          text = "Drag Offset: ${dragX.roundToInt()}px",
-          color = AetherTheme.colors.primary,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.Bold,
-          textAlign = TextAlign.Center,
-          modifier = Modifier.id("drag_offset_label"),
-        )
-      }
-
-      // Section 3: Drag & Drop Card Reordering
-      Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier =
-          Modifier.padding(16.dp)
-            .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
-      ) {
-        Text(text = "Drag and drop card reordering", modifier = Modifier.a11yHeadingLevel(3))
-        Text(
-          text = "Drag and drop the cards to reorder them in the list.",
-          color = AetherTheme.colors.textMuted,
-          fontSize = 12.sp,
-          modifier = Modifier.paragraph(),
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          LazyColumn {
-            itemsIndexed(cards, key = { idx, _ -> idx }) { idx, card ->
-              Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                  Modifier.id("dnd_card_$idx")
-                    .padding(14.dp)
-                    .background(
-                      if (draggedIdx == idx) AetherTheme.colors.surfaceSubtle
-                      else AetherTheme.colors.surface,
-                      RoundedCornerShape(8.dp),
-                    )
-                    .border(
-                      if (draggedIdx == idx) 2.dp else 1.dp,
-                      if (draggedIdx == idx) AetherTheme.colors.primary
-                      else AetherTheme.colors.border,
-                      RoundedCornerShape(8.dp),
-                    )
-                    .cursor("grab")
-                    .draggable(true)
-                    .onDragStart { draggedIdx = idx }
-                    .onDragOver { preventDefault() }
-                    .onDragEnd { draggedIdx = -1 }
-                    .onDrop {
-                      cards =
-                        listOf(0, 1, 2).map { i ->
-                          if (i == idx) cards[draggedIdx]
-                          else if (draggedIdx < idx && i >= draggedIdx && i < idx) cards[i + 1]
-                          else if (draggedIdx > idx && i <= draggedIdx && i > idx) cards[i - 1]
-                          else cards[i]
-                        }
-                      draggedIdx = -1
-                    },
-              ) {
-                Text(
-                  text = card,
-                  color = AetherTheme.colors.text,
-                  fontSize = 14.sp,
-                  fontWeight = FontWeight.Bold,
-                )
-                Text(text = "⋮⋮", color = AetherTheme.colors.textMuted, fontSize = 12.sp)
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn {
+              itemsIndexed(cards, key = { idx, _ -> idx }) { idx, card ->
+                Row(
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier =
+                    Modifier.id("dnd_card_$idx")
+                      .padding(14.dp)
+                      .background(
+                        if (draggedIdx == idx) AetherTheme.colors.surfaceSubtle
+                        else AetherTheme.colors.surface,
+                        RoundedCornerShape(8.dp),
+                      )
+                      .border(
+                        if (draggedIdx == idx) 2.dp else 1.dp,
+                        if (draggedIdx == idx) AetherTheme.colors.primary
+                        else AetherTheme.colors.border,
+                        RoundedCornerShape(8.dp),
+                      )
+                      .cursor("grab")
+                      .draggable(true)
+                      .onDragStart { draggedIdx = idx }
+                      .onDragOver { preventDefault() }
+                      .onDragEnd { draggedIdx = -1 }
+                      .onDrop {
+                        cards =
+                          listOf(0, 1, 2).map { i ->
+                            if (i == idx) cards[draggedIdx]
+                            else if (draggedIdx < idx && i >= draggedIdx && i < idx) cards[i + 1]
+                            else if (draggedIdx > idx && i <= draggedIdx && i > idx) cards[i - 1]
+                            else cards[i]
+                          }
+                        draggedIdx = -1
+                      },
+                ) {
+                  Text(
+                    text = card,
+                    color = AetherTheme.colors.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                  )
+                  Text(text = "⋮⋮", color = AetherTheme.colors.textMuted, fontSize = 12.sp)
+                }
               }
             }
           }

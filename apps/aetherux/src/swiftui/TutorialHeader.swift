@@ -25,34 +25,39 @@ struct TutorialHeader: View {
   @Environment(\.aetherRouter) private var router
 
   var body: some View {
-    HStack {
-      Button(homeLabel) {
-        router.push(homePath, ["prefetch": "hover", "transition": "fade"])
-      }
-      .buttonStyle(.borderless)
-      .controlSize(.small)
-      .tutorialNavPill()
-
-      Spacer()
-
-      HStack(spacing: 8) {
-        if let prev = prevPath {
-          Button(prevLabel) {
-            router.push(prev, ["prefetch": "hover", "transition": "slide-right"])
-          }
-          .buttonStyle(.borderless)
-          .controlSize(.small)
-          .tutorialNavPill()
+    // The bar spans the screen; its contents line up with the page column.
+    VStack(spacing: 0) {
+      HStack {
+        Button(homeLabel) {
+          router.push(homePath, ["prefetch": "hover", "transition": "fade"])
         }
-        if let next = nextPath {
-          Button(nextLabel) {
-            router.push(next, ["prefetch": "eager", "transition": "slide-left"])
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .tutorialNavPill()
+
+        Spacer()
+
+        HStack(spacing: 8) {
+          if let prev = prevPath {
+            Button(prevLabel) {
+              router.push(prev, ["prefetch": "hover", "transition": "slide-right"])
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .tutorialNavPill()
           }
-          .buttonStyle(.borderless)
-          .controlSize(.small)
-          .tutorialNavPill()
+          if let next = nextPath {
+            Button(nextLabel) {
+              router.push(next, ["prefetch": "eager", "transition": "slide-left"])
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .tutorialNavPill()
+          }
         }
       }
+      .tutorialHeaderRow()
+      .tutorialColumn()
     }
     .tutorialHeaderContainer()
     .frame(maxWidth: .infinity)

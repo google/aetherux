@@ -16,55 +16,23 @@ root {
       type: NODE_TYPE_STACK
       children {
         id: "n_9RaGwe"
-        type: NODE_TYPE_BUTTON
-        children {
-          id: "n_w1tqrL"
-          type: NODE_TYPE_TEXT
-          text_value: "🏠 Tutorial"
-        }
-        actions {
-          trigger: "onClick"
-          commands {
-            type: COMMAND_TYPE_NAVIGATE
-            navigate_params {
-              screen_id: "/jsx/00_overview_hub"
-              prefetch_strategy: PREFETCH_STRATEGY_HOVER
-              transition: SCREEN_TRANSITION_FADE
-            }
-          }
-        }
-        variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
-        a11y_role: "button"
-        layout_style {
-          text_style {
-            font_size {
-              token_key: "text-xs"
-            }
-            font_weight: 600
-          }
-        }
-        class_selectors: "tutorial-nav-pill"
-      }
-      children {
-        id: "n_rwzcFa"
         type: NODE_TYPE_STACK
         children {
-          id: "n_NGRWAH"
+          id: "n_w1tqrL"
           type: NODE_TYPE_BUTTON
           children {
-            id: "n_rQNzEC"
+            id: "n_rwzcFa"
             type: NODE_TYPE_TEXT
-            text_value: "◀ Previous"
+            text_value: "🏠 Tutorial"
           }
           actions {
             trigger: "onClick"
             commands {
               type: COMMAND_TYPE_NAVIGATE
               navigate_params {
-                screen_id: "/jsx/12_streaming_ssr"
+                screen_id: "/jsx/00_overview_hub"
                 prefetch_strategy: PREFETCH_STRATEGY_HOVER
-                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                transition: SCREEN_TRANSITION_FADE
               }
             }
           }
@@ -82,46 +50,90 @@ root {
           class_selectors: "tutorial-nav-pill"
         }
         children {
-          id: "n_O16jA9"
-          type: NODE_TYPE_BUTTON
+          id: "n_NGRWAH"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_rQNzEC"
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_O16jA9"
+              type: NODE_TYPE_TEXT
+              text_value: "◀ Previous"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/12_streaming_ssr"
+                  prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                  transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
+          }
           children {
             id: "n_H0FOsT"
-            type: NODE_TYPE_TEXT
-            text_value: "Next ▶"
-          }
-          actions {
-            trigger: "onClick"
-            commands {
-              type: COMMAND_TYPE_NAVIGATE
-              navigate_params {
-                screen_id: "/jsx/14_offline"
-                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
-                transition: SCREEN_TRANSITION_SLIDE_LEFT
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_kQn4xm"
+              type: NODE_TYPE_TEXT
+              text_value: "Next ▶"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/14_offline"
+                  prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                  transition: SCREEN_TRANSITION_SLIDE_LEFT
+                }
               }
             }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
           }
-          variant: COMPONENT_VARIANT_GHOST
-          size: COMPONENT_SIZE_SM
-          a11y_role: "button"
           layout_style {
-            text_style {
-              font_size {
-                token_key: "text-xs"
-              }
-              font_weight: 600
+            gap {
+              dp: 8.0
             }
+            direction: STACK_DIRECTION_HORIZONTAL
+            align_items: CSS_ALIGN_CENTER
           }
-          class_selectors: "tutorial-nav-pill"
         }
         layout_style {
-          gap {
-            dp: 8.0
-          }
           direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
           align_items: CSS_ALIGN_CENTER
         }
+        class_selectors: "tutorial-header-row"
+        class_selectors: "tutorial-column"
+        class_selectors: "_c_2DlP8q"
       }
-      lfh: "lfh_44XLwn2Wbwr"
+      lfh: "lfh_gIfmSxmPKlY"
       component_props {
         key: "component_name"
         value {
@@ -132,25 +144,23 @@ root {
         width {
           percentage: 1.0
         }
-        direction: STACK_DIRECTION_HORIZONTAL
-        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
-        align_items: CSS_ALIGN_CENTER
+        direction: STACK_DIRECTION_VERTICAL
       }
       class_selectors: "tutorial-header-container"
     }
     children {
-      id: "n_kQn4xm"
+      id: "n_plhijX"
       type: NODE_TYPE_SCROLL_VIEW
       children {
-        id: "n_plhijX"
+        id: "n_3aYyoq"
         type: NODE_TYPE_STACK
         children {
-          id: "n_3aYyoq"
+          id: "n_glsQKL"
           children {
-            id: "n_glsQKL"
+            id: "n_Uba6Pe"
             type: NODE_TYPE_STACK
             children {
-              id: "n_Uba6Pe"
+              id: "n_YG4kBP"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H1
               text_value: "Lesson 13: Standard components gallery"
@@ -158,7 +168,7 @@ root {
               class_selectors: "tutorial-title-large"
             }
             children {
-              id: "n_YG4kBP"
+              id: "n_CvLAGi"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Explore Aether\'s suite of multiplatform standard components. All primitives render with native fidelity across Android Jetpack Compose, iOS SwiftUI, and Web HTML."
@@ -217,7 +227,7 @@ root {
           }
         }
         children {
-          id: "n_CvLAGi"
+          id: "n_yl5JT9"
           type: NODE_TYPE_TEXT
           semantic_tag: SEMANTIC_TAG_H2
           text_value: "Interactive toggles and form controls"
@@ -225,18 +235,18 @@ root {
           class_selectors: "tutorial-title-medium"
         }
         children {
-          id: "n_yl5JT9"
+          id: "n_caMZXC"
           children {
-            id: "n_caMZXC"
+            id: "n_GGrmPG"
             type: NODE_TYPE_STACK
             children {
-              id: "n_GGrmPG"
+              id: "n_2QK6Ld"
               type: NODE_TYPE_STACK
               children {
-                id: "n_2QK6Ld"
+                id: "n_p12QGK"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_p12QGK"
+                  id: "n_LblACh"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "System notifications"
@@ -250,7 +260,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_LblACh"
+                  id: "n_g1ep7y"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "Enable push notifications and live alerts"
@@ -276,7 +286,7 @@ root {
                 }
               }
               children {
-                id: "n_g1ep7y"
+                id: "n_Cbx935"
                 type: NODE_TYPE_SWITCH
                 state_bindings {
                   ast {
@@ -296,7 +306,7 @@ root {
               }
             }
             children {
-              id: "n_Cbx935"
+              id: "n_YlPSYC"
               semantic_tag: SEMANTIC_TAG_DIV
               layout_style {
                 height {
@@ -308,10 +318,10 @@ root {
               }
             }
             children {
-              id: "n_YlPSYC"
+              id: "n_kw8CU9"
               type: NODE_TYPE_STACK
               children {
-                id: "n_kw8CU9"
+                id: "n_Pm1rpq"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 text_value: "Data and privacy preferences"
@@ -325,7 +335,7 @@ root {
                 }
               }
               children {
-                id: "n_Pm1rpq"
+                id: "n_bwkbkX"
                 type: NODE_TYPE_CHECKBOX
                 state_bindings {
                   ast {
@@ -351,7 +361,7 @@ root {
                 label: "Allow real-time background sync"
               }
               children {
-                id: "n_bwkbkX"
+                id: "n_az4KBL"
                 type: NODE_TYPE_CHECKBOX
                 state_bindings {
                   ast {
@@ -384,7 +394,7 @@ root {
               }
             }
             children {
-              id: "n_az4KBL"
+              id: "n_OoM0Ge"
               semantic_tag: SEMANTIC_TAG_DIV
               layout_style {
                 height {
@@ -396,13 +406,13 @@ root {
               }
             }
             children {
-              id: "n_OoM0Ge"
+              id: "n_setgKH"
               type: NODE_TYPE_STACK
               children {
-                id: "n_setgKH"
+                id: "n_64awPa"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_64awPa"
+                  id: "n_JTRMTD"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "Output volume"
@@ -416,7 +426,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_JTRMTD"
+                  id: "n_nJz2Y6"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   state_bindings {
@@ -453,7 +463,7 @@ root {
                 }
               }
               children {
-                id: "n_nJz2Y6"
+                id: "n_1zgj2z"
                 type: NODE_TYPE_SLIDER
                 state_bindings {
                   ast {
@@ -486,7 +496,7 @@ root {
               }
             }
             children {
-              id: "n_1zgj2z"
+              id: "n_FoXz72"
               semantic_tag: SEMANTIC_TAG_DIV
               layout_style {
                 height {
@@ -498,10 +508,10 @@ root {
               }
             }
             children {
-              id: "n_FoXz72"
+              id: "n_jeEPbv"
               type: NODE_TYPE_STACK
               children {
-                id: "n_jeEPbv"
+                id: "n_X4m5fY"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 text_value: "Sync frequency"
@@ -515,7 +525,7 @@ root {
                 }
               }
               children {
-                id: "n_X4m5fY"
+                id: "n_ubRq3E"
                 type: NODE_TYPE_SEGMENTED_CONTROL
                 state_bindings {
                   ast {
@@ -608,7 +618,7 @@ root {
           }
         }
         children {
-          id: "n_ubRq3E"
+          id: "n_Qma9Zb"
           type: NODE_TYPE_TEXT
           semantic_tag: SEMANTIC_TAG_H2
           text_value: "Selection pickers and inputs"
@@ -616,15 +626,15 @@ root {
           class_selectors: "tutorial-title-medium"
         }
         children {
-          id: "n_Qma9Zb"
+          id: "n_LRfWcA"
           children {
-            id: "n_LRfWcA"
+            id: "n_81yG87"
             type: NODE_TYPE_STACK
             children {
-              id: "n_81yG87"
+              id: "n_3wEslw"
               type: NODE_TYPE_STACK
               children {
-                id: "n_3wEslw"
+                id: "n_pGXch3"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 text_value: "Subscription tier"
@@ -638,7 +648,7 @@ root {
                 }
               }
               children {
-                id: "n_pGXch3"
+                id: "n_lc2Yus"
                 type: NODE_TYPE_PICKER
                 state_bindings {
                   ast {
@@ -670,10 +680,10 @@ root {
               }
             }
             children {
-              id: "n_lc2Yus"
+              id: "n_HmlIpZ"
               type: NODE_TYPE_STACK
               children {
-                id: "n_HmlIpZ"
+                id: "n_lwhltU"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 text_value: "Deployment target date"
@@ -687,7 +697,7 @@ root {
                 }
               }
               children {
-                id: "n_lwhltU"
+                id: "n_HGA5pr"
                 type: NODE_TYPE_DATE_PICKER
                 state_bindings {
                   ast {
@@ -775,7 +785,7 @@ root {
           }
         }
         children {
-          id: "n_HGA5pr"
+          id: "n_Y4uNPJ"
           type: NODE_TYPE_TEXT
           semantic_tag: SEMANTIC_TAG_H2
           text_value: "Progress bars vs. threshold gauges"
@@ -783,18 +793,18 @@ root {
           class_selectors: "tutorial-title-medium"
         }
         children {
-          id: "n_Y4uNPJ"
+          id: "n_BUc3Uc"
           children {
-            id: "n_BUc3Uc"
+            id: "n_Gp6hGN"
             type: NODE_TYPE_STACK
             children {
-              id: "n_Gp6hGN"
+              id: "n_keNxLg"
               type: NODE_TYPE_STACK
               children {
-                id: "n_keNxLg"
+                id: "n_oJHLxR"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_oJHLxR"
+                  id: "n_2zp1Ck"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "Task completion (<progress>)"
@@ -808,7 +818,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_2zp1Ck"
+                  id: "n_74jfoV"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "Tracks 0-100% completion in primary accent blue, or animates continuously when indeterminate."
@@ -834,13 +844,13 @@ root {
                 }
               }
               children {
-                id: "n_74jfoV"
+                id: "n_KU0vto"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_KU0vto"
+                  id: "n_6K4Spt"
                   type: NODE_TYPE_STACK
                   children {
-                    id: "n_6K4Spt"
+                    id: "n_KzM8tW"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "Determinate progress (linked to Output volume)"
@@ -854,7 +864,7 @@ root {
                     }
                   }
                   children {
-                    id: "n_KzM8tW"
+                    id: "n_wqAEvu"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     state_bindings {
@@ -890,7 +900,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_wqAEvu"
+                  id: "n_SATor1"
                   type: NODE_TYPE_PROGRESS
                   semantic_tag: SEMANTIC_TAG_PROGRESS
                   state_bindings {
@@ -922,13 +932,13 @@ root {
                 }
               }
               children {
-                id: "n_SATor1"
+                id: "n_eLc8my"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_eLc8my"
+                  id: "n_AVuSi5"
                   type: NODE_TYPE_STACK
                   children {
-                    id: "n_AVuSi5"
+                    id: "n_X5NCdC"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "Indeterminate progress (background sync in flight)"
@@ -942,7 +952,7 @@ root {
                     }
                   }
                   children {
-                    id: "n_X5NCdC"
+                    id: "n_jg6m99"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "In flight..."
@@ -966,7 +976,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_jg6m99"
+                  id: "n_Fqp64G"
                   type: NODE_TYPE_PROGRESS
                   semantic_tag: SEMANTIC_TAG_PROGRESS
                   max_value {
@@ -990,10 +1000,10 @@ root {
                 }
               }
               children {
-                id: "n_Fqp64G"
+                id: "n_1AHQ0d"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_1AHQ0d"
+                  id: "n_nL0zVK"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "Spinner (<ActivityIndicator>)"
@@ -1007,7 +1017,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_nL0zVK"
+                  id: "n_JVjjRh"
                   type: NODE_TYPE_PROGRESS
                   size: COMPONENT_SIZE_SM
                   a11y_role: "progressbar"
@@ -1027,7 +1037,7 @@ root {
               }
             }
             children {
-              id: "n_JVjjRh"
+              id: "n_0je2hz"
               semantic_tag: SEMANTIC_TAG_DIV
               layout_style {
                 height {
@@ -1039,13 +1049,13 @@ root {
               }
             }
             children {
-              id: "n_0je2hz"
+              id: "n_E8Vim2"
               type: NODE_TYPE_STACK
               children {
-                id: "n_E8Vim2"
+                id: "n_hYCyqv"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_hYCyqv"
+                  id: "n_VOjOuY"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "Threshold gauges (<meter>)"
@@ -1059,7 +1069,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_VOjOuY"
+                  id: "n_qYqZZH"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "Measures a scalar value against low (50%), high (80%), and optimum (20%) bounds, automatically coloring the bar by threshold zone."
@@ -1085,13 +1095,13 @@ root {
                 }
               }
               children {
-                id: "n_qYqZZH"
+                id: "n_4O8g4a"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_4O8g4a"
+                  id: "n_IDPw8D"
                   type: NODE_TYPE_STACK
                   children {
-                    id: "n_IDPw8D"
+                    id: "n_mtwMd6"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "CPU load (Optimal zone)"
@@ -1105,7 +1115,7 @@ root {
                     }
                   }
                   children {
-                    id: "n_mtwMd6"
+                    id: "n_RDDXHP"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "32%"
@@ -1124,7 +1134,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_RDDXHP"
+                  id: "n_vtldMi"
                   semantic_tag: SEMANTIC_TAG_METER
                   min_value {
                     number: 0.0
@@ -1159,13 +1169,13 @@ root {
                 }
               }
               children {
-                id: "n_vtldMi"
+                id: "n_6k49Ea"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_6k49Ea"
+                  id: "n_sumTzH"
                   type: NODE_TYPE_STACK
                   children {
-                    id: "n_sumTzH"
+                    id: "n_nZsFN6"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "Memory pressure (Suboptimal warning zone)"
@@ -1179,7 +1189,7 @@ root {
                     }
                   }
                   children {
-                    id: "n_nZsFN6"
+                    id: "n_K9LpID"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "68%"
@@ -1198,7 +1208,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_K9LpID"
+                  id: "n_wZh7mi"
                   semantic_tag: SEMANTIC_TAG_METER
                   min_value {
                     number: 0.0
@@ -1233,13 +1243,13 @@ root {
                 }
               }
               children {
-                id: "n_wZh7mi"
+                id: "n_T9zRhP"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_T9zRhP"
+                  id: "n_OEFDve"
                   type: NODE_TYPE_STACK
                   children {
-                    id: "n_OEFDve"
+                    id: "n_aOYnqL"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "Disk usage (Critical breached zone)"
@@ -1253,7 +1263,7 @@ root {
                     }
                   }
                   children {
-                    id: "n_aOYnqL"
+                    id: "n_eZEedU"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "94%"
@@ -1272,7 +1282,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_eZEedU"
+                  id: "n_B9WY9r"
                   semantic_tag: SEMANTIC_TAG_METER
                   min_value {
                     number: 0.0
@@ -1366,7 +1376,7 @@ root {
           }
         }
         children {
-          id: "n_B9WY9r"
+          id: "n_AcHxqf"
           type: NODE_TYPE_TEXT
           semantic_tag: SEMANTIC_TAG_H2
           text_value: "Disclosure and modal side sheet"
@@ -1374,16 +1384,16 @@ root {
           class_selectors: "tutorial-title-medium"
         }
         children {
-          id: "n_AcHxqf"
+          id: "n_e2oNuI"
           children {
-            id: "n_e2oNuI"
+            id: "n_ixj1hj"
             type: NODE_TYPE_STACK
             children {
-              id: "n_ixj1hj"
+              id: "n_Wn0hlM"
               children {
-                id: "n_Wn0hlM"
+                id: "n_9xuzI7"
                 children {
-                  id: "n_9xuzI7"
+                  id: "n_NnbPMA"
                   type: NODE_TYPE_TEXT
                   text_value: "Cluster deployment configuration details"
                 }
@@ -1399,9 +1409,9 @@ root {
                 }
               }
               children {
-                id: "n_NnbPMA"
+                id: "n_RS63zb"
                 children {
-                  id: "n_RS63zb"
+                  id: "n_vHNjDE"
                   type: NODE_TYPE_TEXT
                   text_value: "Worker replicas configured across 3 availability zones with automated health probing and failover routing."
                 }
@@ -1431,7 +1441,7 @@ root {
               class_selectors: "tutorial-details-card"
             }
             children {
-              id: "n_vHNjDE"
+              id: "n_IShBZZ"
               semantic_tag: SEMANTIC_TAG_DIV
               layout_style {
                 height {
@@ -1443,10 +1453,10 @@ root {
               }
             }
             children {
-              id: "n_IShBZZ"
+              id: "n_mHYS4s"
               type: NODE_TYPE_STACK
               children {
-                id: "n_mHYS4s"
+                id: "n_Nzx9yR"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 text_value: "Contextual side sheet (<Drawer direction=\"right\">)"
@@ -1460,7 +1470,7 @@ root {
                 }
               }
               children {
-                id: "n_Nzx9yR"
+                id: "n_rpepDk"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 text_value: "Trailing-edge modal sheet for contextual inspectors, filters, and secondary details with backdrop dismissal."
@@ -1479,10 +1489,10 @@ root {
                 }
               }
               children {
-                id: "n_rpepDk"
+                id: "n_5eVFHN"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_5eVFHN"
+                  id: "n_J4CVMg"
                   type: NODE_TYPE_TEXT
                   text_value: "Open inspector sheet"
                 }
@@ -1507,13 +1517,13 @@ root {
                 }
               }
               children {
-                id: "n_J4CVMg"
+                id: "n_mUkbQJ"
                 type: NODE_TYPE_DRAWER
                 children {
-                  id: "n_mUkbQJ"
+                  id: "n_0K1rVc"
                   type: NODE_TYPE_STACK
                   children {
-                    id: "n_0K1rVc"
+                    id: "n_EzIHZF"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_H3
                     text_value: "Cluster inspector"
@@ -1542,7 +1552,7 @@ root {
                     }
                   }
                   children {
-                    id: "n_EzIHZF"
+                    id: "n_ippY48"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_P
                     text_value: "Trailing-edge side sheet for contextual diagnostics and secondary controls without leaving the current screen."
@@ -1569,10 +1579,10 @@ root {
                     }
                   }
                   children {
-                    id: "n_ippY48"
+                    id: "n_Wf7e8B"
                     type: NODE_TYPE_BUTTON
                     children {
-                      id: "n_Wf7e8B"
+                      id: "n_A4Oud4"
                       type: NODE_TYPE_TEXT
                       text_value: "Close inspector"
                     }
@@ -1689,7 +1699,7 @@ root {
           }
         }
         children {
-          id: "n_A4Oud4"
+          id: "n_jGTLMM"
           type: NODE_TYPE_TEXT
           semantic_tag: SEMANTIC_TAG_H2
           text_value: "Tabular data and responsive tables"
@@ -1697,17 +1707,17 @@ root {
           class_selectors: "tutorial-title-medium"
         }
         children {
-          id: "n_jGTLMM"
+          id: "n_FRcvIj"
           children {
-            id: "n_FRcvIj"
+            id: "n_21vfDQ"
             type: NODE_TYPE_STACK
             children {
-              id: "n_21vfDQ"
+              id: "n_obNZzn"
               children {
-                id: "n_obNZzn"
+                id: "n_T1GO4E"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_T1GO4E"
+                  id: "n_fbZy0b"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_CAPTION
                   text_value: "Regional Infrastructure Performance"
@@ -1733,22 +1743,13 @@ root {
                   }
                 }
                 children {
-                  id: "n_fbZy0b"
-                  children {
-                    id: "n_BmihVI"
-                    semantic_tag: SEMANTIC_TAG_COL
-                    layout_style {
-                      width {
-                        percentage: 0.3
-                      }
-                    }
-                  }
+                  id: "n_BmihVI"
                   children {
                     id: "n_XwB1Rf"
                     semantic_tag: SEMANTIC_TAG_COL
                     layout_style {
                       width {
-                        percentage: 0.25
+                        percentage: 0.3
                       }
                     }
                   }
@@ -1766,6 +1767,15 @@ root {
                     semantic_tag: SEMANTIC_TAG_COL
                     layout_style {
                       width {
+                        percentage: 0.25
+                      }
+                    }
+                  }
+                  children {
+                    id: "n_k18dpZ"
+                    semantic_tag: SEMANTIC_TAG_COL
+                    layout_style {
+                      width {
                         percentage: 0.2
                       }
                     }
@@ -1773,13 +1783,13 @@ root {
                   semantic_tag: SEMANTIC_TAG_COLGROUP
                 }
                 children {
-                  id: "n_k18dpZ"
+                  id: "n_XQPtus"
                   type: NODE_TYPE_STACK
                   children {
-                    id: "n_XQPtus"
+                    id: "n_2lJHh3"
                     type: NODE_TYPE_STACK
                     children {
-                      id: "n_2lJHh3"
+                      id: "n_GbqXlw"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TH
                       text_value: "Region"
@@ -1789,7 +1799,7 @@ root {
                       }
                     }
                     children {
-                      id: "n_GbqXlw"
+                      id: "n_TlVfHR"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TH
                       text_value: "Uptime"
@@ -1799,7 +1809,7 @@ root {
                       }
                     }
                     children {
-                      id: "n_TlVfHR"
+                      id: "n_xbCvMk"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TH
                       text_value: "Latency"
@@ -1809,7 +1819,7 @@ root {
                       }
                     }
                     children {
-                      id: "n_xbCvMk"
+                      id: "n_BGwJyV"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TH
                       text_value: "Status"
@@ -1828,13 +1838,13 @@ root {
                   a11y_role: "rowgroup"
                 }
                 children {
-                  id: "n_BGwJyV"
+                  id: "n_fwdZDo"
                   type: NODE_TYPE_STACK
                   children {
-                    id: "n_fwdZDo"
+                    id: "n_bly8Qf"
                     type: NODE_TYPE_STACK
                     children {
-                      id: "n_bly8Qf"
+                      id: "n_PbfoUI"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TH
                       text_value: "us-central1"
@@ -1844,21 +1854,21 @@ root {
                       }
                     }
                     children {
-                      id: "n_PbfoUI"
+                      id: "n_Q8uPDU"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TD
                       text_value: "99.99%"
                       a11y_role: "cell"
                     }
                     children {
-                      id: "n_Q8uPDU"
+                      id: "n_ciNzzr"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TD
                       text_value: "12ms"
                       a11y_role: "cell"
                     }
                     children {
-                      id: "n_ciNzzr"
+                      id: "n_7NTlMQ"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TD
                       text_value: "Active"
@@ -1871,10 +1881,10 @@ root {
                     }
                   }
                   children {
-                    id: "n_7NTlMQ"
+                    id: "n_tYc5In"
                     type: NODE_TYPE_STACK
                     children {
-                      id: "n_tYc5In"
+                      id: "n_gNHNm2"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TH
                       text_value: "europe-west1"
@@ -1884,21 +1894,21 @@ root {
                       }
                     }
                     children {
-                      id: "n_gNHNm2"
+                      id: "n_CY0xhz"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TD
                       text_value: "99.95%"
                       a11y_role: "cell"
                     }
                     children {
-                      id: "n_CY0xhz"
+                      id: "n_yt6juY"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TD
                       text_value: "24ms"
                       a11y_role: "cell"
                     }
                     children {
-                      id: "n_yt6juY"
+                      id: "n_UDp3qv"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TD
                       text_value: "Active"
@@ -1911,10 +1921,10 @@ root {
                     }
                   }
                   children {
-                    id: "n_UDp3qv"
+                    id: "n_HsUL4a"
                     type: NODE_TYPE_STACK
                     children {
-                      id: "n_HsUL4a"
+                      id: "n_3DduZH"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TH
                       text_value: "asia-east1"
@@ -1924,21 +1934,21 @@ root {
                       }
                     }
                     children {
-                      id: "n_3DduZH"
+                      id: "n_DjGreF"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TD
                       text_value: "99.98%"
                       a11y_role: "cell"
                     }
                     children {
-                      id: "n_DjGreF"
+                      id: "n_h9nHj8"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TD
                       text_value: "48ms"
                       a11y_role: "cell"
                     }
                     children {
-                      id: "n_h9nHj8"
+                      id: "n_UZ4XnB"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TD
                       text_value: "Active"
@@ -1954,13 +1964,13 @@ root {
                   a11y_role: "rowgroup"
                 }
                 children {
-                  id: "n_UZ4XnB"
+                  id: "n_yOMds4"
                   type: NODE_TYPE_STACK
                   children {
-                    id: "n_yOMds4"
+                    id: "n_3YToWN"
                     type: NODE_TYPE_STACK
                     children {
-                      id: "n_3YToWN"
+                      id: "n_HOAF1g"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TH
                       text_value: "Global Average"
@@ -1970,7 +1980,7 @@ root {
                       }
                     }
                     children {
-                      id: "n_HOAF1g"
+                      id: "n_lEhV5J"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TD
                       text_value: "99.97% (28ms avg)"
@@ -1980,7 +1990,7 @@ root {
                       }
                     }
                     children {
-                      id: "n_lEhV5J"
+                      id: "n_ZtZbac"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_TD
                       text_value: "Healthy"
@@ -2078,6 +2088,7 @@ root {
           }
           direction: STACK_DIRECTION_VERTICAL
         }
+        class_selectors: "tutorial-column"
       }
       scroll_indicator_visible: true
       layout_style {

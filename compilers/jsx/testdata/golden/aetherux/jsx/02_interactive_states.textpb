@@ -16,55 +16,23 @@ root {
       type: NODE_TYPE_STACK
       children {
         id: "n_REiMpl"
-        type: NODE_TYPE_BUTTON
-        children {
-          id: "n_vu02tO"
-          type: NODE_TYPE_TEXT
-          text_value: "🏠 Tutorial"
-        }
-        actions {
-          trigger: "onClick"
-          commands {
-            type: COMMAND_TYPE_NAVIGATE
-            navigate_params {
-              screen_id: "/jsx/00_overview_hub"
-              prefetch_strategy: PREFETCH_STRATEGY_HOVER
-              transition: SCREEN_TRANSITION_FADE
-            }
-          }
-        }
-        variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
-        a11y_role: "button"
-        layout_style {
-          text_style {
-            font_size {
-              token_key: "text-xs"
-            }
-            font_weight: 600
-          }
-        }
-        class_selectors: "tutorial-nav-pill"
-      }
-      children {
-        id: "n_zYUggp"
         type: NODE_TYPE_STACK
         children {
-          id: "n_dOBwkS"
+          id: "n_vu02tO"
           type: NODE_TYPE_BUTTON
           children {
-            id: "n_9DVFxJ"
+            id: "n_zYUggp"
             type: NODE_TYPE_TEXT
-            text_value: "◀ Previous"
+            text_value: "🏠 Tutorial"
           }
           actions {
             trigger: "onClick"
             commands {
               type: COMMAND_TYPE_NAVIGATE
               navigate_params {
-                screen_id: "/jsx/01_layout_fundamentals"
+                screen_id: "/jsx/00_overview_hub"
                 prefetch_strategy: PREFETCH_STRATEGY_HOVER
-                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                transition: SCREEN_TRANSITION_FADE
               }
             }
           }
@@ -82,46 +50,90 @@ root {
           class_selectors: "tutorial-nav-pill"
         }
         children {
-          id: "n_NtCVCc"
-          type: NODE_TYPE_BUTTON
+          id: "n_dOBwkS"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_9DVFxJ"
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_NtCVCc"
+              type: NODE_TYPE_TEXT
+              text_value: "◀ Previous"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/01_layout_fundamentals"
+                  prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                  transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
+          }
           children {
             id: "n_5z16JK"
-            type: NODE_TYPE_TEXT
-            text_value: "Next ▶"
-          }
-          actions {
-            trigger: "onClick"
-            commands {
-              type: COMMAND_TYPE_NAVIGATE
-              navigate_params {
-                screen_id: "/jsx/03_design_tokens_theming"
-                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
-                transition: SCREEN_TRANSITION_SLIDE_LEFT
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_rJjQFh"
+              type: NODE_TYPE_TEXT
+              text_value: "Next ▶"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/03_design_tokens_theming"
+                  prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                  transition: SCREEN_TRANSITION_SLIDE_LEFT
+                }
               }
             }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
           }
-          variant: COMPONENT_VARIANT_GHOST
-          size: COMPONENT_SIZE_SM
-          a11y_role: "button"
           layout_style {
-            text_style {
-              font_size {
-                token_key: "text-xs"
-              }
-              font_weight: 600
+            gap {
+              dp: 8.0
             }
+            direction: STACK_DIRECTION_HORIZONTAL
+            align_items: CSS_ALIGN_CENTER
           }
-          class_selectors: "tutorial-nav-pill"
         }
         layout_style {
-          gap {
-            dp: 8.0
-          }
           direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
           align_items: CSS_ALIGN_CENTER
         }
+        class_selectors: "tutorial-header-row"
+        class_selectors: "tutorial-column"
+        class_selectors: "_c_2DlP8q"
       }
-      lfh: "lfh_cCdDVTXRZEe"
+      lfh: "lfh_h5phvBq8WHE"
       component_props {
         key: "component_name"
         value {
@@ -132,25 +144,23 @@ root {
         width {
           percentage: 1.0
         }
-        direction: STACK_DIRECTION_HORIZONTAL
-        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
-        align_items: CSS_ALIGN_CENTER
+        direction: STACK_DIRECTION_VERTICAL
       }
       class_selectors: "tutorial-header-container"
     }
     children {
-      id: "n_rJjQFh"
+      id: "n_NTCAAO"
       type: NODE_TYPE_SCROLL_VIEW
       children {
-        id: "n_NTCAAO"
+        id: "n_a3Vkwl"
         type: NODE_TYPE_STACK
         children {
-          id: "n_a3Vkwl"
+          id: "n_ETO91C"
           children {
-            id: "n_ETO91C"
+            id: "n_146SX9"
             type: NODE_TYPE_STACK
             children {
-              id: "n_146SX9"
+              id: "n_nepCSG"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H1
               text_value: "Lesson 2: State and user inputs"
@@ -158,7 +168,7 @@ root {
               class_selectors: "tutorial-title-large"
             }
             children {
-              id: "n_nepCSG"
+              id: "n_JoImOd"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Learn how to accept text input and bind user interactions, such as taps and typing, to dynamic local variables."
@@ -217,7 +227,7 @@ root {
           }
         }
         children {
-          id: "n_JoImOd"
+          id: "n_eeBbju"
           type: NODE_TYPE_TEXT
           semantic_tag: SEMANTIC_TAG_H2
           text_value: "State-driven UI updates"
@@ -225,19 +235,19 @@ root {
           class_selectors: "tutorial-title-medium"
         }
         children {
-          id: "n_eeBbju"
+          id: "n_AoTVf1"
           children {
-            id: "n_AoTVf1"
+            id: "n_kCyJAP"
             type: NODE_TYPE_STACK
             children {
-              id: "n_kCyJAP"
+              id: "n_YsfZFi"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "Reactive counter"
               a11y_heading_level: 3
             }
             children {
-              id: "n_YsfZFi"
+              id: "n_2XadrT"
               children {
                 id: "badge_counter_text"
                 type: NODE_TYPE_TEXT
@@ -307,13 +317,13 @@ root {
               }
             }
             children {
-              id: "n_GMRtwm"
+              id: "n_TXlLSH"
               type: NODE_TYPE_STACK
               children {
-                id: "n_TXlLSH"
+                id: "n_xN31Xa"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_xN31Xa"
+                  id: "n_ChXfJL"
                   type: NODE_TYPE_TEXT
                   text_value: "Decrement"
                 }
@@ -344,10 +354,10 @@ root {
                 a11y_role: "button"
               }
               children {
-                id: "n_ChXfJL"
+                id: "n_g7EvOe"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_g7EvOe"
+                  id: "n_bWYF15"
                   type: NODE_TYPE_TEXT
                   text_value: "Increment"
                 }
@@ -443,19 +453,19 @@ root {
           }
         }
         children {
-          id: "n_bWYF15"
+          id: "n_PMFV5y"
           children {
-            id: "n_PMFV5y"
+            id: "n_QJVlOK"
             type: NODE_TYPE_STACK
             children {
-              id: "n_QJVlOK"
+              id: "n_cUe5Kh"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "Dynamic text input"
               a11y_heading_level: 3
             }
             children {
-              id: "n_cUe5Kh"
+              id: "n_8pjRXG"
               type: NODE_TYPE_INPUT
               state_bindings {
                 ast {
@@ -470,10 +480,10 @@ root {
               input_state_key: "session.username"
             }
             children {
-              id: "n_8pjRXG"
+              id: "n_uzCBTd"
               type: NODE_TYPE_STACK
               children {
-                id: "n_uzCBTd"
+                id: "n_hp8jwS"
                 type: NODE_TYPE_INPUT
                 state_bindings {
                   ast {
@@ -490,7 +500,7 @@ root {
                 a11y_hint: "Enter a five-digit ZIP code"
               }
               children {
-                id: "n_hp8jwS"
+                id: "n_Dzr3sp"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 text_value: "Enter a five-digit ZIP code"
@@ -559,7 +569,7 @@ root {
               }
             }
             children {
-              id: "n_Dzr3sp"
+              id: "n_z4wPFO"
               type: NODE_TYPE_INPUT
               semantic_tag: SEMANTIC_TAG_TEXTAREA
               state_bindings {
@@ -575,12 +585,12 @@ root {
               input_multiline: true
             }
             children {
-              id: "n_z4wPFO"
+              id: "n_VePzBl"
               children {
-                id: "n_VePzBl"
+                id: "n_I4lhf0"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_I4lhf0"
+                  id: "n_4eE1ax"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "Hello,"
@@ -596,7 +606,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_4eE1ax"
+                  id: "n_DV6Xpv"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   state_bindings {
@@ -707,12 +717,12 @@ root {
               }
             }
             children {
-              id: "n_DV6Xpv"
+              id: "n_hKOdtY"
               children {
-                id: "n_hKOdtY"
+                id: "n_VAvtyr"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_VAvtyr"
+                  id: "n_zqcJCU"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "Bio:"
@@ -729,7 +739,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_zqcJCU"
+                  id: "n_4AjV7D"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   state_bindings {
@@ -905,6 +915,7 @@ root {
           }
           direction: STACK_DIRECTION_VERTICAL
         }
+        class_selectors: "tutorial-column"
       }
       scroll_indicator_visible: true
       layout_style {

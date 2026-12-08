@@ -49,63 +49,67 @@ class TutorialHeader extends StatelessWidget {
           bottom: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          TextButton(
-            onPressed: () => router.pushNamed(
-              homePath,
-              arguments: const NavigationOptions(
-                prefetch: PrefetchMode.hover,
-                transition: PageTransition.fade,
+      // The bar spans the screen; its contents line up with the page column.
+      child: TutorialColumn(
+        padding: EdgeInsets.zero,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            TextButton(
+              onPressed: () => router.pushNamed(
+                homePath,
+                arguments: const NavigationOptions(
+                  prefetch: PrefetchMode.hover,
+                  transition: PageTransition.fade,
+                ),
+              ),
+              child: Text(
+                homeLabel,
+                style: kNavButtonTextStyle.copyWith(
+                  color: theme.colorScheme.onSurface,
+                ),
               ),
             ),
-            child: Text(
-              homeLabel,
-              style: kNavButtonTextStyle.copyWith(
-                color: theme.colorScheme.onSurface,
-              ),
+            Row(
+              spacing: 8,
+              children: [
+                if (prevPath != null)
+                  TextButton(
+                    onPressed: () => router.pushNamed(
+                      prevPath!,
+                      arguments: const NavigationOptions(
+                        prefetch: PrefetchMode.hover,
+                        transition: PageTransition.slideRight,
+                      ),
+                    ),
+                    child: Text(
+                      prevLabel,
+                      style: kNavButtonTextStyle.copyWith(
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                if (nextPath != null)
+                  TextButton(
+                    onPressed: () => router.pushNamed(
+                      nextPath!,
+                      arguments: const NavigationOptions(
+                        prefetch: PrefetchMode.eager,
+                        transition: PageTransition.slideLeft,
+                      ),
+                    ),
+                    child: Text(
+                      nextLabel,
+                      style: kNavButtonTextStyle.copyWith(
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+              ],
             ),
-          ),
-          Row(
-            spacing: 8,
-            children: [
-              if (prevPath != null)
-                TextButton(
-                  onPressed: () => router.pushNamed(
-                    prevPath!,
-                    arguments: const NavigationOptions(
-                      prefetch: PrefetchMode.hover,
-                      transition: PageTransition.slideRight,
-                    ),
-                  ),
-                  child: Text(
-                    prevLabel,
-                    style: kNavButtonTextStyle.copyWith(
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-              if (nextPath != null)
-                TextButton(
-                  onPressed: () => router.pushNamed(
-                    nextPath!,
-                    arguments: const NavigationOptions(
-                      prefetch: PrefetchMode.eager,
-                      transition: PageTransition.slideLeft,
-                    ),
-                  ),
-                  child: Text(
-                    nextLabel,
-                    style: kNavButtonTextStyle.copyWith(
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

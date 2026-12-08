@@ -833,7 +833,7 @@ final class LessonInteractionTest: XCTestCase {
 
     XCTAssertEqual(textOf("badge_counter_text"), "0")
     XCTAssertEqual(FastTextRenderProbe.renderedText(for: "badge_counter_text"), "0")
-    XCTAssertEqual(FastTextRenderProbe.renderedText(for: "n_4eE1ax"), "Stranger")
+    XCTAssertEqual(FastTextRenderProbe.renderedText(for: "n_DV6Xpv"), "Stranger")
 
     // Verify `<textarea placeholder="Type your bio">` placeholder aligns horizontally (`minX`) with
     // the `<input>` placeholders above it and sits below them. The fields are unstyled, so each is
@@ -875,7 +875,7 @@ final class LessonInteractionTest: XCTestCase {
     typeInto(index: 0, text: "Ada")
     XCTAssertTrue(hasVisibleText("Ada!", substring: true))
     XCTAssertFalse(hasVisibleText("Stranger", substring: true))
-    XCTAssertEqual(FastTextRenderProbe.renderedText(for: "n_4eE1ax"), "Ada!")
+    XCTAssertEqual(FastTextRenderProbe.renderedText(for: "n_DV6Xpv"), "Ada!")
 
     // First keystroke while untouched must NOT prematurely trigger inline ZIP validation.
     typeInto(index: 1, text: "1", blur: false)
@@ -904,7 +904,7 @@ final class LessonInteractionTest: XCTestCase {
       "Invalid ZIP code after blur should surface derived validation error"
     )
     XCTAssertEqual(
-      FastTextRenderProbe.renderedText(for: "n_hp8jwS"),
+      FastTextRenderProbe.renderedText(for: "n_Dzr3sp"),
       "Enter a five-digit ZIP code"
     )
     saveScreenshot("aetherux_flow_02_counter_validation_ios.png")
@@ -930,9 +930,9 @@ final class LessonInteractionTest: XCTestCase {
       "Submitting an incomplete 4-digit ZIP code must surface the validation error"
     )
     XCTAssertEqual(
-      FastTextRenderProbe.renderedText(for: "n_hp8jwS"),
+      FastTextRenderProbe.renderedText(for: "n_Dzr3sp"),
       "Enter a five-digit ZIP code",
-      "Conditional validation node n_hp8jwS must re-mount and render in SwiftUI when hidden flips back to false"
+      "Conditional validation node n_Dzr3sp must re-mount and render in SwiftUI when hidden flips back to false"
     )
 
     // Restore valid ZIP.
@@ -1032,9 +1032,9 @@ final class LessonInteractionTest: XCTestCase {
     )
     hostingController.view.setNeedsLayout()
     hostingController.view.layoutIfNeeded()
-    let firstFrameWidth = FastTextRenderProbe.placedWidth(for: "n_GAPTzt")
+    let firstFrameWidth = FastTextRenderProbe.placedWidth(for: "n_kqx9DW")
     settle(0.15)
-    let settledWidth = FastTextRenderProbe.placedWidth(for: "n_GAPTzt")
+    let settledWidth = FastTextRenderProbe.placedWidth(for: "n_kqx9DW")
     XCTAssertEqual(
       firstFrameWidth, settledWidth,
       "Lesson 01 intro paragraph placed width must not shift between Frame 1 (\(String(describing: firstFrameWidth))) and settled layout (\(String(describing: settledWidth)))"
@@ -1042,7 +1042,7 @@ final class LessonInteractionTest: XCTestCase {
     XCTAssertEqual(settledWidth, 324)
 
     // Verify Next ▶ dispatches "slide-left" and ◀ Previous dispatches "slide-right".
-    tapNode("n_SaQq7d")
+    tapNode("n_PAEl8F")
     XCTAssertEqual(navListener.transitions.last ?? nil, "slide-left")
     ScreenTransitionRegistry.shared.setActiveTransition(
       navListener.transitions.last ?? nil, for: stateStore)
@@ -1050,7 +1050,7 @@ final class LessonInteractionTest: XCTestCase {
       ScreenTransitionRegistry.shared.activeTransitionToken(for: stateStore), "slide-left")
 
     try mountRoute("01_layout_fundamentals")
-    tapNode("n_ivP0PT")
+    tapNode("n_w0xGbG")
     XCTAssertEqual(navListener.transitions.last ?? nil, "slide-right")
     ScreenTransitionRegistry.shared.setActiveTransition(
       navListener.transitions.last ?? nil, for: stateStore)

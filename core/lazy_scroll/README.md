@@ -46,6 +46,16 @@ exactly. The decision changes how much is mounted, never what renders.
         percentage gap;
     *   the ScrollView stretches it.
 
+    A **centered column** wrapper is hoisted too: one whose only size is a
+    `max-width` in dp (with `width: 100%` or no width) and `align-self:
+    center`, not positioned, with equal left and right padding, and otherwise
+    plain enough (its classes and alignment are allowed:
+    `CENTERED_COLUMN_WRAPPER_FLAGS`). The plan's `item_max_width_dp` is its
+    max width less its side padding (for `border-box`); hosts cap every item
+    at it and center it inside the content padding, which is where the eager
+    column puts it. The packed plan carries it as a trailer after the
+    observed handles.
+
     If the sole STACK fails any of these, the ScrollView stays eager, unless
     the author virtualized it.
 *   **EACH splicing.** A direct EACH contributes its visible instances in its

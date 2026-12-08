@@ -222,248 +222,249 @@ class _VectorCanvasScreenState extends State<VectorCanvasScreen>
           ),
           Expanded(
             child: SingleChildScrollView(
-              padding: kScreenPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 16,
-                children: [
-                  TutorialCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 8,
-                      children: [
-                        Text(
-                          'Lesson 7: 2D and 3D graphics',
-                          style: theme.textTheme.headlineSmall,
-                        ),
-                        Text(
-                          'Learn how to render declarative vector shapes (rectangles, grid lines, Bézier curves, and text) inside the native SVG component with reactive state bindings.',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ],
+              child: TutorialColumn(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 16,
+                  children: [
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 8,
+                        children: [
+                          Text(
+                            'Lesson 7: 2D and 3D graphics',
+                            style: theme.textTheme.headlineSmall,
+                          ),
+                          Text(
+                            'Learn how to render declarative vector shapes (rectangles, grid lines, Bézier curves, and text) inside the native SVG component with reactive state bindings.',
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  Text(
-                    'Declarative vector graphics',
-                    style: theme.textTheme.titleLarge,
-                  ),
-                  TutorialCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      spacing: 12,
-                      children: [
-                        Container(
-                          width: 300,
-                          height: 180,
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surface,
-                            borderRadius: kSubtleBorderRadius,
-                            border: Border.all(
-                              color: theme.colorScheme.outlineVariant,
-                            ),
-                          ),
-                          child: CustomPaint(
-                            key: const ValueKey('vector_svg'),
-                            size: const Size(300, 180),
-                            painter: _BarChartPainter(
-                              bar1: bar1,
-                              bar2: bar2,
-                              bar3: bar3,
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          width: double.infinity,
-                          child: Text(
-                            'The declarative SVG engine generates vector shapes dynamically, reactively updated by state below.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: theme.colorScheme.onSurfaceVariant,
-                              height: 1.5,
-                            ),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      'Declarative vector graphics',
+                      style: theme.textTheme.titleLarge,
                     ),
-                  ),
-                  TutorialCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 12,
-                      children: [
-                        Text(
-                          'Modify bar heights',
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        Row(
-                          spacing: 16,
-                          children: [
-                            Expanded(
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  backgroundColor: const Color(0xFF2563EB),
-                                  foregroundColor: Colors.white,
-                                ),
-                                onPressed: () {
-                                  setState(() {
-                                    bar1 = bar1 >= 140 ? 40 : bar1 + 20;
-                                  });
-                                },
-                                child: const Text('+ Blue'),
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        spacing: 12,
+                        children: [
+                          Container(
+                            width: 300,
+                            height: 180,
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surface,
+                              borderRadius: kSubtleBorderRadius,
+                              border: Border.all(
+                                color: theme.colorScheme.outlineVariant,
                               ),
                             ),
-                            Expanded(
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  backgroundColor: const Color(0xFF047857),
-                                  foregroundColor: Colors.white,
-                                ),
-                                onPressed: () {
-                                  setState(() {
-                                    bar2 = bar2 >= 140 ? 40 : bar2 + 20;
-                                  });
-                                },
-                                child: const Text('+ Green'),
-                              ),
-                            ),
-                            Expanded(
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  backgroundColor: const Color(0xFFB45309),
-                                  foregroundColor: Colors.white,
-                                ),
-                                onPressed: () {
-                                  setState(() {
-                                    bar3 = bar3 >= 140 ? 40 : bar3 + 20;
-                                  });
-                                },
-                                child: const Text('+ Yellow'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    'Animated canvas and SVG',
-                    style: theme.textTheme.titleLarge,
-                  ),
-                  TutorialCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      spacing: 12,
-                      children: [
-                        Container(
-                          width: 300,
-                          height: 80,
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surface,
-                            borderRadius: kSubtleBorderRadius,
-                            border: Border.all(
-                              color: theme.colorScheme.outlineVariant,
-                            ),
-                          ),
-                          child: CustomPaint(
-                            key: const ValueKey('pulse_svg'),
-                            size: const Size(300, 80),
-                            painter: _PulseCirclePainter(
-                              radius: Tween<double>(
-                                begin: 8,
-                                end: 22,
-                              ).animate(_pulse),
-                            ),
-                          ),
-                        ),
-                        Container(
-                          width: 300,
-                          height: 120,
-                          decoration: BoxDecoration(
-                            borderRadius: kSubtleBorderRadius,
-                            border: Border.all(
-                              color: theme.colorScheme.outlineVariant,
-                            ),
-                          ),
-                          child: GestureDetector(
-                            onPanDown: (d) =>
-                                setState(() => scrubX = d.localPosition.dx),
-                            onPanUpdate: (d) =>
-                                setState(() => scrubX = d.localPosition.dx),
-                            onPanEnd: (_) => setState(() => scrubX = null),
                             child: CustomPaint(
-                              key: const ValueKey('wave_canvas'),
-                              size: const Size(300, 120),
-                              painter: _WavePainter(_wave, scrubX: scrubX),
+                              key: const ValueKey('vector_svg'),
+                              size: const Size(300, 180),
+                              painter: _BarChartPainter(
+                                bar1: bar1,
+                                bar2: bar2,
+                                bar3: bar3,
+                              ),
                             ),
                           ),
-                        ),
-                        SizedBox(
-                          width: double.infinity,
-                          child: Text(
-                            'Animated <svg> and immediate-mode <canvas> compile to shared AE2D binary display lists.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: theme.colorScheme.onSurfaceVariant,
-                              height: 1.5,
+                          SizedBox(
+                            width: double.infinity,
+                            child: Text(
+                              'The declarative SVG engine generates vector shapes dynamically, reactively updated by state below.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: theme.colorScheme.onSurfaceVariant,
+                                height: 1.5,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  Text(
-                    'Declarative 3D spatial canvas',
-                    style: theme.textTheme.titleLarge,
-                  ),
-                  TutorialCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 12,
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          height: 220,
-                          decoration: BoxDecoration(
-                            color: theme.brightness == Brightness.dark
-                                ? const Color(0xFF0F172A)
-                                : const Color(0xFFF8FAFC),
-                            borderRadius: kSubtleBorderRadius,
-                            border: Border.all(
-                              color: theme.colorScheme.outlineVariant,
-                            ),
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 12,
+                        children: [
+                          Text(
+                            'Modify bar heights',
+                            style: theme.textTheme.titleSmall,
                           ),
-                          child: ThreeLive(
-                            key: const ValueKey('spatial_torus_canvas'),
-                            autoRotate: true,
-                            code: '''
-const geometry = new THREE.TorusKnotGeometry(0.8, 0.25, 100, 16);
-const material = new THREE.MeshStandardMaterial({ color: 0x6366f1, roughness: 0.3, metalness: 0.7 });
-const mesh = new THREE.Mesh(geometry, material);
-scene.add(mesh);
-const light = new THREE.DirectionalLight(0xffffff, 1.5);
-light.position.set(5, 10, 7);
-scene.add(light);
-''',
+                          Row(
+                            spacing: 16,
+                            children: [
+                              Expanded(
+                                child: ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    backgroundColor: const Color(0xFF2563EB),
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      bar1 = bar1 >= 140 ? 40 : bar1 + 20;
+                                    });
+                                  },
+                                  child: const Text('+ Blue'),
+                                ),
+                              ),
+                              Expanded(
+                                child: ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    backgroundColor: const Color(0xFF047857),
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      bar2 = bar2 >= 140 ? 40 : bar2 + 20;
+                                    });
+                                  },
+                                  child: const Text('+ Green'),
+                                ),
+                              ),
+                              Expanded(
+                                child: ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    backgroundColor: const Color(0xFFB45309),
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      bar3 = bar3 >= 140 ? 40 : bar3 + 20;
+                                    });
+                                  },
+                                  child: const Text('+ Yellow'),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                        SizedBox(
-                          width: double.infinity,
-                          child: Text(
-                            'The <ThreeLive> native view renders procedural Three.js scene graphs across Web (<three-live> WebGL2/WebXR), Android (Filament), and iOS (RealityKit).',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: theme.colorScheme.onSurfaceVariant,
-                              height: 1.5,
-                            ),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    Text(
+                      'Animated canvas and SVG',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        spacing: 12,
+                        children: [
+                          Container(
+                            width: 300,
+                            height: 80,
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surface,
+                              borderRadius: kSubtleBorderRadius,
+                              border: Border.all(
+                                color: theme.colorScheme.outlineVariant,
+                              ),
+                            ),
+                            child: CustomPaint(
+                              key: const ValueKey('pulse_svg'),
+                              size: const Size(300, 80),
+                              painter: _PulseCirclePainter(
+                                radius: Tween<double>(
+                                  begin: 8,
+                                  end: 22,
+                                ).animate(_pulse),
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: 300,
+                            height: 120,
+                            decoration: BoxDecoration(
+                              borderRadius: kSubtleBorderRadius,
+                              border: Border.all(
+                                color: theme.colorScheme.outlineVariant,
+                              ),
+                            ),
+                            child: GestureDetector(
+                              onPanDown: (d) =>
+                                  setState(() => scrubX = d.localPosition.dx),
+                              onPanUpdate: (d) =>
+                                  setState(() => scrubX = d.localPosition.dx),
+                              onPanEnd: (_) => setState(() => scrubX = null),
+                              child: CustomPaint(
+                                key: const ValueKey('wave_canvas'),
+                                size: const Size(300, 120),
+                                painter: _WavePainter(_wave, scrubX: scrubX),
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: double.infinity,
+                            child: Text(
+                              'Animated <svg> and immediate-mode <canvas> compile to shared AE2D binary display lists.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: theme.colorScheme.onSurfaceVariant,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      'Declarative 3D spatial canvas',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 12,
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            height: 220,
+                            decoration: BoxDecoration(
+                              color: theme.brightness == Brightness.dark
+                                  ? const Color(0xFF0F172A)
+                                  : const Color(0xFFF8FAFC),
+                              borderRadius: kSubtleBorderRadius,
+                              border: Border.all(
+                                color: theme.colorScheme.outlineVariant,
+                              ),
+                            ),
+                            child: ThreeLive(
+                              key: const ValueKey('spatial_torus_canvas'),
+                              autoRotate: true,
+                              code: '''
+  const geometry = new THREE.TorusKnotGeometry(0.8, 0.25, 100, 16);
+  const material = new THREE.MeshStandardMaterial({ color: 0x6366f1, roughness: 0.3, metalness: 0.7 });
+  const mesh = new THREE.Mesh(geometry, material);
+  scene.add(mesh);
+  const light = new THREE.DirectionalLight(0xffffff, 1.5);
+  light.position.set(5, 10, 7);
+  scene.add(light);
+  ''',
+                            ),
+                          ),
+                          SizedBox(
+                            width: double.infinity,
+                            child: Text(
+                              'The <ThreeLive> native view renders procedural Three.js scene graphs across Web (<three-live> WebGL2/WebXR), Android (Filament), and iOS (RealityKit).',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: theme.colorScheme.onSurfaceVariant,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

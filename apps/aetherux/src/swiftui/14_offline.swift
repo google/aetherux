@@ -121,6 +121,7 @@ struct OfflineResilienceScreen: View {
           }
         }
         .padding(16)
+        .tutorialColumn()
       }
     }
     .tutorialScreenContainer()

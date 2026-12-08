@@ -364,6 +364,7 @@ struct DeviceIntegrationsScreen: View {
           )
         }
         .padding(16)
+        .tutorialColumn()
       }
     }
     .tutorialScreenContainer()

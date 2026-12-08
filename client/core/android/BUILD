@@ -312,6 +312,7 @@ rust_test(
         "//compilers/jsx:route_goldens",
         "//compilers/jsx:route_goldens_native",
         "//conformance:testdata/lazy_scroll_plans.json",
+        "//apps/aetherux/src/styles:global.css",
         "//core:hermetic_test_fonts",
         "//core:src/shared_bundle.js",
         "//core:test/search_dashboard.pb",
@@ -410,6 +411,7 @@ rust_test(
         "//compilers/jsx:route_goldens",
         "//compilers/jsx:route_goldens_native",
         "//conformance:testdata/lazy_scroll_plans.json",
+        "//apps/aetherux/src/styles:global.css",
         "//core:test/search_dashboard.pb",
     ],
     # Tests share the core's process-wide state (the token resolver and style

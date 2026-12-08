@@ -38,7 +38,7 @@ export default function NavigationRouting(props: any) {
               nextPath="05_scroll_repeating_feeds"
             />
             <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-              <VStack style={{padding: 16, gap: 16}}>
+              <VStack className="tutorial-column" style={{padding: 16, gap: 16}}>
                 {/* Lesson Intro Card */}
                 <div
                   style={{
@@ -117,10 +117,10 @@ export default function NavigationRouting(props: any) {
                 borderBottom: '1px solid var(--color-border)',
               }}>
               <HStack
+                className="tutorial-column"
                 style={{
                   gap: 8,
                   alignItems: 'center',
-                  width: '100%',
                 }}>
                 {/* Back navigation button */}
                 <Button
@@ -138,7 +138,7 @@ export default function NavigationRouting(props: any) {
             </div>
 
             <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-              <VStack style={{padding: 16, gap: 16}}>
+              <VStack className="tutorial-column" style={{padding: 16, gap: 16}}>
                 {/* Demo Content for /details */}
                 <div
                   style={{

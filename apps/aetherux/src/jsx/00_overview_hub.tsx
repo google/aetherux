@@ -33,11 +33,11 @@ export default function OverviewHub(props: any) {
             borderBottom: '1px solid var(--color-border)',
           }}>
           <HStack
+            className="tutorial-column"
             style={{
               gap: 8,
               alignItems: 'center',
               flexWrap: 'nowrap',
-              width: '100%',
             }}>
             <HStack
               style={{
@@ -67,7 +67,7 @@ export default function OverviewHub(props: any) {
 
         {/* Intro Card */}
         <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-          <VStack style={{padding: 16, gap: 16}}>
+          <VStack className="tutorial-column" style={{padding: 16, gap: 16}}>
             <div className="tutorial-card-surface">
               <VStack style={{gap: 8}}>
                 <h1 className="tutorial-title-large">Aether Tutorial</h1>

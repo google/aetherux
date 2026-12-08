@@ -173,25 +173,28 @@ struct OverviewHubScreen: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 8) {
+      VStack(spacing: 0) {
         HStack(spacing: 8) {
-          AsyncImage(
-            url: URL(
-              string: colorScheme == .dark
-                ? "/images/aetherux_logo_white.svg"
-                : "/images/aetherux_logo_black.svg")
-          )
-          .frame(width: 132, height: 22)
-          .accessibilityLabel("AetherUX")
-        }
-        .onTapGesture {
-          router.push("/swiftui/index")
-        }
+          HStack(spacing: 8) {
+            AsyncImage(
+              url: URL(
+                string: colorScheme == .dark
+                  ? "/images/aetherux_logo_white.svg"
+                  : "/images/aetherux_logo_black.svg")
+            )
+            .frame(width: 132, height: 22)
+            .accessibilityLabel("AetherUX")
+          }
+          .onTapGesture {
+            router.push("/swiftui/index")
+          }
 
-        Text("Tutorial overview")
-          .tutorialHeaderSubtitle()
+          Text("Tutorial overview")
+            .tutorialHeaderSubtitle()
 
-        Spacer()
+          Spacer()
+        }
+        .tutorialColumn()
       }
       .padding(16)
       .frame(maxWidth: .infinity)
@@ -244,6 +247,7 @@ struct OverviewHubScreen: View {
           }
         }
         .padding(16)
+        .tutorialColumn()
       }
     }
     .tutorialScreenContainer()

@@ -39,157 +39,158 @@ class LayoutFundamentals extends StatelessWidget {
           ),
           Expanded(
             child: SingleChildScrollView(
-              padding: kScreenPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 16,
-                children: [
-                  TutorialCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 8,
-                      children: [
-                        Text(
-                          'Lesson 1: Layout primitives',
-                          style: theme.textTheme.headlineSmall,
-                        ),
-                        Text(
-                          'Learn the foundational building blocks of AetherUX layouts: Stack for vertical or horizontal arrangements, Box for borders and container styles, and typography weights.',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: theme.colorScheme.onSurfaceVariant,
-                            height: 1.5,
+              child: TutorialColumn(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 16,
+                  children: [
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 8,
+                        children: [
+                          Text(
+                            'Lesson 1: Layout primitives',
+                            style: theme.textTheme.headlineSmall,
                           ),
-                        ),
-                      ],
+                          Text(
+                            'Learn the foundational building blocks of AetherUX layouts: Stack for vertical or horizontal arrangements, Box for borders and container styles, and typography weights.',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: theme.colorScheme.onSurfaceVariant,
+                              height: 1.5,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  Text('Layout structures', style: theme.textTheme.titleLarge),
-                  TutorialCard(
-                    borderRadius: kSubtleBorderRadius,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 8,
-                      children: [
-                        const Text(
-                          'Horizontal stack (row layout)',
-                          style: kSectionSubtitleStyle,
-                        ),
-                        Row(
-                          spacing: 12,
-                          children: [
-                            Container(
-                              width: 60,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEF4444),
-                                borderRadius: BorderRadius.circular(6),
+                    Text('Layout structures', style: theme.textTheme.titleLarge),
+                    TutorialCard(
+                      borderRadius: kSubtleBorderRadius,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 8,
+                        children: [
+                          const Text(
+                            'Horizontal stack (row layout)',
+                            style: kSectionSubtitleStyle,
+                          ),
+                          Row(
+                            spacing: 12,
+                            children: [
+                              Container(
+                                width: 60,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEF4444),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
                               ),
-                            ),
-                            Container(
-                              width: 60,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF3B82F6),
-                                borderRadius: BorderRadius.circular(6),
+                              Container(
+                                width: 60,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF3B82F6),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
                               ),
-                            ),
-                            Container(
-                              width: 60,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF10B981),
-                                borderRadius: BorderRadius.circular(6),
+                              Container(
+                                width: 60,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  TutorialCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 12,
-                      children: [
-                        const Text(
-                          'Style box containers',
-                          style: kCardTitleStyle,
-                        ),
-                        ClipRRect(
-                          borderRadius: kSubtleBorderRadius,
-                          child: Container(
-                            width: double.infinity,
-                            height: 120,
-                            color: const Color(0xFFCBD5E1),
-                            child: Image.asset(
-                              '/images/bath.png',
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 12,
+                        children: [
+                          const Text(
+                            'Style box containers',
+                            style: kCardTitleStyle,
+                          ),
+                          ClipRRect(
+                            borderRadius: kSubtleBorderRadius,
+                            child: Container(
                               width: double.infinity,
                               height: 120,
-                              fit: BoxFit.cover,
-                              semanticLabel:
-                                  'Scenic view of the historic Roman Baths',
+                              color: const Color(0xFFCBD5E1),
+                              child: Image.asset(
+                                '/images/bath.png',
+                                width: double.infinity,
+                                height: 120,
+                                fit: BoxFit.cover,
+                                semanticLabel:
+                                    'Scenic view of the historic Roman Baths',
+                              ),
                             ),
                           ),
-                        ),
-                        Text(
-                          'A Box acts as a generic layout container. By setting borders, padding, shadows, and clipBounds, you can build cards that match native platform styling.',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: theme.colorScheme.onSurfaceVariant,
-                            height: 1.5,
+                          Text(
+                            'A Box acts as a generic layout container. By setting borders, padding, shadows, and clipBounds, you can build cards that match native platform styling.',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: theme.colorScheme.onSurfaceVariant,
+                              height: 1.5,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  TutorialCard(
-                    borderRadius: kSubtleBorderRadius,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 8,
-                      children: [
-                        const Text(
-                          'Format text and font sizes',
-                          style: kSectionSubtitleStyle,
-                        ),
-                        Text(
-                          'Headline (2xl / bold)',
-                          style: TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                            height: 1.25,
-                            color: theme.colorScheme.primary,
+                    TutorialCard(
+                      borderRadius: kSubtleBorderRadius,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 8,
+                        children: [
+                          const Text(
+                            'Format text and font sizes',
+                            style: kSectionSubtitleStyle,
                           ),
-                        ),
-                        Text(
-                          'Subheadline (lg / semibold)',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                            height: 1.375,
-                            color: theme.colorScheme.onSurface,
+                          Text(
+                            'Headline (2xl / bold)',
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold,
+                              height: 1.25,
+                              color: theme.colorScheme.primary,
+                            ),
                           ),
-                        ),
-                        Text(
-                          'Body text (base / regular)',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w400,
-                            height: 1.5,
-                            color: theme.colorScheme.onSurface,
+                          Text(
+                            'Subheadline (lg / semibold)',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              height: 1.375,
+                              color: theme.colorScheme.onSurface,
+                            ),
                           ),
-                        ),
-                        Text(
-                          'Caption or secondary metadata (xs / muted)',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w500,
+                          Text(
+                            'Body text (base / regular)',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w400,
+                              height: 1.5,
+                              color: theme.colorScheme.onSurface,
+                            ),
                           ),
-                        ),
-                      ],
+                          Text(
+                            'Caption or secondary metadata (xs / muted)',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

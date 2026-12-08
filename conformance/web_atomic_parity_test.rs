@@ -422,10 +422,18 @@ window.addEventListener('load', () => {{
 }
 
 /// Deliberate differences from the browser's cascade, which follow native semantics.
-fn known_difference(prop: &str, native: &str, atomic: &str) -> bool {
+fn known_difference(prop: &str, native: &str, atomic: &str, atomic_align_self: &str) -> bool {
     // A growing flex item may shrink below its content on Android and iOS, so the resolved
     // style carries `min-width/min-height: 0` with any `flex-grow` (README §flex).
-    (prop == "min-width" || prop == "min-height") && native == "auto" && atomic == "0px"
+    ((prop == "min-width" || prop == "min-height") && native == "auto" && atomic == "0px")
+        // `align-self: center` renders as `.ae-self-center`, which also sets `justify-self:
+        // center` when it is unset, as the native cascade does (core/src/computed.rs Rule 7,
+        // core/layout_solver/README.md); the browser's cascade of an authored class sets only
+        // `align-self`.
+        || (prop == "justify-self"
+            && native == "auto"
+            && atomic == "center"
+            && atomic_align_self == "center")
 }
 
 #[test]
@@ -469,7 +477,7 @@ fn atomic_classes_compute_like_the_native_cascade() {
             compared += 1;
             for prop in PROPERTIES {
                 let (n, a) = (&n_props[*prop], &a_props[*prop]);
-                if n != a && !known_difference(prop, n, a) {
+                if n != a && !known_difference(prop, n, a, &a_props["align-self"]) {
                     diffs.push(format!("{name} #{id} {prop}: native `{n}`, atomic `{a}`"));
                 }
             }

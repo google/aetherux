@@ -241,6 +241,7 @@ struct TodoMVCScreen: View {
       }
       .padding(16)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .tutorialColumn()
     }
     .tutorialScreenContainer()
     .background(AetherTheme.colors.surface)

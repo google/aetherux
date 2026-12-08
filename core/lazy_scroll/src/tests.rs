@@ -41,6 +41,12 @@ struct MockNode {
     full_width: bool,
     height: Option<Length>,
     max_height: Option<Length>,
+    min_width: Option<Length>,
+    max_width: Option<Length>,
+    align_self: String,
+    content_box: bool,
+    positioned: bool,
+    has_class: bool,
     image_width: i32,
     image_height: i32,
     flex_grow: f32,
@@ -133,6 +139,22 @@ impl Tree {
         if node.max_height.is_some() {
             f |= RENDER_FLAG_HAS_MIN_MAX_HEIGHT;
         }
+        if node.min_width.is_some() || node.max_width.is_some() {
+            f |= RENDER_FLAG_HAS_SIZE_CONSTRAINTS
+                | RENDER_FLAG_HAS_MIN_MAX_WIDTH
+                | RENDER_FLAG_HAS_LAYOUT_STYLE;
+        }
+        if !node.align_self.is_empty() {
+            f |= RENDER_FLAG_HAS_ALIGN_SELF
+                | RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT
+                | RENDER_FLAG_HAS_LAYOUT_STYLE;
+        }
+        if node.positioned {
+            f |= RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT | RENDER_FLAG_HAS_LAYOUT_STYLE;
+        }
+        if node.has_class {
+            f |= RENDER_FLAG_HAS_CLASS_SELECTORS;
+        }
         if node.flex_grow > 0.0 || node.flex_shrink.is_some() || node.aspect_ratio > 0.0 {
             f |= RENDER_FLAG_HAS_ASPECT_RATIO_OR_FLEX | RENDER_FLAG_HAS_LAYOUT_STYLE;
         }
@@ -189,6 +211,21 @@ impl LazyScrollHost for Tree {
     }
     fn max_height(&self, n: usize) -> Option<Length> {
         self.nodes[n].max_height
+    }
+    fn min_width(&self, n: usize) -> Option<Length> {
+        self.nodes[n].min_width
+    }
+    fn max_width(&self, n: usize) -> Option<Length> {
+        self.nodes[n].max_width
+    }
+    fn align_self(&self, n: usize) -> Cow<'_, str> {
+        Cow::Borrowed(&self.nodes[n].align_self)
+    }
+    fn is_content_box(&self, n: usize) -> bool {
+        self.nodes[n].content_box
+    }
+    fn is_positioned(&self, n: usize) -> bool {
+        self.nodes[n].positioned
     }
     fn image_width(&self, n: usize) -> i32 {
         self.nodes[n].image_width
@@ -672,6 +709,21 @@ fn hidden_without_visibility_flag_is_not_read() {
         fn max_height(&self, n: usize) -> Option<Length> {
             self.0.max_height(n)
         }
+        fn min_width(&self, n: usize) -> Option<Length> {
+            self.0.min_width(n)
+        }
+        fn max_width(&self, n: usize) -> Option<Length> {
+            self.0.max_width(n)
+        }
+        fn align_self(&self, n: usize) -> Cow<'_, str> {
+            self.0.align_self(n)
+        }
+        fn is_content_box(&self, n: usize) -> bool {
+            self.0.is_content_box(n)
+        }
+        fn is_positioned(&self, n: usize) -> bool {
+            self.0.is_positioned(n)
+        }
         fn image_width(&self, n: usize) -> i32 {
             self.0.image_width(n)
         }
@@ -834,5 +886,70 @@ fn allow_lists_match_android() {
     assert_eq!(HOISTABLE_WRAPPER_FLAGS, bits(&[0, 11, 12, 25, 27, 34, 39, 40]));
     assert_eq!(FLATTENABLE_CHILD_STACK_FLAGS, bits(&[11, 25, 27, 34, 39, 40]));
     assert_eq!(SPLICEABLE_EACH_FLAGS, bits(&[11, 23, 24, 27, 28, 29, 34, 40]));
+    assert_eq!(CENTERED_COLUMN_WRAPPER_FLAGS, bits(&[0, 11, 12, 16, 25, 27, 34, 36, 39, 40]));
     assert_eq!(node_type_of(with_node_type(u64::MAX, NODE_TYPE_EACH)), NODE_TYPE_EACH);
+}
+
+/// `feed` whose wrapper is a centered reading column: `width: 100%; max-width:
+/// 760; align-self: center`, with the class it was styled by.
+fn centered_feed(tree: &mut Tree, rows: usize) -> (usize, usize, Vec<usize>) {
+    let (sv, wrapper, rows) = feed(tree, rows);
+    let w = tree.m(wrapper);
+    w.full_width = true;
+    w.max_width = Some(Length::Dp(760.0));
+    w.align_self = "center".to_string();
+    w.has_class = true;
+    (sv, wrapper, rows)
+}
+
+#[test]
+fn centered_column_wrapper_is_hoisted_with_an_item_cap() {
+    let mut t = Tree::default();
+    let (sv, wrapper, rows) = centered_feed(&mut t, 10);
+    let p = decide(&t, sv).unwrap();
+    assert_eq!(p.wrapper, Some(wrapper));
+    assert_eq!(nodes(&p), rows);
+    // `border-box`: the 760 dp column less its 16 dp side padding.
+    assert_eq!(p.item_max_width_dp, Some(728.0));
+    assert_eq!(p.content_padding(false).left, 16.0);
+
+    t.m(wrapper).content_box = true;
+    assert_eq!(decide(&t, sv).unwrap().item_max_width_dp, Some(760.0));
+}
+
+#[test]
+fn full_width_wrapper_has_no_item_cap() {
+    let mut t = Tree::default();
+    let (sv, _, _) = feed(&mut t, 10);
+    assert_eq!(decide(&t, sv).unwrap().item_max_width_dp, None);
+}
+
+#[test]
+fn centered_column_needs_center_alignment_and_a_dp_max_width() {
+    for edit in [
+        (|m: &mut MockNode| m.align_self = "flex-start".to_string()) as fn(&mut MockNode),
+        |m| m.align_self.clear(),
+        |m| m.max_width = Some(Length::Fraction(0.8)),
+        |m| m.min_width = Some(Length::Dp(200.0)),
+        |m| m.positioned = true,
+        |m| m.height = Some(Length::Dp(400.0)),
+        |m| m.max_height = Some(Length::Dp(400.0)),
+        |m| m.padding.right = Some(Length::Dp(24.0)),
+        |m| m.extra_flags |= RENDER_FLAG_HAS_BACKGROUND_COLOR,
+    ] {
+        let mut t = Tree::default();
+        let (sv, wrapper, _) = centered_feed(&mut t, 10);
+        edit(t.m(wrapper));
+        assert_eq!(decide(&t, sv).map(|p| p.len()), Err(Keep::NotHoistableWrapper));
+    }
+}
+
+#[test]
+fn align_self_alone_does_not_make_a_wrapper_hoistable() {
+    // Without a max width, a centered wrapper is as wide as its content, which
+    // a lazy list cannot reproduce.
+    let mut t = Tree::default();
+    let (sv, wrapper, _) = feed(&mut t, 10);
+    t.m(wrapper).align_self = "center".to_string();
+    assert_eq!(decide(&t, sv).map(|p| p.len()), Err(Keep::NotHoistableWrapper));
 }

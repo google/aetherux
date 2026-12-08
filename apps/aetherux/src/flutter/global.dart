@@ -45,6 +45,32 @@ const TextStyle kNavButtonTextStyle = TextStyle(
   fontWeight: FontWeight.w600,
 );
 
+/// A tutorial page's content column (`.tutorial-column` in
+/// `styles/global.css`): full width on phones, centered at 760 on tablets and
+/// desktops.
+class TutorialColumn extends StatelessWidget {
+  final Widget child;
+  final EdgeInsets padding;
+
+  const TutorialColumn({
+    super.key,
+    required this.child,
+    this.padding = kScreenPadding,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        width: double.infinity,
+        constraints: const BoxConstraints(maxWidth: 760),
+        padding: padding,
+        child: child,
+      ),
+    );
+  }
+}
+
 /// Shared pure-Flutter card surface widget used across the Aether tutorial corpus.
 class TutorialCard extends StatelessWidget {
   final Widget child;

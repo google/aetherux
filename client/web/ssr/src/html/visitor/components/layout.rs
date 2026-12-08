@@ -821,6 +821,7 @@ impl<'a> SinglePassVisitor<'a> {
                 self.state_val,
                 &self.render_options,
                 self.vertical_scroll_depth > 0,
+                Some(&self.frozen_registry.web_styles().index),
             );
             for (range_id, window) in windows {
                 if !self.windowed_repeaters.contains_key(&range_id) {

@@ -52,7 +52,7 @@ export default function GesturesAnimations(props: any) {
         />
 
         <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-          <VStack style={{padding: 16, gap: 16}}>
+          <VStack className="tutorial-column" style={{padding: 16, gap: 16}}>
             {/* Lesson Intro Card */}
             <div
               style={{

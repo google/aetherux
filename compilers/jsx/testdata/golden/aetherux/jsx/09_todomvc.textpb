@@ -16,55 +16,23 @@ root {
       type: NODE_TYPE_STACK
       children {
         id: "n_MFdNfp"
-        type: NODE_TYPE_BUTTON
-        children {
-          id: "n_quV3jS"
-          type: NODE_TYPE_TEXT
-          text_value: "🏠 Tutorial"
-        }
-        actions {
-          trigger: "onClick"
-          commands {
-            type: COMMAND_TYPE_NAVIGATE
-            navigate_params {
-              screen_id: "/jsx/00_overview_hub"
-              prefetch_strategy: PREFETCH_STRATEGY_HOVER
-              transition: SCREEN_TRANSITION_FADE
-            }
-          }
-        }
-        variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
-        a11y_role: "button"
-        layout_style {
-          text_style {
-            font_size {
-              token_key: "text-xs"
-            }
-            font_weight: 600
-          }
-        }
-        class_selectors: "tutorial-nav-pill"
-      }
-      children {
-        id: "n_uZPh6t"
         type: NODE_TYPE_STACK
         children {
-          id: "n_8PwxaW"
+          id: "n_quV3jS"
           type: NODE_TYPE_BUTTON
           children {
-            id: "n_uFAU71"
+            id: "n_uZPh6t"
             type: NODE_TYPE_TEXT
-            text_value: "◀ Previous"
+            text_value: "🏠 Tutorial"
           }
           actions {
             trigger: "onClick"
             commands {
               type: COMMAND_TYPE_NAVIGATE
               navigate_params {
-                screen_id: "/jsx/08_rich_third_party_views"
+                screen_id: "/jsx/00_overview_hub"
                 prefetch_strategy: PREFETCH_STRATEGY_HOVER
-                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                transition: SCREEN_TRANSITION_FADE
               }
             }
           }
@@ -82,46 +50,90 @@ root {
           class_selectors: "tutorial-nav-pill"
         }
         children {
-          id: "n_8viabu"
-          type: NODE_TYPE_BUTTON
+          id: "n_8PwxaW"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_uFAU71"
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_8viabu"
+              type: NODE_TYPE_TEXT
+              text_value: "◀ Previous"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/08_rich_third_party_views"
+                  prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                  transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
+          }
           children {
             id: "n_msURtK"
-            type: NODE_TYPE_TEXT
-            text_value: "Next ▶"
-          }
-          actions {
-            trigger: "onClick"
-            commands {
-              type: COMMAND_TYPE_NAVIGATE
-              navigate_params {
-                screen_id: "/jsx/10_device_integrations"
-                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
-                transition: SCREEN_TRANSITION_SLIDE_LEFT
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_IDdBph"
+              type: NODE_TYPE_TEXT
+              text_value: "Next ▶"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/10_device_integrations"
+                  prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                  transition: SCREEN_TRANSITION_SLIDE_LEFT
+                }
               }
             }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
           }
-          variant: COMPONENT_VARIANT_GHOST
-          size: COMPONENT_SIZE_SM
-          a11y_role: "button"
           layout_style {
-            text_style {
-              font_size {
-                token_key: "text-xs"
-              }
-              font_weight: 600
+            gap {
+              dp: 8.0
             }
+            direction: STACK_DIRECTION_HORIZONTAL
+            align_items: CSS_ALIGN_CENTER
           }
-          class_selectors: "tutorial-nav-pill"
         }
         layout_style {
-          gap {
-            dp: 8.0
-          }
           direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
           align_items: CSS_ALIGN_CENTER
         }
+        class_selectors: "tutorial-header-row"
+        class_selectors: "tutorial-column"
+        class_selectors: "_c_2DlP8q"
       }
-      lfh: "lfh_cxoXfjl6v9K"
+      lfh: "lfh_9pHv5ZzFmUD"
       component_props {
         key: "component_name"
         value {
@@ -132,22 +144,20 @@ root {
         width {
           percentage: 1.0
         }
-        direction: STACK_DIRECTION_HORIZONTAL
-        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
-        align_items: CSS_ALIGN_CENTER
+        direction: STACK_DIRECTION_VERTICAL
       }
       class_selectors: "tutorial-header-container"
     }
     children {
-      id: "n_IDdBph"
+      id: "n_4NwlkO"
       type: NODE_TYPE_STACK
       children {
-        id: "n_4NwlkO"
+        id: "n_qXP5gl"
         children {
-          id: "n_qXP5gl"
+          id: "n_N87PbS"
           type: NODE_TYPE_STACK
           children {
-            id: "n_N87PbS"
+            id: "n_9iqz7p"
             type: NODE_TYPE_TEXT
             semantic_tag: SEMANTIC_TAG_H1
             text_value: "Lesson 9: TodoMVC application"
@@ -155,7 +165,7 @@ root {
             class_selectors: "tutorial-title-large"
           }
           children {
-            id: "n_9iqz7p"
+            id: "n_vsJj2W"
             type: NODE_TYPE_TEXT
             semantic_tag: SEMANTIC_TAG_P
             text_value: "Build a stateful TodoMVC application that demonstrates dynamic lists, local state updates, item filters, storage persistence, and badge counts using React Native components and zero-copy StyleSheet extraction."
@@ -213,9 +223,9 @@ root {
         }
       }
       children {
-        id: "n_vsJj2W"
+        id: "n_RD22Yt"
         children {
-          id: "n_RD22Yt"
+          id: "n_v8uW3u"
           type: NODE_TYPE_STACK
           children {
             id: "todo_main_input"
@@ -503,18 +513,18 @@ root {
         }
       }
       children {
-        id: "n_RiNFZ1"
+        id: "n_mN9j6X"
         type: NODE_TYPE_SCROLL_VIEW
         children {
-          id: "n_mN9j6X"
+          id: "n_0CQzbq"
           type: NODE_TYPE_STACK
           children {
-            id: "n_0CQzbq"
+            id: "n_57KMY1"
             type: NODE_TYPE_EACH
             children {
               id: "todo_item_box"
               children {
-                id: "n_IXs32u"
+                id: "n_NsmgP5"
                 type: NODE_TYPE_STACK
                 children {
                   id: "todo_checkbox"
@@ -709,7 +719,7 @@ root {
                 children {
                   id: "btn_delete_todo"
                   children {
-                    id: "n_e7zexd"
+                    id: "n_RXguBG"
                     type: NODE_TYPE_IMAGE
                     semantic_tag: SEMANTIC_TAG_IMG
                     url: "https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/delete/default/24px.svg"
@@ -998,10 +1008,10 @@ root {
       children {
         id: "todo_footer"
         children {
-          id: "n_kebD1U"
+          id: "n_GoumXr"
           type: NODE_TYPE_STACK
           children {
-            id: "n_GoumXr"
+            id: "n_BTA9aQ"
             children {
               id: "lbl_items_left"
               type: NODE_TYPE_TEXT
@@ -1242,16 +1252,16 @@ root {
             }
           }
           children {
-            id: "n_Y3ST6n"
+            id: "n_TyYFjM"
             type: NODE_TYPE_STACK
             children {
-              id: "n_TyYFjM"
+              id: "n_fJhpfj"
               type: NODE_TYPE_STACK
               children {
                 id: "btn_filter_all"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_benbsI"
+                  id: "n_xoFVof"
                   type: NODE_TYPE_TEXT
                   text_value: "All"
                 }
@@ -1306,7 +1316,7 @@ root {
                 id: "btn_filter_active"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_sTLHBE"
+                  id: "n_P44rxb"
                   type: NODE_TYPE_TEXT
                   text_value: "Active"
                 }
@@ -1361,7 +1371,7 @@ root {
                 id: "btn_filter_completed"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_zhJfSZ"
+                  id: "n_d7qvXs"
                   type: NODE_TYPE_TEXT
                   text_value: "Completed"
                 }
@@ -1421,7 +1431,7 @@ root {
               }
             }
             children {
-              id: "n_d7qvXs"
+              id: "n_QX7M1V"
               semantic_tag: SEMANTIC_TAG_DIV
               layout_style {
                 flex_grow: 1.0
@@ -1431,7 +1441,7 @@ root {
               id: "btn_clear_completed"
               type: NODE_TYPE_BUTTON
               children {
-                id: "n_uMP26o"
+                id: "n_8CwiaR"
                 type: NODE_TYPE_TEXT
                 text_value: "Clear completed"
               }
@@ -1728,6 +1738,7 @@ root {
         }
         direction: STACK_DIRECTION_VERTICAL
       }
+      class_selectors: "tutorial-column"
     }
     layout_style {
       width {

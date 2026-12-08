@@ -72,7 +72,7 @@ export default function OfflineResilienceDemo(props: OfflineScreenProps) {
           nextPath="15_async_resources"
         />
         <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-          <VStack style={{padding: 16, gap: 16}}>
+          <VStack className="tutorial-column" style={{padding: 16, gap: 16}}>
             {/* Lesson Intro Card */}
             <div
               style={{

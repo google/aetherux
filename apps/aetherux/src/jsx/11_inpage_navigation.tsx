@@ -37,7 +37,9 @@ export default function InPageNavigation(props: any) {
             borderBottom: '1px solid var(--color-border)',
             zIndex: 10,
           }}>
-          <HStack style={{gap: 12, alignItems: 'center', flexWrap: 'wrap'}}>
+          <HStack
+            className="tutorial-column"
+            style={{gap: 12, alignItems: 'center', flexWrap: 'wrap'}}>
             <span
               style={{
                 fontWeight: 'bold',
@@ -88,7 +90,7 @@ export default function InPageNavigation(props: any) {
 
         {/* Content Scroll Area */}
         <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-          <VStack style={{padding: 16, gap: 24}}>
+          <VStack className="tutorial-column" style={{padding: 16, gap: 24}}>
             {/* Lesson Intro Card */}
             <div
               style={{

@@ -4912,6 +4912,17 @@ final class _NodeWidgetState extends State<NodeWidget> {
               child: childWidget,
             );
           }
+          if (plan.itemMaxWidthDp > 0) {
+            // A centered column wrapper: the item is as wide as the column
+            // allows, at most its cap, and centered like the eager column.
+            childWidget = Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: plan.itemMaxWidthDp),
+                child: SizedBox(width: double.infinity, child: childWidget),
+              ),
+            );
+          }
           if (item.topGapDp > 0) {
             return Padding(
               padding: EdgeInsets.only(top: item.topGapDp),

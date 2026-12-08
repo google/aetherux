@@ -67,244 +67,245 @@ class _ScrollRepeatingFeedsState extends State<ScrollRepeatingFeeds> {
           ),
           Expanded(
             child: SingleChildScrollView(
-              padding: kScreenPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 16,
-                children: [
-                  TutorialCard(
-                    child: Column(
+              child: TutorialColumn(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 16,
+                  children: [
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 8,
+                        children: [
+                          Text(
+                            'Lesson 5: Repeated feeds and lists',
+                            style: theme.textTheme.headlineSmall,
+                          ),
+                          Text(
+                            'Learn how to render dynamic lists using the repeat_items layout loop. Type in the field below to filter list items in real time.',
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 8,
                       children: [
                         Text(
-                          'Lesson 5: Repeated feeds and lists',
-                          style: theme.textTheme.headlineSmall,
+                          'Server-side static feed (unfiltered)',
+                          style: theme.textTheme.titleLarge,
                         ),
-                        Text(
-                          'Learn how to render dynamic lists using the repeat_items layout loop. Type in the field below to filter list items in real time.',
-                          style: theme.textTheme.bodyMedium,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 12,
+                          children: [
+                            for (final item in widget.newsFeed)
+                              Container(
+                                key: ValueKey(item.id),
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.surfaceContainerLow,
+                                  borderRadius: kCardBorderRadius,
+                                  border: Border.all(
+                                    color: theme.colorScheme.outlineVariant,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  spacing: 8,
+                                  children: [
+                                    Row(
+                                      spacing: 8,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: theme
+                                                .colorScheme
+                                                .tertiaryContainer,
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            item.category,
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.bold,
+                                                  color:
+                                                      theme.colorScheme.tertiary,
+                                                ),
+                                          ),
+                                        ),
+                                        Text(
+                                          item.source,
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                        const Spacer(),
+                                        Text(
+                                          item.time,
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                      ],
+                                    ),
+                                    Text(
+                                      item.title,
+                                      style: theme.textTheme.bodyMedium?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                        color: theme.colorScheme.onSurface,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 8,
-                    children: [
-                      Text(
-                        'Server-side static feed (unfiltered)',
-                        style: theme.textTheme.titleLarge,
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 12,
-                        children: [
-                          for (final item in widget.newsFeed)
-                            Container(
-                              key: ValueKey(item.id),
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.surfaceContainerLow,
-                                borderRadius: kCardBorderRadius,
-                                border: Border.all(
-                                  color: theme.colorScheme.outlineVariant,
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                spacing: 8,
-                                children: [
-                                  Row(
-                                    spacing: 8,
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: theme
-                                              .colorScheme
-                                              .tertiaryContainer,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          item.category,
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.bold,
-                                                color:
-                                                    theme.colorScheme.tertiary,
-                                              ),
-                                        ),
-                                      ),
-                                      Text(
-                                        item.source,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                      const Spacer(),
-                                      Text(
-                                        item.time,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                                  Text(
-                                    item.title,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                      color: theme.colorScheme.onSurface,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  Column(
-                    spacing: 8,
-                    children: [
-                      Text(
-                        'Client-side dynamic repeater feed (real-time filter)',
-                        style: theme.textTheme.titleLarge,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: TextField(
-                          controller: TextEditingController(text: searchQuery),
-                          decoration: const InputDecoration(
-                            hintText: 'Filter feed items',
-                          ),
-                          onChanged: (val) => setState(() => searchQuery = val),
+                    Column(
+                      spacing: 8,
+                      children: [
+                        Text(
+                          'Client-side dynamic repeater feed (real-time filter)',
+                          style: theme.textTheme.titleLarge,
                         ),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 12,
-                        children: [
-                          for (final item in widget.newsFeed.where(
-                            (item) =>
-                                searchQuery.isEmpty ||
-                                item.title.toLowerCase().contains(
-                                  searchQuery.toLowerCase(),
-                                ) ||
-                                item.source.toLowerCase().contains(
-                                  searchQuery.toLowerCase(),
+                        Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: TextField(
+                            controller: TextEditingController(text: searchQuery),
+                            decoration: const InputDecoration(
+                              hintText: 'Filter feed items',
+                            ),
+                            onChanged: (val) => setState(() => searchQuery = val),
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 12,
+                          children: [
+                            for (final item in widget.newsFeed.where(
+                              (item) =>
+                                  searchQuery.isEmpty ||
+                                  item.title.toLowerCase().contains(
+                                    searchQuery.toLowerCase(),
+                                  ) ||
+                                  item.source.toLowerCase().contains(
+                                    searchQuery.toLowerCase(),
+                                  ),
+                            ))
+                              Container(
+                                key: ValueKey(item.id),
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.surfaceContainer,
+                                  borderRadius: kCardBorderRadius,
+                                  border: Border.all(
+                                    color: theme.colorScheme.outlineVariant,
+                                  ),
                                 ),
-                          ))
-                            Container(
-                              key: ValueKey(item.id),
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.surfaceContainer,
-                                borderRadius: kCardBorderRadius,
-                                border: Border.all(
-                                  color: theme.colorScheme.outlineVariant,
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                spacing: 8,
-                                children: [
-                                  Row(
-                                    spacing: 8,
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: theme
-                                              .colorScheme
-                                              .primaryContainer,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  spacing: 8,
+                                  children: [
+                                    Row(
+                                      spacing: 8,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: theme
+                                                .colorScheme
+                                                .primaryContainer,
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            item.category,
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.bold,
+                                                  color:
+                                                      theme.colorScheme.primary,
+                                                ),
                                           ),
                                         ),
-                                        child: Text(
-                                          item.category,
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.bold,
-                                                color:
-                                                    theme.colorScheme.primary,
-                                              ),
+                                        Text(
+                                          item.source,
+                                          style: theme.textTheme.bodySmall,
                                         ),
-                                      ),
-                                      Text(
-                                        item.source,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                      const Spacer(),
-                                      Text(
-                                        item.time,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                                  Text(
-                                    item.title,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                      color: theme.colorScheme.onSurface,
+                                        const Spacer(),
+                                        Text(
+                                          item.time,
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(6),
-                                    child: Image.network(
-                                      item.imageUrl,
-                                      semanticLabel: item.title,
-                                      width: double.infinity,
-                                      height: 100,
-                                      fit: BoxFit.cover,
+                                    Text(
+                                      item.title,
+                                      style: theme.textTheme.bodyMedium?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                        color: theme.colorScheme.onSurface,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Image.network(
+                                        item.imageUrl,
+                                        semanticLabel: item.title,
+                                        width: double.infinity,
+                                        height: 100,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Column(
-                          spacing: 8,
-                          children: [
-                            Text(
-                              'Scroll-triggered lazy subcomponent',
-                              style: theme.textTheme.titleLarge,
-                            ),
-                            FutureBuilder<bool>(
-                              future: Future.value(true),
-                              builder: (context, snapshot) {
-                                if (snapshot.connectionState ==
-                                    ConnectionState.waiting) {
-                                  return Container(
-                                    width: double.infinity,
-                                    height: 140,
-                                    decoration: BoxDecoration(
-                                      color:
-                                          theme.colorScheme.surfaceContainerLow,
-                                      borderRadius: kCardBorderRadius,
-                                    ),
-                                  );
-                                }
-                                return const LazyFeedItem();
-                              },
-                            ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Column(
+                            spacing: 8,
+                            children: [
+                              Text(
+                                'Scroll-triggered lazy subcomponent',
+                                style: theme.textTheme.titleLarge,
+                              ),
+                              FutureBuilder<bool>(
+                                future: Future.value(true),
+                                builder: (context, snapshot) {
+                                  if (snapshot.connectionState ==
+                                      ConnectionState.waiting) {
+                                    return Container(
+                                      width: double.infinity,
+                                      height: 140,
+                                      decoration: BoxDecoration(
+                                        color:
+                                            theme.colorScheme.surfaceContainerLow,
+                                        borderRadius: kCardBorderRadius,
+                                      ),
+                                    );
+                                  }
+                                  return const LazyFeedItem();
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

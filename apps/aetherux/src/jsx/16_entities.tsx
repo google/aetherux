@@ -67,7 +67,7 @@ export default function GlobalEntitiesDemo() {
       <VStack className="tutorial-screen-container">
         <TutorialHeader prevPath="15_async_resources" nextPath="17_i18n" />
         <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-          <VStack style={{padding: 16, gap: 16}}>
+          <VStack className="tutorial-column" style={{padding: 16, gap: 16}}>
             {/* Lesson Intro Card */}
             <div
               style={{

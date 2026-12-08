@@ -43,7 +43,7 @@ export default function InternationalizationDemo() {
           nextLabel={t('i18n_demo.nav_next')}
         />
         <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-          <VStack style={{padding: 16, gap: 16}}>
+          <VStack className="tutorial-column" style={{padding: 16, gap: 16}}>
             {/* Lesson intro */}
             <VStack className="tutorial-card-surface" style={{gap: 8}}>
               <h1 className="tutorial-title-large">{t('i18n_demo.title')}</h1>

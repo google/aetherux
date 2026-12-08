@@ -243,6 +243,7 @@ class VerifyDartParityTest(unittest.TestCase):
       self.assertIsNotNone(tokens_pb, "Missing apps/aetherux dist tokens.pb")
       observed: dict[str, dict[str, int]] = {}
       samples: dict[str, list[dict[str, str]]] = {}
+      column_jobs: dict[str, str] = {}
       for stem, label in ROUTES:
         with self.subTest(route=stem, label=label):
           dart_file = os.path.join(hermetic_flutter_dir, f"{stem}.dart")
@@ -293,6 +294,9 @@ class VerifyDartParityTest(unittest.TestCase):
           prims = ui_parity.render_primitives(
               {"jsx": jsx_golden_pb, "flutter": out_pb}, tmp_dir, tokens_pb
           )
+          if ui_parity.is_tutorial_route(stem):
+            column_jobs[f"jsx/{stem}"] = jsx_golden_pb
+            column_jobs[f"flutter/{stem}"] = out_pb
           diffs = ui_parity.diff_screens_rendered(
               jsx_screen,
               dart_screen,
@@ -330,6 +334,11 @@ class VerifyDartParityTest(unittest.TestCase):
           ),
           samples,
       )
+
+      # The tutorial pages' centered reading column, at desktop width (the
+      # parity render above is phone-width, where a column and a full-width
+      # page look the same).
+      ui_parity.check_tutorial_column(self, column_jobs, tmp_dir, tokens_pb)
 
       # Verify blank template `index.dart` in a hermetic dir without .tsx files
       orig_blank_src = os.path.join(

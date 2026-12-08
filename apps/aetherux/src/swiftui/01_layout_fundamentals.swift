@@ -114,6 +114,7 @@ struct LayoutFundamentalsScreen: View {
           }
         }
         .padding(16)
+        .tutorialColumn()
       }
     }
     .tutorialScreenContainer()

@@ -1814,12 +1814,12 @@ class AetherHostLayoutParityTest : AetherHostTestBase() {
   // as `#id` paint server references and drop, so neither drew anything on mobile.
   @Test
   fun testGoldenBarChartSvgPaints() {
-    assertThat(probeGoldenSvgBox("n_JIDH5P")).isGreaterThan(100)
+    assertThat(probeGoldenSvgBox("n_nykXai")).isGreaterThan(100)
   }
 
   @Test
   fun testGoldenPulseSvgPaints() {
-    assertThat(probeGoldenSvgBox("n_iM5EeO")).isGreaterThan(100)
+    assertThat(probeGoldenSvgBox("n_EWooal")).isGreaterThan(100)
   }
 
   /**
@@ -2016,21 +2016,21 @@ class AetherHostLayoutParityTest : AetherHostTestBase() {
     // row keeps its authored shape.
     val ids =
       setOf(
-        "n_fTmfIb",
         "n_TJ3vME",
         "n_WDH1b2",
         "n_iNZL6z",
         "n_EYiv26",
         "n_18BeXD",
-        "n_JtcIOH",
+        "n_niTYTa",
         "n_5DvsKe",
+        "n_rNOcFL",
       )
     fun tag(n: com.google.aetherux.protocol.UINode): com.google.aetherux.protocol.UINode {
       val b = n.toBuilder()
       if (n.id in ids) b.setTestId(n.id)
       b.clearChildren()
       for (c in n.childrenList) {
-        if (dropTitle && c.id == "n_WDH1b2") continue
+        if (dropTitle && c.id == "n_iNZL6z") continue
         b.addChildren(tag(c))
       }
       return b.build()
@@ -2072,12 +2072,12 @@ class AetherHostLayoutParityTest : AetherHostTestBase() {
       // The rows the assertions read, each of which must be on screen (the second row only with
       // its title).
       val rowsNeeded = if (dropTitle) 1 else 2
-      val checkedIds = listOf("n_fTmfIb", "n_TJ3vME", "n_iNZL6z", "n_5DvsKe")
+      val checkedIds = listOf("n_TJ3vME", "n_WDH1b2", "n_EYiv26", "n_rNOcFL")
       // The catalog is below the fold: scroll the screen's ScrollView to its end. Content above it
       // can still grow after the first pass (an image or a resource settling), which moves the end:
       // scroll again until the scroll range stops changing, or the row is left cut off at the
       // viewport's bottom edge.
-      val scroll = checkNotNull(ScrollRegistry.getNodeScrollTarget("n_NicFEK", vs))
+      val scroll = checkNotNull(ScrollRegistry.getNodeScrollTarget("n_r7TVJd", vs))
       var lastExtent = -1
       for (attempt in 0 until 10) {
         var extent = 0
@@ -2100,10 +2100,10 @@ class AetherHostLayoutParityTest : AetherHostTestBase() {
         if (extent == lastExtent && checkedIds.all { laidOutBounds(it).size >= rowsNeeded }) break
         lastExtent = extent
       }
-      val rows = allBounds("n_fTmfIb")
-      val lefts = allBounds("n_TJ3vME")
-      val idBadgeRows = allBounds("n_iNZL6z")
-      val prices = allBounds("n_5DvsKe")
+      val rows = allBounds("n_TJ3vME")
+      val lefts = allBounds("n_WDH1b2")
+      val idBadgeRows = allBounds("n_EYiv26")
+      val prices = allBounds("n_rNOcFL")
       val row = rows[0]
       val left = lefts[0]
       val idBadgeRow = idBadgeRows[0]
@@ -2119,7 +2119,7 @@ class AetherHostLayoutParityTest : AetherHostTestBase() {
         // Row 1 ("Wireless Noise-Canceling Earbuds"): the single-line title + price + gaps exceed
         // the row width, so the left column shrinks to fit beside the nowrap price, wrapping the
         // title onto two lines and keeping "$129.99" flush inside the card.
-        val titles = allBounds("n_WDH1b2")
+        val titles = allBounds("n_iNZL6z")
         assertThat(prices[1].right).isWithin(2f).of(rows[1].right)
         assertThat(prices[1].left).isAtLeast(lefts[1].right)
         assertThat(titles[1].height).isGreaterThan(titles[0].height * 1.5f)

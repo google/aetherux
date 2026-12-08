@@ -384,6 +384,7 @@ struct InternationalizationScreen: View {
           .id("i18n-form")
         }
         .padding(16)
+        .tutorialColumn()
       }
     }
     .tutorialScreenContainer()

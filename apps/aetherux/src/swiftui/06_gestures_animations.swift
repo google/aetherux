@@ -195,6 +195,7 @@ struct GesturesAnimationsScreen: View {
           }
         }
         .padding(16)
+        .tutorialColumn()
       }
     }
     .tutorialScreenContainer()

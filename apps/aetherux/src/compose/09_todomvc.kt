@@ -74,7 +74,7 @@ fun TodoMvcScreen() {
 
     Column(
       verticalArrangement = Arrangement.spacedBy(16.dp),
-      modifier = Modifier.padding(16.dp).fillMaxSize().weight(1.0f),
+      modifier = Modifier.tutorialColumn().padding(16.dp).fillMaxSize().weight(1.0f),
     ) {
       // Lesson Intro Card
       Column(
