@@ -53,6 +53,11 @@ bazel build //client/web/runtime/plan:aether_runtime_builder
 (cd client/web/runtime && npm install)
 AETHER_RUNTIME_BUILDER=bazel-bin/client/web/runtime/plan/aether_runtime_builder make test-web
 
+# Dart formatting (CI pins Dart 3.14.3). Drop `--output=none
+# --set-exit-if-changed` to format the files in place.
+git ls-files -z '*.dart' |
+  xargs -0 dart format --language-version=latest --output=none --set-exit-if-changed
+
 # Everything through the standalone Bazel build (Bzlmod, see MODULE.bazel).
 # Install Bazelisk; it reads the Bazel version from .bazelversion. With the
 # Android SDK at ANDROID_HOME, this includes the Kotlin libraries and their

@@ -216,10 +216,11 @@ class _GlobalEntitiesDemoScreenState extends State<GlobalEntitiesDemoScreen> {
                                               name: 'USD',
                                             ).tryParse(shownPrice) ??
                                             50;
-                                        draftPrice = NumberFormat.simpleCurrency(
-                                          locale: 'en_US',
-                                          name: 'USD',
-                                        ).format(max(10, cur - 10));
+                                        draftPrice =
+                                            NumberFormat.simpleCurrency(
+                                              locale: 'en_US',
+                                              name: 'USD',
+                                            ).format(max(10, cur - 10));
                                       });
                                     },
                                     child: const Text('− \$10'),
@@ -250,10 +251,11 @@ class _GlobalEntitiesDemoScreenState extends State<GlobalEntitiesDemoScreen> {
                                               name: 'USD',
                                             ).tryParse(shownPrice) ??
                                             50;
-                                        draftPrice = NumberFormat.simpleCurrency(
-                                          locale: 'en_US',
-                                          name: 'USD',
-                                        ).format(cur + 10);
+                                        draftPrice =
+                                            NumberFormat.simpleCurrency(
+                                              locale: 'en_US',
+                                              name: 'USD',
+                                            ).format(cur + 10);
                                       });
                                     },
                                     child: const Text('+ \$10'),
@@ -286,8 +288,9 @@ class _GlobalEntitiesDemoScreenState extends State<GlobalEntitiesDemoScreen> {
                                   ),
                                 ],
                                 selected: {shownStatus},
-                                onSelectionChanged: (selection) =>
-                                    setState(() => draftStatus = selection.first),
+                                onSelectionChanged: (selection) => setState(
+                                  () => draftStatus = selection.first,
+                                ),
                               ),
                             ],
                           ),
@@ -312,7 +315,8 @@ class _GlobalEntitiesDemoScreenState extends State<GlobalEntitiesDemoScreen> {
                                       'Save to an endpoint that does not exist, so the change is rolled back.',
                                       style: TextStyle(
                                         fontSize: 12,
-                                        color: theme.colorScheme.onSurfaceVariant,
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
                                       ),
                                     ),
                                   ],

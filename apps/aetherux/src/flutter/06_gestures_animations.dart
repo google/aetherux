@@ -97,7 +97,10 @@ class _GesturesAnimationsScreenState extends State<GesturesAnimationsScreen> {
                         spacing: 12,
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Text('Tap gestures', style: theme.textTheme.titleSmall),
+                          Text(
+                            'Tap gestures',
+                            style: theme.textTheme.titleSmall,
+                          ),
                           SizedBox(
                             width: double.infinity,
                             child: Text(
@@ -253,7 +256,8 @@ class _GesturesAnimationsScreenState extends State<GesturesAnimationsScreen> {
                               for (final (idx, card) in cards.indexed)
                                 DragTarget<int>(
                                   key: ValueKey(idx),
-                                  onAcceptWithDetails: (_) => handleCardDrop(idx),
+                                  onAcceptWithDetails: (_) =>
+                                      handleCardDrop(idx),
                                   builder:
                                       (
                                         context,
@@ -297,8 +301,9 @@ class _GesturesAnimationsScreenState extends State<GesturesAnimationsScreen> {
                                               Text(
                                                 card,
                                                 style: kLabelBoldStyle.copyWith(
-                                                  color:
-                                                      theme.colorScheme.onSurface,
+                                                  color: theme
+                                                      .colorScheme
+                                                      .onSurface,
                                                 ),
                                               ),
                                               Text(

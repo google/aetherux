@@ -163,7 +163,8 @@ class _TodoMVCCardScreenState extends State<TodoMVCCardScreen> {
                               key: const ValueKey('todo_main_input'),
                               controller: todoInput,
                               decoration: const InputDecoration(
-                                hintText: 'What needs to be done? (Max 24 tasks)',
+                                hintText:
+                                    'What needs to be done? (Max 24 tasks)',
                               ),
                               onSubmitted: (_) => handleAddTodo(),
                             ),
@@ -208,9 +209,12 @@ class _TodoMVCCardScreenState extends State<TodoMVCCardScreen> {
                                         style: TextStyle(
                                           fontSize: 16,
                                           color: (item['completed'] as bool)
-                                              ? theme.colorScheme.onSurfaceVariant
+                                              ? theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant
                                               : theme.colorScheme.onSurface,
-                                          decoration: (item['completed'] as bool)
+                                          decoration:
+                                              (item['completed'] as bool)
                                               ? TextDecoration.lineThrough
                                               : TextDecoration.none,
                                         ),
@@ -308,7 +312,9 @@ class _TodoMVCCardScreenState extends State<TodoMVCCardScreen> {
                                           setState(() => filter = 'active'),
                                     ),
                                     ChoiceChip(
-                                      key: const ValueKey('btn_filter_completed'),
+                                      key: const ValueKey(
+                                        'btn_filter_completed',
+                                      ),
                                       label: const Text('Completed'),
                                       selected: filter == 'completed',
                                       side: BorderSide.none,

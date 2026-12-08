@@ -115,6 +115,26 @@ jobs:
           sh -n tools/testing/dist_smoke.sh
           bash -n bin/aether
 
+  # Every checked-in Dart file must be `dart format`-clean. The SDK is pinned
+  # so a new formatter release can't fail unchanged code. The sources are
+  # formatted at the SDK's current language version (the tall style): no pub
+  # package config is resolved here, and the Flutter packages' pubspec lower
+  # bounds predate language features their sources already use.
+  dart-format:
+    name: Dart format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: "3.14.3"
+      - name: Check formatting
+        run: |
+          git ls-files -z '*.dart' |
+            xargs -0 dart format --language-version=latest --output=none --set-exit-if-changed
+
   # The standalone Bazel build: builds `//...` and runs the tests
   # `.github/bazel_targets.txt` lists. The runner's Android SDK (ANDROID_HOME)
   # builds the Kotlin libraries and runs their Robolectric tests.
@@ -238,7 +258,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [web, python-tools, bazel, apple]
+    needs: [web, python-tools, dart-format, bazel, apple]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results

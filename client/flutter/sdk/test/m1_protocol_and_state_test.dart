@@ -248,7 +248,11 @@ Int64List _packedLazyPlan({
   }
 
   return Int64List.fromList([
-    items, 101, 102, items, observed.length,
+    items,
+    101,
+    102,
+    items,
+    observed.length,
     for (var i = 0; i < 12; i++) f32(double.nan),
     for (var i = 0; i < items; i++) ...[200 + i, 102, f32(0)],
     ...observed,
@@ -276,9 +280,8 @@ void main() {
         0.0,
       );
       expect(
-        decodePackedLazyScrollPlan(
-          _packedLazyPlan(items: 3, observed: [101]),
-        ).itemMaxWidthDp,
+        decodePackedLazyScrollPlan(_packedLazyPlan(items: 3, observed: [101]))
+            .itemMaxWidthDp,
         0.0,
       );
     });

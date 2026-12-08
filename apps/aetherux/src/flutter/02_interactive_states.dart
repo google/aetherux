@@ -149,7 +149,8 @@ class _InteractiveStatesState extends State<InteractiveStates> {
                                 decoration: const InputDecoration(
                                   hintText: 'Enter five-digit ZIP code',
                                 ),
-                                onChanged: (val) => setState(() => zipcode = val),
+                                onChanged: (val) =>
+                                    setState(() => zipcode = val),
                               ),
                               if (zipInvalid)
                                 Text(

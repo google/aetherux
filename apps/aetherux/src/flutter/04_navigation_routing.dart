@@ -64,11 +64,15 @@ class _NavigationRoutingState extends State<NavigationRouting> {
                       style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                       ),
-                      onPressed: () => setState(() => currentSubRoute = '/home'),
+                      onPressed: () =>
+                          setState(() => currentSubRoute = '/home'),
                       child: const Text('Back'),
                     ),
                     const Spacer(),
-                    Text('Sub-route details', style: theme.textTheme.titleLarge),
+                    Text(
+                      'Sub-route details',
+                      style: theme.textTheme.titleLarge,
+                    ),
                     const Spacer(),
                     const SizedBox(width: 60, height: 1),
                   ],
