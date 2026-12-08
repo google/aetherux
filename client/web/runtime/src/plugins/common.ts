@@ -496,8 +496,10 @@ export function resolveBasePathTarget(rawTarget: string): string {
   if (!rawTarget || typeof window === 'undefined') return rawTarget;
   const pathname = window.location?.pathname || '';
   const trimmed = rawTarget.trim();
-  // An in-page `<Router>` route (`router.push('details')`) stays as written.
-  if (trimmed && !trimmed.startsWith('/') && typeof document !== 'undefined') {
+  // An in-page `<Router>` route (`router.push('/details')` or
+  // `router.push('details')`) stays as written: it switches the sub-route in
+  // place, so it never becomes a page URL under the app's base path.
+  if (trimmed && typeof document !== 'undefined') {
     const cleanRouteAttr = trimmed.split(/[?#]/)[0];
     const escapedAttr =
       typeof CSS !== 'undefined' && typeof CSS.escape === 'function'

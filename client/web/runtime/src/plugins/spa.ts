@@ -1114,9 +1114,22 @@ export async function navigate(
     }
     return;
   }
-  const cleanPath = localizeHref(
-    resolveBasePathTarget(String(targetUrl).trim()),
-  );
+  // A route of the page's in-page `<Router>` (`router.push('/details')`)
+  // switches the sub-route in place. It is matched as written, before the base
+  // path and locale prefix rewrites, so it never becomes a page URL
+  // (`/site/es/details.html`) that the app does not have.
+  const rawTarget = String(targetUrl).trim();
+  const rawRoute = rawTarget.split(/[?#]/)[0];
+  if (
+    rawRoute &&
+    document.querySelector(
+      `[${AE.ATTR_ROUTER}] [${AE.ATTR_ROUTE}="${CSS.escape(rawRoute)}"]`,
+    )
+  ) {
+    switchInPageRoute(rawRoute, options?.replace, options?.isPopState);
+    return;
+  }
+  const cleanPath = localizeHref(resolveBasePathTarget(rawTarget));
   if (!cleanPath) return;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
@@ -1204,21 +1217,6 @@ export async function navigate(
 
   if (/^(https?:\/\/|mailto:|tel:)/.test(cleanPath)) {
     if (typeof window !== 'undefined') window.location.href = cleanPath;
-    return;
-  }
-
-  const matchingRouteEl = document.querySelector(
-    `[${AE.ATTR_ROUTER}] [${AE.ATTR_ROUTE}="${pathOnly || cleanPath}"]`,
-  );
-  if (matchingRouteEl) {
-    console.debug(
-      `📍 [Aether SPA] Found in-page sub-route for: "${pathOnly || cleanPath}"`,
-    );
-    switchInPageRoute(
-      pathOnly || cleanPath,
-      options?.replace,
-      options?.isPopState,
-    );
     return;
   }
 

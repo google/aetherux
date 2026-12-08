@@ -66,6 +66,14 @@ py_test(
     main = "docs_snippets_aether_test.py",
 )
 
+# Every translated page (es/, ja/, ar/, ...) keeps the English page's headings
+# and code blocks.
+py_test(
+    name = "docs_locale_parity_test",
+    srcs = ["docs_locale_parity_test.py"],
+    data = [_DOCS],
+)
+
 # --- Compose -----------------------------------------------------------------
 
 genrule(
