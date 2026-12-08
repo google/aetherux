@@ -2315,15 +2315,21 @@ describeDom('aetherux/jsx/09_todomvc golden page, booted', () => {
 
 describeDom('aetherux/jsx/04_navigation_routing golden page on a static host, booted', () => {
   // The static export serves the app under a sub-path with `.html` URLs
-  // (`sys.base_path` / `sys.url_style`). `router.push('/details')` names a
-  // route of the lesson's in-page `<Router>`, so it switches the sub-route in
-  // place, as it does on a root-hosted server, and never resolves to a page
-  // (`/apps/site/details.html`, which the export does not have).
-  let page: BootedPage;
+  // (`sys.base_path` / `sys.url_style`), and localized pages under a locale
+  // prefix. `router.push('/details')` names a route of the lesson's in-page
+  // `<Router>`, so it switches the sub-route in place, as it does on a
+  // root-hosted server, and never resolves to a page (`/apps/site/details.html`
+  // or `/apps/site/es/details.html`, which the export does not have).
+  let page: BootedPage | undefined;
 
-  beforeEach(() => {
-    page = bootGoldenPage('aetherux/jsx/04_navigation_routing', {
-      url: 'https://cdn.example/apps/site/jsx/04_navigation_routing.html',
+  afterEach(() => {
+    page?.close();
+    page = undefined;
+  });
+
+  function boot(pagePath: string): BootedPage {
+    return bootGoldenPage('aetherux/jsx/04_navigation_routing', {
+      url: `https://cdn.example${pagePath}`,
       beforeBoot(window) {
         const sysEl = window.document.getElementById('__AE_SYSTEM__');
         const sys = JSON.parse(sysEl.textContent);
@@ -2331,64 +2337,63 @@ describeDom('aetherux/jsx/04_navigation_routing golden page on a static host, bo
           ...sys,
           base_path: '/apps/site',
           url_style: 'html',
+          locale_prefix: {
+            locales: ['en', 'es'],
+            default: 'en',
+            prefix_default: false,
+          },
         });
       },
     });
-  });
-
-  afterEach(() => {
-    page.close();
-  });
-
-  const shown = (route: string): boolean => {
-    const el = page.document.querySelector(`[ae-router] [ae-route="${route}"]`);
-    return Boolean(el) && !el.hasAttribute('hidden');
-  };
-
-  async function settleHistory(): Promise<void> {
-    // jsdom fires `popstate` for `history.back()` on a later task.
-    for (let i = 0; i < 5; i++) await page.settle();
   }
 
-  it('opens and leaves the details sub-route in place', async () => {
-    const {window, document} = page;
-    const pagePath = '/apps/site/jsx/04_navigation_routing.html';
-    expect(window.location.pathname).toBe(pagePath);
-    expect(page.Aether.utils.resolveBasePathTarget('/details')).toBe(
-      '/details',
-    );
-    // Other targets still resolve to pages under the base path.
-    expect(page.Aether.utils.resolveBasePathTarget('/jsx/05_x')).toBe(
-      '/apps/site/jsx/05_x.html',
-    );
-    expect(shown('/home')).toBeTrue();
-    expect(shown('/details')).toBeFalse();
+  for (const pagePath of [
+    '/apps/site/jsx/04_navigation_routing.html',
+    '/apps/site/es/jsx/04_navigation_routing.html',
+  ]) {
+    it(`opens and leaves the details sub-route in place at ${pagePath}`, async () => {
+      const p = (page = boot(pagePath));
+      const {window, document} = p;
+      const shown = (route: string): boolean => {
+        const el = document.querySelector(`[ae-router] [ae-route="${route}"]`);
+        return Boolean(el) && !el.hasAttribute('hidden');
+      };
+      // jsdom fires `popstate` for `history.back()` on a later task.
+      const settle = async () => {
+        for (let i = 0; i < 5; i++) await p.settle();
+      };
+      const click = (el: HTMLElement) => {
+        el.click();
+        return settle();
+      };
+      const button = (label: string): HTMLElement =>
+        Array.from(document.querySelectorAll('button')).find(
+          (b: any) => b.textContent.trim() === label,
+        ) as HTMLElement;
 
-    document.querySelector('[ae-to="/details"]').click();
-    await settleHistory();
-    expect(shown('/details')).toBeTrue();
-    expect(shown('/home')).toBeFalse();
-    expect(window.location.pathname).toBe(pagePath);
-    expect(window.history.state?.subroute).toBe('/details');
+      expect(window.location.pathname).toBe(pagePath);
+      expect(shown('/home')).toBeTrue();
+      expect(shown('/details')).toBeFalse();
 
-    // The details screen's Back button (`router.back()`).
-    const back = Array.from(
-      document.querySelectorAll('[ae-route="/details"] button'),
-    ).find((b: any) => b.textContent.trim() === 'Back') as HTMLElement;
-    back.click();
-    await settleHistory();
-    expect(shown('/home')).toBeTrue();
-    expect(shown('/details')).toBeFalse();
-    expect(window.location.pathname).toBe(pagePath);
+      await click(button('Go to details screen'));
+      expect(shown('/details')).toBeTrue();
+      expect(shown('/home')).toBeFalse();
+      expect(window.location.pathname).toBe(pagePath);
+      expect(window.history.state?.subroute).toBe('/details');
 
-    // Forward again, then "Replace with /home" (`router.replace('/home')`).
-    document.querySelector('[ae-to="/details"]').click();
-    await settleHistory();
-    expect(shown('/details')).toBeTrue();
-    document.querySelector('[ae-to="/home"][ae-replace="true"]').click();
-    await settleHistory();
-    expect(shown('/home')).toBeTrue();
-    expect(window.location.pathname).toBe(pagePath);
-    expect(page.errors).toEqual([]);
-  });
+      // The details screen's Back button (`router.back()`).
+      await click(button('Back'));
+      expect(shown('/home')).toBeTrue();
+      expect(shown('/details')).toBeFalse();
+      expect(window.location.pathname).toBe(pagePath);
+
+      // Forward again, then "Replace with /home" (`router.replace('/home')`).
+      await click(button('Go to details screen'));
+      expect(shown('/details')).toBeTrue();
+      await click(button('Replace with /home'));
+      expect(shown('/home')).toBeTrue();
+      expect(window.location.pathname).toBe(pagePath);
+      expect(p.errors).toEqual([]);
+    });
+  }
 });

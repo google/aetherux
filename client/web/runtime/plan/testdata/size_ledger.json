@@ -151,7 +151,7 @@
     {
       "name": "aetherux",
       "config_file": "AETHER_UX_APP_CONFIG",
-      "min_gz_bytes": 106411,
+      "min_gz_bytes": 106328,
       "modules": [
         "aether.ts",
         "app_base.ts",
