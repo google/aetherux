@@ -215,8 +215,58 @@ pub fn lower_swiftui_modifiers(
             &mut out,
         );
     }
+    apply_motion_steps(steps, ctx, &mut out.inner);
 
     out
+}
+
+/// `.animation(_:value:)` and `.transition(_:)` as declarative transitions (STATE_SEMANTICS.md
+/// §17, §30): the view's paint properties animate on change with the animation's timing, and a
+/// transition's insertion / removal become its `enterFrom` / `exitTo`, timed by the view's
+/// animation when it has one, else by the platform spring.
+fn apply_motion_steps(
+    steps: &[ModifierStep<'_>],
+    ctx: &ExprLowerContext,
+    out: &mut LoweredModifier,
+) {
+    use crate::lower::motion::{self, ANIMATED_PROPERTIES};
+    let mut animation: Option<motion::Motion> = None;
+    for step in steps.iter().filter(|s| s.name == "animation") {
+        let Some(first) = step.args.first() else { continue };
+        if matches!(first.value, Expr::NilLit(_)) {
+            continue;
+        }
+        if let Some(m) = motion::motion_of_animation(&first.value, ctx) {
+            animation = Some(m);
+        }
+    }
+    let push = |out: &mut LoweredModifier, entry: String| {
+        if let Some((_, v)) = out.styles.iter_mut().find(|(k, _)| k == "transition") {
+            let inner = v.trim_matches('\'').to_string();
+            if !inner.split(", ").any(|e| e == entry) {
+                *v = format!("'{inner}, {entry}'");
+            }
+        } else {
+            out.styles.push(("transition".to_string(), format!("'{entry}'")));
+        }
+    };
+    if let Some(m) = &animation {
+        for p in ANIMATED_PROPERTIES {
+            push(out, m.css_entry(p));
+        }
+    }
+    for step in steps.iter().filter(|s| s.name == "transition") {
+        let Some(first) = step.args.first() else { continue };
+        let Some((insertion, removal)) = motion::transition_endpoints(&first.value, ctx) else {
+            continue;
+        };
+        if let Some(js) = insertion.js() {
+            out.attrs.push(("enterFrom".to_string(), js));
+        }
+        if let Some(js) = removal.js() {
+            out.attrs.push(("exitTo".to_string(), js));
+        }
+    }
 }
 
 fn infer_intrinsic_view_size(
