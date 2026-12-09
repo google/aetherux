@@ -26,6 +26,7 @@ pub mod base62;
 pub mod constants;
 pub mod diagnostic;
 pub mod endpoints;
+pub mod gestures;
 pub mod http_errors;
 pub mod i18n_message;
 pub mod icons;

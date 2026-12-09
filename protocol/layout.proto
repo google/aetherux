@@ -3851,6 +3851,56 @@ message GestureConfig {
   string drag_x_key = 3;
   // State key continuously updated with vertical drag translation.
   string drag_y_key = 4;
+  // State key holding the pinch scale (STATE_SEMANTICS.md §31): a pinch
+  // multiplies the key's value at gesture start (default 1) by the gesture's
+  // scale, clamped to `[min_scale, max_scale]`.
+  string scale_key = 5;
+  // State key holding the rotation in degrees: a rotation gesture adds its
+  // angle to the key's value at gesture start (default 0).
+  string rotation_key = 6;
+  // Limits for the drag keys and what happens past them (§31.2).
+  DragBounds bounds = 7;
+  // Resting positions for `drag_x_key` / `drag_y_key`, in dp. On release the
+  // value springs to the snap point nearest its projected resting position
+  // (§31.3).
+  repeated float snap_points_x = 8;
+  repeated float snap_points_y = 9;
+  // The spring a release (snap or rubber-band return) moves on. Unset: the
+  // platform default spring (§30).
+  SpringSpec release_spring = 10;
+  // State key written with the index of the snap point a release settles on
+  // (into `snap_points_x` when it is set, else `snap_points_y`).
+  string snap_index_key = 11;
+  // Bounds for `scale_key`. Unset: no limit.
+  optional float min_scale = 12;
+  optional float max_scale = 13;
+}
+
+// What a bounded drag does past its limits (STATE_SEMANTICS.md §31.2).
+enum BoundsBehavior {
+  // Not set: the platform default.
+  BOUNDS_BEHAVIOR_UNSPECIFIED = 0;
+  // iOS: rubber band. Android: clamp. Web: follows the host OS (rubber band on
+  // Apple OSes, clamp elsewhere). Flutter: by target platform.
+  BOUNDS_BEHAVIOR_PLATFORM_DEFAULT = 1;
+  // The value stops at the limit.
+  BOUNDS_BEHAVIOR_CLAMP = 2;
+  // The value moves past the limit with increasing resistance and springs
+  // back on release.
+  BOUNDS_BEHAVIOR_RUBBER_BAND = 3;
+}
+
+// Limits for `GestureConfig.drag_x_key` / `drag_y_key`, in dp. An unset limit
+// is open.
+message DragBounds {
+  optional float min_x = 1;
+  optional float max_x = 2;
+  optional float min_y = 3;
+  optional float max_y = 4;
+  BoundsBehavior behavior = 5;
+  // Resistance of a rubber band (default 0.55, as UIScrollView). Only read
+  // when the resolved behavior is a rubber band.
+  optional float rubber_band_coefficient = 6;
 }
 
 message KeyValue {
