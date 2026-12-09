@@ -132,7 +132,7 @@ fn extract_markdown_metadata_from_body(body: &str, meta: &mut DocMetadata) {
                     if is_first_h1 && level == HeadingLevel::H1 {
                         is_first_h1 = false;
                         if meta.title.is_empty() {
-                            meta.title = clean_text;
+                            meta.title = strip_bidi_isolates(&clean_text);
                         }
                         continue;
                     }
@@ -146,7 +146,7 @@ fn extract_markdown_metadata_from_body(body: &str, meta: &mut DocMetadata) {
                         meta.section_snippets.push((String::new(), String::new()));
                     } else if lvl_num >= 4 {
                         if let Some((_, sec_kw)) = meta.section_snippets.last_mut() {
-                            sec_kw.push_str(&clean_text);
+                            sec_kw.push_str(&strip_bidi_isolates(&clean_text));
                             sec_kw.push(' ');
                         }
                     }
@@ -229,10 +229,10 @@ fn extract_markdown_metadata_from_body(body: &str, meta: &mut DocMetadata) {
             }
             Event::Code(ref code) if !in_code_block => {
                 if in_heading.is_some() {
-                    heading_text.push_str(code);
+                    push_isolated_code(&mut heading_text, code);
                 } else if let Some((sec_prose, sec_kw)) = meta.section_snippets.last_mut() {
                     if sec_prose.len() < 240 {
-                        sec_prose.push_str(code);
+                        push_isolated_code(sec_prose, code);
                     }
                     sec_kw.push_str(code);
                     sec_kw.push(' ');

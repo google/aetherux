@@ -200,6 +200,26 @@ rust_test(
     ],
 )
 
+# Code on a right-to-left documentation page reads left to right: headless Chrome lays out an
+# Arabic Markdown page rendered by the web SSR under the framework's style sheets, and every
+# inline code element and table-of-contents code span must draw in logical order.
+rust_test(
+    name = "docs_rtl_code_test",
+    srcs = ["docs_rtl_code_test.rs"],
+    compile_data = [
+        "//core:styles/tokens.json",
+    ],
+    edition = "2021",
+    local = 1,
+    deps = [
+        "//client/web/ssr:aether_web_ssr",
+        "//common:aether_common",
+        "//compilers/md:aether_md_compiler",
+        "//deps/rust:serde_json",
+        "//protocol:protobuf",
+    ],
+)
+
 android_library(
     name = "aether_flex_layout_bounds_test_lib",
     testonly = True,

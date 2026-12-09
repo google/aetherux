@@ -323,7 +323,7 @@ pub(super) fn lower_markdown_into_container(
                             open_path.pop();
                         }
                         if meta.title.is_empty() {
-                            meta.title = clean_text;
+                            meta.title = strip_bidi_isolates(&clean_text);
                         }
                         continue;
                     }
@@ -1179,6 +1179,21 @@ pub(super) fn lower_markdown_into_container(
                                     val.push(' ');
                                     parent.set_text_value(&val);
                                 }
+                            } else if parent.children().iter().last().is_some_and(|c| {
+                                matches!(
+                                    c.semantic_tag(),
+                                    SemanticTag::Code | SemanticTag::Kbd | SemanticTag::Samp
+                                )
+                            }) {
+                                // A line that ends in code: the break's space follows the code
+                                // span rather than joining it. Inside, it widens the code's box
+                                // on the far side from the next word, which in right-to-left
+                                // text leaves the box touching that word.
+                                let mut children = parent.children_mut();
+                                let mut space = children.push_default();
+                                next_md_id(&mut node_id_seq, |id| {
+                                    init_inline_text(&mut space, id, " ", &inline_formatting_stack);
+                                });
                             } else {
                                 let mut children = parent.children_mut();
                                 if let Some(mut last_child) = children.last_mut() {
@@ -1221,7 +1236,7 @@ pub(super) fn lower_markdown_into_container(
             Event::Code(ref code) => {
                 if in_code_block.is_none() {
                     if in_heading.is_some() {
-                        heading_text.push_str(code);
+                        push_isolated_code(&mut heading_text, code);
                     }
                     let has_open_container = !open_path.is_empty() || deferred.is_some();
                     inline_formatting_stack.push(InlineStyle::Code);

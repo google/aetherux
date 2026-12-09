@@ -753,7 +753,7 @@ root {
             id: "ae_toc_m_0"
             type: NODE_TYPE_TEXT
             semantic_tag: SEMANTIC_TAG_A
-            text_value: "Call build() for fast docs"
+            text_value: "Call ⁦build()⁩ for fast docs"
             actions {
               trigger: "onTap"
               commands {
@@ -1722,7 +1722,7 @@ root {
           id: "ae_toc_d_0"
           type: NODE_TYPE_TEXT
           semantic_tag: SEMANTIC_TAG_A
-          text_value: "Call build() for fast docs"
+          text_value: "Call ⁦build()⁩ for fast docs"
           actions {
             trigger: "onTap"
             commands {
