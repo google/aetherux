@@ -300,11 +300,13 @@ final class RenderFastPathTest: XCTestCase {
   }
 
   func testSynchronousImageServesMemoryCacheHitOnFirstPass() {
+    let savedMemoryCache = ImageCache.memoryCacheOverride
+    ImageCache.memoryCacheOverride = DeterministicImageMemoryCache()
+    defer { ImageCache.memoryCacheOverride = savedMemoryCache }
+
     let url = "https://example.com/render_fast_path_test.png"
     let other = "https://example.com/render_fast_path_other.png"
     let image = makeSolidTestImage(width: 2, height: 2)
-    ImageCache.memoryCache.removeObject(forKey: url as NSString)
-    defer { ImageCache.memoryCache.removeObject(forKey: url as NSString) }
 
     XCTAssertNil(CachedImage.synchronousImage(for: url, loaded: nil, loadedUrl: nil))
     ImageCache.memoryCache.setObject(image, forKey: url as NSString)
@@ -318,6 +320,26 @@ final class RenderFastPathTest: XCTestCase {
       "a bitmap loaded for another URL is never shown under this one")
     XCTAssertNil(CachedImage.synchronousImage(for: "", loaded: nil, loadedUrl: nil))
     XCTAssertNil(CachedImage.synchronousImage(for: "asset://icon", loaded: nil, loadedUrl: nil))
+  }
+
+  func testMemoryCacheOverrideReplacesAndRestoresDefaultCache() {
+    let saved = ImageCache.memoryCacheOverride
+    ImageCache.memoryCacheOverride = nil
+    defer { ImageCache.memoryCacheOverride = saved }
+
+    let defaultCache = ImageCache.memoryCache
+    let overrideCache = DeterministicImageMemoryCache()
+    let key = "https://example.com/override_test.png" as NSString
+    let image = makeSolidTestImage(width: 2, height: 2)
+
+    ImageCache.memoryCacheOverride = overrideCache
+    XCTAssertTrue(ImageCache.memoryCache === overrideCache)
+    ImageCache.memoryCache.setObject(image, forKey: key)
+    XCTAssertTrue(overrideCache.object(forKey: key) === image)
+
+    ImageCache.memoryCacheOverride = nil
+    XCTAssertTrue(ImageCache.memoryCache === defaultCache)
+    XCTAssertNil(defaultCache.object(forKey: key))
   }
 
   func testMemoryPressureMapsNotificationsToTrimLevels() {
@@ -423,26 +445,6 @@ final class RenderFastPathTest: XCTestCase {
     XCTFail("\(what) not met within \(timeout)s. \(detail())")
   }
 
-  /// Counts the objects `ImageCache.memoryCache` drops while it is installed as the cache's
-  /// delegate. `NSCache` evicts on its own under system memory pressure, which no test can rule
-  /// out on a shared runner, so a prefetch test reports it when it fails.
-  final class CacheEvictionCounter: NSObject, NSCacheDelegate, @unchecked Sendable {
-    private let lock = NSLock()
-    private var evicted = 0
-
-    var count: Int {
-      lock.lock()
-      defer { lock.unlock() }
-      return evicted
-    }
-
-    func cache(_ cache: NSCache<AnyObject, AnyObject>, willEvictObject obj: Any) {
-      lock.lock()
-      evicted += 1
-      lock.unlock()
-    }
-  }
-
   /// Serves a 2x2 PNG for every request and records the requested URLs.
   final class PrefetchURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var png = Data()
@@ -479,26 +481,32 @@ final class RenderFastPathTest: XCTestCase {
     override func stopLoading() {}
   }
 
-  /// Routes `ImageCache` through `PrefetchURLProtocol` and an empty disk cache for `body`.
+  /// Routes `ImageCache` through `PrefetchURLProtocol`, an empty disk cache and a deterministic
+  /// memory cache for `body`.
   private func withPrefetchNetwork(_ body: () async throws -> Void) async rethrows {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pc_prefetch_\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let savedFolder = ImageCache.cacheFolderOverride
     let savedSession = ImageCache.sessionOverride
+    let savedMemoryCache = ImageCache.memoryCacheOverride
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [PrefetchURLProtocol.self]
+    let session = URLSession(configuration: config)
     PrefetchURLProtocol.png = pcPng()
     PrefetchURLProtocol.reset()
-    // Images earlier tests cached count against the memory cache's 256-entry limit, and `NSCache`
-    // may evict a just-prefetched image to stay under it: start empty.
-    ImageCache.memoryCache.removeAllObjects()
+    // `NSCache` evicts entries on its own under macOS VM memory pressure (observed on shared CI
+    // runners even with only 4 tiny images in an empty cache). Use a fresh deterministic store for
+    // the duration of each prefetch test.
+    ImageCache.memoryCacheOverride = DeterministicImageMemoryCache()
     ImageCache.cacheFolderOverride = folder
-    ImageCache.sessionOverride = URLSession(configuration: config)
+    ImageCache.sessionOverride = session
     defer {
       ImageCache.cancelPrefetch()
       ImageCache.cacheFolderOverride = savedFolder
       ImageCache.sessionOverride = savedSession
+      ImageCache.memoryCacheOverride = savedMemoryCache
+      session.invalidateAndCancel()
       try? FileManager.default.removeItem(at: folder)
     }
     try await body()
@@ -588,10 +596,6 @@ final class RenderFastPathTest: XCTestCase {
       LazyPrefetch.shared.itemAppeared(scope: "pi_scope", index: 0, vp: vp, handles: handles)
       XCTAssertEqual(ImageCache.prefetchesInFlight, 0, "the flag off prefetches nothing")
 
-      // `NSCache.delegate` is unretained: keep the counter alive and detach it before it goes.
-      let evictions = CacheEvictionCounter()
-      ImageCache.memoryCache.delegate = evictions
-      defer { ImageCache.memoryCache.delegate = nil }
       PerfFlags.weightedPrefetch = true
       LazyPrefetch.shared.itemAppeared(scope: "pi_scope", index: 0, vp: vp, handles: handles)
       await pcWait(
@@ -603,8 +607,7 @@ final class RenderFastPathTest: XCTestCase {
           let failed = (0..<10).filter { ImageCache.failedLoads.failedRecently(urls[$0]) }
           return "cached items \(cached), recently failed \(failed), "
             + "in flight \(ImageCache.prefetchesInFlight), "
-            + "requested \(PrefetchURLProtocol.requestedUrls), "
-            + "memory cache evictions \(evictions.count)"
+            + "requested \(PrefetchURLProtocol.requestedUrls)"
         }
       ) {
         (1...4).allSatisfy { ImageCache.memoryCache.object(forKey: urls[$0] as NSString) != nil }
