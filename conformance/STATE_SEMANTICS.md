@@ -1855,3 +1855,70 @@ scalar code points) truncate to 1,499 Unicode scalar code points followed by
   `conformance/agent_tools_conformance_test.rs`), replayed by Core
   `agent_tools_tests.rs`, Web `webmcp_spec.ts`, Android `AgentToolsTest.kt`,
   iOS `AgentToolsTest.swift`, and Flutter `agent_tool_bridge_test.dart`.
+
+## 30. Physics springs
+
+A transition track (§17) can move on a damped spring instead of a duration and
+a timing curve: `AnimationTrack.spring`, or the node's `AnimationConfig.spring`
+for tracks that set no `duration_ms` or `curve` of their own. The IR carries
+the author's intent (a preset), and each client resolves it with its own
+platform's springs, so motion feels native everywhere. The reference is
+`common/src/spring.rs`. `conformance/testdata/spring_vectors.json` (generated
+from RK4 integration by `tools/testing/gen_spring_vectors.py`) is replayed by
+the reference, the web runtime (`spring_spec.ts`), Android
+(`AetherHostCommandTest.springsMatchTheSharedVectors`), iOS (`SpringTest`) and
+Flutter (`m1_widget_and_layout_test.dart`).
+
+1. **Resolution.** A `SpringSpec` is *active* when its `preset` is not
+   `SPRING_PRESET_UNSPECIFIED` or it sets `stiffness` or `damping_ratio`
+   (`mass` and `rest_threshold` alone are not a spring). An active spec starts
+   from its preset's values in the client's *platform family* and overrides
+   them with each explicit positive, finite field. `SPRING_PRESET_PLATFORM_DEFAULT`
+   (and an explicit spec without a preset, or an unknown preset) on an
+   `OPACITY` or `BACKGROUND_COLOR` track is `SPRING_PRESET_EFFECTS`: no
+   platform overshoots non-spatial properties. Mass defaults to 1 and
+   `rest_threshold` to 0.001.
+
+   | Preset | Material family (ζ, k) | Apple family (ζ, k) |
+   | :-- | :-- | :-- |
+   | `PLATFORM_DEFAULT` | 0.9, 700 (M3 default spatial) | 1, (2π/0.5)² (`.smooth`) |
+   | `SNAPPY` | 0.9, 1400 (M3 fast spatial) | 0.85, (2π/0.5)² (`.snappy`) |
+   | `BOUNCY` | 0.6, 800 (M3 expressive fast spatial) | 0.7, (2π/0.5)² (`.bouncy`) |
+   | `GENTLE` | 0.9, 300 (M3 slow spatial) | 1, (2π/0.8)² (`.smooth(duration: 0.8)`) |
+   | `EFFECTS` | 1, 1600 (M3 default effects) | 1, (2π/0.5)² (`.smooth`) |
+
+   Android uses the Material family and iOS the Apple family. The web follows
+   its platform style (item 4). Flutter follows its target platform: Apple on
+   iOS and macOS, Material elsewhere.
+2. **Motion and settling.** The track moves from its start value `a` to its
+   target `b` as `a + (b − a)·x(t)`, where `x` solves
+   `m·x'' = −k·(x − 1) − 2ζ√(km)·x'` from `x(0) = 0`. The track *settles* at the
+   first whole millisecond at which `|x − 1| < rest_threshold` and
+   `|x'| < rest_threshold·√(k/m)`, at most 10 000 ms after it starts (after
+   its `delay_ms`). That settle time is the track's duration for batch
+   completion (§17.5), so `onTransitionComplete` dispatches when the springs
+   settle. Clients may animate with their toolkit's own spring as long as it
+   has the resolved `ζ` and `ω0 = √(k/m)`.
+3. **Re-targeting keeps velocity.** When a change (§17.4) re-targets an
+   in-flight spring track, the new spring starts from the current presented
+   value **and its current velocity**. On the web, change transitions are CSS
+   transitions: a re-targeted one continues from its presented value but
+   restarts at zero velocity.
+4. **Web platform style.** `aether_app_config.json` →
+   `"web": { "platform_style": "auto" | "material" | "apple" }`, default
+   `"auto"`. `"material"` and `"apple"` are written as
+   `data-ae-platform-style` on `<html>`. With `"auto"` the head script
+   (`color_scheme.js`) sets the attribute before first paint from the host OS
+   (`data-os`): `apple` on iOS, iPadOS and macOS, else `material`. The runtime
+   reads it through `resolvePlatformStyle()` (`platform_style.ts`). The
+   server-rendered page defines one custom property per spring,
+   `--ae-sp-<hash>: <settle>ms linear(...)` for the Material family on
+   `:root`, overridden under `:root[data-ae-platform-style=apple]`. A spring
+   track's CSS transition is `<property> var(--ae-sp-<hash>) <delay>ms`. The
+   `linear()` easing has 33 evenly spaced stops sampled over the settle time.
+   Without scripting the page uses the Material family. The style changes
+   motion only: Aether-drawn controls keep their look, and browser-drawn
+   pickers are never restyled.
+5. **Reduced motion.** As §17.6: under the platform's reduced-motion setting
+   a spring track jumps to its target, and completion still dispatches on the
+   next frame.

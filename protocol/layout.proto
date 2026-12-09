@@ -3748,6 +3748,43 @@ message AnimationTrack {
   // The space a `BOUNDS_X` / `BOUNDS_Y` track measures the node's position in
   // (§17.7); ignored by other properties.
   BoundsOrigin bounds_origin = 12;
+  // A physics spring (STATE_SEMANTICS.md §30). When set, it replaces
+  // `duration_ms` and `curve` for this transition track: the track settles
+  // when the spring does, and a re-targeted track keeps its current velocity.
+  // Unset falls back to `AnimationConfig.spring`.
+  SpringSpec spring = 13;
+}
+
+// The platform spring a `SpringSpec` starts from (STATE_SEMANTICS.md §30.1).
+// Every client resolves a preset with its own toolkit's values, so motion
+// feels native on each platform.
+enum SpringPreset {
+  // Android: Material 3 default spatial spring. iOS: `.smooth`.
+  SPRING_PRESET_PLATFORM_DEFAULT = 0;
+  // Android: Material 3 fast spatial spring. iOS: `.snappy`.
+  SPRING_PRESET_SNAPPY = 1;
+  // Android: Material 3 expressive fast spatial spring. iOS: `.bouncy`.
+  SPRING_PRESET_BOUNCY = 2;
+  // Android: Material 3 slow spatial spring. iOS: `.smooth` over 0.8 s.
+  SPRING_PRESET_GENTLE = 3;
+  // Non-spatial properties (opacity, color), without overshoot. Android:
+  // Material 3 default effects spring. iOS: `.smooth`.
+  SPRING_PRESET_EFFECTS = 4;
+}
+
+// A damped spring (STATE_SEMANTICS.md §30). Unset numeric fields take the
+// preset's value, which each platform resolves natively.
+message SpringSpec {
+  SpringPreset preset = 1;
+  // Stiffness k (force per unit displacement, with mass 1). Must be > 0.
+  optional float stiffness = 2;
+  // Damping ratio ζ: < 1 overshoots, 1 is critically damped. Must be > 0.
+  optional float damping_ratio = 3;
+  // Mass m. Must be > 0. Default 1.
+  optional float mass = 4;
+  // The spring is settled once both its distance to the target and its speed
+  // are below this fraction of the travel (default 0.001).
+  optional float rest_threshold = 5;
 }
 
 // The origin of a `BOUNDS_X` / `BOUNDS_Y` transition track (STATE_SEMANTICS.md
@@ -3769,8 +3806,8 @@ message AnimationConfig {
   int32 duration_ms = 2;
   // Delay in milliseconds before animation commences.
   int32 delay_ms = 3;
-  // Easing curve name (linear, ease-in, ease-out, ease-in-out, cubic-bezier,
-  // spring).
+  // Easing curve name (linear, ease-in, ease-in-out, cubic-bezier(...)). A
+  // spring travels as `spring` instead (§30).
   string curve = 4;
   // Repeat configuration.
   AnimationRepeatMode repeat_mode = 5;
@@ -3792,6 +3829,9 @@ message AnimationConfig {
   bool animate_on_mount = 11;
   // True when at least one track has `animate_on_unmount` (§17).
   bool animate_on_unmount = 12;
+  // The spring transition tracks without their own `spring` use (§30). A
+  // track with its own `duration_ms` or `curve` keeps them instead.
+  SpringSpec spring = 13;
 }
 
 message GestureConfig {

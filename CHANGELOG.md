@@ -25,6 +25,17 @@ tagging.
 
 ## [Unreleased]
 
+### Added
+
+*   Physics springs for declarative transitions (`SpringSpec` on
+    `AnimationTrack.spring` and `AnimationConfig.spring`, STATE_SEMANTICS.md
+    §30). Presets resolve per platform: Material 3 motion scheme springs on
+    Android, SwiftUI springs on iOS, and the target platform's family on
+    Flutter. A re-targeted spring keeps its velocity on Android, iOS, and
+    Flutter.
+*   `web.platform_style` (`"auto"` by default, or `"material"` / `"apple"`):
+    web spring transitions follow the visitor's OS.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

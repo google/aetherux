@@ -49,6 +49,7 @@ filegroup(
         "src/relative_list_format.rs",
         "src/route.rs",
         "src/route_url.rs",
+        "src/spring.rs",
     ],
 )
 
@@ -77,6 +78,7 @@ rust_library(
         "src/relative_list_format.rs",
         "src/route.rs",
         "src/route_url.rs",
+        "src/spring.rs",
     ],
     # `icons.rs` embeds the shared icon table.
     compile_data = ["//core:styles/icons.json"],
@@ -98,6 +100,7 @@ rust_test(
     compile_data = [
         "//conformance:testdata/auth_attachment_corpus.json",
         "//conformance:testdata/endpoint_resolution_corpus.json",
+        "//conformance:testdata/spring_vectors.json",
         "//tools:testing/testdata/attributed_run_vectors.json",
         "//tools:testing/testdata/route_url_vectors.json",
     ],
@@ -106,5 +109,6 @@ rust_test(
     rustc_env = {
         "AUTH_ATTACHMENT_CORPUS_JSON": "$(execpath //conformance:testdata/auth_attachment_corpus.json)",
         "ENDPOINT_RESOLUTION_CORPUS_JSON": "$(execpath //conformance:testdata/endpoint_resolution_corpus.json)",
+        "SPRING_VECTORS_JSON": "$(execpath //conformance:testdata/spring_vectors.json)",
     },
 )
