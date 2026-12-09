@@ -43,6 +43,17 @@ tagging.
     SwiftUI `.animation(_:value:)` and `.transition(...)`; Flutter implicit
     `Animated*` widgets and `AnimatedSwitcher`. Specs with no declarative
     equivalent warn with `AE2002`.
+*   Gesture physics (`GestureConfig`, STATE_SEMANTICS.md §31): drag bounds
+    that rubber-band on Apple platforms and clamp elsewhere, snap points that a
+    release reaches with the platform's own fling decay and a spring
+    (`release_spring`, `snap_index_key`, `$event.snapIndex`), and pinch /
+    rotation keys with scale limits, on Android, iOS, Web, and Flutter. Authored
+    as `dragBounds` / `snapPointsX|Y` / `onPinch` / `onRotate` in TSX,
+    `detectTransformGestures` / `transformable` / `Modifier.snapPoints` in
+    Compose, `MagnifyGesture` / `RotateGesture` / `.snapPoints` in SwiftUI, and
+    `GestureDetector(onScaleUpdate:)` / `DragPhysics` in Flutter. `aether_sim`
+    replays `fling`, `pinch`, and `rotate` steps with `--platform` /
+    `--platform-style` physics.
 
 ## [0.1.0] - 2026-12-05
 

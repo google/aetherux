@@ -99,6 +99,20 @@ Aether resolves icons statically so mobile bundles ship only referenced glyphs:
     `onDrop`). String event handlers fail (`AE1011`), desktop-only pointer hover
     handlers warn on mobile (`AE1014`), and multiple unmerged `onDragEnd`
     handlers on one node warn with `AE2114`.
+*   **Drag physics, pinch, and rotate**: A drag bound to state
+    (`onDrag={(dx) => setX(dx)}`) can take `dragBounds={{ minX: -600, maxX: 0 }}`
+    (past a limit it rubber-bands on Apple platforms and clamps elsewhere, or
+    set `behavior: 'clamp' | 'rubberBand'`), `snapPointsX={[0, -300, -600]}` /
+    `snapPointsY`, `snapIndexKey="page"`, and `releaseSpring="spring(snappy)"`.
+    On release the value flings with the platform's own decay and springs to
+    the nearest snap point; `$event.snapIndex` reaches `onDragEnd`.
+    `onPinch={(s) => setScale(s)}` (with `minScale` / `maxScale`) and
+    `onRotate={(deg) => setAngle(deg)}` bind two-finger gestures. Compose
+    lowers `detectTransformGestures`, `transformable`, and
+    `Modifier.dragBounds` / `snapPoints` / `releaseSpring`; SwiftUI lowers
+    `MagnifyGesture`, `RotateGesture`, and `.dragBounds` / `.snapPoints` /
+    `.releaseSpring`; Flutter lowers `GestureDetector(onScaleUpdate:)` and
+    `DragPhysics`. Malformed values are `AE1067`.
 *   **Rate limiting and delays**: Rate-limit high-frequency events or chain
     timed transitions natively without blocking the UI thread using
     `Aether.debounce(ms, fn)`, `Aether.throttle(ms, fn)`, and

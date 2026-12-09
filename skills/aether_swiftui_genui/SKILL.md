@@ -88,6 +88,12 @@ from a functional prompt.
         view inside `if` lowers to mount/unmount tracks. Prefer `.smooth` /
         `.animation(.default, ...)` for platform-native motion. `withAnimation`
         blocks warn with `AE2002`; use `.animation(_:value:)` instead.
+    -   **Gestures**: `MagnifyGesture().onChanged { scale = min(max(
+        $0.magnification, 0.5), 4) }`, `RotateGesture().onChanged { angle =
+        $0.rotation.degrees }`, and `DragGesture().onChanged { offsetX =
+        $0.translation.width }` bind pinch, rotation, and drag. For carousels
+        add `.dragBounds(minX:maxX:)`, `.snapPoints(x: [...], indexKey:
+        "page")`, and optionally `.releaseSpring(.snappy)`.
     -   **Icons & Custom Brand SVGs (`AE1102` / `AE1103`)**:
         `Image(systemName: "...")` and `Label("...", systemImage: "...")`
         support the cross-platform SF Symbol catalog (native SF Symbols on iOS,

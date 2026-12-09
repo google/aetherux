@@ -118,6 +118,21 @@ incluyan únicamente los glifos referenciados:
     pasar el cursor exclusivos de escritorio advierten en dispositivos
     móviles (`AE1014`) y varios controladores `onDragEnd` sin fusionar en
     un mismo nodo emiten la advertencia `AE2114`.
+*   **Física de arrastre, pellizco y rotación**: Un arrastre vinculado al
+    estado (`onDrag={(dx) => setX(dx)}`) admite `dragBounds={{ minX: -600, maxX: 0 }}`
+    (al pasar un límite se estira como una banda elástica en las plataformas de
+    Apple y se detiene en las demás, o fija `behavior: 'clamp' | 'rubberBand'`),
+    `snapPointsX={[0, -300, -600]}` / `snapPointsY`, `snapIndexKey="page"` y
+    `releaseSpring="spring(snappy)"`. Al soltar, el valor se desliza con la
+    inercia propia de la plataforma y vuelve con un resorte al punto de anclaje
+    más cercano; `$event.snapIndex` llega a `onDragEnd`.
+    `onPinch={(s) => setScale(s)}` (con `minScale` / `maxScale`) y
+    `onRotate={(deg) => setAngle(deg)}` vinculan los gestos de dos dedos.
+    Compose traduce `detectTransformGestures`, `transformable` y
+    `Modifier.dragBounds` / `snapPoints` / `releaseSpring`; SwiftUI traduce
+    `MagnifyGesture`, `RotateGesture` y `.dragBounds` / `.snapPoints` /
+    `.releaseSpring`; Flutter traduce `GestureDetector(onScaleUpdate:)` y
+    `DragPhysics`. Los valores mal formados producen `AE1067`.
 *   **Limitación de frecuencia y retrasos**: Limita la frecuencia de
     eventos de alta tasa o encadena transiciones temporizadas de forma
     nativa sin bloquear el subproceso de IU mediante
