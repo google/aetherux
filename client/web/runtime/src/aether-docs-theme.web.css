@@ -88,8 +88,8 @@
 }
 
 aside.ae-doc-toc nav {
-  border-left: 1px solid var(--color-border);
-  padding-left: var(--space-3);
+  border-inline-start: 1px solid var(--color-border);
+  padding-inline-start: var(--space-3);
 }
 
 .ae-doc-nav-card {

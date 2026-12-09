@@ -1237,12 +1237,80 @@ fn test_heading_anchor_uses_the_full_inline_text() {
     let md = "## Call `build()` for **fast** docs\n";
     let (meta, _) = extract_markdown_metadata(md);
     assert_eq!(meta.headings.len(), 1);
-    assert_eq!(meta.headings[0].text, "Call build() for fast docs");
+    assert_eq!(meta.headings[0].text, "Call \u{2066}build()\u{2069} for fast docs");
     assert_eq!(meta.headings[0].id, "call-build-for-fast-docs");
 
     let nodes = convert_markdown_to_uinodes(md, "/docs");
     let h2 = nodes.iter().find(|n| n.semantic_tag() == SemanticTag::H2).unwrap();
     assert_eq!(h2.id(), "call-build-for-fast-docs");
+}
+
+#[test]
+fn test_code_in_plain_text_headings_and_snippets_is_isolated_left_to_right() {
+    // The table of contents and the search results show headings and section
+    // snippets as plain text, with no `<code>` element for the stylesheet to
+    // isolate. On a right-to-left page the bidi algorithm reordered the
+    // punctuation of the code (`"scripting": "disabled"` rendered as
+    // `":"scripting disabled""`), so code spans carry LRI ... PDI there.
+    let md = "# \u{627}\u{644}\u{62a}\u{648}\u{62c}\u{64a}\u{647} `<Router>`\n\n\
+              ## \u{627}\u{644}\u{625}\u{635}\u{62f}\u{627}\u{631}\u{627}\u{62a} (`\"scripting\": \"disabled\"`)\n\n\
+              \u{627}\u{633}\u{62a}\u{62e}\u{62f}\u{645} `<Router initialPath=\"/home\">` \u{647}\u{646}\u{627}.\n";
+    let (meta, _) = extract_markdown_metadata(md);
+    assert_eq!(meta.headings.len(), 1);
+    let heading = &meta.headings[0];
+    assert!(
+        heading.text.ends_with("(\u{2066}\"scripting\": \"disabled\"\u{2069})"),
+        "TOC text must isolate the code span, got {:?}",
+        heading.text
+    );
+    // The anchor and the page title are unchanged by the isolates.
+    let releases = "\u{627}\u{644}\u{625}\u{635}\u{62f}\u{627}\u{631}\u{627}\u{62a}";
+    assert_eq!(heading.id, slugify(&format!("{releases} scripting disabled")));
+    assert!(!meta.title.contains(['\u{2066}', '\u{2069}']), "title: {:?}", meta.title);
+    let (snippet, keywords) = &meta.section_snippets[0];
+    assert!(
+        snippet.contains("\u{2066}<Router initialPath=\"/home\">\u{2069}"),
+        "search snippet must isolate the code span, got {snippet:?}"
+    );
+    assert!(!keywords.contains(['\u{2066}', '\u{2069}']), "keywords: {keywords:?}");
+
+    // The rendered TOC (built from the lowering walk) shows the same text.
+    let mut lowered = DocMetadata::default();
+    convert_markdown_to_uinodes_single_pass(md, "/docs", &mut lowered);
+    assert_eq!(lowered.headings[0].text, heading.text);
+    assert_eq!(lowered.title, meta.title);
+
+    // Search matching runs on keywords, which must stay free of isolates.
+    let mut index = Vec::new();
+    push_search_rows(&mut index, &meta, "/ar/docs/x", "Docs");
+    assert!(index.iter().all(|row| !row.keywords.contains(['\u{2066}', '\u{2069}'])));
+    assert!(index.iter().any(|row| row.display_title.contains("\u{2066}\"scripting\"")));
+}
+
+#[test]
+fn test_line_ending_in_code_keeps_the_break_space_outside_the_code() {
+    // A soft break used to append its space to whatever span came last, so a
+    // line ending in `code` put the space inside the code's box.
+    let md = "Use `<Router initialPath=\"/home\">`\nwith routes, and **bold**\ntext.\n";
+    let nodes = convert_markdown_to_uinodes(md, "/docs");
+    let p = nodes.iter().find(|n| n.semantic_tag() == SemanticTag::P).expect("paragraph");
+    let kids: Vec<(SemanticTag, String)> = p
+        .children()
+        .iter()
+        .map(|c| (c.semantic_tag(), c.text_value().to_str().unwrap_or("").to_string()))
+        .collect();
+    let code = kids.iter().position(|(t, _)| *t == SemanticTag::Code).expect("code span");
+    assert_eq!(kids[code].1, "<Router initialPath=\"/home\">", "children: {kids:?}");
+    assert!(kids[code + 1].1.starts_with(' '), "children: {kids:?}");
+    let all: String = kids.iter().map(|(_, t)| t.as_str()).collect();
+    assert_eq!(all, "Use <Router initialPath=\"/home\"> with routes, and bold text.");
+}
+
+#[test]
+fn test_search_snippet_cut_inside_code_closes_the_isolate() {
+    let long = format!("{}\u{2066}{}\u{2069}", "word ".repeat(4), "x".repeat(200));
+    let cut = truncate_search_snippet(&long, 120);
+    assert!(cut.ends_with("\u{2069}…"), "got {cut:?}");
 }
 
 #[test]
@@ -2983,7 +3051,7 @@ This H3 snippet is inherited by the parent H2 when H2 has no direct prose.
     assert!(meta.section_snippets[0].1.contains("doubled"));
     assert_eq!(
         meta.section_snippets[1].0,
-        "Group multiple setState mutations into a single atomic commit. Coalesces synchronous writes within the same frame."
+        "Group multiple \u{2066}setState\u{2069} mutations into a single atomic commit. Coalesces synchronous writes within the same frame."
     );
     assert!(
         meta.section_snippets[1].1.contains("Microtask Coalescing"),
@@ -3017,7 +3085,7 @@ This H3 snippet is inherited by the parent H2 when H2 has no direct prose.
     assert_eq!(rows[2].route, "/docs/state#batch-updates");
     assert_eq!(
         rows[2].description,
-        "Group multiple setState mutations into a single atomic commit. Coalesces synchronous writes within the same frame."
+        "Group multiple \u{2066}setState\u{2069} mutations into a single atomic commit. Coalesces synchronous writes within the same frame."
     );
     assert!(rows[2].keywords.contains("microtask coalescing"));
 }

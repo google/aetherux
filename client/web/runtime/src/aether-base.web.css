@@ -201,6 +201,16 @@ a,
   transform: scaleX(-1);
 }
 
+/* Code reads left to right in every locale. On a right-to-left page, code-like
+   text is laid out LTR and isolated from the text around it, so the bidi
+   algorithm keeps its brackets, quotes and slashes in place:
+   `<Router initialPath="/home">` instead of `">Router initialPath="/home"<`.
+   An element with its own `dir` keeps it; left-to-right pages are unaffected. */
+:where(:is(code, kbd, samp, pre):not([dir]):dir(rtl)) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 /* Web-only Media & Embedded Resets */
 img[loading="lazy"] {
   content-visibility: auto;

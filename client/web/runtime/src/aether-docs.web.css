@@ -97,7 +97,7 @@ aside.ae-doc-toc {
 }
 
 .markdown-body :is(th, td) {
-  text-align: left;
+  text-align: start;
 }
 
 .ae-doc-pre {

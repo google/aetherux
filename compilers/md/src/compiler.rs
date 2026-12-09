@@ -325,7 +325,14 @@ fn truncate_search_snippet(text: &str, max_chars: usize) -> String {
     } else {
         slice
     };
-    format!("{}…", trimmed.trim_end_matches(['.', ',', ';', ':', '-', ' ']))
+    let mut out = trimmed.trim_end_matches(['.', ',', ';', ':', '-', ' ']).to_string();
+    // A cut inside a code span closes its isolate, so the ellipsis follows the
+    // surrounding text rather than the code.
+    if out.matches(LRI).count() > out.matches(PDI).count() {
+        out.push(PDI);
+    }
+    out.push('…');
+    out
 }
 
 /// Appends one document's rows to the search index: the page itself, plus a row
@@ -337,7 +344,7 @@ fn push_search_rows(
     category: &str,
 ) {
     let heading_texts: Vec<String> = meta.headings.iter().map(|h| h.text.clone()).collect();
-    let keywords = format!(
+    let keywords = strip_bidi_isolates(&format!(
         "{} {} {} {} {} {}",
         meta.title,
         meta.description,
@@ -345,7 +352,7 @@ fn push_search_rows(
         heading_texts.join(" "),
         category,
         meta.body_text
-    )
+    ))
     .to_lowercase();
 
     let page_description = if !meta.description.is_empty() {
@@ -374,7 +381,7 @@ fn push_search_rows(
             .get(idx)
             .map(|(s, k)| (s.as_str(), k.as_str()))
             .unwrap_or(("", ""));
-        let section_keywords = format!(
+        let section_keywords = strip_bidi_isolates(&format!(
             "{} {} {} {} {} {}",
             heading.text,
             meta.title,
@@ -382,7 +389,7 @@ fn push_search_rows(
             meta.tags.join(" "),
             meta.description,
             sec_keywords
-        )
+        ))
         .to_lowercase();
 
         let description = if !sec_snippet.is_empty() {
@@ -722,6 +729,30 @@ pub fn slugify(text: &str) -> String {
         }
     }
     slug.trim_end_matches('-').to_string()
+}
+
+/// LEFT-TO-RIGHT ISOLATE (U+2066).
+const LRI: char = '\u{2066}';
+/// POP DIRECTIONAL ISOLATE (U+2069).
+const PDI: char = '\u{2069}';
+
+/// Appends an inline code span to plain text that is shown as is: the table of
+/// contents and the search results, which carry no `<code>` element for the
+/// stylesheet to isolate. Code reads left to right in every locale, so the span
+/// is wrapped in LRI ... PDI; without them, an Arabic heading ending in
+/// ``(`"scripting": "disabled"`)`` has the quotes and colon of its code
+/// reordered by the surrounding right-to-left text. The isolates draw nothing,
+/// and in left-to-right text they change nothing.
+pub(crate) fn push_isolated_code(out: &mut String, code: &str) {
+    out.push(LRI);
+    out.push_str(code);
+    out.push(PDI);
+}
+
+/// Removes the isolates [`push_isolated_code`] adds, for text that is matched
+/// or shown outside the page (search keywords, the page title).
+pub(crate) fn strip_bidi_isolates(text: &str) -> String {
+    text.chars().filter(|c| *c != LRI && *c != PDI).collect()
 }
 
 /// The one allocator that turns a heading into its document-unique anchor id.
