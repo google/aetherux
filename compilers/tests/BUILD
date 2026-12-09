@@ -13,6 +13,7 @@
 # limitations under the License.
 
 load("//build_defs:python.bzl", "py_binary", "py_library", "py_test")
+load("//build_defs:rust.bzl", "rust_test")
 
 package(
     default_applicable_licenses = ["//:license"],
@@ -82,5 +83,23 @@ py_test(
     deps = [
         "//deps/proto:protobuf_python",
         "//protocol:layout_py_pb2",
+    ],
+)
+
+# The same transitions intent in `.tsx`, `.kt`, `.swift` and `.dart` lowers to the same
+# transition tracks (STATE_SEMANTICS.md §17, §30).
+rust_test(
+    name = "transitions_parity_test",
+    size = "small",
+    srcs = ["transitions_parity_test.rs"],
+    compile_data = glob(["testdata/transitions/*"]),
+    edition = "2021",
+    deps = [
+        "//compilers/compose:aether_compose_compiler",
+        "//compilers/flutter:aether_flutter_compiler",
+        "//compilers/jsx:aether_compiler",
+        "//compilers/swiftui:aether_swift_compiler",
+        "//protocol:layout_rust_proto",
+        "//protocol:protobuf",
     ],
 )
