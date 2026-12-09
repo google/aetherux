@@ -97,6 +97,8 @@
 - **Icons & Custom SVGs (`AE1102` / `AE1103`)**:
   - `<Icon name="favorite" size={20} />` (150 cross-platform catalog icons: native SF Symbols on iOS, styled Material Symbols on Android, Web, and Flutter), `<Icon name="material:rocket_launch" size={20} />` / `Icons.Rounded.RocketLaunch` / `Symbols.rocket_launch` (~2,500+ compile-time Material Symbols; `AE1102` checks names with typo suggestions), and custom SVGs configured under `icons.custom.entries` in `aether_app_config.json`. Bounded ternary/switch/map icon expressions resolve statically; unbounded runtime icon expressions warn (`AE1103`) unless bounded in `icons.material.include`.
 
+- Transitions: `style={{ transition: 'opacity 200ms ease-out, transform spring(bouncy)' }}` animates per property (`opacity`, `transform`, `background-color`, `width`, `height`; `all` and other properties use the node duration); `spring` is the platform default spring (`spring(snappy|bouncy|gentle|effects)`, `spring(<stiffness>, <damping>[, <mass>])`). `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}` / `exitTo={{ opacity: 0 }}` on a conditionally rendered element animate its entrance and exit; `onTransitionComplete` runs when a batch settles. Unsupported values are `AE1067`.
+
 ## 3. Data, State, Host Embedding & Agent Tools
 
 - **Local, Session & Persistent State**:

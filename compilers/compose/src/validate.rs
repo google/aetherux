@@ -1327,6 +1327,13 @@ fn validate_call(
         );
     }
 
+    // Animation specs and visibility transitions without a declarative equivalent (`AE2002`).
+    if let Some(name) = callee_name.as_deref() {
+        if let Some(message) = crate::lower::motion::unsupported_animation(name, args) {
+            sink.warning("AE2002", file, span, message);
+        }
+    }
+
     // 2. Check forbidden platform bridge composables (`AE2002`) and side-effect hooks (`AE1002`)
     if let Some(name) = callee_name.as_deref() {
         if FORBIDDEN_COMPOSABLES.contains(&name) {

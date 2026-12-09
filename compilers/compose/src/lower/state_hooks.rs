@@ -875,6 +875,16 @@ pub fn process_composable_prop(
                         ctx.derived_js_inits.insert(prop.name.clone(), rhs_js.clone());
                         ctx.aliases.insert(prop.name.clone(), rhs_js);
                         ctx.expr_aliases.insert(prop.name.clone(), resolved.clone());
+                        // The value lowers to its target; its spec becomes the transition of
+                        // the modifiers that read it (STATE_SEMANTICS.md §17, §30).
+                        match crate::lower::motion::motion_of_animate_call(args, ctx) {
+                            Some(m) => {
+                                ctx.animated_values.insert(prop.name.clone(), m);
+                            }
+                            None => {
+                                ctx.animated_values.remove(&prop.name);
+                            }
+                        }
                         if fn_name == "animateIntAsState" || ctx.is_int_expr(&resolved) {
                             ctx.int_vars.insert(prop.name.clone());
                         } else {

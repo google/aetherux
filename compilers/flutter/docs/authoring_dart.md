@@ -139,6 +139,15 @@ The folded layout keeps Flutter's constraint semantics:
     `f` of the parent's width. Elsewhere, such as a breakpoint
     (`constraints.maxWidth > 600`), the constraint reads as the viewport's size.
 
+### Implicit animations
+
+`AnimatedOpacity`, `AnimatedScale`, `AnimatedRotation`, `AnimatedSlide`,
+`AnimatedSize`, `AnimatedContainer`, `AnimatedPadding`, and `AnimatedAlign` fold
+like their static counterparts and animate natively with their `duration:` and
+`curve:`. `Curves.*` and `Easing.*` compile to their exact cubic-beziers; the
+elastic and bounce curves, which no bezier draws, run as the platform's bouncy
+spring (an `AE2002` warning). `AnimatedSwitcher` fades its child in and out.
+
 ## 4. Material Icons & Custom Vector Graphics (`Icon` & `CustomPaint`)
 
 Use standard Flutter `Icon(Icons.<name>, size: 24, color: ...)` for Material

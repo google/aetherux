@@ -164,6 +164,9 @@ pub fn lower_composable_call(
             let Some(tl) = trailing_lambda else {
                 return Vec::new();
             };
+            if let Some(lines) = lower_animated_visibility(args, tl, ctx, hooks, indent) {
+                return lines;
+            }
             if let Some(vis) = find_arg(args, "visible", Some(0)) {
                 crate::lower::components::lower_if_stmt_to_jsx(
                     vis,
@@ -180,6 +183,80 @@ pub fn lower_composable_call(
         "OptIn" | "Suppress" => Vec::new(),
         _ => lower_custom_composable_call(fn_name, args, trailing_lambda, ctx, hooks, indent),
     }
+}
+
+/// `AnimatedVisibility(visible, enter = ..., exit = ...) { ... }` as a conditional `<Box>` with
+/// mount / unmount transitions (STATE_SEMANTICS.md §17.4). Without `enter` / `exit`, Compose's
+/// defaults: fade in and expand, shrink and fade out. `None` when `visible` is not an argument.
+fn lower_animated_visibility(
+    args: &[CallArg],
+    tl: &LambdaExpr,
+    ctx: &ExprLowerContext,
+    hooks: &ExtractedHooks,
+    indent: usize,
+) -> Option<Vec<String>> {
+    use crate::diag::Span;
+    use crate::lower::motion;
+    let vis = find_arg(args, "visible", Some(0))?;
+    let default_call = |name: &str| Expr::Call {
+        callee: Box::new(Expr::Ident(name.to_string(), Span::default())),
+        type_args: Vec::new(),
+        args: Vec::new(),
+        trailing_lambda: None,
+        span: Span::default(),
+    };
+    let enter_default = Expr::Binary {
+        op: crate::ast::BinOp::Add,
+        left: Box::new(default_call("fadeIn")),
+        right: Box::new(default_call("expandVertically")),
+        span: Span::default(),
+    };
+    let exit_default = Expr::Binary {
+        op: crate::ast::BinOp::Add,
+        left: Box::new(default_call("shrinkVertically")),
+        right: Box::new(default_call("fadeOut")),
+        span: Span::default(),
+    };
+    let enter = motion::visibility_motion(
+        find_arg(args, "enter", Some(2)).unwrap_or(&enter_default),
+        ctx,
+        false,
+    );
+    let exit = motion::visibility_motion(
+        find_arg(args, "exit", Some(3)).unwrap_or(&exit_default),
+        ctx,
+        true,
+    );
+    let pad = " ".repeat(indent);
+    let inner = " ".repeat(indent + 2);
+    let mut open = format!("{inner}<Box");
+    if let Some(e) = enter.endpoints_js() {
+        open.push_str(&format!(" enterFrom={e}"));
+    }
+    if let Some(e) = exit.endpoints_js() {
+        open.push_str(&format!(" exitTo={e}"));
+    }
+    let transition = motion::visibility_transition(&enter, &exit);
+    if !transition.is_empty() {
+        open.push_str(&format!(" style={{{{ transition: '{}' }}}}", transition.join(", ")));
+    }
+    open.push('>');
+    let body = lower_stmt_list_to_jsx(&tl.body, ctx, hooks, indent + 4);
+    let mut lines = vec![open];
+    lines.extend(body);
+    lines.push(format!("{inner}</Box>"));
+    if let Some(static_val) = crate::expr::const_fold::eval_static_bool(vis, ctx) {
+        return Some(if static_val {
+            lines.into_iter().map(|l| l[2.min(l.len())..].to_string()).collect()
+        } else {
+            Vec::new()
+        });
+    }
+    let cond_js = ctx.lower_expr(vis);
+    let mut out = vec![format!("{pad}{{{cond_js} && (")];
+    out.extend(lines);
+    out.push(format!("{pad})}}"));
+    Some(out)
 }
 
 fn lower_stack_call(

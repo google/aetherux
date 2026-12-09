@@ -46,6 +46,14 @@ from a functional prompt.
         `setState(() { ... })` in `onTap`, `onPressed`, `onChanged`, or
         `onSelectionChanged` callbacks so every tap immediately updates the
         rendered UI without waiting on a `Timer`.
+    -   **Motion**: implicit animation widgets (`AnimatedContainer`,
+        `AnimatedOpacity`, `AnimatedPadding`, `AnimatedAlign`, `AnimatedScale`,
+        `AnimatedRotation`, `AnimatedSlide`, `AnimatedSize` with `duration:` and
+        `curve:`) lower to transition tracks, and `AnimatedSwitcher` fades
+        children in and out. `Curves.*` cubic curves map exactly; elastic and
+        bounce curves become a bouncy spring with an `AE2002` warning.
+        Imperative `AnimationController` / `SpringSimulation` motion is not
+        lowered.
     -   Inside `setState(() { ... })`, both in-place collection/map/model
         mutations (`items.add(...)`, `items.removeAt(i)`, `items[i] = ...`,
         `items[i]['status'] = 'ACK'`, `task.done = !task.done`) and immutable

@@ -21,6 +21,7 @@ pub mod canvas_js;
 pub mod components;
 pub mod context_api;
 pub mod icons;
+pub mod motion;
 pub mod native_views;
 pub mod repeaters;
 pub mod state_class;

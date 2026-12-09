@@ -2337,6 +2337,41 @@ impl<'a> Lowerer<'a> {
             }
             return StyleKvOutcome::Typed;
         }
+        // Declarative transitions (STATE_SEMANTICS.md §17, §30): per-property tracks on the
+        // node's `AnimationConfig`; `all` with a curve stays the node-level duration.
+        if name == "transition" {
+            let Ok(entries) = aether_style_kv::transition::parse_transition(val_str) else {
+                return StyleKvOutcome::Rejected {
+                    accepts: aether_style_kv::transition::TRANSITION_ACCEPTS,
+                };
+            };
+            let had_animation = node.has_animation();
+            let (outcome, node_duration) =
+                aether_style_kv::transition::apply_transition(&mut node.animation_mut(), &entries);
+            // `all` alone carries no tracks: don't leave an empty `AnimationConfig` behind.
+            if !had_animation && node.animation().tracks().is_empty() {
+                node.clear_animation();
+            }
+            if let Some(ms) = node_duration {
+                node.layout_style_mut().set_transition_duration_ms(ms);
+            }
+            return outcome;
+        }
+        if matches!(
+            name,
+            "transitionProperty"
+                | "transition-property"
+                | "transitionDuration"
+                | "transition-duration"
+                | "transitionDelay"
+                | "transition-delay"
+                | "transitionTimingFunction"
+                | "transition-timing-function"
+        ) {
+            return StyleKvOutcome::Rejected {
+                accepts: "the `transition` shorthand (`opacity 200ms ease-out, transform spring`)",
+            };
+        }
         if name == "objectFit" || name == "object-fit" {
             let trimmed = val_str.trim();
             node.set_image_aspect_scale(trimmed);

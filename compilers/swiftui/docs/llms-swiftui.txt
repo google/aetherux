@@ -38,6 +38,7 @@
 - Inside-Out Modifiers & Theme Tokens:
   - Place inner `.padding(...)` BEFORE `.background(...)` / `.overlay(...)` / `.clipShape(...)`, and outer spacing `.padding(...)` AFTER `.background(...)`.
   - A stylesheet class is a modifier named after it: `.tutorialCard()` for `tutorial-card`, `.animatePulse()` for `animate-pulse`
+  - Animations: `.animation(.bouncy, value: on)` animates the view's opacity, transform and background on change (`.smooth`, `.snappy`, `.bouncy`, `.default`, `.smooth(duration:extraBounce:)`, `.spring(response:dampingFraction:)`, `.interpolatingSpring(stiffness:damping:)`, `.easeInOut(duration:)`, `.linear`, `.timingCurve(...)`, `.delay(_:)`). `.transition(.opacity)` (`.scale`, `.offset`, `.move(edge:)`, `.slide`, `.push(from:)`, `.asymmetric(insertion:removal:)`, `.combined(with:)`) on a view inside `if` animates its entrance and exit. `withAnimation { ... }` runs without animation (`AE2002` warning): put `.animation(_:value:)` on the views instead.
   - `.background(Color.surface, in: RoundedRectangle(cornerRadius: 12))` and leading-dot semantic colors (`.foregroundStyle(.textMuted)`, `.background(.surfaceSubtle)`) are supported alongside `AetherTheme.colors.*`.
   - Every screen type-checks in Xcode against `compilers/swiftui/lib/AetherSwiftDSL.swift`: never shadow a stock type with extra arguments.
   - Never import `UIKit`, `AppKit`, `Combine`, or use `Thread.sleep` (use `.task { try? await Task.sleep(for: .milliseconds(500)) }`).

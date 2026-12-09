@@ -159,6 +159,43 @@ const [query, setQuery] = useState("");
     `mediaSession` deben ser estáticos (`AE1097`) y habilitarse en `media`
     dentro de `aether_app_config.json` (`AE2116`).
 
+## Transiciones y resortes
+
+Los cambios de propiedades, las entradas y las salidas se animan de forma
+nativa en todas las plataformas. La forma idiomática de cada dialecto se
+compila en las mismas pistas de transición:
+
+*   **Cambios**: `style={{ transition: 'opacity 200ms ease-out, transform spring' }}`
+    en JSX, un modificador que lee `animateFloatAsState(..., animationSpec = ...)`
+    en Compose, `.animation(_:value:)` en SwiftUI, o `AnimatedOpacity`,
+    `AnimatedScale`, `AnimatedRotation`, `AnimatedSlide`, `AnimatedSize` y
+    `AnimatedContainer` (`duration:`, `curve:`) en Flutter. La opacidad, la
+    transformación, el color de fondo, el ancho y la altura se animan por
+    propiedad; las demás propiedades usan la duración del nodo.
+*   **Entradas y salidas**: `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}`
+    y `exitTo={{ opacity: 0 }}` en un elemento JSX que se renderiza con una
+    condición, `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`
+    en Compose, `.transition(.opacity)` (`.scale`, `.offset`, `.move(edge:)`,
+    `.slide`, `.asymmetric(...)`) en SwiftUI, o `AnimatedSwitcher` en Flutter.
+    Las entradas también se reproducen en el primer renderizado de la pantalla.
+*   **Resortes**: `spring` es el resorte predeterminado de la plataforma
+    (Material 3 en Android, el de SwiftUI en iOS y el del sistema operativo del
+    visitante en la web). Usa `spring(snappy)`, `spring(bouncy)`,
+    `spring(gentle)` o `spring(<rigidez>, <amortiguación>)` en CSS, `spring()`,
+    `spring(dampingRatio, stiffness)` y `MaterialTheme.motionScheme.*Spec()`
+    en Compose, y `.smooth`, `.snappy`, `.bouncy`,
+    `.spring(response:dampingFraction:)` e `.interpolatingSpring(...)` en
+    SwiftUI. Las curvas de aceleración (`tween(easing = FastOutSlowInEasing)`,
+    `.easeInOut(duration:)`, `Curves.fastOutSlowIn`) se compilan en curvas
+    cubic-bezier exactas.
+*   **Diagnósticos**: Un valor de `transition` o `enterFrom` que ninguna pista
+    puede representar produce `AE1067`. Una especificación de animación, una
+    transición o una curva sin equivalente declarativo (`keyframes`,
+    `.repeatForever()`, un `Curve` personalizado) produce una advertencia
+    `AE2002`, y el valor salta a su destino. Los bloques `withAnimation` se
+    ejecutan sin animación; agrega `.animation(_:value:)` a las vistas que deban
+    animarse.
+
 ## SVG y Canvas 2D {#svg-and-2d-canvas}
 
 *   **`<svg>` declarativo**: Admite formas vectoriales además de

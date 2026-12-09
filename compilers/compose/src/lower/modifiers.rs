@@ -87,6 +87,31 @@ fn extract_branch_last_expr(stmts: &[crate::ast::Stmt]) -> Option<&Expr> {
     }
 }
 
+/// The declarative transitions a modifier step implies (STATE_SEMANTICS.md §17, §30): a modifier
+/// reading an `animate*AsState` value animates its property with that value's spec, and
+/// `animateContentSize()` animates the node's width and height.
+fn note_modifier_motion(
+    name: &str,
+    args: &[crate::ast::CallArg],
+    trailing: Option<&crate::ast::LambdaExpr>,
+    ctx: &ExprLowerContext,
+    out: &mut LoweredModifier,
+) {
+    use crate::lower::motion;
+    if name == "animateContentSize" {
+        let spec = find_arg(args, "animationSpec", Some(0))
+            .and_then(|s| motion::motion_of_spec(s, ctx))
+            .unwrap_or_else(|| crate::expr::AnimatedValueSpec::spring("spring"));
+        motion::push_transition(&mut out.styles, &spec.css_entry("width,height"));
+        return;
+    }
+    let Some(property) = motion::modifier_property(name) else { return };
+    let specs = motion::animated_values_in(args, trailing, ctx);
+    if let Some(spec) = specs.first() {
+        motion::push_transition(&mut out.styles, &spec.css_entry(property));
+    }
+}
+
 /// Lowers a `Modifier` chain expression in left-to-right source order.
 pub fn lower_modifier_chain(
     expr: &Expr,
@@ -145,6 +170,7 @@ fn apply_modifier_expr(
                         hooks,
                         out,
                     );
+                    note_modifier_motion(name, args, trailing_lambda.as_deref(), ctx, out);
                 }
             }
             Expr::Ident(name, _) => {
@@ -156,6 +182,7 @@ fn apply_modifier_expr(
                     hooks,
                     out,
                 );
+                note_modifier_motion(name, args, trailing_lambda.as_deref(), ctx, out);
             }
             _ => {}
         },

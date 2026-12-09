@@ -20,6 +20,7 @@ pub mod actions;
 pub mod code_scanner;
 pub mod components;
 pub mod modifiers;
+pub mod motion;
 pub mod native_views;
 pub mod repeaters;
 pub mod state_hooks;

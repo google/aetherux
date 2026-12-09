@@ -69,6 +69,22 @@ SwiftUI modifiers wrap views from the inside out:
 -   `.padding(.top, 16)` placed *after* `.background(...)` adds `16pt` outer
     spacing around the painted card.
 
+## Animations and transitions
+
+-   `.animation(.bouncy, value: on)` animates the view's opacity, transform, and
+    background when `on` changes. `.smooth`, `.snappy`, `.bouncy`, and
+    `.default` use each platform's own spring; `.spring(response:dampingFraction:)`,
+    `.interpolatingSpring(stiffness:damping:)`, and
+    `.smooth(duration:extraBounce:)` set an explicit spring; `.easeInOut(duration:)`,
+    `.linear(duration:)`, and `.timingCurve(...)` set a curve.
+-   `.transition(.opacity)` (`.scale`, `.offset(x:y:)`, `.move(edge:)`, `.slide`,
+    `.push(from:)`, `.asymmetric(insertion:removal:)`, `.combined(with:)`) on a
+    view inside `if` animates its entrance and exit. `.move(edge:)` and `.slide`
+    move 24 points. An entrance also plays on the screen's first paint.
+-   `withAnimation { ... }` animates every change its body makes, which Aether
+    does not model: its body runs without animation (an `AE2002` warning). Put
+    `.animation(_:value:)` on the views that should animate.
+
 ## Stock SwiftUI first, Aether views by name
 
 Every screen is Swift an iOS developer can compile: `lib/AetherSwiftDSL.swift`

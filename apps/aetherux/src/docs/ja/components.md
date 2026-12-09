@@ -166,6 +166,43 @@ const [query, setQuery] = useState("");
     `aether_app_config.json` の `media` で有効化する必要が
     あります（`AE2116`）。
 
+## トランジションとスプリング
+
+プロパティの変化、表示、非表示は、すべてのプラットフォームでネイティブに
+アニメーションします。各ダイアレクトの慣用的な書き方は、同じトランジション
+トラックにコンパイルされます。
+
+*   **変化**: JSX では `style={{ transition: 'opacity 200ms ease-out, transform spring' }}`、
+    Compose では `animateFloatAsState(..., animationSpec = ...)` を読む修飾子、
+    SwiftUI では `.animation(_:value:)`、Flutter では `AnimatedOpacity`、
+    `AnimatedScale`、`AnimatedRotation`、`AnimatedSlide`、`AnimatedSize`、
+    `AnimatedContainer`（`duration:`、`curve:`）を使います。不透明度、変形、
+    背景色、幅、高さはプロパティごとにアニメーションし、それ以外のプロパティは
+    ノードの再生時間を使います。
+*   **表示と非表示**: 条件付きで描画する JSX 要素の
+    `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}` と
+    `exitTo={{ opacity: 0 }}`、Compose の
+    `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`、
+    SwiftUI の `.transition(.opacity)`（`.scale`、`.offset`、`.move(edge:)`、
+    `.slide`、`.asymmetric(...)`）、Flutter の `AnimatedSwitcher` を使います。
+    表示のアニメーションは画面の最初の描画でも再生されます。
+*   **スプリング**: `spring` はプラットフォームのデフォルトのスプリングです
+    （Android では Material 3、iOS では SwiftUI、ウェブでは訪問者の OS に
+    従います）。CSS では `spring(snappy)`、`spring(bouncy)`、`spring(gentle)`、
+    `spring(<剛性>, <減衰比>)`、Compose では `spring()`、
+    `spring(dampingRatio, stiffness)`、`MaterialTheme.motionScheme.*Spec()`、
+    SwiftUI では `.smooth`、`.snappy`、`.bouncy`、
+    `.spring(response:dampingFraction:)`、`.interpolatingSpring(...)` を
+    使います。イージング曲線（`tween(easing = FastOutSlowInEasing)`、
+    `.easeInOut(duration:)`、`Curves.fastOutSlowIn`）は正確な cubic-bezier に
+    コンパイルされます。
+*   **診断**: どのトラックも保持できない `transition` や `enterFrom` の値は
+    `AE1067` になります。宣言的な等価物がないアニメーション仕様、
+    トランジション、曲線（`keyframes`、`.repeatForever()`、カスタムの `Curve`）
+    は `AE2002` の警告になり、値は目標値に即座に変わります。`withAnimation`
+    ブロックはアニメーションなしで実行されます。アニメーションさせるビューに
+    `.animation(_:value:)` を追加してください。
+
 ## SVG と 2D Canvas {#svg-and-2d-canvas}
 
 *   **宣言的 `<svg>`**: ベクター図形に加えて `<animate>` と

@@ -39,6 +39,48 @@ pub struct InfiniteAnimSpec {
     pub is_color: bool,
 }
 
+/// The transition timing of an `animate*AsState` value or an enter / exit transition
+/// (STATE_SEMANTICS.md §17, §30): a duration, delay and CSS easing, or a spring.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnimatedValueSpec {
+    pub duration_ms: i64,
+    pub delay_ms: i64,
+    /// A CSS timing function (`ease`, `cubic-bezier(...)`) or spring (`spring(bouncy)`).
+    pub timing: String,
+    pub is_spring: bool,
+}
+
+impl AnimatedValueSpec {
+    /// A spring timing (`spring`, `spring(snappy)`, `spring(380, 0.8)`).
+    pub fn spring(timing: &str) -> Self {
+        Self { duration_ms: 0, delay_ms: 0, timing: timing.to_string(), is_spring: true }
+    }
+
+    /// A duration, delay and easing curve.
+    pub fn curve(duration_ms: i64, delay_ms: i64, easing: &str) -> Self {
+        Self { duration_ms, delay_ms, timing: easing.to_string(), is_spring: false }
+    }
+
+    /// The CSS `transition` entries for `property` (`width,height` names two).
+    pub fn css_entry(&self, property: &str) -> String {
+        property
+            .split(',')
+            .map(|p| {
+                if self.is_spring && self.delay_ms == 0 {
+                    format!("{p} {}", self.timing)
+                } else if self.is_spring {
+                    format!("{p} 0ms {} {}ms", self.timing, self.delay_ms)
+                } else if self.delay_ms == 0 {
+                    format!("{p} {}ms {}", self.duration_ms, self.timing)
+                } else {
+                    format!("{p} {}ms {} {}ms", self.duration_ms, self.timing, self.delay_ms)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
 /// Compile-time metadata extracted from `remember { ExoPlayer.Builder(context).build()... }`
 /// (plus any `DisposableEffect` / `LaunchedEffect` listener or media-item configuration).
 #[derive(Clone, Debug, Default)]
@@ -118,6 +160,8 @@ pub struct ExprLowerContext {
     pub icons_config: aether_common::icons_config::IconsConfig,
     /// `rememberInfiniteTransition().animateFloat(...)` / `animateColor(...)` bindings.
     pub infinite_anims: BTreeMap<String, InfiniteAnimSpec>,
+    /// `animate*AsState(...)` values and their transition timing.
+    pub animated_values: BTreeMap<String, AnimatedValueSpec>,
     /// Media3 `ExoPlayer` instances declared via `remember { ExoPlayer.Builder(...)... }`.
     pub exo_players: BTreeMap<String, ExoPlayerSpec>,
     /// Active `LocalLayoutDirection` (`"rtl"`, `"ltr"`, `"end"`, `"auto"`) from

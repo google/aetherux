@@ -351,6 +351,10 @@ fn validate_widget_tree(
     sink: &mut DartDiagnosticSink,
 ) {
     check_parity_guardrails(node, file_name, sink);
+    // Implicit animations without a declarative equivalent (`AE2002`, a warning).
+    if let Some(message) = crate::lower::motion::unsupported_animation(node) {
+        sink.warning("AE2002", file_name, node.span, message);
+    }
     // Reject removed Aether-specific non-Flutter deltas (`AE2002`)
     if node.widget_type == "Box" {
         sink.error(

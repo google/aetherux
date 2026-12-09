@@ -35,6 +35,14 @@ tagging.
     Flutter.
 *   `web.platform_style` (`"auto"` by default, or `"material"` / `"apple"`):
     web spring transitions follow the visitor's OS.
+*   Compilers lower authored motion to transition tracks: inline CSS
+    `transition` (including `spring`, `spring(snappy|bouncy|gentle|effects)`,
+    and `spring(stiffness, damping[, mass])` timing functions) and
+    `enterFrom` / `exitTo` mount and unmount endpoints in JSX/TSX; Compose
+    `animate*AsState` specs, `animateContentSize`, and `AnimatedVisibility`;
+    SwiftUI `.animation(_:value:)` and `.transition(...)`; Flutter implicit
+    `Animated*` widgets and `AnimatedSwitcher`. Specs with no declarative
+    equivalent warn with `AE2002`.
 
 ## [0.1.0] - 2026-12-05
 
