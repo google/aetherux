@@ -163,7 +163,7 @@ class AppFunctionsRobolectricTest : AetherHostTestBase() {
             targetPackageName = context.packageName,
             functionIdentifier = metadata.id,
             functionParameters =
-              AppFunctionData.Builder(metadata.parameters, metadata.components)
+              AppFunctionData.Builder(metadata.parameters, metadata.packageMetadata.components)
                 .setString("origin", "SFO")
                 .setLong("passengers", 2L)
                 .setStringList("tags", listOf("nonstop", "morning"))
@@ -190,7 +190,7 @@ class AppFunctionsRobolectricTest : AetherHostTestBase() {
             targetPackageName = context.packageName,
             functionIdentifier = metadata.id,
             functionParameters =
-              AppFunctionData.Builder(metadata.parameters, metadata.components)
+              AppFunctionData.Builder(metadata.parameters, metadata.packageMetadata.components)
                 .setString("origin", "SFO")
                 .setString("filters", "not-json")
                 .build(),
@@ -208,7 +208,7 @@ class AppFunctionsRobolectricTest : AetherHostTestBase() {
           targetPackageName = context.packageName,
           functionIdentifier = metadata.id,
           functionParameters =
-            AppFunctionData.Builder(metadata.parameters, metadata.components)
+            AppFunctionData.Builder(metadata.parameters, metadata.packageMetadata.components)
               .setString("origin", "LAX")
               .build(),
         )
