@@ -1,0 +1,642 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Compose animation specs and visibility transitions as declarative transitions
+//! (STATE_SEMANTICS.md §17, §30).
+//!
+//! `animate*AsState(..., animationSpec = ...)` values, `Modifier.animateContentSize()` and
+//! `AnimatedVisibility(enter = ..., exit = ...)` lower to the JSX backend's
+//! `style={{ transition: ... }}`, `enterFrom` and `exitTo`, the same forms every dialect
+//! lowers to:
+//!
+//! * `spring()` is the platform default spring; `spring(dampingRatio, stiffness)` (literals or
+//!   `Spring.*` constants) an explicit one; `MaterialTheme.motionScheme.*Spec()` the matching
+//!   preset.
+//! * `tween(durationMillis, delayMillis, easing)` a duration and exact cubic-bezier (Compose's
+//!   and Material's named easings map to their control points); `snap()` no animation.
+
+use crate::ast::{BinOp, CallArg, Expr, LambdaExpr, Stmt};
+use crate::expr::const_fold::{eval_const_float_with_ctx, eval_const_int_with_ctx};
+use crate::expr::{AnimatedValueSpec, ExprLowerContext};
+use crate::lower::styles::find_arg;
+
+/// The callee name of a call (`spring`, `defaultSpatialSpec`).
+fn callee_name(expr: &Expr) -> Option<&str> {
+    match expr {
+        Expr::Call { callee, .. } => match callee.as_ref() {
+            Expr::Ident(n, _) | Expr::Member { name: n, .. } => Some(n.as_str()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn call_args(expr: &Expr) -> &[CallArg] {
+    match expr {
+        Expr::Call { args, .. } => args.as_slice(),
+        _ => &[],
+    }
+}
+
+/// `Spring.DampingRatio*` / `Spring.Stiffness*` constants and literals.
+fn spring_number(expr: &Expr, ctx: &ExprLowerContext) -> Option<f64> {
+    if let Expr::Member { name, .. } = expr {
+        let v = match name.as_str() {
+            "DampingRatioHighBouncy" => 0.2,
+            "DampingRatioMediumBouncy" => 0.5,
+            "DampingRatioLowBouncy" => 0.75,
+            "DampingRatioNoBouncy" => 1.0,
+            "StiffnessHigh" => 10_000.0,
+            "StiffnessMedium" => 1500.0,
+            "StiffnessMediumLow" => 400.0,
+            "StiffnessLow" => 200.0,
+            "StiffnessVeryLow" => 50.0,
+            _ => return None,
+        };
+        return Some(v);
+    }
+    eval_const_float_with_ctx(expr, ctx)
+}
+
+/// `380`, `0.5`: the shortest text of a number.
+fn num(v: f64) -> String {
+    let s = format!("{}", (v * 10_000.0).round() / 10_000.0);
+    s.strip_suffix(".0").map(str::to_string).unwrap_or(s)
+}
+
+/// A named easing's CSS form: Compose's `*Easing` constants and the `Ease*` family.
+fn named_easing(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "LinearEasing" | "Linear" => "linear",
+        "FastOutSlowInEasing" => "cubic-bezier(0.4, 0, 0.2, 1)",
+        "LinearOutSlowInEasing" => "cubic-bezier(0, 0, 0.2, 1)",
+        "FastOutLinearInEasing" => "cubic-bezier(0.4, 0, 1, 1)",
+        "Ease" => "ease",
+        "EaseIn" => "ease-in",
+        "EaseOut" => "ease-out",
+        "EaseInOut" => "ease-in-out",
+        "EaseInCubic" => "cubic-bezier(0.32, 0, 0.67, 0)",
+        "EaseOutCubic" => "cubic-bezier(0.33, 1, 0.68, 1)",
+        "EaseInOutCubic" => "cubic-bezier(0.65, 0, 0.35, 1)",
+        "EaseInQuad" => "cubic-bezier(0.11, 0, 0.5, 0)",
+        "EaseOutQuad" => "cubic-bezier(0.5, 1, 0.89, 1)",
+        "EaseInOutQuad" => "cubic-bezier(0.45, 0, 0.55, 1)",
+        "EaseInSine" => "cubic-bezier(0.12, 0, 0.39, 0)",
+        "EaseOutSine" => "cubic-bezier(0.61, 1, 0.88, 1)",
+        "EaseInOutSine" => "cubic-bezier(0.37, 0, 0.63, 1)",
+        "EaseInExpo" => "cubic-bezier(0.7, 0, 0.84, 0)",
+        "EaseOutExpo" => "cubic-bezier(0.16, 1, 0.3, 1)",
+        "EaseInOutExpo" => "cubic-bezier(0.87, 0, 0.13, 1)",
+        "EaseInBack" => "cubic-bezier(0.36, 0, 0.66, -0.56)",
+        "EaseOutBack" => "cubic-bezier(0.34, 1.56, 0.64, 1)",
+        "EaseInOutBack" => "cubic-bezier(0.68, -0.6, 0.32, 1.6)",
+        // Material 3 easing tokens (`MotionTokens` / `EasingTokens`).
+        "EmphasizedEasing" | "EasingEmphasizedCubicBezier" => "cubic-bezier(0.2, 0, 0, 1)",
+        "EmphasizedDecelerateEasing" | "EasingEmphasizedDecelerateCubicBezier" => {
+            "cubic-bezier(0.05, 0.7, 0.1, 1)"
+        }
+        "EmphasizedAccelerateEasing" | "EasingEmphasizedAccelerateCubicBezier" => {
+            "cubic-bezier(0.3, 0, 0.8, 0.15)"
+        }
+        "StandardEasing" | "EasingStandardCubicBezier" => "cubic-bezier(0.2, 0, 0, 1)",
+        "StandardDecelerateEasing" | "EasingStandardDecelerateCubicBezier" => {
+            "cubic-bezier(0, 0, 0, 1)"
+        }
+        "StandardAccelerateEasing" | "EasingStandardAccelerateCubicBezier" => {
+            "cubic-bezier(0.3, 0, 1, 1)"
+        }
+        _ => return None,
+    })
+}
+
+/// The CSS timing function of an easing expression, `None` when it is not a named easing or a
+/// literal `CubicBezierEasing`.
+fn easing_css(expr: &Expr, ctx: &ExprLowerContext) -> Option<String> {
+    match expr {
+        Expr::Ident(n, _) | Expr::Member { name: n, .. } => named_easing(n).map(str::to_string),
+        Expr::Call { .. } if callee_name(expr) == Some("CubicBezierEasing") => {
+            let a = call_args(expr);
+            let v: Option<Vec<f64>> = (0..4)
+                .map(|i| a.get(i).and_then(|x| eval_const_float_with_ctx(&x.value, ctx)))
+                .collect();
+            let v = v?;
+            Some(format!(
+                "cubic-bezier({}, {}, {}, {})",
+                num(v[0]),
+                num(v[1]),
+                num(v[2]),
+                num(v[3])
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// An `AnimationSpec` expression as a transition timing, or `None` when it has no declarative
+/// equivalent (`keyframes`, `infiniteRepeatable`, a spec built at run time).
+pub fn motion_of_spec(expr: &Expr, ctx: &ExprLowerContext) -> Option<AnimatedValueSpec> {
+    let resolved = ctx.resolve_expr(expr);
+    let name = callee_name(resolved)?;
+    let args = call_args(resolved);
+    match name {
+        "spring" => {
+            let z = find_arg(args, "dampingRatio", Some(0)).and_then(|e| spring_number(e, ctx));
+            let k = find_arg(args, "stiffness", Some(1)).and_then(|e| spring_number(e, ctx));
+            if z.is_none() && k.is_none() {
+                return Some(AnimatedValueSpec::spring("spring"));
+            }
+            // Compose's own defaults for the field the author left out.
+            let (z, k) = (z.unwrap_or(1.0), k.unwrap_or(1500.0));
+            Some(AnimatedValueSpec::spring(&format!("spring({}, {})", num(k), num(z))))
+        }
+        "defaultSpatialSpec" => Some(AnimatedValueSpec::spring("spring")),
+        "fastSpatialSpec" => Some(AnimatedValueSpec::spring("spring(snappy)")),
+        "slowSpatialSpec" => Some(AnimatedValueSpec::spring("spring(gentle)")),
+        "defaultEffectsSpec" | "fastEffectsSpec" | "slowEffectsSpec" => {
+            Some(AnimatedValueSpec::spring("spring(effects)"))
+        }
+        "tween" => {
+            let duration = find_arg(args, "durationMillis", Some(0))
+                .map(|e| eval_const_int_with_ctx(e, ctx))
+                .unwrap_or(Some(300))?;
+            let delay = find_arg(args, "delayMillis", Some(1))
+                .map(|e| eval_const_int_with_ctx(e, ctx))
+                .unwrap_or(Some(0))?;
+            let easing = match find_arg(args, "easing", Some(2)) {
+                Some(e) => easing_css(ctx.resolve_expr(e), ctx)?,
+                None => "cubic-bezier(0.4, 0, 0.2, 1)".to_string(),
+            };
+            Some(AnimatedValueSpec::curve(duration.max(0), delay.max(0), &easing))
+        }
+        "snap" => {
+            let delay = find_arg(args, "delayMillis", Some(0))
+                .and_then(|e| eval_const_int_with_ctx(e, ctx))
+                .unwrap_or(0);
+            Some(AnimatedValueSpec::curve(0, delay.max(0), "linear"))
+        }
+        _ => None,
+    }
+}
+
+/// The timing of an `animate*AsState` call: its `animationSpec`, else Compose's default for
+/// that call (a spring), which is the platform default spring.
+pub fn motion_of_animate_call(
+    args: &[CallArg],
+    ctx: &ExprLowerContext,
+) -> Option<AnimatedValueSpec> {
+    match find_arg(args, "animationSpec", Some(1)) {
+        Some(spec) => motion_of_spec(spec, ctx),
+        None => Some(AnimatedValueSpec::spring("spring")),
+    }
+}
+
+/// The CSS property a modifier animates when its value is an animated state, if any.
+pub fn modifier_property(modifier: &str) -> Option<&'static str> {
+    Some(match modifier {
+        "alpha" | "opacity" => "opacity",
+        "scale" | "rotate" | "offset" | "absoluteOffset" | "graphicsLayer" => "transform",
+        "background" => "background-color",
+        "width" | "requiredWidth" => "width",
+        "height" | "requiredHeight" => "height",
+        "size" | "requiredSize" => "width,height",
+        _ => return None,
+    })
+}
+
+/// The `animate*AsState` values `args` read.
+pub fn animated_values_in<'c>(
+    args: &[CallArg],
+    trailing: Option<&LambdaExpr>,
+    ctx: &'c ExprLowerContext,
+) -> Vec<&'c AnimatedValueSpec> {
+    let mut names = Vec::new();
+    for a in args {
+        collect_idents(&a.value, &mut names);
+    }
+    if let Some(l) = trailing {
+        for s in &l.body {
+            collect_stmt_idents(s, &mut names);
+        }
+    }
+    let mut out: Vec<&AnimatedValueSpec> = Vec::new();
+    for n in names {
+        if let Some(spec) = ctx.animated_values.get(&n) {
+            if !out.contains(&spec) {
+                out.push(spec);
+            }
+        }
+    }
+    out
+}
+
+fn collect_stmt_idents(s: &Stmt, out: &mut Vec<String>) {
+    match s {
+        Stmt::Expr(e) => collect_idents(e, out),
+        Stmt::Assign { value, .. } => collect_idents(value, out),
+        _ => {}
+    }
+}
+
+fn collect_idents(e: &Expr, out: &mut Vec<String>) {
+    match e {
+        Expr::Ident(n, _) => out.push(n.clone()),
+        Expr::Unary { expr, .. } | Expr::TypeCast { expr, .. } | Expr::IsCheck { expr, .. } => {
+            collect_idents(expr, out)
+        }
+        Expr::Binary { left, right, .. } => {
+            collect_idents(left, out);
+            collect_idents(right, out);
+        }
+        Expr::Member { target, .. } => collect_idents(target, out),
+        Expr::Index { target, index, .. } => {
+            collect_idents(target, out);
+            collect_idents(index, out);
+        }
+        Expr::Call { callee, args, trailing_lambda, .. } => {
+            collect_idents(callee, out);
+            for a in args {
+                collect_idents(&a.value, out);
+            }
+            if let Some(l) = trailing_lambda {
+                for s in &l.body {
+                    collect_stmt_idents(s, out);
+                }
+            }
+        }
+        Expr::Lambda(l) => {
+            for s in &l.body {
+                collect_stmt_idents(s, out);
+            }
+        }
+        Expr::IfExpr { cond, then_branch, else_branch, .. } => {
+            collect_idents(cond, out);
+            for s in then_branch.iter().chain(else_branch) {
+                collect_stmt_idents(s, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Appends `entry` (`opacity 300ms ease`) to the `transition` style in `styles`, a quoted JS
+/// string.
+pub fn push_transition(styles: &mut Vec<(String, String)>, entry: &str) {
+    if let Some((_, v)) = styles.iter_mut().find(|(k, _)| k == "transition") {
+        let inner = v.trim_matches('\'');
+        if inner.split(", ").any(|e| e == entry) {
+            return;
+        }
+        *v = format!("'{inner}, {entry}'");
+    } else {
+        styles.push(("transition".to_string(), format!("'{entry}'")));
+    }
+}
+
+/// One `AnimatedVisibility` enter or exit transition: the endpoints (`opacity: 0`, a
+/// `transform`, `height: 0`) and the timing per CSS property.
+#[derive(Default)]
+pub struct VisibilityMotion {
+    pub opacity: Option<f64>,
+    pub transforms: Vec<String>,
+    pub height: Option<f64>,
+    pub width: Option<f64>,
+    pub timings: Vec<(String, AnimatedValueSpec)>,
+}
+
+impl VisibilityMotion {
+    /// The `enterFrom` / `exitTo` object literal, or `None` when it moves nothing.
+    pub fn endpoints_js(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        if let Some(o) = self.opacity {
+            parts.push(format!("opacity: {}", num(o)));
+        }
+        if !self.transforms.is_empty() {
+            parts.push(format!("transform: '{}'", self.transforms.join(" ")));
+        }
+        if let Some(w) = self.width {
+            parts.push(format!("width: {}", num(w)));
+        }
+        if let Some(h) = self.height {
+            parts.push(format!("height: {}", num(h)));
+        }
+        (!parts.is_empty()).then(|| format!("{{{{ {} }}}}", parts.join(", ")))
+    }
+}
+
+/// `fadeIn() + slideInVertically { 40 }` as endpoints and timings. `exit` reads the `*Out`
+/// family. A slide whose offset depends on the content size (Compose's default, a fraction of
+/// the full height) slides by 24 dp.
+pub fn visibility_motion(expr: &Expr, ctx: &ExprLowerContext, exit: bool) -> VisibilityMotion {
+    let mut m = VisibilityMotion::default();
+    add_visibility(ctx.resolve_expr(expr), ctx, exit, &mut m);
+    m
+}
+
+fn lambda_offset(
+    args: &[CallArg],
+    trailing: Option<&LambdaExpr>,
+    name: &str,
+    ctx: &ExprLowerContext,
+) -> f64 {
+    let lambda = find_arg(args, name, Some(0))
+        .and_then(|e| if let Expr::Lambda(l) = e { Some(l) } else { None })
+        .or(trailing);
+    lambda
+        .and_then(|l| match l.body.last() {
+            Some(Stmt::Expr(e)) => eval_const_float_with_ctx(e, ctx),
+            _ => None,
+        })
+        .unwrap_or(24.0)
+}
+
+fn add_visibility(expr: &Expr, ctx: &ExprLowerContext, exit: bool, m: &mut VisibilityMotion) {
+    if let Expr::Binary { op: BinOp::Add, left, right, .. } = expr {
+        add_visibility(ctx.resolve_expr(left), ctx, exit, m);
+        add_visibility(ctx.resolve_expr(right), ctx, exit, m);
+        return;
+    }
+    let Some(name) = callee_name(expr) else { return };
+    let args = call_args(expr);
+    let trailing = match expr {
+        Expr::Call { trailing_lambda, .. } => trailing_lambda.as_deref(),
+        _ => None,
+    };
+    let spec = find_arg(args, "animationSpec", None)
+        .and_then(|s| motion_of_spec(s, ctx))
+        .unwrap_or_else(|| AnimatedValueSpec::spring("spring"));
+    let property = match (name, exit) {
+        ("fadeIn", false) | ("fadeOut", true) => {
+            let key = if exit { "targetAlpha" } else { "initialAlpha" };
+            m.opacity = Some(
+                find_arg(args, key, Some(1))
+                    .and_then(|e| eval_const_float_with_ctx(e, ctx))
+                    .unwrap_or(0.0),
+            );
+            "opacity"
+        }
+        ("scaleIn", false) | ("scaleOut", true) => {
+            let key = if exit { "targetScale" } else { "initialScale" };
+            let s = find_arg(args, key, Some(1))
+                .and_then(|e| eval_const_float_with_ctx(e, ctx))
+                .unwrap_or(0.0);
+            m.transforms.push(format!("scale({})", num(s)));
+            "transform"
+        }
+        ("slideInVertically", false) | ("slideOutVertically", true) => {
+            let key = if exit { "targetOffsetY" } else { "initialOffsetY" };
+            m.transforms
+                .push(format!("translateY({}px)", num(lambda_offset(args, trailing, key, ctx))));
+            "transform"
+        }
+        ("slideInHorizontally", false) | ("slideOutHorizontally", true) => {
+            let key = if exit { "targetOffsetX" } else { "initialOffsetX" };
+            m.transforms
+                .push(format!("translateX({}px)", num(lambda_offset(args, trailing, key, ctx))));
+            "transform"
+        }
+        ("expandVertically", false) | ("shrinkVertically", true) => {
+            m.height = Some(0.0);
+            "height"
+        }
+        ("expandHorizontally", false) | ("shrinkHorizontally", true) => {
+            m.width = Some(0.0);
+            "width"
+        }
+        ("expandIn", false) | ("shrinkOut", true) => {
+            m.width = Some(0.0);
+            m.height = Some(0.0);
+            m.timings.push(("width".into(), spec.clone()));
+            "height"
+        }
+        _ => return,
+    };
+    m.timings.push((property.to_string(), spec));
+}
+
+/// The `transition` entries of an enter and exit motion: one per CSS property, the enter's
+/// timing winning when both name one.
+pub fn visibility_transition(enter: &VisibilityMotion, exit: &VisibilityMotion) -> Vec<String> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for (prop, spec) in enter.timings.iter().chain(&exit.timings) {
+        if seen.contains(&prop.as_str()) {
+            continue;
+        }
+        seen.push(prop);
+        out.push(spec.css_entry(prop));
+    }
+    out
+}
+
+/// The finding for an animation construct with no declarative equivalent (STATE_SEMANTICS.md
+/// §17, §30), reported by the validator as a warning: the value still lowers to its target, so
+/// the screen renders, but it does not animate.
+pub fn unsupported_animation(callee: &str, args: &[CallArg]) -> Option<String> {
+    let ctx = ExprLowerContext::new();
+    let name = callee.rsplit('.').next().unwrap_or(callee);
+    match name {
+        "animateFloatAsState"
+        | "animateDpAsState"
+        | "animateIntAsState"
+        | "animateColorAsState"
+        | "animateSizeAsState"
+        | "animateOffsetAsState" => {
+            let spec = find_arg(args, "animationSpec", Some(1))?;
+            if motion_of_spec(spec, &ctx).is_some() || !matches!(spec, Expr::Call { .. }) {
+                return None;
+            }
+            Some(format!(
+                "`{name}` animationSpec `{}` has no declarative equivalent; the value jumps to \
+                 its target. Use `spring(...)`, `tween(...)`, `snap()` or a \
+                 `MaterialTheme.motionScheme` spec.",
+                callee_name(spec).unwrap_or("?")
+            ))
+        }
+        "AnimatedVisibility" => {
+            for (key, exit, pos) in [("enter", false, 2), ("exit", true, 3)] {
+                let Some(e) = find_arg(args, key, Some(pos)) else { continue };
+                let mut unknown = Vec::new();
+                collect_unknown_visibility(e, exit, &mut unknown);
+                if !unknown.is_empty() {
+                    return Some(format!(
+                        "`AnimatedVisibility` {key} transition `{}` has no declarative \
+                         equivalent and is skipped. Use fade, scale, slide, expand and shrink \
+                         transitions.",
+                        unknown.join("`, `")
+                    ));
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn collect_unknown_visibility(e: &Expr, exit: bool, out: &mut Vec<String>) {
+    if let Expr::Binary { op: BinOp::Add, left, right, .. } = e {
+        collect_unknown_visibility(left, exit, out);
+        collect_unknown_visibility(right, exit, out);
+        return;
+    }
+    let Some(name) = callee_name(e) else { return };
+    let known = if exit {
+        matches!(
+            name,
+            "fadeOut"
+                | "scaleOut"
+                | "slideOutVertically"
+                | "slideOutHorizontally"
+                | "shrinkVertically"
+                | "shrinkHorizontally"
+                | "shrinkOut"
+        )
+    } else {
+        matches!(
+            name,
+            "fadeIn"
+                | "scaleIn"
+                | "slideInVertically"
+                | "slideInHorizontally"
+                | "expandVertically"
+                | "expandHorizontally"
+                | "expandIn"
+        )
+    };
+    if !known {
+        out.push(name.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        compile_compose_str, transpile_compose_str_to_tsx, ComposeCompileOptions,
+        ComposeDiagnosticSink,
+    };
+    use layout_rust_proto::{AnimatedPropertyType as P, SpringPreset, UIScreen};
+    use protobuf::Parse;
+    use std::path::Path;
+
+    const SRC: &str = r#"
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun MotionScreen() {
+  var on by remember { mutableStateOf(false) }
+  val fade by animateFloatAsState(
+    targetValue = if (on) 1f else 0.4f,
+    animationSpec = tween(durationMillis = 300, easing = LinearOutSlowInEasing),
+  )
+  val grow by animateFloatAsState(
+    targetValue = if (on) 1.2f else 1f,
+    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+  )
+  Column {
+    Box(modifier = Modifier.alpha(fade).scale(grow)) { Text("Card") }
+    Box(modifier = Modifier.animateContentSize()) { Text("Grows") }
+    AnimatedVisibility(
+      visible = on,
+      enter = fadeIn(animationSpec = tween(200)) + slideInVertically { 40 },
+      exit = fadeOut(),
+    ) {
+      Text("Shown")
+    }
+    Button(onClick = { on = !on }) { Text("Toggle") }
+  }
+}
+"#;
+
+    #[test]
+    fn animation_specs_lower_to_transitions() {
+        let opts = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let tsx = transpile_compose_str_to_tsx(SRC, Path::new("MotionScreen.kt"), &opts, &mut sink)
+            .expect("transpiles")
+            .tsx_source;
+        assert!(
+            tsx.contains(
+                "transition: 'opacity 300ms cubic-bezier(0, 0, 0.2, 1), transform spring(200, 0.5)'"
+            ),
+            "{tsx}"
+        );
+        assert!(tsx.contains("transition: 'width spring, height spring'"), "{tsx}");
+        assert!(tsx.contains("enterFrom={{ opacity: 0, transform: 'translateY(40px)' }}"), "{tsx}");
+        assert!(tsx.contains("exitTo={{ opacity: 0 }}"), "{tsx}");
+        assert!(
+            tsx.contains(
+                "transition: 'opacity 200ms cubic-bezier(0.4, 0, 0.2, 1), transform spring'"
+            ),
+            "{tsx}"
+        );
+
+        let bytes = compile_compose_str(SRC, Path::new("MotionScreen.kt"), &opts, &mut sink)
+            .expect("compiles");
+        let screen = UIScreen::parse(&bytes).expect("parses");
+        let card = screen.root().children().get(0).expect("card");
+        let tracks: Vec<_> = card.animation().tracks().iter().collect();
+        assert_eq!(tracks[0].property(), P::AnimatedPropertyOpacity);
+        assert_eq!(tracks[0].duration_ms(), 300);
+        assert_eq!(tracks[1].property(), P::AnimatedPropertyTranslationX);
+        assert_eq!(tracks[1].spring().stiffness(), 200.0);
+        assert_eq!(tracks[1].spring().damping_ratio(), 0.5);
+        let shown = screen.root().children().get(2).expect("visibility box");
+        assert!(shown.animation().animate_on_mount() && shown.animation().animate_on_unmount());
+        assert_eq!(shown.animation().spring().preset(), SpringPreset::PlatformDefault);
+        assert!(sink.diagnostics().iter().all(|d| d.code != "AE2002"), "{:?}", sink.diagnostics());
+    }
+
+    #[test]
+    fn specs_without_a_declarative_equivalent_are_warnings() {
+        let src = r#"
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+
+@Composable
+fun MotionScreen() {
+  var on by remember { mutableStateOf(false) }
+  val fade by animateFloatAsState(
+    targetValue = if (on) 1f else 0f,
+    animationSpec = keyframes { durationMillis = 300 },
+  )
+  Column {
+    Box(modifier = Modifier.alpha(fade)) { Text("Card") }
+    AnimatedVisibility(visible = on, enter = slideIn { IntOffset(0, 0) }) { Text("Shown") }
+  }
+}
+"#;
+        let opts = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let _ = transpile_compose_str_to_tsx(src, Path::new("MotionScreen.kt"), &opts, &mut sink);
+        let warnings: Vec<_> = sink
+            .diagnostics()
+            .iter()
+            .filter(|d| d.code == "AE2002")
+            .map(|d| d.message.clone())
+            .collect();
+        assert!(warnings.iter().any(|m| m.contains("keyframes")), "{warnings:?}");
+        assert!(warnings.iter().any(|m| m.contains("slideIn")), "{warnings:?}");
+    }
+}
