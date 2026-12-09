@@ -219,5 +219,6 @@ fn spring_tracks_emit_per_platform_style_custom_properties() {
     assert!(css.contains(&m), "{css}");
     assert!(css.contains(":root[data-ae-platform-style=apple]{--ae-sp-"), "{css}");
     assert!(css.contains(&a), "{css}");
-    assert!(html.contains("&quot;sp&quot;:{&quot;a&quot;:["), "{html}");
+    assert!(html.contains("&quot;sp&quot;:{"), "{html}");
+    assert!(html.contains("&quot;m&quot;:[") && html.contains("&quot;a&quot;:["), "{html}");
 }

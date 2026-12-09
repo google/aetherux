@@ -140,6 +140,33 @@ los recursos:
     cuando un `<script src>` clásico deba ejecutarse después de la
     hidratación.
 
+### Adapta el movimiento a la plataforma del dispositivo
+
+Las transiciones con resorte (preajustes de `SpringSpec`, como el
+predeterminado de la plataforma, `snappy` y `bouncy`) usan los resortes de
+Material 3 en Android y los de SwiftUI en iOS. En la web, `web.platform_style`
+elige la familia:
+
+```json
+{
+  "web": {
+    "platform_style": "auto"
+  }
+}
+```
+
+*   **`"auto"`** *(predeterminado)*: Sigue el sistema operativo del visitante
+    antes del primer renderizado. Elige los resortes de SwiftUI en iOS, iPadOS
+    y macOS, y los de Material 3 en el resto. Las páginas sin scripts usan
+    Material 3.
+*   **`"material"`** o **`"apple"`**: Usa una sola familia en todos los
+    dispositivos.
+
+La opción solo cambia el movimiento. Los controles que dibuja Aether conservan
+su aspecto y los selectores que dibuja el navegador nunca cambian de estilo. La
+familia activa queda en `<html>` como `data-ae-platform-style` (`material` o
+`apple`).
+
 ### Crea un complemento personalizado del entorno de ejecución
 
 Llama a `registerPlugin()` para agregar telemetría, encabezados o

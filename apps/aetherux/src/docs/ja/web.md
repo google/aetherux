@@ -141,6 +141,32 @@ Chrome 90、Safari 14、Firefox 88、または Edge 90 以降を
     `window.addEventListener("aether:init-complete", ...)`
     をリッスンします。
 
+### 動きをデバイスのプラットフォームに合わせる
+
+スプリング トランジション（プラットフォームのデフォルト、`snappy`、`bouncy`
+などの `SpringSpec` プリセット）は、Android では Material 3 のスプリングを、
+iOS では SwiftUI のスプリングを使います。ウェブでは `web.platform_style`
+でファミリーを選びます。
+
+```json
+{
+  "web": {
+    "platform_style": "auto"
+  }
+}
+```
+
+*   **`"auto"`** *（デフォルト）*: 最初の描画の前に訪問者の OS に従います。iOS、
+    iPadOS、macOS では SwiftUI のスプリングを、それ以外では Material 3 の
+    スプリングを選びます。スクリプトなしのページは Material 3 を使います。
+*   **`"material"`** または **`"apple"`**: すべてのデバイスで 1 つのファミリー
+    を使います。
+
+この設定が変えるのは動きだけです。Aether が描画するコントロールの見た目は
+変わらず、ブラウザが描画するピッカーのスタイルも変更されません。有効な
+ファミリーは `<html>` の `data-ae-platform-style`（`material` または `apple`）
+で確認できます。
+
 ### カスタム ランタイム プラグインの作成
 
 `registerPlugin()` を呼び出すと、`web.custom_plugins` を介して

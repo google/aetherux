@@ -3759,17 +3759,21 @@ message AnimationTrack {
 // Every client resolves a preset with its own toolkit's values, so motion
 // feels native on each platform.
 enum SpringPreset {
-  // Android: Material 3 default spatial spring. iOS: `.smooth`.
-  SPRING_PRESET_PLATFORM_DEFAULT = 0;
+  // No preset. A spec with neither a preset nor an explicit `stiffness` or
+  // `damping_ratio` is not a spring.
+  SPRING_PRESET_UNSPECIFIED = 0;
+  // Android: Material 3 default spatial spring. iOS: `.smooth`. On opacity and
+  // color tracks, `SPRING_PRESET_EFFECTS`.
+  SPRING_PRESET_PLATFORM_DEFAULT = 1;
   // Android: Material 3 fast spatial spring. iOS: `.snappy`.
-  SPRING_PRESET_SNAPPY = 1;
+  SPRING_PRESET_SNAPPY = 2;
   // Android: Material 3 expressive fast spatial spring. iOS: `.bouncy`.
-  SPRING_PRESET_BOUNCY = 2;
+  SPRING_PRESET_BOUNCY = 3;
   // Android: Material 3 slow spatial spring. iOS: `.smooth` over 0.8 s.
-  SPRING_PRESET_GENTLE = 3;
+  SPRING_PRESET_GENTLE = 4;
   // Non-spatial properties (opacity, color), without overshoot. Android:
   // Material 3 default effects spring. iOS: `.smooth`.
-  SPRING_PRESET_EFFECTS = 4;
+  SPRING_PRESET_EFFECTS = 5;
 }
 
 // A damped spring (STATE_SEMANTICS.md §30). Unset numeric fields take the
