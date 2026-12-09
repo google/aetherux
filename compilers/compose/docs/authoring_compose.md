@@ -101,6 +101,17 @@ import.
     LayoutDirection.Rtl)` with inner `LayoutDirection.Ltr` resets for a
     right-opening side drawer), `PrimaryTabRow`, and `animateFloatAsState` /
     `animateColorAsState`.
+-   **Animations**: An `animate*AsState(..., animationSpec = ...)` value
+    animates the modifier property that reads it (`alpha`, `scale`, `rotate`,
+    `offset`, `background`, `size`) with that spec: `spring()` is the platform
+    default spring, `spring(dampingRatio, stiffness)` an explicit one,
+    `MaterialTheme.motionScheme.*Spec()` the matching preset, and
+    `tween(durationMillis, delayMillis, easing)` an exact curve.
+    `Modifier.animateContentSize()` animates the size, and
+    `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`
+    animates entrances and exits (an entrance also plays on the screen's first
+    paint). Specs without a declarative equivalent (`keyframes`,
+    `infiniteRepeatable`) are `AE2002` warnings.
 -   **Video, audio & sandboxed webviews**: Use stock Media3 `ExoPlayer` with
     `PlayerSurface(player = exoPlayer)` (chromeless) or
     `AndroidView(factory = { PlayerView(it).apply { player = exoPlayer } })`

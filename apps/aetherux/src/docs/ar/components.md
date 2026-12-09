@@ -149,6 +149,40 @@ const [query, setQuery] = useState("");
     (`AE1097`) ومفعّلة ضمن قسم `media` في `aether_app_config.json`
     (`AE2116`).
 
+## الانتقالات والنوابض
+
+تتحرّك تغييرات الخصائص وعمليات الظهور والاختفاء بشكل أصلي على كل المنصات.
+وتُترجَم الصيغة المعتادة في كل لهجة إلى مسارات الانتقال نفسها:
+
+*   **التغييرات**: `style={{ transition: 'opacity 200ms ease-out, transform spring' }}`
+    في JSX، أو مُعدِّل يقرأ `animateFloatAsState(..., animationSpec = ...)`
+    في Compose، أو `.animation(_:value:)` في SwiftUI، أو `AnimatedOpacity`
+    و`AnimatedScale` و`AnimatedRotation` و`AnimatedSlide` و`AnimatedSize`
+    و`AnimatedContainer` (`duration:` و`curve:`) في Flutter. تتحرّك الشفافية
+    والتحويل ولون الخلفية والعرض والارتفاع لكل خاصية على حدة، وتستخدم الخصائص
+    الأخرى مدة العقدة.
+*   **الظهور والاختفاء**: `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}`
+    و`exitTo={{ opacity: 0 }}` على عنصر JSX يُعرَض بشرط، أو
+    `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`
+    في Compose، أو `.transition(.opacity)` (و`.scale` و`.offset`
+    و`.move(edge:)` و`.slide` و`.asymmetric(...)`) في SwiftUI، أو
+    `AnimatedSwitcher` في Flutter. ويُشغَّل الظهور أيضًا عند أول عرض للشاشة.
+*   **النوابض**: `spring` هو النابض الافتراضي للمنصة (Material 3 على Android،
+    ونابض SwiftUI على iOS، ونظام تشغيل الزائر على الويب). استخدم
+    `spring(snappy)` أو `spring(bouncy)` أو `spring(gentle)` أو
+    `spring(<الصلابة>, <التخميد>)` في CSS، و`spring()`
+    و`spring(dampingRatio, stiffness)` و`MaterialTheme.motionScheme.*Spec()`
+    في Compose، و`.smooth` و`.snappy` و`.bouncy`
+    و`.spring(response:dampingFraction:)` و`.interpolatingSpring(...)` في
+    SwiftUI. وتُترجَم منحنيات التسارع (`tween(easing = FastOutSlowInEasing)`
+    و`.easeInOut(duration:)` و`Curves.fastOutSlowIn`) إلى منحنيات cubic-bezier
+    دقيقة.
+*   **التشخيصات**: قيمة `transition` أو `enterFrom` لا يمكن لأي مسار حملها تُنتج
+    `AE1067`. ومواصفة الحركة أو الانتقال أو المنحنى الذي لا مكافئ تصريحيًا له
+    (`keyframes` و`.repeatForever()` و`Curve` مخصّص) تُنتج تحذيرًا `AE2002`،
+    وتقفز القيمة إلى هدفها. تعمل كتل `withAnimation` دون حركة؛ أضف
+    `.animation(_:value:)` إلى العروض التي يجب أن تتحرّك.
+
 ## رسومات SVG ولوحة الرسم ثنائية الأبعاد (2D Canvas) {#svg-and-2d-canvas}
 
 *   **العنصر التصريحي `<svg>`**: يدعم الأشكال المتجهة بالإضافة إلى

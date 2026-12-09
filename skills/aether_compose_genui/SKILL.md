@@ -72,6 +72,15 @@ component from a functional prompt.
         `Canvas(modifier = Modifier.size(...))` (lowers declarative shapes and
         `rememberInfiniteTransition` animations to `<svg>`, and procedural
         drawings to `<canvas>`).
+    -   **Motion**: `animate*AsState(target, animationSpec = spring())` (or
+        `tween(...)`) on a value used by a modifier (`alpha`, `scale`,
+        `rotate`, `offset`, `background`, `width`, `height`, `size`),
+        `Modifier.animateContentSize()`, and
+        `AnimatedVisibility(visible, enter = fadeIn() + slideInVertically(),
+        exit = fadeOut())` lower to transition tracks. Prefer `spring()` with no
+        arguments (or `MaterialTheme.motionScheme.*Spec()`) so each platform
+        uses its native motion; `keyframes` and `infiniteRepeatable` specs
+        warn with `AE2002` and are dropped.
     -   Use standard `Icon(Icons.Default.<Name>, contentDescription = ...,
         modifier = Modifier.size(20.dp))` (or `Icons.Outlined.*`,
         `Icons.Rounded.*`, `Icons.Sharp.*`, `Icons.AutoMirrored.*` across both

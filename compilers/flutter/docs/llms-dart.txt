@@ -45,6 +45,7 @@ import 'package:aether_flutter/aether_annotations.dart';
 - Lists & Repeaters: `ListView.builder(itemCount: items.length, itemBuilder: (context, index) { ... })`
 - Icons, Vector Graphics, & Platform Views: `Icon(Icons.<name>, size: 24, color: ...)`, `CustomPaint(size: Size(w, h), painter: MyPainter())` (`CustomPainter`), `AndroidView`, `UiKitView`
 - Context APIs: `Theme.of(context)`, `MediaQuery.of(context)`, `MediaQuery.sizeOf(context)`, `Navigator.of(context)`, `AppLocalizations.of(context)!`
+- Implicit animations: `AnimatedOpacity`, `AnimatedScale`, `AnimatedRotation`, `AnimatedSlide`, `AnimatedSize`, `AnimatedContainer`, `AnimatedPadding`, `AnimatedAlign` with `duration: const Duration(milliseconds: 300), curve: Curves.easeOut` animate natively (`Curves.*` and `Easing.*` are exact cubic-beziers; `Curves.elastic*` / `bounce*` run as the bouncy spring, an `AE2002` warning). `AnimatedSwitcher(duration: ...)` fades its child in and out. A custom `Curve` or a non-literal `duration:` is an `AE2002` warning (no animation).
 
 ## Real Flutter APIs Only
 Every named parameter, static member, and widget class must exist in the real Flutter / pub.dev API (stubs in `compilers/flutter/lib/*.dart`); anything else is rejected (`AE2002`). Never call `Aether.*` except the MCP App guest bridge `Aether.mcpApp.*`.

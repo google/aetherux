@@ -79,6 +79,15 @@ from a functional prompt.
         `TimelineView(.animation) { timeline in Canvas { ... } }`. Never add
         arguments to or overload a stock type (`Circle(cx:)`, `Canvas(onDraw:)`,
         `VideoPlayer(poster:)`, `.frame(width: "30%")`).
+    -   **Motion**: `.animation(.smooth, value: state)` (or `.snappy`,
+        `.bouncy`, `.spring(response:dampingFraction:)`,
+        `.easeInOut(duration:)`)
+        animates the `opacity`, `scaleEffect`, `rotationEffect`, `offset`, and
+        `background` modifiers on that view;
+        `.transition(.opacity | .scale | .move(edge:) | .asymmetric(...))` on a
+        view inside `if` lowers to mount/unmount tracks. Prefer `.smooth` /
+        `.animation(.default, ...)` for platform-native motion. `withAnimation`
+        blocks warn with `AE2002`; use `.animation(_:value:)` instead.
     -   **Icons & Custom Brand SVGs (`AE1102` / `AE1103`)**:
         `Image(systemName: "...")` and `Label("...", systemImage: "...")`
         support the cross-platform SF Symbol catalog (native SF Symbols on iOS,

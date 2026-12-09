@@ -135,6 +135,40 @@ const [query, setQuery] = useState("");
     literals must be static (`AE1097`) and enabled under `media` in
     `aether_app_config.json` (`AE2116`).
 
+## Transitions and springs
+
+Property changes, entrances, and exits animate natively on every platform. Each
+dialect's idiom lowers to the same transition tracks:
+
+*   **Changes**: `style={{ transition: 'opacity 200ms ease-out, transform spring' }}`
+    in JSX, a modifier reading `animateFloatAsState(..., animationSpec = ...)`
+    in Compose, `.animation(_:value:)` in SwiftUI, or `AnimatedOpacity`,
+    `AnimatedScale`, `AnimatedRotation`, `AnimatedSlide`, `AnimatedSize`, and
+    `AnimatedContainer` (`duration:`, `curve:`) in Flutter. Opacity, transform,
+    background color, width, and height animate per property; other properties
+    use the node's duration.
+*   **Entrances and exits**: `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}`
+    and `exitTo={{ opacity: 0 }}` on a conditionally rendered JSX element,
+    `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`
+    in Compose, `.transition(.opacity)` (`.scale`, `.offset`, `.move(edge:)`,
+    `.slide`, `.asymmetric(...)`) in SwiftUI, or `AnimatedSwitcher` in Flutter.
+    Entrances also play on the screen's first paint.
+*   **Springs**: `spring` is the platform's default spring (Material 3 on
+    Android, SwiftUI's on iOS, and the visitor's OS on the web). Use
+    `spring(snappy)`, `spring(bouncy)`, `spring(gentle)`, or
+    `spring(<stiffness>, <damping>)` in CSS, `spring()`, `spring(dampingRatio,
+    stiffness)`, and `MaterialTheme.motionScheme.*Spec()` in Compose, and
+    `.smooth`, `.snappy`, `.bouncy`, `.spring(response:dampingFraction:)`, and
+    `.interpolatingSpring(...)` in SwiftUI. Easing curves (`tween(easing =
+    FastOutSlowInEasing)`, `.easeInOut(duration:)`, `Curves.fastOutSlowIn`)
+    compile to exact cubic-beziers.
+*   **Diagnostics**: A `transition` or `enterFrom` value no track can carry is
+    `AE1067`. An animation spec, transition, or curve without a declarative
+    equivalent (`keyframes`, `.repeatForever()`, a custom `Curve`) is an
+    `AE2002` warning, and the value jumps to its target. `withAnimation` blocks
+    run without animation; add `.animation(_:value:)` to the views that should
+    animate.
+
 ## SVG and 2D Canvas
 
 *   **Declarative `<svg>`**: Supports vector shapes plus `<animate>` and
