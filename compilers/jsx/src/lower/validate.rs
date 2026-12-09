@@ -359,6 +359,10 @@ impl<'a> Lowerer<'a> {
         };
         let fix = if name == TRIGGER_DRAG {
             "Write the handler as a function, e.g. onDrag={(x, y) => { setX(x); setY(y); }}, or name the state keys directly with dragXKey=\"x\" dragYKey=\"y\"."
+        } else if name == "onPinch" {
+            "Write the handler as a setter, e.g. onPinch={(s) => setScale(s)}, or name the state key directly with scaleKey=\"scale\"."
+        } else if name == "onRotate" {
+            "Write the handler as a setter, e.g. onRotate={(deg) => setAngle(deg)}, or name the state key directly with rotationKey=\"angle\"."
         } else {
             "Write the handler as a function or an Aether command, e.g. onTap={() => Aether.navigate('/')}."
         };

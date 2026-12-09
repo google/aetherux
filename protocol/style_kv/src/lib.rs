@@ -63,6 +63,7 @@ use std::borrow::Cow;
 mod binding_field;
 mod binding_phase;
 pub mod fixture_attrs;
+pub mod gesture;
 pub mod media;
 mod style_field;
 pub mod transition;

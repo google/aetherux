@@ -295,7 +295,8 @@ fn upsert_track(anim: &mut AnimationConfigMut<'_>, prop: P) -> usize {
     tracks.len() - 1
 }
 
-fn set_spring(mut s: layout_rust_proto::SpringSpecMut<'_>, d: &SpringDecl) {
+/// Writes `d` into a `SpringSpec`.
+pub fn set_spring(mut s: layout_rust_proto::SpringSpecMut<'_>, d: &SpringDecl) {
     s.set_preset(SpringPreset::from(d.preset));
     if let Some(k) = d.stiffness {
         s.set_stiffness(k);
