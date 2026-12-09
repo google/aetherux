@@ -65,6 +65,7 @@ mod binding_phase;
 pub mod fixture_attrs;
 pub mod media;
 mod style_field;
+pub mod transition;
 
 /// Prefix of the evaluated-attribute key the core tracks a `StyleOverride` under, followed by its
 /// `StyleField` number (`__ae_so_60` for `background`). Never an attribute to set on a node.
