@@ -142,7 +142,7 @@ layout: "default"
 `AppScreen` حزم العمل دون اتصال من `assets/aether/` عبر
 `AppBundle.load()` وتشترك في تحديثات SSE):
 
-1.  تحقّق من حزمة تطوير Flutter SDK (`3.24+`) وجهّز المشروع:
+1.  تحقّق من حزمة تطوير Flutter SDK (`3.32+`) وجهّز المشروع:
 
     ```bash
     aether doctor --platform=flutter

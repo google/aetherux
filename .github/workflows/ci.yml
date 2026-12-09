@@ -97,6 +97,7 @@ jobs:
           for t in \
             tools/testing/package_npm_test.py \
             tools/testing/dev_runner_qr_test.py \
+            tools/testing/check_dart_format_test.py \
             tools/testing/mcp_app_bundle_test.py \
             tools/testing/agent_tools_codegen_test.py \
             tools/testing/aether_surface_test.py; do
@@ -115,11 +116,9 @@ jobs:
           sh -n tools/testing/dist_smoke.sh
           bash -n bin/aether
 
-  # Every checked-in Dart file must be `dart format`-clean. The SDK is pinned
-  # so a new formatter release can't fail unchanged code. The sources are
-  # formatted at the SDK's current language version (the tall style): no pub
-  # package config is resolved here, and the Flutter packages' pubspec lower
-  # bounds predate language features their sources already use.
+  # Every checked-in Dart file must be `dart format`-clean, at the SDK's
+  # current language version (`tools/check_dart_format.py`). The SDK is pinned
+  # so a new formatter release can't fail unchanged code.
   dart-format:
     name: Dart format
     runs-on: ubuntu-latest
@@ -131,9 +130,7 @@ jobs:
         with:
           sdk: "3.14.3"
       - name: Check formatting
-        run: |
-          git ls-files -z '*.dart' |
-            xargs -0 dart format --language-version=latest --output=none --set-exit-if-changed
+        run: python3 tools/check_dart_format.py
 
   # The standalone Bazel build: builds `//...` and runs the tests
   # `.github/bazel_targets.txt` lists. The runner's Android SDK (ANDROID_HOME)

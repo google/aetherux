@@ -48,7 +48,7 @@ Web・QR プレビュー時にモバイル SDK を必要と
 [ネイティブリリースパッケージをビルドする](release_packages)
 を参照）は、Android 向けに Java 17 と
 Android SDK、iOS 向けに macOS と Xcode、または
-Flutter 向けに Flutter 3.24 以降が必要です。
+Flutter 向けに Flutter 3.32 以降が必要です。
 
 ## プロジェクトの雛形を作成する
 

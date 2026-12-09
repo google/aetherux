@@ -39,7 +39,7 @@ make setup
 
 `make doctor` checks for Python 3.9 or later, Rust and Cargo 1.75 or later,
 Node.js 18 or later (or `esbuild`), and optional mobile toolchains (Java 17
-JDK, Android SDK, Swift 5.9, and Flutter 3.24) needed only when compiling
+JDK, Android SDK, Swift 5.9, and Flutter 3.32) needed only when compiling
 native host binaries.
 
 ## Run the tests
@@ -53,10 +53,10 @@ bazel build //client/web/runtime/plan:aether_runtime_builder
 (cd client/web/runtime && npm install)
 AETHER_RUNTIME_BUILDER=bazel-bin/client/web/runtime/plan/aether_runtime_builder make test-web
 
-# Dart formatting (CI pins Dart 3.14.3). Drop `--output=none
-# --set-exit-if-changed` to format the files in place.
-git ls-files -z '*.dart' |
-  xargs -0 dart format --language-version=latest --output=none --set-exit-if-changed
+# Dart formatting (CI pins Dart 3.14.3); `--fix` formats the files in place.
+# Plain `dart format` inside a Flutter package formats at the package's
+# minimum language version, an older style with different line breaks.
+python3 tools/check_dart_format.py
 
 # Everything through the standalone Bazel build (Bzlmod, see MODULE.bazel).
 # Install Bazelisk; it reads the Bazel version from .bazelversion. With the

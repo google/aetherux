@@ -25,7 +25,7 @@ compartido de Rust mediante `dart:ffi`.
 
 ## Antes de empezar
 
-*   **SDK de Flutter**: 3.24 o superior.
+*   **SDK de Flutter**: 3.32 o superior.
 *   **SDK de Dart**: 3.6 o superior.
 
 ## Instala el paquete

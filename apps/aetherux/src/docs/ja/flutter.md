@@ -25,7 +25,7 @@ layout: "default"
 
 ## 始める前に
 
-*   **Flutter SDK**: 3.24 以降。
+*   **Flutter SDK**: 3.32 以降。
 *   **Dart SDK**: 3.6 以降。
 
 ## パッケージのインストール

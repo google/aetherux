@@ -68,7 +68,7 @@ Aether は `WebView` やカスタム キャンバスではなく、
 | **Android** | Jetpack Compose | Android 8.0（API 26）、Compose 1.5 |
 | **iOS** | SwiftUI | iOS 16.0 |
 | **ウェブ** | セマンティック HTML と Direct-DOM JavaScript | Chrome 90、Safari 14、Firefox 88、Edge 90 |
-| **Flutter** | Rust FFI 経由の Flutter ウィジェット | Flutter 3.24、Dart 3.6 |
+| **Flutter** | Rust FFI 経由の Flutter ウィジェット | Flutter 3.32、Dart 3.8 |
 | **React Native** | Android Compose ホストおよび iOS SwiftUI ホスト | React Native 0.76（New Architecture） |
 
 ## インタラクティブ チュートリアル

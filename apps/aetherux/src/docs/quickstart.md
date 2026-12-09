@@ -67,7 +67,7 @@ aether compile response_card.kt --scripting=disabled -o response_card.pb
 ## Mount an untrusted surface in your host app
 
 Minimum platform SDKs: Android 8.0 (API 26, Compose 1.5), iOS 16.0 (Swift 5.9),
-Chrome 90 / Safari 14 / Firefox 88, Flutter 3.24, or React Native 0.76 (New
+Chrome 90 / Safari 14 / Firefox 88, Flutter 3.32, or React Native 0.76 (New
 Architecture).
 
 === "Android"
