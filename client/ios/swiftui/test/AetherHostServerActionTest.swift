@@ -758,11 +758,14 @@ extension AetherHostTests {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [MockURLProtocol.self]
     let session = URLSession(configuration: config)
+    let savedMemoryCache = ImageCache.memoryCacheOverride
     ImageCache.sessionOverride = session
     ImageCache.cacheFolderOverride = folder
+    ImageCache.memoryCacheOverride = DeterministicImageMemoryCache()
     defer {
       ImageCache.sessionOverride = nil
       ImageCache.cacheFolderOverride = nil
+      ImageCache.memoryCacheOverride = savedMemoryCache
       session.invalidateAndCancel()
       try? fm.removeItem(at: folder)
     }

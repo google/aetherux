@@ -577,3 +577,34 @@ func makeSolidTestPngData(
     return png
   #endif
 }
+
+/// Deterministic, thread-safe `ImageMemoryCache` for tests. Unlike `NSCache`, it never evicts
+/// entries under OS memory pressure on a shared runner.
+final class DeterministicImageMemoryCache: ImageMemoryCache, @unchecked Sendable {
+  private let lock = NSLock()
+  private var storage: [String: PlatformImage] = [:]
+
+  func object(forKey key: NSString) -> PlatformImage? {
+    lock.lock()
+    defer { lock.unlock() }
+    return storage[key as String]
+  }
+
+  func setObject(_ obj: PlatformImage, forKey key: NSString, cost g: Int) {
+    lock.lock()
+    defer { lock.unlock() }
+    storage[key as String] = obj
+  }
+
+  func removeObject(forKey key: NSString) {
+    lock.lock()
+    defer { lock.unlock() }
+    storage.removeValue(forKey: key as String)
+  }
+
+  func removeAllObjects() {
+    lock.lock()
+    defer { lock.unlock() }
+    storage.removeAll()
+  }
+}

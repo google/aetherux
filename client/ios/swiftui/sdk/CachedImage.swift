@@ -27,14 +27,61 @@ import os
   @preconcurrency import AppKit
 #endif
 
+/// The in-memory decoded-image store backing `ImageCache.memoryCache`. Production uses `NSCache`
+/// so the OS can evict entries under real memory pressure; tests can install a deterministic
+/// dictionary-backed store (`ImageCache.memoryCacheOverride`) so OS memory pressure on a shared
+/// runner does not evict freshly cached images out from under an assertion.
+protocol ImageMemoryCache: AnyObject, Sendable {
+  func object(forKey key: NSString) -> PlatformImage?
+  func setObject(_ obj: PlatformImage, forKey key: NSString, cost g: Int)
+  func removeObject(forKey key: NSString)
+  func removeAllObjects()
+}
+
+extension ImageMemoryCache {
+  func setObject(_ obj: PlatformImage, forKey key: NSString) {
+    setObject(obj, forKey: key, cost: 0)
+  }
+}
+
+/// Production `ImageMemoryCache` backed by `NSCache` (thread-safe by contract, which is what
+/// `@unchecked Sendable` asserts here).
+private final class SystemImageMemoryCache: ImageMemoryCache, @unchecked Sendable {
+  private let cache: NSCache<NSString, PlatformImage>
+
+  init() {
+    let cache = NSCache<NSString, PlatformImage>()
+    cache.totalCostLimit = 64 * 1024 * 1024  // 64MB decoded pixel budget
+    cache.countLimit = 256
+    self.cache = cache
+  }
+
+  func object(forKey key: NSString) -> PlatformImage? {
+    cache.object(forKey: key)
+  }
+
+  func setObject(_ obj: PlatformImage, forKey key: NSString, cost g: Int) {
+    cache.setObject(obj, forKey: key, cost: g)
+  }
+
+  func removeObject(forKey key: NSString) {
+    cache.removeObject(forKey: key)
+  }
+
+  func removeAllObjects() {
+    cache.removeAllObjects()
+  }
+}
+
 public class ImageCache {
-  /// Guards the three configuration knobs below; they are written at most a handful of times
-  /// (host start-up, tests) and read on every disk-cache operation.
+  /// Guards the configuration knobs and test overrides below; they are written at most a handful
+  /// of times (host start-up, tests) and read on cache operations.
   private static let configLock = NSLock()
   nonisolated(unsafe) private static var _cacheExpirationDays: Int = 30
   nonisolated(unsafe) private static var _maxDiskCacheSizeBytes: Int = 100 * 1024 * 1024  // 100MB
   nonisolated(unsafe) private static var _cacheFolderOverride: URL? = nil
   nonisolated(unsafe) private static var _otaAssetsFolderOverride: URL? = nil
+  nonisolated(unsafe) private static var _memoryCacheOverride: (any ImageMemoryCache)? = nil
 
   public static var cacheExpirationDays: Int {
     get { configLock.withLock { _cacheExpirationDays } }
@@ -51,13 +98,20 @@ public class ImageCache {
     failedLoads.removeAll()
   }
 
-  /// `NSCache` is thread-safe by contract, which is what `nonisolated(unsafe)` asserts here.
-  nonisolated(unsafe) static let memoryCache: NSCache<NSString, PlatformImage> = {
-    let cache = NSCache<NSString, PlatformImage>()
-    cache.totalCostLimit = 64 * 1024 * 1024  // 64MB decoded pixel budget
-    cache.countLimit = 256
-    return cache
-  }()
+  private static let defaultMemoryCache: any ImageMemoryCache = SystemImageMemoryCache()
+
+  /// The in-memory decoded-image cache: `defaultMemoryCache` (`NSCache`) unless
+  /// `memoryCacheOverride` is set.
+  static var memoryCache: any ImageMemoryCache {
+    configLock.withLock { _memoryCacheOverride } ?? defaultMemoryCache
+  }
+
+  /// When set, replaces `defaultMemoryCache`. Tests use a deterministic in-memory store so OS
+  /// memory pressure on a shared runner cannot evict cached images mid-test.
+  static var memoryCacheOverride: (any ImageMemoryCache)? {
+    get { configLock.withLock { _memoryCacheOverride } }
+    set { configLock.withLock { _memoryCacheOverride = newValue } }
+  }
   /// Decoded `blur_data_url` placeholders keyed by their base64 payload. Placeholders are tiny,
   /// but a list re-mounts the same rows repeatedly and each decode would otherwise repeat.
   nonisolated(unsafe) static let blurPlaceholderCache: NSCache<NSString, PlatformImage> = {

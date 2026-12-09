@@ -537,18 +537,19 @@ final class FlatNodeActionsTest: XCTestCase {
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     let dir = scratch.appendingPathComponent("aether_ota_assets", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let savedMemoryCache = ImageCache.memoryCacheOverride
+    ImageCache.memoryCacheOverride = DeterministicImageMemoryCache()
     ImageCache.otaAssetsFolderOverride = dir
     let fileURL = dir.appendingPathComponent(name)
     let pngData = makeSolidTestPngData(width: 4, height: 3)
     try pngData.write(to: fileURL)
     let url = "asset://\(name)"
     defer {
-      ImageCache.memoryCache.removeObject(forKey: url as NSString)
+      ImageCache.memoryCacheOverride = savedMemoryCache
       ImageCache.otaAssetsFolderOverride = nil
       try? FileManager.default.removeItem(at: scratch)
     }
 
-    ImageCache.memoryCache.removeObject(forKey: url as NSString)
     XCTAssertTrue(prewarmLocalAssetImage(url))
     let cached = ImageCache.memoryCache.object(forKey: url as NSString)
     XCTAssertNotNil(cached)
