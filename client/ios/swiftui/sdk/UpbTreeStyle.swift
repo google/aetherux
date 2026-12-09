@@ -269,12 +269,15 @@ public struct TypedAnimationTrack {
   public let exitTo: Float?
   /// `AnimationTrack.bounds_origin` (§17.7): 0 = parent content box, 1 = bounds root.
   public let boundsOrigin: Int32
+  /// The track's own `SpringSpec` (§30), `nil` when it has none.
+  public let spring: SpringFields?
 
   public init(
     propertyCode: Int32, propertyName: String, stops: [TypedKeyframeStop],
     durationMs: Int32 = 0, delayMs: Int32 = 0, curve: String = "",
     transitionOnChange: Bool = false, animateOnMount: Bool = false, enterFrom: Float? = nil,
-    animateOnUnmount: Bool = false, exitTo: Float? = nil, boundsOrigin: Int32 = 0
+    animateOnUnmount: Bool = false, exitTo: Float? = nil, boundsOrigin: Int32 = 0,
+    spring: SpringFields? = nil
   ) {
     self.propertyCode = propertyCode
     self.propertyName = propertyName
@@ -288,6 +291,7 @@ public struct TypedAnimationTrack {
     self.animateOnUnmount = animateOnUnmount
     self.exitTo = exitTo
     self.boundsOrigin = boundsOrigin
+    self.spring = spring
   }
 
   /// A transition track (§17): never played as a keyframe animation.
@@ -1247,7 +1251,17 @@ extension UpbNode {
             ? animationTracksEnterFrom(vp: vp, i) : nil,
           animateOnUnmount: animationTracksAnimateOnUnmount(vp: vp, i),
           exitTo: hasAnimationTracksExitTo(vp: vp, i) ? animationTracksExitTo(vp: vp, i) : nil,
-          boundsOrigin: Int32(truncatingIfNeeded: animationTracksBoundsOrigin(vp: vp, i))
+          boundsOrigin: Int32(truncatingIfNeeded: animationTracksBoundsOrigin(vp: vp, i)),
+          spring: SpringFields(
+            preset: animationTracksSpringPreset(vp: vp, i),
+            stiffness: hasAnimationTracksSpringStiffness(vp: vp, i)
+              ? animationTracksSpringStiffness(vp: vp, i) : nil,
+            dampingRatio: hasAnimationTracksSpringDampingRatio(vp: vp, i)
+              ? animationTracksSpringDampingRatio(vp: vp, i) : nil,
+            mass: hasAnimationTracksSpringMass(vp: vp, i)
+              ? animationTracksSpringMass(vp: vp, i) : nil,
+            restThreshold: hasAnimationTracksSpringRestThreshold(vp: vp, i)
+              ? animationTracksSpringRestThreshold(vp: vp, i) : nil)
         )
       )
     }

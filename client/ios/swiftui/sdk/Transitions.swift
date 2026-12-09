@@ -89,6 +89,33 @@ public enum TransitionMath {
     public let durationMs: Int
     public let delayMs: Int
     public let curve: String
+    /// A spring track's spring (§30); then `durationMs` is its settle time.
+    public var spring: SpringMath.Params? = nil
+  }
+
+  /// A transition track's timing (§17.1, §30): a spring track (its own `spring`, else the
+  /// `AnimationConfig`'s when the track sets no `duration_ms` or `curve`) settles in its spring's
+  /// settle time; any other track has its resolved duration and curve.
+  public static func resolveTrackTiming(
+    _ track: TypedAnimationTrack, animationSpring: SpringFields?,
+    animationDurationMs: Int, animationDelayMs: Int, animationCurve: String,
+    transitionDurationMs: Int
+  ) -> Timing {
+    let base = resolveTiming(
+      trackDurationMs: Int(track.durationMs), trackDelayMs: Int(track.delayMs),
+      trackCurve: track.curve, animationDurationMs: animationDurationMs,
+      animationDelayMs: animationDelayMs, animationCurve: animationCurve,
+      transitionDurationMs: transitionDurationMs)
+    // Opacity (1) and background color (2) default to the effects spring.
+    let effects = track.propertyCode == 1 || track.propertyCode == 2
+    let ownTiming = track.durationMs > 0 || !track.curve.isEmpty
+    guard
+      let spring = SpringMath.resolve(track.spring, effectsProperty: effects)
+        ?? (ownTiming ? nil : SpringMath.resolve(animationSpring, effectsProperty: effects))
+    else { return base }
+    return Timing(
+      durationMs: SpringMath.settleMs(spring), delayMs: base.delayMs, curve: base.curve,
+      spring: spring)
   }
 
   /// The track's values, else the `AnimationConfig`'s, else `transition_duration_ms`, else 1000ms.
@@ -119,10 +146,15 @@ public enum TransitionMath {
   static func animation(_ timing: Timing) -> Animation {
     let duration = PlatformShim.isReduceMotionEnabled ? 0 : Double(timing.durationMs) / 1000
     let p = parseCurve(timing.curve)
-    let base: Animation =
-      (p == [0, 0, 1, 1])
-      ? .linear(duration: duration)
-      : .timingCurve(p[0], p[1], p[2], p[3], duration: duration)
+    let base: Animation
+    if let spring = timing.spring {
+      // Reduced motion (§17.6): springs settle at once.
+      base = duration == 0 ? .linear(duration: 0) : SpringMath.animation(spring)
+    } else if p == [0, 0, 1, 1] {
+      base = .linear(duration: duration)
+    } else {
+      base = .timingCurve(p[0], p[1], p[2], p[3], duration: duration)
+    }
     let delay = PlatformShim.isReduceMotionEnabled ? 0 : Double(timing.delayMs) / 1000
     return delay > 0 ? base.delay(delay) : base
   }
@@ -172,7 +204,8 @@ struct TransitionTrackSpec: Equatable {
     _ tracks: [TypedAnimationTrack], mountsEnabled: Bool = true, unmountsEnabled: Bool = true,
     animationDurationMs: Int,
     animationDelayMs: Int,
-    animationCurve: String, transitionDurationMs: Int
+    animationCurve: String, transitionDurationMs: Int,
+    animationSpring: SpringFields? = nil
   ) -> [TransitionTrackSpec] {
     tracks.compactMap { t in
       guard t.isTransition else { return nil }
@@ -193,8 +226,8 @@ struct TransitionTrackSpec: Equatable {
       }
       return TransitionTrackSpec(
         property: property,
-        timing: TransitionMath.resolveTiming(
-          trackDurationMs: Int(t.durationMs), trackDelayMs: Int(t.delayMs), trackCurve: t.curve,
+        timing: TransitionMath.resolveTrackTiming(
+          t, animationSpring: animationSpring,
           animationDurationMs: animationDurationMs, animationDelayMs: animationDelayMs,
           animationCurve: animationCurve, transitionDurationMs: transitionDurationMs),
         change: t.transitionOnChange,
