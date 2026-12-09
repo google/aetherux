@@ -53,6 +53,9 @@ pub struct FoldedWrapperProps {
     pub a11y_described_by: Option<String>,
     pub id: Option<String>,
     pub key_expr: Option<String>,
+    /// `enterFrom` / `exitTo` object literals (STATE_SEMANTICS.md §17.4).
+    pub enter_from: Option<String>,
+    pub exit_to: Option<String>,
 }
 
 impl FoldedWrapperProps {
@@ -794,6 +797,7 @@ pub fn apply_wrapper_props(wrapper: &WidgetNode, out: &mut FoldedWrapperProps) {
         "Transform.flip" => apply_transform_flip(wrapper, out),
         _ => {}
     }
+    crate::lower::motion::apply_wrapper_motion(wrapper, out);
 }
 
 /// `Transform.flip(flipX: Directionality.of(context) == TextDirection.rtl, child: ...)` (a

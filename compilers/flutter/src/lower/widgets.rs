@@ -1675,6 +1675,9 @@ fn lower_widget_node_to_tsx_inner(
         }
     }
 
+    if target.widget_type == "AnimatedContainer" {
+        crate::lower::motion::apply_container_motion(target, &mut folded);
+    }
     let named_iter: Vec<(&str, &DartCode)> = if !target.ordered_named_args.is_empty() {
         target.ordered_named_args.iter().map(|(k, v)| (k.as_str(), v)).collect()
     } else {
@@ -3861,6 +3864,12 @@ pub fn format_element_attrs(
     }
     if let Some(id_raw) = &folded.id {
         attrs.push_str(&format_jsx_attr_pair("id", id_raw));
+    }
+    if let Some(e) = &folded.enter_from {
+        attrs.push_str(&format!(" enterFrom={e}"));
+    }
+    if let Some(e) = &folded.exit_to {
+        attrs.push_str(&format!(" exitTo={e}"));
     }
     if !folded.class_names.is_empty() {
         attrs.push_str(&format!(" className=\"{}\"", folded.class_names.join(" ")));
