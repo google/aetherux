@@ -10110,12 +10110,16 @@ final class _RenderListItemLayout extends RenderBox
         RenderBoxContainerDefaultsMixin<RenderBox, _ListItemParentData>,
         DryMeasurableBox {
   _RenderListItemLayout({
-    required this._hasMarker,
-    required this._markerGap,
-    required this._blockGap,
-    required this._fillBodyWidth,
-    required this._textDirection,
-  });
+    required bool hasMarker,
+    required double markerGap,
+    required double blockGap,
+    required bool fillBodyWidth,
+    required TextDirection textDirection,
+  }) : _hasMarker = hasMarker,
+       _markerGap = markerGap,
+       _blockGap = blockGap,
+       _fillBodyWidth = fillBodyWidth,
+       _textDirection = textDirection;
 
   bool _hasMarker;
   bool get hasMarker => _hasMarker;

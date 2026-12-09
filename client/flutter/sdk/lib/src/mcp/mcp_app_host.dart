@@ -48,7 +48,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:webview_flutter/webview_flutter_latest.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import '../ffi/core_bridge.dart' as core;
 import '../ffi/upb_ffi_utils.dart'
