@@ -14,8 +14,10 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../ffi/core_bridge.dart' as core;
@@ -25,7 +27,9 @@ import '../ffi/upb_tree.dart';
 import '../protocol/client_protocol.dart';
 import '../state/observable_state_store.dart';
 import '../state/state_write_gate.dart';
+import 'gesture_physics.dart';
 import 'node_style.dart';
+import 'transitions.dart';
 
 /// Classifies a 2D swipe displacement `(dx, dy)` and velocity `(vx, vy)` (in
 /// dp and dp/s) into `'left'`, `'right'`, `'up'`, `'down'`, or `null` when
@@ -151,8 +155,14 @@ Widget wrapWithNodeGestures({
   final dragYKey = node.gestureDragYKey(vp);
   final isDraggable = node.draggable(vp);
   final hasActions = (tree.renderFlags(node) & RenderFlags.hasActions) != 0;
+  // Bounds, snap points, release spring and pinch / rotation keys (§31).
+  final physics = GesturePhysicsSpec.of(node, vp);
 
-  if (dragXKey.isEmpty && dragYKey.isEmpty && !isDraggable && !hasActions) {
+  if (dragXKey.isEmpty &&
+      dragYKey.isEmpty &&
+      !isDraggable &&
+      !hasActions &&
+      physics == null) {
     return child;
   }
 
@@ -209,7 +219,8 @@ Widget wrapWithNodeGestures({
       dragEndActions.isNotEmpty ||
       swipeActions.isNotEmpty ||
       panActions.isNotEmpty ||
-      pinchActions.isNotEmpty;
+      pinchActions.isNotEmpty ||
+      (physics?.hasPinchOrRotation ?? false);
 
   if (!isDropZone && !needsPointerGesture) {
     return child;
@@ -238,6 +249,7 @@ Widget wrapWithNodeGestures({
     dragData: dragData,
     dragXKey: dragXKey,
     dragYKey: dragYKey,
+    physics: physics,
     isDraggable: isDraggable,
     swipeThresholdDp: swipeThresholdDp,
     stateStore: stateStore,
@@ -262,6 +274,7 @@ final class _NodeGestureHost extends StatefulWidget {
     required this.dragData,
     required this.dragXKey,
     required this.dragYKey,
+    this.physics,
     required this.isDraggable,
     required this.swipeThresholdDp,
     required this.stateStore,
@@ -283,6 +296,7 @@ final class _NodeGestureHost extends StatefulWidget {
   final String dragData;
   final String dragXKey;
   final String dragYKey;
+  final GesturePhysicsSpec? physics;
   final bool isDraggable;
   final double swipeThresholdDp;
   final StateStore stateStore;
@@ -304,9 +318,20 @@ final class _NodeGestureHost extends StatefulWidget {
   State<_NodeGestureHost> createState() => _NodeGestureHostState();
 }
 
-final class _NodeGestureHostState extends State<_NodeGestureHost> {
+final class _NodeGestureHostState extends State<_NodeGestureHost>
+    with SingleTickerProviderStateMixin {
   double _cumDx = 0.0;
   double _cumDy = 0.0;
+  // Gesture physics (§31): the unbounded drag value, the pinch / rotation
+  // start values, the release spring in flight and the snap index it chose.
+  double _rawDx = 0.0;
+  double _rawDy = 0.0;
+  double? _pinchStartScale;
+  double _pinchStartRotation = 0.0;
+  Ticker? _releaseTicker;
+  List<(String, double, double, double, int)> _releasePlans = const [];
+  SpringParams? _releaseSpring;
+  int _snapIndex = -1;
   Offset _startGlobal = Offset.zero;
   Offset _lastGlobal = Offset.zero;
   int _lastMoveEpochMs = 0;
@@ -369,8 +394,207 @@ final class _NodeGestureHostState extends State<_NodeGestureHost> {
 
   @override
   void dispose() {
+    _releaseTicker?.dispose();
     widget.dropZones.unregister(widget.slotKey);
     super.dispose();
+  }
+
+  bool get _apple => SpringMath.isApple(defaultTargetPlatform);
+
+  double _readNumber(String key, double fallback) {
+    if (key.isEmpty) {
+      return fallback;
+    }
+    final store = widget.stateStore;
+    final raw = store.getString(
+      StateWriteGate.controlReadKey(key: key, isTrusted: store.isRouteTrusted),
+    );
+    final v = double.tryParse(raw ?? '');
+    return v != null && v.isFinite ? v : fallback;
+  }
+
+  void _writeNumber(String key, double value, {int decimals = 1}) {
+    if (key.isEmpty) {
+      return;
+    }
+    widget.stateStore.writeGated(
+      key: key,
+      value: _fmtNum(double.parse(value.toStringAsFixed(decimals))),
+      source: StateWriteSource.layoutCommand,
+      isTrusted: widget.stateStore.isRouteTrusted,
+    );
+  }
+
+  /// A new touch catches a release spring in flight; the drag starts from the
+  /// keys' current values.
+  void _beginPhysicsDrag() {
+    _releaseTicker?.stop();
+    _snapIndex = -1;
+    _rawDx = _readNumber(widget.dragXKey, 0);
+    _rawDy = _readNumber(widget.dragYKey, 0);
+    _cumDx = _rawDx;
+    _cumDy = _rawDy;
+  }
+
+  /// Moves a physics drag by a delta, within its bounds (§31.2).
+  void _movePhysicsDrag(Offset delta) {
+    final spec = widget.physics!;
+    _rawDx += delta.dx;
+    _rawDy += delta.dy;
+    _cumDx = GesturePhysics.applyBounds(
+      _rawDx,
+      min: spec.minX,
+      max: spec.maxX,
+      behavior: spec.behavior,
+      coefficient: spec.coefficient,
+      apple: _apple,
+    );
+    _cumDy = GesturePhysics.applyBounds(
+      _rawDy,
+      min: spec.minY,
+      max: spec.maxY,
+      behavior: spec.behavior,
+      coefficient: spec.coefficient,
+      apple: _apple,
+    );
+  }
+
+  /// Release (§31.3): each keyed axis springs from its released value and
+  /// velocity to the snap point nearest its projection, or back inside its
+  /// bounds. The snap index is written at once, the values every frame.
+  void _settle(double vx, double vy) {
+    final spec = widget.physics;
+    if (spec == null || !spec.settlesOnRelease) {
+      return;
+    }
+    final apple = _apple;
+    final plans = <(String, double, double, double, int)>[];
+    var snapIndex = -1;
+    final spring = spec.releaseParams(apple: apple);
+    void axis(
+      String key,
+      double from,
+      double v,
+      List<double> points,
+      double? lo,
+      double? hi, {
+      required bool isX,
+    }) {
+      if (key.isEmpty) {
+        return;
+      }
+      final t = GesturePhysics.releaseTarget(
+        from,
+        v,
+        points,
+        min: lo,
+        max: hi,
+        apple: apple,
+      );
+      if (t == null) {
+        return;
+      }
+      final (to, index) = t;
+      if (index >= 0 && (snapIndex < 0 || isX || spec.snapX.isEmpty)) {
+        snapIndex = index;
+      }
+      final travel = to - from;
+      final v0 = travel.abs() > 1e-6 ? v / travel : 0.0;
+      plans.add((key, from, to, v0, SpringMath.settleMs(spring, v0)));
+    }
+
+    axis(
+      widget.dragXKey,
+      _cumDx,
+      vx,
+      spec.snapX,
+      spec.minX,
+      spec.maxX,
+      isX: true,
+    );
+    axis(
+      widget.dragYKey,
+      _cumDy,
+      vy,
+      spec.snapY,
+      spec.minY,
+      spec.maxY,
+      isX: false,
+    );
+    _snapIndex = snapIndex;
+    if (snapIndex >= 0 && spec.snapIndexKey.isNotEmpty) {
+      widget.stateStore.writeGated(
+        key: spec.snapIndexKey,
+        value: '$snapIndex',
+        source: StateWriteSource.layoutCommand,
+        isTrusted: widget.stateStore.isRouteTrusted,
+      );
+    }
+    if (plans.isEmpty) {
+      return;
+    }
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (reduceMotion) {
+      for (final (key, _, to, _, _) in plans) {
+        _writeNumber(key, to);
+      }
+      return;
+    }
+    _releasePlans = plans;
+    _releaseSpring = spring;
+    final ticker = _releaseTicker ??= createTicker(_onReleaseTick);
+    ticker.stop();
+    ticker.start();
+  }
+
+  void _onReleaseTick(Duration elapsed) {
+    final spring = _releaseSpring;
+    if (spring == null) {
+      _releaseTicker?.stop();
+      return;
+    }
+    final ms = elapsed.inMicroseconds / 1000.0;
+    var done = true;
+    for (final (key, from, to, v0, settle) in _releasePlans) {
+      final travel = to - from;
+      if (travel.abs() <= 1e-6 || ms >= settle) {
+        _writeNumber(key, to);
+      } else {
+        done = false;
+        final (x, _) = SpringMath.state(spring, v0, ms / 1000);
+        _writeNumber(key, from + travel * x);
+      }
+    }
+    if (done) {
+      _releaseTicker?.stop();
+    }
+  }
+
+  void _writePinch(ScaleUpdateDetails details) {
+    final spec = widget.physics;
+    if (spec == null || !spec.hasPinchOrRotation || details.pointerCount < 2) {
+      return;
+    }
+    final startScale = _pinchStartScale ??= _readNumber(spec.scaleKey, 1);
+    if (spec.scaleKey.isNotEmpty) {
+      _writeNumber(
+        spec.scaleKey,
+        GesturePhysics.pinchScale(
+          startScale,
+          details.scale,
+          min: spec.minScale,
+          max: spec.maxScale,
+        ),
+        decimals: 3,
+      );
+    }
+    if (spec.rotationKey.isNotEmpty) {
+      _writeNumber(
+        spec.rotationKey,
+        _pinchStartRotation + details.rotation * 180 / math.pi,
+      );
+    }
   }
 
   static String _fmtNum(double v) => cBridgeReadString(
@@ -414,7 +638,9 @@ final class _NodeGestureHostState extends State<_NodeGestureHost> {
 
   @override
   Widget build(BuildContext context) {
-    final usesScale = widget.pinchActions.isNotEmpty;
+    final usesScale =
+        widget.pinchActions.isNotEmpty ||
+        (widget.physics?.hasPinchOrRotation ?? false);
     final usesPan =
         !usesScale &&
         (widget.dragXKey.isNotEmpty ||
@@ -435,6 +661,12 @@ final class _NodeGestureHostState extends State<_NodeGestureHost> {
         onScaleStart: (details) {
           _cumDx = 0.0;
           _cumDy = 0.0;
+          final spec = widget.physics;
+          if (spec != null) {
+            _beginPhysicsDrag();
+            _pinchStartScale = null;
+            _pinchStartRotation = _readNumber(spec.rotationKey, 0);
+          }
           _startGlobal = details.focalPoint;
           _lastGlobal = details.focalPoint;
           _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
@@ -446,8 +678,13 @@ final class _NodeGestureHostState extends State<_NodeGestureHost> {
           }
         },
         onScaleUpdate: (details) {
-          _cumDx += details.focalPointDelta.dx;
-          _cumDy += details.focalPointDelta.dy;
+          if (widget.physics?.hasBounds ?? false) {
+            _movePhysicsDrag(details.focalPointDelta);
+          } else {
+            _cumDx += details.focalPointDelta.dx;
+            _cumDy += details.focalPointDelta.dy;
+          }
+          _writePinch(details);
           _lastGlobal = details.focalPoint;
           _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
           _writeDragStateKeys(_cumDx, _cumDy);
@@ -511,6 +748,9 @@ final class _NodeGestureHostState extends State<_NodeGestureHost> {
             : 0.0;
         _cumDx = initX;
         _cumDy = initY;
+        if (widget.physics != null) {
+          _beginPhysicsDrag();
+        }
         _startGlobal = details.globalPosition;
         _lastGlobal = details.globalPosition;
         _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
@@ -523,8 +763,12 @@ final class _NodeGestureHostState extends State<_NodeGestureHost> {
         }
       },
       onPanUpdate: (details) {
-        _cumDx += details.delta.dx;
-        _cumDy += details.delta.dy;
+        if (widget.physics?.hasBounds ?? false) {
+          _movePhysicsDrag(details.delta);
+        } else {
+          _cumDx += details.delta.dx;
+          _cumDy += details.delta.dy;
+        }
         _lastGlobal = details.globalPosition;
         _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
         _writeDragStateKeys(_cumDx, _cumDy);
@@ -589,6 +833,12 @@ final class _NodeGestureHostState extends State<_NodeGestureHost> {
   void _finishGesture({required double vx, required double vy}) {
     final totalDx = _lastGlobal.dx - _startGlobal.dx;
     final totalDy = _lastGlobal.dy - _startGlobal.dy;
+    _pinchStartScale = null;
+    _snapIndex = -1;
+    _settle(vx, vy);
+    final snap = _snapIndex >= 0
+        ? <String, Object?>{'snapIndex': _snapIndex}
+        : const <String, Object?>{};
 
     var dropped = false;
     if (widget.isDraggable) {
@@ -635,6 +885,7 @@ final class _NodeGestureHostState extends State<_NodeGestureHost> {
             'deltaY': totalDy,
             'velocityX': vx,
             'velocityY': vy,
+            ...snap,
           });
         }
       }
@@ -646,6 +897,7 @@ final class _NodeGestureHostState extends State<_NodeGestureHost> {
         'dropped': dropped,
         'velocityX': vx,
         'velocityY': vy,
+        ...snap,
       });
     }
   }

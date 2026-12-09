@@ -548,6 +548,90 @@ void main() {
   });
 
   group('Phase 4 Conformance Corpora', () {
+    test('matches gesture_vectors.json in both platform families', () {
+      final file = _findRunfile('conformance/testdata/gesture_vectors.json');
+      expect(file, isNotNull, reason: 'gesture_vectors.json missing');
+      final v = jsonDecode(file!.readAsStringSync()) as Map<String, Object?>;
+      double d(Object? x) => (x! as num).toDouble();
+      double? od(Object? x) => x == null ? null : (x as num).toDouble();
+      final platforms = v['platforms']! as Map<String, Object?>;
+      expect(platforms['flutter_android'], 'material');
+      expect(platforms['flutter_ios'], 'apple');
+      final tol = v['tolerance']! as Map<String, Object?>;
+      const families = <(String, bool)>[('material', false), ('apple', true)];
+      for (final raw in v['bounds']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        for (final (name, apple) in families) {
+          final got = GesturePhysics.applyBounds(
+            d(c['value']),
+            min: od(c['min']),
+            max: od(c['max']),
+            behavior: (c['behavior']! as num).toInt(),
+            coefficient: od(c['coefficient']),
+            apple: apple,
+          );
+          final want = d((c['expected']! as Map<String, Object?>)[name]);
+          expect(got, closeTo(want, d(tol['position'])), reason: '$c $name');
+        }
+      }
+      for (final raw in v['projection']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        for (final (name, apple) in families) {
+          final got =
+              d(c['position']) +
+              GesturePhysics.flingDistance(d(c['velocity']), apple: apple);
+          final want = d((c['expected']! as Map<String, Object?>)[name]);
+          expect(got, closeTo(want, d(tol['projection'])), reason: '$c $name');
+        }
+      }
+      for (final raw in v['release']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        final points = (c['snap_points']! as List<Object?>).map(d).toList();
+        final indices = <int>{};
+        for (final (name, apple) in families) {
+          final got = GesturePhysics.releaseTarget(
+            d(c['position']),
+            d(c['velocity']),
+            points,
+            min: od(c['min']),
+            max: od(c['max']),
+            apple: apple,
+          );
+          final want =
+              (c['expected']! as Map<String, Object?>)[name]
+                  as Map<String, Object?>?;
+          if (want == null) {
+            expect(got, isNull, reason: '$c $name');
+            continue;
+          }
+          expect(got, isNotNull, reason: '$c $name');
+          final (target, index) = got!;
+          expect(
+            target,
+            closeTo(d(want['target']), d(tol['position'])),
+            reason: '$c $name',
+          );
+          expect(index, (want['index'] as num?)?.toInt() ?? -1, reason: '$c');
+          indices.add(index);
+        }
+        if (c['same_index'] == true) {
+          expect(indices.length, lessThanOrEqualTo(1), reason: '$c');
+        }
+      }
+      for (final raw in v['pinch']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        expect(
+          GesturePhysics.pinchScale(
+            d(c['start']),
+            d(c['gesture_scale']),
+            min: od(c['min']),
+            max: od(c['max']),
+          ),
+          closeTo(d(c['expected']), 1e-9),
+        );
+      }
+    });
+
     test('matches lazy_scroll_plans.json across all golden routes', () {
       final plansFile = _findRunfile(
         'conformance/testdata/lazy_scroll_plans.json',

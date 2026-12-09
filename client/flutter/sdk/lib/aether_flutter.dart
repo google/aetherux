@@ -30,6 +30,7 @@ export 'src/widgets/auth_offline_telemetry.dart';
 export 'src/widgets/cached_image.dart';
 export 'src/widgets/fonts.dart';
 export 'src/widgets/form_components.dart';
+export 'src/widgets/gesture_physics.dart';
 export 'src/widgets/html_renderer.dart';
 export 'src/widgets/lazy_view.dart';
 export 'src/widgets/lazy_view_loading.dart';

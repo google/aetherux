@@ -332,6 +332,7 @@ flutter_test_suite(
         "//apps/aetherux:corpus_sources",
         "//compilers/jsx:route_goldens_native",
         "//conformance:testdata/flex_layout_corpus.json",
+        "//conformance:testdata/gesture_vectors.json",
         "//conformance:testdata/lazy_scroll_plans.json",
         "//core:hermetic_test_fonts",
         "//core:styles/tokens.json",
