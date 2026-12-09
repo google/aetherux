@@ -205,13 +205,14 @@ extension NodeRenderer {
         animationDurationMs: node.animationDurationMsVal(vp: vp) ?? 0,
         animationDelayMs: node.animationDelayMsVal(vp: vp) ?? 0,
         animationCurve: node.animationCurveStr(vp: vp) ?? "",
-        transitionDurationMs: Int(node.transitionDurationMsVal(vp: vp)))
+        transitionDurationMs: Int(node.transitionDurationMsVal(vp: vp)),
+        animationSpring: node.animationSpringFields(vp: vp))
     let bgTransition: TransitionMath.Timing? = {
       guard allAnimTracks.count != animTracks.count,
         let t = allAnimTracks.first(where: { $0.isTransition && $0.propertyCode == 2 })
       else { return nil }
-      return TransitionMath.resolveTiming(
-        trackDurationMs: Int(t.durationMs), trackDelayMs: Int(t.delayMs), trackCurve: t.curve,
+      return TransitionMath.resolveTrackTiming(
+        t, animationSpring: node.animationSpringFields(vp: vp),
         animationDurationMs: node.animationDurationMsVal(vp: vp) ?? 0,
         animationDelayMs: node.animationDelayMsVal(vp: vp) ?? 0,
         animationCurve: node.animationCurveStr(vp: vp) ?? "",

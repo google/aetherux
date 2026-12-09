@@ -154,3 +154,71 @@ fn declarative_transitions_emit_css_transition_and_starting_style() {
     assert!(!css.contains("animation:transition"), "{css}");
     assert!(!css.contains("animation: transition"), "{css}");
 }
+
+/// Spring tracks (STATE_SEMANTICS.md §30.4): the CSS transition names a per-spring custom
+/// property defined for both platform styles, and `ae-tx` carries both families' springs.
+#[test]
+fn spring_tracks_emit_per_platform_style_custom_properties() {
+    use layout_rust_proto::{
+        AnimatedPropertyType, AnimationConfig, AnimationTrack, NodeType, SpringPreset, UINode,
+        UIScreen,
+    };
+
+    let mut screen = UIScreen::new();
+    screen.set_screen_id("spring_test");
+    let mut root = UINode::new();
+    root.set_id("root");
+    root.set_type(NodeType::Box);
+    let mut card = UINode::new();
+    card.set_id("card");
+    card.set_type(NodeType::Box);
+    let mut anim = AnimationConfig::new();
+    // The config's spring applies to tracks without their own timing.
+    anim.spring_mut().set_preset(SpringPreset::Bouncy);
+    let mut tx = AnimationTrack::new();
+    tx.set_property(AnimatedPropertyType::AnimatedPropertyTranslationX);
+    tx.set_delay_ms(30);
+    tx.set_transition_on_change(true);
+    anim.tracks_mut().push(tx);
+    // Its own curve: no spring.
+    let mut op = AnimationTrack::new();
+    op.set_property(AnimatedPropertyType::AnimatedPropertyOpacity);
+    op.set_duration_ms(200);
+    op.set_curve("linear");
+    op.set_transition_on_change(true);
+    anim.tracks_mut().push(op);
+    card.set_animation(anim);
+    root.children_mut().push(card);
+    screen.set_root(root);
+
+    let frozen =
+        crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development).freeze();
+    let art = transcode_upb_screen_direct(
+        &screen,
+        "/spring_test",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        true,
+        &frozen,
+    )
+    .unwrap();
+    let html = &art.shell_root_html;
+    let css = &art.inlined_css;
+    use aether_common::spring::{self, PlatformFamily};
+    let material = spring::resolve(3, None, None, None, None, false, PlatformFamily::Material)
+        .expect("bouncy is a spring");
+    let apple = spring::resolve(3, None, None, None, None, false, PlatformFamily::Apple)
+        .expect("bouncy is a spring");
+    assert!(css.contains("opacity 200ms linear 0ms"), "{css}");
+    assert!(css.contains("transform var(--ae-sp-"), "{css}");
+    assert!(css.contains(") 30ms"), "{css}");
+    let m = format!("{}ms {}", material.settle_ms(0.0), material.css_linear());
+    let a = format!("{}ms {}", apple.settle_ms(0.0), apple.css_linear());
+    assert!(css.contains(":root{--ae-sp-"), "{css}");
+    assert!(css.contains(&m), "{css}");
+    assert!(css.contains(":root[data-ae-platform-style=apple]{--ae-sp-"), "{css}");
+    assert!(css.contains(&a), "{css}");
+    assert!(html.contains("&quot;sp&quot;:{"), "{html}");
+    assert!(html.contains("&quot;m&quot;:[") && html.contains("&quot;a&quot;:["), "{html}");
+}

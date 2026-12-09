@@ -128,6 +128,29 @@ Set `framework_styles.inline` and `framework_scripts.inline` in
 *   **Companion script hook**: Listen for `window.addEventListener("aether:init-complete", ...)`
     when a classic `<script src>` needs to run after hydration.
 
+### Match motion to the host platform
+
+Spring transitions (`SpringSpec` presets such as the platform default, snappy,
+and bouncy) use Material 3 springs on Android and SwiftUI springs on iOS. On the
+web, `web.platform_style` picks the family:
+
+```json
+{
+  "web": {
+    "platform_style": "auto"
+  }
+}
+```
+
+*   **`"auto"`** *(default)*: Follows the visitor's OS before first paint. It
+    picks the SwiftUI springs on iOS, iPadOS, and macOS, and the Material 3
+    springs everywhere else. Pages without scripting use Material 3.
+*   **`"material"`** or **`"apple"`**: Uses one family on every device.
+
+The setting changes motion only. Aether-drawn controls keep their look, and
+browser-drawn pickers are never restyled. The active family is on `<html>` as
+`data-ae-platform-style` (`material` or `apple`).
+
 ### Author a custom runtime plugin
 
 Call `registerPlugin()` to add custom telemetry, headers, or middleware via

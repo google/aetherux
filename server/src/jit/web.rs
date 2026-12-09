@@ -237,6 +237,7 @@ pub fn get_resolved_web_head_config_arc(
                 let mut cfg = (**cached).clone();
                 apply_i18n_head_config(&mut cfg, &app_cfg.i18n);
                 cfg.base_path = expected_base_path;
+                cfg.platform_style = app_cfg.web.platform_style.clone().unwrap_or_default();
                 return std::sync::Arc::new(cfg);
             }
         }
@@ -244,6 +245,7 @@ pub fn get_resolved_web_head_config_arc(
     let mut web_head_cfg = app_cfg.web.head.clone();
     apply_i18n_head_config(&mut web_head_cfg, &app_cfg.i18n);
     web_head_cfg.base_path = expected_base_path;
+    web_head_cfg.platform_style = app_cfg.web.platform_style.clone().unwrap_or_default();
     // Link only the icons the bundler's icon pipeline serves for this app.
     let src_rel = if app_cfg.src.is_empty() { "src" } else { app_cfg.src.trim_start_matches("./") };
     web_head_cfg.icon_assets =

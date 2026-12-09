@@ -1066,6 +1066,123 @@ class AetherHostCommandTest : AetherHostTestBase() {
   }
 
   /**
+   * Springs replay `conformance/testdata/spring_vectors.json` (§30): both platform families'
+   * preset tables, spec resolution, sampled trajectories and settle times, plus the timing a spring
+   * track resolves to and the Compose spec it animates with.
+   */
+  @Test
+  fun springsMatchTheSharedVectors() {
+    val suffix = "conformance/testdata/spring_vectors.json"
+    val file =
+      listOf(File(suffix), File("../../$suffix"), File("../../../$suffix")).firstOrNull {
+        it.isFile
+      }
+        ?: System.getenv("TEST_SRCDIR")?.let { srcDir ->
+          File(srcDir).walkTopDown().firstOrNull {
+            it.isFile && it.path.replace('\\', '/').endsWith(suffix)
+          }
+        }
+        ?: File(suffix)
+    val v = org.json.JSONObject(file.readText())
+    val m = com.google.aetherux.render.SpringMath
+    val codes = v.getJSONObject("preset_codes")
+    val presets = v.getJSONObject("presets")
+    for (family in listOf("material", "apple")) {
+      val table = presets.getJSONObject(family)
+      for (name in table.keys()) {
+        val want = table.getJSONObject(name)
+        val (z, k) = m.presetValues(codes.getInt(name), apple = family == "apple")
+        assertWithMessage("$family $name stiffness").that(k).isWithin(1e-3).of(want.getDouble("stiffness"))
+        assertWithMessage("$family $name damping").that(z).isWithin(1e-9).of(want.getDouble("damping_ratio"))
+      }
+    }
+    val resolve = v.getJSONArray("resolve")
+    for (i in 0 until resolve.length()) {
+      val c = resolve.getJSONObject(i)
+      val spec = c.getJSONObject("spec")
+      fun opt(k: String): Float? = if (spec.has(k)) spec.getDouble(k).toFloat() else null
+      val fields =
+        com.google.aetherux.render.SpringFields(
+          preset = spec.optInt("preset", 0),
+          stiffness = opt("stiffness"),
+          dampingRatio = opt("damping_ratio"),
+          mass = opt("mass"),
+          restThreshold = opt("rest_threshold"),
+        )
+      val got =
+        m.resolve(fields, c.getBoolean("effects_property"), apple = c.getString("family") == "apple")
+      val name = c.getString("name")
+      if (c.isNull("want")) {
+        assertWithMessage(name).that(got).isNull()
+        continue
+      }
+      val w = c.getJSONObject("want")
+      assertWithMessage(name).that(got).isNotNull()
+      assertWithMessage("$name stiffness").that(got!!.stiffness).isWithin(1e-3).of(w.getDouble("stiffness"))
+      assertWithMessage("$name damping").that(got.dampingRatio).isWithin(1e-6).of(w.getDouble("damping_ratio"))
+      assertWithMessage("$name mass").that(got.mass).isWithin(1e-6).of(w.getDouble("mass"))
+      assertWithMessage("$name rest").that(got.restThreshold).isWithin(1e-6).of(w.getDouble("rest_threshold"))
+    }
+    fun params(c: org.json.JSONObject) =
+      com.google.aetherux.render.SpringMath.Params(
+        c.getDouble("stiffness"),
+        c.getDouble("damping_ratio"),
+        c.getDouble("mass"),
+        c.optDouble("rest_threshold", 0.001),
+      )
+    val samples = v.getJSONArray("samples")
+    for (i in 0 until samples.length()) {
+      val c = samples.getJSONObject(i)
+      val pts = c.getJSONArray("samples")
+      for (s in 0 until pts.length()) {
+        val row = pts.getJSONArray(s)
+        val (x, vel) = m.state(params(c), c.getDouble("initial_velocity"), row.getDouble(0) / 1000.0)
+        assertWithMessage("${c.getString("name")} x at ${row.getDouble(0)}").that(x).isWithin(1e-4).of(row.getDouble(1))
+        assertWithMessage("${c.getString("name")} v at ${row.getDouble(0)}").that(vel).isWithin(1e-3).of(row.getDouble(2))
+      }
+    }
+    val settle = v.getJSONArray("settle")
+    for (i in 0 until settle.length()) {
+      val c = settle.getJSONObject(i)
+      val got = m.settleMs(params(c), c.getDouble("initial_velocity"))
+      assertWithMessage(c.getString("name")).that(got.toDouble()).isWithin(1.0).of(c.getDouble("settle_ms"))
+    }
+    // A spring track's timing: its settle time, with the track's delay; the AnimationConfig's
+    // spring applies only to tracks without their own duration or curve.
+    val track =
+      com.google.aetherux.render.TypedAnimationTrack(
+        propertyCode = 3,
+        propertyName = "translateX",
+        stops = emptyList(),
+        delayMs = 40,
+        transitionOnChange = true,
+        spring = com.google.aetherux.render.SpringFields(preset = 1),
+      )
+    val timing = com.google.aetherux.render.TransitionMath.resolveTrackTiming(track, null, 0, 0, "", 0)
+    assertThat(timing.spring).isEqualTo(m.resolve(com.google.aetherux.render.SpringFields(preset = 1), false))
+    assertThat(timing.durationMs).isEqualTo(m.settleMs(timing.spring!!))
+    assertThat(timing.delayMs).isEqualTo(40)
+    val inherits = track.copy(spring = null)
+    val fromConfig =
+      com.google.aetherux.render.TransitionMath.resolveTrackTiming(
+        inherits, com.google.aetherux.render.SpringFields(preset = 3), 0, 0, "", 0,
+      )
+    assertThat(fromConfig.spring?.dampingRatio).isEqualTo(0.6)
+    val ownCurve =
+      com.google.aetherux.render.TransitionMath.resolveTrackTiming(
+        inherits.copy(curve = "linear"), com.google.aetherux.render.SpringFields(preset = 3), 0, 0, "", 0,
+      )
+    assertThat(ownCurve.spring).isNull()
+    // Opacity's platform default is the effects spring.
+    val fade = track.copy(propertyCode = 1)
+    assertThat(
+        com.google.aetherux.render.TransitionMath.resolveTrackTiming(fade, null, 0, 0, "", 0).spring?.stiffness
+      )
+      .isEqualTo(1600.0)
+    assertThat(m.floatSpec(timing, 100f)).isInstanceOf(androidx.compose.animation.core.SpringSpec::class.java)
+  }
+
+  /**
    * Declarative transitions replay `conformance/testdata/transition_vectors.json` (§17): curve
    * parsing, the Compose easing actually used (CSS keywords, `cubic-bezier`), timing fallback and
    * batch end.

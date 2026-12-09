@@ -2694,6 +2694,158 @@ void main() {
       }
     });
 
+    test(
+      'matches spring_vectors.json presets, resolution, samples, and settle',
+      () {
+        final file = findRunfile('/conformance/testdata/spring_vectors.json');
+        expect(file, isNotNull, reason: 'spring_vectors.json must exist');
+        final v = jsonDecode(file!.readAsStringSync()) as Map<String, Object?>;
+        double d(Object? x) => (x! as num).toDouble();
+        double? od(Object? x) => x == null ? null : (x as num).toDouble();
+
+        final codes = v['preset_codes']! as Map<String, Object?>;
+        final presets = v['presets']! as Map<String, Object?>;
+        for (final fam in presets.entries) {
+          for (final p in (fam.value! as Map<String, Object?>).entries) {
+            final want = p.value! as Map<String, Object?>;
+            final (z, k) = SpringMath.presetValues(
+              (codes[p.key]! as num).toInt(),
+              apple: fam.key == 'apple',
+            );
+            expect(k, closeTo(d(want['stiffness']), 1e-3), reason: p.key);
+            expect(z, closeTo(d(want['damping_ratio']), 1e-9), reason: p.key);
+          }
+        }
+
+        for (final raw in v['resolve']! as List<Object?>) {
+          final c = raw! as Map<String, Object?>;
+          final spec = c['spec']! as Map<String, Object?>;
+          final got = SpringMath.resolve(
+            preset: (spec['preset'] as num?)?.toInt() ?? 0,
+            stiffness: od(spec['stiffness']),
+            dampingRatio: od(spec['damping_ratio']),
+            mass: od(spec['mass']),
+            restThreshold: od(spec['rest_threshold']),
+            effectsProperty: c['effects_property']! as bool,
+            apple: c['family'] == 'apple',
+          );
+          final name = c['name']! as String;
+          final want = c['want'] as Map<String, Object?>?;
+          if (want == null) {
+            expect(got, isNull, reason: name);
+            continue;
+          }
+          expect(got, isNotNull, reason: name);
+          expect(
+            got!.stiffness,
+            closeTo(d(want['stiffness']), 1e-3),
+            reason: name,
+          );
+          expect(
+            got.dampingRatio,
+            closeTo(d(want['damping_ratio']), 1e-6),
+            reason: name,
+          );
+          expect(got.mass, closeTo(d(want['mass']), 1e-6), reason: name);
+          expect(
+            got.restThreshold,
+            closeTo(d(want['rest_threshold']), 1e-6),
+            reason: name,
+          );
+        }
+
+        SpringParams params(Map<String, Object?> c) => SpringParams(
+          stiffness: d(c['stiffness']),
+          dampingRatio: d(c['damping_ratio']),
+          mass: d(c['mass']),
+          restThreshold: od(c['rest_threshold']) ?? 0.001,
+        );
+        for (final raw in v['samples']! as List<Object?>) {
+          final c = raw! as Map<String, Object?>;
+          for (final rs in c['samples']! as List<Object?>) {
+            final row = rs! as List<Object?>;
+            final (x, vel) = SpringMath.state(
+              params(c),
+              d(c['initial_velocity']),
+              d(row[0]) / 1000,
+            );
+            expect(x, closeTo(d(row[1]), 1e-4), reason: '${c['name']} x');
+            expect(vel, closeTo(d(row[2]), 1e-3), reason: '${c['name']} v');
+          }
+        }
+        for (final raw in v['settle']! as List<Object?>) {
+          final c = raw! as Map<String, Object?>;
+          final got = SpringMath.settleMs(params(c), d(c['initial_velocity']));
+          expect(
+            got,
+            closeTo((c['settle_ms']! as num).toInt(), 1),
+            reason: c['name']! as String,
+          );
+        }
+        expect(SpringMath.isApple(TargetPlatform.iOS), isTrue);
+        expect(SpringMath.isApple(TargetPlatform.macOS), isTrue);
+        expect(SpringMath.isApple(TargetPlatform.android), isFalse);
+      },
+    );
+
+    testWidgets(
+      'a spring unmount track retains the node until the spring settles',
+      (tester) async {
+        final controller = RuntimeController();
+        addTearDown(controller.dispose);
+        _loadScreenFixture(controller, <String, Object?>{
+          'screen_id': 'spring_exit',
+          'initial_state': <String, Object?>{'hide_card': false},
+          'root': <String, Object?>{
+            'id': 'root_col',
+            'type': 'BOX',
+            'children': <Object?>[
+              <String, Object?>{
+                'id': 'spring_card',
+                'type': 'TEXT',
+                'text_value': 'Spring Card',
+                'bindings': <Object?>[
+                  <String, Object?>{
+                    'field': 'HIDDEN',
+                    'key': 'hide_card',
+                    'ast': <String, Object?>{'ident': 'hide_card'},
+                  },
+                ],
+                'animation': <String, Object?>{
+                  'tracks': <Object?>[
+                    <String, Object?>{
+                      'property': 'opacity',
+                      'animate_on_unmount': true,
+                      'exit_to': 0.0,
+                      // Platform default: on opacity, the effects spring.
+                      'spring': <String, Object?>{'preset': 1},
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        });
+        await tester.pumpWidget(
+          _wrapViewport(AetherHost(controller: controller)),
+        );
+        await tester.pump();
+        expect(find.text('Spring Card', findRichText: true), findsOneWidget);
+
+        // The test platform is Android, so the Material effects spring applies.
+        final settle = SpringMath.settleMs(
+          SpringMath.resolve(preset: 1, effectsProperty: true, apple: false)!,
+        );
+        controller.stateStore.setString('hide_card', 'true');
+        await tester.pump();
+        await tester.pump(Duration(milliseconds: settle ~/ 2));
+        expect(find.text('Spring Card', findRichText: true), findsOneWidget);
+        await tester.pump(Duration(milliseconds: settle));
+        await tester.pump();
+        expect(find.text('Spring Card', findRichText: true), findsNothing);
+      },
+    );
+
     testWidgets(
       'drives @keyframes, trigger_state_key, mount/unmount transitions, and Hero shared_element_tag',
       (tester) async {

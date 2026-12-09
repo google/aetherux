@@ -2524,6 +2524,9 @@ fn build_animation_from_json(anim: &serde_json::Map<String, Value>) -> lp::Anima
     if let Some(aou) = anim.get("animate_on_unmount").and_then(Value::as_bool) {
         cfg.set_animate_on_unmount(aou);
     }
+    if let Some(sp) = anim.get("spring") {
+        apply_spring_json(sp, cfg.spring_mut());
+    }
     if let Some(tracks) = anim.get("tracks").and_then(Value::as_array) {
         for t in tracks {
             let mut tr = lp::AnimationTrack::new();
@@ -2579,6 +2582,9 @@ fn build_animation_from_json(anim: &serde_json::Map<String, Value>) -> lp::Anima
             }
             if let Some(et) = t.get("exit_to").and_then(Value::as_f64) {
                 tr.set_exit_to(et as f32);
+            }
+            if let Some(sp) = t.get("spring") {
+                apply_spring_json(sp, tr.spring_mut());
             }
             if let Some(bo) = t.get("bounds_origin").and_then(Value::as_str) {
                 if bo.eq_ignore_ascii_case("root") {
@@ -2742,5 +2748,25 @@ mod tests {
         let mut table_buf = vec![0u8; 4096];
         let tn = unsafe { c_aether_dev_style_table_bytes(table_buf.as_mut_ptr(), table_buf.len()) };
         assert!(tn > 0);
+    }
+}
+
+/// A fixture `spring` object (STATE_SEMANTICS.md §30): `preset` (wire number), and optional
+/// `stiffness`, `damping_ratio`, `mass`, `rest_threshold`.
+fn apply_spring_json(sp: &Value, mut out: lp::SpringSpecMut<'_>) {
+    if let Some(p) = sp.get("preset").and_then(Value::as_i64) {
+        out.set_preset(lp::SpringPreset::from(p as i32));
+    }
+    if let Some(v) = sp.get("stiffness").and_then(Value::as_f64) {
+        out.set_stiffness(v as f32);
+    }
+    if let Some(v) = sp.get("damping_ratio").and_then(Value::as_f64) {
+        out.set_damping_ratio(v as f32);
+    }
+    if let Some(v) = sp.get("mass").and_then(Value::as_f64) {
+        out.set_mass(v as f32);
+    }
+    if let Some(v) = sp.get("rest_threshold").and_then(Value::as_f64) {
+        out.set_rest_threshold(v as f32);
     }
 }

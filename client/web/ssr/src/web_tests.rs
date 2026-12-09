@@ -1831,3 +1831,15 @@ fn offline_worker_config_tag_and_manifest_link_render_on_full_pages_only() {
     assert!(!plain_head.contains("rel=\"manifest\""), "{plain_head}");
     assert!(!plain_body.contains(&tag_open), "{plain_body}");
 }
+
+/// `web.platform_style` (STATE_SEMANTICS.md §30.4): a pinned style is written on `<html>`;
+/// `"auto"` and anything else leave it to the head script.
+#[test]
+fn platform_style_attr_pins_only_known_styles() {
+    let with = |s: &str| WebHeadConfig { platform_style: s.to_string(), ..Default::default() };
+    assert_eq!(with("material").platform_style_attr(), " data-ae-platform-style=\"material\"");
+    assert_eq!(with("apple").platform_style_attr(), " data-ae-platform-style=\"apple\"");
+    assert_eq!(with("auto").platform_style_attr(), "");
+    assert_eq!(with("").platform_style_attr(), "");
+    assert_eq!(with("\"><script>").platform_style_attr(), "");
+}

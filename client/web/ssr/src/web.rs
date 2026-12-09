@@ -204,6 +204,11 @@ pub struct WebHeadConfig {
     pub scripts_base: String,
     #[serde(skip)]
     pub import_map_cache: WebHeadImportMapCache,
+    /// `web.platform_style` (STATE_SEMANTICS.md §30.4): `"material"` or `"apple"` pins the
+    /// page's motion family, written as `data-ae-platform-style` on `<html>`; anything else
+    /// (`"auto"`, the default) leaves it to the head script, which follows the host OS.
+    #[serde(skip)]
+    pub platform_style: String,
 }
 
 impl Default for WebHeadConfig {
@@ -234,6 +239,7 @@ impl Default for WebHeadConfig {
             url_style: String::new(),
             scripts_base: String::new(),
             import_map_cache: WebHeadImportMapCache::default(),
+            platform_style: String::new(),
         }
     }
 }
@@ -242,6 +248,16 @@ impl Default for WebHeadConfig {
 pub const APP_SCRIPTS_BASE: &str = "/_aether/scripts";
 
 impl WebHeadConfig {
+    /// The `<html>` attribute pinning the page's platform style, when `web.platform_style`
+    /// names one (§30.4).
+    pub fn platform_style_attr(&self) -> &'static str {
+        match self.platform_style.as_str() {
+            "material" => " data-ae-platform-style=\"material\"",
+            "apple" => " data-ae-platform-style=\"apple\"",
+            _ => "",
+        }
+    }
+
     /// `<scripts_base>/<rel>`: a runtime file's URL path.
     pub fn script_path(&self, rel: &str) -> String {
         let base = if self.scripts_base.is_empty() { APP_SCRIPTS_BASE } else { &self.scripts_base };

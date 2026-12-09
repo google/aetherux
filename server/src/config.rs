@@ -436,6 +436,10 @@ pub struct WebConfig {
     pub plugins: serde_json::Map<String, serde_json::Value>,
     #[serde(default)]
     pub custom_plugins: Vec<String>,
+    /// `web.platform_style`: `"auto"` (default), `"material"` or `"apple"` (STATE_SEMANTICS.md
+    /// §30.4).
+    #[serde(default)]
+    pub platform_style: Option<String>,
 }
 
 pub fn custom_plugin_stem(entry: &str) -> Option<String> {

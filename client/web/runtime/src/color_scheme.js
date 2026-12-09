@@ -92,6 +92,14 @@ if (
                   : '';
   }
   if (os) e.setAttribute('data-os', os);
+  // Motion family (STATE_SEMANTICS.md §30.4): `web.platform_style: "auto"`
+  // follows the host OS. A pinned style arrives as the attribute itself.
+  if (!e.hasAttribute('data-ae-platform-style')) {
+    e.setAttribute(
+      'data-ae-platform-style',
+      os === 'ios' || os === 'macos' ? 'apple' : 'material',
+    );
+  }
   var d =
     t === 'dark' ||
     (t === 'system' &&

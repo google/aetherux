@@ -15,6 +15,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, immutable;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -24,6 +26,163 @@ import '../state/observable_state_store.dart';
 import '../state/state_write_gate.dart';
 import 'node_style.dart';
 import 'runtime_controller.dart';
+
+/// A resolved physics spring (STATE_SEMANTICS.md §30).
+@immutable
+final class SpringParams {
+  const SpringParams({
+    required this.stiffness,
+    required this.dampingRatio,
+    required this.mass,
+    required this.restThreshold,
+  });
+
+  final double stiffness;
+  final double dampingRatio;
+  final double mass;
+  final double restThreshold;
+
+  /// Undamped angular frequency ω0 = √(k / m), rad/s.
+  double get omega0 => math.sqrt(stiffness / mass);
+
+  @override
+  bool operator ==(Object other) =>
+      other is SpringParams &&
+      other.stiffness == stiffness &&
+      other.dampingRatio == dampingRatio &&
+      other.mass == mass &&
+      other.restThreshold == restThreshold;
+
+  @override
+  int get hashCode => Object.hash(stiffness, dampingRatio, mass, restThreshold);
+
+  @override
+  String toString() =>
+      'SpringParams(k: $stiffness, zeta: $dampingRatio, m: $mass, rest: $restThreshold)';
+}
+
+/// Physics springs (STATE_SEMANTICS.md §30), mirroring `common/src/spring.rs`
+/// and pinned by `conformance/testdata/spring_vectors.json`. Positions are
+/// normalized: a spring starts at 0 and settles at 1, velocities in travel per
+/// second.
+abstract final class SpringMath {
+  static const int unspecified = 0;
+  static const int platformDefault = 1;
+  static const int snappy = 2;
+  static const int bouncy = 3;
+  static const int gentle = 4;
+  static const int effects = 5;
+  static const double defaultRestThreshold = 0.001;
+  static const int maxSettleMs = 10000;
+
+  /// Whether [platform] resolves presets with the Apple (SwiftUI) springs
+  /// rather than the Material 3 motion scheme (§30.1).
+  static bool isApple(TargetPlatform platform) =>
+      platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
+
+  /// `(dampingRatio, stiffness)` of a preset in a family (§30.1).
+  static (double, double) presetValues(int preset, {required bool apple}) {
+    if (apple) {
+      (double, double) swiftUI(double duration, double bounce) {
+        final w = 2 * math.pi / duration;
+        return (1 - bounce, w * w);
+      }
+
+      return switch (preset) {
+        snappy => swiftUI(0.5, 0.15),
+        bouncy => swiftUI(0.5, 0.3),
+        gentle => swiftUI(0.8, 0),
+        _ => swiftUI(0.5, 0),
+      };
+    }
+    return switch (preset) {
+      snappy => (0.9, 1400.0),
+      bouncy => (0.6, 800.0),
+      gentle => (0.9, 300.0),
+      effects => (1.0, 1600.0),
+      _ => (0.9, 700.0),
+    };
+  }
+
+  /// Resolves a `SpringSpec` (§30.1), or `null` when it names no spring (no
+  /// preset, stiffness or damping ratio). [effectsProperty]: opacity and color,
+  /// whose platform default is the effects spring.
+  static SpringParams? resolve({
+    required int preset,
+    double? stiffness,
+    double? dampingRatio,
+    double? mass,
+    double? restThreshold,
+    required bool effectsProperty,
+    required bool apple,
+  }) {
+    if (preset == unspecified && stiffness == null && dampingRatio == null) {
+      return null;
+    }
+    final base = preset >= snappy && preset <= effects
+        ? preset
+        : (effectsProperty ? effects : platformDefault);
+    final (z, k) = presetValues(base, apple: apple);
+    double positive(double? v, double d) =>
+        v != null && v.isFinite && v > 0 ? v : d;
+    return SpringParams(
+      stiffness: positive(stiffness, k),
+      dampingRatio: positive(dampingRatio, z),
+      mass: positive(mass, 1),
+      restThreshold: positive(restThreshold, defaultRestThreshold),
+    );
+  }
+
+  /// The normalized `(position, velocity)` [t] seconds after starting at 0
+  /// with velocity [v0].
+  static (double, double) state(SpringParams p, double v0, double t) {
+    if (t <= 0) {
+      return (0, v0);
+    }
+    final w0 = p.omega0;
+    final z = p.dampingRatio;
+    const y0 = -1.0;
+    if ((z - 1).abs() < 1e-6) {
+      final e = math.exp(-w0 * t);
+      final b = v0 + w0 * y0;
+      return (1 + e * (y0 + b * t), e * (b - w0 * (y0 + b * t)));
+    }
+    if (z < 1) {
+      final wd = w0 * math.sqrt(1 - z * z);
+      final b = (v0 + z * w0 * y0) / wd;
+      final e = math.exp(-z * w0 * t);
+      final c = math.cos(wd * t);
+      final s = math.sin(wd * t);
+      return (
+        1 + e * (y0 * c + b * s),
+        e * ((b * wd - z * w0 * y0) * c - (y0 * wd + z * w0 * b) * s),
+      );
+    }
+    final root = math.sqrt(z * z - 1);
+    final r1 = -w0 * (z - root);
+    final r2 = -w0 * (z + root);
+    final c2 = (v0 - r1 * y0) / (r2 - r1);
+    final c1 = y0 - c2;
+    final e1 = math.exp(r1 * t);
+    final e2 = math.exp(r2 * t);
+    return (1 + c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2);
+  }
+
+  /// The first whole millisecond at which the spring is within
+  /// `restThreshold` of its target and slower than `restThreshold · ω0`
+  /// (§30.2): when a spring track's batch ends.
+  static int settleMs(SpringParams p, [double v0 = 0]) {
+    final r = p.restThreshold;
+    final vmax = r * p.omega0;
+    for (var ms = 0; ms <= maxSettleMs; ms++) {
+      final (x, v) = state(p, v0, ms / 1000);
+      if ((x - 1).abs() < r && v.abs() < vmax) {
+        return ms;
+      }
+    }
+    return maxSettleMs;
+  }
+}
 
 /// Pure CSS cubic-bezier easing, timing inheritance, and batch settlement math
 /// matching `core/src/transitions.rs` and `conformance/testdata/transition_vectors.json`.
@@ -244,6 +403,7 @@ final class _DecodedTrack {
     required this.exitTo,
     required this.boundsOrigin,
     required this.stops,
+    this.spring,
   });
 
   final AnimatedPropertyType property;
@@ -261,6 +421,9 @@ final class _DecodedTrack {
   final double exitTo;
   final BoundsOrigin boundsOrigin;
   final List<_DecodedStop> stops;
+
+  /// A spring track's spring (§30); then [durationMs] is its settle time.
+  final SpringParams? spring;
 
   bool get isBoundsProperty =>
       property == AnimatedPropertyType.animatedPropertyBoundsX ||
@@ -311,6 +474,8 @@ final class _ActiveScalarTween {
     required this.delayMs,
     required this.durationMs,
     required this.curvePoints,
+    this.spring,
+    this.initialVelocity = 0,
   });
 
   final AnimatedPropertyType property;
@@ -321,6 +486,14 @@ final class _ActiveScalarTween {
   final int durationMs;
   final List<double> curvePoints;
 
+  /// A spring track's spring (§30): it starts with [initialVelocity] (units
+  /// per second), the velocity the tween it replaces was moving at.
+  final SpringParams? spring;
+  final double initialVelocity;
+
+  double get _v0 =>
+      (to - from).abs() < 1e-9 ? 0 : initialVelocity / (to - from);
+
   double sampleAt(int nowMs) {
     final rel = nowMs - startElapsedMs - delayMs;
     if (rel <= 0) {
@@ -329,8 +502,31 @@ final class _ActiveScalarTween {
     if (durationMs <= 0 || rel >= durationMs) {
       return to;
     }
+    final p = spring;
+    if (p != null) {
+      final (x, _) = SpringMath.state(p, _v0, rel / 1000);
+      return from + (to - from) * x;
+    }
     final eased = TransitionMath.sampleCurve(curvePoints, rel / durationMs);
     return from + (to - from) * eased;
+  }
+
+  /// The presented velocity (units per second) at [nowMs], which a
+  /// re-targeted spring continues from (§30.3).
+  double velocityAt(int nowMs) {
+    final rel = nowMs - startElapsedMs - delayMs;
+    if (durationMs <= 0 || rel >= durationMs) {
+      return 0;
+    }
+    final p = spring;
+    if (rel <= 0) {
+      return p != null ? initialVelocity : 0;
+    }
+    if (p != null) {
+      final (_, v) = SpringMath.state(p, _v0, rel / 1000);
+      return (to - from) * v;
+    }
+    return (sampleAt(nowMs) - sampleAt(nowMs - 1)) * 1000;
   }
 
   bool isFinishedAt(int nowMs) =>
@@ -345,6 +541,7 @@ final class _ActiveColorTween {
     required this.delayMs,
     required this.durationMs,
     required this.curvePoints,
+    this.spring,
   });
 
   final Color from;
@@ -354,6 +551,9 @@ final class _ActiveColorTween {
   final int durationMs;
   final List<double> curvePoints;
 
+  /// A spring track's spring (§30).
+  final SpringParams? spring;
+
   Color sampleAt(int nowMs) {
     final rel = nowMs - startElapsedMs - delayMs;
     if (rel <= 0) {
@@ -362,7 +562,10 @@ final class _ActiveColorTween {
     if (durationMs <= 0 || rel >= durationMs) {
       return to;
     }
-    final eased = TransitionMath.sampleCurve(curvePoints, rel / durationMs);
+    final p = spring;
+    final eased = p != null
+        ? SpringMath.state(p, 0, rel / 1000).$1.clamp(0.0, 1.0)
+        : TransitionMath.sampleCurve(curvePoints, rel / durationMs);
     return Color.lerp(from, to, eased) ?? to;
   }
 
@@ -683,6 +886,26 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
         ? sNode.layoutStyleTransitionDurationMs(vp)
         : node.layoutStyleTransitionDurationMs(vp);
 
+    // Springs (§30) resolve with the target platform's family.
+    final apple = SpringMath.isApple(defaultTargetPlatform);
+    SpringParams? animSpring({required bool effects}) => SpringMath.resolve(
+      preset: node.animationSpringPreset(vp),
+      stiffness: node.hasAnimationSpringStiffness(vp)
+          ? node.animationSpringStiffness(vp)
+          : null,
+      dampingRatio: node.hasAnimationSpringDampingRatio(vp)
+          ? node.animationSpringDampingRatio(vp)
+          : null,
+      mass: node.hasAnimationSpringMass(vp)
+          ? node.animationSpringMass(vp)
+          : null,
+      restThreshold: node.hasAnimationSpringRestThreshold(vp)
+          ? node.animationSpringRestThreshold(vp)
+          : null,
+      effectsProperty: effects,
+      apple: apple,
+    );
+
     final trackCount = node.animationTracksCount(vp);
     final tracks = <_DecodedTrack>[];
     for (var i = 0; i < trackCount; i++) {
@@ -702,6 +925,39 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
         animationCurve: animCurve,
         transitionDurationMs: styleTransDur,
       );
+      // A spring track (§30): its own spring, else the AnimationConfig's when
+      // the track sets no duration or curve of its own.
+      final effects =
+          prop == AnimatedPropertyType.animatedPropertyOpacity ||
+          prop == AnimatedPropertyType.animatedPropertyBackgroundColor;
+      final ownTiming =
+          node.animationTracksDurationMs(vp, i) > 0 ||
+          node.animationTracksCurve(vp, i).isNotEmpty;
+      final isTransition =
+          node.animationTracksTransitionOnChange(vp, i) ||
+          node.animationTracksAnimateOnMount(vp, i) ||
+          node.animationTracksAnimateOnUnmount(vp, i);
+      final spring = !isTransition
+          ? null
+          : SpringMath.resolve(
+                  preset: node.animationTracksSpringPreset(vp, i),
+                  stiffness: node.hasAnimationTracksSpringStiffness(vp, i)
+                      ? node.animationTracksSpringStiffness(vp, i)
+                      : null,
+                  dampingRatio: node.hasAnimationTracksSpringDampingRatio(vp, i)
+                      ? node.animationTracksSpringDampingRatio(vp, i)
+                      : null,
+                  mass: node.hasAnimationTracksSpringMass(vp, i)
+                      ? node.animationTracksSpringMass(vp, i)
+                      : null,
+                  restThreshold:
+                      node.hasAnimationTracksSpringRestThreshold(vp, i)
+                      ? node.animationTracksSpringRestThreshold(vp, i)
+                      : null,
+                  effectsProperty: effects,
+                  apple: apple,
+                ) ??
+                (ownTiming ? null : animSpring(effects: effects));
       final boundsOrigin =
           BoundsOrigin.fromValue(node.animationTracksBoundsOrigin(vp, i)) ??
           BoundsOrigin.parent;
@@ -741,10 +997,13 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
         _DecodedTrack(
           property: prop,
           propertyName: propName,
-          durationMs: timing.durationMs,
+          durationMs: spring != null
+              ? SpringMath.settleMs(spring)
+              : timing.durationMs,
           delayMs: timing.delayMs,
           curve: timing.curve,
           curvePoints: TransitionMath.parseCurve(timing.curve),
+          spring: spring,
           animateOnMount: node.animationTracksAnimateOnMount(vp, i),
           animateOnUnmount: node.animationTracksAnimateOnUnmount(vp, i),
           transitionOnChange: node.animationTracksTransitionOnChange(vp, i),
@@ -1038,6 +1297,7 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
             delayMs: animate ? track.delayMs : 0,
             durationMs: animate ? track.durationMs : 0,
             curvePoints: track.curvePoints,
+            spring: track.spring,
           );
           if (animate) {
             maxEndMs = math.max(
@@ -1063,6 +1323,9 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
           delayMs: animate ? track.delayMs : 0,
           durationMs: animate ? track.durationMs : 0,
           curvePoints: track.curvePoints,
+          spring: track.spring,
+          initialVelocity:
+              _scalarTweens[track.property]?.velocityAt(_clockMs) ?? 0,
         );
         if (animate) {
           maxEndMs = math.max(
@@ -1172,6 +1435,9 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
               delayMs: track.delayMs,
               durationMs: track.durationMs,
               curvePoints: track.curvePoints,
+              spring: track.spring,
+              initialVelocity:
+                  _scalarTweens[track.property]?.velocityAt(_clockMs) ?? 0,
             );
           }
         }
@@ -1212,6 +1478,9 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
             delayMs: track.delayMs,
             durationMs: track.durationMs,
             curvePoints: track.curvePoints,
+            spring: track.spring,
+            initialVelocity:
+                _scalarTweens[track.property]?.velocityAt(_clockMs) ?? 0,
           );
         }
       }
@@ -1294,6 +1563,8 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
             delayMs: delayMs,
             durationMs: durationMs,
             curvePoints: curvePoints,
+            spring: matchedTrack?.spring,
+            initialVelocity: _scalarTweens[prop]?.velocityAt(_clockMs) ?? 0,
           );
           _ensureTickerRunning();
         }
@@ -1358,6 +1629,7 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
               delayMs: delayMs,
               durationMs: durationMs,
               curvePoints: curvePoints,
+              spring: bgTrack?.spring,
             );
             _ensureTickerRunning();
           }
@@ -1458,6 +1730,9 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
                 delayMs: track.delayMs,
                 durationMs: track.durationMs,
                 curvePoints: track.curvePoints,
+                spring: track.spring,
+                initialVelocity:
+                    _scalarTweens[track.property]?.velocityAt(_clockMs) ?? 0,
               );
             }
           }
@@ -1476,6 +1751,9 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
                 delayMs: track.delayMs,
                 durationMs: track.durationMs,
                 curvePoints: track.curvePoints,
+                spring: track.spring,
+                initialVelocity:
+                    _scalarTweens[track.property]?.velocityAt(_clockMs) ?? 0,
               );
             }
           }
@@ -1493,6 +1771,9 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
                 delayMs: track.delayMs,
                 durationMs: track.durationMs,
                 curvePoints: track.curvePoints,
+                spring: track.spring,
+                initialVelocity:
+                    _scalarTweens[track.property]?.velocityAt(_clockMs) ?? 0,
               );
             }
           }
@@ -1510,6 +1791,9 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
                 delayMs: track.delayMs,
                 durationMs: track.durationMs,
                 curvePoints: track.curvePoints,
+                spring: track.spring,
+                initialVelocity:
+                    _scalarTweens[track.property]?.velocityAt(_clockMs) ?? 0,
               );
             }
           }

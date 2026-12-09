@@ -33,6 +33,12 @@
 // attr_spec.ts's visibility sink calls `shown` / `unmount`.
 
 import {AE} from '../constants';
+import {resolvePlatformStyle} from '../platform_style';
+import {
+  springCssLinear,
+  springSettleMs,
+  type SpringParams,
+} from '../spring';
 
 type ExecuteFn = (expr: string, el: HTMLElement, ev?: unknown) => void;
 
@@ -48,6 +54,12 @@ interface TxTrackJson {
   to?: number;
   /** `1`: a `bx`/`by` track measured in the bounds root (`BOUNDS_ORIGIN_ROOT`). */
   o?: number;
+  /**
+   * A spring track (§30): its spring per platform style (`m` material, `a`
+   * apple). `parseTracks` replaces `d` / `c` with the page style's settle time
+   * and `linear()` easing.
+   */
+  sp?: {m: SpringParams; a: SpringParams};
 }
 
 interface BoundsBox {
@@ -116,7 +128,16 @@ function parseTracks(el: HTMLElement): TxTrackJson[] {
   if (!raw) return [];
   try {
     const list = JSON.parse(raw);
-    return Array.isArray(list) ? (list as TxTrackJson[]) : [];
+    if (!Array.isArray(list)) return [];
+    const style = resolvePlatformStyle();
+    for (const t of list as TxTrackJson[]) {
+      const p = t && t.sp && (style === 'apple' ? t.sp.a : t.sp.m);
+      if (p && p.length === 4) {
+        t.d = springSettleMs(p);
+        t.c = springCssLinear(p);
+      }
+    }
+    return list as TxTrackJson[];
   } catch {
     return [];
   }

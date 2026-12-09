@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use aether_common::spring::{self, PlatformFamily, SpringParams};
+
 /// One declarative transition track (STATE_SEMANTICS.md §17) as the web renders it.
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::html) struct TxTrack {
@@ -30,6 +32,84 @@ pub(in crate::html) struct TxTrack {
     exit_to: f32,
     /// `BOUNDS_X` / `BOUNDS_Y` measured in the bounds root (`BOUNDS_ORIGIN_ROOT`, §17.7).
     root_origin: bool,
+    /// A spring track (§30): its spring resolved for each web platform style. `duration_ms` and
+    /// `curve` then hold the material family's settle time and `linear()` easing.
+    spring: Option<SpringPair>,
+}
+
+/// A spring resolved for both web platform styles (§30.4).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::html) struct SpringPair {
+    material: SpringParams,
+    apple: SpringParams,
+}
+
+impl SpringPair {
+    /// The custom property both families' `<duration> <easing>` live in, named after the
+    /// springs so equal springs share one.
+    fn var_name(&self) -> String {
+        let key = format!("{:?}|{:?}", self.material, self.apple);
+        let hash = crate::expr::compute_expression_hash(&format!("spring:{key}"));
+        format!("--ae-sp-{}", hash.trim_start_matches("e_"))
+    }
+}
+
+/// The page CSS defining a spring track's custom property (§30.4): the material family on
+/// `:root` (also the no-script fallback), the apple family under
+/// `[data-ae-platform-style=apple]`, which the head script sets on Apple hosts when
+/// `web.platform_style` is `"auto"`.
+pub(in crate::html) fn spring_vars_css(tracks: &[TxTrack]) -> String {
+    let mut css = String::new();
+    for pair in tracks.iter().filter_map(|t| t.spring) {
+        let name = pair.var_name();
+        let value = |p: &SpringParams| format!("{}ms {}", p.settle_ms(0.0), p.css_linear());
+        let rule = format!(
+            ":root{{{name}:{}}}:root[data-ae-platform-style=apple]{{{name}:{}}}\n",
+            value(&pair.material),
+            value(&pair.apple)
+        );
+        if !css.contains(&rule) {
+            css.push_str(&rule);
+        }
+    }
+    css
+}
+
+/// The spring of transition track `tr` (§30): its own `spring`, else the `AnimationConfig`'s
+/// when the track sets no `duration_ms` or `curve` of its own.
+fn track_spring(
+    tr: &layout_rust_proto::AnimationTrackView<'_>,
+    anim: &layout_rust_proto::AnimationConfigView<'_>,
+    effects_property: bool,
+) -> Option<SpringPair> {
+    let pick = |s: layout_rust_proto::SpringSpecView<'_>| -> Option<SpringPair> {
+        let opt = |has: bool, v: f32| has.then_some(f64::from(v));
+        let resolve = |family| {
+            spring::resolve(
+                i32::from(s.preset()),
+                opt(s.has_stiffness(), s.stiffness()),
+                opt(s.has_damping_ratio(), s.damping_ratio()),
+                opt(s.has_mass(), s.mass()),
+                opt(s.has_rest_threshold(), s.rest_threshold()),
+                effects_property,
+                family,
+            )
+        };
+        Some(SpringPair {
+            material: resolve(PlatformFamily::Material)?,
+            apple: resolve(PlatformFamily::Apple)?,
+        })
+    };
+    if tr.has_spring() {
+        if let Some(pair) = pick(tr.spring()) {
+            return Some(pair);
+        }
+    }
+    let own_timing = tr.duration_ms() > 0 || !tr.curve().is_empty();
+    if !own_timing && anim.has_spring() {
+        return pick(anim.spring());
+    }
+    None
 }
 
 /// `curve` as a CSS `<easing-function>` (§17.2): the keywords are CSS's own (underscore and
@@ -112,6 +192,11 @@ pub(in crate::html) fn transition_tracks(
         });
         // Colors have no scalar endpoint: change transitions only (§17.3).
         let is_color = css_prop == "background-color";
+        let spring = track_spring(&tr, &anim, is_color || key == "opacity");
+        let (duration_ms, curve) = match spring {
+            Some(pair) => (pair.material.settle_ms(0.0), pair.material.css_linear()),
+            None => (duration_ms, curve),
+        };
         out.push(TxTrack {
             key,
             css_prop,
@@ -125,6 +210,7 @@ pub(in crate::html) fn transition_tracks(
             exit_to: if tr.has_exit_to() { tr.exit_to() } else { 0.0 },
             root_origin: matches!(key, "bx" | "by")
                 && tr.bounds_origin() == layout_rust_proto::BoundsOrigin::Root,
+            spring,
         });
     }
     out
@@ -160,11 +246,11 @@ pub(in crate::html) fn transition_decl(
     if style_duration_ms > 0 {
         parts.push(format!("all {style_duration_ms}ms ease"));
     }
-    parts.extend(
-        entries
-            .iter()
-            .map(|(p, tr)| format!("{p} {}ms {} {}ms", tr.duration_ms, tr.curve, tr.delay_ms)),
-    );
+    parts.extend(entries.iter().map(|(p, tr)| match tr.spring {
+        // The spring's `<duration> <easing>` for the page's platform style (§30.4).
+        Some(pair) => format!("{p} var({}) {}ms", pair.var_name(), tr.delay_ms),
+        None => format!("{p} {}ms {} {}ms", tr.duration_ms, tr.curve, tr.delay_ms),
+    }));
     Some(parts.join(", "))
 }
 
@@ -288,6 +374,17 @@ pub(in crate::html) fn tx_attr_json(tracks: &[TxTrack]) -> String {
             }
             if t.root_origin {
                 o.insert("o".into(), 1.into());
+            }
+            if let Some(pair) = t.spring {
+                // `[stiffness, damping_ratio, mass, rest_threshold]` per platform style; the
+                // runtime (`spring.ts`) derives the duration and easing for the page's style.
+                let arr = |p: &SpringParams| {
+                    serde_json::json!([p.stiffness, p.damping_ratio, p.mass, p.rest_threshold])
+                };
+                o.insert(
+                    "sp".into(),
+                    serde_json::json!({"m": arr(&pair.material), "a": arr(&pair.apple)}),
+                );
             }
             serde_json::Value::Object(o)
         })

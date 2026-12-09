@@ -1162,7 +1162,7 @@ fn build_aether_html_chunks_from_artifacts_impl(
 
         let c1 = format!(
             r#"<!DOCTYPE html>
-<html lang="{doc_lang}" dir="{dir_val}" class="{html_classes}"{theme_attr}{os_attr} style="--sys-font-scale: {font_scale};">
+<html lang="{doc_lang}" dir="{dir_val}" class="{html_classes}"{theme_attr}{os_attr}{platform_style_attr} style="--sys-font-scale: {font_scale};">
 <head>
   <meta charset="utf-8">
   {csp_meta_tag}
@@ -1196,6 +1196,7 @@ fn build_aether_html_chunks_from_artifacts_impl(
             body_classes = body_classes,
             theme_attr = theme_attr,
             os_attr = os_attr,
+            platform_style_attr = web_head.map(WebHeadConfig::platform_style_attr).unwrap_or(""),
             font_scale = font_scale,
         );
         (c1, "\n</body>\n</html>")
