@@ -134,6 +134,10 @@ pub struct RenderOptions {
     /// sets do not have (standalone mode: a native SF Symbol or Material Symbol the platform
     /// draws but Aether does not bundle), instead of leaving the box empty.
     pub placeholder_unknown_icons: bool,
+    /// The web's motion family (`--platform-style`, STATE_SEMANTICS.md §30.4) for gesture
+    /// physics (§31) on [`RenderPlatform::Web`]; `None` is Material, the page's no-script
+    /// fallback. Android is always Material and iOS always Apple.
+    pub platform_style: Option<aether_common::spring::PlatformFamily>,
 }
 
 impl Default for RenderOptions {
@@ -151,6 +155,7 @@ impl Default for RenderOptions {
             icon_set: aether_common::icons::IconSet::Material,
             platform: RenderPlatform::Android,
             placeholder_unknown_icons: false,
+            platform_style: None,
         }
     }
 }
@@ -222,6 +227,9 @@ pub struct RenderSession {
     js_bundle_loaded: bool,
     script_errors: RefCell<Vec<ScriptError>>,
     known_state_keys: RefCell<std::collections::BTreeSet<String>>,
+    /// The release velocity (dp/s) of the drag being replayed: zero for `drag`, the authored one
+    /// for `fling` (STATE_SEMANTICS.md §31.3).
+    release_velocity: std::cell::Cell<(f32, f32)>,
 }
 
 /// A script action that threw (an event handler or a lifecycle action).
@@ -649,6 +657,7 @@ impl RenderSession {
             js_bundle_loaded,
             script_errors: RefCell::new(Vec::new()),
             known_state_keys: RefCell::new(known_state_keys),
+            release_velocity: std::cell::Cell::new((0.0, 0.0)),
         };
         let mount_res_ids = session.store.registered_resource_ids_to_fetch_on_mount();
         if !mount_res_ids.is_empty() {
@@ -1327,6 +1336,9 @@ impl RenderSession {
     /// - `capture <name>`
     /// - `tap <x_dp> <y_dp>`
     /// - `drag <x0_dp> <y0_dp> <x1_dp> <y1_dp>`
+    /// - `fling <x0_dp> <y0_dp> <x1_dp> <y1_dp> <vx_dp_s> <vy_dp_s>` (a drag released with that
+    ///   velocity: bounded, projected and snapped with the platform's physics, §31)
+    /// - `pinch <x_dp> <y_dp> <scale>` / `rotate <x_dp> <y_dp> <degrees>`
     /// - `resize <width_dp> <height_dp>`
     /// - `state <key>=<value>`
     /// - `wait <ms>` (no-op in synchronous headless replay)
@@ -1435,6 +1447,29 @@ impl RenderSession {
                         .parse()
                         .map_err(|_| format!("Line {}: invalid y1 `{}`", line_idx + 1, parts[4]))?;
                     let _ = self.drag(x0, y0, x1, y1)?;
+                }
+                "fling" => {
+                    let nums: Vec<f32> = parts[1..].iter().filter_map(|p| p.parse().ok()).collect();
+                    if nums.len() < 6 {
+                        return Err(format!(
+                            "Line {}: `fling` requires <x0> <y0> <x1> <y1> <vx> <vy>",
+                            line_idx + 1
+                        ));
+                    }
+                    let _ = self.fling(nums[0], nums[1], nums[2], nums[3], nums[4], nums[5])?;
+                }
+                "pinch" | "rotate" => {
+                    let nums: Vec<f64> = parts[1..].iter().filter_map(|p| p.parse().ok()).collect();
+                    if nums.len() < 3 {
+                        return Err(format!(
+                            "Line {}: `{cmd}` requires <x> <y> <{}>",
+                            line_idx + 1,
+                            if cmd == "pinch" { "scale" } else { "degrees" }
+                        ));
+                    }
+                    let (scale, degrees) =
+                        if cmd == "pinch" { (Some(nums[2]), None) } else { (None, Some(nums[2])) };
+                    let _ = self.pinch_or_rotate(nums[0] as f32, nums[1] as f32, scale, degrees)?;
                 }
                 "resize" | "viewport" => {
                     if parts.len() < 3 {
@@ -1572,6 +1607,164 @@ impl RenderSession {
         Ok(false)
     }
 
+    /// The platform family gesture physics resolves with (STATE_SEMANTICS.md §31).
+    pub fn gesture_family(&self) -> aether_common::spring::PlatformFamily {
+        use aether_common::spring::PlatformFamily;
+        match self.options.platform {
+            RenderPlatform::Ios => PlatformFamily::Apple,
+            RenderPlatform::Android => PlatformFamily::Material,
+            RenderPlatform::Web => self.options.platform_style.unwrap_or(PlatformFamily::Material),
+        }
+    }
+
+    fn state_number(&self, key: &str, fallback: f64) -> f64 {
+        self.store
+            .get_state(key.to_string())
+            .and_then(|v| v.trim().trim_matches('"').parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .unwrap_or(fallback)
+    }
+
+    /// A whole drag on a node with bounds or snap points (§31): each keyed axis moves from its
+    /// value at gesture start by the drag, within its bounds, then settles where the release
+    /// comes to rest. Headless replay shows the settled value. Returns whether it applied.
+    fn settle_physics_drag(&self, node: UINodeView<'_>, coords: GestureCoords) -> bool {
+        use aether_common::gestures;
+        let g = node.gesture();
+        let b = g.bounds();
+        let opt = |has: bool, v: f32| has.then_some(f64::from(v));
+        let (min_x, max_x) = (opt(b.has_min_x(), b.min_x()), opt(b.has_max_x(), b.max_x()));
+        let (min_y, max_y) = (opt(b.has_min_y(), b.min_y()), opt(b.has_max_y(), b.max_y()));
+        let snap_x: Vec<f64> = g.snap_points_x().iter().map(f64::from).collect();
+        let snap_y: Vec<f64> = g.snap_points_y().iter().map(f64::from).collect();
+        let has_bounds = min_x.is_some() || max_x.is_some() || min_y.is_some() || max_y.is_some();
+        if !has_bounds && snap_x.is_empty() && snap_y.is_empty() {
+            return false;
+        }
+        let family = self.gesture_family();
+        let behavior = i32::from(b.behavior());
+        let coefficient = opt(b.has_rubber_band_coefficient(), b.rubber_band_coefficient());
+        let (vx, vy) = self.release_velocity.get();
+        let mut snap_index = None;
+        let mut applied = false;
+        let axes = [
+            (g.drag_x_key().to_str().unwrap_or(""), coords.dx_dp, vx, &snap_x, min_x, max_x, true),
+            (g.drag_y_key().to_str().unwrap_or(""), coords.dy_dp, vy, &snap_y, min_y, max_y, false),
+        ];
+        for (key, delta, v, snaps, lo, hi, is_x) in axes {
+            if key.is_empty() {
+                continue;
+            }
+            let start = self.state_number(key, 0.0);
+            let released = gestures::apply_bounds(
+                start + f64::from(delta),
+                lo,
+                hi,
+                behavior,
+                coefficient,
+                family,
+            );
+            let mut value = released;
+            if let Some((target, index)) =
+                gestures::release_target(released, f64::from(v), snaps, lo, hi, family)
+            {
+                value = target;
+                if let Some(i) = index {
+                    if snap_index.is_none() || is_x || snap_x.is_empty() {
+                        snap_index = Some(i);
+                    }
+                }
+            }
+            let _ = self
+                .viewport
+                .apply_state_float_handles(key.to_string(), (value * 10.0).round() / 10.0);
+            applied = true;
+        }
+        let index_key = g.snap_index_key().to_str().unwrap_or("");
+        if let (Some(i), false) = (snap_index, index_key.is_empty()) {
+            let _ = self.viewport.apply_state_float_handles(index_key.to_string(), i as f64);
+        }
+        applied
+    }
+
+    /// A whole drag released at `(vx, vy)` dp/s (§31.3): `fling x0 y0 x1 y1 vx vy`.
+    pub fn fling(
+        &mut self,
+        x0_dp: f32,
+        y0_dp: f32,
+        x1_dp: f32,
+        y1_dp: f32,
+        vx: f32,
+        vy: f32,
+    ) -> Result<bool, String> {
+        self.release_velocity.set((vx, vy));
+        let res = self.drag(x0_dp, y0_dp, x1_dp, y1_dp);
+        self.release_velocity.set((0.0, 0.0));
+        res
+    }
+
+    /// A pinch (`scale`) or rotation (`degrees`) at `(x, y)` on the innermost node with a scale
+    /// or rotation key (§31.4): `pinch x y scale`, `rotate x y degrees`.
+    pub fn pinch_or_rotate(
+        &mut self,
+        x_dp: f32,
+        y_dp: f32,
+        scale: Option<f64>,
+        degrees: Option<f64>,
+    ) -> Result<bool, String> {
+        let scene = self.render_scene()?;
+        let density = self.options.density.max(0.1);
+        let (x, y) = (x_dp * density, y_dp * density);
+        let Some(tree) = self.viewport.current_render_tree() else {
+            return Ok(false);
+        };
+        for hr in scene.hit_regions.iter().rev() {
+            let [l, t, r, b] = hr.rect;
+            if x < l || x > r || y < t || y > b {
+                continue;
+            }
+            let mut h = hr.node_handle;
+            while h != INVALID_NODE_HANDLE {
+                if let Some(node) = tree.node(h) {
+                    if node.has_gesture() {
+                        let g = node.gesture();
+                        let sk = g.scale_key().to_str().unwrap_or("").to_string();
+                        let rk = g.rotation_key().to_str().unwrap_or("").to_string();
+                        let mut fired = false;
+                        if let (Some(s), false) = (scale, sk.is_empty()) {
+                            let min = g.has_min_scale().then(|| f64::from(g.min_scale()));
+                            let max = g.has_max_scale().then(|| f64::from(g.max_scale()));
+                            let v = aether_common::gestures::pinch_scale(
+                                self.state_number(&sk, 1.0),
+                                s,
+                                min,
+                                max,
+                            );
+                            let _ = self
+                                .viewport
+                                .apply_state_float_handles(sk, (v * 1000.0).round() / 1000.0);
+                            fired = true;
+                        }
+                        if let (Some(d), false) = (degrees, rk.is_empty()) {
+                            let v = self.state_number(&rk, 0.0) + d;
+                            let _ = self
+                                .viewport
+                                .apply_state_float_handles(rk, (v * 10.0).round() / 10.0);
+                            fired = true;
+                        }
+                        if fired {
+                            flush_state_changes(&self.store, &self.viewport, &self.engine);
+                            self.run_lifecycle_passes();
+                            return Ok(true);
+                        }
+                    }
+                }
+                h = tree.parent(h);
+            }
+        }
+        Ok(false)
+    }
+
     fn activate_node_drag(
         &mut self,
         tree: &UpbNodeTree,
@@ -1585,7 +1778,9 @@ impl RenderSession {
                     return Ok(false);
                 }
                 let mut fired = false;
-                if node.has_gesture() {
+                if node.has_gesture() && self.settle_physics_drag(node, coords) {
+                    fired = true;
+                } else if node.has_gesture() {
                     let g = node.gesture();
                     let xk = g.drag_x_key().to_str().unwrap_or("");
                     let yk = g.drag_y_key().to_str().unwrap_or("");

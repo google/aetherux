@@ -417,6 +417,7 @@ pub fn audit_pb_bytes(
         icon_set: options.icon_set,
         platform: options.platform,
         placeholder_unknown_icons: options.standalone,
+        platform_style: None,
     };
     let mut session = RenderSession::from_pb_bytes(pb_bytes, render_opts)?;
     audit_session(&mut session, options, span_resolver)

@@ -540,6 +540,7 @@ impl Scorer {
             platform: self.platform,
             icon_set: self.icon_set,
             placeholder_unknown_icons: self.standalone,
+            platform_style: None,
             background_argb: Some(0xFFFF_FFFF),
             assets_dir: self.assets_dir.clone(),
             initial_state_json: Some(self.state.clone().unwrap_or_else(|| {

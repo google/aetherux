@@ -1349,6 +1349,7 @@ fn handle_validate(args: &Value) -> Result<Value, String> {
         platform,
         icon_set,
         placeholder_unknown_icons: standalone,
+        platform_style: None,
         ..RenderOptions::default()
     };
     let mut session = RenderSession::from_pb_bytes(&compiled.bytes, render_opts)?;
@@ -1461,6 +1462,7 @@ fn handle_render(args: &Value) -> Result<Value, String> {
         platform,
         icon_set,
         placeholder_unknown_icons: standalone,
+        platform_style: None,
         ..RenderOptions::default()
     };
     if let Some(vp) = args.get("viewport").and_then(Value::as_str) {
@@ -1661,6 +1663,7 @@ fn handle_sim(args: &Value) -> Result<Value, String> {
         platform,
         icon_set,
         placeholder_unknown_icons: standalone,
+        platform_style: None,
         ..RenderOptions::default()
     };
     if let Some(vp) = args.get("viewport").and_then(Value::as_str) {
@@ -2350,6 +2353,7 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
                     platform,
                     icon_set,
                     placeholder_unknown_icons: standalone,
+                    platform_style: None,
                 };
                 let session = RenderSession::from_pb_bytes(pb_bytes, r_opts).ok()?;
                 let pm = session.render_pixmap().ok()?;

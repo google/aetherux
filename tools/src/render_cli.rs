@@ -73,6 +73,8 @@ Options:
   --platform <p>              Target platform for controls/icons (android|ios|web|auto; default: android;
                               auto: .swift -> ios, .tsx/.jsx -> web, otherwise android)
   --icon-set <set>            Icon set override: material|sf (default: material)
+  --platform-style <s>        Web motion family for gesture physics: material|apple (default:
+                              material; android is always material, ios always apple)
   --standalone                Check the input as stock Compose/SwiftUI/Flutter/React with no Aether
                               runtime: report Aether-only constructs (AE2119, exit 1), hide Aether
                               catalog/render-tier findings (AE1093, AE6001-AE6003), and draw
@@ -1172,6 +1174,17 @@ fn run_cli(args: &[String]) -> Result<(), String> {
             }
             "--platform" => {
                 platform_spec = Some(value_of(args, i)?.to_string());
+                i += 2;
+            }
+            "--platform-style" => {
+                let raw = value_of(args, i)?;
+                opts.platform_style = Some(
+                    aether_common::spring::PlatformFamily::parse(raw.trim()).ok_or_else(|| {
+                        format!(
+                            "Unknown platform style `{raw}` (expected material | apple)\n\n{USAGE}"
+                        )
+                    })?,
+                );
                 i += 2;
             }
             "--icon-set" => {
