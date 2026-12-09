@@ -229,5 +229,6 @@ mod styles;
 mod symbols;
 mod tabs;
 mod text;
+mod transitions;
 mod unroll;
 mod web_fidelity;

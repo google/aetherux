@@ -1983,6 +1983,45 @@ impl<'a> Lowerer<'a> {
         if self.apply_native_view_prop(node, attr) {
             return;
         }
+        // Mount / unmount transition endpoints (STATE_SEMANTICS.md §17.4): `enterFrom={{...}}`
+        // and `exitTo={{...}}` style objects, folded to JSON.
+        if matches!(name, "enterFrom" | "exitTo") {
+            let pairs: Option<Vec<(String, String)>> =
+                serde_json::from_str::<serde_json::Value>(value).ok().and_then(|v| {
+                    v.as_object().map(|o| {
+                        o.iter()
+                            .map(|(k, v)| {
+                                let text = match v {
+                                    serde_json::Value::String(s) => s.clone(),
+                                    other => other.to_string(),
+                                };
+                                (k.clone(), text)
+                            })
+                            .collect()
+                    })
+                });
+            match pairs.map(|p| aether_style_kv::transition::parse_endpoints(&p)) {
+                Some(Ok(endpoints)) => aether_style_kv::transition::apply_endpoints(
+                    &mut node.animation_mut(),
+                    &endpoints,
+                    name == "exitTo",
+                ),
+                _ => {
+                    let nid = node.id().to_string();
+                    self.report_style_outcome(
+                        aether_style_kv::StyleKvOutcome::Rejected {
+                            accepts: aether_style_kv::transition::ENDPOINTS_ACCEPTS,
+                        },
+                        name,
+                        value,
+                        span_start,
+                        span_start + name.len() as u32,
+                        &nid,
+                    );
+                }
+            }
+            return;
+        }
         match attr_table::lookup(name) {
             Some(Set::Text(write)) => write(node, value),
             // `alt=""` and a bare `alt` (the text "true") are both HTML's bare
