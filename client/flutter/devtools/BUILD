@@ -18,7 +18,7 @@
 
 load("//build_defs:cc.bzl", "cc_library")
 load("//build_defs:dart.bzl", "dart_library", "dart_native_asset", "dart_package")
-load("//build_defs:rust.bzl", "rust_library", "rust_test")
+load("//build_defs:rust.bzl", "rust_library", "rust_shared_library", "rust_test")
 
 licenses(["notice"])
 
@@ -34,7 +34,9 @@ exports_files(["src/lib.rs"])
 filegroup(
     name = "oss_sources",
     srcs = [
+        "hook/build.dart",
         "lib/aether_flutter_devtools.dart",
+        "pubspec.yaml",
         "src/lib.rs",
     ],
 )
@@ -60,6 +62,25 @@ rust_test(
     size = "small",
     crate = ":aether_flutter_devtools_lib",
     edition = "2021",
+)
+
+# The fixture builder as a standalone shared library, for `flutter test` outside
+# Bazel: `hook/build.dart` bundles `libaether_flutter_devtools_shared.so` (or
+# `.dylib`) from `bazel-bin` as the package's native asset.
+rust_shared_library(
+    name = "aether_flutter_devtools_shared",
+    testonly = True,
+    srcs = ["src/lib.rs"],
+    edition = "2021",
+    deps = [
+        "//compilers/styles:aether_styles",
+        "//deps/rust:serde_json",
+        "//protocol:aether_literal_json",
+        "//protocol:expr_rust_proto",
+        "//protocol:layout_rust_proto",
+        "//protocol:protobuf",
+        "//protocol/style_kv:aether_style_kv",
+    ],
 )
 
 cc_library(

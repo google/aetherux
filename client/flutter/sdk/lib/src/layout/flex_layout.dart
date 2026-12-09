@@ -230,7 +230,11 @@ final class ScrollportScope extends SingleChildRenderObjectWidget {
 
 final class _RenderScrollportScope extends RenderProxyBox
     with DryMeasurableBox {
-  _RenderScrollportScope({required this._box, required this._padding});
+  _RenderScrollportScope({
+    required ScrollportBox box,
+    required EdgeInsets padding,
+  }) : _box = box,
+       _padding = padding;
 
   ScrollportBox _box;
   EdgeInsets _padding;
@@ -615,12 +619,13 @@ final class RenderFlexLayout extends RenderBox
     required int containerHandle,
     Listenable? invalidationListenable,
     bool Function(int nodeHandle)? isNodeExiting,
-    this._scrollAxis,
+    Axis? scrollAxis,
     ScrollportBox? scrollportBox,
     BoxConstraints? scrollportConstraints,
     ScrollPosition? scrollPosition,
     TextDirection textDirection = TextDirection.ltr,
-  }) : _activeViewportPtr = viewportPtr,
+  }) : _scrollAxis = scrollAxis,
+       _activeViewportPtr = viewportPtr,
        _activeContainerHandle = containerHandle,
        _activeInvalidationListenable = invalidationListenable,
        _activeIsNodeExiting = isNodeExiting,

@@ -1267,6 +1267,8 @@ EOF
       flutter)
         echo "🧪 Running Flutter runtime test targets..."
         aether_bazel test "//client/core/flutter/..." "//client/flutter/..." "$@"
+        echo "🧪 Running Flutter client tests (flutter test)..."
+        python3 "$PROJECT_ROOT/tools/testing/run_flutter_tests.py"
         ;;
       parity)
         echo "🧪 Running JSX vs Kotlin Compose Protobuf parity suite..."

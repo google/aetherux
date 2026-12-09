@@ -22,8 +22,8 @@ library;
 
 import 'dart:io';
 
-import 'package:native_assets_cli/code_assets.dart';
-import 'package:native_assets_cli/native_assets_cli.dart';
+import 'package:code_assets/code_assets.dart';
+import 'package:hooks/hooks.dart';
 
 const String _assetName = 'aether_client_core_flutter';
 
@@ -95,8 +95,6 @@ Future<void> main(List<String> args) async {
           package: input.packageName,
           name: _assetName,
           linkMode: DynamicLoadingBundled(),
-          os: targetOs,
-          architecture: targetArch,
           file: prebuiltFile.absolute.uri,
         ),
       );
@@ -115,8 +113,6 @@ Future<void> main(List<String> args) async {
           package: input.packageName,
           name: _assetName,
           linkMode: DynamicLoadingBundled(),
-          os: targetOs,
-          architecture: targetArch,
           file: bazelOutFile.absolute.uri,
         ),
       );
@@ -172,8 +168,6 @@ Future<void> main(List<String> args) async {
         package: input.packageName,
         name: _assetName,
         linkMode: DynamicLoadingBundled(),
-        os: targetOs,
-        architecture: targetArch,
         file: libFile.absolute.uri,
       ),
     );

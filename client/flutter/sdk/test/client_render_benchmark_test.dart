@@ -104,6 +104,19 @@ Future<void> _loadHermeticFonts() async {
       roboto.add(file);
     }
   }
+  // `//conformance:test_sans_fonts` are Roboto copies with ◀ / ▶ glyphs added:
+  // they are `Aether Test Sans` (as on Android and iOS), never `Roboto`.
+  // Directory listing order differs between machines, so pick each family's
+  // faces explicitly rather than registering both sets under every family.
+  roboto.sort((a, b) => a.path.compareTo(b.path));
+  final testSans = roboto
+      .where(
+        (f) => f.path
+            .replaceAll('\\', '/')
+            .contains('/conformance/testdata/fonts/'),
+      )
+      .toList();
+  final upstream = roboto.where((f) => !testSans.contains(f)).toList();
   for (final family in const <String>[
     'Aether Test Sans',
     'AetherRoboto',
@@ -113,8 +126,11 @@ Future<void> _loadHermeticFonts() async {
     if (roboto.isEmpty) {
       break;
     }
+    final faces = family == 'Aether Test Sans'
+        ? (testSans.isEmpty ? upstream : testSans)
+        : (upstream.isEmpty ? testSans : upstream);
     final loader = FontLoader(family);
-    for (final f in roboto) {
+    for (final f in faces) {
       loader.addFont(
         Future<ByteData>.value(ByteData.sublistView(f.readAsBytesSync())),
       );
