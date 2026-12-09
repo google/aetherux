@@ -1434,6 +1434,8 @@ data class TypedAnimationTrack(
    * `ROOT` (1). Ignored by other properties.
    */
   val boundsOrigin: Int = 0,
+  /** The track's own `SpringSpec` (§30), `null` when it has none. */
+  val spring: SpringFields? = null,
 ) {
   /** A transition track (§17): never played as a keyframe animation. */
   val isTransition: Boolean
@@ -1475,6 +1477,19 @@ fun UpbNode.hasUnmountTransition(vp: Long): Boolean {
   return false
 }
 
+/** The `AnimationConfig.spring` of [this] node (§30): the spring its tracks fall back to. */
+fun UpbNode.animationSpringFields(vp: Long): SpringFields? {
+  if (!isValid) return null
+  return SpringFields(
+    preset = animationSpringPreset(vp),
+    stiffness = if (hasAnimationSpringStiffness(vp)) animationSpringStiffness(vp) else null,
+    dampingRatio = if (hasAnimationSpringDampingRatio(vp)) animationSpringDampingRatio(vp) else null,
+    mass = if (hasAnimationSpringMass(vp)) animationSpringMass(vp) else null,
+    restThreshold =
+      if (hasAnimationSpringRestThreshold(vp)) animationSpringRestThreshold(vp) else null,
+  )
+}
+
 fun UpbNode.animationTracksList(vp: Long): List<TypedAnimationTrack> {
   if (!isValid) return emptyList()
   val count = animationTracksCount(vp)
@@ -1512,6 +1527,22 @@ fun UpbNode.animationTracksList(vp: Long): List<TypedAnimationTrack> {
         animateOnUnmount = animationTracksAnimateOnUnmount(vp, i),
         exitTo = if (hasAnimationTracksExitTo(vp, i)) animationTracksExitTo(vp, i) else null,
         boundsOrigin = animationTracksBoundsOrigin(vp, i),
+        spring =
+          SpringFields(
+            preset = animationTracksSpringPreset(vp, i),
+            stiffness =
+              if (hasAnimationTracksSpringStiffness(vp, i)) animationTracksSpringStiffness(vp, i)
+              else null,
+            dampingRatio =
+              if (hasAnimationTracksSpringDampingRatio(vp, i)) {
+                animationTracksSpringDampingRatio(vp, i)
+              } else null,
+            mass = if (hasAnimationTracksSpringMass(vp, i)) animationTracksSpringMass(vp, i) else null,
+            restThreshold =
+              if (hasAnimationTracksSpringRestThreshold(vp, i)) {
+                animationTracksSpringRestThreshold(vp, i)
+              } else null,
+          ),
       )
     )
   }

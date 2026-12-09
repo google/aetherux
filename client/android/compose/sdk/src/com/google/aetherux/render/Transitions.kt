@@ -15,7 +15,6 @@
 package com.google.aetherux.render
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -118,7 +117,48 @@ internal object TransitionMath {
   }
 
   /** A track's resolved timing (§17.1). */
-  data class Timing(val durationMs: Int, val delayMs: Int, val curve: String)
+  data class Timing(
+    val durationMs: Int,
+    val delayMs: Int,
+    val curve: String,
+    /** A spring track's spring (§30); then [durationMs] is its settle time. */
+    val spring: SpringMath.Params? = null,
+  )
+
+  /**
+   * A transition track's timing (§17.1, §30): a spring track (its own `spring`, else the
+   * `AnimationConfig`'s when the track sets no `duration_ms` or `curve`) settles in its spring's
+   * settle time; any other track has its resolved duration and curve.
+   */
+  fun resolveTrackTiming(
+    track: TypedAnimationTrack,
+    animationSpring: SpringFields?,
+    animationDurationMs: Int,
+    animationDelayMs: Int,
+    animationCurve: String,
+    transitionDurationMs: Int,
+  ): Timing {
+    val base =
+      resolveTiming(
+        track.durationMs,
+        track.delayMs,
+        track.curve,
+        animationDurationMs,
+        animationDelayMs,
+        animationCurve,
+        transitionDurationMs,
+      )
+    val effects =
+      track.property == AnimatedPropertyType.ANIMATED_PROPERTY_OPACITY ||
+        track.property == AnimatedPropertyType.ANIMATED_PROPERTY_BACKGROUND_COLOR
+    val spring =
+      SpringMath.resolve(track.spring, effects)
+        ?: if (track.durationMs <= 0 && track.curve.isEmpty()) {
+          SpringMath.resolve(animationSpring, effects)
+        } else null
+    return if (spring == null) base
+    else base.copy(durationMs = SpringMath.settleMs(spring), spring = spring)
+  }
 
   /**
    * The track's values, else the `AnimationConfig`'s, else `transition_duration_ms`, else 1000ms.
@@ -364,6 +404,7 @@ internal fun rememberNodeTransitionStates(
   val animDurationMs = node.animationDurationMsVal(vp) ?: 0
   val animDelayMs = node.animationDelayMsVal(vp) ?: 0
   val animCurve = node.animationCurveStr(vp) ?: ""
+  val animSpring = remember(node.handle, vp) { node.animationSpringFields(vp) }
   val styleDurationMs = node.transitionDurationMsVal(vp)
   // The node-level summary flag (§2.1) gates the mount pass: no track mounts without it.
   val anyMount = node.animationAnimateOnMount(vp)
@@ -434,10 +475,9 @@ internal fun rememberNodeTransitionStates(
         else -> continue
       }
     val timing =
-      TransitionMath.resolveTiming(
-        track.durationMs,
-        track.delayMs,
-        track.curve,
+      TransitionMath.resolveTrackTiming(
+        track,
+        animSpring,
         animDurationMs,
         animDelayMs,
         animCurve,
@@ -459,10 +499,8 @@ internal fun rememberNodeTransitionStates(
           batch.begin("change")
           var completed = false
           try {
-            anim.animateTo(
-              target,
-              tween(timing.durationMs, timing.delayMs, resolveComposeEasing(timing.curve)),
-            )
+            SpringMath.awaitSpringDelay(timing)
+            anim.animateTo(target, SpringMath.spec(timing))
             completed = true
           } catch (e: CancellationException) {
             throw e
@@ -507,10 +545,8 @@ internal fun rememberNodeTransitionStates(
           batch.begin("unmount")
           var completed = false
           try {
-            anim.animateTo(
-              exitTarget,
-              tween(timing.durationMs, timing.delayMs, resolveComposeEasing(timing.curve)),
-            )
+            SpringMath.awaitSpringDelay(timing)
+            anim.animateTo(exitTarget, SpringMath.floatSpec(timing, exitTarget - anim.value))
             completed = true
           } catch (e: CancellationException) {
             throw e
@@ -542,10 +578,8 @@ internal fun rememberNodeTransitionStates(
         batch.begin(if (isMount && !reShownFromExit) "mount" else "change")
         var completed = false
         try {
-          anim.animateTo(
-            target,
-            tween(timing.durationMs, timing.delayMs, resolveComposeEasing(timing.curve)),
-          )
+          SpringMath.awaitSpringDelay(timing)
+          anim.animateTo(target, SpringMath.floatSpec(timing, target - anim.value))
           completed = true
         } catch (e: CancellationException) {
           throw e
@@ -717,10 +751,9 @@ internal fun rootBoundsChangeTiming(node: UpbNode, vp: Long): TransitionMath.Tim
       continue
     }
     val timing =
-      TransitionMath.resolveTiming(
-        track.durationMs,
-        track.delayMs,
-        track.curve,
+      TransitionMath.resolveTrackTiming(
+        track,
+        node.animationSpringFields(vp),
         node.animationDurationMsVal(vp) ?: 0,
         node.animationDelayMsVal(vp) ?: 0,
         node.animationCurveStr(vp) ?: "",
@@ -773,7 +806,7 @@ internal fun LazyItemScope.boundsItemModifier(
   }
   return Modifier.animateItem(
     fadeInSpec = null,
-    placementSpec = tween(timing.durationMs, timing.delayMs, resolveComposeEasing(timing.curve)),
+    placementSpec = SpringMath.spec(timing),
     fadeOutSpec = null,
   )
 }

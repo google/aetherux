@@ -295,6 +295,7 @@ android_local_test(
         "//client/core/android:testdata",
         "//compilers/jsx:route_goldens",
         # Declarative transition vectors (`transitionsMatchTheSharedVectors`, §17).
+        "//conformance:testdata/spring_vectors.json",
         "//conformance:testdata/transition_vectors.json",
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
@@ -415,6 +416,7 @@ android_local_test(
         "//client/core/android:testdata",
         "//compilers/jsx:route_goldens",
         # Declarative transition vectors (`transitionsMatchTheSharedVectors`, §17).
+        "//conformance:testdata/spring_vectors.json",
         "//conformance:testdata/transition_vectors.json",
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
