@@ -88,6 +88,7 @@ use super::text_runs::styled_runs_json;
 use super::text_runs::text_fit_spec;
 use super::text_runs::RunBinding;
 use super::transitions::bounds_hold_css;
+use super::transitions::spring_vars_css;
 use super::transitions::starting_style_body;
 use super::transitions::transition_tracks;
 use super::transitions::tx_attr_json;

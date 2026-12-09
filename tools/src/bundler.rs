@@ -526,6 +526,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app_config.web_head.auth_policy_json = serde_json::from_str(&app_config.raw_config_content)
         .ok()
         .and_then(|config| aether_common::auth::AuthPolicy::page_json_for_app_config(&config));
+    // `web.platform_style` pins the pages' motion family (STATE_SEMANTICS.md §30.4).
+    app_config.web_head.platform_style =
+        serde_json::from_str::<serde_json::Value>(&app_config.raw_config_content)
+            .ok()
+            .and_then(|config| config["web"]["platform_style"].as_str().map(str::to_string))
+            .unwrap_or_default();
     // The media policy full pages carry for the media plugin's clamp (STATE_SEMANTICS.md §23).
     app_config.web_head.media_policy_json = serde_json::from_str(&app_config.raw_config_content)
         .ok()

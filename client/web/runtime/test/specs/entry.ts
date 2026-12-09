@@ -43,6 +43,7 @@ import './route_url_spec';
 import './sandbox_spec';
 import './scroll_container_spec';
 import './sep1865_guest_spec';
+import './spring_spec';
 import './state_semantics_spec';
 import './suspense_spec';
 import './sw_offline_spec';

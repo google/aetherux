@@ -338,6 +338,8 @@ _ESM_PLUGINS = {
         [
             "src/plugins/transitions.ts",
             "src/constants.ts",
+            "src/platform_style.ts",
+            "src/spring.ts",
         ],
         "",
     ),

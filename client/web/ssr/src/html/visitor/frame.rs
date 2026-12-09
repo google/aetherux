@@ -1001,6 +1001,13 @@ impl<'a> SinglePassVisitor<'a> {
                     }
                     classes.push(Cow::Owned(class));
                 }
+                // Spring tracks' per-platform-style `<duration> <easing>` (§30.4).
+                for line in spring_vars_css(&tx_tracks).lines() {
+                    if !self.page_css_builder.contains(line) {
+                        self.page_css_builder.push_str(line);
+                        self.page_css_builder.push('\n');
+                    }
+                }
             }
         }
         let mut nav_target: Option<String> = None;
