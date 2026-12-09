@@ -606,6 +606,7 @@ impl CanonicalLayoutArtifacts {
             }
             if self.required_plugins.contains("gestures")
                 || self.shell_root_html.contains("ae-drag")
+                || self.shell_root_html.contains("ae-gesture")
                 || self.shell_root_html.contains("ae-press")
             {
                 m |= 1u16 << 2;
