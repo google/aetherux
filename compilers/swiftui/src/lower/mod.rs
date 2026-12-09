@@ -19,6 +19,7 @@
 pub mod actions;
 pub mod code_scanner;
 pub mod components;
+pub mod gestures;
 pub mod modifiers;
 pub mod motion;
 pub mod native_views;

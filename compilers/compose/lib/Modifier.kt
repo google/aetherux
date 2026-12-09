@@ -397,6 +397,43 @@ fun Modifier.onDrop(action: () -> Unit): Modifier = this
  */
 fun Modifier.gestureDragXKey(stateKey: String): Modifier = this
 
+/** What a bounded drag does past its limits (STATE_SEMANTICS.md §31.2). */
+enum class BoundsBehavior {
+  /** Rubber band on Apple platforms, clamp elsewhere. */
+  Platform,
+  /** The value stops at the limit. */
+  Clamp,
+  /** The value moves past the limit with increasing resistance and springs back on release. */
+  RubberBand,
+}
+
+/**
+ * Limits (dp) for the drag state this node's `detectDragGestures` / `detectTransformGestures`
+ * writes. An unset limit is open.
+ */
+fun Modifier.dragBounds(
+  minX: Float? = null,
+  maxX: Float? = null,
+  minY: Float? = null,
+  maxY: Float? = null,
+  behavior: BoundsBehavior = BoundsBehavior.Platform,
+  rubberBandCoefficient: Float? = null,
+): Modifier = this
+
+/**
+ * Resting positions (dp) for this node's drag state: on release the value springs to the snap
+ * point nearest where the fling would carry it, and the state named [indexKey] gets its index.
+ */
+fun Modifier.snapPoints(
+  x: List<Float> = emptyList(),
+  y: List<Float> = emptyList(),
+  indexKey: String = "",
+): Modifier = this
+
+/** The spring a release (snap or rubber-band return) moves on. Default: the platform's. */
+fun Modifier.releaseSpring(spec: androidx.compose.animation.core.AnimationSpec<Float>): Modifier =
+  this
+
 // =========================================================================
 // ANALYTICS
 // =========================================================================

@@ -664,6 +664,43 @@ class DragEndDetails {
   const DragEndDetails();
 }
 
+class ScaleStartDetails {
+  final Offset focalPoint;
+  final Offset localFocalPoint;
+  final int pointerCount;
+  const ScaleStartDetails({
+    this.focalPoint = Offset.zero,
+    this.localFocalPoint = Offset.zero,
+    this.pointerCount = 0,
+  });
+}
+
+class ScaleUpdateDetails {
+  final Offset focalPoint;
+  final Offset localFocalPoint;
+  final Offset focalPointDelta;
+  final double scale;
+  final double horizontalScale;
+  final double verticalScale;
+  final double rotation;
+  final int pointerCount;
+  const ScaleUpdateDetails({
+    this.focalPoint = Offset.zero,
+    this.localFocalPoint = Offset.zero,
+    this.focalPointDelta = Offset.zero,
+    this.scale = 1.0,
+    this.horizontalScale = 1.0,
+    this.verticalScale = 1.0,
+    this.rotation = 0.0,
+    this.pointerCount = 0,
+  });
+}
+
+class ScaleEndDetails {
+  final int pointerCount;
+  const ScaleEndDetails({this.pointerCount = 0});
+}
+
 class GestureDetector extends Widget {
   final void Function()? onTap;
   final void Function(TapDownDetails)? onTapDown;
@@ -679,6 +716,9 @@ class GestureDetector extends Widget {
   final void Function(DragStartDetails)? onPanStart;
   final void Function(DragUpdateDetails)? onPanUpdate;
   final void Function(DragEndDetails)? onPanEnd;
+  final void Function(ScaleStartDetails)? onScaleStart;
+  final void Function(ScaleUpdateDetails)? onScaleUpdate;
+  final void Function(ScaleEndDetails)? onScaleEnd;
   final HitTestBehavior? behavior;
   final Widget? child;
 
@@ -698,6 +738,9 @@ class GestureDetector extends Widget {
     this.onPanStart,
     this.onPanUpdate,
     this.onPanEnd,
+    this.onScaleStart,
+    this.onScaleUpdate,
+    this.onScaleEnd,
     this.behavior,
     this.child,
   });

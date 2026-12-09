@@ -1701,6 +1701,9 @@ fn lower_widget_node_to_tsx_inner(
                     | "onVerticalDragUpdate"
                     | "onPanDown"
                     | "onPanUpdate"
+                    | "onScaleStart"
+                    | "onScaleUpdate"
+                    | "onScaleEnd"
                     | "flex"
                     | "opacity"
                     | "borderRadius"
@@ -3929,6 +3932,25 @@ pub fn format_element_attrs(
             ));
         } else {
             attrs.push_str(&format!(" onDrag={{{handler}}}"));
+        }
+    }
+    for (name, value) in &folded.drag_physics {
+        attrs.push_str(&format!(" {name}={value}"));
+    }
+    if let Some(state) = &folded.pinch_state {
+        // `_scale = ...d.scale...` -> `onPinch={(s) => setScale(s)}` (§31.4).
+        let handler =
+            lower_dart_callback_to_tsx(&format!("(s) => setState(() => {state} = s)"), setter_ctx);
+        attrs.push_str(&format!(" onPinch={{{handler}}}"));
+        let num = |v: f64| {
+            let t = format!("{v}");
+            t.strip_suffix(".0").map(str::to_string).unwrap_or(t)
+        };
+        if let Some(lo) = folded.min_scale {
+            attrs.push_str(&format!(" minScale={{{}}}", num(lo)));
+        }
+        if let Some(hi) = folded.max_scale {
+            attrs.push_str(&format!(" maxScale={{{}}}", num(hi)));
         }
     }
     if let Some(cb) = &folded.on_drag_start {

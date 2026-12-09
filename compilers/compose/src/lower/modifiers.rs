@@ -1599,6 +1599,13 @@ fn apply_modifier_step(
                 }
             }
         }
+        // Gesture physics (STATE_SEMANTICS.md §31).
+        "dragBounds" | "snapPoints" | "releaseSpring" => {
+            crate::lower::gestures::lower_physics_modifier(name, args, ctx, out);
+        }
+        "transformable" => {
+            crate::lower::gestures::lower_transformable(args, ctx, hooks, out);
+        }
         "pointerInput" => {
             if let Some(tl) = trailing_lambda {
                 apply_pointer_input_stmts(&tl.body, ctx, hooks, out);
@@ -2552,6 +2559,17 @@ fn apply_pointer_input_stmts(
                     let handler =
                         lower_action_handler(&Expr::Lambda(tl.clone()), "onClick", ctx, hooks);
                     out.attrs.push(("onClick".to_string(), format!("{{{handler}}}")));
+                }
+            }
+            "detectTransformGestures" => {
+                let lam = find_arg(args, "onGesture", None)
+                    .and_then(|e| match ctx.resolve_expr(e) {
+                        Expr::Lambda(l) => Some(l.clone()),
+                        _ => None,
+                    })
+                    .or_else(|| trailing_lambda.as_deref().cloned());
+                if let Some(lam) = lam {
+                    crate::lower::gestures::lower_detect_transform(&lam, ctx, hooks, out);
                 }
             }
             "detectHorizontalDragGestures" | "detectDragGestures" => {

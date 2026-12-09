@@ -103,3 +103,21 @@ rust_test(
         "//protocol:protobuf",
     ],
 )
+
+# Cross-dialect parity: the same gesture physics in TSX, Compose, SwiftUI and Flutter lowers to
+# the same `GestureConfig` (STATE_SEMANTICS.md §31).
+rust_test(
+    name = "gestures_parity_test",
+    size = "small",
+    srcs = ["gestures_parity_test.rs"],
+    compile_data = glob(["testdata/gestures/*"]),
+    edition = "2021",
+    deps = [
+        "//compilers/compose:aether_compose_compiler",
+        "//compilers/flutter:aether_flutter_compiler",
+        "//compilers/jsx:aether_compiler",
+        "//compilers/swiftui:aether_swift_compiler",
+        "//protocol:layout_rust_proto",
+        "//protocol:protobuf",
+    ],
+)

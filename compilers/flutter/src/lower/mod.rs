@@ -20,6 +20,7 @@ pub mod actions;
 pub mod canvas_js;
 pub mod components;
 pub mod context_api;
+pub mod gestures;
 pub mod icons;
 pub mod motion;
 pub mod native_views;
