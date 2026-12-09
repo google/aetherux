@@ -1,0 +1,213 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.google.aetherux.render
+
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sign
+
+/** A node's `GestureConfig` physics (STATE_SEMANTICS.md §31), `null` fields when unset. */
+internal data class GesturePhysicsSpec(
+  val minX: Float? = null,
+  val maxX: Float? = null,
+  val minY: Float? = null,
+  val maxY: Float? = null,
+  val hasBounds: Boolean = false,
+  val behavior: Int = 0,
+  val coefficient: Float? = null,
+  val snapX: List<Float> = emptyList(),
+  val snapY: List<Float> = emptyList(),
+  val releaseSpring: SpringFields? = null,
+  val snapIndexKey: String? = null,
+  val scaleKey: String? = null,
+  val rotationKey: String? = null,
+  val minScale: Float? = null,
+  val maxScale: Float? = null,
+) {
+  /** Whether a release can move the drag keys (bounds or snap points). */
+  val settlesOnRelease: Boolean
+    get() = hasBounds || snapX.isNotEmpty() || snapY.isNotEmpty()
+
+  /** The release spring (§31.3): the authored one, else the platform default. */
+  fun releaseParams(apple: Boolean = false): SpringMath.Params =
+    SpringMath.resolve(releaseSpring, effectsProperty = false, apple = apple)
+      ?: SpringMath.resolve(SpringFields(preset = SpringMath.PLATFORM_DEFAULT), false, apple)!!
+}
+
+/** One keyed axis of a release (§31.3): its key, released value, target and velocity (dp/s). */
+internal data class ReleaseMove(val key: String, val from: Double, val to: Double, val v: Double)
+
+/** The [GesturePhysicsSpec] of [this] node, `null` when it sets no physics. */
+internal fun UpbNode.gesturePhysicsSpec(vp: Long): GesturePhysicsSpec? {
+  if (!isValid) return null
+  val snapX = List(gestureSnapPointsXCount(vp)) { gestureSnapPointsX(vp, it) }
+  val snapY = List(gestureSnapPointsYCount(vp)) { gestureSnapPointsY(vp, it) }
+  val minX = if (hasGestureBoundsMinX(vp)) gestureBoundsMinX(vp) else null
+  val maxX = if (hasGestureBoundsMaxX(vp)) gestureBoundsMaxX(vp) else null
+  val minY = if (hasGestureBoundsMinY(vp)) gestureBoundsMinY(vp) else null
+  val maxY = if (hasGestureBoundsMaxY(vp)) gestureBoundsMaxY(vp) else null
+  val hasBounds = minX != null || maxX != null || minY != null || maxY != null
+  val scaleKey = gestureScaleKey(vp).ifEmpty { null }
+  val rotationKey = gestureRotationKey(vp).ifEmpty { null }
+  val snapIndexKey = gestureSnapIndexKey(vp).ifEmpty { null }
+  if (
+    !hasBounds &&
+      snapX.isEmpty() &&
+      snapY.isEmpty() &&
+      scaleKey == null &&
+      rotationKey == null &&
+      snapIndexKey == null
+  ) {
+    return null
+  }
+  return GesturePhysicsSpec(
+    minX = minX,
+    maxX = maxX,
+    minY = minY,
+    maxY = maxY,
+    hasBounds = hasBounds,
+    behavior = gestureBoundsBehavior(vp),
+    coefficient =
+      if (hasGestureBoundsRubberBandCoefficient(vp)) gestureBoundsRubberBandCoefficient(vp)
+      else null,
+    snapX = snapX,
+    snapY = snapY,
+    releaseSpring =
+      SpringFields(
+        preset = gestureReleaseSpringPreset(vp),
+        stiffness =
+          if (hasGestureReleaseSpringStiffness(vp)) gestureReleaseSpringStiffness(vp) else null,
+        dampingRatio =
+          if (hasGestureReleaseSpringDampingRatio(vp)) gestureReleaseSpringDampingRatio(vp)
+          else null,
+        mass = if (hasGestureReleaseSpringMass(vp)) gestureReleaseSpringMass(vp) else null,
+        restThreshold =
+          if (hasGestureReleaseSpringRestThreshold(vp)) gestureReleaseSpringRestThreshold(vp)
+          else null,
+      ),
+    snapIndexKey = snapIndexKey,
+    scaleKey = scaleKey,
+    rotationKey = rotationKey,
+    minScale = if (hasGestureMinScale(vp)) gestureMinScale(vp) else null,
+    maxScale = if (hasGestureMaxScale(vp)) gestureMaxScale(vp) else null,
+  )
+}
+
+/**
+ * Gesture physics (STATE_SEMANTICS.md §31), mirroring `common/src/gestures.rs` and pinned by
+ * `conformance/testdata/gesture_vectors.json` (`AetherHostCommandTest`). Lengths are dp and
+ * velocities dp/s. Android is the Material family: drags clamp at their bounds by default and a
+ * release projects with the spline-based decay Android scrolling uses. [apple] gives the Apple
+ * family the other clients use on Apple hosts.
+ */
+internal object GesturePhysics {
+  const val CLAMP = 2
+  const val RUBBER_BAND = 3
+  const val DEFAULT_RUBBER_BAND_COEFFICIENT = 0.55
+  const val DEFAULT_RUBBER_BAND_DIMENSION = 400.0
+  const val APPLE_DECELERATION_RATE = 0.998
+  const val MATERIAL_SCROLL_FRICTION = 0.015
+  private const val MATERIAL_INFLEXION = 0.35
+  private const val MATERIAL_PHYSICAL_COEFF = 9.80665 * 39.37 * 160.0 * 0.84
+
+  fun isRubberBand(behavior: Int, apple: Boolean = false): Boolean =
+    when (behavior) {
+      CLAMP -> false
+      RUBBER_BAND -> true
+      else -> apple
+    }
+
+  /** The presented value of a drag whose unbounded value is [raw] (§31.2). */
+  fun applyBounds(
+    raw: Double,
+    min: Double?,
+    max: Double?,
+    behavior: Int,
+    coefficient: Double?,
+    apple: Boolean = false,
+  ): Double {
+    val rubber = isRubberBand(behavior, apple)
+    val c =
+      coefficient?.takeIf { it.isFinite() && it > 0.0 } ?: DEFAULT_RUBBER_BAND_COEFFICIENT
+    val d = if (min != null && max != null && max - min >= 1.0) max - min else DEFAULT_RUBBER_BAND_DIMENSION
+    fun band(x: Double) = (1.0 - 1.0 / (x * c / d + 1.0)) * d
+    if (min != null && raw < min) return if (rubber) min - band(min - raw) else min
+    if (max != null && raw > max) return if (rubber) max + band(raw - max) else max
+    return raw
+  }
+
+  /** How far a fling at [velocity] carries (§31.3). */
+  fun flingDistance(velocity: Double, apple: Boolean = false): Double {
+    if (!velocity.isFinite() || velocity == 0.0) return 0.0
+    if (apple) {
+      val r = APPLE_DECELERATION_RATE
+      return velocity / 1000.0 * r / (1.0 - r)
+    }
+    val decel = ln(0.78) / ln(0.9)
+    val fc = MATERIAL_SCROLL_FRICTION * MATERIAL_PHYSICAL_COEFF
+    val l = ln(MATERIAL_INFLEXION * abs(velocity) / fc)
+    return sign(velocity) * fc * exp(decel / (decel - 1.0) * l)
+  }
+
+  /** The index of the snap point nearest [value] (ties: lower index), or -1. */
+  fun nearestSnap(value: Double, points: List<Float>): Int {
+    var best = -1
+    var bestD = Double.MAX_VALUE
+    points.forEachIndexed { i, p ->
+      val d = abs(p - value)
+      if (d < bestD) {
+        best = i
+        bestD = d
+      }
+    }
+    return best
+  }
+
+  /**
+   * Where a release comes to rest (§31.3): `(target, snapIndex)` (index -1 without snap points),
+   * or `null` when the value stays where it was released.
+   */
+  fun releaseTarget(
+    position: Double,
+    velocity: Double,
+    points: List<Float>,
+    min: Double?,
+    max: Double?,
+    apple: Boolean = false,
+  ): Pair<Double, Int>? {
+    if (points.isNotEmpty()) {
+      var p = position + flingDistance(velocity, apple)
+      if (min != null) p = max(p, min)
+      if (max != null) p = min(p, max)
+      val i = nearestSnap(p, points)
+      return points[i].toDouble() to i
+    }
+    if (min != null && position < min) return min to -1
+    if (max != null && position > max) return max to -1
+    return null
+  }
+
+  /** A pinch's scale (§31.4): start × gesture scale, within the limits. */
+  fun pinchScale(start: Double, gestureScale: Double, min: Double?, max: Double?): Double {
+    var s = start * gestureScale
+    if (max != null) s = min(s, max)
+    if (min != null) s = max(s, min)
+    return s
+  }
+}
