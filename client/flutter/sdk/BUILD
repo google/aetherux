@@ -243,6 +243,7 @@ flutter_test_suite(
     data = [
         "//apps/aetherux:corpus_sources",
         "//compilers/jsx:route_goldens_native",
+        "//conformance:testdata/spring_vectors.json",
         "//conformance:testdata/transition_vectors.json",
         "//conformance:testdata/visual_style_zoo_corpus.json",
         "//core:hermetic_test_fonts",
