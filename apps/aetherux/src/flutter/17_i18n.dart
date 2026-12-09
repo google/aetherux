@@ -229,7 +229,9 @@ class _InternationalizationDemoScreenState
                                 ),
                               ),
                               ConstrainedBox(
-                                constraints: const BoxConstraints(minWidth: 220),
+                                constraints: const BoxConstraints(
+                                  minWidth: 220,
+                                ),
                                 child: Text(
                                   l10n.i18nDemoPluralItems(count),
                                   key: const ValueKey('i18n-plural-value'),
@@ -310,7 +312,8 @@ class _InternationalizationDemoScreenState
                                 style: FilledButton.styleFrom(
                                   visualDensity: VisualDensity.compact,
                                 ),
-                                onPressed: () => setState(() => gender = 'male'),
+                                onPressed: () =>
+                                    setState(() => gender = 'male'),
                                 child: Text(l10n.i18nDemoContextMale),
                               ),
                               FilledButton.tonal(
@@ -325,7 +328,8 @@ class _InternationalizationDemoScreenState
                                 style: FilledButton.styleFrom(
                                   visualDensity: VisualDensity.compact,
                                 ),
-                                onPressed: () => setState(() => gender = 'other'),
+                                onPressed: () =>
+                                    setState(() => gender = 'other'),
                                 child: Text(l10n.i18nDemoContextOther),
                               ),
                             ],
@@ -358,7 +362,8 @@ class _InternationalizationDemoScreenState
                           ),
                           Text(
                             l10n.i18nDemoFormatBody(
-                              PlatformDispatcher.instance.locale.toLanguageTag(),
+                              PlatformDispatcher.instance.locale
+                                  .toLanguageTag(),
                             ),
                             style: theme.textTheme.bodySmall,
                           ),
@@ -367,7 +372,8 @@ class _InternationalizationDemoScreenState
                             spacing: 4,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 spacing: 8,
                                 children: [
                                   Text(
@@ -383,7 +389,8 @@ class _InternationalizationDemoScreenState
                                 ],
                               ),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 spacing: 8,
                                 children: [
                                   Text(
@@ -398,7 +405,8 @@ class _InternationalizationDemoScreenState
                                 ],
                               ),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 spacing: 8,
                                 children: [
                                   Text(
@@ -414,7 +422,8 @@ class _InternationalizationDemoScreenState
                                 ],
                               ),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 spacing: 8,
                                 children: [
                                   Text(
@@ -428,7 +437,8 @@ class _InternationalizationDemoScreenState
                                 ],
                               ),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 spacing: 8,
                                 children: [
                                   Text(
@@ -442,7 +452,8 @@ class _InternationalizationDemoScreenState
                                 ],
                               ),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 spacing: 8,
                                 children: [
                                   Text(
@@ -460,7 +471,8 @@ class _InternationalizationDemoScreenState
                                 ],
                               ),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 spacing: 8,
                                 children: [
                                   Text(
@@ -477,7 +489,8 @@ class _InternationalizationDemoScreenState
                                 ],
                               ),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 spacing: 8,
                                 children: [
                                   Text(
@@ -550,7 +563,9 @@ class _InternationalizationDemoScreenState
                             style: theme.textTheme.bodySmall,
                           ),
                           Container(
-                            padding: const EdgeInsetsDirectional.only(start: 16),
+                            padding: const EdgeInsetsDirectional.only(
+                              start: 16,
+                            ),
                             decoration: BoxDecoration(
                               border: BorderDirectional(
                                 start: BorderSide(
@@ -634,7 +649,10 @@ class _InternationalizationDemoScreenState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         spacing: 12,
                         children: [
-                          Text(l10n.i18nDemoFormHeading, style: kCardTitleStyle),
+                          Text(
+                            l10n.i18nDemoFormHeading,
+                            style: kCardTitleStyle,
+                          ),
                           Text(
                             l10n.i18nDemoFormBody,
                             style: theme.textTheme.bodySmall,
@@ -655,7 +673,9 @@ class _InternationalizationDemoScreenState
                                   children: [
                                     Expanded(
                                       child: TextFormField(
-                                        key: const ValueKey('i18n-display-name'),
+                                        key: const ValueKey(
+                                          'i18n-display-name',
+                                        ),
                                         initialValue: displayName,
                                         decoration: InputDecoration(
                                           hintText:

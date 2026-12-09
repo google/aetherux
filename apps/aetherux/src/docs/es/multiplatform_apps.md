@@ -41,7 +41,7 @@ requieren SDK móviles durante el desarrollo ni la vista previa web o por
 código QR. Compilar binarios nativos independientes más adelante
 (consulta [Compilar paquetes de lanzamiento nativos](release_packages))
 requiere Java 17 y el SDK de Android para Android, macOS y Xcode para
-iOS, o Flutter 3.24+ para Flutter.
+iOS, o Flutter 3.32+ para Flutter.
 
 ## Generar la estructura de un proyecto
 

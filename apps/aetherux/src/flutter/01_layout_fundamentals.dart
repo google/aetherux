@@ -64,7 +64,10 @@ class LayoutFundamentals extends StatelessWidget {
                         ],
                       ),
                     ),
-                    Text('Layout structures', style: theme.textTheme.titleLarge),
+                    Text(
+                      'Layout structures',
+                      style: theme.textTheme.titleLarge,
+                    ),
                     TutorialCard(
                       borderRadius: kSubtleBorderRadius,
                       child: Column(

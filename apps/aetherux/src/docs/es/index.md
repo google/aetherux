@@ -63,7 +63,7 @@ estas versiones mínimas del SDK:
 | **Android** | Jetpack Compose | Android 8.0 (API 26), Compose 1.5 |
 | **iOS** | SwiftUI | iOS 16.0 |
 | **Web** | HTML semántico y JavaScript Direct-DOM | Chrome 90, Safari 14, Firefox 88, Edge 90 |
-| **Flutter** | Widgets de Flutter mediante FFI de Rust | Flutter 3.24, Dart 3.6 |
+| **Flutter** | Widgets de Flutter mediante FFI de Rust | Flutter 3.32, Dart 3.8 |
 | **React Native** | Hosts de Compose en Android y SwiftUI en iOS | React Native 0.76 (Nueva arquitectura) |
 
 ## Tutoriales interactivos

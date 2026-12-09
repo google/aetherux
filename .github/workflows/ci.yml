@@ -97,6 +97,7 @@ jobs:
           for t in \
             tools/testing/package_npm_test.py \
             tools/testing/dev_runner_qr_test.py \
+            tools/testing/check_dart_format_test.py \
             tools/testing/mcp_app_bundle_test.py \
             tools/testing/agent_tools_codegen_test.py \
             tools/testing/aether_surface_test.py; do
@@ -114,6 +115,22 @@ jobs:
           sh -n install.sh
           sh -n tools/testing/dist_smoke.sh
           bash -n bin/aether
+
+  # Every checked-in Dart file must be `dart format`-clean, at the SDK's
+  # current language version (`tools/check_dart_format.py`). The SDK is pinned
+  # so a new formatter release can't fail unchanged code.
+  dart-format:
+    name: Dart format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: "3.14.3"
+      - name: Check formatting
+        run: python3 tools/check_dart_format.py
 
   # The standalone Bazel build: builds `//...` and runs the tests
   # `.github/bazel_targets.txt` lists. The runner's Android SDK (ANDROID_HOME)
@@ -238,7 +255,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [web, python-tools, bazel, apple]
+    needs: [web, python-tools, dart-format, bazel, apple]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results

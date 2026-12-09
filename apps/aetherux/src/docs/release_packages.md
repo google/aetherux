@@ -132,7 +132,7 @@ Build and package the opt-in Flutter standalone harness (`AppScreen` loads
 offline bundles from `assets/aether/` via `AppBundle.load()` and subscribes to
 SSE updates):
 
-1.  Verify your Flutter SDK (`3.24+`) and stage the project:
+1.  Verify your Flutter SDK (`3.32+`) and stage the project:
 
     ```bash
     aether doctor --platform=flutter

@@ -87,7 +87,8 @@ class StreamingSsrDemoScreen extends StatelessWidget {
                     FutureBuilder<bool>(
                       future: Future.value(true),
                       builder: (context, snapshot) {
-                        if (snapshot.connectionState == ConnectionState.waiting) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
                           return Container(
                             height: 100,
                             decoration: BoxDecoration(

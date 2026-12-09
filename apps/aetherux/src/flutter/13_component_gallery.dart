@@ -153,7 +153,8 @@ class _ComponentGalleryScreenState extends State<ComponentGalleryScreen> {
                                 title: const Text(
                                   'Allow real-time background sync',
                                 ),
-                                controlAffinity: ListTileControlAffinity.leading,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
                                 contentPadding: EdgeInsets.zero,
                                 onChanged: (val) => setState(
                                   () => checkboxNotifications = val ?? false,
@@ -164,7 +165,8 @@ class _ComponentGalleryScreenState extends State<ComponentGalleryScreen> {
                                 title: const Text(
                                   'Share anonymous performance metrics',
                                 ),
-                                controlAffinity: ListTileControlAffinity.leading,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
                                 contentPadding: EdgeInsets.zero,
                                 onChanged: (val) => setState(
                                   () => checkboxAnalytics = val ?? false,
@@ -178,7 +180,8 @@ class _ComponentGalleryScreenState extends State<ComponentGalleryScreen> {
                             spacing: 6,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   const Text(
                                     'Output volume',
@@ -368,7 +371,8 @@ class _ComponentGalleryScreenState extends State<ComponentGalleryScreen> {
                                 ],
                               ),
                               const Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     'Spinner (<ActivityIndicator>)',
@@ -442,7 +446,9 @@ class _ComponentGalleryScreenState extends State<ComponentGalleryScreen> {
                                           color: Color(0xFFDC2626),
                                         ),
                                       ],
-                                      barPointers: [LinearBarPointer(value: 32)],
+                                      barPointers: [
+                                        LinearBarPointer(value: 32),
+                                      ],
                                     ),
                                   ),
                                 ],
@@ -486,7 +492,9 @@ class _ComponentGalleryScreenState extends State<ComponentGalleryScreen> {
                                           color: Color(0xFFDC2626),
                                         ),
                                       ],
-                                      barPointers: [LinearBarPointer(value: 68)],
+                                      barPointers: [
+                                        LinearBarPointer(value: 68),
+                                      ],
                                     ),
                                   ),
                                 ],
@@ -530,7 +538,9 @@ class _ComponentGalleryScreenState extends State<ComponentGalleryScreen> {
                                           color: Color(0xFFDC2626),
                                         ),
                                       ],
-                                      barPointers: [LinearBarPointer(value: 94)],
+                                      barPointers: [
+                                        LinearBarPointer(value: 94),
+                                      ],
                                     ),
                                   ),
                                 ],

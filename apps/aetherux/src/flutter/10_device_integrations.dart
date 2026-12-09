@@ -379,7 +379,9 @@ class _DeviceIntegrationsDemoScreenState
                             visible: showInpageModal,
                             child: Dialog(
                               child: Container(
-                                constraints: const BoxConstraints(maxWidth: 320),
+                                constraints: const BoxConstraints(
+                                  maxWidth: 320,
+                                ),
                                 padding: const EdgeInsets.all(20),
                                 decoration: BoxDecoration(
                                   color: theme.colorScheme.surface,
@@ -405,7 +407,8 @@ class _DeviceIntegrationsDemoScreenState
                                       children: [
                                         FilledButton.tonal(
                                           style: FilledButton.styleFrom(
-                                            visualDensity: VisualDensity.compact,
+                                            visualDensity:
+                                                VisualDensity.compact,
                                           ),
                                           onPressed: () => setState(
                                             () => showInpageModal = false,

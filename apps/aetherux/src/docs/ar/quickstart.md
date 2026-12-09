@@ -74,7 +74,7 @@ aether compile response_card.kt --scripting=disabled -o response_card.pb
 
 الحد الأدنى لحزم تطوير المنصات (SDK): نظام Android 8.0 (المستوى API 26
 مع Compose 1.5)، أو iOS 16.0 (مع Swift 5.9)، أو متصفحات Chrome 90 /
-Safari 14 / Firefox 88، أو Flutter 3.24، أو React Native 0.76 (البنية
+Safari 14 / Firefox 88، أو Flutter 3.32، أو React Native 0.76 (البنية
 الجديدة New Architecture).
 
 === "Android"

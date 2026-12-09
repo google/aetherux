@@ -215,7 +215,8 @@ class _AsyncResourcesDemoScreenState extends State<AsyncResourcesDemoScreen> {
                                         color: theme.colorScheme.surface,
                                         borderRadius: kSubtleBorderRadius,
                                         border: Border.all(
-                                          color: theme.colorScheme.outlineVariant,
+                                          color:
+                                              theme.colorScheme.outlineVariant,
                                         ),
                                       ),
                                       child: Row(
@@ -231,8 +232,9 @@ class _AsyncResourcesDemoScreenState extends State<AsyncResourcesDemoScreen> {
                                                 style: TextStyle(
                                                   fontSize: 14,
                                                   fontWeight: FontWeight.w600,
-                                                  color:
-                                                      theme.colorScheme.onSurface,
+                                                  color: theme
+                                                      .colorScheme
+                                                      .onSurface,
                                                 ),
                                               ),
                                               Row(
@@ -323,7 +325,8 @@ class _AsyncResourcesDemoScreenState extends State<AsyncResourcesDemoScreen> {
                                             style: TextStyle(
                                               fontSize: 16,
                                               fontWeight: FontWeight.w700,
-                                              color: theme.colorScheme.onSurface,
+                                              color:
+                                                  theme.colorScheme.onSurface,
                                             ),
                                           ),
                                         ],

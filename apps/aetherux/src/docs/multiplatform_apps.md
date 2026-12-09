@@ -38,7 +38,7 @@ aether doctor
 In-process Rust screen compilers require no mobile SDKs during authoring and
 web/QR preview. Building standalone native binaries later (see
 [Build native release packages](release_packages)) requires Java 17 and the
-Android SDK for Android, macOS and Xcode for iOS, or Flutter 3.24+ for Flutter.
+Android SDK for Android, macOS and Xcode for iOS, or Flutter 3.32+ for Flutter.
 
 ## Scaffold a project
 

@@ -142,7 +142,7 @@ Compila y empaqueta el arnés independiente opcional de Flutter
 (`AppScreen` carga paquetes sin conexión desde `assets/aether/` mediante
 `AppBundle.load()` y se suscribe a actualizaciones por SSE):
 
-1.  Verifica tu SDK de Flutter (`3.24+`) y prepara el proyecto:
+1.  Verifica tu SDK de Flutter (`3.32+`) y prepara el proyecto:
 
     ```bash
     aether doctor --platform=flutter

@@ -75,7 +75,7 @@ aether compile response_card.kt --scripting=disabled -o response_card.pb
 ## Monta una superficie no confiable en tu app host
 
 SDK mínimos de plataforma: Android 8.0 (API 26, Compose 1.5), iOS 16.0
-(Swift 5.9), Chrome 90 / Safari 14 / Firefox 88, Flutter 3.24 o React Native
+(Swift 5.9), Chrome 90 / Safari 14 / Firefox 88, Flutter 3.32 o React Native
 0.76 (New Architecture).
 
 === "Android"

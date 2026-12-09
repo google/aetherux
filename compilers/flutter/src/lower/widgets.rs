@@ -1431,6 +1431,21 @@ fn lower_widget_node_to_tsx_with_ctx(
     out
 }
 
+/// Whether a string literal in `text` (a `Text` widget's data argument) has a line break in its
+/// decoded value (`'a\nb'`, a multi-line `'''...'''`), so the text needs `white-space: pre-line`.
+/// Only literal values count: line breaks the formatter puts between tokens of the expression
+/// (`locale\n    .toLanguageTag()`, an argument list split over lines) are not part of the
+/// string.
+fn string_literal_has_line_break(text: &DartCode) -> bool {
+    let mut found = false;
+    text.expr().walk(&mut |n| {
+        if let Kind::Str(value, _) = &n.kind {
+            found |= value.contains('\n');
+        }
+    });
+    found
+}
+
 fn lower_widget_node_to_tsx_inner(
     node: &WidgetNode,
     ws: &DartWorkspace,
@@ -2421,10 +2436,7 @@ fn lower_widget_node_to_tsx_inner(
         folded.set_style("margin", "0");
     }
     if target.widget_type == "Text"
-        && target
-            .positional_args
-            .first()
-            .is_some_and(|s| s.as_str().contains("\\n") || s.as_str().contains('\n'))
+        && target.positional_args.first().is_some_and(string_literal_has_line_break)
         && folded.get_style("whiteSpace").is_none()
     {
         folded.set_style("whiteSpace", "'pre-line'");

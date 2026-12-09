@@ -41,7 +41,7 @@ aether doctor
 رمز QR. أما بناء الحزم الثنائية الأصلية المستقلة لاحقًا (راجع
 [بناء حزم الإصدار الأصلية](release_packages)) فيتطلب Java 17 وحزمة
 Android SDK لمنصة Android، أو نظام macOS وXcode لمنصة iOS، أو
-Flutter 3.24+ لمنصة Flutter.
+Flutter 3.32+ لمنصة Flutter.
 
 ## إنشاء هيكل المشروع
 

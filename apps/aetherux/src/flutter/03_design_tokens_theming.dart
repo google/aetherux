@@ -118,7 +118,8 @@ class _DesignTokensThemingState extends State<DesignTokensTheming> {
                                         button: true,
                                         child: ElevatedButton(
                                           style: ElevatedButton.styleFrom(
-                                            visualDensity: VisualDensity.compact,
+                                            visualDensity:
+                                                VisualDensity.compact,
                                           ),
                                           onPressed: () => setState(() {
                                             a11yLog = 'Screen reader speech: "Primary action button, button. Provides supplementary guidance to assistive technologies."';
@@ -131,7 +132,8 @@ class _DesignTokensThemingState extends State<DesignTokensTheming> {
                                         button: true,
                                         child: FilledButton.tonal(
                                           style: FilledButton.styleFrom(
-                                            visualDensity: VisualDensity.compact,
+                                            visualDensity:
+                                                VisualDensity.compact,
                                           ),
                                           onPressed: () => setState(() {
                                             a11yLog = 'Screen reader speech: "Secondary action button, button. Opens additional options."';
@@ -144,7 +146,8 @@ class _DesignTokensThemingState extends State<DesignTokensTheming> {
                                         button: true,
                                         child: OutlinedButton(
                                           style: OutlinedButton.styleFrom(
-                                            visualDensity: VisualDensity.compact,
+                                            visualDensity:
+                                                VisualDensity.compact,
                                           ),
                                           onPressed: () => setState(() {
                                             a11yLog = 'Screen reader speech: "Outline action button, button. Toggles secondary view."';
@@ -157,7 +160,8 @@ class _DesignTokensThemingState extends State<DesignTokensTheming> {
                                         button: true,
                                         child: TextButton(
                                           style: TextButton.styleFrom(
-                                            visualDensity: VisualDensity.compact,
+                                            visualDensity:
+                                                VisualDensity.compact,
                                           ),
                                           onPressed: () => setState(() {
                                             a11yLog = 'Screen reader speech: "Ghost action button, button."';
@@ -170,7 +174,8 @@ class _DesignTokensThemingState extends State<DesignTokensTheming> {
                                         button: true,
                                         child: ElevatedButton(
                                           style: ElevatedButton.styleFrom(
-                                            visualDensity: VisualDensity.compact,
+                                            visualDensity:
+                                                VisualDensity.compact,
                                             backgroundColor:
                                                 theme.colorScheme.error,
                                             foregroundColor: Colors.white,
@@ -212,7 +217,8 @@ class _DesignTokensThemingState extends State<DesignTokensTheming> {
                                           a11yLog,
                                           style: theme.textTheme.bodySmall
                                               ?.copyWith(
-                                                color: theme.colorScheme.primary,
+                                                color:
+                                                    theme.colorScheme.primary,
                                               ),
                                         ),
                                       ],
@@ -228,7 +234,8 @@ class _DesignTokensThemingState extends State<DesignTokensTheming> {
                                         color: theme.colorScheme.surface,
                                         borderRadius: kSubtleBorderRadius,
                                         border: Border.all(
-                                          color: theme.colorScheme.outlineVariant,
+                                          color:
+                                              theme.colorScheme.outlineVariant,
                                         ),
                                       ),
                                       child: Text(
@@ -262,7 +269,8 @@ class _DesignTokensThemingState extends State<DesignTokensTheming> {
                                       const Chip(label: Text('Secondary')),
                                       Chip(
                                         side: BorderSide(
-                                          color: theme.colorScheme.outlineVariant,
+                                          color:
+                                              theme.colorScheme.outlineVariant,
                                         ),
                                         label: const Text('Outline'),
                                       ),

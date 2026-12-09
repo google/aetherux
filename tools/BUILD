@@ -214,6 +214,15 @@ py_test(
     type_checking = True,
 )
 
+# Which files `check_dart_format.py` formats, and how.
+py_test(
+    name = "check_dart_format_test",
+    srcs = ["testing/check_dart_format_test.py"],
+    data = ["check_dart_format.py"],
+    main = "testing/check_dart_format_test.py",
+    type_checking = True,
+)
+
 # Scaffolder (Android / iOS) and build_app (web) staging driven by the resolver.
 py_test(
     name = "native_view_staging_test",

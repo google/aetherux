@@ -179,7 +179,7 @@ def get_install_command(tool_key: str, os_type: str) -> str:
               " https://docs.flutter.dev/get-started/install)"
           ),
           "generic": (
-              "Install Flutter SDK 3.24+:"
+              "Install Flutter SDK 3.32+:"
               " https://docs.flutter.dev/get-started/install"
           ),
       },

@@ -57,7 +57,7 @@ canvas. Each target platform requires these minimum SDK versions:
 | **Android** | Jetpack Compose | Android 8.0 (API 26), Compose 1.5 |
 | **iOS** | SwiftUI | iOS 16.0 |
 | **Web** | Semantic HTML and Direct-DOM JavaScript | Chrome 90, Safari 14, Firefox 88, Edge 90 |
-| **Flutter** | Flutter widgets over Rust FFI | Flutter 3.24, Dart 3.6 |
+| **Flutter** | Flutter widgets over Rust FFI | Flutter 3.32, Dart 3.8 |
 | **React Native** | Android Compose and iOS SwiftUI hosts | React Native 0.76 (New Architecture) |
 
 ## Interactive tutorials

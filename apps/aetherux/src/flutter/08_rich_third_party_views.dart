@@ -131,7 +131,8 @@ class RichThirdPartyViewsScreen extends StatelessWidget {
                               height: double.infinity,
                               child: VideoView(
                                 url: 'https://vjs.zencdn.net/v/oceans.mp4',
-                                posterUrl: 'https://vjs.zencdn.net/v/oceans.png',
+                                posterUrl:
+                                    'https://vjs.zencdn.net/v/oceans.png',
                                 showControls: true,
                                 playsInline: true,
                               ),

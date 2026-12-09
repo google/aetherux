@@ -78,7 +78,7 @@ aether compile response_card.kt --scripting=disabled -o response_card.pb
 
 最小プラットフォーム SDK 要件は、Android 8.0（API 26、Compose 1.5）、
 iOS 16.0（Swift 5.9）、Chrome 90 / Safari 14 / Firefox 88、
-Flutter 3.24、または React Native 0.76（New Architecture）です。
+Flutter 3.32、または React Native 0.76（New Architecture）です。
 
 === "Android"
 

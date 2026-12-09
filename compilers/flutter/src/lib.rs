@@ -325,6 +325,9 @@ pub fn transpile_dart_str_to_tsx(
 }
 
 #[cfg(test)]
+mod formatting_invariance_tests;
+
+#[cfg(test)]
 mod layout_semantics_tests;
 
 #[cfg(test)]

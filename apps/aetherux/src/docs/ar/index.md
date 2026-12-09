@@ -64,7 +64,7 @@ layout: "default"
 | **Android** | Jetpack Compose | Android 8.0 (API 26)، وCompose 1.5 |
 | **iOS** | SwiftUI | iOS 16.0 |
 | **الويب** | HTML الدلالي وJavaScript المباشر لـ DOM | Chrome 90، وSafari 14، وFirefox 88، وEdge 90 |
-| **Flutter** | ودجات Flutter عبر Rust FFI | Flutter 3.24، وDart 3.6 |
+| **Flutter** | ودجات Flutter عبر Rust FFI | Flutter 3.32، وDart 3.8 |
 | **React Native** | مضيفا Compose على Android وSwiftUI على iOS | React Native 0.76 (New Architecture) |
 
 ## الدروس التفاعلية

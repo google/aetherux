@@ -137,8 +137,9 @@ class _ScrollRepeatingFeedsState extends State<ScrollRepeatingFeeds> {
                                             style: theme.textTheme.labelSmall
                                                 ?.copyWith(
                                                   fontWeight: FontWeight.bold,
-                                                  color:
-                                                      theme.colorScheme.tertiary,
+                                                  color: theme
+                                                      .colorScheme
+                                                      .tertiary,
                                                 ),
                                           ),
                                         ),
@@ -155,10 +156,11 @@ class _ScrollRepeatingFeedsState extends State<ScrollRepeatingFeeds> {
                                     ),
                                     Text(
                                       item.title,
-                                      style: theme.textTheme.bodyMedium?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                        color: theme.colorScheme.onSurface,
-                                      ),
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                            color: theme.colorScheme.onSurface,
+                                          ),
                                     ),
                                   ],
                                 ),
@@ -177,11 +179,14 @@ class _ScrollRepeatingFeedsState extends State<ScrollRepeatingFeeds> {
                         Padding(
                           padding: const EdgeInsets.all(4),
                           child: TextField(
-                            controller: TextEditingController(text: searchQuery),
+                            controller: TextEditingController(
+                              text: searchQuery,
+                            ),
                             decoration: const InputDecoration(
                               hintText: 'Filter feed items',
                             ),
-                            onChanged: (val) => setState(() => searchQuery = val),
+                            onChanged: (val) =>
+                                setState(() => searchQuery = val),
                           ),
                         ),
                         Column(
@@ -252,10 +257,11 @@ class _ScrollRepeatingFeedsState extends State<ScrollRepeatingFeeds> {
                                     ),
                                     Text(
                                       item.title,
-                                      style: theme.textTheme.bodyMedium?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                        color: theme.colorScheme.onSurface,
-                                      ),
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                            color: theme.colorScheme.onSurface,
+                                          ),
                                     ),
                                     ClipRRect(
                                       borderRadius: BorderRadius.circular(6),
@@ -290,8 +296,9 @@ class _ScrollRepeatingFeedsState extends State<ScrollRepeatingFeeds> {
                                       width: double.infinity,
                                       height: 140,
                                       decoration: BoxDecoration(
-                                        color:
-                                            theme.colorScheme.surfaceContainerLow,
+                                        color: theme
+                                            .colorScheme
+                                            .surfaceContainerLow,
                                         borderRadius: kCardBorderRadius,
                                       ),
                                     );
