@@ -27,3 +27,13 @@ chart_live/crates/d3-live/assets/
 # (tools/testing/run_flutter_tests.py).
 .dart_tool/
 client/flutter/*/pubspec.lock
+# `make codegen` outputs (Bazel generates its own copies).
+core/src/c_node_accessors.rs
+core/src/jni_node_accessors.rs
+core/src/node_shallow_copy.rs
+client/android/compose/sdk/src/com/google/aetherux/render/UpbNode.kt
+client/android/compose/sdk/src/com/google/aetherux/render/UpbNodeBridge.kt
+client/ios/swiftui/sdk/UpbNode.swift
+client/ios/swiftui/sdk/UpbNodeBridge.swift
+client/flutter/sdk/lib/src/ffi/upb_node.g.dart
+client/flutter/sdk/lib/src/ffi/upb_node_bridge.g.dart

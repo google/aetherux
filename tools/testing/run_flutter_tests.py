@@ -19,7 +19,9 @@ The open-source Bazel build only collects Dart sources (`build_defs/dart.bzl`),
 so this driver runs the `dart_vm_test` / `flutter_test_suite` targets of
 `client/flutter/sdk/BUILD` with `flutter test`:
 
-  1. `bazel build` the Rust FFI libraries the packages' build hooks bundle
+  1. `make codegen`'s Dart step writes the generated FFI accessors
+     (`lib/src/ffi/upb_node*.g.dart`, not checked in), then `bazel build` the
+     Rust FFI libraries the packages' build hooks bundle
      (`//client/core/flutter:aether_client_core_flutter` and
      `//client/flutter/devtools:aether_flutter_devtools_shared`) and every test
      target, which builds their generated data (compiled route goldens, ...).
@@ -71,6 +73,29 @@ def _test_sources():
     return sorted(set(_TEST_FILE.findall(f.read())))
 
 
+def _codegen():
+  """The Dart half of `make codegen`: the generated FFI accessors."""
+  _run(
+      [
+          sys.executable,
+          "client/flutter/tools/gen_dart_accessors.py",
+          "--proto", "protocol/layout.proto",
+          "--shared_codegen", "tools/gen_node_accessors.py",
+          "--dart_bridge_out",
+          "client/flutter/sdk/lib/src/ffi/upb_node_bridge.g.dart",
+          "--dart_node_out", "client/flutter/sdk/lib/src/ffi/upb_node.g.dart",
+          "--handwritten_rust", "client/core/flutter/src/lib.rs",
+          "--handwritten_rust", "core/src/c_bridge.rs",
+          "--handwritten_rust", "core/src/c_node_tree.rs",
+          "--handwritten_rust", "core/src/c_fast_text_and_scene.rs",
+          "--handwritten_rust", "core/src/entity_arena.rs",
+          "--handwritten_dart", "client/flutter/sdk/lib/src/ffi/core_bridge.dart",
+          "--handwritten_dart", "client/flutter/sdk/lib/src/ffi/upb_tree.dart",
+      ],
+      cwd=ROOT,
+  )
+
+
 def _cquery_files(bazel, targets):
   res = _run(
       [bazel, "cquery", "--config=ci", "--output=files", " + ".join(targets)],
@@ -106,7 +131,12 @@ def main(argv):
   if not targets:
     print("no Flutter test targets in client/flutter/sdk/BUILD", file=sys.stderr)
     return 1
-  _run([args.bazel, "build", "--config=ci", "--"] + NATIVE_LIBS + targets, cwd=ROOT)
+  try:
+    _codegen()
+    _run([args.bazel, "build", "--config=ci", "--"] + NATIVE_LIBS + targets,
+         cwd=ROOT)
+  except subprocess.CalledProcessError as e:
+    return e.returncode or 1
 
   runfiles = tempfile.mkdtemp(prefix="aether_flutter_runfiles_")
   try:
