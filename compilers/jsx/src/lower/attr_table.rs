@@ -1275,6 +1275,9 @@ pub(super) static ATTRS: &[(&str, Set)] = &[
     // A dialog or bottom sheet's scrim opacity, [0, 1].
     ("scrimOpacity", Number32(|n, o| n.set_dialog_scrim_opacity(o.clamp(0.0, 1.0)))),
     ("scrollIndicatorVisible", Bool(|n, b| n.set_scroll_indicator_visible(b))),
+    // Scroll-linked state (STATE_SEMANTICS.md §13), written once per frame by the scroll view.
+    ("scrollOffsetKey", Text(|n, v| n.set_scroll_offset_key(v))),
+    ("scrollProgressKey", Text(|n, v| n.set_scroll_progress_key(v))),
     ("selected", Bool(|n, b| n.set_is_selected(b))),
     ("sharedElement", Text(|n, v| n.set_shared_element_tag(v))),
     ("side", Custom(|cx, n, a| cx.drawer_edge(n, a))),

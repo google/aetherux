@@ -2363,6 +2363,7 @@ impl<'a> Lowerer<'a> {
     pub(super) fn id_attribute(&mut self, node: &mut UINodeMut<'_>, attr: StaticAttr<'_>) {
         let prev_id = node.id().to_str().unwrap_or("").to_string();
         node.set_id(attr.value);
+        self.link_scroll_view_id(node, attr.value);
         self.span_table.record_explicit_id(attr.value, self.walk.node_ids);
         if !prev_id.is_empty() && prev_id != attr.value {
             self.repoint_refs(&prev_id, attr.value);

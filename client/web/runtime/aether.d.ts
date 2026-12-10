@@ -770,6 +770,13 @@ declare module 'aether' {
   /** Playback control for an `<Audio>` node, by id or ref. */
   export function useAudio(nodeId: string): MediaController;
   export function useDialog(nodeId: string): DialogController;
+  /**
+   * The scroll offset (dp, along its axis) of the scroll view with this id, updated once per
+   * frame while it scrolls. Read it only from paint-only styles: opacity, transform, colors.
+   */
+  export function useScrollOffset(scrollViewId: string): number;
+  /** As `useScrollOffset`, as a fraction of the scrollable extent in [0, 1]. */
+  export function useScrollProgress(scrollViewId: string): number;
   export function useMemo<T>(
     factory: () => T,
     deps: readonly any[] | undefined,
@@ -2208,6 +2215,8 @@ declare module 'aether' {
     useVideo: typeof useVideo;
     useAudio: typeof useAudio;
     useDialog: typeof useDialog;
+    useScrollOffset: typeof useScrollOffset;
+    useScrollProgress: typeof useScrollProgress;
     useMemo: typeof useMemo;
     useCallback: typeof useCallback;
     useReducer: typeof useReducer;

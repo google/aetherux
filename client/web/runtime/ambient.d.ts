@@ -263,6 +263,8 @@ declare global {
   export function useVideo(nodeId: string): MediaController;
   export function useAudio(nodeId: string): MediaController;
   export function useDialog(nodeId: string): DialogController;
+  export function useScrollOffset(scrollViewId: string): number;
+  export function useScrollProgress(scrollViewId: string): number;
   export function useMemo<T>(
     factory: () => T,
     deps: readonly any[] | undefined,

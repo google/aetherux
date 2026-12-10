@@ -226,6 +226,8 @@ mod props;
 mod render_conditions;
 mod repeaters;
 mod script;
+mod scroll_items;
+mod scroll_link;
 mod styles;
 mod symbols;
 mod tabs;
