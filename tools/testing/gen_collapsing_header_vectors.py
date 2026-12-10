@@ -38,7 +38,8 @@ def metrics(variant, apple):
 
 def lowest(behavior, expanded, collapsed):
   if behavior == ENTER_ALWAYS:
-    return 0.0
+    # A two-row bar keeps its toolbar row; a single row scrolls away.
+    return collapsed if collapsed < expanded else 0.0
   if behavior == PINNED:
     return expanded
   return min(collapsed, expanded)

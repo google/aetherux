@@ -216,7 +216,7 @@ export function headerMetrics(variant: number, apple: boolean): [number, number]
 }
 
 function headerMin(behavior: number, expanded: number, collapsed: number) {
-  if (behavior === CH_ENTER_ALWAYS) return 0;
+  if (behavior === CH_ENTER_ALWAYS) return collapsed < expanded ? collapsed : 0;
   return behavior === CH_PINNED ? expanded : Math.min(collapsed, expanded);
 }
 
