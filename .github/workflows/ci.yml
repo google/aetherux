@@ -221,6 +221,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -238,18 +239,28 @@ jobs:
           disk-cache: ${{ github.workflow }}-bazel
           # Only main saves caches (see the note at the top of this file).
           cache-save: ${{ github.event_name == 'push' }}
-      # On pushes to main, build every target in `//...` (including non-test
-      # binaries and static site bundles). Pull requests use `--build_tests_only`
-      # so they skip building unused release archives and site bundles.
+      # On pushes to main, build and test every target in `//...`. Pull requests
+      # run only the tests reverse-dependent on the PR diff (`affected_targets.py`,
+      # failing open to the full list on global/build-system changes).
       - name: Build
         if: github.event_name != 'pull_request'
         run: bazel build --config=ci //...
       - name: Test
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "${EVENT_NAME}" = "pull_request" ]; then
-            bazel test --config=ci --build_tests_only -- $(grep -v '^#' .github/bazel_targets.txt | xargs)
+          if [ "${EVENT_NAME}" = "pull_request" ] && [ -n "${BASE_SHA}" ]; then
+            python3 .github/scripts/affected_targets.py \
+              --base "${BASE_SHA}" \
+              --targets-file .github/bazel_targets.txt \
+              --output /tmp/bazel_targets.txt
+            if [ ! -s /tmp/bazel_targets.txt ]; then
+              echo "No affected Bazel test targets; skipping bazel test."
+              exit 0
+            fi
+            bazel test --config=ci --build_tests_only --skip_incompatible_explicit_targets \
+              --target_pattern_file=/tmp/bazel_targets.txt
           else
             bazel test --config=ci -- $(grep -v '^#' .github/bazel_targets.txt | xargs)
           fi
@@ -271,6 +282,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -287,10 +299,31 @@ jobs:
           disk-cache: ${{ github.workflow }}-apple
           repository-cache: true
           cache-save: ${{ github.event_name == 'push' }}
+      - name: Select targets
+        id: targets
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${EVENT_NAME}" = "pull_request" ] && [ -n "${BASE_SHA}" ]; then
+            python3 .github/scripts/affected_targets.py \
+              --base "${BASE_SHA}" \
+              --targets-file .github/apple_bazel_targets.txt \
+              --output /tmp/apple_targets.txt
+          else
+            grep -v '^#' .github/apple_bazel_targets.txt | sed '/^[[:space:]]*$/d' > /tmp/apple_targets.txt
+          fi
+          if [ -s /tmp/apple_targets.txt ]; then
+            echo "has_targets=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "has_targets=false" >> "${GITHUB_OUTPUT}"
+            echo "No affected Apple test targets; skipping simulator boot and bazel test."
+          fi
       # The iOS test runner reuses a booted simulator named `BAZEL_TEST_<device>_<os>`. A new
       # runner's first boot takes minutes, which would count against the first tests' timeouts
       # (and the tests starting together would each create one), so boot it up front.
       - name: Boot the iOS simulator
+        if: steps.targets.outputs.has_targets == 'true'
         run: |
           os="$(xcrun --sdk iphonesimulator --show-sdk-version)"
           runtime="$(xcrun simctl list runtimes -j | python3 -c '
@@ -304,7 +337,8 @@ jobs:
           udid="$(xcrun simctl create "BAZEL_TEST_iPhone 15_${os}" "iPhone 15" "${runtime}")"
           xcrun simctl bootstatus "${udid}" -b
       - name: Build and test
-        run: bazel test --config=ci -- $(grep -v '^#' .github/apple_bazel_targets.txt | xargs)
+        if: steps.targets.outputs.has_targets == 'true'
+        run: bazel test --config=ci --skip_incompatible_explicit_targets --target_pattern_file=/tmp/apple_targets.txt
       - name: Trim the Bazel disk cache
         if: always() && github.event_name == 'push'
         run: python3 .github/scripts/trim_bazel_disk_cache.py "$HOME/.cache/bazel-disk" 6
