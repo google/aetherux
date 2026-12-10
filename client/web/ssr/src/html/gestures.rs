@@ -38,7 +38,8 @@ pub(crate) fn has_physics(g: &GestureConfigView<'_>) -> bool {
 /// The `ae-gesture` JSON of `g`, `None` when it has no physics. Keys: `sk` scale key, `rk`
 /// rotation key, `ik` snap-index key, `bx` / `by` `[min, max]` (null = open), `bb` bounds
 /// behavior, `bc` rubber-band coefficient, `sx` / `sy` snap points, `ms` `[min, max]` scale,
-/// `sp` `{material, apple}` release springs as `[k, ζ, m, rest]`.
+/// `mr` `[min, max]` rotation, `tb` transform behavior, `sp` `{material, apple}` release springs
+/// as `[k, ζ, m, rest]`.
 pub(crate) fn gesture_json(g: &GestureConfigView<'_>) -> Option<String> {
     if !has_physics(g) {
         return None;
@@ -82,6 +83,19 @@ pub(crate) fn gesture_json(g: &GestureConfigView<'_>) -> Option<String> {
             "ms".into(),
             json!([opt(g.has_min_scale(), g.min_scale()), opt(g.has_max_scale(), g.max_scale())]),
         );
+    }
+    if g.has_min_rotation() || g.has_max_rotation() {
+        m.insert(
+            "mr".into(),
+            json!([
+                opt(g.has_min_rotation(), g.min_rotation()),
+                opt(g.has_max_rotation(), g.max_rotation())
+            ]),
+        );
+    }
+    let tb = i32::from(g.transform_behavior());
+    if tb != 0 {
+        m.insert("tb".into(), json!(tb));
     }
     let s = g.release_spring();
     let fopt = |has: bool, v: f32| has.then_some(f64::from(v));
@@ -140,6 +154,8 @@ mod tests {
         g.bounds_mut().set_max_x(0.0);
         g.bounds_mut().set_behavior(BoundsBehavior::RubberBand);
         g.release_spring_mut().set_preset(SpringPreset::Snappy);
+        g.set_max_rotation(45.0);
+        g.set_transform_behavior(BoundsBehavior::Clamp);
         let json = gesture_json(&g.as_view()).expect("physics");
         let v: serde_json::Value = serde_json::from_str(&json).expect("json");
         assert_eq!(v["ik"], "page");
@@ -149,6 +165,8 @@ mod tests {
         assert_eq!(v["bb"], 3);
         assert_eq!(v["sx"], serde_json::json!([0.0, -300.0]));
         assert_eq!(v["ms"], serde_json::json!([null, 4.0]));
+        assert_eq!(v["mr"], serde_json::json!([null, 45.0]));
+        assert_eq!(v["tb"], 2);
         // Snappy: Material k 1400, Apple `.snappy` ζ 0.85.
         assert_eq!(v["sp"]["material"][0], 1400.0);
         assert_eq!(v["sp"]["apple"][1], 0.85);

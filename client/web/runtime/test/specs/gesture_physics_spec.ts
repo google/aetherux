@@ -18,8 +18,11 @@
 
 import {
   applyBounds,
+  boundedRotation,
+  boundedScale,
   parseGestureSpec,
   pinchScale,
+  transformSettleTarget,
   releaseTarget,
   flingDistance,
 } from '../../src/gesture_physics';
@@ -28,13 +31,14 @@ import {readConformanceJson} from '../harness';
 
 interface Vectors {
   platforms: Record<string, string>;
-  tolerance: {position: number; projection: number};
+  tolerance: {position: number; projection: number; transform: number};
   bounds: Array<{
     value: number;
     min?: number;
     max?: number;
     behavior: number;
     coefficient?: number;
+    dimension?: number;
     expected: Record<PlatformStyle, number>;
   }>;
   projection: Array<{
@@ -58,6 +62,15 @@ interface Vectors {
     max?: number;
     expected: number;
   }>;
+  transform: Array<{
+    kind: 'scale' | 'rotation';
+    start: number;
+    delta: number;
+    min?: number;
+    max?: number;
+    behavior: number;
+    expected: Record<PlatformStyle, {value: number; settle: number | null}>;
+  }>;
 }
 
 const FAMILIES: PlatformStyle[] = ['material', 'apple'];
@@ -73,7 +86,15 @@ describe('gesture vectors (conformance/testdata/gesture_vectors.json)', () => {
   it('bounds', () => {
     for (const c of v.bounds) {
       for (const f of FAMILIES) {
-        const got = applyBounds(c.value, c.min, c.max, c.behavior, c.coefficient, f);
+        const got = applyBounds(
+          c.value,
+          c.min,
+          c.max,
+          c.behavior,
+          c.coefficient,
+          f,
+          c.dimension,
+        );
         expect(Math.abs(got - c.expected[f]))
           .withContext(`${JSON.stringify(c)} ${f}`)
           .toBeLessThanOrEqual(v.tolerance.position);
@@ -115,6 +136,18 @@ describe('gesture vectors (conformance/testdata/gesture_vectors.json)', () => {
   it('pinch', () => {
     for (const c of v.pinch) {
       expect(pinchScale(c.start, c.gesture_scale, c.min, c.max)).toBeCloseTo(c.expected, 9);
+    }
+  });
+
+  it('transform (pinch / rotation bounds and settle)', () => {
+    for (const c of v.transform) {
+      for (const f of FAMILIES) {
+        const fn = c.kind === 'scale' ? boundedScale : boundedRotation;
+        const got = fn(c.start, c.delta, c.min, c.max, c.behavior);
+        const want = c.expected[f];
+        expect(Math.abs(got - want.value)).toBeLessThanOrEqual(v.tolerance.transform);
+        expect(transformSettleTarget(got, c.min, c.max)).toEqual(want.settle);
+      }
     }
   });
 
