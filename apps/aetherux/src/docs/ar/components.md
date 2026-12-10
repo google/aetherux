@@ -128,8 +128,9 @@ layout: "default"
 *   **حدود القرص والتدوير**: بعد `minScale` / `maxScale` أو
     `minRotation` / `maxRotation` تتمدد القيمة بمقاومة ثم ترتد عند رفع
     الأصابع، كما تفعل عارضات الصور في المنصتين (`transformBehavior="clamp"`
-    يتوقف عند الحد). يعمل `onPinchEnd` / `onRotateEnd` مرة واحدة لكل إيماءة
-    مع `$event.scale` و`rotation` و`focalX` و`focalY`. ويتحول
+    يتوقف عند الحد). عند رفع آخر إصبع يعمل `onPinchEnd` ثم `onRotateEnd` مرة
+    واحدة لكل منهما مع `$event.scale` و`rotation` و`focalX` و`focalY` (مركز
+    نقاط اللمس). ويتحول
     `anchoredDraggable` في Compose إلى نقاط التقاط ومفتاح فهرس.
 *   **الحالة المرتبطة بالتمرير**: تقرأ `const y = useScrollOffset('feed')`
     (أو `useScrollProgress` من 0 إلى 1) إزاحة عرض التمرير ذي

@@ -136,9 +136,10 @@ incluyan únicamente los glifos referenciados:
 *   **Límites de pellizco y rotación**: más allá de `minScale` / `maxScale` o
     `minRotation` / `maxRotation`, el valor se estira con resistencia y vuelve
     al soltar los dedos, como en los visores de fotos de ambas plataformas
-    (`transformBehavior="clamp"` se detiene en el límite). `onPinchEnd` /
-    `onRotateEnd` se ejecutan una vez por gesto con `$event.scale`,
-    `rotation`, `focalX` y `focalY`. `anchoredDraggable` de Compose se traduce
+    (`transformBehavior="clamp"` se detiene en el límite). Al levantar el
+    último dedo, `onPinchEnd` y luego `onRotateEnd` se ejecutan una vez cada
+    uno con `$event.scale`, `rotation`, `focalX` y `focalY` (el centroide de
+    los punteros). `anchoredDraggable` de Compose se traduce
     a puntos de ajuste y una clave de índice.
 *   **Estado vinculado al desplazamiento**: `const y = useScrollOffset('feed')`
     (o `useScrollProgress`, de 0 a 1) lee el desplazamiento de la vista con

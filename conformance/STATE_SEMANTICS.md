@@ -538,7 +538,7 @@ Numbers are doubles, lengths are in dp, and offsets run along the logical axis.
 | `onKeyDown`, `onEnter` | `key` |
 | `onAnimationComplete` | `progress` (normalized `[0, 1]`), `playing` (bool) |
 | `onDragEnd`, `onSwipe` | the drag (`dx`, `dy`, `velocityX`, `velocityY` in dp/s, `direction`, ...); plus `snapIndex` when the release settles on a snap point (§31.3) |
-| `onPinchEnd`, `onRotateEnd` | once when the fingers lift: `scale`, `rotation` (degrees; the values the keys settle on), `focalX`, `focalY` (node-local dp) (§31.4) |
+| `onPinchEnd`, `onRotateEnd` | once each, in that order, when the last pointer lifts: `scale`, `rotation` (degrees; the values the keys settle on), `focalX`, `focalY` (node-local dp) (§31.4) |
 
 ## 11. Visibility
 
@@ -2012,14 +2012,19 @@ each in both platform families. The family is the client's spring family
      90°). `UNSPECIFIED` and `PLATFORM_DEFAULT` rubber-band in **both**
      families: iOS Photos and Android's photo viewers (Google Photos, the
      common `PhotoView`) both over-scale under the fingers and spring back.
-   - **Settle.** When the fingers lift, a value past its limit springs back to
-     the limit on `release_spring` (zero velocity), once per frame; a value
-     within its limits stays. A new pinch stops the spring where it is.
-   - **End events.** `onPinchEnd` / `onRotateEnd` actions run once per gesture
-     when the fingers lift, never per frame, with `$event.scale` /
-     `$event.rotation` (the values the keys settle on), and `$event.focalX` /
-     `$event.focalY` (the last focal point, node-local dp; on iOS, where the
-     pinch started, the location SwiftUI reports, and 0, 0 before iOS 17).
+   - **Settle.** When the last pointer lifts, a value past its limit springs
+     back to the limit on `release_spring` (zero velocity), once per frame; a
+     value within its limits stays. A new pinch stops the spring where it is.
+   - **End events.** The gesture ends when the **last** pointer lifts (lifting
+     one of two fingers ends nothing; a cancelled gesture ends the same way).
+     Then, and only then, `onPinchEnd` runs once and `onRotateEnd` runs once,
+     always both and always in that order, whichever of scale and rotation
+     moved, never per frame. Both get the same `$event.scale` /
+     `$event.rotation` (the values the keys settle on) and `$event.focalX` /
+     `$event.focalY` (the last focal point: the centroid of the pointers,
+     node-local dp, as it was before the fingers began to lift). iOS reads
+     the centroid from `UIPinchGestureRecognizer` /
+     `UIRotationGestureRecognizer` on every supported version.
 5. **Reduced motion.** Under the platform's reduced-motion setting the drag
    still tracks the finger, and a release jumps to its target.
 6. **Source lowering.** TSX: `onPinch={(s) => setScale(s)}` and
@@ -2044,7 +2049,8 @@ each in both platform families. The family is the client's spring family
      `.transformBounds`.
    - Flutter: `GestureDetector(onScaleUpdate:)` (`d.scale` and `d.rotation`,
      `.clamp` limits; a state assigned the radians `d.rotation` is derived from
-     a degrees key, one assigned `d.rotation * 180 / pi` is the key itself),
+     a degrees key, one assigned `d.rotation * 180 / pi` is the key itself;
+     any other write to a derived radians state is error `AE1107`),
      `onScaleEnd` (`onPinchEnd`) and `DragPhysics`.
 
    All of them lower to the same attributes.
