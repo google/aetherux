@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import SwiftUI
+import aether_client_core_shared
 
 /// A scroll view's position for scroll-linked state (STATE_SEMANTICS.md §13), in points along
 /// its axis.
