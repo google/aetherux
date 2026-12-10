@@ -309,23 +309,23 @@
         {
           "offset": 40,
           "height": 56.0,
-          "fraction": 0.4167,
-          "snap_height": 96.0
+          "fraction": 0.7692,
+          "snap_height": 44.0
         },
         {
           "offset": 1000,
-          "height": 0.0,
+          "height": 44.0,
           "fraction": 1.0
         },
         {
           "offset": 960,
-          "height": 40.0,
-          "fraction": 0.5833,
-          "snap_height": 0.0
+          "height": 84.0,
+          "fraction": 0.2308,
+          "snap_height": 96.0
         },
         {
           "offset": 1000,
-          "height": 0.0,
+          "height": 44.0,
           "fraction": 1.0
         },
         {

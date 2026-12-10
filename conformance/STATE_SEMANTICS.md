@@ -732,8 +732,9 @@ no dependency array is AE1002.
   top app bar that collapses with that scroll view's scroll, drawn
   with each platform's own app bar (Material 3 `LargeTopAppBar` /
   `MediumTopAppBar` / `TopAppBar` with the matching scroll behavior on Android,
-  `SliverAppBar` on Flutter, iOS large-title metrics, a sticky header on the
-  web). The header's title is its first child (or the header itself when it is
+  iOS large-title metrics and typography on iOS, a header in the target
+  platform's app-bar style drawn over the scroll view on Flutter, a sticky
+  header on the web). The header's title is its first child (or the header itself when it is
   a TEXT), set in the platform's app-bar typography (large when expanded,
   toolbar-size when collapsed); its other children are the actions, at the
   trailing end of the toolbar row. The header node's own style is not drawn
@@ -742,9 +743,10 @@ no dependency array is AE1002.
   the config is ignored and the container renders as usual.
   - **Metrics.** Each platform's own `(expanded, collapsed)` heights in dp:
     Material 3 `(152, 64)` large, `(112, 64)` medium, `(64, 64)` small, on
-    Android, Flutter and non-Apple web; iOS `(96, 44)` large and medium (a 44
-    dp bar plus a 52 dp large title; iOS has no medium title), `(44, 44)`
-    small, on iOS and Apple web (`platform_style`).
+    Android, non-Apple Flutter targets and non-Apple web; iOS `(96, 44)`
+    large and medium (a 44 dp bar plus a 52 dp large title; iOS has no medium
+    title), `(44, 44)` small, on iOS, Apple Flutter targets and Apple web
+    (`platform_style`).
   - **Height.** With `EXIT_UNTIL_COLLAPSED` (the default) the visible height
     is `clamp(expanded - offset, collapsed, expanded)`, where `offset` is the
     logical scroll offset: the header collapses first as the content scrolls
@@ -753,11 +755,13 @@ no dependency array is AE1002.
     header and scrolls under the collapsing one (Android consumes the scroll
     in the header through nested scrolling to the same effect). With
     `ENTER_ALWAYS` the height is the previous height minus the scroll delta,
-    in `[0, expanded]`, and never less than `expanded - offset`: it scrolls
-    away toward the end and comes back on any reverse scroll. With `PINNED` it
-    never changes.
+    in `[min, expanded]`, and never less than `expanded - offset`, where `min`
+    is `collapsed` for a large or medium header (Material 3's two-row bars
+    keep their toolbar row) and 0 for a small one (it scrolls away): it
+    collapses toward the end and comes back on any reverse scroll. With
+    `PINNED` it never changes.
   - **Collapsed fraction.** `(expanded - height) / (expanded - min)`, where
-    `min` is `collapsed` (0 for `ENTER_ALWAYS`), clamped to `[0, 1]` and
+    `min` is the smallest height above, clamped to `[0, 1]` and
     rounded to 4 decimals; 0 when the header cannot collapse. The client
     writes it to `collapsed_fraction_key` like a scroll-linked key: on mount,
     then at most once per frame while it changes, never as an action, and
@@ -769,6 +773,22 @@ no dependency array is AE1002.
   - **Accessibility.** The header is a heading landmark: the title is read as
     a heading, and the actions stay in reading order after it. Reduced motion
     makes a snap jump instead of animate.
+  - **Source lowering.** TSX: `<CollapsingHeader variant behavior snap id>`
+    around the header (`<AppBar>`) and the `<ScrollView>`;
+    `useCollapsedFraction('id')` reads the fraction. A malformed one (not a
+    header then a vertical scroll view, an unknown variant or behavior) is
+    `AE1108`. Compose: a `Scaffold` whose `topBar` is a `LargeTopAppBar` /
+    `MediumTopAppBar` / `TopAppBar` with `scrollBehavior =
+    TopAppBarDefaults.exitUntilCollapsedScrollBehavior()` (or
+    `enterAlwaysScrollBehavior()` / `pinnedScrollBehavior()`;
+    `snapAnimationSpec = null` turns the snap off); its content becomes the
+    scroll view and `scrollBehavior.state.collapsedFraction` the fraction.
+    SwiftUI: a `NavigationStack` whose body is a `ScrollView` with
+    `.navigationTitle` (large, exit-until-collapsed) or
+    `.navigationBarTitleDisplayMode(.inline)` (small, pinned), with the
+    `.toolbar` items as actions. Flutter: a `CustomScrollView` whose first
+    sliver is `SliverAppBar.large` / `.medium` / `SliverAppBar` (`pinned`,
+    `floating`, `snap`); the other slivers are the content.
   - **Reference.** `common/src/collapsing_header.rs` (`header_metrics`,
     `header_height`, `collapsed_fraction`, `snap_height`, `snap_offset`),
     pinned by `conformance/testdata/collapsing_header_vectors.json`.

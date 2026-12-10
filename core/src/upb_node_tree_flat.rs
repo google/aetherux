@@ -391,6 +391,11 @@ pub(crate) fn classify_flat_local(
             {
                 reasons |= FLAT_REASON_UNSOLVABLE_DISPLAY;
             }
+            // A collapsing header's container (STATE_SEMANTICS.md §13) draws a platform app bar
+            // that changes height with its scroll view's scroll.
+            if node.has_collapsing_header() {
+                reasons |= FLAT_REASON_ANIMATION;
+            }
         }
         // TEXT: the flat builder shapes it with FastText. Run actions are flat: the scene gets a
         // `HIT_FLAG_RUN_ACTIONS` region and the host hit-tests the runs (`fast_text_hit_test`).

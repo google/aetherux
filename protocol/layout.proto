@@ -2972,8 +2972,11 @@ message UINode {
   // the platform's app-bar typography; its other children are actions. Each
   // client maps it onto its native app bar: Material 3 LargeTopAppBar /
   // MediumTopAppBar / TopAppBar with the matching TopAppBarScrollBehavior over
-  // nested scrolling, iOS large-title metrics, Flutter NestedScrollView +
-  // SliverAppBar, and a sticky header inside the scroll view on the web.
+  // nested scrolling, iOS large-title metrics, a Flutter header drawn over the
+  // scroll view, and a sticky header inside the scroll view on the web.
+  // 229-234 are allocated to the fields of the next two features (sheet
+  // detents, then the range slider), which replace this line as they land.
+  reserved 229 to 234;
   optional CollapsingHeader collapsing_header = 235;
 }
 
@@ -3907,10 +3910,11 @@ message GestureConfig {
   optional float max_rotation = 16;
 }
 
-// A scroll view's collapsing top app bar (STATE_SEMANTICS.md §13, collapsing header). Heights
+// A collapsing top app bar (STATE_SEMANTICS.md §13, collapsing header). Heights
 // are each platform's own: Material 3 (152 / 112 / 64 dp expanded, 64 dp
-// collapsed) on Android, Flutter and non-Apple web; iOS large-title metrics
-// (96 dp expanded, 44 dp collapsed) on iOS and Apple web.
+// collapsed) on Android, non-Apple Flutter targets and non-Apple web; iOS
+// large-title metrics (96 dp expanded, 44 dp collapsed) on iOS, Apple Flutter
+// targets and Apple web.
 message CollapsingHeader {
   CollapsingHeaderVariant variant = 1;
   CollapseBehavior behavior = 2;
@@ -3946,9 +3950,9 @@ enum CollapseBehavior {
   // exitUntilCollapsedScrollBehavior, iOS large titles, Flutter pinned
   // SliverAppBar).
   COLLAPSE_BEHAVIOR_EXIT_UNTIL_COLLAPSED = 1;
-  // Scrolls away entirely toward the end and comes back as soon as the
-  // content scrolls back (M3 enterAlwaysScrollBehavior, Flutter floating
-  // SliverAppBar).
+  // Collapses toward the end (a small header scrolls away entirely) and
+  // comes back as soon as the content scrolls back (M3
+  // enterAlwaysScrollBehavior, Flutter floating SliverAppBar).
   COLLAPSE_BEHAVIOR_ENTER_ALWAYS = 2;
   // Never changes size (M3 pinnedScrollBehavior).
   COLLAPSE_BEHAVIOR_PINNED = 3;

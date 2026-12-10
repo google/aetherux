@@ -21,12 +21,13 @@
 //! [`header_metrics`]). Its visible height follows the scroll:
 //! - `EXIT_UNTIL_COLLAPSED`: a function of the logical scroll offset alone,
 //!   `clamp(expanded - offset, collapsed, expanded)`;
-//! - `ENTER_ALWAYS`: the previous height minus the scroll delta, in `[0, expanded]`, and never less
-//!   than `expanded - offset` (at the top it is always fully shown);
+//! - `ENTER_ALWAYS`: the previous height minus the scroll delta, in `[min, expanded]`, and never
+//!   less than `expanded - offset` (at the top it is always fully shown), where `min` is
+//!   `collapsed` for a two-row (large or medium) header and 0 for a single row;
 //! - `PINNED`: always `expanded`.
 //!
-//! The collapsed fraction is how far the height is from expanded toward its minimum (`collapsed`,
-//! or 0 for `ENTER_ALWAYS`), in `[0, 1]`, rounded to 4 decimals. When scrolling stops part-way and
+//! The collapsed fraction is how far the height is from expanded toward its minimum, in `[0, 1]`,
+//! rounded to 4 decimals. When scrolling stops part-way and
 //! the header snaps, it settles to the nearer end; a fraction of exactly 0.5 collapses.
 
 /// `CollapsingHeaderVariant` discriminants (`layout.proto`).
@@ -61,10 +62,13 @@ pub fn header_metrics(variant: i32, apple: bool) -> (f32, f32) {
     }
 }
 
-/// The smallest height `behavior` collapses to: 0 for `ENTER_ALWAYS` (it scrolls away),
-/// `collapsed` for `EXIT_UNTIL_COLLAPSED`, `expanded` for `PINNED`.
+/// The smallest height `behavior` collapses to: `collapsed` for `EXIT_UNTIL_COLLAPSED`, `expanded`
+/// for `PINNED`, and for `ENTER_ALWAYS` `collapsed` when the header has a large title to collapse
+/// (Material 3's two-row bars keep their toolbar row) or 0 when it is a single row (it scrolls
+/// away entirely).
 pub fn min_height(behavior: i32, expanded: f32, collapsed: f32) -> f32 {
     match behavior {
+        BEHAVIOR_ENTER_ALWAYS if collapsed < expanded => collapsed,
         BEHAVIOR_ENTER_ALWAYS => 0.0,
         BEHAVIOR_PINNED => expanded,
         _ => collapsed.min(expanded),
