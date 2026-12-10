@@ -16,6 +16,15 @@ import {AE} from '../constants';
 // client/web/runtime/src/plugins/gestures.ts
 
 import {findClosestAttr} from './common';
+import {
+  applyBounds,
+  parseGestureSpec,
+  pinchScale,
+  releaseTarget,
+  type GestureSpec,
+} from '../gesture_physics';
+import {resolvePlatformStyle} from '../platform_style';
+import {springSettleMs, springState, type SpringParams} from '../spring';
 export {findClosestAttr};
 
 export function setupGestureListeners(
@@ -40,6 +49,124 @@ export function setupGestureListeners(
   let dragStarted = false;
   let dragKeyX: string | null = null;
   let dragKeyY: string | null = null;
+  // Gesture physics (STATE_SEMANTICS.md §31) of the dragged element.
+  let dragSpec: GestureSpec | null = null;
+  let dragSnapIndex: number | null = null;
+  // Two-pointer pinch / rotate on an element with a scale or rotation key.
+  const pinchPointers = new Map<number, {x: number; y: number}>();
+  let pinchEl: HTMLElement | null = null;
+  let pinchSpec: GestureSpec | null = null;
+  let pinchStart: {
+    dist: number;
+    angle: number;
+    scale: number;
+    rotation: number;
+  } | null = null;
+
+  const RELEASE_ANIM = '__ae_gesture_release';
+  const reducedMotion = () =>
+    typeof win.matchMedia === 'function' &&
+    !!win.matchMedia('(prefers-reduced-motion: reduce)')?.matches;
+  const writeKey = (key: string, value: number) => {
+    if (win.Aether?.state) {
+      win.Aether.state[key] = Math.round(value * 10) / 10;
+    }
+  };
+  const stateNumber = (key: string | undefined | null, fallback: number) => {
+    if (!key) return fallback;
+    const raw = win.Aether?.state?.[key];
+    const n = raw === undefined || raw === null ? NaN : Number(raw);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const cancelRelease = (el: HTMLElement) => {
+    const stop = (el as any)[RELEASE_ANIM];
+    if (typeof stop === 'function') stop();
+    (el as any)[RELEASE_ANIM] = undefined;
+  };
+  const boundedDrag = (raw: number, axis: 'x' | 'y'): number => {
+    const b = axis === 'x' ? dragSpec?.bx : dragSpec?.by;
+    if (!dragSpec || !b) return raw;
+    return applyBounds(
+      raw,
+      b[0],
+      b[1],
+      dragSpec.bb ?? 0,
+      dragSpec.bc,
+      resolvePlatformStyle(),
+    );
+  };
+  // Release (§31.3): each keyed axis springs from its released value and
+  // velocity to the snap point nearest its projection, or back inside its
+  // bounds; the snap index is written at once. Returns the snap index.
+  const releaseDrag = (
+    el: HTMLElement,
+    spec: GestureSpec,
+    keyX: string | null,
+    keyY: string | null,
+    vx: number,
+    vy: number,
+  ): number | null => {
+    const family = resolvePlatformStyle();
+    const params: SpringParams = spec.sp?.[family] ?? [700, 0.9, 1, 0.001];
+    const moves: Array<{key: string; from: number; to: number; v: number}> = [];
+    let snapIndex: number | null = null;
+    const axes: Array<['x' | 'y', string | null, number]> = [
+      ['x', keyX, vx],
+      ['y', keyY, vy],
+    ];
+    for (const [axis, key, v] of axes) {
+      if (!key) continue;
+      const from = stateNumber(key, 0);
+      const b = axis === 'x' ? spec.bx : spec.by;
+      const points = axis === 'x' ? spec.sx : spec.sy;
+      const t = releaseTarget(from, v, points, b?.[0], b?.[1], family);
+      if (!t) continue;
+      if (t[1] >= 0 && (snapIndex === null || axis === 'x' || !spec.sx?.length)) {
+        snapIndex = t[1];
+      }
+      moves.push({key, from, to: t[0], v});
+    }
+    if (snapIndex !== null && spec.ik) writeKey(spec.ik, snapIndex);
+    if (moves.length === 0) return snapIndex;
+    const raf = win.requestAnimationFrame as
+      | ((cb: (t: number) => void) => number)
+      | undefined;
+    if (reducedMotion() || typeof raf !== 'function') {
+      for (const m of moves) writeKey(m.key, m.to);
+      return snapIndex;
+    }
+    const plans = moves.map((m) => {
+      const travel = m.to - m.from;
+      const v0 = Math.abs(travel) > 1e-6 ? m.v / travel : 0;
+      return {...m, travel, v0, settle: springSettleMs(params, v0)};
+    });
+    let start = -1;
+    let alive = true;
+    (el as any)[RELEASE_ANIM] = () => {
+      alive = false;
+    };
+    const step = (now: number) => {
+      if (!alive) return;
+      if (start < 0) start = now;
+      const ms = now - start;
+      let done = true;
+      for (const p of plans) {
+        if (Math.abs(p.travel) <= 1e-6 || ms >= p.settle) {
+          writeKey(p.key, p.to);
+        } else {
+          done = false;
+          writeKey(p.key, p.from + p.travel * springState(params, p.v0, ms / 1000)[0]);
+        }
+      }
+      if (done) {
+        (el as any)[RELEASE_ANIM] = undefined;
+      } else {
+        raf(step);
+      }
+    };
+    raf(step);
+    return snapIndex;
+  };
 
   const buildDragEventPayload = (
     el: HTMLElement,
@@ -99,6 +226,7 @@ export function setupGestureListeners(
       swipe_distance:
         Math.abs(dx) >= Math.abs(dy) ? Math.abs(dx) : Math.abs(dy),
       is_rtl: isRtl,
+      snapIndex: dragSnapIndex,
     };
   };
 
@@ -330,7 +458,7 @@ export function setupGestureListeners(
           ? (target.closest('[draggable="true"]') as HTMLElement | null)
           : null;
       const dragEl = target.closest(
-        `[${AE.ATTR_DRAG_X}], [${AE.ATTR_DRAG_Y}], [${AE.ATTR_DRAG_START}]:not([draggable="true"]), [${AE.ATTR_DRAG_END}]:not([draggable="true"]), [ae-swipe]:not([draggable="true"])`,
+        `[${AE.ATTR_DRAG_X}], [${AE.ATTR_DRAG_Y}], [${AE.ATTR_GESTURE}], [${AE.ATTR_DRAG_START}]:not([draggable="true"]), [${AE.ATTR_DRAG_END}]:not([draggable="true"]), [ae-swipe]:not([draggable="true"])`,
       ) as HTMLElement | null;
       if (dndEl && (!dragEl || (dragEl !== dndEl && dragEl.contains(dndEl)))) {
         dndCandidateEl = dndEl;
@@ -352,6 +480,10 @@ export function setupGestureListeners(
         dragStarted = false;
         dragKeyX = dragEl.getAttribute(AE.ATTR_DRAG_X);
         dragKeyY = dragEl.getAttribute(AE.ATTR_DRAG_Y);
+        dragSpec = parseGestureSpec(dragEl.getAttribute(AE.ATTR_GESTURE));
+        dragSnapIndex = null;
+        // A new touch catches a release spring in flight.
+        cancelRelease(dragEl);
         console.debug(
           '⚡ [Gestures Plugin] Drag gesture initiated on key(s):',
           `X=${dragKeyX || 'none'}, Y=${dragKeyY || 'none'}`,
@@ -480,8 +612,12 @@ export function setupGestureListeners(
 
       const origX = (draggingEl as any)[AE.EXPANDO_DRAG_ORIG_X] || 0;
       const origY = (draggingEl as any)[AE.EXPANDO_DRAG_ORIG_Y] || 0;
-      const targetX = Math.round(origX + deltaX);
-      const targetY = Math.round(origY + deltaY);
+      const targetX = dragSpec
+        ? Math.round(boundedDrag(origX + deltaX, 'x') * 10) / 10
+        : Math.round(origX + deltaX);
+      const targetY = dragSpec
+        ? Math.round(boundedDrag(origY + deltaY, 'y') * 10) / 10
+        : Math.round(origY + deltaY);
 
       if (dragKeyX && win.Aether?.state) {
         win.Aether.state[dragKeyX] = targetX;
@@ -527,6 +663,19 @@ export function setupGestureListeners(
       draggingEl = null;
       dragStarted = false;
       document.body.style.userSelect = '';
+      dragSnapIndex = null;
+      if (dragSpec && wasDragStarted && (dragKeyX || dragKeyY)) {
+        // A cancelled pointer still settles: it springs back inside its bounds.
+        dragSnapIndex = releaseDrag(
+          el,
+          dragSpec,
+          dragKeyX,
+          dragKeyY,
+          e.type === 'pointerup' ? vx : 0,
+          e.type === 'pointerup' ? vy : 0,
+        );
+      }
+      dragSpec = null;
       if (wasDragStarted && e.type === 'pointerup') {
         const payload = buildDragEventPayload(el, e, vx, vy, true);
         const endExpr = el.getAttribute(AE.ATTR_DRAG_END);
@@ -605,6 +754,87 @@ export function setupGestureListeners(
 
   document.addEventListener('pointerup', stopGesture, {capture: true});
   document.addEventListener('pointercancel', stopGesture, {capture: true});
+
+  // Pinch and rotate (STATE_SEMANTICS.md §31.4): two pointers on an element
+  // with a scale or rotation key. The scale multiplies the key's value at the
+  // second touch by the change in finger distance, within `ms`; the rotation
+  // adds the change in finger angle, in degrees.
+  const pinchGeometry = () => {
+    const pts = Array.from(pinchPointers.values()).slice(0, 2);
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    return {dist: Math.hypot(dx, dy), angle: Math.atan2(dy, dx)};
+  };
+  document.addEventListener(
+    'pointerdown',
+    (e: PointerEvent) => {
+      const el = (e.target as Element | null)?.closest?.(
+        `[${AE.ATTR_GESTURE}]`,
+      ) as HTMLElement | null;
+      if (!el || (pinchEl && pinchEl !== el)) return;
+      const spec = parseGestureSpec(el.getAttribute(AE.ATTR_GESTURE));
+      if (!spec || (!spec.sk && !spec.rk)) return;
+      pinchEl = el;
+      pinchSpec = spec;
+      pinchPointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+      if (pinchPointers.size === 2) {
+        const g = pinchGeometry();
+        pinchStart = {
+          dist: Math.max(g.dist, 1),
+          angle: g.angle,
+          scale: stateNumber(spec.sk, 1),
+          rotation: stateNumber(spec.rk, 0),
+        };
+      }
+    },
+    {capture: true},
+  );
+  document.addEventListener(
+    'pointermove',
+    (e: PointerEvent) => {
+      if (!pinchPointers.has(e.pointerId)) return;
+      pinchPointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+      if (!pinchStart || !pinchSpec || pinchPointers.size < 2) return;
+      const g = pinchGeometry();
+      if (pinchSpec.sk) {
+        writeKey(
+          pinchSpec.sk,
+          pinchScale(
+            pinchStart.scale,
+            g.dist / pinchStart.dist,
+            pinchSpec.ms?.[0],
+            pinchSpec.ms?.[1],
+          ),
+        );
+      }
+      if (pinchSpec.rk) {
+        let deg = ((g.angle - pinchStart.angle) * 180) / Math.PI;
+        if (deg > 180) deg -= 360;
+        if (deg < -180) deg += 360;
+        writeKey(pinchSpec.rk, pinchStart.rotation + deg);
+      }
+    },
+    {capture: true},
+  );
+  const endPinch = (e: PointerEvent) => {
+    if (!pinchPointers.delete(e.pointerId)) return;
+    if (pinchPointers.size < 2) pinchStart = null;
+    if (pinchPointers.size === 0) {
+      pinchEl = null;
+      pinchSpec = null;
+    }
+  };
+  document.addEventListener('pointerup', endPinch, {capture: true});
+  document.addEventListener('pointercancel', endPinch, {capture: true});
+  // While a physics drag or a pinch owns the pointer, the page does not
+  // scroll or zoom underneath it.
+  document.addEventListener(
+    'touchmove',
+    (e: TouchEvent) => {
+      if (pinchStart || (draggingEl && dragSpec)) e.preventDefault();
+    },
+    {passive: false, capture: true},
+  );
 
   // Cross-Platform Drag & Drop Event Delegation
   document.addEventListener(

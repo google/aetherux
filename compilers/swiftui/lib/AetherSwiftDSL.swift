@@ -492,6 +492,33 @@ extension View {
   public func onNotification(_ action: @escaping (AetherNotificationEvent) -> Void) -> some View {
     self
   }
+
+  /// Limits (points) for the drag state this view's `DragGesture` writes; past them the value
+  /// rubber-bands (the platform default on Apple) or clamps (STATE_SEMANTICS.md §31.2).
+  public func dragBounds(
+    minX: Double? = nil, maxX: Double? = nil, minY: Double? = nil, maxY: Double? = nil,
+    behavior: AetherBoundsBehavior = .platform, rubberBandCoefficient: Double? = nil
+  ) -> some View { self }
+
+  /// Resting positions (points) for this view's drag state: on release the value springs to the
+  /// snap point nearest where the fling would carry it, and the state named `indexKey` gets its
+  /// index (§31.3).
+  public func snapPoints(x: [Double] = [], y: [Double] = [], indexKey: String = "") -> some View {
+    self
+  }
+
+  /// The spring a release (snap or rubber-band return) moves on. Default: the platform's.
+  public func releaseSpring(_ animation: Animation) -> some View { self }
+}
+
+/// What a bounded drag does past its limits (`.dragBounds(behavior:)`).
+public enum AetherBoundsBehavior: Sendable {
+  /// Rubber band on Apple platforms, clamp elsewhere.
+  case platform
+  /// The value stops at the limit.
+  case clamp
+  /// The value moves past the limit with increasing resistance and springs back on release.
+  case rubberBand
 }
 
 // MARK: - Button styles

@@ -479,14 +479,31 @@ struct DragStateKeysModifier: ViewModifier {
   var isRtl: Bool = false
   var swipeThresholdDp: Double = 48.0
   var dispatchEventTrigger: ((String, InteractionEvent, String) -> Void)? = nil
+  /// Bounds, snap points, release spring and pinch / rotation keys (STATE_SEMANTICS.md §31).
+  var physics: GesturePhysicsSpec? = nil
 
   @ViewBuilder
   func body(content: Content) -> some View {
     if xKey != nil || yKey != nil || hasDragStart || hasDragEnd {
       content.modifier(ActiveDragGestureModifier(parent: self))
+        .modifier(PinchRotateModifier(parent: self))
     } else {
-      content
+      content.modifier(PinchRotateModifier(parent: self))
     }
+  }
+
+  /// The number a state key holds, else `fallback`.
+  func readNumber(_ key: String?, _ fallback: Double) -> Double {
+    guard let key, !key.isEmpty,
+      let raw = stateStore.getState(key: controlReadKey(key, trust: routeTrust)),
+      let v = Double(raw), v.isFinite
+    else { return fallback }
+    return v
+  }
+
+  /// Writes a drag / pinch value to its key, to 0.1 (scale to 0.001).
+  func writeNumber(_ key: String, _ value: Double, decimals: Int = 1) {
+    write(key, String(format: "%.\(decimals)f", value))
   }
 
   /// Internal (not `private`) so the test suite drives the exact writes the gesture makes.
@@ -504,8 +521,80 @@ struct DragStateKeysModifier: ViewModifier {
       key: key, value: value, source: .layoutCommand, stateStore: stateStore, trust: routeTrust)
   }
 
+  /// Pinch and rotate (§31.4): the scale multiplies the key's value at gesture start, within
+  /// `[minScale, maxScale]`; the rotation adds degrees. Simultaneous with the drag, so two-finger
+  /// pan and zoom compose.
+  private struct PinchRotateModifier: ViewModifier {
+    let parent: DragStateKeysModifier
+    @State private var startScale: Double? = nil
+    @State private var startRotation: Double? = nil
+
+    private func pinch(_ magnification: Double) {
+      guard let spec = parent.physics, let key = spec.scaleKey else { return }
+      let start = startScale ?? parent.readNumber(key, 1)
+      startScale = start
+      parent.writeNumber(
+        key,
+        GesturePhysics.pinchScale(
+          start: start, gestureScale: magnification, min: spec.minScale, max: spec.maxScale),
+        decimals: 3)
+    }
+
+    private func rotate(_ degrees: Double) {
+      guard let key = parent.physics?.rotationKey else { return }
+      let start = startRotation ?? parent.readNumber(key, 0)
+      startRotation = start
+      parent.writeNumber(key, start + degrees)
+    }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+      if let spec = parent.physics, spec.hasPinchOrRotation {
+        if #available(iOS 17.0, macOS 14.0, *) {
+          content
+            .simultaneousGesture(
+              MagnifyGesture()
+                .onChanged { value in
+                  if spec.scaleKey != nil { pinch(Double(value.magnification)) }
+                }
+                .onEnded { _ in startScale = nil }
+            )
+            .simultaneousGesture(
+              RotateGesture()
+                .onChanged { value in
+                  if spec.rotationKey != nil { rotate(value.rotation.degrees) }
+                }
+                .onEnded { _ in startRotation = nil }
+            )
+        } else {
+          content
+            .simultaneousGesture(
+              MagnificationGesture()
+                .onChanged { value in
+                  if spec.scaleKey != nil { pinch(Double(value)) }
+                }
+                .onEnded { _ in startScale = nil }
+            )
+            .simultaneousGesture(
+              RotationGesture()
+                .onChanged { angle in
+                  if spec.rotationKey != nil { rotate(angle.degrees) }
+                }
+                .onEnded { _ in startRotation = nil }
+            )
+        }
+      } else {
+        content
+      }
+    }
+  }
+
   private struct ActiveDragGestureModifier: ViewModifier {
     let parent: DragStateKeysModifier
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // Physics drags (§31) start from the keys' values and settle on release.
+    @State private var physicsStart: (x: Double, y: Double)? = nil
+    @State private var releaseTask: Task<Void, Never>? = nil
     @State private var lastQuantizedTranslation: (x: Int, y: Int)? = nil
     @State private var activeDragStart: CGPoint? = nil
     @State private var prevSampleTime: Date? = nil
@@ -523,9 +612,10 @@ struct DragStateKeysModifier: ViewModifier {
       vx: Double,
       vy: Double,
       direction: String,
-      swipeDistance: Double
+      swipeDistance: Double,
+      snapIndex: Int = -1
     ) -> InteractionEvent {
-      InteractionEvent([
+      var fields: [(String, InteractionEvent.Value)] = [
         ("x", .number(endX)),
         ("y", .number(endY)),
         ("startX", .number(startX)),
@@ -539,7 +629,97 @@ struct DragStateKeysModifier: ViewModifier {
         ("direction", .string(direction)),
         ("swipe_distance", .number(swipeDistance)),
         ("is_rtl", .bool(parent.isRtl)),
-      ])
+      ]
+      if snapIndex >= 0 { fields.append(("snapIndex", .number(Double(snapIndex)))) }
+      return InteractionEvent(fields)
+    }
+
+    /// The presented value of a physics drag on one axis (§31.2).
+    private func bounded(_ raw: Double, x: Bool) -> Double {
+      guard let spec = parent.physics, spec.hasBounds else { return raw }
+      return GesturePhysics.applyBounds(
+        raw, min: x ? spec.minX : spec.minY, max: x ? spec.maxX : spec.maxY,
+        behavior: spec.behavior, coefficient: spec.coefficient)
+    }
+
+    /// Writes a physics drag's values: its start plus the translation, within its bounds.
+    private func writePhysics(_ translation: CGSize) {
+      guard let start = physicsStart else { return }
+      if let k = parent.xKey, !k.isEmpty {
+        parent.writeNumber(k, bounded(start.x + Double(translation.width), x: true))
+      }
+      if let k = parent.yKey, !k.isEmpty {
+        parent.writeNumber(k, bounded(start.y + Double(translation.height), x: false))
+      }
+    }
+
+    /// Release (§31.3): each keyed axis springs from its released value and velocity to the snap
+    /// point nearest its UIScrollView-deceleration projection, or back inside its bounds. The
+    /// snap index is written at once, the values every frame. Returns the snap index, or -1.
+    private func settle(_ translation: CGSize, vx: Double, vy: Double) -> Int {
+      guard let spec = parent.physics, spec.settlesOnRelease, let start = physicsStart else {
+        return -1
+      }
+      struct Move {
+        let key: String
+        let from: Double
+        let to: Double
+        let v: Double
+      }
+      var moves: [Move] = []
+      var snapIndex = -1
+      let axes: [(String?, Double, Double, [Double], Double?, Double?, Bool)] = [
+        (parent.xKey, start.x + Double(translation.width), vx, spec.snapX, spec.minX, spec.maxX, true),
+        (parent.yKey, start.y + Double(translation.height), vy, spec.snapY, spec.minY, spec.maxY, false),
+      ]
+      for (key, raw, v, points, lo, hi, isX) in axes {
+        guard let key, !key.isEmpty else { continue }
+        let from = bounded(raw, x: isX)
+        guard
+          let target = GesturePhysics.releaseTarget(
+            position: from, velocity: v, points: points, min: lo, max: hi)
+        else { continue }
+        let (to, index) = target
+        if index >= 0 && (snapIndex < 0 || isX || spec.snapX.isEmpty) { snapIndex = index }
+        moves.append(Move(key: key, from: from, to: to, v: v))
+      }
+      if snapIndex >= 0, let indexKey = spec.snapIndexKey {
+        parent.write(indexKey, String(snapIndex))
+      }
+      if moves.isEmpty { return snapIndex }
+      if reduceMotion {
+        for m in moves { parent.writeNumber(m.key, m.to) }
+        return snapIndex
+      }
+      let params = spec.releaseParams()
+      let plans = moves.map { m -> (Move, Double, Int) in
+        let travel = m.to - m.from
+        let v0 = abs(travel) > 1e-6 ? m.v / travel : 0
+        return (m, v0, SpringMath.settleMs(params, v0: v0))
+      }
+      let parent = parent
+      releaseTask?.cancel()
+      releaseTask = Task { @MainActor in
+        let begin = Date()
+        while !Task.isCancelled {
+          try? await Task.sleep(nanoseconds: 16_666_667)
+          if Task.isCancelled { return }
+          let ms = Date().timeIntervalSince(begin) * 1000
+          var done = true
+          for (m, v0, settleMs) in plans {
+            let travel = m.to - m.from
+            if abs(travel) <= 1e-6 || ms >= Double(settleMs) {
+              parent.writeNumber(m.key, m.to)
+            } else {
+              done = false
+              let x = SpringMath.state(params, v0: v0, t: ms / 1000).0
+              parent.writeNumber(m.key, m.from + travel * x)
+            }
+          }
+          if done { return }
+        }
+      }
+      return snapIndex
     }
 
     func body(content: Content) -> some View {
@@ -555,6 +735,12 @@ struct DragStateKeysModifier: ViewModifier {
               prevSampleTranslation = gesture.translation
               velocityX = 0.0
               velocityY = 0.0
+              // A new touch catches a release spring in flight.
+              releaseTask?.cancel()
+              releaseTask = nil
+              physicsStart =
+                parent.physics?.settlesOnRelease == true
+                ? (parent.readNumber(parent.xKey, 0), parent.readNumber(parent.yKey, 0)) : nil
               if parent.hasDragStart {
                 let sx = Double(gesture.startLocation.x)
                 let sy = Double(gesture.startLocation.y)
@@ -580,7 +766,11 @@ struct DragStateKeysModifier: ViewModifier {
               return
             }
             lastQuantizedTranslation = (qx, qy)
-            parent.write(gesture.translation)
+            if physicsStart != nil {
+              writePhysics(gesture.translation)
+            } else {
+              parent.write(gesture.translation)
+            }
           }
           .onEnded { gesture in
             if let prevTime = prevSampleTime {
@@ -600,7 +790,14 @@ struct DragStateKeysModifier: ViewModifier {
             activeDragStart = nil
             prevSampleTime = nil
             prevSampleTranslation = .zero
-            parent.write(gesture.translation)
+            var snapIndex = -1
+            if physicsStart != nil {
+              writePhysics(gesture.translation)
+              snapIndex = settle(gesture.translation, vx: velocityX, vy: velocityY)
+              physicsStart = nil
+            } else {
+              parent.write(gesture.translation)
+            }
             if parent.hasDragEnd {
               let ev = buildDragEvent(
                 startX: Double(gesture.startLocation.x),
@@ -612,7 +809,8 @@ struct DragStateKeysModifier: ViewModifier {
                 vx: velocityX,
                 vy: velocityY,
                 direction: direction,
-                swipeDistance: swipeDist
+                swipeDistance: swipeDist,
+                snapIndex: snapIndex
               )
               parent.dispatchEventTrigger?("onDragEnd", ev, direction)
             }

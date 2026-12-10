@@ -1480,6 +1480,15 @@ fn apply_single_modifier_step(
                 out.inner.attrs.push(("onLongPress".to_string(), format!("{{{handler}}}")));
             }
         }
+        // Gesture physics (STATE_SEMANTICS.md §31).
+        "dragBounds" | "snapPoints" | "releaseSpring" => {
+            crate::lower::gestures::lower_physics_modifier(
+                step.name,
+                step.args,
+                ctx,
+                &mut out.inner,
+            );
+        }
         "gesture" | "highPriorityGesture" | "simultaneousGesture" => {
             if let Some(g_expr) = args.first().map(|a| &a.value) {
                 lower_swiftui_gesture_expr(g_expr, ctx, hooks, &mut out.inner.attrs);
@@ -2536,6 +2545,9 @@ fn lower_swiftui_gesture_expr(
         let Some(tc) = step.trailing_closure else {
             continue;
         };
+        if crate::lower::gestures::lower_pinch_rotate(g_name, step.name, tc, ctx, hooks, attrs) {
+            continue;
+        }
         match (g_name, step.name) {
             ("DragGesture", "onChanged") => {
                 let mut g_ctx = ctx.clone();

@@ -54,6 +54,11 @@ from a functional prompt.
         bounce curves become a bouncy spring with an `AE2002` warning.
         Imperative `AnimationController` / `SpringSimulation` motion is not
         lowered.
+    -   **Gestures**: `GestureDetector(onPanUpdate: ..., onScaleUpdate: (d) =>
+        setState(() => scale = d.scale.clamp(0.5, 4.0)))` binds drag and pinch.
+        For carousels wrap it in `DragPhysics(minX:, maxX:, snapPointsX: [...],
+        snapIndexKey: 'page', child: ...)` from
+        `package:aether_flutter/gestures.dart`.
     -   Inside `setState(() { ... })`, both in-place collection/map/model
         mutations (`items.add(...)`, `items.removeAt(i)`, `items[i] = ...`,
         `items[i]['status'] = 'ACK'`, `task.done = !task.done`) and immutable

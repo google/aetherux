@@ -1568,7 +1568,7 @@ impl<'a> Lowerer<'a> {
         } else if let Some(JSXAttributeValue::ExpressionContainer(c)) = val_opt {
             if let Some(expr) = c.expression.as_expression() {
                 if is_event_handler_name(canonical_name) {
-                    if canonical_name == "onDrag" {
+                    if matches!(canonical_name, "onDrag" | "onPinch" | "onRotate") {
                         // `onDrag={(x, y) => { setX(x); setY(y); }}` is
                         // entirely expressed by `GestureConfig.drag_x_key` /
                         // `drag_y_key`: the web gesture plugin and the mobile
@@ -1616,11 +1616,27 @@ impl<'a> Lowerer<'a> {
                         // Written in place: replacing the whole GestureConfig
                         // here would erase an `on_long_press`/`on_double_tap`
                         // mirrored by an earlier attribute on the same node.
-                        if let Some(x_key) = setter_keys.get(0) {
-                            node.gesture_mut().set_drag_x_key(x_key);
-                        }
-                        if let Some(y_key) = setter_keys.get(1) {
-                            node.gesture_mut().set_drag_y_key(y_key);
+                        // `onPinch={(s) => setScale(s)}` and `onRotate={(deg) => setAngle(deg)}`
+                        // name `GestureConfig.scale_key` / `rotation_key` the same way (§31.4).
+                        match canonical_name {
+                            "onPinch" => {
+                                if let Some(k) = setter_keys.first() {
+                                    node.gesture_mut().set_scale_key(k);
+                                }
+                            }
+                            "onRotate" => {
+                                if let Some(k) = setter_keys.first() {
+                                    node.gesture_mut().set_rotation_key(k);
+                                }
+                            }
+                            _ => {
+                                if let Some(x_key) = setter_keys.first() {
+                                    node.gesture_mut().set_drag_x_key(x_key);
+                                }
+                                if let Some(y_key) = setter_keys.get(1) {
+                                    node.gesture_mut().set_drag_y_key(y_key);
+                                }
+                            }
                         }
                         if all_setters && !setter_keys.is_empty() {
                             return Ok(());
@@ -1981,6 +1997,25 @@ impl<'a> Lowerer<'a> {
     ) {
         let attr = StaticAttr { name, value, span_start };
         if self.apply_native_view_prop(node, attr) {
+            return;
+        }
+        // Gesture physics (STATE_SEMANTICS.md §31): bounds, snap points, release spring, scale
+        // limits and the scale / rotation / snap-index keys, written in place on the node's
+        // `GestureConfig` so drag keys from `onDrag` survive.
+        if aether_style_kv::gesture::is_gesture_attr(name) {
+            let outcome =
+                aether_style_kv::gesture::apply_gesture_attr(&mut node.gesture_mut(), name, value);
+            if let Some(outcome @ aether_style_kv::StyleKvOutcome::Rejected { .. }) = outcome {
+                let nid = node.id().to_string();
+                self.report_style_outcome(
+                    outcome,
+                    name,
+                    value,
+                    span_start,
+                    span_start + name.len() as u32,
+                    &nid,
+                );
+            }
             return;
         }
         // Mount / unmount transition endpoints (STATE_SEMANTICS.md §17.4): `enterFrom={{...}}`

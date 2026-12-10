@@ -213,6 +213,7 @@ mod diagnostics;
 mod element;
 mod endpoints;
 mod expr;
+mod gestures;
 mod graphics;
 mod handlers;
 mod hooks;

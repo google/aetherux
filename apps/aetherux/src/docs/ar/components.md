@@ -111,6 +111,20 @@ layout: "default"
     معالجات تحويم المؤشر الخاصة بسطح المكتب تحذيراً على الجوّال
     (`AE1014`)، كما يُصدر وجود عدة معالجات `onDragEnd` غير مدمجة على عقدة
     واحدة تحذيراً بالرمز `AE2114`.
+*   **فيزياء السحب والقرص والتدوير**: يقبل السحب المرتبط بالحالة
+    (`onDrag={(dx) => setX(dx)}`) الخاصية `dragBounds={{ minX: -600, maxX: 0 }}`
+    (بعد تجاوز الحد تتمدد القيمة كشريط مطاطي على منصات Apple وتتوقف عند الحد
+    على غيرها، أو حدّد `behavior: 'clamp' | 'rubberBand'`)، و
+    `snapPointsX={[0, -300, -600]}` / `snapPointsY`، و`snapIndexKey="page"`، و
+    `releaseSpring="spring(snappy)"`. عند الإفلات تنزلق القيمة بتباطؤ المنصة
+    نفسها ثم تعود بنابض إلى أقرب نقطة التقاط، ويصل `$event.snapIndex` إلى
+    `onDragEnd`. يربط `onPinch={(s) => setScale(s)}` (مع `minScale` /
+    `maxScale`) و`onRotate={(deg) => setAngle(deg)}` إيماءات الإصبعين. تحوّل
+    Compose كلاً من `detectTransformGestures` و`transformable` و
+    `Modifier.dragBounds` / `snapPoints` / `releaseSpring`، وتحوّل SwiftUI كلاً
+    من `MagnifyGesture` و`RotateGesture` و`.dragBounds` / `.snapPoints` /
+    `.releaseSpring`، وتحوّل Flutter كلاً من `GestureDetector(onScaleUpdate:)`
+    و`DragPhysics`. القيم غير الصالحة تُنتج `AE1067`.
 *   **تقييد المعدل والتأخيرات**: قيِّد معدل الأحداث عالية التردد أو اربط
     الانتقالات المؤقتة بشكل أصلي دون حظر خيط واجهة المستخدم عبر
     `Aether.debounce(ms, fn)` و`Aether.throttle(ms, fn)`

@@ -36,6 +36,7 @@ mod attrs;
 mod catalog_icon_paths;
 pub(crate) mod commands;
 pub(crate) mod entry;
+pub(crate) mod gestures;
 pub(crate) mod icon;
 mod lfh;
 mod loops;

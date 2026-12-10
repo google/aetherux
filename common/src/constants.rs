@@ -183,6 +183,7 @@ pub mod constants {
     pub const ATTR_DRAG_START: &str = "ae-drag-start";
     pub const ATTR_DRAG_X: &str = "ae-drag-x";
     pub const ATTR_DRAG_Y: &str = "ae-drag-y";
+    pub const ATTR_GESTURE: &str = "ae-gesture";
     pub const ATTR_DRAG_END: &str = "ae-drag-end";
     pub const ATTR_DRAG_ENTER: &str = "ae-drag-enter";
     pub const ATTR_DRAG_OVER: &str = "ae-drag-over";

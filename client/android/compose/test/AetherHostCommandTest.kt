@@ -1066,6 +1066,95 @@ class AetherHostCommandTest : AetherHostTestBase() {
   }
 
   /**
+   * Gesture physics replays `conformance/testdata/gesture_vectors.json` (§31) in both families:
+   * bounds (clamp / rubber band), fling projection, release targets and snap indices, and pinch
+   * limits. Android itself is the Material family.
+   */
+  @Test
+  fun gesturePhysicsMatchesTheSharedVectors() {
+    val suffix = "conformance/testdata/gesture_vectors.json"
+    val file =
+      listOf(File(suffix), File("../../$suffix"), File("../../../$suffix")).firstOrNull {
+        it.isFile
+      }
+        ?: System.getenv("TEST_SRCDIR")?.let { srcDir ->
+          File(srcDir).walkTopDown().firstOrNull {
+            it.isFile && it.path.replace('\\', '/').endsWith(suffix)
+          }
+        }
+        ?: File(suffix)
+    val v = org.json.JSONObject(file.readText())
+    val g = com.google.aetherux.render.GesturePhysics
+    assertThat(v.getJSONObject("platforms").getString("android")).isEqualTo("material")
+    val tol = v.getJSONObject("tolerance")
+    fun org.json.JSONObject.num(k: String): Double? = if (has(k) && !isNull(k)) getDouble(k) else null
+    val families = listOf("material" to false, "apple" to true)
+    val bounds = v.getJSONArray("bounds")
+    for (i in 0 until bounds.length()) {
+      val c = bounds.getJSONObject(i)
+      for ((name, apple) in families) {
+        val got =
+          g.applyBounds(
+            c.getDouble("value"),
+            c.num("min"),
+            c.num("max"),
+            c.getInt("behavior"),
+            c.num("coefficient"),
+            apple,
+          )
+        assertWithMessage("bounds $c $name")
+          .that(got)
+          .isWithin(tol.getDouble("position"))
+          .of(c.getJSONObject("expected").getDouble(name))
+      }
+    }
+    val projection = v.getJSONArray("projection")
+    for (i in 0 until projection.length()) {
+      val c = projection.getJSONObject(i)
+      for ((name, apple) in families) {
+        val got = c.getDouble("position") + g.flingDistance(c.getDouble("velocity"), apple)
+        assertWithMessage("projection $c $name")
+          .that(got)
+          .isWithin(tol.getDouble("projection"))
+          .of(c.getJSONObject("expected").getDouble(name))
+      }
+    }
+    val release = v.getJSONArray("release")
+    for (i in 0 until release.length()) {
+      val c = release.getJSONObject(i)
+      val pts = c.getJSONArray("snap_points").let { a -> List(a.length()) { a.getDouble(it).toFloat() } }
+      val indices = mutableListOf<Int>()
+      for ((name, apple) in families) {
+        val got =
+          g.releaseTarget(c.getDouble("position"), c.getDouble("velocity"), pts, c.num("min"), c.num("max"), apple)
+        val want = c.getJSONObject("expected").opt(name)
+        if (want == null || want == org.json.JSONObject.NULL) {
+          assertWithMessage("release $c $name").that(got).isNull()
+          continue
+        }
+        want as org.json.JSONObject
+        assertWithMessage("release $c $name").that(got).isNotNull()
+        assertWithMessage("release target $c $name")
+          .that(got!!.first)
+          .isWithin(tol.getDouble("position"))
+          .of(want.getDouble("target"))
+        val index = if (want.isNull("index")) -1 else want.getInt("index")
+        assertWithMessage("release index $c $name").that(got.second).isEqualTo(index)
+        indices += got.second
+      }
+      if (c.getBoolean("same_index")) assertThat(indices.distinct().size).isAtMost(1)
+    }
+    val pinch = v.getJSONArray("pinch")
+    for (i in 0 until pinch.length()) {
+      val c = pinch.getJSONObject(i)
+      assertWithMessage("pinch $c")
+        .that(g.pinchScale(c.getDouble("start"), c.getDouble("gesture_scale"), c.num("min"), c.num("max")))
+        .isWithin(1e-9)
+        .of(c.getDouble("expected"))
+    }
+  }
+
+  /**
    * Springs replay `conformance/testdata/spring_vectors.json` (§30): both platform families'
    * preset tables, spec resolution, sampled trajectories and settle times, plus the timing a spring
    * track resolves to and the Compose spec it animates with.

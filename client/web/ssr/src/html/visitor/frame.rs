@@ -1344,6 +1344,14 @@ impl<'a> SinglePassVisitor<'a> {
                     crate::escape_html(g.drag_y_key().to_str().unwrap_or(""))
                 ));
             }
+            // Bounds, snap points, release spring, pinch / rotate keys (§31).
+            if let Some(json) = crate::html::gestures::gesture_json(&g) {
+                action_attr.push_str(&format!(
+                    " {}=\"{}\"",
+                    ATTR_GESTURE,
+                    crate::escape_html(&json)
+                ));
+            }
         }
 
         for v in [node.component_props().get("haptic"), node.html_passthrough().get("haptic")]

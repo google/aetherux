@@ -40,6 +40,7 @@ const STUB_SOURCES: &[(&str, &str)] = &[
     ("share_plus.dart", include_str!("../lib/share_plus.dart")),
     ("localization.dart", include_str!("../lib/localization.dart")),
     ("media.dart", include_str!("../lib/media.dart")),
+    ("gestures.dart", include_str!("../lib/gestures.dart")),
     ("borders.dart", include_str!("../lib/borders.dart")),
     ("video_player.dart", include_str!("../lib/video_player.dart")),
     ("webview_flutter.dart", include_str!("../lib/webview_flutter.dart")),

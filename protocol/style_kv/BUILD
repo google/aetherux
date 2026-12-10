@@ -46,6 +46,7 @@ rust_library(
         "src/style_field.rs",
         "src/token_value.rs",
         "src/token_value_tests.rs",
+        "src/gesture.rs",
         "src/transition.rs",
     ],
     edition = "2021",
@@ -73,6 +74,7 @@ rust_test(
         "src/style_field.rs",
         "src/token_value.rs",
         "src/token_value_tests.rs",
+        "src/gesture.rs",
         "src/transition.rs",
     ],
     # `css_keyword_tables_match_proto` cross-checks the keyword tables against

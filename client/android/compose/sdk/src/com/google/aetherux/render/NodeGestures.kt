@@ -23,6 +23,10 @@ package com.google.aetherux.render
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.height
@@ -42,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -425,6 +430,7 @@ internal fun Modifier.applyNodeGesturesAndInert(
   liveDragTargetY: androidx.compose.runtime.MutableFloatState?,
   hasDragStartAction: Boolean = false,
   hasDragEndAction: Boolean = false,
+  physics: GesturePhysicsSpec? = null,
   hasTapAction: Boolean,
   hasDoubleTapAction: Boolean,
   hasLongPressAction: Boolean,
@@ -459,6 +465,7 @@ internal fun Modifier.applyNodeGesturesAndInert(
       val currentContext = if (lean && env != null) env.androidContext else LocalContext.current
       val engine = if (lean && env != null) env.engine else LocalEngine.current
       val isRtl = effectiveLayoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+      val reducedMotion = rememberSystemReducedMotion()
       layoutModifier =
         layoutModifier.then(
           Modifier.pointerInput(
@@ -469,6 +476,8 @@ internal fun Modifier.applyNodeGesturesAndInert(
             hasDragStartAction,
             hasDragEndAction,
             isRtl,
+            physics,
+            reducedMotion,
           ) {
             var accumulatedDragX = 0f
             var accumulatedDragY = 0f
@@ -483,6 +492,12 @@ internal fun Modifier.applyNodeGesturesAndInert(
             var velocityXDp = 0f
             var velocityYDp = 0f
             var lastMoveUptimeMs = 0L
+            // Gesture physics (STATE_SEMANTICS.md §31): the unbounded drag value, the release
+            // spring in flight, and the snap index a release chose.
+            var rawDragX = 0f
+            var rawDragY = 0f
+            var releaseJob: kotlinx.coroutines.Job? = null
+            var releaseSnapIndex = -1
             val buildDragEvent: (Boolean) -> InteractionEvent = { includeSwipeDir ->
               val absDx = kotlin.math.abs(totalDxDp)
               val absDy = kotlin.math.abs(totalDyDp)
@@ -498,7 +513,8 @@ internal fun Modifier.applyNodeGesturesAndInert(
                     node.dataAttribute(styleVp, "swipe-threshold-px")?.toFloatOrNull(),
                   )
                 }
-              InteractionEvent.of(
+              val fields =
+                InteractionEvent.of(
                 "x" to (currentPosPx.x / density).toDouble(),
                 "y" to (currentPosPx.y / density).toDouble(),
                 "startX" to (startPosPx.x / density).toDouble(),
@@ -513,6 +529,103 @@ internal fun Modifier.applyNodeGesturesAndInert(
                 "swipe_distance" to kotlin.math.max(absDx, absDy).toDouble(),
                 "is_rtl" to isRtl,
               )
+              if (releaseSnapIndex >= 0) {
+                InteractionEvent(fields.fields + ("snapIndex" to releaseSnapIndex.toDouble()))
+              } else {
+                fields
+              }
+            }
+            // Release (§31.3): each keyed axis springs from its released value and velocity to the
+            // snap point nearest its Material spline-decay projection, or back inside its bounds.
+            // The snap index is written at once; the values once per frame.
+            val settleRelease: () -> Unit = settle@{
+              val spec = physics ?: return@settle
+              if (!spec.settlesOnRelease) return@settle
+              val moves = mutableListOf<ReleaseMove>()
+              var snapIndex = -1
+              fun axis(key: String?, from: Float, v: Float, pts: List<Float>, lo: Float?, hi: Float?, x: Boolean) {
+                if (key.isNullOrEmpty()) return
+                val t =
+                  GesturePhysics.releaseTarget(
+                    from.toDouble(),
+                    v.toDouble(),
+                    pts,
+                    lo?.toDouble(),
+                    hi?.toDouble(),
+                  ) ?: return
+                if (t.second >= 0 && (snapIndex < 0 || x || spec.snapX.isEmpty())) {
+                  snapIndex = t.second
+                }
+                moves += ReleaseMove(key, from.toDouble(), t.first, v.toDouble())
+              }
+              axis(dragXKey, accumulatedDragX, velocityXDp, spec.snapX, spec.minX, spec.maxX, true)
+              axis(dragYKey, accumulatedDragY, velocityYDp, spec.snapY, spec.minY, spec.maxY, false)
+              releaseSnapIndex = snapIndex
+              val trusted = viewportState.isTrusted
+              val write: (String, Double) -> Unit = { key, value ->
+                stateStore.writeGatedState(
+                  key,
+                  formatDragDp(quantizeDragDp(value.toFloat())),
+                  StateWriteSource.LAYOUT_COMMAND,
+                  trusted,
+                )
+              }
+              val indexKey = spec.snapIndexKey
+              if (snapIndex >= 0 && indexKey != null) {
+                stateStore.writeGatedState(
+                  indexKey,
+                  snapIndex.toString(),
+                  StateWriteSource.LAYOUT_COMMAND,
+                  trusted,
+                )
+              }
+              if (moves.isEmpty()) {
+                onStateChanged?.invoke()
+                return@settle
+              }
+              if (reducedMotion) {
+                moves.forEach { write(it.key, it.to) }
+                onStateChanged?.invoke()
+                return@settle
+              }
+              val params = spec.releaseParams()
+              releaseJob =
+                dragScope.launch {
+                  val plans =
+                    moves.map { m ->
+                      val travel = m.to - m.from
+                      val v0 = if (kotlin.math.abs(travel) > 1e-6) m.v / travel else 0.0
+                      Triple(m, v0, SpringMath.settleMs(params, v0))
+                    }
+                  val hasClock =
+                    coroutineContext[androidx.compose.runtime.MonotonicFrameClock] != null
+                  val startNanos = System.nanoTime()
+                  while (true) {
+                    if (hasClock) {
+                      androidx.compose.runtime.withFrameNanos {}
+                    } else {
+                      kotlinx.coroutines.delay(16L)
+                    }
+                    val ms = (System.nanoTime() - startNanos) / 1_000_000.0
+                    var done = true
+                    stateStore.beginBatch()
+                    try {
+                      for ((m, v0, settle) in plans) {
+                        val travel = m.to - m.from
+                        if (kotlin.math.abs(travel) <= 1e-6 || ms >= settle) {
+                          write(m.key, m.to)
+                        } else {
+                          done = false
+                          write(m.key, m.from + travel * SpringMath.state(params, v0, ms / 1000.0).first)
+                        }
+                      }
+                    } finally {
+                      stateStore.commitBatch()
+                    }
+                    onStateChanged?.invoke()
+                    if (done) break
+                  }
+                }
             }
             val flushDragKeys: (Boolean) -> Unit = flush@{ force ->
               val qx = if (dragXKey != null) quantizeDragDp(accumulatedDragX) else Float.NaN
@@ -572,6 +685,10 @@ internal fun Modifier.applyNodeGesturesAndInert(
                 velocityXDp = 0f
                 velocityYDp = 0f
                 lastMoveUptimeMs = android.os.SystemClock.uptimeMillis()
+                releaseSnapIndex = -1
+                // A new touch catches a release spring in flight.
+                releaseJob?.cancel()
+                releaseJob = null
                 if (dragXKey != null || dragYKey != null) {
                   val trusted = viewportState.isTrusted
                   val currentX =
@@ -584,6 +701,8 @@ internal fun Modifier.applyNodeGesturesAndInert(
                     else 0f
                   accumulatedDragX = currentX
                   accumulatedDragY = currentY
+                  rawDragX = currentX
+                  rawDragY = currentY
                   lastWrittenX = quantizeDragDp(currentX)
                   lastWrittenY = quantizeDragDp(currentY)
                   committedDragX?.let { it.floatValue = lastWrittenX }
@@ -624,6 +743,10 @@ internal fun Modifier.applyNodeGesturesAndInert(
                   committedDragX?.let { it.floatValue = Float.NaN }
                   committedDragY?.let { it.floatValue = Float.NaN }
                   onStateChanged?.invoke()
+                  // A cancelled drag still settles back inside its bounds, without a fling.
+                  velocityXDp = 0f
+                  velocityYDp = 0f
+                  settleRelease()
                 }
               },
               onDragEnd = {
@@ -638,6 +761,14 @@ internal fun Modifier.applyNodeGesturesAndInert(
                   committedDragY?.let { it.floatValue = Float.NaN }
                   onStateChanged?.invoke()
                 }
+                // A pointer that rested before lifting has no release velocity.
+                if (
+                  android.os.SystemClock.uptimeMillis() - lastMoveUptimeMs > SWIPE_VELOCITY_STALE_MS
+                ) {
+                  velocityXDp = 0f
+                  velocityYDp = 0f
+                }
+                if (dragXKey != null || dragYKey != null) settleRelease()
                 if (hasDragEndAction) {
                   // A pointer that rested before lifting has no release velocity: the last
                   // sampled move is stale, so a slow drag-and-hold never reads as a fling.
@@ -705,8 +836,32 @@ internal fun Modifier.applyNodeGesturesAndInert(
                 velocityXDp = if (velocityXDp == 0f) instVx else velocityXDp * 0.4f + instVx * 0.6f
                 velocityYDp = if (velocityYDp == 0f) instVy else velocityYDp * 0.4f + instVy * 0.6f
                 if (dragXKey != null || dragYKey != null) {
-                  accumulatedDragX += stepDxDp
-                  accumulatedDragY += stepDyDp
+                  val spec = physics
+                  if (spec != null && spec.hasBounds) {
+                    rawDragX += stepDxDp
+                    rawDragY += stepDyDp
+                    accumulatedDragX =
+                      GesturePhysics.applyBounds(
+                          rawDragX.toDouble(),
+                          spec.minX?.toDouble(),
+                          spec.maxX?.toDouble(),
+                          spec.behavior,
+                          spec.coefficient?.toDouble(),
+                        )
+                        .toFloat()
+                    accumulatedDragY =
+                      GesturePhysics.applyBounds(
+                          rawDragY.toDouble(),
+                          spec.minY?.toDouble(),
+                          spec.maxY?.toDouble(),
+                          spec.behavior,
+                          spec.coefficient?.toDouble(),
+                        )
+                        .toFloat()
+                  } else {
+                    accumulatedDragX += stepDxDp
+                    accumulatedDragY += stepDyDp
+                  }
                   liveDragTargetX?.let { it.floatValue = accumulatedDragX }
                   liveDragTargetY?.let { it.floatValue = accumulatedDragY }
                   if (!frameFlushScheduled) {
@@ -726,6 +881,67 @@ internal fun Modifier.applyNodeGesturesAndInert(
                 }
               },
             )
+          }
+        )
+    }
+
+    val pinchSpec = physics?.takeIf { it.scaleKey != null || it.rotationKey != null }
+    if (pinchSpec != null) {
+      val onStateChanged =
+        if (lean && env != null) env.onStateChanged else LocalOnStateStoreChanged.current
+      layoutModifier =
+        layoutModifier.then(
+          Modifier.pointerInput(node.handle, styleVp, pinchSpec) {
+            // Pinch and rotate (STATE_SEMANTICS.md §31.4): only while two or more fingers are
+            // down, so a one-finger drag on the same node keeps working; the scale multiplies the
+            // key's value at the second touch, and the rotation adds degrees.
+            val trusted = viewportState.isTrusted
+            fun read(key: String?, fallback: Double): Double =
+              key?.let { stateStore.getState(controlReadKey(it, trusted))?.toDoubleOrNull() }
+                ?: fallback
+            awaitEachGesture {
+              awaitFirstDown(requireUnconsumed = false)
+              var startScale = Double.NaN
+              var startRotation = 0.0
+              var zoom = 1.0
+              var rotation = 0.0
+              while (true) {
+                val event = awaitPointerEvent()
+                if (event.changes.none { it.pressed }) break
+                if (event.changes.count { it.pressed } < 2) continue
+                if (startScale.isNaN()) {
+                  startScale = read(pinchSpec.scaleKey, 1.0)
+                  startRotation = read(pinchSpec.rotationKey, 0.0)
+                }
+                zoom *= event.calculateZoom().toDouble()
+                rotation += event.calculateRotation().toDouble()
+                pinchSpec.scaleKey?.let {
+                  val s =
+                    GesturePhysics.pinchScale(
+                      startScale,
+                      zoom,
+                      pinchSpec.minScale?.toDouble(),
+                      pinchSpec.maxScale?.toDouble(),
+                    )
+                  stateStore.writeGatedState(
+                    it,
+                    formatDragDp(kotlin.math.round(s.toFloat() * 1000f) / 1000f),
+                    StateWriteSource.LAYOUT_COMMAND,
+                    trusted,
+                  )
+                }
+                pinchSpec.rotationKey?.let {
+                  stateStore.writeGatedState(
+                    it,
+                    formatDragDp(quantizeDragDp((startRotation + rotation).toFloat())),
+                    StateWriteSource.LAYOUT_COMMAND,
+                    trusted,
+                  )
+                }
+                onStateChanged?.invoke()
+                event.changes.forEach { if (it.positionChanged()) it.consume() }
+              }
+            }
           }
         )
     }

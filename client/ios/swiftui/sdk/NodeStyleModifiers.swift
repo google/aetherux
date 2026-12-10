@@ -1448,7 +1448,8 @@ extension NodeRenderer {
             hasDragEnd: !isDraggableNode && hasDragEndAction,
             isRtl: effectiveLayoutDirection == .rightToLeft,
             swipeThresholdDp: swipeThresholdDp,
-            dispatchEventTrigger: dispatchPointerDragTrigger
+            dispatchEventTrigger: dispatchPointerDragTrigger,
+            physics: hasGesturesOrDrag ? node.gesturePhysicsSpec(vp: vp) : nil
           )
         )
         .concat(

@@ -906,6 +906,8 @@ fn parse_c_node_accessors() -> Vec<AccessorEntry> {
                             | "styled_runs"
                             | "hit_regions"
                             | "polygon"
+                            | "snap_points_x"
+                            | "snap_points_y"
                     ) {
                         *last = stripped.to_string();
                         is_count = true;

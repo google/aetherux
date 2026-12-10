@@ -81,6 +81,13 @@ component from a functional prompt.
         arguments (or `MaterialTheme.motionScheme.*Spec()`) so each platform
         uses its native motion; `keyframes` and `infiniteRepeatable` specs
         warn with `AE2002` and are dropped.
+    -   **Gestures**: `detectTransformGestures { _, pan, zoom, rotation -> }`
+        (or `transformable`) writing `offsetX += pan.x`, `scale = (scale *
+        zoom).coerceIn(0.5f, 4f)`, and `angle += rotation` binds drag, pinch,
+        and rotation. For carousels and sheets add `Modifier.dragBounds(...)`,
+        `Modifier.snapPoints(x = listOf(...), indexKey = "page")`, and
+        optionally `Modifier.releaseSpring(spring())` instead of
+        `anchoredDraggable` (an `AE2002` warning).
     -   Use standard `Icon(Icons.Default.<Name>, contentDescription = ...,
         modifier = Modifier.size(20.dp))` (or `Icons.Outlined.*`,
         `Icons.Rounded.*`, `Icons.Sharp.*`, `Icons.AutoMirrored.*` across both

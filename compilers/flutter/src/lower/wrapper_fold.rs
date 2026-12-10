@@ -56,6 +56,14 @@ pub struct FoldedWrapperProps {
     /// `enterFrom` / `exitTo` object literals (STATE_SEMANTICS.md §17.4).
     pub enter_from: Option<String>,
     pub exit_to: Option<String>,
+    /// The state an `onScaleUpdate` assigns from the gesture's scale, and its `.clamp` limits
+    /// (STATE_SEMANTICS.md §31.4).
+    pub pinch_state: Option<String>,
+    pub min_scale: Option<f64>,
+    pub max_scale: Option<f64>,
+    /// `DragPhysics` (`package:aether_flutter/gestures.dart`, §31): TSX attribute values for
+    /// `dragBounds`, `snapPointsX`, `snapPointsY` and `snapIndexKey`.
+    pub drag_physics: Vec<(String, String)>,
 }
 
 impl FoldedWrapperProps {
@@ -93,6 +101,7 @@ pub const SINGLE_CHILD_WRAPPERS: &[&str] = &[
     "ConstrainedBox",
     "DecoratedBox",
     "GestureDetector",
+    "DragPhysics",
     "InkWell",
     "Ink",
     "Ink.image",
@@ -667,6 +676,9 @@ pub fn apply_wrapper_props(wrapper: &WidgetNode, out: &mut FoldedWrapperProps) {
                 apply_alignment_styles_code(alignment, out);
             }
         }
+        "DragPhysics" => {
+            out.drag_physics = crate::lower::gestures::drag_physics_attrs(&wrapper.named_args);
+        }
         "GestureDetector" | "InkWell" => {
             if let Some(tap) =
                 wrapper.named_args.get("onTap").or_else(|| wrapper.named_args.get("onTapDown"))
@@ -696,6 +708,15 @@ pub fn apply_wrapper_props(wrapper: &WidgetNode, out: &mut FoldedWrapperProps) {
                 if out.on_click.is_none() {
                     out.on_click = Some(down_cb.to_string());
                 }
+            }
+            if let Some((state, lo, hi)) = wrapper
+                .named_args
+                .get("onScaleUpdate")
+                .and_then(|cb| crate::lower::gestures::scale_target(&cb.to_string()))
+            {
+                out.pinch_state = Some(state);
+                out.min_scale = lo;
+                out.max_scale = hi;
             }
             if let Some(dr) = wrapper.named_args.get("draggable") {
                 out.draggable = Some(dr.to_string());

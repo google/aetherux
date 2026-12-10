@@ -1087,8 +1087,12 @@ pub fn compute_node_flags_and_typography_with_style_flags(
         || node_type == 22 // NODE_TYPE_NATIVE_VIEW
         || is_builtin_component(node_type);
     let has_anim_trigger = node.has_animation() && !node.animation().trigger_state_key().is_empty();
+    // Drag, pinch and rotation keys (STATE_SEMANTICS.md §31) all read their start value from state.
     let has_drag_keys = node.has_gesture()
-        && (!node.gesture().drag_x_key().is_empty() || !node.gesture().drag_y_key().is_empty());
+        && (!node.gesture().drag_x_key().is_empty()
+            || !node.gesture().drag_y_key().is_empty()
+            || !node.gesture().scale_key().is_empty()
+            || !node.gesture().rotation_key().is_empty());
 
     if (flags & RENDER_FLAG_HAS_REACTIVE_BINDINGS) != 0
         || is_state_reading_control

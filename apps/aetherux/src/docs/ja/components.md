@@ -123,6 +123,21 @@ Aether はアイコンを静的に解決するため、モバイルバンドル�
     （`AE1011`）、デスクトップ専用のポインタホバーハンドラは
     モバイルで警告を出し（`AE1014`）、1 つのノードに未統合の
     `onDragEnd` ハンドラが複数ある場合は `AE2114` の警告が出ます。
+*   **ドラッグの物理挙動、ピンチ、回転**: 状態に結び付けたドラッグ
+    (`onDrag={(dx) => setX(dx)}`) には `dragBounds={{ minX: -600, maxX: 0 }}`
+    (限界を超えると Apple プラットフォームではラバーバンド、それ以外では
+    止まります。`behavior: 'clamp' | 'rubberBand'` で指定も可能)、
+    `snapPointsX={[0, -300, -600]}` / `snapPointsY`、`snapIndexKey="page"`、
+    `releaseSpring="spring(snappy)"` を指定できます。指を離すと値はプラット
+    フォーム自身の減速でフリングし、最も近いスナップポイントへスプリングで
+    移動します。`$event.snapIndex` は `onDragEnd` に渡されます。
+    `onPinch={(s) => setScale(s)}` (`minScale` / `maxScale` 付き) と
+    `onRotate={(deg) => setAngle(deg)}` は 2 本指のジェスチャーを結び付けます。
+    Compose は `detectTransformGestures`、`transformable`、
+    `Modifier.dragBounds` / `snapPoints` / `releaseSpring` を、SwiftUI は
+    `MagnifyGesture`、`RotateGesture`、`.dragBounds` / `.snapPoints` /
+    `.releaseSpring` を、Flutter は `GestureDetector(onScaleUpdate:)` と
+    `DragPhysics` を変換します。不正な値は `AE1067` になります。
 *   **レート制限と遅延**: `Aether.debounce(ms, fn)`、
     `Aether.throttle(ms, fn)`、`Aether.delayed(ms, fn)`
     （Compose では `debounce(fn, ms)`、`throttle(fn, ms)`、
