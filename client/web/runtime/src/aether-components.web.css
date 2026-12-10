@@ -324,3 +324,108 @@ dialog.ae-sheet[open]::before {
   from { transform: translateY(100%); }
   to { transform: translateY(0); }
 }
+
+/* Collapsing header (STATE_SEMANTICS.md §13): a scroll view's first child drawn as the
+   platform's app bar. Material 3 metrics (Large 152, Medium 112, Small 64 dp, toolbar row
+   64 dp) by default, iOS large-title metrics (96 / 44 dp) when the page follows an Apple
+   host (`data-ae-platform-style="apple"`). The header is sticky with a negative `top`, so it
+   scrolls up until only the toolbar row is left without any script; the row itself is
+   sticky inside it. The runtime sets `--ae-ch-f` (the collapsed fraction) for the title
+   cross-fade, `--ae-ch-top` for an enter-always header, and snaps. */
+.ae-ch {
+  --ae-ch-e: 152px;
+  --ae-ch-c: 64px;
+  position: sticky;
+  top: calc(var(--ae-ch-c) - var(--ae-ch-e));
+  z-index: 3;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  height: var(--ae-ch-e);
+  box-sizing: border-box;
+  background: var(--color-surface, Canvas);
+  color: var(--color-text, CanvasText);
+  font-family: var(--font-sans);
+}
+.ae-ch-medium { --ae-ch-e: 112px; }
+.ae-ch-small { --ae-ch-e: var(--ae-ch-c); }
+.ae-ch-pinned { top: 0; }
+/* Without script an enter-always header scrolls away; the runtime brings it back. */
+.ae-ch-enter { top: var(--ae-ch-top, calc(-1 * var(--ae-ch-e))); }
+.ae-ch-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--ae-ch-c);
+  padding: 0 16px;
+  box-sizing: border-box;
+  background: inherit;
+}
+.ae-ch-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.ae-ch-inline,
+.ae-ch-bar .ae-ch-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 400;
+}
+.ae-ch-bar > .ae-ch-inline { opacity: clamp(0, calc(var(--ae-ch-f, 0) * 4 - 3), 1); }
+.ae-ch > .ae-ch-title {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 16px 28px;
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 400;
+  opacity: clamp(0, calc(1 - var(--ae-ch-f, 0) * 2), 1);
+}
+.ae-ch-medium > .ae-ch-title { padding-bottom: 24px; font-size: 24px; line-height: 32px; }
+.ae-ch-title > * { font: inherit; color: inherit; }
+:root[data-ae-platform-style="apple"] .ae-ch { --ae-ch-e: 96px; --ae-ch-c: 44px; }
+:root[data-ae-platform-style="apple"] .ae-ch-small { --ae-ch-e: 44px; }
+:root[data-ae-platform-style="apple"] .ae-ch-inline,
+:root[data-ae-platform-style="apple"] .ae-ch-bar .ae-ch-title {
+  text-align: center;
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 600;
+}
+:root[data-ae-platform-style="apple"] .ae-ch > .ae-ch-title {
+  padding: 0 16px 8px;
+  font-size: 34px;
+  line-height: 41px;
+  font-weight: 700;
+}
+/* Where the browser runs scroll-driven animations, the cross-fade follows the scroll off
+   the main thread too (and works without script). */
+@supports (animation-timeline: scroll()) {
+  .ae-ch-exit > .ae-ch-bar > .ae-ch-inline {
+    animation: ae-ch-show linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: calc((var(--ae-ch-e) - var(--ae-ch-c)) * 0.75)
+      calc(var(--ae-ch-e) - var(--ae-ch-c));
+  }
+  .ae-ch-exit > .ae-ch-title {
+    animation: ae-ch-hide linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: 0 calc((var(--ae-ch-e) - var(--ae-ch-c)) * 0.5);
+  }
+}
+@keyframes ae-ch-show { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ae-ch-hide { from { opacity: 1; } to { opacity: 0; } }

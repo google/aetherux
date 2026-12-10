@@ -1873,3 +1873,98 @@ fn test_tier12_attributes_are_emitted_exactly_once() {
         );
     }
 }
+
+/// A collapsing header (STATE_SEMANTICS.md §13): the container's header renders
+/// once, inside the scroll view that follows it, as the sticky app bar (title as
+/// a heading in the large region, a toolbar-size copy in the bar, actions at the
+/// bar's trailing end), and the scroll view carries the runtime config.
+#[test]
+fn test_collapsing_header_renders_the_first_child_as_an_app_bar() {
+    use layout_rust_proto::{CollapseBehavior, CollapsingHeaderVariant, NodeType, UINode};
+    let registry = crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development);
+    let frozen = registry.freeze();
+    let text = |id: &str, value: &str| {
+        let mut n = UINode::new();
+        n.set_id(id);
+        n.set_type(NodeType::Text);
+        n.set_text_value(value);
+        n
+    };
+    let render =
+        |variant: CollapsingHeaderVariant, behavior: CollapseBehavior, snap: Option<bool>| {
+            let mut container = UINode::new();
+            container.set_id("screen");
+            container.set_type(NodeType::Box);
+            let mut cfg = container.collapsing_header_mut();
+            cfg.set_variant(variant);
+            cfg.set_behavior(behavior);
+            cfg.set_collapsed_fraction_key("inboxCollapsed");
+            if let Some(s) = snap {
+                cfg.set_snap(s);
+            }
+            let mut bar = UINode::new();
+            bar.set_id("bar");
+            bar.set_type(NodeType::AppBar);
+            bar.children_mut().push(text("title", "Inbox"));
+            let mut search = UINode::new();
+            search.set_id("search");
+            search.set_type(NodeType::Button);
+            search.set_text_value("Search");
+            bar.children_mut().push(search);
+            let mut scroll = UINode::new();
+            scroll.set_id("inbox");
+            scroll.set_type(NodeType::ScrollView);
+            scroll.children_mut().push(text("row_1", "First message"));
+            container.children_mut().push(bar);
+            container.children_mut().push(scroll);
+            let mut screen = layout_rust_proto::UIScreen::new();
+            screen.set_screen_id("inbox");
+            screen.set_root(container);
+            transcode_upb_screen_direct(
+                &screen,
+                "/inbox",
+                "/_aether/styles/aether.css",
+                "hash",
+                "{}",
+                true,
+                &frozen,
+            )
+            .unwrap()
+            .shell_root_html
+        };
+
+    let html = render(CollapsingHeaderVariant::Unspecified, CollapseBehavior::Unspecified, None);
+    assert!(
+        html.contains(
+            "ae-collapsing-header=\"{&quot;b&quot;:1,&quot;k&quot;:&quot;inboxCollapsed&quot;,&quot;s&quot;:true}\""
+        ),
+        "{html}"
+    );
+    let scroll = html.find("id=\"inbox\"").expect(&html);
+    let header =
+        html.find("<header id=\"bar\" class=\"ae-ch ae-ch-large ae-ch-exit\">").expect(&html);
+    assert!(scroll < header, "the header is inside the scroll view: {html}");
+    assert_eq!(html.matches("Search").count(), 1, "the header renders once: {html}");
+    let bar = html.find("<div class=\"ae-ch-bar\"><span class=\"ae-ch-inline\" aria-hidden=\"true\">Inbox</span>").expect(&html);
+    let actions = html.find("<div class=\"ae-ch-actions\">").expect(&html);
+    let search = html.find("Search").expect(&html);
+    let title =
+        html.find("<div class=\"ae-ch-title\" role=\"heading\" aria-level=\"1\">").expect(&html);
+    let end = html.find("</header>").expect(&html);
+    let row = html.find("First message").expect(&html);
+    assert!(header < bar && bar < actions && actions < search && search < title, "{html}");
+    assert!(title < end && end < row, "{html}");
+
+    let small = render(CollapsingHeaderVariant::Small, CollapseBehavior::EnterAlways, Some(false));
+    assert!(small.contains("class=\"ae-ch ae-ch-small ae-ch-enter\""), "{small}");
+    assert!(small.contains("&quot;b&quot;:2"), "{small}");
+    assert!(small.contains("&quot;s&quot;:false"), "{small}");
+    // A small header keeps its title in the bar and has no copy.
+    assert!(!small.contains("ae-ch-inline"), "{small}");
+    assert!(
+        small.contains("<div class=\"ae-ch-bar\"><div class=\"ae-ch-title\" role=\"heading\""),
+        "{small}"
+    );
+    let pinned = render(CollapsingHeaderVariant::Medium, CollapseBehavior::Pinned, None);
+    assert!(pinned.contains("class=\"ae-ch ae-ch-medium ae-ch-pinned\""), "{pinned}");
+}
