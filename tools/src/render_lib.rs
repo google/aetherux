@@ -230,6 +230,9 @@ pub struct RenderSession {
     /// The release velocity (dp/s) of the drag being replayed: zero for `drag`, the authored one
     /// for `fling` (STATE_SEMANTICS.md §31.3).
     release_velocity: std::cell::Cell<(f32, f32)>,
+    /// Each collapsing header's last `(offset, height)` (STATE_SEMANTICS.md §13), by its scroll
+    /// view's handle, so an enter-always header follows the scroll delta across `scroll` steps.
+    header_state: RefCell<HashMap<NodeHandle, (f32, f32)>>,
 }
 
 /// A script action that threw (an event handler or a lifecycle action).
@@ -658,6 +661,7 @@ impl RenderSession {
             script_errors: RefCell::new(Vec::new()),
             known_state_keys: RefCell::new(known_state_keys),
             release_velocity: std::cell::Cell::new((0.0, 0.0)),
+            header_state: RefCell::new(HashMap::new()),
         };
         let mount_res_ids = session.store.registered_resource_ids_to_fetch_on_mount();
         if !mount_res_ids.is_empty() {
@@ -1828,10 +1832,21 @@ impl RenderSession {
         let Some(tree) = self.viewport.current_render_tree() else {
             return Ok(false);
         };
+        // The collapsing header container whose scroll view `h` is (its second child).
+        let header_of = |h: NodeHandle| {
+            let parent = tree.parent(h);
+            tree.node(parent)
+                .filter(|p| {
+                    p.has_collapsing_header()
+                        && tree.child_count(parent) >= 2
+                        && tree.child(parent, 1) == h
+                })
+                .map(|p| p.collapsing_header())
+        };
         let linked = |h: NodeHandle| {
             tree.node(h).is_some_and(|n| {
                 !n.scroll_offset_key().is_empty() || !n.scroll_progress_key().is_empty()
-            })
+            }) || header_of(h).is_some()
         };
         let handle = if target == "*" {
             let mut stack = vec![tree.root()];
@@ -1865,6 +1880,33 @@ impl RenderSession {
         }
         if let (false, Some(_)) = (progress_key.is_empty(), extent_dp) {
             let _ = self.viewport.apply_state_float_handles(progress_key, f64::from(progress));
+        }
+        // A collapsing header (§13): its height follows the offset (and, for enter-always, the
+        // delta from the last step); the collapsed fraction is written like a scroll-linked key.
+        if let (Some(cfg), Some(h)) = (handle.and_then(header_of), handle) {
+            use aether_common::collapsing_header as ch;
+            let apple = self.gesture_family() == aether_common::spring::PlatformFamily::Apple;
+            let behavior = match i32::from(cfg.behavior()) {
+                0 => ch::BEHAVIOR_EXIT_UNTIL_COLLAPSED,
+                b => b,
+            };
+            let (expanded, collapsed) = ch::header_metrics(i32::from(cfg.variant()), apple);
+            let (last_offset, last_height) =
+                self.header_state.borrow().get(&h).copied().unwrap_or((0.0, expanded));
+            let height = ch::header_height(
+                behavior,
+                expanded,
+                collapsed,
+                offset,
+                last_height,
+                offset - last_offset,
+            );
+            self.header_state.borrow_mut().insert(h, (offset, height));
+            let key = cfg.collapsed_fraction_key().to_str().unwrap_or("").to_string();
+            if !key.is_empty() {
+                let f = ch::collapsed_fraction(behavior, expanded, collapsed, height);
+                let _ = self.viewport.apply_state_float_handles(key, f64::from(f));
+            }
         }
         flush_state_changes(&self.store, &self.viewport, &self.engine);
         self.run_lifecycle_passes();
@@ -3675,5 +3717,49 @@ export default function Feed() {
         assert!(session.scroll_to("*", -20.0, None).expect("scrolls"));
         assert_eq!(session.state_number("offset", -1.0), 0.0);
         assert!(!session.scroll_to("missing", 10.0, None).expect("no view"));
+    }
+
+    /// A collapsing header's scroll view (§13) is scrollable by id, and each step writes the
+    /// collapsed fraction from the platform family's metrics; an enter-always header follows the
+    /// delta between steps.
+    #[test]
+    fn scroll_step_writes_the_collapsed_fraction() {
+        let src = |behavior: &str| {
+            format!(
+                r#"
+export default function Inbox() {{
+  const collapsed = useCollapsedFraction('inbox');
+  return (
+    <CollapsingHeader id="inbox" behavior="{behavior}">
+      <AppBar><Text style={{{{ opacity: 1 - collapsed }}}}>Inbox</Text></AppBar>
+      <ScrollView id="list"><Text>Row</Text></ScrollView>
+    </CollapsingHeader>
+  );
+}}
+"#
+            )
+        };
+        let pb = aether_compiler::compile_str(&src("exitUntilCollapsed")).expect("compiles");
+        let mut session =
+            RenderSession::from_pb_bytes(&pb, RenderOptions::default()).expect("session");
+        // Android metrics (152 / 64 dp): 44 dp of scroll is half the collapse.
+        assert!(session.scroll_to("list", 44.0, None).expect("scrolls"));
+        assert_eq!(session.state_number("collapsed", -1.0), 0.5);
+        assert!(session.scroll_to("list", 500.0, None).expect("scrolls"));
+        assert_eq!(session.state_number("collapsed", -1.0), 1.0);
+        let apple = RenderOptions { platform: RenderPlatform::Ios, ..RenderOptions::default() };
+        let mut session = RenderSession::from_pb_bytes(&pb, apple).expect("session");
+        // iOS metrics (96 / 44 dp): 26 dp is half.
+        assert!(session.scroll_to("list", 26.0, None).expect("scrolls"));
+        assert_eq!(session.state_number("collapsed", -1.0), 0.5);
+
+        let pb = aether_compiler::compile_str(&src("enterAlways")).expect("compiles");
+        let mut session =
+            RenderSession::from_pb_bytes(&pb, RenderOptions::default()).expect("session");
+        assert!(session.scroll_to("list", 400.0, None).expect("scrolls"));
+        assert_eq!(session.state_number("collapsed", -1.0), 1.0);
+        // Back by 44 dp: a two-row bar comes back from its toolbar row by half.
+        assert!(session.scroll_to("list", 356.0, None).expect("scrolls"));
+        assert_eq!(session.state_number("collapsed", -1.0), 0.5);
     }
 }
