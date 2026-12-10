@@ -201,6 +201,9 @@ Widget wrapWithNodeGestures({
   });
   final panActions = matching(const <String>{'onPan', 'pan'});
   final pinchActions = matching(const <String>{'onPinch', 'pinch'});
+  // Once per gesture, when the fingers lift (§31.4).
+  final pinchEndActions = matching(const <String>{'onPinchEnd'});
+  final rotateEndActions = matching(const <String>{'onRotateEnd'});
   final dragEnterActions = matching(const <String>{'onDragEnter', 'dragenter'});
   final dragOverActions = matching(const <String>{'onDragOver', 'dragover'});
   final dragLeaveActions = matching(const <String>{'onDragLeave', 'dragleave'});
@@ -220,6 +223,8 @@ Widget wrapWithNodeGestures({
       swipeActions.isNotEmpty ||
       panActions.isNotEmpty ||
       pinchActions.isNotEmpty ||
+      pinchEndActions.isNotEmpty ||
+      rotateEndActions.isNotEmpty ||
       (physics?.hasPinchOrRotation ?? false);
 
   if (!isDropZone && !needsPointerGesture) {
@@ -259,6 +264,8 @@ Widget wrapWithNodeGestures({
     swipeActions: swipeActions,
     panActions: panActions,
     pinchActions: pinchActions,
+    pinchEndActions: pinchEndActions,
+    rotateEndActions: rotateEndActions,
     dragEnterActions: dragEnterActions,
     dragOverActions: dragOverActions,
     dragLeaveActions: dragLeaveActions,
@@ -284,6 +291,8 @@ final class _NodeGestureHost extends StatefulWidget {
     required this.swipeActions,
     required this.panActions,
     required this.pinchActions,
+    this.pinchEndActions = const <ClientAction>[],
+    this.rotateEndActions = const <ClientAction>[],
     required this.dragEnterActions,
     required this.dragOverActions,
     required this.dragLeaveActions,
@@ -306,6 +315,8 @@ final class _NodeGestureHost extends StatefulWidget {
   final List<ClientAction> swipeActions;
   final List<ClientAction> panActions;
   final List<ClientAction> pinchActions;
+  final List<ClientAction> pinchEndActions;
+  final List<ClientAction> rotateEndActions;
   final List<ClientAction> dragEnterActions;
   final List<ClientAction> dragOverActions;
   final List<ClientAction> dragLeaveActions;
@@ -328,6 +339,11 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
   double _rawDy = 0.0;
   double? _pinchStartScale;
   double _pinchStartRotation = 0.0;
+  // Whether this gesture had two fingers down, and its last focal point.
+  bool _pinched = false;
+  Offset _pinchFocal = Offset.zero;
+  // The node's laid-out size at drag start: the rubber band's dimension.
+  Size _dragSize = Size.zero;
   Ticker? _releaseTicker;
   List<(String, double, double, double, int)> _releasePlans = const [];
   SpringParams? _releaseSpring;
@@ -429,6 +445,7 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
   /// keys' current values.
   void _beginPhysicsDrag() {
     _releaseTicker?.stop();
+    _dragSize = context.size ?? Size.zero;
     _snapIndex = -1;
     _rawDx = _readNumber(widget.dragXKey, 0);
     _rawDy = _readNumber(widget.dragYKey, 0);
@@ -448,6 +465,7 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
       behavior: spec.behavior,
       coefficient: spec.coefficient,
       apple: _apple,
+      dimension: _dragSize.width,
     );
     _cumDy = GesturePhysics.applyBounds(
       _rawDy,
@@ -456,6 +474,7 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
       behavior: spec.behavior,
       coefficient: spec.coefficient,
       apple: _apple,
+      dimension: _dragSize.height,
     );
   }
 
@@ -556,14 +575,16 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
     }
     final ms = elapsed.inMicroseconds / 1000.0;
     var done = true;
+    final scaleKey = widget.physics?.scaleKey ?? '';
     for (final (key, from, to, v0, settle) in _releasePlans) {
       final travel = to - from;
+      final decimals = key == scaleKey ? 3 : 1;
       if (travel.abs() <= 1e-6 || ms >= settle) {
-        _writeNumber(key, to);
+        _writeNumber(key, to, decimals: decimals);
       } else {
         done = false;
         final (x, _) = SpringMath.state(spring, v0, ms / 1000);
-        _writeNumber(key, from + travel * x);
+        _writeNumber(key, from + travel * x, decimals: decimals);
       }
     }
     if (done) {
@@ -572,19 +593,25 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
   }
 
   void _writePinch(ScaleUpdateDetails details) {
+    if (details.pointerCount < 2) {
+      return;
+    }
+    _pinched = true;
+    _pinchFocal = details.localFocalPoint;
     final spec = widget.physics;
-    if (spec == null || !spec.hasPinchOrRotation || details.pointerCount < 2) {
+    if (spec == null || !spec.hasPinchOrRotation) {
       return;
     }
     final startScale = _pinchStartScale ??= _readNumber(spec.scaleKey, 1);
     if (spec.scaleKey.isNotEmpty) {
       _writeNumber(
         spec.scaleKey,
-        GesturePhysics.pinchScale(
+        GesturePhysics.boundedScale(
           startScale,
           details.scale,
           min: spec.minScale,
           max: spec.maxScale,
+          behavior: spec.transformBehavior,
         ),
         decimals: 3,
       );
@@ -592,8 +619,83 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
     if (spec.rotationKey.isNotEmpty) {
       _writeNumber(
         spec.rotationKey,
-        _pinchStartRotation + details.rotation * 180 / math.pi,
+        GesturePhysics.boundedRotation(
+          _pinchStartRotation,
+          details.rotation * 180 / math.pi,
+          min: spec.minRotation,
+          max: spec.maxRotation,
+          behavior: spec.transformBehavior,
+        ),
       );
+    }
+  }
+
+  /// The fingers lifted (§31.4): a scale or rotation past its limit springs
+  /// back on the release spring (alongside any drag release), then
+  /// `onPinchEnd` / `onRotateEnd` run once with the settled values and the
+  /// last focal point.
+  void _finishPinch() {
+    if (!_pinched) {
+      return;
+    }
+    _pinched = false;
+    final spec = widget.physics ?? const GesturePhysicsSpec();
+    final apple = _apple;
+    final spring = spec.releaseParams(apple: apple);
+    final plans = <(String, double, double, double, int)>[];
+    double settle(String key, double fallback, double? lo, double? hi) {
+      final from = _readNumber(key, fallback);
+      final to = key.isEmpty
+          ? null
+          : GesturePhysics.transformSettleTarget(from, min: lo, max: hi);
+      if (to == null) {
+        return from;
+      }
+      plans.add((key, from, to, 0.0, SpringMath.settleMs(spring, 0.0)));
+      return to;
+    }
+
+    final scale = settle(spec.scaleKey, 1, spec.minScale, spec.maxScale);
+    final rotation = settle(
+      spec.rotationKey,
+      0,
+      spec.minRotation,
+      spec.maxRotation,
+    );
+    if (plans.isNotEmpty) {
+      final reduceMotion =
+          MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+      if (reduceMotion) {
+        for (final (key, _, to, _, _) in plans) {
+          _writeNumber(key, to, decimals: key == spec.scaleKey ? 3 : 1);
+        }
+      } else {
+        final running = _releaseTicker?.isActive ?? false;
+        _releasePlans = running ? [..._releasePlans, ...plans] : plans;
+        _releaseSpring = spring;
+        final ticker = _releaseTicker ??= createTicker(_onReleaseTick);
+        if (!running) {
+          ticker.start();
+        }
+      }
+    }
+    final event = <String, Object?>{
+      'scale': scale,
+      'rotation': rotation,
+      'focalX': _pinchFocal.dx.roundToDouble(),
+      'focalY': _pinchFocal.dy.roundToDouble(),
+    };
+    if (widget.pinchEndActions.isNotEmpty) {
+      widget.onFireActions(widget.pinchEndActions, <String, Object?>{
+        'type': 'onPinchEnd',
+        ...event,
+      });
+    }
+    if (widget.rotateEndActions.isNotEmpty) {
+      widget.onFireActions(widget.rotateEndActions, <String, Object?>{
+        'type': 'onRotateEnd',
+        ...event,
+      });
     }
   }
 
@@ -640,6 +742,8 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
   Widget build(BuildContext context) {
     final usesScale =
         widget.pinchActions.isNotEmpty ||
+        widget.pinchEndActions.isNotEmpty ||
+        widget.rotateEndActions.isNotEmpty ||
         (widget.physics?.hasPinchOrRotation ?? false);
     final usesPan =
         !usesScale &&
@@ -662,6 +766,7 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
           _cumDx = 0.0;
           _cumDy = 0.0;
           final spec = widget.physics;
+          _pinched = false;
           if (spec != null) {
             _beginPhysicsDrag();
             _pinchStartScale = null;
@@ -712,6 +817,7 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
           final vx = details.velocity.pixelsPerSecond.dx;
           final vy = details.velocity.pixelsPerSecond.dy;
           _finishGesture(vx: vx, vy: vy);
+          _finishPinch();
         },
         child: widget.child,
       );

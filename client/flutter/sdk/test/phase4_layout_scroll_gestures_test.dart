@@ -46,6 +46,7 @@ import 'dart:io';
 
 import 'package:aether_flutter_devtools/aether_flutter_devtools.dart';
 import 'package:aether_flutter/aether_flutter.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -720,6 +721,7 @@ void main() {
             behavior: (c['behavior']! as num).toInt(),
             coefficient: od(c['coefficient']),
             apple: apple,
+            dimension: od(c['dimension']),
           );
           final want = d((c['expected']! as Map<String, Object?>)[name]);
           expect(got, closeTo(want, d(tol['position'])), reason: '$c $name');
@@ -780,6 +782,74 @@ void main() {
           ),
           closeTo(d(c['expected']), 1e-9),
         );
+      }
+      for (final raw in v['transform']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        for (final (name, _) in families) {
+          final behavior = (c['behavior']! as num).toInt();
+          final got = c['kind'] == 'scale'
+              ? GesturePhysics.boundedScale(
+                  d(c['start']),
+                  d(c['delta']),
+                  min: od(c['min']),
+                  max: od(c['max']),
+                  behavior: behavior,
+                )
+              : GesturePhysics.boundedRotation(
+                  d(c['start']),
+                  d(c['delta']),
+                  min: od(c['min']),
+                  max: od(c['max']),
+                  behavior: behavior,
+                );
+          final want =
+              (c['expected']! as Map<String, Object?>)[name]!
+                  as Map<String, Object?>;
+          expect(
+            got,
+            closeTo(d(want['value']), d(tol['transform'])),
+            reason: '$c $name',
+          );
+          expect(
+            GesturePhysics.transformSettleTarget(
+              got,
+              min: od(c['min']),
+              max: od(c['max']),
+            ),
+            od(want['settle']),
+            reason: '$c $name',
+          );
+        }
+      }
+    });
+
+    test('fling projection matches Flutter\'s own scroll simulations', () {
+      // §31.3: the shared formula against the native fling helpers, so a
+      // drift in either shows up here. Clamping (Android) is Android's spline
+      // decay; Bouncing (iOS) is UIScrollView's 0.998/ms deceleration.
+      for (final v in <double>[300, 1000, 3000, 8000]) {
+        final clamping = ClampingScrollSimulation(position: 0, velocity: v);
+        final material = GesturePhysics.flingDistance(v, apple: false);
+        // ignore: avoid_print
+        print(
+          'FLING material v=$v shared=${material.toStringAsFixed(2)} '
+          'flutter=${clamping.x(60).toStringAsFixed(2)}',
+        );
+        expect(clamping.x(60), closeTo(material, material.abs() * 0.02 + 1));
+        final bouncing = BouncingScrollSimulation(
+          position: 0,
+          velocity: v,
+          leadingExtent: -1e9,
+          trailingExtent: 1e9,
+          spring: SpringDescription.withDampingRatio(mass: 0.5, stiffness: 100),
+        );
+        final apple = GesturePhysics.flingDistance(v, apple: true);
+        // ignore: avoid_print
+        print(
+          'FLING apple v=$v shared=${apple.toStringAsFixed(2)} '
+          'flutter=${bouncing.x(60).toStringAsFixed(2)}',
+        );
+        expect(bouncing.x(60), closeTo(apple, apple.abs() * 0.02 + 1));
       }
     });
 
