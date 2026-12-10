@@ -32,8 +32,11 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import com.google.aetherux.protocol.ComponentVariant
 import com.google.aetherux.protocol.NodeType
@@ -1395,6 +1398,70 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
           .setFlexShrink(0f)
       )
     }
+
+  /**
+   * A collapsing header (§13) is a Material 3 large top app bar over the container's scroll view:
+   * the title and action render in the bar, the header renders once, and a swipe up collapses it
+   * (the collapsed fraction reaches the state key), while a swipe back down expands it again.
+   */
+  @Test
+  fun collapsingHeaderIsAMaterialLargeTopAppBarThatCollapsesWithTheScroll() {
+    val stateStore =
+      render(
+        uiNode("inbox_screen", NodeType.NODE_TYPE_BOX) { box ->
+          box.setLayoutStyle(
+            com.google.aetherux.protocol.LayoutStyle.newBuilder().setHeight(dpValue(600f))
+          )
+          box.setCollapsingHeader(
+            com.google.aetherux.protocol.CollapsingHeader.newBuilder()
+              .setVariant(
+                com.google.aetherux.protocol.CollapsingHeaderVariant
+                  .COLLAPSING_HEADER_VARIANT_LARGE
+              )
+              .setCollapsedFractionKey("inboxCollapsed")
+              .setSnap(false)
+          )
+          box.addChildren(
+            uiNode("inbox_bar", NodeType.NODE_TYPE_APP_BAR) { bar ->
+              bar.addChildren(uiNode("inbox_title", NodeType.NODE_TYPE_TEXT) { it.setTextValue("Inbox") })
+              bar.addChildren(
+                uiNode("inbox_search", NodeType.NODE_TYPE_BUTTON) { it.setTextValue("Search") }
+              )
+            }
+          )
+          box.addChildren(
+            uiNode("inbox_list", NodeType.NODE_TYPE_SCROLL_VIEW) { sv ->
+              sv.setLayoutStyle(verticalStyle())
+              for (i in 0 until 40) {
+                sv.addChildren(
+                  uiNode("inbox_row_$i", NodeType.NODE_TYPE_TEXT) {
+                    it.setTextValue("Message $i")
+                    it.setLayoutStyle(
+                      com.google.aetherux.protocol.LayoutStyle.newBuilder()
+                        .setHeight(dpValue(60f))
+                        .setFlexShrink(0f)
+                    )
+                  }
+                )
+              }
+            }
+          )
+        }
+      )
+    composeTestRule.onNodeWithText("Inbox").assertExists()
+    composeTestRule.onNodeWithText("Search").assertExists()
+    assertThat(composeTestRule.onAllNodesWithText("Search").fetchSemanticsNodes()).hasSize(1)
+    assertThat(stateStore.getState("inboxCollapsed")).isEqualTo("0")
+    composeTestRule.onNodeWithText("Message 3").performTouchInput { swipeUp() }
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("inboxCollapsed")?.toFloat()).isGreaterThan(0f)
+    repeat(3) { composeTestRule.onRoot().performTouchInput { swipeUp() } }
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("inboxCollapsed")?.toFloat()).isEqualTo(1f)
+    repeat(6) { composeTestRule.onRoot().performTouchInput { swipeDown() } }
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("inboxCollapsed")).isEqualTo("0")
+  }
 
   /**
    * A lazy view far below the screen waits; an `eager` one beside it loads at mount. Scrolling the

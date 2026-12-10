@@ -527,6 +527,21 @@ internal fun RenderBoxNode(
   navigationListener: NavigationListener?,
   env: LeanRenderEnv? = null,
 ) {
+  // A collapsing header's container (STATE_SEMANTICS.md §13) is a Material 3 top app bar over
+  // its scroll view.
+  if (isCollapsingHeaderContainer(node, vp)) {
+    RenderCollapsingHeaderContainer(
+      node = node,
+      vp = vp,
+      layoutModifier = layoutModifier,
+      viewportState = viewportState,
+      stateStore = stateStore,
+      layoutCache = layoutCache,
+      navigationListener = navigationListener,
+      env = env,
+    )
+    return
+  }
   val lean = PerfFlags.leanComposeNode
   // `<details>` / `<meter>` are typed BOXes with a semantic tag (and an a11y role,
   // so lean slots carry RENDER_FLAG_HAS_A11Y_PROPS).
