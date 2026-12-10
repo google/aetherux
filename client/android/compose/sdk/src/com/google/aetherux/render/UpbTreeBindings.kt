@@ -272,6 +272,8 @@ internal const val CANVAS_ACTION_ON_DRAG_END: Int = 1 shl 6
 internal const val CANVAS_ACTION_ON_DROP: Int = 1 shl 7
 /** A visibility trigger (`onVisible`, `onHidden`, ...; STATE_SEMANTICS.md §11). */
 internal const val CANVAS_ACTION_VISIBILITY: Int = 1 shl 8
+/** `onPinchEnd` / `onRotateEnd` (STATE_SEMANTICS.md §31.4). */
+internal const val CANVAS_ACTION_ON_TRANSFORM_END: Int = 1 shl 9
 
 /**
  * Scans the node's action triggers in a single pass and returns a packed `CANVAS_ACTION_*` bitmask
@@ -323,6 +325,8 @@ private fun canvasActionTriggerBit(trigger: String): Int =
     "onDwellCancel",
     "onActive",
     "onInactive" -> CANVAS_ACTION_VISIBILITY
+    "onPinchEnd",
+    "onRotateEnd" -> CANVAS_ACTION_ON_TRANSFORM_END
     else -> 0
   }
 

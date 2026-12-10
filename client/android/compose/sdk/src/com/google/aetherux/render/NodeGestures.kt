@@ -25,6 +25,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -431,6 +432,7 @@ internal fun Modifier.applyNodeGesturesAndInert(
   hasDragStartAction: Boolean = false,
   hasDragEndAction: Boolean = false,
   physics: GesturePhysicsSpec? = null,
+  hasTransformEndAction: Boolean = false,
   hasTapAction: Boolean,
   hasDoubleTapAction: Boolean,
   hasLongPressAction: Boolean,
@@ -498,6 +500,8 @@ internal fun Modifier.applyNodeGesturesAndInert(
             var rawDragY = 0f
             var releaseJob: kotlinx.coroutines.Job? = null
             var releaseSnapIndex = -1
+            var dimXDp = 0f
+            var dimYDp = 0f
             val buildDragEvent: (Boolean) -> InteractionEvent = { includeSwipeDir ->
               val absDx = kotlin.math.abs(totalDxDp)
               val absDy = kotlin.math.abs(totalDyDp)
@@ -591,40 +595,7 @@ internal fun Modifier.applyNodeGesturesAndInert(
               val params = spec.releaseParams()
               releaseJob =
                 dragScope.launch {
-                  val plans =
-                    moves.map { m ->
-                      val travel = m.to - m.from
-                      val v0 = if (kotlin.math.abs(travel) > 1e-6) m.v / travel else 0.0
-                      Triple(m, v0, SpringMath.settleMs(params, v0))
-                    }
-                  val hasClock =
-                    coroutineContext[androidx.compose.runtime.MonotonicFrameClock] != null
-                  val startNanos = System.nanoTime()
-                  while (true) {
-                    if (hasClock) {
-                      androidx.compose.runtime.withFrameNanos {}
-                    } else {
-                      kotlinx.coroutines.delay(16L)
-                    }
-                    val ms = (System.nanoTime() - startNanos) / 1_000_000.0
-                    var done = true
-                    stateStore.beginBatch()
-                    try {
-                      for ((m, v0, settle) in plans) {
-                        val travel = m.to - m.from
-                        if (kotlin.math.abs(travel) <= 1e-6 || ms >= settle) {
-                          write(m.key, m.to)
-                        } else {
-                          done = false
-                          write(m.key, m.from + travel * SpringMath.state(params, v0, ms / 1000.0).first)
-                        }
-                      }
-                    } finally {
-                      stateStore.commitBatch()
-                    }
-                    onStateChanged?.invoke()
-                    if (done) break
-                  }
+                  runReleaseSprings(moves, params, stateStore, write) { onStateChanged?.invoke() }
                 }
             }
             val flushDragKeys: (Boolean) -> Unit = flush@{ force ->
@@ -686,6 +657,9 @@ internal fun Modifier.applyNodeGesturesAndInert(
                 velocityYDp = 0f
                 lastMoveUptimeMs = android.os.SystemClock.uptimeMillis()
                 releaseSnapIndex = -1
+                // The node's laid-out size: the rubber band's dimension (§31.2).
+                dimXDp = size.width / density
+                dimYDp = size.height / density
                 // A new touch catches a release spring in flight.
                 releaseJob?.cancel()
                 releaseJob = null
@@ -847,6 +821,7 @@ internal fun Modifier.applyNodeGesturesAndInert(
                           spec.maxX?.toDouble(),
                           spec.behavior,
                           spec.coefficient?.toDouble(),
+                          dimension = dimXDp.toDouble(),
                         )
                         .toFloat()
                     accumulatedDragY =
@@ -856,6 +831,7 @@ internal fun Modifier.applyNodeGesturesAndInert(
                           spec.maxY?.toDouble(),
                           spec.behavior,
                           spec.coefficient?.toDouble(),
+                          dimension = dimYDp.toDouble(),
                         )
                         .toFloat()
                   } else {
@@ -885,61 +861,152 @@ internal fun Modifier.applyNodeGesturesAndInert(
         )
     }
 
-    val pinchSpec = physics?.takeIf { it.scaleKey != null || it.rotationKey != null }
+    val pinchSpec =
+      (physics ?: if (hasTransformEndAction) GesturePhysicsSpec() else null)?.takeIf {
+        it.scaleKey != null || it.rotationKey != null || hasTransformEndAction
+      }
     if (pinchSpec != null) {
       val onStateChanged =
         if (lean && env != null) env.onStateChanged else LocalOnStateStoreChanged.current
+      val pinchScope =
+        env?.coroutineScope ?: LocalViewportCoroutineScope.current ?: rememberCoroutineScope()
+      val namespace = if (lean && env != null) env.activeNamespace else LocalActiveNamespace.current
+      val activePath = if (lean && env != null) env.activePath else LocalActivePath.current
+      val currentContext = if (lean && env != null) env.androidContext else LocalContext.current
+      val engine = if (lean && env != null) env.engine else LocalEngine.current
+      val reducedMotion = rememberSystemReducedMotion()
       layoutModifier =
         layoutModifier.then(
-          Modifier.pointerInput(node.handle, styleVp, pinchSpec) {
+          Modifier.pointerInput(node.handle, styleVp, pinchSpec, reducedMotion) {
             // Pinch and rotate (STATE_SEMANTICS.md §31.4): only while two or more fingers are
             // down, so a one-finger drag on the same node keeps working; the scale multiplies the
-            // key's value at the second touch, and the rotation adds degrees.
+            // key's value at the second touch, and the rotation adds degrees. Past a limit the
+            // value rubber-bands (or clamps); when the fingers lift it springs back inside, and
+            // `onPinchEnd` / `onRotateEnd` run once.
             val trusted = viewportState.isTrusted
+            var settleJob: kotlinx.coroutines.Job? = null
             fun read(key: String?, fallback: Double): Double =
               key?.let { stateStore.getState(controlReadKey(it, trusted))?.toDoubleOrNull() }
                 ?: fallback
+            fun writeScale(key: String, s: Double) =
+              stateStore.writeGatedState(
+                key,
+                formatDragDp(kotlin.math.round(s.toFloat() * 1000f) / 1000f),
+                StateWriteSource.LAYOUT_COMMAND,
+                trusted,
+              )
+            fun writeRotation(key: String, d: Double) =
+              stateStore.writeGatedState(
+                key,
+                formatDragDp(quantizeDragDp(d.toFloat())),
+                StateWriteSource.LAYOUT_COMMAND,
+                trusted,
+              )
             awaitEachGesture {
               awaitFirstDown(requireUnconsumed = false)
               var startScale = Double.NaN
               var startRotation = 0.0
               var zoom = 1.0
               var rotation = 0.0
+              var focal = androidx.compose.ui.geometry.Offset.Zero
               while (true) {
                 val event = awaitPointerEvent()
-                if (event.changes.none { it.pressed }) break
-                if (event.changes.count { it.pressed } < 2) continue
+                if (event.changes.count { it.pressed } < 2) {
+                  if (!startScale.isNaN() || event.changes.none { it.pressed }) break
+                  continue
+                }
                 if (startScale.isNaN()) {
+                  settleJob?.cancel()
                   startScale = read(pinchSpec.scaleKey, 1.0)
                   startRotation = read(pinchSpec.rotationKey, 0.0)
                 }
                 zoom *= event.calculateZoom().toDouble()
                 rotation += event.calculateRotation().toDouble()
+                focal = event.calculateCentroid(useCurrent = true)
                 pinchSpec.scaleKey?.let {
-                  val s =
-                    GesturePhysics.pinchScale(
+                  writeScale(
+                    it,
+                    GesturePhysics.boundedScale(
                       startScale,
                       zoom,
                       pinchSpec.minScale?.toDouble(),
                       pinchSpec.maxScale?.toDouble(),
-                    )
-                  stateStore.writeGatedState(
-                    it,
-                    formatDragDp(kotlin.math.round(s.toFloat() * 1000f) / 1000f),
-                    StateWriteSource.LAYOUT_COMMAND,
-                    trusted,
+                      pinchSpec.transformBehavior,
+                    ),
                   )
                 }
                 pinchSpec.rotationKey?.let {
-                  stateStore.writeGatedState(
+                  writeRotation(
                     it,
-                    formatDragDp(quantizeDragDp((startRotation + rotation).toFloat())),
-                    StateWriteSource.LAYOUT_COMMAND,
-                    trusted,
+                    GesturePhysics.boundedRotation(
+                      startRotation,
+                      rotation,
+                      pinchSpec.minRotation?.toDouble(),
+                      pinchSpec.maxRotation?.toDouble(),
+                      pinchSpec.transformBehavior,
+                    ),
                   )
                 }
                 onStateChanged?.invoke()
                 event.changes.forEach { if (it.positionChanged()) it.consume() }
+              }
+              if (startScale.isNaN()) return@awaitEachGesture
+              // The fingers lifted: spring back inside the limits, then report once.
+              val moves = mutableListOf<ReleaseMove>()
+              fun settle(key: String?, fallback: Double, lo: Float?, hi: Float?): Double {
+                val from = read(key, fallback)
+                val to =
+                  GesturePhysics.transformSettleTarget(from, lo?.toDouble(), hi?.toDouble())
+                    ?: return from
+                if (key != null) moves += ReleaseMove(key, from, to, 0.0)
+                return to
+              }
+              val scale = settle(pinchSpec.scaleKey, 1.0, pinchSpec.minScale, pinchSpec.maxScale)
+              val angle =
+                settle(pinchSpec.rotationKey, 0.0, pinchSpec.minRotation, pinchSpec.maxRotation)
+              if (moves.isNotEmpty()) {
+                val write: (String, Double) -> Unit = { key, v ->
+                  if (key == pinchSpec.scaleKey) writeScale(key, v) else writeRotation(key, v)
+                }
+                if (reducedMotion) {
+                  moves.forEach { write(it.key, it.to) }
+                  onStateChanged?.invoke()
+                } else {
+                  settleJob =
+                    pinchScope.launch {
+                      runReleaseSprings(moves, pinchSpec.releaseParams(), stateStore, write) {
+                        onStateChanged?.invoke()
+                      }
+                    }
+                }
+              }
+              if (hasTransformEndAction) {
+                val fields =
+                  mapOf(
+                    "scale" to scale,
+                    "rotation" to angle,
+                    "focalX" to kotlin.math.round(focal.x / density).toDouble(),
+                    "focalY" to kotlin.math.round(focal.y / density).toDouble(),
+                  )
+                for (trigger in listOf("onPinchEnd", "onRotateEnd")) {
+                  val action =
+                    node.findProtoAction(styleVp, trigger, viewportState = viewportState) ?: continue
+                  handleProtoAction(
+                    action = action,
+                    stateStore = stateStore,
+                    viewportState = viewportState,
+                    scope = pinchScope,
+                    navigationListener = navigationListener,
+                    layoutCache = layoutCache,
+                    namespace = namespace,
+                    context = currentContext,
+                    onStateChanged = onStateChanged,
+                    engine = engine,
+                    currentPath = activePath,
+                    actionKey = "$tapNodeId:$trigger",
+                    event = InteractionEvent(fields + ("type" to trigger)),
+                  )
+                }
               }
             }
           }

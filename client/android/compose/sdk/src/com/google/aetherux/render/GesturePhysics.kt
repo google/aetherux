@@ -39,6 +39,9 @@ internal data class GesturePhysicsSpec(
   val rotationKey: String? = null,
   val minScale: Float? = null,
   val maxScale: Float? = null,
+  val minRotation: Float? = null,
+  val maxRotation: Float? = null,
+  val transformBehavior: Int = 0,
 ) {
   /** Whether a release can move the drag keys (bounds or snap points). */
   val settlesOnRelease: Boolean
@@ -52,6 +55,53 @@ internal data class GesturePhysicsSpec(
 
 /** One keyed axis of a release (§31.3): its key, released value, target and velocity (dp/s). */
 internal data class ReleaseMove(val key: String, val from: Double, val to: Double, val v: Double)
+
+/**
+ * Springs every [moves] key from its value and velocity to its target on [params], writing each
+ * frame's values in one batch through [write], then calling [onFrame] (§31.3, §31.4).
+ */
+internal suspend fun runReleaseSprings(
+  moves: List<ReleaseMove>,
+  params: SpringMath.Params,
+  stateStore: StateStore,
+  write: (String, Double) -> Unit,
+  onFrame: () -> Unit,
+) {
+  val plans =
+    moves.map { m ->
+      val travel = m.to - m.from
+      val v0 = if (abs(travel) > 1e-6) m.v / travel else 0.0
+      Triple(m, v0, SpringMath.settleMs(params, v0))
+    }
+  val hasClock =
+    kotlin.coroutines.coroutineContext[androidx.compose.runtime.MonotonicFrameClock] != null
+  val startNanos = System.nanoTime()
+  while (true) {
+    if (hasClock) {
+      androidx.compose.runtime.withFrameNanos {}
+    } else {
+      kotlinx.coroutines.delay(16L)
+    }
+    val ms = (System.nanoTime() - startNanos) / 1_000_000.0
+    var done = true
+    stateStore.beginBatch()
+    try {
+      for ((m, v0, settle) in plans) {
+        val travel = m.to - m.from
+        if (abs(travel) <= 1e-6 || ms >= settle) {
+          write(m.key, m.to)
+        } else {
+          done = false
+          write(m.key, m.from + travel * SpringMath.state(params, v0, ms / 1000.0).first)
+        }
+      }
+    } finally {
+      stateStore.commitBatch()
+    }
+    onFrame()
+    if (done) break
+  }
+}
 
 /** The [GesturePhysicsSpec] of [this] node, `null` when it sets no physics. */
 internal fun UpbNode.gesturePhysicsSpec(vp: Long): GesturePhysicsSpec? {
@@ -106,6 +156,9 @@ internal fun UpbNode.gesturePhysicsSpec(vp: Long): GesturePhysicsSpec? {
     rotationKey = rotationKey,
     minScale = if (hasGestureMinScale(vp)) gestureMinScale(vp) else null,
     maxScale = if (hasGestureMaxScale(vp)) gestureMaxScale(vp) else null,
+    minRotation = if (hasGestureMinRotation(vp)) gestureMinRotation(vp) else null,
+    maxRotation = if (hasGestureMaxRotation(vp)) gestureMaxRotation(vp) else null,
+    transformBehavior = gestureTransformBehavior(vp),
   )
 }
 
@@ -133,6 +186,15 @@ internal object GesturePhysics {
       else -> apple
     }
 
+  /**
+   * The rubber band's dimension (§31.2): the node's size along the axis measured at drag start
+   * ([measured], dp), else the bounds' span, else the default.
+   */
+  fun rubberBandDimension(measured: Double?, min: Double?, max: Double?): Double =
+    measured?.takeIf { it.isFinite() && it >= 1.0 }
+      ?: if (min != null && max != null && max - min >= 1.0) max - min
+      else DEFAULT_RUBBER_BAND_DIMENSION
+
   /** The presented value of a drag whose unbounded value is [raw] (§31.2). */
   fun applyBounds(
     raw: Double,
@@ -141,11 +203,27 @@ internal object GesturePhysics {
     behavior: Int,
     coefficient: Double?,
     apple: Boolean = false,
+    dimension: Double? = null,
+  ): Double =
+    bounded(
+      raw,
+      min,
+      max,
+      isRubberBand(behavior, apple),
+      coefficient,
+      rubberBandDimension(dimension, min, max),
+    )
+
+  private fun bounded(
+    raw: Double,
+    min: Double?,
+    max: Double?,
+    rubber: Boolean,
+    coefficient: Double?,
+    d: Double,
   ): Double {
-    val rubber = isRubberBand(behavior, apple)
     val c =
       coefficient?.takeIf { it.isFinite() && it > 0.0 } ?: DEFAULT_RUBBER_BAND_COEFFICIENT
-    val d = if (min != null && max != null && max - min >= 1.0) max - min else DEFAULT_RUBBER_BAND_DIMENSION
     fun band(x: Double) = (1.0 - 1.0 / (x * c / d + 1.0)) * d
     if (min != null && raw < min) return if (rubber) min - band(min - raw) else min
     if (max != null && raw > max) return if (rubber) max + band(raw - max) else max
@@ -210,4 +288,51 @@ internal object GesturePhysics {
     if (min != null) s = max(s, min)
     return s
   }
+
+  val SCALE_RUBBER_BAND_DIMENSION = ln(2.0)
+  const val ROTATION_RUBBER_BAND_DIMENSION = 90.0
+
+  /**
+   * Whether `transform_behavior` rubber-bands pinch and rotation (§31.4): only an explicit clamp
+   * clamps, in either family, as both platforms' photo viewers over-scale and spring back.
+   */
+  fun isTransformRubberBand(behavior: Int): Boolean = behavior != CLAMP
+
+  /** A pinch's presented scale (§31.4), rubber-banded in log space. */
+  fun boundedScale(
+    start: Double,
+    gestureScale: Double,
+    min: Double?,
+    max: Double?,
+    behavior: Int,
+  ): Double {
+    val s = start * gestureScale
+    if (!isTransformRubberBand(behavior)) return pinchScale(start, gestureScale, min, max)
+    if (s.isNaN() || s <= 0.0) return min ?: s
+    val lo = min?.takeIf { it > 0.0 }?.let { ln(it) }
+    val hi = max?.takeIf { it > 0.0 }?.let { ln(it) }
+    val d = if (lo != null && hi != null && hi - lo > 1e-6) hi - lo else SCALE_RUBBER_BAND_DIMENSION
+    return exp(bounded(ln(s), lo, hi, true, null, d))
+  }
+
+  /** A rotation's presented angle in degrees (§31.4). */
+  fun boundedRotation(
+    start: Double,
+    gestureDegrees: Double,
+    min: Double?,
+    max: Double?,
+    behavior: Int,
+  ): Double {
+    val d = if (min != null && max != null && max - min >= 1.0) max - min
+      else ROTATION_RUBBER_BAND_DIMENSION
+    return bounded(start + gestureDegrees, min, max, isTransformRubberBand(behavior), null, d)
+  }
+
+  /** The limit a pinch or rotation springs back to, or `null` (§31.4). */
+  fun transformSettleTarget(value: Double, min: Double?, max: Double?): Double? =
+    when {
+      min != null && value < min -> min
+      max != null && value > max -> max
+      else -> null
+    }
 }

@@ -1101,6 +1101,7 @@ class AetherHostCommandTest : AetherHostTestBase() {
             c.getInt("behavior"),
             c.num("coefficient"),
             apple,
+            dimension = c.num("dimension"),
           )
         assertWithMessage("bounds $c $name")
           .that(got)
@@ -1151,6 +1152,30 @@ class AetherHostCommandTest : AetherHostTestBase() {
         .that(g.pinchScale(c.getDouble("start"), c.getDouble("gesture_scale"), c.num("min"), c.num("max")))
         .isWithin(1e-9)
         .of(c.getDouble("expected"))
+    }
+    // Pinch / rotation bounds and their settle targets (§31.4), per family.
+    val transform = v.getJSONArray("transform")
+    for (i in 0 until transform.length()) {
+      val c = transform.getJSONObject(i)
+      for ((name, _) in families) {
+        val start = c.getDouble("start")
+        val delta = c.getDouble("delta")
+        val behavior = c.getInt("behavior")
+        val got =
+          if (c.getString("kind") == "scale") {
+            g.boundedScale(start, delta, c.num("min"), c.num("max"), behavior)
+          } else {
+            g.boundedRotation(start, delta, c.num("min"), c.num("max"), behavior)
+          }
+        val want = c.getJSONObject("expected").getJSONObject(name)
+        assertWithMessage("transform $c $name")
+          .that(got)
+          .isWithin(tol.getDouble("transform"))
+          .of(want.getDouble("value"))
+        assertWithMessage("transform settle $c $name")
+          .that(g.transformSettleTarget(got, c.num("min"), c.num("max")))
+          .isEqualTo(want.num("settle"))
+      }
     }
   }
 
