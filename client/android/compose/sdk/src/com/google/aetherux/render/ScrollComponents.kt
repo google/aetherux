@@ -120,17 +120,27 @@ internal fun RenderScrollViewNode(
     } else {
       layoutModifier
     }
-  RenderScrollViewNodeContent(
-    node = node,
-    vp = vp,
-    layoutModifier = faded,
-    contentPaddingModifier = contentPaddingModifier,
-    viewportState = viewportState,
-    stateStore = stateStore,
-    layoutCache = layoutCache,
-    navigationListener = navigationListener,
-    env = env,
-  )
+  // Scroll transitions (STATE_SEMANTICS.md §13) of the content measure against this viewport.
+  val horizontal = (node.directionStr(vp) ?: "vertical") == "horizontal"
+  val rtl =
+    androidx.compose.ui.platform.LocalLayoutDirection.current ==
+      androidx.compose.ui.unit.LayoutDirection.Rtl
+  val transitionViewport = remember(horizontal, rtl) { ScrollTransitionViewport(horizontal, rtl) }
+  androidx.compose.runtime.CompositionLocalProvider(
+    LocalScrollTransitionViewport provides transitionViewport
+  ) {
+    RenderScrollViewNodeContent(
+      node = node,
+      vp = vp,
+      layoutModifier = faded.scrollTransitionViewport(transitionViewport),
+      contentPaddingModifier = contentPaddingModifier,
+      viewportState = viewportState,
+      stateStore = stateStore,
+      layoutCache = layoutCache,
+      navigationListener = navigationListener,
+      env = env,
+    )
+  }
 }
 
 @Composable

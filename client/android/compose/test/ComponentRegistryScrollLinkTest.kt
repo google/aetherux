@@ -23,8 +23,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import com.google.aetherux.protocol.LayoutDirection
@@ -151,5 +155,67 @@ class ComponentRegistryScrollLinkTest : ComponentRegistryTestBase() {
     val settled = composeTestRule.runOnIdle { estimator.sample(state) }
     assertThat(settled?.first).isEqualTo(exact)
     assertThat(settled?.second).isEqualTo((heights.sum() - 300) * density)
+  }
+
+  /**
+   * A scroll transition (§13) fades a node by its phase in the scroll view's viewport: half
+   * hidden past the trailing edge is half the effect, fully visible is the identity.
+   */
+  @Test
+  fun scrollTransitionFadesByThePhaseInTheViewport() {
+    fun box(id: String, height: Float, color: Long, transition: Boolean) =
+      uiNode(id, NodeType.NODE_TYPE_BOX) { c ->
+        c.setTestId(id)
+        c.setLayoutStyle(
+          com.google.aetherux.protocol.LayoutStyle.newBuilder()
+            .setWidth(dpValue(300f))
+            .setHeight(dpValue(height))
+            .setBackgroundColor(
+              com.google.aetherux.protocol.ColorValue.newBuilder().setArgb(color.toInt())
+            )
+        )
+        if (transition) {
+          val faded = com.google.aetherux.protocol.ScrollTransitionEffect.newBuilder().setOpacity(0f)
+          c.setScrollTransition(
+            com.google.aetherux.protocol.ScrollTransition.newBuilder()
+              .setLeading(faded)
+              .setTrailing(faded)
+          )
+        }
+      }
+    val root =
+      uiNode("st_feed", NodeType.NODE_TYPE_SCROLL_VIEW) { sv ->
+        sv.setTestId("st_feed")
+        sv.setLayoutStyle(
+          com.google.aetherux.protocol.LayoutStyle.newBuilder()
+            .setWidth(dpValue(300f))
+            .setHeight(dpValue(300f))
+        )
+        sv.addChildren(box("st_spacer", 250f, 0xFFFFFFFF, false))
+        sv.addChildren(box("st_card", 100f, 0xFFFF0000, true))
+        sv.addChildren(box("st_tail", 600f, 0xFFFFFFFF, false))
+      }
+    render(root)
+    composeTestRule.waitForIdle()
+    // The card spans 250..350 dp in a 300 dp viewport: half hidden past the trailing edge, so
+    // half faded over the white spacer behind the scroll view's background.
+    fun cardPixel(): Int {
+      val bounds = composeTestRule.onNodeWithTag("st_card").fetchSemanticsNode().boundsInRoot
+      val bitmap = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
+      return bitmap.getPixel(bounds.center.x.toInt(), (bounds.top + 10f).toInt())
+    }
+    fun distanceFromRed(p: Int): Int {
+      val r = android.graphics.Color.red(p)
+      val g = android.graphics.Color.green(p)
+      val b = android.graphics.Color.blue(p)
+      return maxOf(255 - r, g, b)
+    }
+    assertThat(distanceFromRed(cardPixel())).isGreaterThan(60)
+    // Scrolled fully into view: the identity.
+    composeTestRule.onNodeWithTag("st_feed").performTouchInput {
+      swipe(center, center.copy(y = center.y - 300f), 300)
+    }
+    composeTestRule.waitForIdle()
+    assertThat(distanceFromRed(cardPixel())).isLessThan(16)
   }
 }

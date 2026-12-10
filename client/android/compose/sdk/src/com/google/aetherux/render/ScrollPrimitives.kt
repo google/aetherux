@@ -225,6 +225,41 @@ internal object ScrollPrimitives {
     return offset to extent
   }
 
+  /**
+   * `core/src/scroll_primitives.rs::scroll_transition_phase` (§13): 0 while a node spanning
+   * `[itemStart, itemEnd]` is fully visible in (or covers) the viewport, running to -1 past the
+   * leading edge and +1 past the trailing edge by the hidden fraction of min(node, viewport)
+   * length. Logical coordinates along the scroll axis; rounded to 4 decimals.
+   */
+  fun scrollTransitionPhase(
+    itemStart: Float,
+    itemEnd: Float,
+    viewportStart: Float,
+    viewportEnd: Float,
+  ): Float {
+    val finite =
+      itemStart.isFinite() && itemEnd.isFinite() && viewportStart.isFinite() && viewportEnd.isFinite()
+    val viewportLen = viewportEnd - viewportStart
+    if (!finite || viewportLen <= 0f) return 0f
+    val len = itemEnd - itemStart
+    val side = if (itemStart < viewportStart) -1f else 1f
+    if (len <= 0f) return if (itemStart >= viewportStart && itemStart <= viewportEnd) 0f else side
+    val visible = (minOf(itemEnd, viewportEnd) - maxOf(itemStart, viewportStart)).coerceAtLeast(0f)
+    val ratio = (visible / minOf(len, viewportLen)).coerceAtMost(1f)
+    if (ratio >= 1f) return 0f
+    return kotlin.math.round(side * (1f - ratio) * 10_000f) / 10_000f
+  }
+
+  /**
+   * `core/src/scroll_primitives.rs::scroll_transition_value` (§13): [identity] at phase 0,
+   * interpolated to [leading] at -1 or [trailing] at +1 (null keeps the identity).
+   */
+  fun scrollTransitionValue(phase: Float, identity: Float, leading: Float?, trailing: Float?): Float {
+    if (!phase.isFinite()) return identity
+    val target = (if (phase < 0f) leading else trailing) ?: identity
+    return identity + (target - identity) * minOf(kotlin.math.abs(phase), 1f)
+  }
+
   /** `core/src/scroll_primitives.rs::next_auto_advance`; -1 stops. */
   fun nextAutoAdvance(current: Int, count: Int, loop: Boolean): Int =
     when {

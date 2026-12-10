@@ -901,6 +901,10 @@ pub fn compute_node_flags_and_typography_with_style_flags(
     if node.has_collapsing_header() {
         flags |= RENDER_FLAG_HAS_SEMANTICS_EXTRAS;
     }
+    // A scroll transition (STATE_SEMANTICS.md §13) is a per-frame paint layer: the decorated path.
+    if node.has_scroll_transition() {
+        flags |= RENDER_FLAG_HAS_TRANSITION_OR_ANIMATION;
+    }
     if !node.language_tag().is_empty() || node.mirror_in_rtl() {
         flags |= RENDER_FLAG_HAS_SEMANTICS_EXTRAS;
     }
