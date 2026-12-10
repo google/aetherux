@@ -223,6 +223,14 @@ py_test(
     type_checking = True,
 )
 
+py_test(
+    name = "ci_scripts_test",
+    srcs = ["testing/ci_scripts_test.py"],
+    data = ["//:oss_root_files"],
+    main = "testing/ci_scripts_test.py",
+    type_checking = True,
+)
+
 # Scaffolder (Android / iOS) and build_app (web) staging driven by the resolver.
 py_test(
     name = "native_view_staging_test",
