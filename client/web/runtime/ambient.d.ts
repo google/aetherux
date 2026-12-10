@@ -66,6 +66,7 @@ import type {
   RouterInstance,
   ScreenProps,
   ScrollViewProps,
+  CollapsingHeaderProps,
   SliderProps,
   StackProps,
   TextProps,
@@ -265,6 +266,7 @@ declare global {
   export function useDialog(nodeId: string): DialogController;
   export function useScrollOffset(scrollViewId: string): number;
   export function useScrollProgress(scrollViewId: string): number;
+  export function useCollapsedFraction(collapsingHeaderId: string): number;
   export function useMemo<T>(
     factory: () => T,
     deps: readonly any[] | undefined,
@@ -466,6 +468,7 @@ declare global {
   export function Each(props: Record<string, any>): JSX.Element;
   export function Subtree(props: Record<string, any>): JSX.Element;
   export function ScrollView(props: ScrollViewProps): JSX.Element;
+  export function CollapsingHeader(props: CollapsingHeaderProps): JSX.Element;
 
   // `Screen`, `Text`, `Audio`, and `Image` already exist as `declare var`
   // constructors in `lib.dom.d.ts`, so JSX prop checking attaches via

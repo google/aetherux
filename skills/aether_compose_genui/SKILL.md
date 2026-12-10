@@ -96,6 +96,12 @@ component from a functional prompt.
         read `scrollState.value` only in paint-only modifiers
         (`Modifier.alpha(...)`, `graphicsLayer { translationY = ... }`);
         layout or text that reads it is `AE1106`.
+    -   **Collapsing app bars**: `val scrollBehavior =
+        TopAppBarDefaults.exitUntilCollapsedScrollBehavior()` and
+        `Scaffold(topBar = { LargeTopAppBar(title = { Text("Inbox") },
+        actions = { ... }, scrollBehavior = scrollBehavior) }) { LazyColumn
+        { ... } }` collapse natively on every platform (`MediumTopAppBar`,
+        `TopAppBar`; `enterAlwaysScrollBehavior()`, `pinnedScrollBehavior()`).
     -   Use standard `Icon(Icons.Default.<Name>, contentDescription = ...,
         modifier = Modifier.size(20.dp))` (or `Icons.Outlined.*`,
         `Icons.Rounded.*`, `Icons.Sharp.*`, `Icons.AutoMirrored.*` across both

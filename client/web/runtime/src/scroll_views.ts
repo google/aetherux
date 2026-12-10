@@ -205,6 +205,185 @@ export function logicalScrollPosition(
   return origin === 1 ? -position : Math.max(0, content - viewport) - position;
 }
 
+// Collapsing header (§13): mirrors `common/src/collapsing_header.rs`.
+const CH_ENTER_ALWAYS = 2;
+const CH_PINNED = 3;
+
+/** `(expanded, collapsed)` dp for a header variant in a platform family. */
+export function headerMetrics(variant: number, apple: boolean): [number, number] {
+  if (apple) return variant === 3 ? [44, 44] : [96, 44];
+  return variant === 2 ? [112, 64] : variant === 3 ? [64, 64] : [152, 64];
+}
+
+function headerMin(behavior: number, expanded: number, collapsed: number) {
+  if (behavior === CH_ENTER_ALWAYS) return collapsed < expanded ? collapsed : 0;
+  return behavior === CH_PINNED ? expanded : Math.min(collapsed, expanded);
+}
+
+const finite0 = (v: number) => (Number.isFinite(v) ? v : 0);
+const clampTo = (v: number, lo: number, hi: number) =>
+  Math.min(Math.max(v, lo), hi);
+
+/** The header's visible height after scrolling by `delta` to `offset`. */
+export function headerHeight(
+  behavior: number,
+  expanded: number,
+  collapsed: number,
+  offset: number,
+  previous: number,
+  delta: number,
+): number {
+  const off = Math.max(finite0(offset), 0);
+  const lo = headerMin(behavior, expanded, collapsed);
+  if (behavior === CH_PINNED) return expanded;
+  if (behavior === CH_ENTER_ALWAYS) {
+    const prev = Number.isFinite(previous) ? previous : expanded;
+    const h = clampTo(prev - finite0(delta), lo, expanded);
+    return clampTo(Math.max(h, expanded - off), lo, expanded);
+  }
+  return clampTo(expanded - off, lo, expanded);
+}
+
+/** How far `height` has collapsed, in [0, 1] (4 decimals). */
+export function collapsedFraction(
+  behavior: number,
+  expanded: number,
+  collapsed: number,
+  height: number,
+): number {
+  const range = expanded - headerMin(behavior, expanded, collapsed);
+  if (range <= 0 || !Number.isFinite(height)) return 0;
+  return Math.round(clampTo((expanded - height) / range, 0, 1) * 10000) / 10000;
+}
+
+/** The height a snap settles to, or null at an end. */
+export function snapHeight(
+  behavior: number,
+  expanded: number,
+  collapsed: number,
+  height: number,
+): number | null {
+  const lo = headerMin(behavior, expanded, collapsed);
+  if (expanded - lo <= 0 || !Number.isFinite(height)) return null;
+  if (height >= expanded || height <= lo) return null;
+  return collapsedFraction(behavior, expanded, collapsed, height) < 0.5
+    ? expanded
+    : lo;
+}
+
+/** For exit-until-collapsed: the scroll offset a snap moves to, or null. */
+export function snapOffset(
+  behavior: number,
+  expanded: number,
+  collapsed: number,
+  offset: number,
+): number | null {
+  if (behavior === CH_ENTER_ALWAYS || behavior === CH_PINNED) return null;
+  const h = headerHeight(behavior, expanded, collapsed, offset, expanded, 0);
+  const target = snapHeight(behavior, expanded, collapsed, h);
+  return target === null ? null : expanded - target;
+}
+
+/**
+ * A scroll view's collapsing header (§13): the header's height follows the
+ * offset through CSS (`position: sticky` with a negative `top`), so this only
+ * writes the collapsed fraction (to `--ae-ch-f` and the state key), moves an
+ * enter-always header, and snaps when scrolling settles. The metrics are the
+ * header's own laid-out heights, which the stylesheet sets per platform family.
+ */
+function headerTracker(el: HTMLElement) {
+  let cfg: {b?: number; k?: string; s?: boolean} | null = null;
+  try {
+    cfg = JSON.parse(el.getAttribute(AE.ATTR_COLLAPSING_HEADER) || 'null');
+  } catch {
+    cfg = null;
+  }
+  const header = el.querySelector(':scope > .ae-ch') as HTMLElement | null;
+  if (!cfg || !header) return null;
+  const behavior = cfg.b || 1;
+  const key = cfg.k || '';
+  const snaps = cfg.s !== false;
+  const bar = header.querySelector('.ae-ch-bar') as HTMLElement | null;
+  // The toolbar-size title copy follows the title's text (a bound title).
+  const copy = header.querySelector('.ae-ch-inline');
+  const title = header.querySelector(':scope > .ae-ch-title');
+  if (copy && title) {
+    const sync = () => {
+      const text = (title.textContent || '').trim();
+      if (copy.textContent !== text) copy.textContent = text;
+    };
+    sync();
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(sync).observe(title, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    }
+  }
+  const metrics = (): [number, number] => {
+    const e = header.offsetHeight;
+    return [e, bar && bar !== header ? bar.offsetHeight : e];
+  };
+  let height = NaN;
+  let offset = el.scrollTop;
+  let lastFraction: number | undefined;
+  let anim = 0;
+  const apply = (h: number) => {
+    const [e, c] = metrics();
+    height = h;
+    if (behavior === CH_ENTER_ALWAYS) {
+      header.style.setProperty('--ae-ch-top', `${h - e}px`);
+    }
+    const f = collapsedFraction(behavior, e, c, h);
+    if (f === lastFraction) return;
+    lastFraction = f;
+    header.style.setProperty('--ae-ch-f', String(f));
+    const state = (window as any).Aether?.state;
+    if (key && state) state[key] = f;
+  };
+  const update = () => {
+    const [e, c] = metrics();
+    const next = el.scrollTop;
+    const prev = Number.isFinite(height) ? height : e;
+    apply(headerHeight(behavior, e, c, next, prev, next - offset));
+    offset = next;
+  };
+  const snap = () => {
+    if (!snaps) return;
+    const [e, c] = metrics();
+    const reduced =
+      typeof matchMedia === 'function' &&
+      matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (behavior !== CH_ENTER_ALWAYS) {
+      const target = snapOffset(behavior, e, c, el.scrollTop);
+      if (target !== null) {
+        el.scrollTo({top: target, behavior: reduced ? 'auto' : 'smooth'});
+      }
+      return;
+    }
+    const target = snapHeight(behavior, e, c, height);
+    if (target === null) return;
+    if (reduced) return apply(target);
+    const from = height;
+    const start = performance.now();
+    cancelAnimationFrame(anim);
+    const step = (now: number) => {
+      const t = Math.min((now - start) / 200, 1);
+      apply(from + (target - from) * (1 - (1 - t) * (1 - t)));
+      if (t < 1) anim = requestAnimationFrame(step);
+    };
+    anim = requestAnimationFrame(step);
+  };
+  return {
+    update: () => {
+      cancelAnimationFrame(anim);
+      update();
+    },
+    snap,
+  };
+}
+
 function axisOf(el: HTMLElement): Axis {
   const horizontal = el.classList.contains(AE.CLASS_ROW);
   const rtl = horizontal && getComputedStyle(el).direction === 'rtl';
@@ -458,6 +637,7 @@ function trackScrollView(el: HTMLElement, executeFn: ExecuteFn): void {
     if (offsetKey) state[offsetKey] = link[0];
     if (progressKey) state[progressKey] = link[1];
   };
+  const header = headerTracker(el);
   const onScroll = el.getAttribute(AE.ATTR_ON_SCROLL) || '';
   const onStart = el.getAttribute(AE.ATTR_SCROLL_START) || '';
   const onEnd = el.getAttribute(AE.ATTR_SCROLL_END) || '';
@@ -498,6 +678,7 @@ function trackScrollView(el: HTMLElement, executeFn: ExecuteFn): void {
   const onFrame = () => {
     frame = 0;
     writeLink();
+    header?.update();
     if (!activeKey && !onScroll) return;
     const {event, active} = payload('onScroll');
     writeActive(active);
@@ -507,6 +688,7 @@ function trackScrollView(el: HTMLElement, executeFn: ExecuteFn): void {
     settleTimer = undefined;
     if (!scrolling) return;
     scrolling = false;
+    header?.snap();
     const {event, active} = payload('onScrollEnd');
     writeActive(active);
     if (onEnd) executeFn(onEnd, el, event);
@@ -541,6 +723,7 @@ function trackScrollView(el: HTMLElement, executeFn: ExecuteFn): void {
   // The initial active item and scroll-linked values, once laid out.
   if (activeKey) requestAnimationFrame(() => writeActive(payload('').active));
   if (offsetKey || progressKey) requestAnimationFrame(writeLink);
+  if (header) requestAnimationFrame(header.update);
 }
 
 /** Attaches the tracker to every scroll view under `root` that needs one. */
@@ -553,6 +736,7 @@ export function initScrollViews(
     AE.ATTR_ACTIVE_KEY,
     AE.ATTR_SCROLL_OFFSET_KEY,
     AE.ATTR_SCROLL_PROGRESS_KEY,
+    AE.ATTR_COLLAPSING_HEADER,
     AE.ATTR_ON_SCROLL,
     AE.ATTR_SCROLL_START,
     AE.ATTR_SCROLL_END,

@@ -971,6 +971,21 @@ private func renderAetherBoxNodeBody(
   boxFlags: UInt64,
   context: SwiftUIComponentContext
 ) -> some View {
+  // A collapsing header's container (STATE_SEMANTICS.md §13).
+  if node.isCollapsingHeaderContainer(vp: vp) {
+    CollapsingHeaderContainerView(node: node, vp: vp, context: context)
+  } else {
+    renderAetherPlainBoxNodeBody(node: node, vp: vp, boxFlags: boxFlags, context: context)
+  }
+}
+
+@ViewBuilder
+private func renderAetherPlainBoxNodeBody(
+  node: UpbNode,
+  vp: Int64,
+  boxFlags: UInt64,
+  context: SwiftUIComponentContext
+) -> some View {
   let precomputed = PerfFlags.precomputedTreeAndAbi
   let parentFlags = context.parent?.renderFlags(vp: vp) ?? 0
   let parentHasListSemantics = (parentFlags & RENDER_FLAG_HAS_A11Y_PROPS) != 0

@@ -72,6 +72,7 @@ pub(super) fn has_block_element_children(elem: &JSXElement<'_>) -> bool {
                 | "HStack"
                 | "Stack"
                 | "ScrollView"
+                | "CollapsingHeader"
                 | "Image"
                 | "img"
                 | "section"
@@ -819,6 +820,14 @@ impl<'a> Lowerer<'a> {
                 NodeType::Text
             }
             "ScrollView" => NodeType::ScrollView,
+            // A collapsing top app bar over the scroll view that follows it (§13): a box whose
+            // config the attributes fill (`lower_collapsing_header_attribute`).
+            "CollapsingHeader" => {
+                node.collapsing_header_mut().set_variant(
+                    layout_rust_proto::CollapsingHeaderVariant::Unspecified,
+                );
+                NodeType::Box
+            }
             "Svg" | "svg" => NodeType::Svg,
             "Video" | "video" => {
                 if tag_name == "video" {
@@ -1354,6 +1363,12 @@ impl<'a> Lowerer<'a> {
                     };
                     // `<McpApp>`'s own props configure its embed, not the node.
                     if is_mcp_app && self.lower_mcp_app_attribute(attr_name, jsx_attr) {
+                        continue;
+                    }
+                    // `<CollapsingHeader>`'s variant / behavior / snap configure its app bar.
+                    if tag_name == "CollapsingHeader"
+                        && self.lower_collapsing_header_attribute(node, attr_name, jsx_attr)
+                    {
                         continue;
                     }
                     // `<NativeView>`'s view type was read when the node was

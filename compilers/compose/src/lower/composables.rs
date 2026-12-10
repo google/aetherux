@@ -461,6 +461,18 @@ fn lower_box_call(
     }
 
     if fn_name == "Scaffold" {
+        // A top app bar with a scroll behavior: a collapsing header (§13).
+        if let Some(lines) = crate::lower::collapsing_header::lower_scaffold(
+            args,
+            trailing_lambda,
+            &tag,
+            &modi,
+            ctx,
+            hooks,
+            indent,
+        ) {
+            return lines;
+        }
         let mut child_lines = Vec::new();
         if let Some(Expr::Lambda(top_tl)) = find_arg(args, "topBar", None) {
             child_lines.extend(lower_stmt_list_to_jsx(&top_tl.body, ctx, hooks, indent + 2));

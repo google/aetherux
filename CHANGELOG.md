@@ -73,6 +73,20 @@ tagging.
     point is live on every supported version. Compose `anchoredDraggable`
     lowers to snap points and an index key, and Flutter `details.rotation` to
     the rotation key (writing that radians state anywhere else is `AE1107`).
+*   Collapsing header (STATE_SEMANTICS.md §13): `UINode.collapsing_header`
+    makes a header and the vertical scroll view after it a platform-native
+    collapsing app bar: Material 3 `LargeTopAppBar` / `MediumTopAppBar` /
+    `TopAppBar` with their scroll behaviors on Android, iOS large-title
+    metrics, a Flutter header over the scroll view, and a sticky header that
+    collapses without script on the web (Material 3 or iOS metrics per
+    `platform_style`). Large / medium / small variants, exit-until-collapsed /
+    enter-always / pinned behaviors, snap, and a collapsed-fraction state key
+    for paint-only effects. Authored as `<CollapsingHeader>` +
+    `useCollapsedFraction` (TSX), a `Scaffold` top app bar with a
+    `TopAppBarDefaults` scroll behavior (Compose), a large
+    `.navigationTitle` over a `ScrollView` (SwiftUI), or a `SliverAppBar` in a
+    `CustomScrollView` (Flutter); a malformed one is `AE1108`. `aether_sim`
+    `scroll` steps write the fraction.
 
 ## [0.1.0] - 2026-12-05
 

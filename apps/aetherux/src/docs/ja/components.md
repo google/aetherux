@@ -157,6 +157,18 @@ Aether はアイコンを静的に解決するため、モバイルバンドル�
     `.onScrollGeometryChange(for:of:action:)` を、Flutter は
     `controller.offset` をステートにコピーする `ScrollController` の
     リスナーを変換します。
+*   **折りたたみヘッダー**: `<AppBar>`（タイトル、続いてアクション）と
+    `<ScrollView>` を `<CollapsingHeader variant="large">` で囲むと、各
+    プラットフォーム自身の折りたたみアプリバーを描画します。Android、
+    Flutter、Web では Material 3 の大・中・小のトップアプリバー、Apple
+    プラットフォームでは iOS の大きなタイトルの寸法です。`behavior` は
+    `exitUntilCollapsed`（既定。ツールバーの行まで縮む）、`enterAlways`
+    （逆方向のスクロールで戻る）、`pinned` のいずれかで、`snap={false}` は
+    近い端への吸着を止めます。`useCollapsedFraction('id')` は折りたたみの
+    度合い（0〜1）を描画のみの効果のために読みます。Compose は
+    `TopAppBarDefaults` のスクロール動作を持つ `LargeTopAppBar` を、SwiftUI は
+    `ScrollView` 上の大きな `.navigationTitle` を、Flutter は
+    `CustomScrollView` 内の `SliverAppBar.large` を変換します。
 *   **レート制限と遅延**: `Aether.debounce(ms, fn)`、
     `Aether.throttle(ms, fn)`、`Aether.delayed(ms, fn)`
     （Compose では `debounce(fn, ms)`、`throttle(fn, ms)`、

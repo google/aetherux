@@ -1498,6 +1498,14 @@ fn lower_widget_node_to_tsx_inner(
         "CircleAvatar" => {
             return lower_circle_avatar_to_tsx(target, &mut folded, ws, setter_ctx, indent);
         }
+        // A sliver app bar over the scroll view's other slivers: a collapsing header (§13).
+        "CustomScrollView" => {
+            if let Some(tsx) = crate::lower::collapsing_header::lower_custom_scroll_view(
+                target, ws, setter_ctx, indent,
+            ) {
+                return tsx;
+            }
+        }
         "ListTile" | "CheckboxListTile" | "SwitchListTile" | "RadioListTile" => {
             return lower_list_tile_to_tsx(target, &mut folded, ws, setter_ctx, indent);
         }

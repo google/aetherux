@@ -31,6 +31,7 @@ filegroup(
         "src/attributed.rs",
         "src/auth.rs",
         "src/base62.rs",
+        "src/collapsing_header.rs",
         "src/constants.rs",
         "src/diagnostic.rs",
         "src/endpoints.rs",
@@ -61,6 +62,7 @@ rust_library(
         "src/attributed.rs",
         "src/auth.rs",
         "src/base62.rs",
+        "src/collapsing_header.rs",
         "src/constants.rs",
         "src/diagnostic.rs",
         "src/endpoints.rs",
@@ -102,6 +104,7 @@ rust_test(
     compile_data = [
         "//conformance:testdata/auth_attachment_corpus.json",
         "//conformance:testdata/endpoint_resolution_corpus.json",
+        "//conformance:testdata/collapsing_header_vectors.json",
         "//conformance:testdata/gesture_vectors.json",
         "//conformance:testdata/spring_vectors.json",
         "//tools:testing/testdata/attributed_run_vectors.json",
@@ -111,6 +114,7 @@ rust_test(
     edition = "2021",
     rustc_env = {
         "AUTH_ATTACHMENT_CORPUS_JSON": "$(execpath //conformance:testdata/auth_attachment_corpus.json)",
+        "COLLAPSING_HEADER_VECTORS_JSON": "$(execpath //conformance:testdata/collapsing_header_vectors.json)",
         "ENDPOINT_RESOLUTION_CORPUS_JSON": "$(execpath //conformance:testdata/endpoint_resolution_corpus.json)",
         "GESTURE_VECTORS_JSON": "$(execpath //conformance:testdata/gesture_vectors.json)",
         "SPRING_VECTORS_JSON": "$(execpath //conformance:testdata/spring_vectors.json)",

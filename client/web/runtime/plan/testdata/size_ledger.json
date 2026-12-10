@@ -33,7 +33,7 @@
           }
         }
       },
-      "min_gz_bytes": 16064,
+      "min_gz_bytes": 16059,
       "modules": [
         "aether.ts",
         "attr_spec.ts",
@@ -58,7 +58,7 @@
           }
         }
       },
-      "min_gz_bytes": 38055,
+      "min_gz_bytes": 38056,
       "modules": [
         "aether.ts",
         "app_base.ts",
@@ -113,7 +113,7 @@
     {
       "name": "blank_template",
       "config_file": "AETHER_BLANK_APP_CONFIG",
-      "min_gz_bytes": 95081,
+      "min_gz_bytes": 95874,
       "modules": [
         "aether.ts",
         "app_base.ts",
@@ -151,7 +151,7 @@
     {
       "name": "aetherux",
       "config_file": "AETHER_UX_APP_CONFIG",
-      "min_gz_bytes": 106809,
+      "min_gz_bytes": 107613,
       "modules": [
         "aether.ts",
         "app_base.ts",

@@ -381,7 +381,7 @@ pub(crate) enum HookDecl<'a> {
     /// scroll view with id `target` writes once per frame (STATE_SEMANTICS.md §13).
     ScrollLink {
         target: String,
-        progress: bool,
+        kind: super::scroll_link::ScrollLinkKind,
         name: Option<HookName<'a>>,
         span: Span,
     },
@@ -519,9 +519,9 @@ pub(crate) fn parse_hook<'a>(
         "useDialog" => {
             HookDecl::Dialog { target: string_arg(call, 0).unwrap_or_default(), name: at(&[]) }
         }
-        "useScrollOffset" | "useScrollProgress" => HookDecl::ScrollLink {
+        "useScrollOffset" | "useScrollProgress" | "useCollapsedFraction" => HookDecl::ScrollLink {
             target: string_arg(call, 0).unwrap_or_default(),
-            progress: hook == "useScrollProgress",
+            kind: super::scroll_link::ScrollLinkKind::of_hook(hook),
             name: whole_or_first(),
             span: call.span,
         },
@@ -768,9 +768,10 @@ pub(super) struct StateSeeds<'a> {
     /// Numbers the `_ae_state_N` keys of state hooks whose result is not
     /// bound to a name. Per compile, so identical input yields identical keys.
     pub(super) anonymous: usize,
-    /// `useScrollOffset` / `useScrollProgress` links: scroll view id -> `(progress, state key)`,
+    /// `useScrollOffset` / `useScrollProgress` / `useCollapsedFraction` links: scroll view (or
+    /// collapsing header) id -> `(kind, state key)`,
     /// set on the scroll view when its `id` is lowered (STATE_SEMANTICS.md §13).
-    pub(super) scroll_links: Vec<(String, bool, String)>,
+    pub(super) scroll_links: Vec<(String, super::scroll_link::ScrollLinkKind, String)>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -1628,8 +1629,8 @@ impl<'a> Lowerer<'a> {
                     self.classify(name.symbol, Binding::Dialog { target });
                 }
             }
-            HookDecl::ScrollLink { target, progress, name, span } => {
-                self.record_scroll_link(target, progress, name, span);
+            HookDecl::ScrollLink { target, kind, name, span } => {
+                self.record_scroll_link(target, kind, name, span);
             }
             HookDecl::Theme(decl) => self.record_theme(decl),
             HookDecl::Translation(decl) => {
@@ -1783,7 +1784,7 @@ impl<'a> Lowerer<'a> {
     fn record_scroll_link(
         &mut self,
         target: String,
-        progress: bool,
+        kind: super::scroll_link::ScrollLinkKind,
         name: Option<HookName<'a>>,
         span: Span,
     ) {
@@ -1792,11 +1793,10 @@ impl<'a> Lowerer<'a> {
         self.classify_state(name.symbol, Binding::StateValue { key: key.clone() }, false);
         self.state.initial.entry(key.clone()).or_insert(serde_json::json!(0));
         if target.is_empty() {
-            let hook = if progress { "useScrollProgress" } else { "useScrollOffset" };
-            self.report_scroll_link_target(hook, span);
+            self.report_scroll_link_target(kind.hook(), span);
             return;
         }
-        self.state.scroll_links.push((target, progress, key));
+        self.state.scroll_links.push((target, kind, key));
     }
 
     fn record_state(&mut self, decl: StateDecl<'a>) {

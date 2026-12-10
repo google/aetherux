@@ -781,6 +781,26 @@ impl<'a> SinglePassVisitor<'a> {
                 ));
             }
         }
+        // Collapsing header (STATE_SEMANTICS.md §13): the first child becomes a
+        // sticky app bar (`emit_collapsing_header`); the runtime writes the
+        // collapsed fraction and snaps.
+        let container = self.collapsing_scroll.take().filter(|_| !is_horiz);
+        let header = container.map(|c| (c.children().iter().next(), c.collapsing_header()));
+        if let Some((_, cfg)) = &header {
+            let snap = !cfg.has_snap() || cfg.snap();
+            scroll_attrs.push_str(&format!(
+                " {}=\"{}\"",
+                ATTR_COLLAPSING_HEADER,
+                crate::escape_html(
+                    &serde_json::json!({
+                        "b": collapse_behavior(cfg),
+                        "k": cfg.collapsed_fraction_key().to_str().unwrap_or(""),
+                        "s": snap,
+                    })
+                    .to_string()
+                )
+            ));
+        }
         if node.has_disable_nested_scroll() && node.disable_nested_scroll() {
             inline_styles.push("overscroll-behavior: contain".to_string());
         } else {
@@ -847,6 +867,9 @@ impl<'a> SinglePassVisitor<'a> {
         if !is_horiz {
             self.vertical_scroll_depth += 1;
         }
+        if let Some((Some(h), cfg)) = &header {
+            self.emit_collapsing_header(h, cfg);
+        }
         for child in node.children().iter() {
             self.visit_node_inplace(&child);
         }
@@ -858,6 +881,71 @@ impl<'a> SinglePassVisitor<'a> {
             self.windowed_repeaters.remove(&range_id);
         }
         self.html_buf.push_str("</div>");
+    }
+
+    /// A scroll view's collapsing header (STATE_SEMANTICS.md §13): the header
+    /// node's title (its first child, or the node itself when it is a TEXT) and
+    /// actions (its other children) in the platform app bar's structure. The
+    /// stylesheet sizes it per platform family and makes it `position: sticky`
+    /// with a negative `top`, so it collapses with the scroll without script.
+    fn emit_collapsing_header(
+        &mut self,
+        header: &layout_rust_proto::UINodeView<'a>,
+        cfg: &layout_rust_proto::CollapsingHeaderView<'_>,
+    ) {
+        let variant = match i32::from(cfg.variant()) {
+            2 => "medium",
+            3 => "small",
+            _ => "large",
+        };
+        let behavior = match collapse_behavior(cfg) {
+            2 => "enter",
+            3 => "pinned",
+            _ => "exit",
+        };
+        let leaf = header.children().is_empty();
+        let title = if leaf { Some(*header) } else { header.children().iter().next() };
+        let id = header.id().to_str().unwrap_or("");
+        let id_attr = if id.is_empty() {
+            String::new()
+        } else {
+            format!(" id=\"{}\"", crate::escape_html(id))
+        };
+        self.html_buf.push_str(&format!(
+            "<header{id_attr} class=\"ae-ch ae-ch-{variant} ae-ch-{behavior}\">"
+        ));
+        let open_title = "<div class=\"ae-ch-title\" role=\"heading\" aria-level=\"1\">";
+        self.html_buf.push_str("<div class=\"ae-ch-bar\">");
+        if variant == "small" {
+            self.html_buf.push_str(open_title);
+            if let Some(t) = &title {
+                self.visit_node_inplace(t);
+            }
+            self.html_buf.push_str("</div>");
+        } else {
+            // The toolbar-size title that fades in as the header collapses: a
+            // copy for sighted users only (the runtime keeps its text current).
+            let text = title.map(|t| t.text_value().to_str().unwrap_or("").to_string());
+            self.html_buf.push_str(&format!(
+                "<span class=\"ae-ch-inline\" aria-hidden=\"true\">{}</span>",
+                crate::escape_html(text.as_deref().unwrap_or(""))
+            ));
+        }
+        self.html_buf.push_str("<div class=\"ae-ch-actions\">");
+        if !leaf {
+            for action in header.children().iter().skip(1) {
+                self.visit_node_inplace(&action);
+            }
+        }
+        self.html_buf.push_str("</div></div>");
+        if variant != "small" {
+            self.html_buf.push_str(open_title);
+            if let Some(t) = &title {
+                self.visit_node_inplace(t);
+            }
+            self.html_buf.push_str("</div>");
+        }
+        self.html_buf.push_str("</header>");
     }
 
     /// Every other kind: AppBar, DialogActions, custom and named components.
@@ -1168,5 +1256,14 @@ impl<'a> SinglePassVisitor<'a> {
             }
             self.html_buf.push_str("</div>");
         }
+    }
+}
+
+/// A collapsing header's behavior discriminant, with UNSPECIFIED read as
+/// EXIT_UNTIL_COLLAPSED (`layout.proto`).
+fn collapse_behavior(cfg: &layout_rust_proto::CollapsingHeaderView<'_>) -> i32 {
+    match i32::from(cfg.behavior()) {
+        0 => 1,
+        b => b,
     }
 }

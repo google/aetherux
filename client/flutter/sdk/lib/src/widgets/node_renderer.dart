@@ -38,6 +38,7 @@ import '../state/observable_state_store.dart';
 import '../state/state_write_gate.dart';
 import 'auth_offline_telemetry.dart';
 import 'cached_image.dart';
+import 'collapsing_header.dart';
 import 'catalog_icon_data.dart';
 import 'form_components.dart';
 import 'html_renderer.dart';
@@ -1897,6 +1898,14 @@ final class _NodeWidgetState extends State<NodeWidget> {
     required bool isDark,
     required bool isHighContrast,
   }) {
+    // A collapsing header's container (STATE_SEMANTICS.md §13).
+    if (isCollapsingHeaderContainer(tree, node)) {
+      return CollapsingHeaderContainer(
+        controller: widget.controller,
+        handle: node.handle,
+        debugOnBuild: widget.debugOnBuild,
+      );
+    }
     final vp = tree.viewportPtr;
     final semTag = SemanticTag.fromValue(node.semanticTag(vp));
     if (semTag == SemanticTag.hr && tree.childCount(node) == 0) {
@@ -4757,9 +4766,26 @@ final class _NodeWidgetState extends State<NodeWidget> {
         node.hasDisableNestedScroll(vp) && node.disableNestedScroll(vp);
     final useSafeAreaInsets =
         node.hasSafeAreaScrollInsets(vp) && node.safeAreaScrollInsets(vp);
-    final safePadding = useSafeAreaInsets
-        ? MediaQuery.paddingOf(context)
-        : EdgeInsets.zero;
+    // A collapsing header's scroll view (§13): its content starts below the
+    // expanded header and scrolls under it; the header follows its controller.
+    final collapsingScope = CollapsingHeaderScope.forScroll(
+      context,
+      node.handle,
+    );
+    final headerInset = collapsingScope == null || isHorizontal
+        ? EdgeInsets.zero
+        : EdgeInsets.only(top: collapsingScope.inset);
+    final safePadding =
+        (useSafeAreaInsets ? MediaQuery.paddingOf(context) : EdgeInsets.zero) +
+        headerInset;
+    if (collapsingScope != null && !isHorizontal) {
+      final model = collapsingScope.model;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          model.attach(sc);
+        }
+      });
+    }
 
     final basePhysics = switch (overscrollMode) {
       ScrollOverscrollMode.never => const ClampingScrollPhysics(),

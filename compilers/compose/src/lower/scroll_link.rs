@@ -16,7 +16,8 @@
 //! lowers to `useScrollOffset('scrollState')` (see `state_hooks.rs`), and
 //! `Modifier.verticalScroll(scrollState)` / `LazyColumn(state = listState)` give the scroll view
 //! that id, so `scrollState.value` (or `listState.firstVisibleItemScrollOffset`) reads the offset
-//! the renderer writes once per frame. Only paint-only bindings may read it (`AE1106`).
+//! the renderer writes once per frame. Only paint-only bindings may read it (`AE1106`). A top app
+//! bar's scroll behavior is a collapsing header (`collapsing_header.rs`).
 
 /// `hook_lines` without the `useScrollOffset` declarations nothing reads: a scroll state used only
 /// to scroll (`Modifier.verticalScroll(state)`) needs no per-frame write.
@@ -38,22 +39,11 @@ pub fn used_hook_lines(hook_lines: &[String], derived: &[String], jsx: &[String]
         .filter(|l| {
             let Some(rest) = l.trim_start().strip_prefix("const ") else { return true };
             let Some((name, init)) = rest.split_once(" = ") else { return true };
-            !init.starts_with("useScrollOffset(") || reads(name)
+            !(init.starts_with("useScrollOffset(") || init.starts_with("useCollapsedFraction("))
+                || reads(name)
         })
         .cloned()
         .collect()
-}
-
-/// `AE2002` for scroll APIs that have no declarative equivalent.
-pub fn unsupported_scroll_api(callee: &str) -> Option<String> {
-    let name = callee.rsplit('.').next().unwrap_or(callee);
-    matches!(name, "exitUntilCollapsedScrollBehavior" | "enterAlwaysScrollBehavior").then(|| {
-        format!(
-            "`{name}` is not lowered: the collapsing app bar is driven by nested-scroll callbacks. \
-             Read `scrollState.value` and fade or translate the header with \
-             `Modifier.graphicsLayer {{ alpha = ...; translationY = ... }}` instead."
-        )
-    })
 }
 
 #[cfg(test)]
@@ -153,15 +143,6 @@ fun Feed() {{
         ] {
             assert!(!header_is_ae1106(header), "{header}");
         }
-    }
-
-    #[test]
-    fn collapsing_scroll_behaviors_are_warnings() {
-        assert!(super::unsupported_scroll_api(
-            "TopAppBarDefaults.exitUntilCollapsedScrollBehavior"
-        )
-        .is_some());
-        assert!(super::unsupported_scroll_api("rememberScrollState").is_none());
     }
 
     #[test]

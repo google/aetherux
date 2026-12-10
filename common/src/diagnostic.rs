@@ -375,6 +375,12 @@ diagnostic_codes! {
     // write (a `setState`, an `initState` assignment) would be lost. Write the
     // rotation only from the gesture, or keep the reset in degrees.
     RotationStateWrittenElsewhere => "AE1107", "Rotation State Written Elsewhere", "state";
+    // A collapsing header (`<CollapsingHeader>`, a Compose top app bar with a
+    // scroll behavior, a SwiftUI large title, a Flutter `SliverAppBar`) that
+    // cannot lower: it needs exactly a header and then a vertical scroll view
+    // (STATE_SEMANTICS.md §13), and its variant / behavior must be one of the
+    // listed values. Without that shape the container renders as a plain box.
+    CollapsingHeaderMisused => "AE1108", "Collapsing Header Misused", "components";
 
     // 2xxx: scripting, actions, helpers and the Kotlin FIR compiler.
     KotlinCompilerError => "AE2001", "Kotlin Compiler Error", "android";

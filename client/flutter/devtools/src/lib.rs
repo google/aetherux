@@ -1216,6 +1216,26 @@ fn build_node_from_json(spec: &Value) -> lp::UINode {
         }
         node.set_gesture(gc);
     }
+    if let Some(ch) = spec.get("collapsing_header").and_then(Value::as_object) {
+        let mut cfg = lp::CollapsingHeader::new();
+        if let Some(v) = ch.get("variant").and_then(Value::as_i64) {
+            if let Ok(variant) = lp::CollapsingHeaderVariant::try_from(v as i32) {
+                cfg.set_variant(variant);
+            }
+        }
+        if let Some(v) = ch.get("behavior").and_then(Value::as_i64) {
+            if let Ok(behavior) = lp::CollapseBehavior::try_from(v as i32) {
+                cfg.set_behavior(behavior);
+            }
+        }
+        if let Some(k) = ch.get("collapsed_fraction_key").and_then(Value::as_str) {
+            cfg.set_collapsed_fraction_key(k);
+        }
+        if let Some(snap) = ch.get("snap").and_then(Value::as_bool) {
+            cfg.set_snap(snap);
+        }
+        node.set_collapsing_header(cfg);
+    }
     if let Some(lm) = spec.get("list_marker").and_then(Value::as_object) {
         let mut info = lp::ListMarkerInfo::new();
         if let Some(st) = lm.get("start").and_then(Value::as_i64) {

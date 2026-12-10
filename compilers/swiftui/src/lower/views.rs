@@ -1398,6 +1398,16 @@ fn lower_navigation_stack_call(
     if !view_mods.inner.styles.iter().any(|(k, _)| k == "width") {
         view_mods.inner.styles.push(("width".to_string(), "'100%'".to_string()));
     }
+    // A large title over the stack's scroll view collapses with it (§13).
+    if let Some(header) =
+        crate::lower::collapsing_header::lower_large_title(&tc.body, ctx, hooks, indent + 2)
+    {
+        let open = format_opening_tag("VStack", &view_mods.inner, false);
+        let mut lines = vec![format!("{pad}{open}")];
+        lines.extend(header);
+        lines.push(format!("{pad}</VStack>"));
+        return wrap_with_outer_layers(lines, &view_mods.outer_wrappers, ctx, hooks, indent);
+    }
     let nav_title = find_nested_navigation_title(&tc.body).or(view_mods.navigation_title.clone());
     let open = format_opening_tag("VStack", &view_mods.inner, false);
     let mut lines = Vec::new();

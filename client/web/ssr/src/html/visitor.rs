@@ -285,6 +285,11 @@ pub struct SinglePassVisitor<'a> {
     pub vertical_scroll_depth: u32,
     /// ScrollViews (vertical or horizontal) enclosing the node being visited.
     pub scroll_view_depth: u32,
+    /// A collapsing header's container being visited (STATE_SEMANTICS.md §13), and whether its
+    /// header child has been passed over: the header renders inside the scroll view instead.
+    pub collapsing_container: Option<(layout_rust_proto::UINodeView<'a>, bool)>,
+    /// The collapsing header container whose scroll view is about to render.
+    pub collapsing_scroll: Option<layout_rust_proto::UINodeView<'a>>,
     /// Whether the immediate parent container lays out horizontally.
     pub parent_is_horizontal: bool,
     /// Whether the immediate parent container uses non-start `justify_content`.
@@ -343,6 +348,19 @@ impl<'a> SinglePassVisitor<'a> {
         // unknown-format embed is never mounted here (`super::mcp_apps`).
         if super::mcp_apps::is_pruned_on_web(node) {
             return;
+        }
+        // A collapsing header (§13): its container's first child (the header)
+        // renders inside the scroll view that follows it, as a sticky app bar.
+        if let Some((container, passed_header)) = self.collapsing_container {
+            if !passed_header {
+                self.collapsing_container = Some((container, true));
+                return;
+            }
+            self.collapsing_container = None;
+            self.collapsing_scroll = Some(container);
+        }
+        if crate::is_collapsing_header_container(node) {
+            self.collapsing_container = Some((*node, false));
         }
         let kind = Kind::of(node);
         self.harvest_requirements(node, kind);

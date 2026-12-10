@@ -175,3 +175,109 @@ fn bound_flags_and_text_that_read_scroll_state_are_ae1106() {
         );
     }
 }
+
+fn find_header(n: layout_rust_proto::UINodeView<'_>) -> Option<layout_rust_proto::UINodeView<'_>> {
+    if n.has_collapsing_header() {
+        return Some(n);
+    }
+    n.children().iter().find_map(find_header)
+}
+
+/// `<CollapsingHeader>` (§13) lowers to a box with the config, its header and scroll view as
+/// children, and `useCollapsedFraction('id')` names its fraction key, which only paint-only
+/// bindings may read.
+#[test]
+fn collapsing_header_lowers_to_its_config_and_fraction_key() {
+    use layout_rust_proto::{CollapseBehavior, CollapsingHeaderVariant, NodeType};
+    let tsx = r#"
+        export default function Inbox() {
+            const collapsed = useCollapsedFraction('inbox');
+            return (
+                <CollapsingHeader id="inbox" variant="medium" behavior="enterAlways" snap={false}>
+                    <AppBar>
+                        <Text>Inbox</Text>
+                        <Box style={{ opacity: collapsed }}><Text>Search</Text></Box>
+                    </AppBar>
+                    <ScrollView><Text>Row</Text></ScrollView>
+                </CollapsingHeader>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).expect("compiles");
+    let screen = UIScreen::parse(&pb).expect("parses");
+    let header = find_header(screen.root()).expect("a collapsing header");
+    assert_eq!(header.r#type(), NodeType::Box);
+    let cfg = header.collapsing_header();
+    assert_eq!(cfg.variant(), CollapsingHeaderVariant::Medium);
+    assert_eq!(cfg.behavior(), CollapseBehavior::EnterAlways);
+    assert!(cfg.has_snap() && !cfg.snap());
+    assert_eq!(cfg.collapsed_fraction_key(), "collapsed");
+    let kids: Vec<_> = header.children().iter().collect();
+    assert_eq!(kids.len(), 2);
+    assert_eq!(kids[1].r#type(), NodeType::ScrollView);
+    assert!(codes(tsx).is_empty(), "{:?}", codes(tsx));
+
+    // Defaults: the variant and behavior stay unspecified (large, exit-until-collapsed).
+    let plain = r#"
+        export default function Inbox() {
+            return (
+                <CollapsingHeader>
+                    <AppBar><Text>Inbox</Text></AppBar>
+                    <ScrollView><Text>Row</Text></ScrollView>
+                </CollapsingHeader>
+            );
+        }
+    "#;
+    let pb = compile_str(plain).expect("compiles");
+    let screen = UIScreen::parse(&pb).expect("parses");
+    let cfg = find_header(screen.root()).expect("a collapsing header").collapsing_header();
+    assert_eq!(cfg.variant(), CollapsingHeaderVariant::Unspecified);
+    assert_eq!(cfg.behavior(), CollapseBehavior::Unspecified);
+    assert!(!cfg.has_snap());
+}
+
+#[test]
+fn collapsed_fraction_misuse_is_reported() {
+    // Layout that reads the fraction relayouts every frame.
+    let layout = r#"
+        export default function Inbox() {
+            const collapsed = useCollapsedFraction('inbox');
+            return (
+                <CollapsingHeader id="inbox">
+                    <AppBar><Text style={{ height: 40 + collapsed * 20 }}>Inbox</Text></AppBar>
+                    <ScrollView><Text>Row</Text></ScrollView>
+                </CollapsingHeader>
+            );
+        }
+    "#;
+    assert!(codes(layout).iter().any(|(c, _)| c == "AE1106"), "{:?}", codes(layout));
+    // A hook naming a scroll view (not a collapsing header).
+    let wrong = r#"
+        export default function Inbox() {
+            const collapsed = useCollapsedFraction('feed');
+            return (
+                <VStack style={{ opacity: collapsed }}>
+                    <ScrollView id="feed"><Text>Row</Text></ScrollView>
+                </VStack>
+            );
+        }
+    "#;
+    let found = codes(wrong);
+    assert!(
+        found.iter().any(|(c, m)| c == "AE1106" && m.contains("no collapsing header")),
+        "{found:?}"
+    );
+    // The wrong shape, and an unknown behavior.
+    let shape = r#"
+        export default function Inbox() {
+            return (
+                <CollapsingHeader behavior="sometimes">
+                    <AppBar><Text>Inbox</Text></AppBar>
+                    <ScrollView direction="horizontal"><Text>Row</Text></ScrollView>
+                </CollapsingHeader>
+            );
+        }
+    "#;
+    let found = codes(shape);
+    assert_eq!(found.iter().filter(|(c, _)| c == "AE1108").count(), 2, "{found:?}");
+}

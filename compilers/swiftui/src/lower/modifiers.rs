@@ -1809,7 +1809,7 @@ pub(crate) fn inherited_text_field_style() -> Option<&'static str> {
 
 /// Flattens `ToolbarItem(placement:) { ... }` / `ToolbarItemGroup { ... }` wrappers into
 /// `(leading, trailing)` view statements; bare views in the toolbar closure go trailing.
-fn split_toolbar_items(body: &[Stmt]) -> (Vec<Stmt>, Vec<Stmt>) {
+pub(crate) fn split_toolbar_items(body: &[Stmt]) -> (Vec<Stmt>, Vec<Stmt>) {
     let mut leading = Vec::new();
     let mut trailing = Vec::new();
     for stmt in body {

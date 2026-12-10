@@ -1066,6 +1066,63 @@ class AetherHostCommandTest : AetherHostTestBase() {
   }
 
   /**
+   * The collapsing header's math replays `conformance/testdata/collapsing_header_vectors.json`
+   * (§13): per-family metrics, then height, collapsed fraction and snap targets after every step.
+   */
+  @Test
+  fun collapsingHeaderMatchesTheSharedVectors() {
+    val suffix = "conformance/testdata/collapsing_header_vectors.json"
+    val file =
+      listOf(File(suffix), File("../../$suffix"), File("../../../$suffix")).firstOrNull {
+        it.isFile
+      }
+        ?: System.getenv("TEST_SRCDIR")?.let { srcDir ->
+          File(srcDir).walkTopDown().firstOrNull {
+            it.isFile && it.path.replace('\\', '/').endsWith(suffix)
+          }
+        }
+        ?: File(suffix)
+    val v = org.json.JSONObject(file.readText())
+    val m = com.google.aetherux.render.CollapsingHeaderMath
+    val metrics = v.getJSONArray("metrics")
+    for (i in 0 until metrics.length()) {
+      val c = metrics.getJSONObject(i)
+      assertWithMessage("metrics $c")
+        .that(m.metrics(c.getInt("variant"), c.getString("family") == "apple"))
+        .isEqualTo(c.getDouble("expanded").toFloat() to c.getDouble("collapsed").toFloat())
+    }
+    val tol = v.getDouble("tolerance").toFloat()
+    val sequences = v.getJSONArray("sequences")
+    for (i in 0 until sequences.length()) {
+      val c = sequences.getJSONObject(i)
+      val behavior = c.getInt("behavior")
+      val e = c.getDouble("expanded").toFloat()
+      val col = c.getDouble("collapsed").toFloat()
+      var height = e
+      var offset = 0f
+      val steps = c.getJSONArray("steps")
+      for (j in 0 until steps.length()) {
+        val s = steps.getJSONObject(j)
+        val next = s.optDouble("offset", Double.NaN).toFloat()
+        val delta = if (next.isFinite()) next - offset else 0f
+        height = m.height(behavior, e, col, next, height, delta)
+        offset = if (next.isFinite()) maxOf(next, 0f) else 0f
+        assertWithMessage("height $c step $s").that(height).isWithin(tol).of(s.getDouble("height").toFloat())
+        assertWithMessage("fraction $c step $s")
+          .that(m.fraction(behavior, e, col, height))
+          .isWithin(1e-4f)
+          .of(s.getDouble("fraction").toFloat())
+        val snapHeight = if (s.has("snap_height")) s.getDouble("snap_height").toFloat() else null
+        assertWithMessage("snap_height $s").that(m.snapHeight(behavior, e, col, height)).isEqualTo(snapHeight)
+        if (behavior != m.ENTER_ALWAYS) {
+          val snapOffset = if (s.has("snap_offset")) s.getDouble("snap_offset").toFloat() else null
+          assertWithMessage("snap_offset $s").that(m.snapOffset(behavior, e, col, offset)).isEqualTo(snapOffset)
+        }
+      }
+    }
+  }
+
+  /**
    * Gesture physics replays `conformance/testdata/gesture_vectors.json` (§31) in both families:
    * bounds (clamp / rubber band), fling projection, release targets and snap indices, and pinch
    * limits. Android itself is the Material family.

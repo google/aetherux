@@ -2964,6 +2964,20 @@ message UINode {
   // NODE_TYPE_SCROLL_VIEW: as `scroll_offset_key`, as a fraction of the
   // scrollable extent in [0, 1] (0 when the content does not scroll).
   string scroll_progress_key = 228;
+  // A collapsing top app bar (STATE_SEMANTICS.md §13, collapsing header), set
+  // on a container whose first child is the header and whose second child is
+  // the vertical NODE_TYPE_SCROLL_VIEW it collapses with (any further children
+  // are ignored; without that shape the config is ignored). The header's title
+  // is its first child (or the header itself when it is a TEXT), drawn with
+  // the platform's app-bar typography; its other children are actions. Each
+  // client maps it onto its native app bar: Material 3 LargeTopAppBar /
+  // MediumTopAppBar / TopAppBar with the matching TopAppBarScrollBehavior over
+  // nested scrolling, iOS large-title metrics, a Flutter header drawn over the
+  // scroll view, and a sticky header inside the scroll view on the web.
+  // 229-234 are allocated to the fields of the next two features (sheet
+  // detents, then the range slider), which replace this line as they land.
+  reserved 229 to 234;
+  optional CollapsingHeader collapsing_header = 235;
 }
 
 // `UINode.scroll_overscroll_mode`.
@@ -3894,6 +3908,54 @@ message GestureConfig {
   // Bounds for `rotation_key`, in degrees. Unset: no limit.
   optional float min_rotation = 15;
   optional float max_rotation = 16;
+}
+
+// A collapsing top app bar (STATE_SEMANTICS.md §13, collapsing header). Heights
+// are each platform's own: Material 3 (152 / 112 / 64 dp expanded, 64 dp
+// collapsed) on Android, non-Apple Flutter targets and non-Apple web; iOS
+// large-title metrics (96 dp expanded, 44 dp collapsed) on iOS, Apple Flutter
+// targets and Apple web.
+message CollapsingHeader {
+  CollapsingHeaderVariant variant = 1;
+  CollapseBehavior behavior = 2;
+  // State key the client writes with how far the header has collapsed, in
+  // [0, 1] (0 expanded), on mount and at most once per frame while it changes,
+  // never as an action. Like `scroll_offset_key`, bindings that read it must
+  // be paint-only.
+  string collapsed_fraction_key = 3;
+  // Whether a header left part-way collapsed when scrolling stops settles to
+  // the nearer end. Unset: true (the Material 3 and iOS default).
+  optional bool snap = 4;
+}
+
+// The size of a collapsing header (STATE_SEMANTICS.md §13, collapsing header).
+enum CollapsingHeaderVariant {
+  // Not set: LARGE.
+  COLLAPSING_HEADER_VARIANT_UNSPECIFIED = 0;
+  // A large title under the toolbar row (M3 LargeTopAppBar, iOS large title).
+  COLLAPSING_HEADER_VARIANT_LARGE = 1;
+  // A medium title (M3 MediumTopAppBar; iOS has no medium title and uses its
+  // large-title metrics).
+  COLLAPSING_HEADER_VARIANT_MEDIUM = 2;
+  // A single toolbar row (M3 TopAppBar, iOS inline title).
+  COLLAPSING_HEADER_VARIANT_SMALL = 3;
+}
+
+// How a collapsing header follows the scroll (STATE_SEMANTICS.md §13, collapsing header).
+enum CollapseBehavior {
+  // Not set: EXIT_UNTIL_COLLAPSED.
+  COLLAPSE_BEHAVIOR_UNSPECIFIED = 0;
+  // Collapses to the toolbar row as the content scrolls toward the end and
+  // expands again only as it returns to the top (M3
+  // exitUntilCollapsedScrollBehavior, iOS large titles, Flutter pinned
+  // SliverAppBar).
+  COLLAPSE_BEHAVIOR_EXIT_UNTIL_COLLAPSED = 1;
+  // Collapses toward the end (a small header scrolls away entirely) and
+  // comes back as soon as the content scrolls back (M3
+  // enterAlwaysScrollBehavior, Flutter floating SliverAppBar).
+  COLLAPSE_BEHAVIOR_ENTER_ALWAYS = 2;
+  // Never changes size (M3 pinnedScrollBehavior).
+  COLLAPSE_BEHAVIOR_PINNED = 3;
 }
 
 // What a bounded drag does past its limits (STATE_SEMANTICS.md §31.2).

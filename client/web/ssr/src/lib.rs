@@ -557,6 +557,15 @@ pub fn is_horizontal_direction(node: &layout_rust_proto::UINodeView<'_>) -> bool
         == Some(aether_style_kv::FlexAxis::Row)
 }
 
+/// Whether `node` is a collapsing header's container (STATE_SEMANTICS.md §13): it has the config,
+/// and its first child (the header) is followed by a vertical scroll view.
+pub fn is_collapsing_header_container(node: &layout_rust_proto::UINodeView<'_>) -> bool {
+    node.has_collapsing_header()
+        && node.children().get(1).is_some_and(|s| {
+            s.r#type() == layout_rust_proto::NodeType::ScrollView && !is_horizontal_direction(&s)
+        })
+}
+
 /// Transcodes a JSON screen fixture into a serialized `UIScreen`: node types, text, custom types,
 /// handlers, animation and gesture config, plain bindings and `component_props`.
 ///
