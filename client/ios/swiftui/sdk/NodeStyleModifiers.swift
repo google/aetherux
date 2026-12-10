@@ -1309,6 +1309,10 @@ extension NodeRenderer {
       hasActions
       && node.hasAction(
         forTriggers: ["onDrop", "onDragEnter", "onDragOver", "onDragLeave"], vp: vp)
+    // `onPinchEnd` / `onRotateEnd` (§31.4) and the gesture physics they settle.
+    let hasTransformEndAction =
+      hasActions && node.hasAction(forTriggers: ["onPinchEnd", "onRotateEnd"], vp: vp)
+    let gesturePhysics = hasGesturesOrDrag ? node.gesturePhysicsSpec(vp: vp) : nil
     // `draggable` opts a node into drag-and-drop; with drag state keys and no `onDragStart` the
     // drag drives the keys instead. A plain `onDragStart` / `onDragEnd` / swipe handler without
     // `draggable` is a pointer drag (`DragStateKeysModifier`), never drag-and-drop.
@@ -1336,6 +1340,7 @@ extension NodeRenderer {
     let usesInteraction =
       hasTapHandler || dragPayload != nil || hasDragStartAction || hasDragEndAction || hasDropAction
       || dragXKey != nil || dragYKey != nil
+      || hasTransformEndAction || gesturePhysics?.hasPinchOrRotation == true
       || hasDoubleTapAction || hasLongPressAction || hasLogging
 
     let hitSlopInsets =
@@ -1449,7 +1454,8 @@ extension NodeRenderer {
             isRtl: effectiveLayoutDirection == .rightToLeft,
             swipeThresholdDp: swipeThresholdDp,
             dispatchEventTrigger: dispatchPointerDragTrigger,
-            physics: hasGesturesOrDrag ? node.gesturePhysicsSpec(vp: vp) : nil
+            physics: gesturePhysics,
+            hasTransformEnd: hasTransformEndAction
           )
         )
         .concat(
