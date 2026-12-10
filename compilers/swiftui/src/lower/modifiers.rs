@@ -1484,6 +1484,10 @@ fn apply_single_modifier_step(
         "onScrollGeometryChange" => {
             crate::lower::scroll_link::lower_scroll_geometry_change(step, &mut out.inner);
         }
+        // Scroll transition (STATE_SEMANTICS.md §13).
+        "scrollTransition" => {
+            crate::lower::scroll_transition::lower_scroll_transition(step, &mut out.inner);
+        }
         // Gesture physics (STATE_SEMANTICS.md §31).
         "dragBounds" | "snapPoints" | "releaseSpring" | "transformBounds" => {
             crate::lower::gestures::lower_physics_modifier(

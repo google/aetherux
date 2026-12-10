@@ -281,3 +281,48 @@ fn collapsed_fraction_misuse_is_reported() {
     let found = codes(shape);
     assert_eq!(found.iter().filter(|(c, _)| c == "AE1108").count(), 2, "{found:?}");
 }
+
+/// `scrollTransition` lowers to `UINode.scroll_transition` (§13): both edges, or per edge.
+#[test]
+fn scroll_transition_lowers_to_both_edges_or_each() {
+    let tsx = r#"
+        export default function Feed() {
+            return (
+                <ScrollView>
+                    <Box id="card" scrollTransition={{ opacity: 0.3, scale: 0.75 }}><Text>A</Text></Box>
+                    <Box id="tilt" scrollTransition={{ leading: { offsetY: -20, rotation: -8 }, trailing: { offsetY: 20, rotation: 8 } }}>
+                        <Text>B</Text>
+                    </Box>
+                </ScrollView>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).expect("compiles");
+    let screen = UIScreen::parse(&pb).expect("parses");
+    fn find<'a>(
+        n: layout_rust_proto::UINodeView<'a>,
+        id: &str,
+    ) -> Option<layout_rust_proto::UINodeView<'a>> {
+        if n.id() == id {
+            return Some(n);
+        }
+        n.children().iter().find_map(|c| find(c, id))
+    }
+    let card = find(screen.root(), "card").expect("card");
+    assert!(card.has_scroll_transition());
+    let st = card.scroll_transition();
+    assert_eq!((st.leading().opacity(), st.leading().scale()), (0.3, 0.75));
+    assert_eq!((st.trailing().opacity(), st.trailing().scale()), (0.3, 0.75));
+    assert!(!st.leading().has_offset_y());
+    let tilt = find(screen.root(), "tilt").expect("tilt").scroll_transition();
+    assert_eq!((tilt.leading().offset_y(), tilt.leading().rotation_deg()), (-20.0, -8.0));
+    assert_eq!((tilt.trailing().offset_y(), tilt.trailing().rotation_deg()), (20.0, 8.0));
+    assert!(!tilt.trailing().has_opacity());
+    assert!(codes(tsx).iter().all(|(c, _)| c != "AE1109"), "{:?}", codes(tsx));
+    let bad = r#"
+        export default function Feed() {
+            return <ScrollView><Box scrollTransition={{ blur: 4 }}><Text>A</Text></Box></ScrollView>;
+        }
+    "#;
+    assert!(codes(bad).iter().any(|(c, m)| c == "AE1109" && m.contains("blur")), "{:?}", codes(bad));
+}

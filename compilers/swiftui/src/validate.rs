@@ -1189,8 +1189,8 @@ fn validate_expr(expr: &Expr, ctx: &ValidateCtx<'_>, sink: &mut SwiftDiagnosticS
                 sink.warning("AE2002", ctx.file, *span, message);
             }
             if let Expr::Member { name, .. } = callee.as_ref() {
-                if let Some(message) = crate::lower::scroll_link::unsupported_scroll_api(name) {
-                    sink.warning("AE2002", ctx.file, *span, message);
+                if name == "scrollTransition" {
+                    validate_scroll_transition(args, trailing_closure.as_deref(), *span, ctx, sink);
                 }
             }
             validate_call_expr(
@@ -2022,5 +2022,35 @@ fn collect_view_callees_in_expr<V>(
             }
         }
         _ => {}
+    }
+}
+
+/// `AE1109` for a `.scrollTransition` whose closure is outside the supported forms
+/// (STATE_SEMANTICS.md §13), and `AE2002` for the `.animated` configuration, which lowers as the
+/// interactive one.
+fn validate_scroll_transition(
+    args: &[CallArg],
+    trailing: Option<&ClosureExpr>,
+    span: Span,
+    ctx: &ValidateCtx<'_>,
+    sink: &mut SwiftDiagnosticSink,
+) {
+    if let Err(problem) = crate::lower::scroll_transition::scroll_transition_effects(args, trailing)
+    {
+        sink.error(
+            "AE1109",
+            ctx.file,
+            span,
+            format!(
+                "This `.scrollTransition` is dropped: {problem}. Write `content.opacity(phase.isIdentity ? 1 : 0.3).scaleEffect(phase.isIdentity ? 1 : 0.75)` or `content.offset(y: phase.value * 20)`."
+            ),
+        );
+    } else if crate::lower::scroll_transition::is_animated_configuration(args) {
+        sink.warning(
+            "AE2002",
+            ctx.file,
+            span,
+            "`.scrollTransition(.animated)` lowers as `.interactive`: every client tracks the scroll position instead of animating to each phase.",
+        );
     }
 }

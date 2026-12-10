@@ -381,6 +381,10 @@ diagnostic_codes! {
     // (STATE_SEMANTICS.md §13), and its variant / behavior must be one of the
     // listed values. Without that shape the container renders as a plain box.
     CollapsingHeaderMisused => "AE1108", "Collapsing Header Misused", "components";
+    // A scroll transition (`scrollTransition={{...}}`, SwiftUI's `.scrollTransition`) that
+    // cannot lower: an unknown property, a non-numeric value, or an effect closure outside the
+    // supported forms (STATE_SEMANTICS.md §13, scroll transition). It is dropped.
+    ScrollTransitionInvalid => "AE1109", "Scroll Transition Invalid", "components";
 
     // 2xxx: scripting, actions, helpers and the Kotlin FIR compiler.
     KotlinCompilerError => "AE2001", "Kotlin Compiler Error", "android";

@@ -103,16 +103,6 @@ pub fn lower_scroll_geometry_change(step: &ModifierStep<'_>, out: &mut LoweredMo
     true
 }
 
-/// The `AE2002` warning for a scroll API with no declarative equivalent, else `None`.
-pub fn unsupported_scroll_api(name: &str) -> Option<String> {
-    (name == "scrollTransition").then(|| {
-        "`.scrollTransition` is not lowered: it animates each item by its own visibility phase. \
-         Read the scroll view's offset with `.onScrollGeometryChange(for:of:action:)` and drive \
-         `.opacity` / `.scaleEffect` / `.offset` from it instead."
-            .to_string()
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use crate::{compile_swift_str, transpile_swift_str_to_tsx};
@@ -164,7 +154,6 @@ struct Feed: View {
             compile_swift_str(SRC, Path::new("Feed.swift"), &opts, &mut sink).expect("compiles");
         let screen = UIScreen::parse(&pb).expect("parses");
         assert_eq!(find(screen.root()).expect("scroll view").scroll_offset_key(), "offset");
-        assert!(super::unsupported_scroll_api("scrollTransition").is_some());
     }
 
     /// Whether compiling `header` above a scroll view linked to `offset` reports AE1106.
