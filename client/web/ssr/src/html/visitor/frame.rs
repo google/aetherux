@@ -113,6 +113,8 @@ impl<'a> SinglePassVisitor<'a> {
                 || !node.popover_mode().is_empty()
                 || !node.shared_element_tag().is_empty()
                 || !node.scroll_active_item_state_key().is_empty()
+                || !node.scroll_offset_key().is_empty()
+                || !node.scroll_progress_key().is_empty()
                 || !node.scroll_is_loading_key().is_empty()
                 || node.scroll_virtualized()
                 || matches!(

@@ -169,6 +169,25 @@ interface Axis {
   content: number;
 }
 
+/**
+ * `[offset, progress]` a scroll view writes to its scroll-linked keys (§13):
+ * the offset clamped to `[0, extent]` (rounded to 0.1 dp) and its fraction of
+ * the extent (4 decimals; 0 when the content does not scroll). Mirrors
+ * `core/src/scroll_primitives.rs::scroll_link`.
+ */
+export function scrollLink(
+  offset: number,
+  viewport: number,
+  content: number,
+): [number, number] {
+  const extent = Math.max(0, content - viewport);
+  const clamped = Number.isFinite(offset)
+    ? Math.min(Math.max(offset, 0), extent)
+    : 0;
+  const progress = extent > 0 ? clamped / extent : 0;
+  return [Math.round(clamped * 10) / 10, Math.round(progress * 10000) / 10000];
+}
+
 function axisOf(el: HTMLElement): Axis {
   const horizontal = el.classList.contains(AE.CLASS_ROW);
   const rtl = horizontal && getComputedStyle(el).direction === 'rtl';
@@ -405,6 +424,21 @@ function trackScrollView(el: HTMLElement, executeFn: ExecuteFn): void {
   if ((el as any)[EXPANDO_TRACKER]) return;
   (el as any)[EXPANDO_TRACKER] = true;
   const activeKey = el.getAttribute(AE.ATTR_ACTIVE_KEY) || '';
+  // Scroll-linked state (§13): written on mount, then once per frame.
+  const offsetKey = el.getAttribute(AE.ATTR_SCROLL_OFFSET_KEY) || '';
+  const progressKey = el.getAttribute(AE.ATTR_SCROLL_PROGRESS_KEY) || '';
+  let lastLink: [number, number] | undefined;
+  const writeLink = () => {
+    if (!offsetKey && !progressKey) return;
+    const axis = axisOf(el);
+    const link = scrollLink(axis.offset, axis.viewport, axis.content);
+    if (lastLink && lastLink[0] === link[0] && lastLink[1] === link[1]) return;
+    lastLink = link;
+    const state = (window as any).Aether?.state;
+    if (!state) return;
+    if (offsetKey) state[offsetKey] = link[0];
+    if (progressKey) state[progressKey] = link[1];
+  };
   const onScroll = el.getAttribute(AE.ATTR_ON_SCROLL) || '';
   const onStart = el.getAttribute(AE.ATTR_SCROLL_START) || '';
   const onEnd = el.getAttribute(AE.ATTR_SCROLL_END) || '';
@@ -444,6 +478,8 @@ function trackScrollView(el: HTMLElement, executeFn: ExecuteFn): void {
   };
   const onFrame = () => {
     frame = 0;
+    writeLink();
+    if (!activeKey && !onScroll) return;
     const {event, active} = payload('onScroll');
     writeActive(active);
     if (onScroll) executeFn(onScroll, el, event);
@@ -483,8 +519,9 @@ function trackScrollView(el: HTMLElement, executeFn: ExecuteFn): void {
     if (settleTimer !== undefined) clearTimeout(settleTimer);
     settle();
   });
-  // The initial active item, once laid out.
+  // The initial active item and scroll-linked values, once laid out.
   if (activeKey) requestAnimationFrame(() => writeActive(payload('').active));
+  if (offsetKey || progressKey) requestAnimationFrame(writeLink);
 }
 
 /** Attaches the tracker to every scroll view under `root` that needs one. */
@@ -495,6 +532,8 @@ export function initScrollViews(
   if (!executeFn || typeof requestAnimationFrame === 'undefined') return;
   const sel = [
     AE.ATTR_ACTIVE_KEY,
+    AE.ATTR_SCROLL_OFFSET_KEY,
+    AE.ATTR_SCROLL_PROGRESS_KEY,
     AE.ATTR_ON_SCROLL,
     AE.ATTR_SCROLL_START,
     AE.ATTR_SCROLL_END,

@@ -129,6 +129,8 @@ export const enum AE {
   ATTR_SNAP_FREE = 'ae-snap-free',
   ATTR_FADE = 'ae-fade',
   ATTR_ACTIVE_KEY = 'ae-active-key',
+  ATTR_SCROLL_OFFSET_KEY = 'ae-scroll-offset-key',
+  ATTR_SCROLL_PROGRESS_KEY = 'ae-scroll-progress-key',
   ATTR_ON_SCROLL = 'ae-on-scroll',
   ATTR_SCROLL_START = 'ae-scroll-start',
   ATTR_SCROLL_END = 'ae-scroll-end',
