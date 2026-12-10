@@ -1783,17 +1783,21 @@ impl RenderSession {
                             );
                             fired = true;
                         }
-                        let ended = if scale.is_some() { "onpinchend" } else { "onrotateend" };
+                        // §31.4: the step lifts every finger, so both ends run once,
+                        // `onPinchEnd` before `onRotateEnd`, whichever value moved.
                         let fields = [
                             ("scale", end_scale),
                             ("rotation", end_rotation),
                             ("focalX", f64::from(((x - l) / density).round())),
                             ("focalY", f64::from(((y - t) / density).round())),
                         ];
-                        for action in node.actions() {
-                            let trig = action.trigger().to_str().unwrap_or("").to_ascii_lowercase();
-                            if trig == ended {
-                                fired |= self.run_event_action(action, &fields);
+                        for ended in ["onpinchend", "onrotateend"] {
+                            for action in node.actions() {
+                                let trig =
+                                    action.trigger().to_str().unwrap_or("").to_ascii_lowercase();
+                                if trig == ended {
+                                    fired |= self.run_event_action(action, &fields);
+                                }
                             }
                         }
                         if fired {

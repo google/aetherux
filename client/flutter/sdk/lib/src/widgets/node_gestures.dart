@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:async' show scheduleMicrotask;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -341,6 +342,7 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
   double _pinchStartRotation = 0.0;
   // Whether this gesture had two fingers down, and its last focal point.
   bool _pinched = false;
+  final Set<int> _downPointers = <int>{};
   Offset _pinchFocal = Offset.zero;
   // The node's laid-out size at drag start: the rubber band's dimension.
   Size _dragSize = Size.zero;
@@ -630,10 +632,24 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
     }
   }
 
-  /// The fingers lifted (§31.4): a scale or rotation past its limit springs
-  /// back on the release spring (alongside any drag release), then
-  /// `onPinchEnd` / `onRotateEnd` run once with the settled values and the
-  /// last focal point.
+  /// A pointer lifted or was cancelled. When it was the last one down and a
+  /// pinch ran, the pinch finishes once the scale recognizer has handled the
+  /// same event (its release runs first, as before).
+  void _pointerLifted(PointerEvent event) {
+    _downPointers.remove(event.pointer);
+    if (_downPointers.isEmpty && _pinched) {
+      scheduleMicrotask(() {
+        if (mounted && _downPointers.isEmpty) {
+          _finishPinch();
+        }
+      });
+    }
+  }
+
+  /// The last pointer lifted (§31.4): a scale or rotation past its limit
+  /// springs back on the release spring (alongside any drag release), then
+  /// `onPinchEnd` and `onRotateEnd` run once each, in that order, with the
+  /// settled values and the last two-finger focal point.
   void _finishPinch() {
     if (!_pinched) {
       return;
@@ -760,66 +776,75 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
     }
 
     if (usesScale) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onScaleStart: (details) {
-          _cumDx = 0.0;
-          _cumDy = 0.0;
-          final spec = widget.physics;
-          _pinched = false;
-          if (spec != null) {
-            _beginPhysicsDrag();
-            _pinchStartScale = null;
-            _pinchStartRotation = _readNumber(spec.rotationKey, 0);
-          }
-          _startGlobal = details.focalPoint;
-          _lastGlobal = details.focalPoint;
-          _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
-          if (widget.dragStartActions.isNotEmpty) {
-            widget.onFireActions(
-              widget.dragStartActions,
-              _buildDragEvent(globalPos: details.focalPoint),
-            );
-          }
-        },
-        onScaleUpdate: (details) {
-          if (widget.physics?.hasBounds ?? false) {
-            _movePhysicsDrag(details.focalPointDelta);
-          } else {
-            _cumDx += details.focalPointDelta.dx;
-            _cumDy += details.focalPointDelta.dy;
-          }
-          _writePinch(details);
-          _lastGlobal = details.focalPoint;
-          _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
-          _writeDragStateKeys(_cumDx, _cumDy);
-          if (widget.pinchActions.isNotEmpty &&
-              (details.scale - 1.0).abs() > 1e-4) {
-            widget.onFireActions(widget.pinchActions, <String, Object?>{
-              'scale': details.scale,
-              'rotation': details.rotation,
-              'focalX': details.localFocalPoint.dx,
-              'focalY': details.localFocalPoint.dy,
-              'deltaX': details.focalPointDelta.dx,
-              'deltaY': details.focalPointDelta.dy,
-            });
-          }
-          if (widget.panActions.isNotEmpty) {
-            widget.onFireActions(widget.panActions, <String, Object?>{
-              'deltaX': details.focalPointDelta.dx,
-              'deltaY': details.focalPointDelta.dy,
-              'totalX': _cumDx,
-              'totalY': _cumDy,
-            });
-          }
-        },
-        onScaleEnd: (details) {
-          final vx = details.velocity.pixelsPerSecond.dx;
-          final vy = details.velocity.pixelsPerSecond.dy;
-          _finishGesture(vx: vx, vy: vy);
-          _finishPinch();
-        },
-        child: widget.child,
+      // The pointers down on the node: a pinch ends when the last one lifts
+      // (§31.4), which the scale recognizer does not report when the finger
+      // left behind by a two-finger pinch lifts without moving.
+      return Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (event) => _downPointers.add(event.pointer),
+        onPointerUp: _pointerLifted,
+        onPointerCancel: _pointerLifted,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onScaleStart: (details) {
+            _cumDx = 0.0;
+            _cumDy = 0.0;
+            final spec = widget.physics;
+            // A restart while a finger is still down (two fingers became one)
+            // keeps a pending pinch: it ends when the last pointer lifts.
+            if (spec != null) {
+              _beginPhysicsDrag();
+              _pinchStartScale = null;
+              _pinchStartRotation = _readNumber(spec.rotationKey, 0);
+            }
+            _startGlobal = details.focalPoint;
+            _lastGlobal = details.focalPoint;
+            _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
+            if (widget.dragStartActions.isNotEmpty) {
+              widget.onFireActions(
+                widget.dragStartActions,
+                _buildDragEvent(globalPos: details.focalPoint),
+              );
+            }
+          },
+          onScaleUpdate: (details) {
+            if (widget.physics?.hasBounds ?? false) {
+              _movePhysicsDrag(details.focalPointDelta);
+            } else {
+              _cumDx += details.focalPointDelta.dx;
+              _cumDy += details.focalPointDelta.dy;
+            }
+            _writePinch(details);
+            _lastGlobal = details.focalPoint;
+            _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
+            _writeDragStateKeys(_cumDx, _cumDy);
+            if (widget.pinchActions.isNotEmpty &&
+                (details.scale - 1.0).abs() > 1e-4) {
+              widget.onFireActions(widget.pinchActions, <String, Object?>{
+                'scale': details.scale,
+                'rotation': details.rotation,
+                'focalX': details.localFocalPoint.dx,
+                'focalY': details.localFocalPoint.dy,
+                'deltaX': details.focalPointDelta.dx,
+                'deltaY': details.focalPointDelta.dy,
+              });
+            }
+            if (widget.panActions.isNotEmpty) {
+              widget.onFireActions(widget.panActions, <String, Object?>{
+                'deltaX': details.focalPointDelta.dx,
+                'deltaY': details.focalPointDelta.dy,
+                'totalX': _cumDx,
+                'totalY': _cumDy,
+              });
+            }
+          },
+          onScaleEnd: (details) {
+            final vx = details.velocity.pixelsPerSecond.dx;
+            final vy = details.velocity.pixelsPerSecond.dy;
+            _finishGesture(vx: vx, vy: vy);
+          },
+          child: widget.child,
+        ),
       );
     }
 

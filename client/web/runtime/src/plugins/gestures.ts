@@ -69,6 +69,8 @@ export function setupGestureListeners(
   } | null = null;
   // The last two-finger focal point, page coordinates.
   let pinchFocal = {x: 0, y: 0};
+  // A pinch ran and is waiting for the last pointer to lift.
+  let pinchPending = false;
 
   const RELEASE_ANIM = '__ae_gesture_release';
   const reducedMotion = () =>
@@ -881,11 +883,15 @@ export function setupGestureListeners(
   );
   const endPinch = (e: PointerEvent) => {
     if (!pinchPointers.delete(e.pointerId)) return;
+    // Lifting one of two fingers stops tracking; the gesture ends (settle and
+    // end events, once) only when the last pointer lifts (§31.4).
     if (pinchPointers.size < 2 && pinchStart) {
       pinchStart = null;
-      if (pinchEl && pinchSpec) finishPinch(pinchEl, pinchSpec);
+      pinchPending = true;
     }
     if (pinchPointers.size === 0) {
+      if (pinchPending && pinchEl && pinchSpec) finishPinch(pinchEl, pinchSpec);
+      pinchPending = false;
       pinchEl = null;
       pinchSpec = null;
     }
@@ -897,7 +903,7 @@ export function setupGestureListeners(
   document.addEventListener(
     'touchmove',
     (e: TouchEvent) => {
-      if (pinchStart || (draggingEl && dragSpec)) e.preventDefault();
+      if (pinchStart || pinchPending || (draggingEl && dragSpec)) e.preventDefault();
     },
     {passive: false, capture: true},
   );

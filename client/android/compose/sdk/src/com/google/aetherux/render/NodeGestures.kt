@@ -911,8 +911,10 @@ internal fun Modifier.applyNodeGesturesAndInert(
               var focal = androidx.compose.ui.geometry.Offset.Zero
               while (true) {
                 val event = awaitPointerEvent()
+                // Lifting one of two fingers ends nothing: the gesture ends when the last
+                // pointer lifts (§31.4), and the focal point stays where both fingers left it.
                 if (event.changes.count { it.pressed } < 2) {
-                  if (!startScale.isNaN() || event.changes.none { it.pressed }) break
+                  if (event.changes.none { it.pressed }) break
                   continue
                 }
                 if (startScale.isNaN()) {
@@ -951,7 +953,8 @@ internal fun Modifier.applyNodeGesturesAndInert(
                 event.changes.forEach { if (it.positionChanged()) it.consume() }
               }
               if (startScale.isNaN()) return@awaitEachGesture
-              // The fingers lifted: spring back inside the limits, then report once.
+              // The last pointer lifted: spring back inside the limits, then report once,
+              // `onPinchEnd` before `onRotateEnd`.
               val moves = mutableListOf<ReleaseMove>()
               fun settle(key: String?, fallback: Double, lo: Float?, hi: Float?): Double {
                 val from = read(key, fallback)

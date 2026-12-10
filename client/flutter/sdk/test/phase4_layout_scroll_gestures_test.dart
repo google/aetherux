@@ -1697,6 +1697,99 @@ void main() {
     );
 
     testWidgets(
+      'pinch end actions run once, pinch then rotate, when the last pointer lifts',
+      (tester) async {
+        final ctrl = RuntimeController();
+        addTearDown(ctrl.dispose);
+
+        _loadSpec(ctrl, <String, Object?>{
+          'root': <String, Object?>{
+            'id': 'root',
+            'type': 'BOX',
+            'style': <String, Object?>{'width': '360px', 'height': '400px'},
+            'children': <Object?>[
+              <String, Object?>{
+                'id': 'photo',
+                'type': 'BOX',
+                'gesture': <String, Object?>{
+                  'scale_key': 'zoom',
+                  'min_scale': 1,
+                  'max_scale': 4,
+                },
+                'style': <String, Object?>{'width': '300px', 'height': '300px'},
+                'actions': <Object?>[
+                  <String, Object?>{
+                    'trigger': 'onPinchEnd',
+                    'commands': <Object?>[
+                      <String, Object?>{
+                        'kind': 'set_state',
+                        'key': 'pinch_end',
+                        'value_expr': <String, Object?>{
+                          'select': <String, Object?>{
+                            'operand': <String, Object?>{'ident': r'$event'},
+                            'field': 'type',
+                          },
+                        },
+                      },
+                    ],
+                  },
+                  <String, Object?>{
+                    'trigger': 'onRotateEnd',
+                    'commands': <Object?>[
+                      <String, Object?>{
+                        'kind': 'set_state',
+                        'key': 'rotate_end',
+                        'value_expr': <String, Object?>{
+                          'select': <String, Object?>{
+                            'operand': <String, Object?>{'ident': r'$event'},
+                            'field': 'type',
+                          },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        });
+
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
+        await tester.pump();
+
+        final center = tester.getCenter(
+          find.byKey(ctrl.globalKeyForId('photo')),
+        );
+        final a = await tester.startGesture(center - const Offset(20, 0));
+        final b = await tester.startGesture(center + const Offset(20, 0));
+        await tester.pump();
+        for (var i = 1; i <= 5; i++) {
+          await a.moveTo(center - Offset(20.0 + 12 * i, 0));
+          await b.moveTo(center + Offset(20.0 + 12 * i, 0));
+          await tester.pump();
+        }
+        expect(
+          double.parse(ctrl.stateStore.getString('zoom') ?? '0'),
+          closeTo(4, 0.05),
+        );
+
+        await b.up();
+        await tester.pump();
+        expect(ctrl.stateStore.getString('pinch_end'), isNull);
+        expect(ctrl.stateStore.getString('rotate_end'), isNull);
+
+        await a.up();
+        await tester.pumpAndSettle();
+        expect(ctrl.stateStore.getString('pinch_end'), 'onPinchEnd');
+        expect(ctrl.stateStore.getString('rotate_end'), 'onRotateEnd');
+        expect(
+          double.parse(ctrl.stateStore.getString('zoom') ?? '0'),
+          closeTo(4, 1e-6),
+        );
+      },
+    );
+
+    testWidgets(
       'Visibility observers & visibility_group elect topmost winner once and respect dwell_ms',
       (tester) async {
         final ctrl = RuntimeController();
