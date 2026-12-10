@@ -38,6 +38,7 @@ def _load(name):
 
 ci_changes = _load("ci_changes")
 trim_cache = _load("trim_bazel_disk_cache")
+affected_targets = _load("affected_targets")
 
 
 class CiChangesTest(unittest.TestCase):
@@ -165,6 +166,127 @@ class TrimBazelDiskCacheTest(unittest.TestCase):
       self.assertEqual(stats["removed_largest"], 0)
       self.assertFalse(os.path.exists(stale))
       self.assertTrue(os.path.exists(fresh))
+
+
+class AffectedTargetsTest(unittest.TestCase):
+
+  def _make_repo(self, root):
+    for rel in ("BUILD", "pkg/BUILD", "pkg/sub/file.rs", "other/untracked.txt"):
+      path = os.path.join(root, rel)
+      os.makedirs(os.path.dirname(path), exist_ok=True)
+      with open(path, "w", encoding="utf-8") as f:
+        f.write("")
+    targets = os.path.join(root, "targets.txt")
+    with open(targets, "w", encoding="utf-8") as f:
+      f.write("# comment\n//...\n-//pkg:excluded_test\n")
+    return targets
+
+  def test_parse_git_name_status_handles_renames(self):
+    out = "M\ta.rs\nD\tb.rs\nR100\told.rs\tnew.rs\n"
+    self.assertEqual(
+        affected_targets.parse_git_name_status(out),
+        [("M", "a.rs"), ("D", "b.rs"), ("D", "old.rs"), ("M", "new.rs")],
+    )
+
+  def test_enclosing_package_walks_up_to_nearest_build(self):
+    with tempfile.TemporaryDirectory() as root:
+      self._make_repo(root)
+      self.assertEqual(
+          affected_targets.find_enclosing_package(root, "pkg/sub/file.rs"),
+          ("pkg", "sub/file.rs"),
+      )
+      self.assertEqual(
+          affected_targets.find_enclosing_package(root, "other/untracked.txt"),
+          ("", "other/untracked.txt"),
+      )
+
+  def test_global_change_fails_open(self):
+    with tempfile.TemporaryDirectory() as root:
+      targets = self._make_repo(root)
+      res, fell_open = affected_targets.compute_affected_targets(
+          root, targets, [("M", "MODULE.bazel")], query_fn=lambda *_: []
+      )
+      self.assertTrue(fell_open)
+      self.assertEqual(res, ["//...", "-//pkg:excluded_test"])
+
+  def test_bzl_change_fails_open(self):
+    with tempfile.TemporaryDirectory() as root:
+      targets = self._make_repo(root)
+      res, fell_open = affected_targets.compute_affected_targets(
+          root, targets, [("M", "pkg/rules.bzl")], query_fn=lambda *_: []
+      )
+      self.assertTrue(fell_open)
+      self.assertEqual(res, ["//...", "-//pkg:excluded_test"])
+
+  def test_deleted_build_fails_open(self):
+    with tempfile.TemporaryDirectory() as root:
+      targets = self._make_repo(root)
+      res, fell_open = affected_targets.compute_affected_targets(
+          root, targets, [("D", "pkg/BUILD")], query_fn=lambda *_: []
+      )
+      self.assertTrue(fell_open)
+
+  def test_narrowed_source_file_queries_known_labels_then_rdeps(self):
+    with tempfile.TemporaryDirectory() as root:
+      targets = self._make_repo(root)
+      seen_queries = []
+
+      def fake_query(_bazel, expr, _root):
+        seen_queries.append(expr)
+        if len(seen_queries) == 1:
+          return ["//pkg:sub/file.rs", "//pkg:unit_test"]
+        return ["//pkg:unit_test"]
+
+      res, fell_open = affected_targets.compute_affected_targets(
+          root,
+          targets,
+          [("M", "pkg/sub/file.rs"), ("M", "other/untracked.txt")],
+          query_fn=fake_query,
+      )
+      self.assertFalse(fell_open)
+      self.assertEqual(res, ["//pkg:unit_test"])
+      self.assertIn("//pkg:sub/file.rs", seen_queries[1])
+      self.assertNotIn("untracked.txt", seen_queries[1])
+      self.assertIn("manual", seen_queries[1])
+      self.assertIn("//pkg:excluded_test", seen_queries[1])
+
+  def test_unreferenced_file_returns_empty_without_failing_open(self):
+    with tempfile.TemporaryDirectory() as root:
+      targets = self._make_repo(root)
+      res, fell_open = affected_targets.compute_affected_targets(
+          root,
+          targets,
+          [("M", "other/untracked.txt")],
+          query_fn=lambda *_: ["//:something_else"],
+      )
+      self.assertFalse(fell_open)
+      self.assertEqual(res, [])
+
+  def test_query_failure_fails_open(self):
+    with tempfile.TemporaryDirectory() as root:
+      targets = self._make_repo(root)
+      res, fell_open = affected_targets.compute_affected_targets(
+          root, targets, [("M", "pkg/sub/file.rs")], query_fn=lambda *_: None
+      )
+      self.assertTrue(fell_open)
+      self.assertEqual(res, ["//...", "-//pkg:excluded_test"])
+
+  def test_build_file_edit_uses_package_all(self):
+    with tempfile.TemporaryDirectory() as root:
+      targets = self._make_repo(root)
+      seen = []
+
+      def fake_query(_bazel, expr, _root):
+        seen.append(expr)
+        return ["//pkg:unit_test"]
+
+      res, fell_open = affected_targets.compute_affected_targets(
+          root, targets, [("M", "pkg/BUILD")], query_fn=fake_query
+      )
+      self.assertFalse(fell_open)
+      self.assertEqual(res, ["//pkg:unit_test"])
+      self.assertEqual(len(seen), 1)
+      self.assertIn("//pkg:all", seen[0])
 
 
 if __name__ == "__main__":

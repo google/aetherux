@@ -120,7 +120,10 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
     ):
       return all_jobs(True)
 
-    if p == ".github/scripts/trim_bazel_disk_cache.py":
+    if p in (
+        ".github/scripts/trim_bazel_disk_cache.py",
+        ".github/scripts/affected_targets.py",
+    ):
       _enable(result, "bazel", "apple")
       continue
     if p == ".github/bazel_targets.txt":
