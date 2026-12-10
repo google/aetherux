@@ -41,10 +41,41 @@ env:
   PYTHON_VERSION: "3.12"
 
 jobs:
+  # Decides which platform jobs a pull request needs from its changed files.
+  # Pushes to main, merge groups, and manual dispatches run every job.
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    outputs:
+      web: ${{ steps.filter.outputs.web }}
+      dart_format: ${{ steps.filter.outputs.dart_format }}
+      flutter: ${{ steps.filter.outputs.flutter }}
+      bazel: ${{ steps.filter.outputs.bazel }}
+      apple: ${{ steps.filter.outputs.apple }}
+      android: ${{ steps.filter.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Classify changed files
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${EVENT_NAME}" = "pull_request" ] && [ -n "${BASE_SHA}" ]; then
+            python3 .github/scripts/ci_changes.py --base "${BASE_SHA}"
+          else
+            python3 .github/scripts/ci_changes.py --all
+          fi
+
   # The web runtime: strict type check, jasmine specs, runtime invariants, and
   # bundle size ratchets (`make test-web`).
   web:
     name: Web runtime
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,6 +129,7 @@ jobs:
             tools/testing/package_npm_test.py \
             tools/testing/dev_runner_qr_test.py \
             tools/testing/check_dart_format_test.py \
+            tools/testing/ci_scripts_test.py \
             tools/testing/mcp_app_bundle_test.py \
             tools/testing/agent_tools_codegen_test.py \
             tools/testing/aether_surface_test.py; do
@@ -121,6 +153,8 @@ jobs:
   # so a new formatter release can't fail unchanged code.
   dart-format:
     name: Dart format
+    needs: [changes]
+    if: needs.changes.outputs.dart_format == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,6 +172,8 @@ jobs:
   # tests' data with Bazel and stages them where the tests look for them.
   flutter:
     name: Flutter
+    needs: [changes]
+    if: needs.changes.outputs.flutter == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -176,6 +212,8 @@ jobs:
   # builds the Kotlin libraries and runs their Robolectric tests.
   bazel:
     name: Bazel
+    needs: [changes]
+    if: needs.changes.outputs.bazel == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Free disk space
@@ -200,40 +238,34 @@ jobs:
           disk-cache: ${{ github.workflow }}-bazel
           # Only main saves caches (see the note at the top of this file).
           cache-save: ${{ github.event_name == 'push' }}
+      # On pushes to main, build every target in `//...` (including non-test
+      # binaries and static site bundles). Pull requests use `--build_tests_only`
+      # so they skip building unused release archives and site bundles.
       - name: Build
+        if: github.event_name != 'pull_request'
         run: bazel build --config=ci //...
       - name: Test
-        run: bazel test --config=ci -- $(grep -v '^#' .github/bazel_targets.txt | xargs)
-      # The full disk cache compresses to about 7 GB, which with the Apple job's
-      # left main's caches over GitHub's 10 GB, and GitHub evicted this one.
-      # Keep the most recently used 6 GiB (Bazel refreshes an entry's mtime
-      # when it reads it) before setup-bazel saves the cache.
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            bazel test --config=ci --build_tests_only -- $(grep -v '^#' .github/bazel_targets.txt | xargs)
+          else
+            bazel test --config=ci -- $(grep -v '^#' .github/bazel_targets.txt | xargs)
+          fi
+      # Keep the disk cache within GitHub's 10 GB per-repo budget without
+      # evicting foundational third-party libraries (protobuf, upb, heavy Rust
+      # crates) built early in the run. See `.github/scripts/trim_bazel_disk_cache.py`.
       - name: Trim the Bazel disk cache
         if: always() && github.event_name == 'push'
-        run: |
-          python3 - "$HOME/.cache/bazel-disk" 6 <<'EOF'
-          import os, sys
-          root, limit = sys.argv[1], float(sys.argv[2]) * 2**30
-          files = []
-          for d, _, names in os.walk(root):
-              for n in names:
-                  p = os.path.join(d, n)
-                  st = os.lstat(p)
-                  files.append((st.st_mtime, st.st_size, p))
-          total = sum(f[1] for f in files)
-          before = total
-          for _, size, p in sorted(files):
-              if total <= limit:
-                  break
-              os.remove(p)
-              total -= size
-          print(f"Disk cache: {before / 2**30:.1f} GiB -> {total / 2**30:.1f} GiB")
-          EOF
+        run: python3 .github/scripts/trim_bazel_disk_cache.py "$HOME/.cache/bazel-disk" 6
 
   # The Apple targets (Swift, iOS and macOS tests), which build on macOS hosts
   # only.
   apple:
     name: Bazel (Apple)
+    needs: [changes]
+    if: needs.changes.outputs.apple == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -273,9 +305,14 @@ jobs:
           xcrun simctl bootstatus "${udid}" -b
       - name: Build and test
         run: bazel test --config=ci -- $(grep -v '^#' .github/apple_bazel_targets.txt | xargs)
+      - name: Trim the Bazel disk cache
+        if: always() && github.event_name == 'push'
+        run: python3 .github/scripts/trim_bazel_disk_cache.py "$HOME/.cache/bazel-disk" 6
 
   android:
     name: Android SDK
+    needs: [changes]
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -293,7 +330,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [web, python-tools, dart-format, flutter, bazel, apple, android]
+    needs: [changes, web, python-tools, dart-format, flutter, bazel, apple, android]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results
