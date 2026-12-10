@@ -1766,6 +1766,12 @@ fn lower_widget_node_to_tsx_inner(
         {
             continue;
         }
+        if k == "controller" {
+            if let Some(id) = setter_ctx.scroll_view_id(v.as_str().trim()) {
+                extra_attrs.push_str(&format!(" id=\"{id}\""));
+                continue;
+            }
+        }
         match k {
             "child"
             | "body"

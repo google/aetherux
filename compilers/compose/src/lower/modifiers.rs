@@ -1199,11 +1199,16 @@ fn apply_modifier_step(
         "clipToBounds" | "clipBounds" => {
             out.styles.push(("overflow".to_string(), "'hidden'".to_string()));
         }
-        "verticalScroll" => {
-            out.styles.push(("overflowY".to_string(), "'auto'".to_string()));
-        }
-        "horizontalScroll" => {
-            out.styles.push(("overflowX".to_string(), "'auto'".to_string()));
+        "verticalScroll" | "horizontalScroll" => {
+            let axis = if name == "verticalScroll" { "overflowY" } else { "overflowX" };
+            out.styles.push((axis.to_string(), "'auto'".to_string()));
+            // Scroll-linked state (§13): a remembered `ScrollState` names this scroll view, which
+            // the `useScrollOffset` / `useScrollProgress` hooks of `rememberScrollState` link to.
+            if let Some(Expr::Ident(state, _)) = args.first().map(|a| &a.value) {
+                if hooks.handle_vars.get(state).is_some_and(|(k, _)| k == "scroll_state") {
+                    out.attrs.push(("id".to_string(), format!("\"{state}\"")));
+                }
+            }
         }
         "transform" => {
             if let Some(first) = args.first() {

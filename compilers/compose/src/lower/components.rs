@@ -1448,9 +1448,14 @@ pub fn lower_helper_composable_decl(
     if uses_i18n {
         lines.push("  const {t, i18n} = useTranslation();".to_string());
     }
-    lines.extend(hooks.hook_lines.clone());
-    lines.extend(hooks.derived_lines.clone());
     let helper_fn_lines = crate::lower::emit_referenced_js_helpers(&ctx, &hooks, &jsx_lines);
+    let readers = [hooks.derived_lines.as_slice(), &helper_fn_lines].concat();
+    lines.extend(crate::lower::scroll_link::used_hook_lines(
+        &hooks.hook_lines,
+        &readers,
+        &jsx_lines,
+    ));
+    lines.extend(hooks.derived_lines.clone());
     lines.extend(helper_fn_lines);
     lines.push("  return (".to_string());
     if jsx_lines.is_empty() {

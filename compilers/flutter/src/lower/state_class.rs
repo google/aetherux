@@ -37,6 +37,8 @@ pub struct SetterContext {
     pub named_param_methods: BTreeMap<String, Vec<(String, Option<String>)>>,
     /// Maps `CustomPainter` class name -> `ClassDecl` across entry file and workspace modules.
     pub custom_painters: BTreeMap<String, ClassDecl>,
+    /// `initState` scroll listeners the renderer replaces with scroll-linked state.
+    pub scroll_links: Vec<super::scroll_link::ScrollListener>,
 }
 
 impl SetterContext {
@@ -68,6 +70,9 @@ impl SetterContext {
             }
         }
 
+        if let Some(init) = model.methods.iter().find(|m| m.name == "initState") {
+            ctx.scroll_links = super::scroll_link::scroll_listeners(init.body_source.as_str());
+        }
         for method in &model.methods {
             if matches!(method.name.as_str(), "build" | "createState" | "initState" | "dispose")
                 || method.root_ui.is_some()
@@ -106,6 +111,11 @@ impl SetterContext {
 
     pub fn setter_for(&self, field_name: &str) -> Option<&str> {
         self.setters.get(field_name).map(String::as_str)
+    }
+
+    /// The scroll view id for a `controller:` argument that names a linked `ScrollController`.
+    pub fn scroll_view_id(&self, controller: &str) -> Option<&str> {
+        self.scroll_links.iter().find(|l| l.controller == controller).map(|l| l.view_id())
     }
 }
 
@@ -223,6 +233,13 @@ pub fn emit_state_hooks_tsx(model: &StateClassModel, setter_ctx: &SetterContext)
             }
         }
         if matches!(init_call, Some("VideoViewController" | "AudioViewController")) {
+            continue;
+        }
+        if setter_ctx.scroll_view_id(&field.name).is_some() {
+            continue;
+        }
+        if let Some(link) = setter_ctx.scroll_links.iter().find(|l| l.field == field.name) {
+            lines.push(link.hook_line());
             continue;
         }
         match &field.kind {
