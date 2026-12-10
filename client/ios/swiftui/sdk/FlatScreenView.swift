@@ -956,6 +956,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       // Scroll primitives (snap, active-item state key, scroll triggers, fade) stay on SwiftUI.
       if node.scrollSnapMode(vp: vp) != ScrollPrimitives.snapNone
         || !node.scrollActiveItemStateKey(vp: vp).isEmpty
+        || node.scrollLinkKeys(vp: vp) != nil
         || node.scrollFadeStartDp(vp: vp) > 0
         || node.scrollFadeEndDp(vp: vp) > 0
       {

@@ -107,6 +107,18 @@ public enum ScrollPrimitives {
     return -1
   }
 
+  /// `core/src/scroll_primitives.rs::scroll_link` (§13): the offset a scroll view writes to its
+  /// scroll-linked keys, clamped to `[0, extent]` and rounded to 0.1, and its fraction of the extent
+  /// rounded to 4 decimals (0 when the content does not scroll).
+  public static func scrollLink(offset: Double, viewport: Double, content: Double) -> (
+    Double, Double
+  ) {
+    let extent = max(0, content - viewport)
+    let clamped = offset.isFinite ? min(max(offset, 0), extent) : 0
+    let progress = extent > 0 ? clamped / extent : 0
+    return ((clamped * 10).rounded() / 10, (progress * 10_000).rounded() / 10_000)
+  }
+
   /// `core/src/scroll_primitives.rs::next_auto_advance`; -1 stops.
   public static func nextAutoAdvance(_ current: Int, count: Int, loop: Bool) -> Int {
     if count <= 0 { return -1 }
@@ -555,8 +567,12 @@ struct LogicalScrollRow: View {
         .padding(wrapperPadding)
         // The scrolled content is a bounds root (§17.7).
         .aetherBoundsRoot()
+        .aetherScrollLinkContent(node: scroll, vp: vp, horizontal: horizontal, space: space)
       }
       .coordinateSpace(name: space)
+      // Scroll-linked state (§13).
+      .aetherScrollLink(
+        node: scroll, vp: vp, context: context, horizontal: horizontal, space: space)
       .modifier(SnapModifier(behavior: snapBehavior(count: count)))
       .modifier(
         ScrollPhaseModifier { interacting, idle in

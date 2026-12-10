@@ -203,6 +203,17 @@ final class InteractionEventsTests: XCTestCase {
           itemStart: v.0, itemEnd: v.1, offset: v.2, viewport: v.3, content: v.4, align: v.5),
         v.6, "align \(i)")
     }
+    // `SCROLL_LINK_VECTORS` (§13).
+    let link: [(Double, Double, Double, Double, Double)] = [
+      (0, 600, 1800, 0, 0), (300, 600, 1800, 300, 0.25), (1200, 600, 1800, 1200, 1),
+      (-40, 600, 1800, 0, 0), (1260, 600, 1800, 1200, 1), (12, 600, 400, 0, 0),
+      (123.456, 600, 1600, 123.5, 0.1235), (1, 100, 103, 1, 0.3333),
+    ]
+    for (off, vp, content, wantOff, wantP) in link {
+      let (o, p) = P.scrollLink(offset: off, viewport: vp, content: content)
+      XCTAssertEqual(o, wantOff, accuracy: 1e-9, "\(off)")
+      XCTAssertEqual(p, wantP, accuracy: 1e-9, "\(off)")
+    }
     XCTAssertEqual(P.nextAutoAdvance(0, count: 3, loop: false), 1)
     XCTAssertEqual(P.nextAutoAdvance(2, count: 3, loop: false), -1)
     XCTAssertEqual(P.nextAutoAdvance(2, count: 3, loop: true), 0)
