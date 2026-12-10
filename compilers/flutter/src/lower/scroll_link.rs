@@ -238,4 +238,34 @@ class _FeedScreenState extends State<FeedScreen> {
         let node = find(screen.root()).expect("a scroll-linked node");
         assert_eq!(node.scroll_offset_key(), "_offset");
     }
+
+    /// Whether compiling `header` above a `ScrollController`-linked list reports AE1106.
+    fn header_is_ae1106(header: &str) -> bool {
+        let src = SRC.replace(
+            "Opacity(\n          opacity: (1 - _offset / 200).clamp(0.0, 1.0),\n          child: const Text('Header'),\n        ),",
+            header,
+        );
+        assert_ne!(src, SRC, "the header placeholder moved");
+        let mut sink = crate::diag::DartDiagnosticSink::new();
+        let _ = crate::compile_dart_str(
+            &src,
+            std::path::Path::new("feed.dart"),
+            &crate::DartCompileOptions::default(),
+            &mut sink,
+        );
+        sink.diagnostics().iter().any(|d| d.code == "AE1106")
+    }
+
+    #[test]
+    fn layout_and_text_that_read_scroll_state_are_ae1106() {
+        for header in [
+            "Padding(padding: EdgeInsets.all(_offset > 100 ? 8 : 16), child: const Text('H')),",
+            "Text('Scrolled $_offset'),",
+        ] {
+            assert!(header_is_ae1106(header), "{header}");
+        }
+        for header in ["Opacity(opacity: _offset > 100 ? 0.5 : 1.0, child: const Text('H')),"] {
+            assert!(!header_is_ae1106(header), "{header}");
+        }
+    }
 }

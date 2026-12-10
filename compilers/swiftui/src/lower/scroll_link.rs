@@ -166,4 +166,59 @@ struct Feed: View {
         assert_eq!(find(screen.root()).expect("scroll view").scroll_offset_key(), "offset");
         assert!(super::unsupported_scroll_api("scrollTransition").is_some());
     }
+
+    /// Whether compiling `header` above a scroll view linked to `offset` reports AE1106.
+    fn header_is_ae1106(header: &str) -> bool {
+        let src = format!(
+            r#"
+import SwiftUI
+
+struct Feed: View {{
+    @State private var offset: Double = 0
+    @State private var n: Int = 0
+
+    var body: some View {{
+        VStack {{
+            {header}
+            ScrollView {{
+                VStack {{
+                    Text("Row")
+                }}
+            }}
+            .onScrollGeometryChange(for: Double.self) {{ geo in
+                geo.contentOffset.y
+            }} action: {{ _, newValue in
+                offset = newValue
+            }}
+        }}
+    }}
+}}
+"#
+        );
+        let mut sink = crate::SwiftDiagnosticSink::new();
+        let _ = compile_swift_str(
+            &src,
+            Path::new("Feed.swift"),
+            &crate::SwiftCompileOptions::default(),
+            &mut sink,
+        );
+        sink.diagnostics().iter().any(|d| d.code == "AE1106")
+    }
+
+    #[test]
+    fn layout_text_and_flags_that_read_scroll_state_are_ae1106() {
+        for header in [
+            r#"Text("Header").padding(offset > 100 ? 8 : 16)"#,
+            r#"Text("Scrolled \(offset)")"#,
+            r#"Button("Top") { n += 1 }.disabled(offset > 100)"#,
+        ] {
+            assert!(header_is_ae1106(header), "{header}");
+        }
+        for header in [
+            r#"Text("Header").opacity(1 - offset / 200)"#,
+            r#"Button("Top") { n += 1 }.disabled(n > 3)"#,
+        ] {
+            assert!(!header_is_ae1106(header), "{header}");
+        }
+    }
 }

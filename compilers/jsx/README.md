@@ -559,8 +559,10 @@ Every dynamic expression or event handler is lowered into one of three tiers:
   `scrollProgressKey` name a state directly. The renderer writes the clamped
   value once per frame (STATE_SEMANTICS.md §13). Every binding that reads it,
   directly or through derived values, must be paint-only (opacity,
-  transform, colors); any other read, and a hook whose id names no element,
-  is error `AE1106`.
+  transform, colors); any other read (including a computed `className`, a
+  `classList` toggle decided by it, and a bound `disabled` / `checked` /
+  `selected` / `aria-invalid` flag, which pick a style case), and a hook
+  whose id names no element, is error `AE1106`.
 
 ## Mount Effects
 

@@ -102,6 +102,59 @@ fun Feed() {
         );
     }
 
+    /// Whether compiling `header` above a `verticalScroll(scrollState)` column reports AE1106.
+    fn header_is_ae1106(header: &str) -> bool {
+        let src = format!(
+            r#"
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun Feed() {{
+    val scrollState = rememberScrollState()
+    var n by remember {{ mutableIntStateOf(0) }}
+    Column {{
+        {header}
+        Column(modifier = Modifier.verticalScroll(scrollState)) {{
+            Text("a")
+        }}
+    }}
+}}
+"#
+        );
+        let mut sink = ComposeDiagnosticSink::new();
+        let _ = compile_compose_str(
+            &src,
+            Path::new("Feed.kt"),
+            &ComposeCompileOptions::default(),
+            &mut sink,
+        );
+        sink.diagnostics().iter().any(|d| d.code == "AE1106")
+    }
+
+    #[test]
+    fn layout_text_and_flags_that_read_scroll_state_are_ae1106() {
+        for header in [
+            r#"Text("Header", modifier = Modifier.padding((scrollState.value / 10).dp))"#,
+            r#"Text("Scrolled ${scrollState.value}")"#,
+            r#"Button(onClick = { n++ }, enabled = scrollState.value < 100) { Text("Top") }"#,
+        ] {
+            assert!(header_is_ae1106(header), "{header}");
+        }
+        for header in [
+            r#"Text("Header", modifier = Modifier.alpha(1f - scrollState.value / 300f))"#,
+            r#"Button(onClick = { n++ }, enabled = n < 3) { Text("Top $n") }"#,
+        ] {
+            assert!(!header_is_ae1106(header), "{header}");
+        }
+    }
+
     #[test]
     fn collapsing_scroll_behaviors_are_warnings() {
         assert!(super::unsupported_scroll_api(

@@ -21,6 +21,8 @@
 
 use std::collections::HashSet;
 
+use layout_rust_proto::{CommandType, CommandView};
+
 use super::*;
 
 /// `STYLE_PHASE_PAINT`: the only phase a scroll-linked binding may invalidate.
@@ -43,6 +45,60 @@ fn paint_only_style_field(field: layout_rust_proto::StyleField) -> bool {
             | F::TextShadow
             | F::Outline
     )
+}
+
+/// Whether `cmd` toggles a class, directly or in a command it runs (a branch, batch, delay,
+/// timer, or parallel group).
+fn toggles_class(cmd: &CommandView<'_>) -> bool {
+    if cmd.r#type() == CommandType::ToggleClass {
+        return true;
+    }
+    let mut nested: Vec<CommandView<'_>> = Vec::new();
+    if cmd.has_conditional_params() {
+        let p = cmd.conditional_params();
+        nested.extend(p.then_commands().iter().chain(p.else_commands().iter()));
+    }
+    if cmd.has_batch_params() {
+        nested.extend(cmd.batch_params().commands().iter());
+    }
+    if cmd.has_delayed_command_params() && cmd.delayed_command_params().has_command() {
+        nested.push(cmd.delayed_command_params().command());
+    }
+    if cmd.has_set_timer_params() {
+        nested.extend(cmd.set_timer_params().commands().iter());
+    }
+    if cmd.has_parallel_command_params() {
+        nested.extend(cmd.parallel_command_params().commands().iter());
+    }
+    nested.iter().any(toggles_class)
+}
+
+/// Binding fields that pick a node's `style_switch` case (`StyleCase.key` flags).
+fn restyling_flag(field: layout_rust_proto::BindingField) -> bool {
+    use layout_rust_proto::BindingField as B;
+    matches!(
+        field,
+        B::Checked
+            | B::Disabled
+            | B::IsSelected
+            | B::A11YChecked
+            | B::A11YSelected
+            | B::A11YDisabled
+            | B::A11YInvalid
+    )
+}
+
+/// The first tainted state key `expr` reads.
+fn tainted_read(expr: &expr_rust_proto::ExprView<'_>, tainted: &HashSet<String>) -> Option<String> {
+    let mut read: Option<String> = None;
+    super::snapshot::collect_reads(expr, &mut Vec::new(), &mut |name| {
+        let clean = name.strip_prefix("state.").unwrap_or(name);
+        let head = clean.split('.').next().unwrap_or(clean);
+        if read.is_none() && tainted.contains(head) {
+            read = Some(head.to_string());
+        }
+    });
+    read
 }
 
 impl<'a> Lowerer<'a> {
@@ -145,42 +201,50 @@ impl<'a> Lowerer<'a> {
             tainted: &HashSet<String>,
             out: &mut Vec<(String, String, String)>,
         ) {
+            let id = n.id().to_str().unwrap_or("").to_string();
             for b in n.state_bindings() {
-                let mut read: Option<String> = None;
-                super::snapshot::collect_reads(&b.ast(), &mut Vec::new(), &mut |name| {
-                    let clean = name.strip_prefix("state.").unwrap_or(name);
-                    let head = clean.split('.').next().unwrap_or(clean);
-                    if read.is_none() && tainted.contains(head) {
-                        read = Some(head.to_string());
-                    }
-                });
-                let Some(key) = read else { continue };
+                let Some(key) = tainted_read(&b.ast(), tainted) else { continue };
                 let phases = aether_style_kv::binding_phases_for_binding(n.r#type(), b);
-                if phases != Some(PAINT_ONLY) {
+                // A bound flag is paint-only by itself, but the style linker makes it pick the
+                // node's style case (`style_switch`), whose style set can change layout.
+                let switches_style = restyling_flag(b.field());
+                if switches_style || phases != Some(PAINT_ONLY) {
                     let field = if b.key().is_empty() {
                         format!("{:?}", b.field())
                     } else {
                         b.key().to_str().unwrap_or("").to_string()
                     };
-                    out.push((n.id().to_str().unwrap_or("").to_string(), field, key));
+                    out.push((id.clone(), field, key));
                 }
             }
             for o in n.style_overrides() {
-                let mut read: Option<String> = None;
-                super::snapshot::collect_reads(&o.value(), &mut Vec::new(), &mut |name| {
-                    let clean = name.strip_prefix("state.").unwrap_or(name);
-                    let head = clean.split('.').next().unwrap_or(clean);
-                    if read.is_none() && tainted.contains(head) {
-                        read = Some(head.to_string());
-                    }
-                });
-                let Some(key) = read else { continue };
+                let Some(key) = tainted_read(&o.value(), tainted) else { continue };
                 if !paint_only_style_field(o.field()) {
-                    out.push((
-                        n.id().to_str().unwrap_or("").to_string(),
-                        format!("{:?}", o.field()),
-                        key,
-                    ));
+                    out.push((id.clone(), format!("{:?}", o.field()), key));
+                }
+            }
+            // A computed class list switches between whole style sets (`style_switch`), which
+            // can change layout.
+            if n.has_class_expr() {
+                if let Some(key) = tainted_read(&n.class_expr(), tainted) {
+                    out.push((id.clone(), "className".to_string(), key));
+                }
+            }
+            // So does a class toggled by a handler whose command reads the value.
+            for act in n.actions() {
+                for cmd in act.commands() {
+                    if !toggles_class(&cmd) {
+                        continue;
+                    }
+                    let mut read: Option<String> = None;
+                    Lowerer::visit_command_exprs(&cmd, 0, &id, &mut |e, _, _, _| {
+                        if read.is_none() {
+                            read = tainted_read(e, tainted);
+                        }
+                    });
+                    if let Some(key) = read {
+                        out.push((id.clone(), "classList".to_string(), key));
+                    }
                 }
             }
             for c in n.children() {

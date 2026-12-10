@@ -535,8 +535,12 @@ impl<'a> Lowerer<'a> {
 
     /// Visits every `Expr` reachable inside `act` with its exact UPB enclosing
     /// message depth (`act_depth` = wire depth of `act` itself).
-    fn visit_action_exprs<F>(act: &ActionView<'_>, act_depth: usize, node_id: &str, on_expr: &mut F)
-    where
+    pub(super) fn visit_action_exprs<F>(
+        act: &ActionView<'_>,
+        act_depth: usize,
+        node_id: &str,
+        on_expr: &mut F,
+    ) where
         F: FnMut(&ExprView<'_>, usize, &str, String),
     {
         if act.has_commands_ref() {
@@ -552,7 +556,7 @@ impl<'a> Lowerer<'a> {
 
     /// Visits every `Expr` reachable inside `cmd` with its exact UPB enclosing
     /// message depth (`cmd_depth` = wire depth of `cmd` itself).
-    fn visit_command_exprs<F>(
+    pub(super) fn visit_command_exprs<F>(
         cmd: &CommandView<'_>,
         cmd_depth: usize,
         node_id: &str,
