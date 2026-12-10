@@ -1640,6 +1640,42 @@ class AetherHostCommandTest : AetherHostTestBase() {
         .that(p.logicalScrollPosition(v[0], v[1], v[2], false, v[3].toInt()))
         .isEqualTo(v[0])
     }
+    // `LAZY_OFFSET_VECTORS` (§13): sizes (null = never laid out), first index, first offset,
+    // spacing, paddings, viewport, can scroll back / forward -> (offset, extent).
+    data class Lazy(
+      val sizes: List<Float?>,
+      val first: Int,
+      val firstOffset: Float,
+      val spacing: Float,
+      val before: Float,
+      val after: Float,
+      val viewport: Float,
+      val back: Boolean,
+      val fwd: Boolean,
+      val want: Pair<Float, Float>?,
+    )
+    val mixed = listOf(100f, 40f, 200f, 40f, 100f, 40f)
+    for (v in
+      listOf(
+        Lazy(mixed, 2, 30f, 8f, 0f, 0f, 100f, true, true, 186f to 460f),
+        Lazy(mixed, 2, 31f, 8f, 0f, 0f, 100f, true, true, 187f to 460f),
+        Lazy(mixed, 3, 0f, 8f, 0f, 0f, 100f, true, true, 364f to 460f),
+        Lazy(listOf(null, null, 40f, 60f, 50f, null), 2, 10f, 0f, 16f, 16f, 120f, true, true,
+          110f to 212f),
+        Lazy(mixed, 0, 0f, 8f, 0f, 0f, 100f, false, true, 0f to 460f),
+        Lazy(mixed, 4, 2f, 8f, 0f, 0f, 100f, true, false, 460f to 460f),
+        Lazy(listOf(20f, 20f), 0, 0f, 4f, 0f, 0f, 300f, false, false, 0f to 0f),
+        Lazy(listOf(null, null), 0, 0f, 0f, 0f, 0f, 300f, false, true, null),
+      )) {
+      val measured = HashMap<Int, Float>()
+      v.sizes.forEachIndexed { i, size -> if (size != null) measured[i] = size }
+      val got =
+        p.lazyListOffset(
+          measured, v.sizes.size, v.first, v.firstOffset, v.spacing, v.before, v.after,
+          v.viewport, v.back, v.fwd,
+        )
+      assertWithMessage("lazy $v").that(got).isEqualTo(v.want)
+    }
   }
 
   /**

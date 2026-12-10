@@ -717,8 +717,11 @@ no dependency array is AE1002.
   `[0, extent]` with `extent = max(content - viewport, 0)`: overscroll
   (rubber band, stretch) is not reported. Progress is `offset / extent`, 0
   when nothing scrolls. Offsets round to 0.1 dp and progress to 4 decimals,
-  so platforms agree. A lazy list that does not know its full content size
-  estimates it from the mean size of its laid-out rows (exact at both ends).
+  so platforms agree. A lazy list that keeps no absolute offset (Compose's
+  `LazyListState`) caches each row's size, per item key, when the row is laid
+  out, and counts the rows above the viewport at those sizes; rows never laid
+  out count at the mean measured size, and both ends are exact
+  (`lazy_list_offset`, `LAZY_OFFSET_VECTORS`).
   Bindings that read these keys, directly or through derived values, must be
   paint-only (opacity, transform, colors): one that changes layout or text
   would relayout every frame and could move the scroll content under the

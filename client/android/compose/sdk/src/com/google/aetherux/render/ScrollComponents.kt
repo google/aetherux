@@ -279,8 +279,9 @@ private fun RenderScrollViewNodeContent(
         key(scrollStateKey) {
           rememberLazyListState(initialFirstVisibleItemScrollOffset = initialScrollPx)
         }
+      val offsetEstimator = remember(listState) { LazyListOffsetEstimator() }
       ScrollLinkEffect(node, vp, stateStore, viewportState, onStateChanged) {
-        lazyListScrollSample(listState)
+        offsetEstimator.sample(listState)
       }
       if (nodeId.isNotEmpty()) {
         DisposableEffect(nodeId, listState, viewportState) {
@@ -690,8 +691,9 @@ private fun RenderScrollViewNodeContent(
         key(scrollStateKey) {
           rememberLazyListState(initialFirstVisibleItemScrollOffset = initialScrollPx)
         }
+      val offsetEstimator = remember(listState) { LazyListOffsetEstimator() }
       ScrollLinkEffect(node, vp, stateStore, viewportState, onStateChanged) {
-        lazyListScrollSample(listState)
+        offsetEstimator.sample(listState)
       }
       if (nodeId.isNotEmpty()) {
         DisposableEffect(nodeId, listState, viewportState) {
@@ -811,8 +813,9 @@ private fun RenderScrollViewNodeContent(
         key(scrollStateKey) {
           rememberLazyListState(initialFirstVisibleItemScrollOffset = initialScrollPx)
         }
+      val offsetEstimator = remember(listState) { LazyListOffsetEstimator() }
       ScrollLinkEffect(node, vp, stateStore, viewportState, onStateChanged) {
-        lazyListScrollSample(listState)
+        offsetEstimator.sample(listState)
       }
       if (nodeId.isNotEmpty()) {
         DisposableEffect(nodeId, listState, viewportState) {
@@ -1284,6 +1287,7 @@ private fun RenderLogicalLazyList(
     }
 
   val listState = key(scrollStateKey) { rememberLazyListState() }
+  val offsetEstimator = remember(listState) { LazyListOffsetEstimator() }
   ScrollLinkEffect(
     node,
     vp,
@@ -1291,7 +1295,7 @@ private fun RenderLogicalLazyList(
     viewportState,
     if (env != null) env.onStateChanged else LocalOnStateStoreChanged.current,
   ) {
-    lazyListScrollSample(listState)
+    offsetEstimator.sample(listState)
   }
   if (nodeId.isNotEmpty()) {
     DisposableEffect(nodeId, listState, viewportState) {
@@ -1574,30 +1578,45 @@ private fun LazyListScope.emitVirtualizedScrollViewItems(
 }
 
 /**
- * A lazy list's scroll position for scroll-linked state (STATE_SEMANTICS.md §13): `(offset,
- * extent)` in px. Compose keeps no absolute offset for a lazy list, so items before the first
- * visible one count at the visible items' mean size; the ends are exact (`0` when it cannot scroll
- * back, the extent when it cannot scroll forward). `null` before the first layout.
+ * The sizes a lazy list's items had when last laid out, cached per item key, so scroll-linked
+ * state (STATE_SEMANTICS.md §13) counts the rows above the viewport at their measured sizes
+ * instead of a mean of whichever rows are visible (which made the offset jitter mid-list with
+ * mixed row heights). Rows never laid out count at the mean measured size.
  */
-internal fun lazyListScrollSample(
-  state: androidx.compose.foundation.lazy.LazyListState
-): Pair<Float, Float>? {
-  val info = state.layoutInfo
-  val items = info.visibleItemsInfo
-  if (items.isEmpty()) return null
-  val spacing = info.mainAxisItemSpacing
-  val mean = items.sumOf { it.size + spacing }.toFloat() / items.size
-  val viewport = (info.viewportEndOffset - info.viewportStartOffset).toFloat()
-  val content =
-    mean * info.totalItemsCount - spacing + info.beforeContentPadding + info.afterContentPadding
-  val extent = (content - viewport).coerceAtLeast(0f)
-  val offset =
-    when {
-      !state.canScrollBackward -> 0f
-      !state.canScrollForward -> extent
-      else -> state.firstVisibleItemIndex * mean + state.firstVisibleItemScrollOffset
+internal class LazyListOffsetEstimator {
+  private val sizeByKey = HashMap<Any, Int>()
+  private val keyByIndex = HashMap<Int, Any>()
+  private var itemCount = -1
+
+  /** `(offset, extent)` in px (`core/src/scroll_primitives.rs::lazy_list_offset`). */
+  fun sample(state: androidx.compose.foundation.lazy.LazyListState): Pair<Float, Float>? {
+    val info = state.layoutInfo
+    val items = info.visibleItemsInfo
+    if (items.isEmpty()) return null
+    if (info.totalItemsCount != itemCount) {
+      // Inserts and removals shift indices; keys keep their sizes and re-attach when laid out.
+      keyByIndex.clear()
+      itemCount = info.totalItemsCount
     }
-  return offset to extent
+    for (item in items) {
+      sizeByKey[item.key] = item.size
+      keyByIndex[item.index] = item.key
+    }
+    val measured = HashMap<Int, Float>(keyByIndex.size)
+    for ((index, key) in keyByIndex) sizeByKey[key]?.let { measured[index] = it.toFloat() }
+    return ScrollPrimitives.lazyListOffset(
+      measured,
+      info.totalItemsCount,
+      state.firstVisibleItemIndex,
+      state.firstVisibleItemScrollOffset.toFloat(),
+      info.mainAxisItemSpacing.toFloat(),
+      info.beforeContentPadding.toFloat(),
+      info.afterContentPadding.toFloat(),
+      (info.viewportEndOffset - info.viewportStartOffset).toFloat(),
+      state.canScrollBackward,
+      state.canScrollForward,
+    )
+  }
 }
 
 /**

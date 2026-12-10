@@ -16,6 +16,13 @@
 
 package com.google.aetherux
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -23,7 +30,9 @@ import androidx.compose.ui.test.swipeRight
 import com.google.aetherux.protocol.LayoutDirection
 import com.google.aetherux.protocol.NodeType
 import com.google.aetherux.protocol.StackDirection
+import com.google.aetherux.render.LazyListOffsetEstimator
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -97,5 +106,50 @@ class ComponentRegistryScrollLinkTest : ComponentRegistryTestBase() {
     }
     assertThat(offset()).isEqualTo(0f)
     assertThat(progress()).isEqualTo(0f)
+  }
+
+  /**
+   * A lazy list with mixed row heights reports the exact offset once its rows have been laid out
+   * (`LAZY_OFFSET_VECTORS`): the estimator caches each row's measured size instead of counting the
+   * rows above the viewport at the mean of the visible ones.
+   */
+  @Test
+  fun lazyListOffsetCountsMeasuredRowSizes() {
+    val heights = List(30) { listOf(100, 40, 200, 40)[it % 4] }
+    lateinit var state: LazyListState
+    composeTestRule.setContent {
+      state = rememberLazyListState()
+      LazyColumn(state = state, modifier = Modifier.height(androidx.compose.ui.unit.Dp(300f))) {
+        items(heights.size) { i ->
+          Box(Modifier.fillMaxWidth().height(androidx.compose.ui.unit.Dp(heights[i].toFloat())))
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    val estimator = LazyListOffsetEstimator()
+    val density = 3f // xxhdpi
+    assertThat(composeTestRule.runOnIdle { estimator.sample(state) }?.first).isEqualTo(0f)
+    // Walk down a row at a time so every row above the viewport gets laid out.
+    for (target in 1..7) {
+      runBlocking { state.scrollToItem(target, 0) }
+      composeTestRule.waitForIdle()
+      composeTestRule.runOnIdle { estimator.sample(state) }
+    }
+    runBlocking { state.scrollToItem(7, 30) }
+    composeTestRule.waitForIdle()
+    val sample = composeTestRule.runOnIdle { estimator.sample(state) }
+    val exact = heights.take(7).sum() * density + 30f
+    assertThat(sample?.first).isEqualTo(exact)
+    // The content is exact too once every row has been seen: walk to the end.
+    for (target in 8 until heights.size) {
+      runBlocking { state.scrollToItem(target, 0) }
+      composeTestRule.waitForIdle()
+      composeTestRule.runOnIdle { estimator.sample(state) }
+    }
+    runBlocking { state.scrollToItem(7, 30) }
+    composeTestRule.waitForIdle()
+    val settled = composeTestRule.runOnIdle { estimator.sample(state) }
+    assertThat(settled?.first).isEqualTo(exact)
+    assertThat(settled?.second).isEqualTo((heights.sum() - 300) * density)
   }
 }

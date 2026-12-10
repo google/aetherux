@@ -175,6 +175,56 @@ internal object ScrollPrimitives {
       else -> (content - viewport).coerceAtLeast(0f) - position
     }
 
+  /**
+   * `core/src/scroll_primitives.rs::lazy_list_offset` (§13): a lazy list's `(offset, extent)` from
+   * the sizes its items had when last laid out ([measured], index to size, for [itemCount] items);
+   * items never measured count at the mean measured size. The ends are exact. `null` before any
+   * item is measured. Linear in the number of measured items, not the item count.
+   */
+  fun lazyListOffset(
+    measured: Map<Int, Float>,
+    itemCount: Int,
+    firstIndex: Int,
+    firstScrollOffset: Float,
+    spacing: Float,
+    paddingBefore: Float,
+    paddingAfter: Float,
+    viewport: Float,
+    canScrollBack: Boolean,
+    canScrollForward: Boolean,
+  ): Pair<Float, Float>? {
+    var known = 0
+    var knownSum = 0f
+    var knownBefore = 0
+    var knownSumBefore = 0f
+    val first = firstIndex.coerceIn(0, itemCount.coerceAtLeast(0))
+    for ((index, size) in measured) {
+      if (index < 0 || index >= itemCount) continue
+      known++
+      knownSum += size
+      if (index < first) {
+        knownBefore++
+        knownSumBefore += size
+      }
+    }
+    if (known == 0) return null
+    val mean = knownSum / known
+    val content =
+      knownSum +
+        (itemCount - known) * mean +
+        spacing * (itemCount - 1).coerceAtLeast(0) +
+        paddingBefore +
+        paddingAfter
+    val extent = (content - viewport).coerceAtLeast(0f)
+    val offset =
+      when {
+        !canScrollBack -> 0f
+        !canScrollForward -> extent
+        else -> knownSumBefore + (first - knownBefore) * mean + spacing * first + firstScrollOffset
+      }
+    return offset to extent
+  }
+
   /** `core/src/scroll_primitives.rs::next_auto_advance`; -1 stops. */
   fun nextAutoAdvance(current: Int, count: Int, loop: Boolean): Int =
     when {
