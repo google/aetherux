@@ -826,6 +826,37 @@ no dependency array is AE1002.
     `header_height`, `collapsed_fraction`, `snap_height`, `snap_offset`,
     `fraction_request`), pinned by
     `conformance/testdata/collapsing_header_vectors.json`.
+- **Scroll transition.** `UINode.scroll_transition` on a descendant of a
+  scroll view is a paint-only effect applied as the node enters and leaves the
+  nearest enclosing scroll view's viewport (SwiftUI's `.scrollTransition`
+  with its interactive configuration). Its phase is 0 while the node is fully
+  visible along the scroll axis, or covers the viewport; it runs linearly to
+  -1 as the node is hidden past the leading edge and to +1 past the trailing
+  edge, by the hidden fraction of `min(node length, viewport length)`
+  (logical axis, so RTL horizontal leads on the right). Each property is
+  interpolated from its identity (opacity 1, scale 1 about the center,
+  offset 0 dp, rotation 0 degrees clockwise about the center) at phase 0 to
+  that edge's `ScrollTransitionEffect` value at |phase| 1; an unset property
+  keeps its identity. Clients evaluate it from the node's laid-out position
+  at most once per frame. It writes no state, runs no handlers, and leaves
+  layout, hit testing and the accessibility tree alone. With reduced motion
+  only opacity applies. Outside a scroll view it does nothing. Android
+  computes it from the node's and the scroll view's window positions in a
+  draw-phase layer; iOS 17+ uses SwiftUI's own `.scrollTransition` phase (iOS
+  16 draws the identity); Flutter computes it from the enclosing
+  `Scrollable`'s viewport each scroll frame; the web runs it as a CSS
+  view-timeline animation (`animation-timeline: view()`, entry and exit
+  ranges) where supported and draws the identity elsewhere.
+  - **Sources.** SwiftUI: `.scrollTransition { content, phase in ... }` whose
+    effects use `phase.isIdentity ? identity : value` (both edges) or
+    `phase.value * k` (signed: `-k` leading, `k` trailing) for `.opacity`,
+    `.scaleEffect`, `.offset(x:y:)` and `.rotationEffect(.degrees(...))`.
+    JSX: `scrollTransition={{ opacity, scale, offsetX, offsetY, rotation }}`
+    (both edges) or `{{ leading: {...}, trailing: {...} }}`. Anything else is
+    `AE1109`. Compose and Flutter have no equivalent API.
+  - **Reference.** `scroll_transition_phase` and `scroll_transition_value` in
+    `core/src/scroll_primitives.rs`, pinned by
+    `SCROLL_TRANSITION_PHASE_VECTORS` and `SCROLL_TRANSITION_VALUE_VECTORS`.
 - **Reference.** `core/src/scroll_primitives.rs` (`active_item`, `align_offset`,
   `next_auto_advance`, `scroll_link`, `logical_scroll_position`) with its
   vectors (`SCROLL_LINK_VECTORS`, `SCROLL_LINK_RTL_VECTORS`);
