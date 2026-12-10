@@ -24,6 +24,7 @@ pub mod modifiers;
 pub mod motion;
 pub mod native_views;
 pub mod repeaters;
+pub mod scroll_link;
 pub mod state_hooks;
 pub mod styles;
 pub mod tables;

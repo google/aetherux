@@ -16,7 +16,9 @@
 //!
 //! The clients own the geometry (Compose `LazyListState.layoutInfo`, SwiftUI geometry, the
 //! DOM) and mirror these functions. This module is the reference that the shared vectors
-//! ([`ACTIVE_ITEM_VECTORS`], [`ALIGN_VECTORS`], [`ADVANCE_VECTORS`]) pin; the Kotlin, Swift
+//! ([`ACTIVE_ITEM_VECTORS`], [`ALIGN_VECTORS`], [`ADVANCE_VECTORS`], [`SCROLL_LINK_VECTORS`],
+//! [`SCROLL_LINK_RTL_VECTORS`])
+//! pin; the Kotlin, Swift
 //! and TypeScript code replays the same tables.
 //!
 //! All positions are along the scroll axis, in the content's coordinate space, measured from
@@ -148,6 +150,95 @@ pub fn next_auto_advance(current: usize, count: usize, looping: bool) -> Option<
     }
 }
 
+/// The values a scroll view writes to `scroll_offset_key` / `scroll_progress_key` (§13): the
+/// logical `offset` clamped to `[0, extent]`, where `extent = content_len - viewport_len` (never
+/// negative), and that offset as a fraction of the extent (0 when the content does not scroll).
+/// The offset is rounded to 0.1 dp and the progress to 4 decimals, so a frame that moves less
+/// writes nothing.
+pub fn scroll_link(offset: f32, viewport_len: f32, content_len: f32) -> (f32, f32) {
+    let extent = (content_len - viewport_len).max(0.0);
+    let clamped = if offset.is_finite() { offset.clamp(0.0, extent) } else { 0.0 };
+    let progress = if extent > 0.0 { clamped / extent } else { 0.0 };
+    ((clamped * 10.0).round() / 10.0, (progress * 10_000.0).round() / 10_000.0)
+}
+
+/// `(offset, viewport_len, content_len, expected_offset, expected_progress)`.
+pub const SCROLL_LINK_VECTORS: &[(f32, f32, f32, f32, f32)] = &[
+    (0.0, 600.0, 1800.0, 0.0, 0.0),
+    (300.0, 600.0, 1800.0, 300.0, 0.25),
+    (1200.0, 600.0, 1800.0, 1200.0, 1.0),
+    // Overscroll (iOS bounce, Android stretch) is not reported.
+    (-40.0, 600.0, 1800.0, 0.0, 0.0),
+    (1260.0, 600.0, 1800.0, 1200.0, 1.0),
+    // Content that fits never scrolls.
+    (12.0, 600.0, 400.0, 0.0, 0.0),
+    // Rounding: 0.1 dp, 4 decimals.
+    (123.456, 600.0, 1600.0, 123.5, 0.1235),
+    (1.0, 100.0, 103.0, 1.0, 0.3333),
+];
+
+/// How a platform reports a horizontal scroll position in a right-to-left layout (§13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RtlScrollOrigin {
+    /// Already logical: 0 at the leading (right) edge, growing toward the end (Compose
+    /// `ScrollState` / `LazyListState`, Flutter's `ScrollPosition`).
+    Logical = 0,
+    /// 0 at the leading edge, growing negative toward the end (the web's `scrollLeft`).
+    Negative = 1,
+    /// Measured from the physical left edge, which is the logical end (UIKit's `contentOffset`,
+    /// SwiftUI geometry frames).
+    Physical = 2,
+}
+
+/// The logical scroll position (0 at the leading edge, growing toward the logical end) of a
+/// horizontal scroll view whose platform reports `position` with `origin`. Unchanged in LTR. Feed
+/// the result to [`scroll_link`], which clamps it.
+pub fn logical_scroll_position(
+    position: f32,
+    viewport_len: f32,
+    content_len: f32,
+    rtl: bool,
+    origin: RtlScrollOrigin,
+) -> f32 {
+    if !rtl {
+        return position;
+    }
+    match origin {
+        RtlScrollOrigin::Logical => position,
+        RtlScrollOrigin::Negative => -position,
+        RtlScrollOrigin::Physical => (content_len - viewport_len).max(0.0) - position,
+    }
+}
+
+/// RTL horizontal scroll views: `(position, viewport_len, content_len, origin, expected_offset,
+/// expected_progress)`, where `origin` is a [`RtlScrollOrigin`] discriminant and the expectation
+/// is `scroll_link(logical_scroll_position(..., rtl = true, origin), ...)`. Each platform's
+/// convention reaches the same logical offset, clamped at both ends.
+pub const SCROLL_LINK_RTL_VECTORS: &[(f32, f32, f32, u8, f32, f32)] = &[
+    // Logical (Compose, Flutter): unchanged.
+    (0.0, 300.0, 1000.0, 0, 0.0, 0.0),
+    (350.0, 300.0, 1000.0, 0, 350.0, 0.5),
+    (700.0, 300.0, 1000.0, 0, 700.0, 1.0),
+    (-40.0, 300.0, 1000.0, 0, 0.0, 0.0),
+    (760.0, 300.0, 1000.0, 0, 700.0, 1.0),
+    // Negative (web `scrollLeft`): 0 down to -extent.
+    (0.0, 300.0, 1000.0, 1, 0.0, 0.0),
+    (-350.0, 300.0, 1000.0, 1, 350.0, 0.5),
+    (-700.0, 300.0, 1000.0, 1, 700.0, 1.0),
+    (25.0, 300.0, 1000.0, 1, 0.0, 0.0),
+    (-780.0, 300.0, 1000.0, 1, 700.0, 1.0),
+    // Physical (UIKit, SwiftUI frames): the leading edge rests at the extent.
+    (700.0, 300.0, 1000.0, 2, 0.0, 0.0),
+    (350.0, 300.0, 1000.0, 2, 350.0, 0.5),
+    (175.0, 300.0, 1000.0, 2, 525.0, 0.75),
+    (0.0, 300.0, 1000.0, 2, 700.0, 1.0),
+    (740.0, 300.0, 1000.0, 2, 0.0, 0.0),
+    (-30.0, 300.0, 1000.0, 2, 700.0, 1.0),
+    // Content that fits never scrolls, whatever the convention.
+    (0.0, 300.0, 200.0, 2, 0.0, 0.0),
+    (-10.0, 300.0, 200.0, 1, 0.0, 0.0),
+];
+
 /// `(items, viewport_start, viewport_end, snap_mode, expected)`.
 pub const ACTIVE_ITEM_VECTORS: &[(&[(f32, f32)], f32, f32, i32, i32)] = &[
     // Leading-edge rule: the first partly visible item.
@@ -214,6 +305,29 @@ mod tests {
     fn advance_vectors() {
         for (i, &(cur, count, looping, want)) in ADVANCE_VECTORS.iter().enumerate() {
             assert_eq!(next_auto_advance(cur, count, looping), want, "vector {i}");
+        }
+    }
+
+    #[test]
+    fn scroll_link_vectors() {
+        for (i, &(off, vp, content, want_off, want_p)) in SCROLL_LINK_VECTORS.iter().enumerate() {
+            assert_eq!(scroll_link(off, vp, content), (want_off, want_p), "vector {i}");
+        }
+        assert_eq!(scroll_link(f32::NAN, 100.0, 300.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn scroll_link_rtl_vectors() {
+        let origins =
+            [RtlScrollOrigin::Logical, RtlScrollOrigin::Negative, RtlScrollOrigin::Physical];
+        for (i, &(pos, vp, content, origin, want_off, want_p)) in
+            SCROLL_LINK_RTL_VECTORS.iter().enumerate()
+        {
+            let origin = origins[usize::from(origin)];
+            let logical = logical_scroll_position(pos, vp, content, true, origin);
+            assert_eq!(scroll_link(logical, vp, content), (want_off, want_p), "rtl vector {i}");
+            // LTR positions are already logical.
+            assert_eq!(logical_scroll_position(pos, vp, content, false, origin), pos);
         }
     }
 

@@ -1165,6 +1165,9 @@ fn describe_hook(decl: Option<HookDecl<'_>>) -> String {
         Some(HookDecl::Dialog { target, name: n }) => {
             format!("Dialog({target}){}", name("name", &n))
         }
+        Some(HookDecl::ScrollLink { target, progress, name: n, .. }) => {
+            format!("ScrollLink({target}, progress={progress}){}", name("name", &n))
+        }
         Some(HookDecl::Theme(d)) => format!(
             "Theme{}{}{}{}",
             name("whole", &d.whole),

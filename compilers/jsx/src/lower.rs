@@ -744,19 +744,7 @@ impl<'a> Lowerer<'a> {
             scope: Scope::default(),
             budget: Budgets::default(),
             audit: Audit::default(),
-            state: StateSeeds {
-                initial,
-                media_queries: std::collections::BTreeMap::new(),
-                custom_media_hooks: HashMap::new(),
-                entity_bindings: std::collections::BTreeMap::new(),
-                repeater_scoped: HashMap::new(),
-                mount_defaults: HashMap::new(),
-                derived_bindings: Vec::new(),
-                cel_derived_ast: HashMap::new(),
-                cel_derivation_count: 0,
-                unguarded_mounted: false,
-                anonymous: 0,
-            },
+            state: StateSeeds { initial, ..StateSeeds::default() },
             helpers: Helpers::default(),
             components: Components::default(),
             styles: Styles::default(),
@@ -1537,6 +1525,7 @@ impl<'a> Lowerer<'a> {
 
         self.write_lifecycle_scopes();
         self.prune_and_commit_derived_bindings(root_node.as_view());
+        self.check_scroll_linked_bindings(root_node.as_view());
         if self.opts.scripting {
             let inlined = self.audit.inlined_helpers.borrow();
             let has_uninlined_helpers = export_function_names
@@ -2684,6 +2673,8 @@ mod entities;
 mod media;
 /// Native views drawn at build time by their package's compiler (`lower/native_view_aot.rs`).
 mod native_view_aot;
+/// Scroll-linked state hooks and their paint-only check (`lower/scroll_link.rs`).
+mod scroll_link;
 
 /// Compile-time i18n message catalog and `useTranslation` scope (`lower/i18n.rs`, M5.5).
 pub mod i18n;

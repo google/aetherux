@@ -1339,6 +1339,8 @@ impl RenderSession {
     /// - `fling <x0_dp> <y0_dp> <x1_dp> <y1_dp> <vx_dp_s> <vy_dp_s>` (a drag released with that
     ///   velocity: bounded, projected and snapped with the platform's physics, §31)
     /// - `pinch <x_dp> <y_dp> <scale>` / `rotate <x_dp> <y_dp> <degrees>`
+    /// - `scroll <id|*> <offset_dp> [<extent_dp>]` (writes the scroll view's scroll-linked state,
+    ///   §13; the capture does not move its content)
     /// - `resize <width_dp> <height_dp>`
     /// - `state <key>=<value>`
     /// - `wait <ms>` (no-op in synchronous headless replay)
@@ -1470,6 +1472,16 @@ impl RenderSession {
                     let (scale, degrees) =
                         if cmd == "pinch" { (Some(nums[2]), None) } else { (None, Some(nums[2])) };
                     let _ = self.pinch_or_rotate(nums[0] as f32, nums[1] as f32, scale, degrees)?;
+                }
+                "scroll" => {
+                    let nums: Vec<f32> = parts[2..].iter().filter_map(|p| p.parse().ok()).collect();
+                    if parts.len() < 3 || nums.is_empty() {
+                        return Err(format!(
+                            "Line {}: `scroll` requires <id|*> <offset_dp> [<extent_dp>]",
+                            line_idx + 1
+                        ));
+                    }
+                    let _ = self.scroll_to(parts[1], nums[0], nums.get(1).copied())?;
                 }
                 "resize" | "viewport" => {
                     if parts.len() < 3 {
@@ -1763,6 +1775,64 @@ impl RenderSession {
             }
         }
         Ok(false)
+    }
+
+    /// Scrolls the scroll view with id `target` (`*`: the first scroll-linked one) to
+    /// `offset_dp` and writes its scroll-linked state the way a renderer does once per frame
+    /// (STATE_SEMANTICS.md §13): the offset clamped to `[0, extent_dp]`, and progress
+    /// `offset / extent_dp`. Without an extent only the lower clamp applies and progress is not
+    /// written. Returns whether a scroll-linked view was found.
+    pub fn scroll_to(
+        &mut self,
+        target: &str,
+        offset_dp: f32,
+        extent_dp: Option<f32>,
+    ) -> Result<bool, String> {
+        let _ = self.render_scene()?;
+        let Some(tree) = self.viewport.current_render_tree() else {
+            return Ok(false);
+        };
+        let linked = |h: NodeHandle| {
+            tree.node(h).is_some_and(|n| {
+                !n.scroll_offset_key().is_empty() || !n.scroll_progress_key().is_empty()
+            })
+        };
+        let handle = if target == "*" {
+            let mut stack = vec![tree.root()];
+            let mut found = None;
+            while let Some(h) = stack.pop() {
+                if h == INVALID_NODE_HANDLE {
+                    continue;
+                }
+                if linked(h) {
+                    found = Some(h);
+                    break;
+                }
+                stack.extend((0..tree.child_count(h)).rev().map(|i| tree.child(h, i)));
+            }
+            found
+        } else {
+            find_node_by_id(&tree, target).filter(|h| linked(*h))
+        };
+        let Some(node) = handle.and_then(|h| tree.node(h)) else {
+            return Ok(false);
+        };
+        let offset_key = node.scroll_offset_key().to_str().unwrap_or("").to_string();
+        let progress_key = node.scroll_progress_key().to_str().unwrap_or("").to_string();
+        let (offset, progress) = aether_client_core_shared::scroll_primitives::scroll_link(
+            offset_dp,
+            0.0,
+            extent_dp.unwrap_or(f32::MAX),
+        );
+        if !offset_key.is_empty() {
+            let _ = self.viewport.apply_state_float_handles(offset_key, f64::from(offset));
+        }
+        if let (false, Some(_)) = (progress_key.is_empty(), extent_dp) {
+            let _ = self.viewport.apply_state_float_handles(progress_key, f64::from(progress));
+        }
+        flush_state_changes(&self.store, &self.viewport, &self.engine);
+        self.run_lifecycle_passes();
+        Ok(true)
     }
 
     fn activate_node_drag(
@@ -3511,5 +3581,40 @@ mod aligned_similarity_tests {
         let mut other = Pixmap::new(golden.width(), golden.height()).expect("pixmap");
         other.fill(tiny_skia::Color::BLACK);
         assert!(aligned_mean_similarity(&other, &golden) < 0.5);
+    }
+}
+
+#[cfg(test)]
+mod scroll_step_tests {
+    use super::*;
+
+    const SRC: &str = r#"
+export default function Feed() {
+  const offset = useScrollOffset('feed');
+  const progress = useScrollProgress('feed');
+  return (
+    <VStack>
+      <Text style={{ opacity: 1 - offset / 200 }}>Header</Text>
+      <Box style={{ opacity: progress }} />
+      <ScrollView id="feed">
+        <Text>Row</Text>
+      </ScrollView>
+    </VStack>
+  );
+}
+"#;
+
+    /// `scroll <id> <offset> [<extent>]` writes the clamped offset and progress (§13).
+    #[test]
+    fn scroll_step_writes_clamped_scroll_linked_state() {
+        let pb = aether_compiler::compile_str(SRC).expect("compiles");
+        let mut session =
+            RenderSession::from_pb_bytes(&pb, RenderOptions::default()).expect("session");
+        assert!(session.scroll_to("feed", 450.0, Some(300.0)).expect("scrolls"));
+        assert_eq!(session.state_number("offset", -1.0), 300.0);
+        assert_eq!(session.state_number("progress", -1.0), 1.0);
+        assert!(session.scroll_to("*", -20.0, None).expect("scrolls"));
+        assert_eq!(session.state_number("offset", -1.0), 0.0);
+        assert!(!session.scroll_to("missing", 10.0, None).expect("no view"));
     }
 }

@@ -619,7 +619,10 @@ internal func renderAetherScrollViewNode(
     start: CGFloat(node.scrollFadeStartDp(vp: vp)), end: CGFloat(node.scrollFadeEndDp(vp: vp)),
     horizontal: isHorizontal)
 
-  if snapMode != ScrollPrimitives.snapNone || !activeKey.isEmpty || !scrollTriggers.isEmpty {
+  // Scroll-linked state (§13) is measured on the logical row too.
+  if snapMode != ScrollPrimitives.snapNone || !activeKey.isEmpty || !scrollTriggers.isEmpty
+    || node.scrollLinkKeys(vp: vp) != nil
+  {
     LogicalScrollRow(
       scroll: node, vp: vp, context: context, nodeId: nodeId, snapMode: snapMode,
       deceleration: node.scrollSnapDeceleration(vp: vp),

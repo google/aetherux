@@ -552,6 +552,17 @@ Every dynamic expression or event handler is lowered into one of three tiers:
   evaluates a computed `value` with the screen's compiled state (request-time
   state reaches it once a key it reads changes on the client), and a native
   field the user is editing is not overwritten until it loses focus.
+* **Scroll-linked state (`AE1106`):** `const y = useScrollOffset('feed')`
+  (or `useScrollProgress`) seeds `y` with 0 and sets
+  `scroll_offset_key` (`scroll_progress_key`) on the element with
+  `id="feed"`, which must be a scroll view; `scrollOffsetKey` /
+  `scrollProgressKey` name a state directly. The renderer writes the clamped
+  value once per frame (STATE_SEMANTICS.md §13). Every binding that reads it,
+  directly or through derived values, must be paint-only (opacity,
+  transform, colors); any other read (including a computed `className`, a
+  `classList` toggle decided by it, and a bound `disabled` / `checked` /
+  `selected` / `aria-invalid` flag, which pick a style case), and a hook
+  whose id names no element, is error `AE1106`.
 
 ## Mount Effects
 

@@ -55,6 +55,14 @@ class FlatScrollView(context: Context) : ScrollView(context) {
   private var directLazyTarget: LazyScrollTarget? = null
   private var listening = false
 
+  // Scroll-linked state (STATE_SEMANTICS.md §13): the keys, where they are written, and the
+  // frame-aligned write pending for the latest scroll.
+  private var linkOffsetKey: String? = null
+  private var linkProgressKey: String? = null
+  private var linkStore: StateStore? = null
+  private var linkPending = false
+  private var lastLink: Pair<Float, Float>? = null
+
   /** Whether a scroll-view node is actively bound and planned in this [FlatScrollView]. */
   val isBound: Boolean
     get() = columnView.hasPlan
@@ -111,6 +119,39 @@ class FlatScrollView(context: Context) : ScrollView(context) {
   override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
     super.onScrollChanged(l, t, oldl, oldt)
     columnView.onParentScrolled(t)
+    scheduleScrollLink()
+  }
+
+  /** Writes the scroll-linked keys on the next animation frame, at most once per frame. */
+  private fun scheduleScrollLink() {
+    if ((linkOffsetKey == null && linkProgressKey == null) || linkPending) return
+    linkPending = true
+    postOnAnimation {
+      linkPending = false
+      writeScrollLink()
+    }
+  }
+
+  private fun writeScrollLink() {
+    val store = linkStore ?: return
+    val vs = boundViewportState ?: return
+    val density = resources.displayMetrics.density
+    val viewport = (height - paddingTop - paddingBottom).coerceAtLeast(0)
+    val extent = ((getChildAt(0)?.height ?: 0) - viewport).coerceAtLeast(0)
+    val link = ScrollPrimitives.scrollLink(scrollY / density, 0f, extent / density)
+    if (link == lastLink) return
+    lastLink = link
+    fun fmt(v: Float): String {
+      val i = v.toInt()
+      return if (v == i.toFloat()) i.toString() else v.toString()
+    }
+    val trusted = vs.isTrusted
+    linkOffsetKey?.let {
+      store.writeGatedState(it, fmt(link.first), StateWriteSource.LAYOUT_COMMAND, trusted)
+    }
+    linkProgressKey?.let {
+      store.writeGatedState(it, fmt(link.second), StateWriteSource.LAYOUT_COMMAND, trusted)
+    }
   }
 
   internal fun applyContentPadding(plan: LazyScrollPlan) {
@@ -245,6 +286,11 @@ class FlatScrollView(context: Context) : ScrollView(context) {
       }
     }
     boundNodeHandle = node.handle
+    linkOffsetKey = node.scrollOffsetKey(vp).ifEmpty { null }
+    linkProgressKey = node.scrollProgressKey(vp).ifEmpty { null }
+    linkStore = stateStore
+    lastLink = null
+    scheduleScrollLink()
     val target =
       directLazyTarget
         ?: LazyScrollTarget(state = null, eagerFlat = this).also { directLazyTarget = it }

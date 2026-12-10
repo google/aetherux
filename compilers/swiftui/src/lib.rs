@@ -212,6 +212,7 @@ pub fn compile_swift_str_with_spans(
             "AE1100" => Some("AE1100"),
             "AE1102" if !already_has_1102 => Some("AE1102"),
             "AE1103" => Some("AE1103"),
+            "AE1106" => Some("AE1106"),
             _ => None,
         };
         if let Some(code) = code_static {

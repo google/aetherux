@@ -242,6 +242,7 @@ fn forward_jsx_agent_diagnostics(
             "AE1100" => "AE1100",
             "AE1102" if !already_has_1102 => "AE1102",
             "AE1103" => "AE1103",
+            "AE1106" => "AE1106",
             _ => continue,
         };
         let sev = match d.severity {

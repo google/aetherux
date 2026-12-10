@@ -25,6 +25,7 @@ pub mod modifiers;
 pub mod motion;
 pub mod native_views;
 pub mod repeaters;
+pub mod scroll_link;
 pub mod state_hooks;
 pub mod styles;
 pub mod vector_canvas;
@@ -793,9 +794,10 @@ fn lower_screen_entry_fn(
                 .to_string(),
         );
     }
-    lines.extend(hooks.hook_lines.clone());
-    lines.extend(hooks.derived_lines.clone());
     let helper_fn_lines = emit_referenced_js_helpers(&ctx, &hooks, &jsx_lines);
+    let readers = [hooks.derived_lines.as_slice(), &helper_fn_lines].concat();
+    lines.extend(scroll_link::used_hook_lines(&hooks.hook_lines, &readers, &jsx_lines));
+    lines.extend(hooks.derived_lines.clone());
     lines.extend(helper_fn_lines);
     lines.push("  return (".to_string());
     if wrap_in_main {

@@ -1111,6 +1111,8 @@ impl<'a> Lowerer<'a> {
                                 | "useAudio"
                                 | "useVideo"
                                 | "useDialog"
+                                | "useScrollOffset"
+                                | "useScrollProgress"
                                 | "useEffect"
                                 | "useMemo"
                                 | "useCallback"

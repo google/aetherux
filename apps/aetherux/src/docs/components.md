@@ -113,6 +113,17 @@ Aether resolves icons statically so mobile bundles ship only referenced glyphs:
     `MagnifyGesture`, `RotateGesture`, and `.dragBounds` / `.snapPoints` /
     `.releaseSpring`; Flutter lowers `GestureDetector(onScaleUpdate:)` and
     `DragPhysics`. Malformed values are `AE1067`.
+*   **Scroll-linked state**: `const y = useScrollOffset('feed')` (or
+    `useScrollProgress`, 0 to 1) reads the offset of the scroll view with
+    `id="feed"`, written once per frame while it scrolls and clamped to its
+    scrollable extent. Drive only paint-only properties from it, such as a
+    fading or shrinking header (`style={{ opacity: 1 - y / 200 }}`); a size,
+    position, text, class, or bound flag that reads it is `AE1106`. In RTL
+    a horizontal scroll reports its logical offset (0 at the right edge). Compose lowers
+    `rememberScrollState()` with `Modifier.verticalScroll(state)` (read
+    `state.value`), SwiftUI `.onScrollGeometryChange(for:of:action:)`, and
+    Flutter a `ScrollController` listener that copies `controller.offset` into
+    state.
 *   **Rate limiting and delays**: Rate-limit high-frequency events or chain
     timed transitions natively without blocking the UI thread using
     `Aether.debounce(ms, fn)`, `Aether.throttle(ms, fn)`, and

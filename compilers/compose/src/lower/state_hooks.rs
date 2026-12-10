@@ -804,6 +804,21 @@ pub fn process_composable_prop(
                     hooks.handle_vars.insert(prop.name.clone(), ("media".to_string(), target_id));
                     return true;
                 }
+                // Scroll-linked state (STATE_SEMANTICS.md §13): `scrollState.value` (and a lazy
+                // list's `firstVisibleItemScrollOffset`) reads the offset the scroll view writes
+                // once per frame.
+                "rememberScrollState" | "rememberLazyListState" => {
+                    let key = prop.name.clone();
+                    let offset = format!("{key}Offset");
+                    hooks.hook_lines.push(format!("  const {offset} = useScrollOffset('{key}');"));
+                    hooks
+                        .handle_vars
+                        .insert(key.clone(), ("scroll_state".to_string(), key.clone()));
+                    for member in ["value", "firstVisibleItemScrollOffset"] {
+                        ctx.aliases.insert(format!("{key}.{member}"), offset.clone());
+                    }
+                    return true;
+                }
                 "rememberDialog" | "useDialog" => {
                     let target_id = args
                         .first()

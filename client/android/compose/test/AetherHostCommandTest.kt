@@ -1408,6 +1408,53 @@ class AetherHostCommandTest : AetherHostTestBase() {
     assertThat(p.clampIndex(9, 4)).isEqualTo(3)
     assertThat(p.clampIndex(-2, 4)).isEqualTo(0)
     assertThat(p.clampIndex(0, 0)).isEqualTo(-1)
+    // `SCROLL_LINK_VECTORS` (§13).
+    for ((input, want) in
+      listOf(
+        Triple(0f, 600f, 1800f) to (0f to 0f),
+        Triple(300f, 600f, 1800f) to (300f to 0.25f),
+        Triple(1200f, 600f, 1800f) to (1200f to 1f),
+        Triple(-40f, 600f, 1800f) to (0f to 0f),
+        Triple(1260f, 600f, 1800f) to (1200f to 1f),
+        Triple(12f, 600f, 400f) to (0f to 0f),
+        Triple(123.456f, 600f, 1600f) to (123.5f to 0.1235f),
+        Triple(1f, 100f, 103f) to (1f to 0.3333f),
+      )) {
+      val got = p.scrollLink(input.first, input.second, input.third)
+      assertWithMessage("scrollLink $input").that(got.first).isWithin(1e-4f).of(want.first)
+      assertWithMessage("scrollLink $input").that(got.second).isWithin(1e-5f).of(want.second)
+    }
+    // `SCROLL_LINK_RTL_VECTORS` (§13): (position, viewport, content, origin) -> (offset, progress).
+    for ((v, want) in
+      listOf(
+        floatArrayOf(0f, 300f, 1000f, 0f) to (0f to 0f),
+        floatArrayOf(350f, 300f, 1000f, 0f) to (350f to 0.5f),
+        floatArrayOf(700f, 300f, 1000f, 0f) to (700f to 1f),
+        floatArrayOf(-40f, 300f, 1000f, 0f) to (0f to 0f),
+        floatArrayOf(760f, 300f, 1000f, 0f) to (700f to 1f),
+        floatArrayOf(0f, 300f, 1000f, 1f) to (0f to 0f),
+        floatArrayOf(-350f, 300f, 1000f, 1f) to (350f to 0.5f),
+        floatArrayOf(-700f, 300f, 1000f, 1f) to (700f to 1f),
+        floatArrayOf(25f, 300f, 1000f, 1f) to (0f to 0f),
+        floatArrayOf(-780f, 300f, 1000f, 1f) to (700f to 1f),
+        floatArrayOf(700f, 300f, 1000f, 2f) to (0f to 0f),
+        floatArrayOf(350f, 300f, 1000f, 2f) to (350f to 0.5f),
+        floatArrayOf(175f, 300f, 1000f, 2f) to (525f to 0.75f),
+        floatArrayOf(0f, 300f, 1000f, 2f) to (700f to 1f),
+        floatArrayOf(740f, 300f, 1000f, 2f) to (0f to 0f),
+        floatArrayOf(-30f, 300f, 1000f, 2f) to (700f to 1f),
+        floatArrayOf(0f, 300f, 200f, 2f) to (0f to 0f),
+        floatArrayOf(-10f, 300f, 200f, 1f) to (0f to 0f),
+      )) {
+      val logical = p.logicalScrollPosition(v[0], v[1], v[2], true, v[3].toInt())
+      val got = p.scrollLink(logical, v[1], v[2])
+      val label = "rtl ${v.toList()}"
+      assertWithMessage(label).that(got.first).isWithin(1e-4f).of(want.first)
+      assertWithMessage(label).that(got.second).isWithin(1e-5f).of(want.second)
+      assertWithMessage(label)
+        .that(p.logicalScrollPosition(v[0], v[1], v[2], false, v[3].toInt()))
+        .isEqualTo(v[0])
+    }
   }
 
   /**

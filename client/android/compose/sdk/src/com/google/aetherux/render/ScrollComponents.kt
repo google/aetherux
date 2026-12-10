@@ -279,6 +279,9 @@ private fun RenderScrollViewNodeContent(
         key(scrollStateKey) {
           rememberLazyListState(initialFirstVisibleItemScrollOffset = initialScrollPx)
         }
+      ScrollLinkEffect(node, vp, stateStore, viewportState, onStateChanged) {
+        lazyListScrollSample(listState)
+      }
       if (nodeId.isNotEmpty()) {
         DisposableEffect(nodeId, listState, viewportState) {
           ScrollRegistry.registerNodeLazyListState(
@@ -385,6 +388,9 @@ private fun RenderScrollViewNodeContent(
       }
     } else {
       val scrollState = key(scrollStateKey) { rememberScrollState(initial = initialScrollPx) }
+      ScrollLinkEffect(node, vp, stateStore, viewportState, onStateChanged) {
+        scrollState.value.toFloat() to scrollState.maxValue.toFloat()
+      }
       if (nodeId.isNotEmpty()) {
         DisposableEffect(nodeId, scrollState, viewportState) {
           ScrollRegistry.registerNodeScrollState(
@@ -684,6 +690,9 @@ private fun RenderScrollViewNodeContent(
         key(scrollStateKey) {
           rememberLazyListState(initialFirstVisibleItemScrollOffset = initialScrollPx)
         }
+      ScrollLinkEffect(node, vp, stateStore, viewportState, onStateChanged) {
+        lazyListScrollSample(listState)
+      }
       if (nodeId.isNotEmpty()) {
         DisposableEffect(nodeId, listState, viewportState) {
           ScrollRegistry.registerNodeLazyListState(
@@ -802,6 +811,9 @@ private fun RenderScrollViewNodeContent(
         key(scrollStateKey) {
           rememberLazyListState(initialFirstVisibleItemScrollOffset = initialScrollPx)
         }
+      ScrollLinkEffect(node, vp, stateStore, viewportState, onStateChanged) {
+        lazyListScrollSample(listState)
+      }
       if (nodeId.isNotEmpty()) {
         DisposableEffect(nodeId, listState, viewportState) {
           ScrollRegistry.registerNodeLazyListState(
@@ -907,6 +919,9 @@ private fun RenderScrollViewNodeContent(
       }
     } else {
       val scrollState = key(scrollStateKey) { rememberScrollState(initial = initialScrollPx) }
+      ScrollLinkEffect(node, vp, stateStore, viewportState, onStateChanged) {
+        scrollState.value.toFloat() to scrollState.maxValue.toFloat()
+      }
       if (nodeId.isNotEmpty()) {
         DisposableEffect(nodeId, scrollState, viewportState) {
           ScrollRegistry.registerNodeScrollState(
@@ -1269,6 +1284,15 @@ private fun RenderLogicalLazyList(
     }
 
   val listState = key(scrollStateKey) { rememberLazyListState() }
+  ScrollLinkEffect(
+    node,
+    vp,
+    stateStore,
+    viewportState,
+    if (env != null) env.onStateChanged else LocalOnStateStoreChanged.current,
+  ) {
+    lazyListScrollSample(listState)
+  }
   if (nodeId.isNotEmpty()) {
     DisposableEffect(nodeId, listState, viewportState) {
       ScrollRegistry.registerNodeLazyListState(
@@ -1548,3 +1572,78 @@ private fun LazyListScope.emitVirtualizedScrollViewItems(
     }
   }
 }
+
+/**
+ * A lazy list's scroll position for scroll-linked state (STATE_SEMANTICS.md §13): `(offset,
+ * extent)` in px. Compose keeps no absolute offset for a lazy list, so items before the first
+ * visible one count at the visible items' mean size; the ends are exact (`0` when it cannot scroll
+ * back, the extent when it cannot scroll forward). `null` before the first layout.
+ */
+internal fun lazyListScrollSample(
+  state: androidx.compose.foundation.lazy.LazyListState
+): Pair<Float, Float>? {
+  val info = state.layoutInfo
+  val items = info.visibleItemsInfo
+  if (items.isEmpty()) return null
+  val spacing = info.mainAxisItemSpacing
+  val mean = items.sumOf { it.size + spacing }.toFloat() / items.size
+  val viewport = (info.viewportEndOffset - info.viewportStartOffset).toFloat()
+  val content =
+    mean * info.totalItemsCount - spacing + info.beforeContentPadding + info.afterContentPadding
+  val extent = (content - viewport).coerceAtLeast(0f)
+  val offset =
+    when {
+      !state.canScrollBackward -> 0f
+      !state.canScrollForward -> extent
+      else -> state.firstVisibleItemIndex * mean + state.firstVisibleItemScrollOffset
+    }
+  return offset to extent
+}
+
+/**
+ * Writes a scroll view's scroll-linked state (STATE_SEMANTICS.md §13): `scroll_offset_key` and
+ * `scroll_progress_key` from [sample] (`(offset, extent)` in px), when the view mounts and then at
+ * most once per frame while the position changes (`snapshotFlow` emits once per applied snapshot),
+ * never as an action. Values are dp, clamped to the extent, so overscroll is not reported.
+ */
+@Composable
+internal fun ScrollLinkEffect(
+  node: UpbNode,
+  vp: Long,
+  stateStore: StateStore,
+  viewportState: AetherHostState,
+  onStateChanged: (() -> Unit)?,
+  sample: () -> Pair<Float, Float>?,
+) {
+  val offsetKey = node.scrollOffsetKey(vp).ifEmpty { null }
+  val progressKey = node.scrollProgressKey(vp).ifEmpty { null }
+  if (offsetKey == null && progressKey == null) return
+  val density = androidx.compose.ui.platform.LocalDensity.current.density
+  LaunchedEffect(offsetKey, progressKey, density) {
+    var last: Pair<Float, Float>? = null
+    androidx.compose.runtime.snapshotFlow { sample() }.collect { s ->
+      if (s == null) return@collect
+      val link = ScrollPrimitives.scrollLink(s.first / density, 0f, s.second / density)
+      if (link == last) return@collect
+      last = link
+      val trusted = viewportState.isTrusted
+      fun fmt(v: Float): String {
+        val i = v.toInt()
+        return if (v == i.toFloat()) i.toString() else v.toString()
+      }
+      stateStore.beginBatch()
+      try {
+        offsetKey?.let {
+          stateStore.writeGatedState(it, fmt(link.first), StateWriteSource.LAYOUT_COMMAND, trusted)
+        }
+        progressKey?.let {
+          stateStore.writeGatedState(it, fmt(link.second), StateWriteSource.LAYOUT_COMMAND, trusted)
+        }
+      } finally {
+        stateStore.commitBatch()
+      }
+      onStateChanged?.invoke()
+    }
+  }
+}
+

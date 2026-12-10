@@ -610,6 +610,7 @@ android_library(
         "test/ComponentRegistryFlatHostTest.kt",
         "test/ComponentRegistryLazyScrollTest.kt",
         "test/ComponentRegistryMediaAndScrollTest.kt",
+        "test/ComponentRegistryScrollLinkTest.kt",
         "test/ComponentRegistryTest.kt",
         "test/ComponentRegistryTestBase.kt",
         "test/FormExtrasTest.kt",

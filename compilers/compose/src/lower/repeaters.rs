@@ -64,7 +64,17 @@ pub fn lower_lazy_container(
 
     // Check if the container has explicit layout/style arguments (`modifier`,
     // `verticalArrangement`, etc.)
+    // Scroll-linked state (§13): `LazyColumn(state = listState)` with a remembered list state.
+    let scroll_state_id = find_arg(args, "state", None).and_then(|e| match e {
+        Expr::Ident(name, _)
+            if hooks.handle_vars.get(name).is_some_and(|(k, _)| k == "scroll_state") =>
+        {
+            Some(name.clone())
+        }
+        _ => None,
+    });
     let has_wrapper_props = fn_name == "LazyVerticalGrid"
+        || scroll_state_id.is_some()
         || find_arg(args, "modifier", None).is_some()
         || find_arg(args, "contentPadding", None).is_some()
         || find_arg(args, "verticalArrangement", None).is_some()
@@ -99,6 +109,9 @@ pub fn lower_lazy_container(
         .map(|m| lower_modifier_chain(m, ctx, hooks))
         .unwrap_or_default();
 
+    if let Some(name) = &scroll_state_id {
+        modi.attrs.push(("id".to_string(), format!("\"{name}\"")));
+    }
     if let Some(id_expr) = find_arg(args, "id", None).or_else(|| find_arg(args, "debugId", None)) {
         modi.attrs
             .push(("id".to_string(), crate::lower::modifiers::format_jsx_attr_val(id_expr, ctx)));

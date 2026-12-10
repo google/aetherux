@@ -133,6 +133,18 @@ incluyan únicamente los glifos referenciados:
     `MagnifyGesture`, `RotateGesture` y `.dragBounds` / `.snapPoints` /
     `.releaseSpring`; Flutter traduce `GestureDetector(onScaleUpdate:)` y
     `DragPhysics`. Los valores mal formados producen `AE1067`.
+*   **Estado vinculado al desplazamiento**: `const y = useScrollOffset('feed')`
+    (o `useScrollProgress`, de 0 a 1) lee el desplazamiento de la vista con
+    `id="feed"`, que se escribe una vez por fotograma mientras se desplaza y
+    se limita a su extensión desplazable. Úsalo solo para propiedades de
+    pintado, como un encabezado que se desvanece o se encoge
+    (`style={{ opacity: 1 - y / 200 }}`); un tamaño, una posición, un texto,
+    una clase o un indicador enlazado que lo lea produce `AE1106`. En RTL,
+    un desplazamiento horizontal informa su posición lógica (0 en el borde
+    derecho). Compose traduce `rememberScrollState()` con
+    `Modifier.verticalScroll(state)` (lee `state.value`), SwiftUI
+    `.onScrollGeometryChange(for:of:action:)` y Flutter un listener de
+    `ScrollController` que copia `controller.offset` en el estado.
 *   **Limitación de frecuencia y retrasos**: Limita la frecuencia de
     eventos de alta tasa o encadena transiciones temporizadas de forma
     nativa sin bloquear el subproceso de IU mediante

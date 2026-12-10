@@ -203,6 +203,37 @@ final class InteractionEventsTests: XCTestCase {
           itemStart: v.0, itemEnd: v.1, offset: v.2, viewport: v.3, content: v.4, align: v.5),
         v.6, "align \(i)")
     }
+    // `SCROLL_LINK_VECTORS` (§13).
+    let link: [(Double, Double, Double, Double, Double)] = [
+      (0, 600, 1800, 0, 0), (300, 600, 1800, 300, 0.25), (1200, 600, 1800, 1200, 1),
+      (-40, 600, 1800, 0, 0), (1260, 600, 1800, 1200, 1), (12, 600, 400, 0, 0),
+      (123.456, 600, 1600, 123.5, 0.1235), (1, 100, 103, 1, 0.3333),
+    ]
+    for (off, vp, content, wantOff, wantP) in link {
+      let (o, p) = P.scrollLink(offset: off, viewport: vp, content: content)
+      XCTAssertEqual(o, wantOff, accuracy: 1e-9, "\(off)")
+      XCTAssertEqual(p, wantP, accuracy: 1e-9, "\(off)")
+    }
+    // `SCROLL_LINK_RTL_VECTORS` (§13): (position, viewport, content, origin) -> (offset, progress).
+    let rtl: [(Double, Double, Double, Int, Double, Double)] = [
+      (0, 300, 1000, 0, 0, 0), (350, 300, 1000, 0, 350, 0.5), (700, 300, 1000, 0, 700, 1),
+      (-40, 300, 1000, 0, 0, 0), (760, 300, 1000, 0, 700, 1),
+      (0, 300, 1000, 1, 0, 0), (-350, 300, 1000, 1, 350, 0.5), (-700, 300, 1000, 1, 700, 1),
+      (25, 300, 1000, 1, 0, 0), (-780, 300, 1000, 1, 700, 1),
+      (700, 300, 1000, 2, 0, 0), (350, 300, 1000, 2, 350, 0.5), (175, 300, 1000, 2, 525, 0.75),
+      (0, 300, 1000, 2, 700, 1), (740, 300, 1000, 2, 0, 0), (-30, 300, 1000, 2, 700, 1),
+      (0, 300, 200, 2, 0, 0), (-10, 300, 200, 1, 0, 0),
+    ]
+    for (pos, vp, content, origin, wantOff, wantP) in rtl {
+      let logical = P.logicalScrollPosition(
+        position: pos, viewport: vp, content: content, rtl: true, origin: origin)
+      let (o, p) = P.scrollLink(offset: logical, viewport: vp, content: content)
+      XCTAssertEqual(o, wantOff, accuracy: 1e-9, "rtl \(pos) origin \(origin)")
+      XCTAssertEqual(p, wantP, accuracy: 1e-9, "rtl \(pos) origin \(origin)")
+      XCTAssertEqual(
+        P.logicalScrollPosition(
+          position: pos, viewport: vp, content: content, rtl: false, origin: origin), pos)
+    }
     XCTAssertEqual(P.nextAutoAdvance(0, count: 3, loop: false), 1)
     XCTAssertEqual(P.nextAutoAdvance(2, count: 3, loop: false), -1)
     XCTAssertEqual(P.nextAutoAdvance(2, count: 3, loop: true), 0)

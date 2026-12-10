@@ -1332,6 +1332,12 @@ fn build_node_from_json(spec: &Value) -> lp::UINode {
     if let Some(saik) = spec.get("scroll_active_item_state_key").and_then(Value::as_str) {
         node.set_scroll_active_item_state_key(saik);
     }
+    if let Some(k) = spec.get("scroll_offset_key").and_then(Value::as_str) {
+        node.set_scroll_offset_key(k);
+    }
+    if let Some(k) = spec.get("scroll_progress_key").and_then(Value::as_str) {
+        node.set_scroll_progress_key(k);
+    }
     if let Some(dns) = spec.get("disable_nested_scroll").and_then(Value::as_bool) {
         node.set_disable_nested_scroll(dns);
     }

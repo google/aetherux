@@ -1480,6 +1480,10 @@ fn apply_single_modifier_step(
                 out.inner.attrs.push(("onLongPress".to_string(), format!("{{{handler}}}")));
             }
         }
+        // Scroll-linked state (STATE_SEMANTICS.md §13).
+        "onScrollGeometryChange" => {
+            crate::lower::scroll_link::lower_scroll_geometry_change(step, &mut out.inner);
+        }
         // Gesture physics (STATE_SEMANTICS.md §31).
         "dragBounds" | "snapPoints" | "releaseSpring" => {
             crate::lower::gestures::lower_physics_modifier(

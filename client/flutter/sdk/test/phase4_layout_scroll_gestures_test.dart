@@ -418,6 +418,157 @@ void main() {
       );
     });
 
+    test('replays SCROLL_LINK_VECTORS from core/src/scroll_primitives.rs', () {
+      const vectors = <(double, double, double, double, double)>[
+        (0, 600, 1800, 0, 0),
+        (300, 600, 1800, 300, 0.25),
+        (1200, 600, 1800, 1200, 1),
+        (-40, 600, 1800, 0, 0),
+        (1260, 600, 1800, 1200, 1),
+        (12, 600, 400, 0, 0),
+        (123.456, 600, 1600, 123.5, 0.1235),
+        (1, 100, 103, 1, 0.3333),
+      ];
+      for (final (off, vp, content, wantOff, wantP) in vectors) {
+        final (o, p) = ScrollPrimitives.scrollLink(off, vp, content);
+        expect(o, closeTo(wantOff, 1e-9), reason: '$off');
+        expect(p, closeTo(wantP, 1e-9), reason: '$off');
+      }
+    });
+
+    test(
+      'replays SCROLL_LINK_RTL_VECTORS from core/src/scroll_primitives.rs',
+      () {
+        const vectors = <(double, double, double, int, double, double)>[
+          (0, 300, 1000, 0, 0, 0),
+          (350, 300, 1000, 0, 350, 0.5),
+          (700, 300, 1000, 0, 700, 1),
+          (-40, 300, 1000, 0, 0, 0),
+          (760, 300, 1000, 0, 700, 1),
+          (0, 300, 1000, 1, 0, 0),
+          (-350, 300, 1000, 1, 350, 0.5),
+          (-700, 300, 1000, 1, 700, 1),
+          (25, 300, 1000, 1, 0, 0),
+          (-780, 300, 1000, 1, 700, 1),
+          (700, 300, 1000, 2, 0, 0),
+          (350, 300, 1000, 2, 350, 0.5),
+          (175, 300, 1000, 2, 525, 0.75),
+          (0, 300, 1000, 2, 700, 1),
+          (740, 300, 1000, 2, 0, 0),
+          (-30, 300, 1000, 2, 700, 1),
+          (0, 300, 200, 2, 0, 0),
+          (-10, 300, 200, 1, 0, 0),
+        ];
+        for (final (pos, vp, content, origin, wantOff, wantP) in vectors) {
+          final logical = ScrollPrimitives.logicalScrollPosition(
+            pos,
+            vp,
+            content,
+            rtl: true,
+            origin: origin,
+          );
+          final (o, p) = ScrollPrimitives.scrollLink(logical, vp, content);
+          expect(o, closeTo(wantOff, 1e-9), reason: 'rtl $pos origin $origin');
+          expect(p, closeTo(wantP, 1e-9), reason: 'rtl $pos origin $origin');
+          expect(
+            ScrollPrimitives.logicalScrollPosition(
+              pos,
+              vp,
+              content,
+              rtl: false,
+              origin: origin,
+            ),
+            pos,
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'an RTL horizontal SCROLL_VIEW writes its logical scroll offset',
+      (tester) async {
+        final ctrl = RuntimeController();
+        addTearDown(ctrl.dispose);
+        _loadSpec(ctrl, <String, Object?>{
+          'root': <String, Object?>{
+            'id': 'root',
+            'type': 'BOX',
+            'style': <String, Object?>{
+              'display': 'flex',
+              'dir': 'rtl',
+              'width': '300px',
+              'height': '200px',
+              'flexDirection': 'column',
+            },
+            'children': <Object?>[
+              <String, Object?>{
+                'id': 'rtl_feed',
+                'type': 'SCROLL_VIEW',
+                'scroll_offset_key': 'x',
+                'scroll_progress_key': 'p',
+                'style': <String, Object?>{
+                  'width': '300px',
+                  'height': '100px',
+                  'flexDirection': 'row',
+                },
+                'children': <Object?>[
+                  for (var i = 0; i < 10; i++)
+                    <String, Object?>{
+                      'id': 'rtl_item_$i',
+                      'type': 'BOX',
+                      'style': <String, Object?>{
+                        'width': '100px',
+                        'height': '100px',
+                        'flexShrink': '0',
+                      },
+                    },
+                ],
+              },
+            ],
+          },
+        });
+        await tester.pumpWidget(
+          _wrapViewport(
+            AetherHost(controller: ctrl),
+            size: const Size(300, 200),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        double value(String key) =>
+            double.parse(ctrl.stateStore.getString(key) ?? 'NaN');
+        expect(value('x'), 0);
+        expect(value('p'), 0);
+
+        // The first item sits at the leading (right) edge.
+        final first = tester.getTopLeft(
+          find.byKey(ctrl.globalKeyForId('rtl_item_0')),
+        );
+        final second = tester.getTopLeft(
+          find.byKey(ctrl.globalKeyForId('rtl_item_1')),
+        );
+        expect(first.dx, greaterThan(second.dx));
+
+        // Dragging rightwards reveals the logical end: the offset grows.
+        final feed = find.byKey(ctrl.globalKeyForId('rtl_feed'));
+        await tester.drag(feed, const Offset(200, 0));
+        await tester.pumpAndSettle();
+        expect(value('x'), greaterThan(0));
+
+        // Clamped at the logical end (1000px in a 300px viewport) ...
+        await tester.drag(feed, const Offset(3000, 0));
+        await tester.pumpAndSettle();
+        expect(value('x'), 700);
+        expect(value('p'), 1);
+
+        // ... and at the leading edge.
+        await tester.drag(feed, const Offset(-5000, 0));
+        await tester.pumpAndSettle();
+        expect(value('x'), 0);
+        expect(value('p'), 0);
+      },
+    );
+
     test('replays ACTIVE_ITEM_VECTORS, ALIGN_VECTORS, and ADVANCE_VECTORS from core/src/scroll_primitives.rs', () {
       const three = <(double, double)>[
         (0.0, 100.0),

@@ -1188,6 +1188,11 @@ fn validate_expr(expr: &Expr, ctx: &ValidateCtx<'_>, sink: &mut SwiftDiagnosticS
             if let Some(message) = crate::lower::motion::unsupported_animation(callee, args) {
                 sink.warning("AE2002", ctx.file, *span, message);
             }
+            if let Expr::Member { name, .. } = callee.as_ref() {
+                if let Some(message) = crate::lower::scroll_link::unsupported_scroll_api(name) {
+                    sink.warning("AE2002", ctx.file, *span, message);
+                }
+            }
             validate_call_expr(
                 callee,
                 args,

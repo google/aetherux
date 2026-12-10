@@ -59,6 +59,11 @@ from a functional prompt.
         For carousels wrap it in `DragPhysics(minX:, maxX:, snapPointsX: [...],
         snapIndexKey: 'page', child: ...)` from
         `package:aether_flutter/gestures.dart`.
+    -   **Scroll-linked headers**: in `initState`, `_scroll.addListener(() =>
+        setState(() => _offset = _scroll.offset))` with `ListView(controller:
+        _scroll)` makes `_offset` the frame-aligned scroll offset. Read it
+        only in `Opacity` / `Transform`; layout or text that reads it is
+        `AE1106`.
     -   Inside `setState(() { ... })`, both in-place collection/map/model
         mutations (`items.add(...)`, `items.removeAt(i)`, `items[i] = ...`,
         `items[i]['status'] = 'ACK'`, `task.done = !task.done`) and immutable

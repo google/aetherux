@@ -394,6 +394,10 @@ final class _NodeWidgetState extends State<NodeWidget> {
   bool _wasScrollEndReached = false;
   double _lastEndReachedMaxExtent = 0.0;
   bool _wasLazyScroll = false;
+  // Scroll-linked state (STATE_SEMANTICS.md §13): the last values written and
+  // whether a frame-aligned write is pending.
+  (double, double)? _lastScrollLink;
+  bool _scrollLinkPending = false;
   final ScrollportBox _scrollportBox = ScrollportBox();
 
   @override
@@ -4502,6 +4506,57 @@ final class _NodeWidgetState extends State<NodeWidget> {
     );
   }
 
+  /// Writes `scroll_offset_key` / `scroll_progress_key` (§13) from [sc] on the
+  /// next frame, at most once per frame, never as an action.
+  void _scheduleScrollLink(
+    ScrollController sc,
+    String offsetKey,
+    String progressKey,
+  ) {
+    if ((offsetKey.isEmpty && progressKey.isEmpty) || _scrollLinkPending) {
+      return;
+    }
+    _scrollLinkPending = true;
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _scrollLinkPending = false;
+      if (!mounted || widget.controller.isDisposed || !sc.hasClients) {
+        return;
+      }
+      final pos = sc.position;
+      if (!pos.hasContentDimensions) {
+        return;
+      }
+      final link = ScrollPrimitives.scrollLink(
+        pos.pixels - pos.minScrollExtent,
+        0,
+        pos.maxScrollExtent - pos.minScrollExtent,
+      );
+      if (_lastScrollLink == link) {
+        return;
+      }
+      _lastScrollLink = link;
+      final store = widget.controller.stateStore;
+      String fmt(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
+      if (offsetKey.isNotEmpty) {
+        store.writeGated(
+          key: offsetKey,
+          value: fmt(link.$1),
+          source: StateWriteSource.layoutCommand,
+          isTrusted: store.isRouteTrusted,
+        );
+      }
+      if (progressKey.isNotEmpty) {
+        store.writeGated(
+          key: progressKey,
+          value: fmt(link.$2),
+          source: StateWriteSource.layoutCommand,
+          isTrusted: store.isRouteTrusted,
+        );
+      }
+    });
+    SchedulerBinding.instance.scheduleFrame();
+  }
+
   void _syncScrollActiveItemState({
     required ScrollController sc,
     required Axis axis,
@@ -4695,6 +4750,8 @@ final class _NodeWidgetState extends State<NodeWidget> {
     final endThreshold = rawEndThreshold > 0.0 ? rawEndThreshold : 0.8;
     final isLoadingKey = node.scrollIsLoadingKey(vp);
     final activeItemKey = node.scrollActiveItemStateKey(vp);
+    final scrollOffsetKey = node.scrollOffsetKey(vp);
+    final scrollProgressKey = node.scrollProgressKey(vp);
     final indicatorVisible = node.scrollIndicatorVisible(vp);
     final disableNestedScroll =
         node.hasDisableNestedScroll(vp) && node.disableNestedScroll(vp);
@@ -4847,6 +4904,9 @@ final class _NodeWidgetState extends State<NodeWidget> {
       },
     );
 
+    if (scrollOffsetKey.isNotEmpty || scrollProgressKey.isNotEmpty) {
+      _scheduleScrollLink(sc, scrollOffsetKey, scrollProgressKey);
+    }
     if (activeItemKey.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !widget.controller.isDisposed && sc.hasClients) {
@@ -5043,6 +5103,7 @@ final class _NodeWidgetState extends State<NodeWidget> {
             );
           }
         } else if (notification is ScrollUpdateNotification) {
+          _scheduleScrollLink(sc, scrollOffsetKey, scrollProgressKey);
           final scrollActions = _actionsMatching(tree, node, const <String>{
             'onScroll',
           });

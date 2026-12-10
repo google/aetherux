@@ -183,6 +183,7 @@ pub fn lower_state_method_to_tsx(
             .trim_start_matches('{')
             .trim_end_matches('}')
             .replace("super.initState();", "");
+        let raw_inner = super::scroll_link::strip_scroll_listeners(&raw_inner);
         let body = strip_use_tool_statements(&raw_inner).trim().to_string();
         if body.is_empty() {
             if !method.tool_calls.is_empty() {

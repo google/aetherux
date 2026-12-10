@@ -32,6 +32,7 @@ import org.junit.runners.Suite
   ComponentRegistryBuilderTest::class,
   ComponentRegistryActionAndLazyViewTest::class,
   ComponentRegistryMediaAndScrollTest::class,
+  ComponentRegistryScrollLinkTest::class,
   ComponentRegistryFlatHostTest::class,
   ComponentRegistryLazyScrollTest::class,
   ComponentRegistryCustomComponentTest::class,

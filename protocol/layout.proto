@@ -2954,6 +2954,16 @@ message UINode {
   // `McpAppSlot.embed_id`. Set on the NODE_TYPE_HTML / NODE_TYPE_LAZY_VIEW
   // content nodes and on the HOST box; absent on every other node.
   optional McpAppSlot mcp_app_slot = 226;
+  // NODE_TYPE_SCROLL_VIEW: state key written with the scroll offset in dp
+  // along the scroll axis, from the logical leading edge (RTL already
+  // flipped), clamped to [0, extent] so native overscroll is never reported.
+  // Written when the scroll view mounts and then at most once per frame while
+  // the offset changes, never as an action (STATE_SEMANTICS.md §13). Bindings
+  // that read it must be paint-only (opacity, transform, colors).
+  string scroll_offset_key = 227;
+  // NODE_TYPE_SCROLL_VIEW: as `scroll_offset_key`, as a fraction of the
+  // scrollable extent in [0, 1] (0 when the content does not scroll).
+  string scroll_progress_key = 228;
 }
 
 // `UINode.scroll_overscroll_mode`.

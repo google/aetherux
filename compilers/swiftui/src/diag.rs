@@ -144,6 +144,9 @@ fn default_suggestion(code: &str, message: &str) -> Option<String> {
         "AE1102" => {
             "Verify the Material Symbols identifier (`material:<name>`) or declare a custom SVG icon under `icons.custom` in `aether_app_config.json`."
         }
+        "AE1106" => {
+            "Read the scroll offset only from paint-only modifiers: `.opacity`, `.offset`, `.scaleEffect`, `.rotationEffect`, colors."
+        }
         "AE1103" => {
             "Constrain the icon expression to string literal branches (e.g., `cond ? \"star.fill\" : \"star\"`), or declare runtime Material icon names under `icons.material.include` in `aether_app_config.json`."
         }

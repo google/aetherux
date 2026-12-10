@@ -998,6 +998,8 @@ rust_test(
     name = "aether_render_lib_test",
     crate = ":aether_render_lib",
     data = ["//core:hermetic_test_fonts"],
+    # The `scroll` step test compiles its screen.
+    deps = ["//compilers/jsx:aether_compiler"],
 )
 
 rust_test(

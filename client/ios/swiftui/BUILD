@@ -162,6 +162,7 @@ swift_library(
         "sdk/RuntimeObserver.swift",
         "sdk/ScriptModules.swift",
         "sdk/ScrollComponents.swift",
+        "sdk/ScrollLink.swift",
         "sdk/ScrollPrimitives.swift",
         "sdk/SecurityPolicy.swift",
         "sdk/ServerAction.swift",

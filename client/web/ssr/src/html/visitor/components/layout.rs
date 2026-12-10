@@ -768,6 +768,19 @@ impl<'a> SinglePassVisitor<'a> {
                 crate::escape_html(active_key.to_str().unwrap_or(""))
             ));
         }
+        // Scroll-linked state (STATE_SEMANTICS.md §13), written by `scroll_views.ts`.
+        for (attr, key) in [
+            (ATTR_SCROLL_OFFSET_KEY, node.scroll_offset_key()),
+            (ATTR_SCROLL_PROGRESS_KEY, node.scroll_progress_key()),
+        ] {
+            if !key.is_empty() {
+                scroll_attrs.push_str(&format!(
+                    " {}=\"{}\"",
+                    attr,
+                    crate::escape_html(key.to_str().unwrap_or(""))
+                ));
+            }
+        }
         if node.has_disable_nested_scroll() && node.disable_nested_scroll() {
             inline_styles.push("overscroll-behavior: contain".to_string());
         } else {

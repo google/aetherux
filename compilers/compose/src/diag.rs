@@ -131,6 +131,7 @@ fn default_suggestion(code: &str, message: &str) -> Option<String> {
         "AE1096" => "Use `Icons.Default.<name>` or a semantic icon name string.",
         "AE1102" => "Use a valid Material Symbols name (`Icons.Outlined.<Name>` or `\"material:<name>\"`).",
         "AE1103" => "Use a conditional over literal icon names or list runtime Material icons in `icons.material.include`.",
+        "AE1106" => "Read `scrollState.value` only from paint-only modifiers: `alpha`, `graphicsLayer`, `offset`, `scale`, `rotate`, `background`.",
         "AE2001" => "Fix the syntax at this location. Declare classes and helpers at the top level.",
         "AE2002" => "Remove the platform-specific import or call. Use Compose foundation and material3 APIs.",
         "AE2003" => "Remove the blocking call. Load data in `LaunchedEffect(Unit)` or an event handler.",

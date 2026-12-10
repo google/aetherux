@@ -199,6 +199,48 @@ final class ScrollPrimitives {
     return slot >= 0 && slot < items.length ? items[slot].index : null;
   }
 
+  /// `core/src/scroll_primitives.rs::scroll_link` (§13): the offset a scroll
+  /// view writes to its scroll-linked keys, clamped to `[0, extent]` and
+  /// rounded to 0.1, and its fraction of the extent rounded to 4 decimals (0
+  /// when the content does not scroll).
+  static (double, double) scrollLink(
+    double offset,
+    double viewport,
+    double content,
+  ) {
+    final extent = content - viewport > 0 ? content - viewport : 0.0;
+    final clamped = offset.isFinite
+        ? offset.clamp(0.0, extent).toDouble()
+        : 0.0;
+    final progress = extent > 0 ? clamped / extent : 0.0;
+    return (
+      (clamped * 10).roundToDouble() / 10,
+      (progress * 10000).roundToDouble() / 10000,
+    );
+  }
+
+  /// `core/src/scroll_primitives.rs::logical_scroll_position` (§13): the
+  /// logical position of a horizontal scroll (0 at the leading edge) when the
+  /// platform reports [position] with [origin] in RTL: 0 already logical
+  /// (Flutter's `ScrollPosition.pixels`), 1 negative, 2 from the physical left
+  /// edge.
+  static double logicalScrollPosition(
+    double position,
+    double viewport,
+    double content, {
+    required bool rtl,
+    required int origin,
+  }) {
+    if (!rtl || origin == 0) {
+      return position;
+    }
+    if (origin == 1) {
+      return -position;
+    }
+    final extent = content - viewport > 0 ? content - viewport : 0.0;
+    return extent - position;
+  }
+
   /// Computes the next item index for carousel auto-advance, matching
   /// `core/src/scroll_primitives.rs::next_auto_advance` (`ADVANCE_VECTORS`).
   static int? nextAutoAdvance({

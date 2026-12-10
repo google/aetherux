@@ -377,6 +377,14 @@ pub(crate) enum HookDecl<'a> {
         target: String,
         name: Option<HookName<'a>>,
     },
+    /// `const y = useScrollOffset('feed')` / `const p = useScrollProgress('feed')`: a state the
+    /// scroll view with id `target` writes once per frame (STATE_SEMANTICS.md §13).
+    ScrollLink {
+        target: String,
+        progress: bool,
+        name: Option<HookName<'a>>,
+        span: Span,
+    },
     Theme(ThemeDecl<'a>),
     Translation(TranslationDecl<'a>),
     WindowDimensions(WindowDimensionsDecl<'a>),
@@ -511,6 +519,12 @@ pub(crate) fn parse_hook<'a>(
         "useDialog" => {
             HookDecl::Dialog { target: string_arg(call, 0).unwrap_or_default(), name: at(&[]) }
         }
+        "useScrollOffset" | "useScrollProgress" => HookDecl::ScrollLink {
+            target: string_arg(call, 0).unwrap_or_default(),
+            progress: hook == "useScrollProgress",
+            name: whole_or_first(),
+            span: call.span,
+        },
         "useColorScheme" | "useTheme" => {
             let mut values = Vec::new();
             let mut setters = Vec::new();
@@ -712,6 +726,7 @@ pub(super) struct CustomMediaHookSpec {
 }
 
 /// The initial state the route ships with, as the hooks seed it.
+#[derive(Default)]
 pub(super) struct StateSeeds<'a> {
     /// State key -> its seed: the caller's `CompileOptions::initial_state`
     /// first, then what every hook declares. Written to the screen's
@@ -753,6 +768,9 @@ pub(super) struct StateSeeds<'a> {
     /// Numbers the `_ae_state_N` keys of state hooks whose result is not
     /// bound to a name. Per compile, so identical input yields identical keys.
     pub(super) anonymous: usize,
+    /// `useScrollOffset` / `useScrollProgress` links: scroll view id -> `(progress, state key)`,
+    /// set on the scroll view when its `id` is lowered (STATE_SEMANTICS.md §13).
+    pub(super) scroll_links: Vec<(String, bool, String)>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -1610,6 +1628,9 @@ impl<'a> Lowerer<'a> {
                     self.classify(name.symbol, Binding::Dialog { target });
                 }
             }
+            HookDecl::ScrollLink { target, progress, name, span } => {
+                self.record_scroll_link(target, progress, name, span);
+            }
             HookDecl::Theme(decl) => self.record_theme(decl),
             HookDecl::Translation(decl) => {
                 let mut namespace: Option<String> = None;
@@ -1757,6 +1778,27 @@ impl<'a> Lowerer<'a> {
     /// names are bound for this body ([`Self::classify_state`]). The
     /// screen's own state keeps its bare key, and `useSession` /
     /// `useStorage` keys stay global: they name a store shared on purpose.
+    /// `const y = useScrollOffset('feed')`: `y` reads the state key of the same name (seeded 0),
+    /// which the scroll view with id `feed` writes (§13).
+    fn record_scroll_link(
+        &mut self,
+        target: String,
+        progress: bool,
+        name: Option<HookName<'a>>,
+        span: Span,
+    ) {
+        let Some(name) = name else { return };
+        let key = unreserved_state_key(name.name.to_string());
+        self.classify_state(name.symbol, Binding::StateValue { key: key.clone() }, false);
+        self.state.initial.entry(key.clone()).or_insert(serde_json::json!(0));
+        if target.is_empty() {
+            let hook = if progress { "useScrollProgress" } else { "useScrollOffset" };
+            self.report_scroll_link_target(hook, span);
+            return;
+        }
+        self.state.scroll_links.push((target, progress, key));
+    }
+
     fn record_state(&mut self, decl: StateDecl<'a>) {
         let StateDecl { store, value, setter, pending, initial, span } = decl;
         let prefix = store.prefix();

@@ -1209,4 +1209,56 @@ final class LazyScrollTests: XCTestCase {
     defer { eager.tearDown() }
     XCTAssertTrue(waitForEnd(eagerStore, eager.host, seconds: 3), "flag off fires at mount")
   }
+
+  /// Scroll-linked state of an RTL horizontal scroll view (STATE_SEMANTICS.md §13): 0 at rest on
+  /// the leading edge, the extent at the far end and half of it halfway, however SwiftUI orients
+  /// the underlying scroll view's `contentOffset`.
+  func testRtlHorizontalScrollLinkReportsTheLogicalOffset() throws {
+    #if canImport(UIKit)
+      var root = scroll(
+        (0..<10).map { box("item_\($0)", height: 50, width: 100) }, grows: false)
+      root.layoutStyle.direction = .horizontal
+      root.layoutStyle.layoutDirection = .rtl
+      root.layoutStyle.width = dp(300)
+      root.layoutStyle.height = dp(50)
+      root.scrollOffsetKey = "x"
+      root.scrollProgressKey = "p"
+      let stateStore = StateStore()
+      let page = try mount(root, stateStore: stateStore)
+      defer { page.tearDown() }
+      func value(_ key: String) -> Double {
+        stateStore.getState(key: key).flatMap { Double($0) } ?? .nan
+      }
+      /// Settles until `x` is within half a point of `want`, or two seconds pass.
+      func settle(toward want: Double) {
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline, !(abs(value("x") - want) < 0.5) { page.host.settle(0.05) }
+      }
+      settle(toward: 0)
+      XCTAssertEqual(value("x"), 0, accuracy: 0.5)
+      XCTAssertEqual(value("p"), 0, accuracy: 1e-4)
+
+      let sv = try XCTUnwrap(page.host.scrollView)
+      let minX = -sv.adjustedContentInset.left
+      let maxX = sv.contentSize.width - sv.bounds.width + sv.adjustedContentInset.right
+      let extent = Double(maxX - minX)
+      XCTAssertGreaterThan(extent, 600, "the 1000pt row scrolls in its 300pt viewport")
+      let rest = sv.contentOffset.x
+      let far = abs(rest - minX) < abs(rest - maxX) ? maxX : minX
+
+      sv.setContentOffset(CGPoint(x: (rest + far) / 2, y: sv.contentOffset.y), animated: false)
+      settle(toward: extent / 2)
+      XCTAssertEqual(value("x"), extent / 2, accuracy: 1, "halfway toward the logical end")
+      XCTAssertEqual(value("p"), 0.5, accuracy: 0.01)
+
+      sv.setContentOffset(CGPoint(x: far, y: sv.contentOffset.y), animated: false)
+      settle(toward: extent)
+      XCTAssertEqual(value("x"), extent, accuracy: 1, "the logical end")
+      XCTAssertEqual(value("p"), 1, accuracy: 1e-3)
+
+      sv.setContentOffset(CGPoint(x: rest, y: sv.contentOffset.y), animated: false)
+      settle(toward: 0)
+      XCTAssertEqual(value("x"), 0, accuracy: 0.5, "back on the leading edge")
+    #endif
+  }
 }
