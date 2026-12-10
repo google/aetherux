@@ -144,6 +144,18 @@ internal object ScrollPrimitives {
     return -1
   }
 
+  /**
+   * `core/src/scroll_primitives.rs::scroll_link` (§13): the offset a scroll view writes to its
+   * scroll-linked keys, clamped to `[0, extent]` and rounded to 0.1 dp, and its fraction of the
+   * extent rounded to 4 decimals (0 when the content does not scroll).
+   */
+  fun scrollLink(offset: Float, viewport: Float, content: Float): Pair<Float, Float> {
+    val extent = (content - viewport).coerceAtLeast(0f)
+    val clamped = if (offset.isFinite()) offset.coerceIn(0f, extent) else 0f
+    val progress = if (extent > 0f) clamped / extent else 0f
+    return kotlin.math.round(clamped * 10f) / 10f to kotlin.math.round(progress * 10_000f) / 10_000f
+  }
+
   /** `core/src/scroll_primitives.rs::next_auto_advance`; -1 stops. */
   fun nextAutoAdvance(current: Int, count: Int, loop: Boolean): Int =
     when {

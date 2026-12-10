@@ -1408,6 +1408,22 @@ class AetherHostCommandTest : AetherHostTestBase() {
     assertThat(p.clampIndex(9, 4)).isEqualTo(3)
     assertThat(p.clampIndex(-2, 4)).isEqualTo(0)
     assertThat(p.clampIndex(0, 0)).isEqualTo(-1)
+    // `SCROLL_LINK_VECTORS` (§13).
+    for ((input, want) in
+      listOf(
+        Triple(0f, 600f, 1800f) to (0f to 0f),
+        Triple(300f, 600f, 1800f) to (300f to 0.25f),
+        Triple(1200f, 600f, 1800f) to (1200f to 1f),
+        Triple(-40f, 600f, 1800f) to (0f to 0f),
+        Triple(1260f, 600f, 1800f) to (1200f to 1f),
+        Triple(12f, 600f, 400f) to (0f to 0f),
+        Triple(123.456f, 600f, 1600f) to (123.5f to 0.1235f),
+        Triple(1f, 100f, 103f) to (1f to 0.3333f),
+      )) {
+      val got = p.scrollLink(input.first, input.second, input.third)
+      assertWithMessage("scrollLink $input").that(got.first).isWithin(1e-4f).of(want.first)
+      assertWithMessage("scrollLink $input").that(got.second).isWithin(1e-5f).of(want.second)
+    }
   }
 
   /**
