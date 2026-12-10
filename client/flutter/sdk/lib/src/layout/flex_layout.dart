@@ -1374,6 +1374,7 @@ final class RenderFlexLayout extends RenderBox
 
         var maxInflowRight = 0.0;
         var maxInflowBottom = 0.0;
+        var minInflowLeft = 0.0;
         var hasInflowChild = false;
 
         for (var i = 0; i < childrenList.length; i++) {
@@ -1411,6 +1412,9 @@ final class RenderFlexLayout extends RenderBox
             hasInflowChild = true;
             if (x + w > maxInflowRight) {
               maxInflowRight = x + w;
+            }
+            if (x < minInflowLeft) {
+              minInflowLeft = x;
             }
             if (y + h > maxInflowBottom) {
               maxInflowBottom = y + h;
@@ -1452,6 +1456,7 @@ final class RenderFlexLayout extends RenderBox
         var effectiveW = rawContainerW;
         var effectiveH = rawContainerH;
         if (_scrollAxis != null && hasInflowChild) {
+          var leftInset = 0.0;
           var rightInset = 0.0;
           var bottomInset = 0.0;
           final insetsPtr = pkg_ffi.calloc<ffi.Float>(4);
@@ -1469,6 +1474,9 @@ final class RenderFlexLayout extends RenderBox
             );
             if (insetRc >= 4) {
               final ins = insetsPtr.asTypedList(4);
+              if (ins[0].isFinite && ins[0] > 0.0) {
+                leftInset = ins[0];
+              }
               if (ins[2].isFinite && ins[2] > 0.0) {
                 rightInset = ins[2];
               }
@@ -1481,6 +1489,22 @@ final class RenderFlexLayout extends RenderBox
           }
           if (_scrollAxis == Axis.horizontal) {
             effectiveW = math.max(rawContainerW, maxInflowRight + rightInset);
+            // An RTL row overflows to the left of the scrollport (negative x):
+            // grow the content leftwards and shift every child into it, so the
+            // leading (right) edge rests at scroll offset 0 and the overflow is
+            // scrollable toward the logical end.
+            if (_activeTextDirection == TextDirection.rtl &&
+                minInflowLeft < 0.0) {
+              final shift = leftInset - minInflowLeft;
+              effectiveW += shift;
+              for (final child in childrenList) {
+                final data = child.parentData! as FlexLayoutParentData;
+                if (data.isExcluded) {
+                  continue;
+                }
+                data.offset = data.offset.translate(shift, 0);
+              }
+            }
           } else {
             effectiveH = math.max(rawContainerH, maxInflowBottom + bottomInset);
           }
