@@ -23,6 +23,7 @@ pub mod app_policy;
 pub mod attributed;
 pub mod auth;
 pub mod base62;
+pub mod collapsing_header;
 pub mod constants;
 pub mod diagnostic;
 pub mod endpoints;

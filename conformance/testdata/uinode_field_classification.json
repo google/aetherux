@@ -52,6 +52,7 @@
     "canvas_2d": "Read directly from UPB arena via zero-copy C/JNI accessors and rendered by SSR, iOS, and Android Canvas2D views.",
     "checked": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "children": "The tree itself. Walked by the resolver, never an attribute.",
+    "collapsing_header": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "component_props": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "content_editable": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "cross_origin_mode": "Read directly from UPB arena via zero-copy C/JNI accessors.",

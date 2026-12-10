@@ -727,6 +727,51 @@ no dependency array is AE1002.
   value, and a bound flag (disabled, checked, selected, invalid) all pick a
   `style_switch` case whose style set can change layout. The compilers
   report any such read as `AE1106`.
+- **Collapsing header.** `UINode.collapsing_header` on a container whose
+  children are a header and then a vertical scroll view makes the header a
+  top app bar that collapses with that scroll view's scroll, drawn
+  with each platform's own app bar (Material 3 `LargeTopAppBar` /
+  `MediumTopAppBar` / `TopAppBar` with the matching scroll behavior on Android,
+  `SliverAppBar` on Flutter, iOS large-title metrics, a sticky header on the
+  web). The header's title is its first child (or the header itself when it is
+  a TEXT), set in the platform's app-bar typography (large when expanded,
+  toolbar-size when collapsed); its other children are the actions, at the
+  trailing end of the toolbar row. The header node's own style is not drawn
+  (the platform draws the bar); its children's are. Without that shape (fewer
+  than two children, or a second child that is not a vertical scroll view)
+  the config is ignored and the container renders as usual.
+  - **Metrics.** Each platform's own `(expanded, collapsed)` heights in dp:
+    Material 3 `(152, 64)` large, `(112, 64)` medium, `(64, 64)` small, on
+    Android, Flutter and non-Apple web; iOS `(96, 44)` large and medium (a 44
+    dp bar plus a 52 dp large title; iOS has no medium title), `(44, 44)`
+    small, on iOS and Apple web (`platform_style`).
+  - **Height.** With `EXIT_UNTIL_COLLAPSED` (the default) the visible height
+    is `clamp(expanded - offset, collapsed, expanded)`, where `offset` is the
+    logical scroll offset: the header collapses first as the content scrolls
+    toward the end and expands again only as it returns to the top. The
+    content moves exactly with the finger: it starts below the expanded
+    header and scrolls under the collapsing one (Android consumes the scroll
+    in the header through nested scrolling to the same effect). With
+    `ENTER_ALWAYS` the height is the previous height minus the scroll delta,
+    in `[0, expanded]`, and never less than `expanded - offset`: it scrolls
+    away toward the end and comes back on any reverse scroll. With `PINNED` it
+    never changes.
+  - **Collapsed fraction.** `(expanded - height) / (expanded - min)`, where
+    `min` is `collapsed` (0 for `ENTER_ALWAYS`), clamped to `[0, 1]` and
+    rounded to 4 decimals; 0 when the header cannot collapse. The client
+    writes it to `collapsed_fraction_key` like a scroll-linked key: on mount,
+    then at most once per frame while it changes, never as an action, and
+    only paint-only bindings may read it (`AE1106`).
+  - **Snap.** Unless `snap` is false, a header left part-way when scrolling
+    stops settles to the nearer end: expanded when the fraction is below 0.5,
+    else collapsed (or hidden). For `EXIT_UNTIL_COLLAPSED` the content scrolls
+    to 0 or to `expanded - collapsed`, so the height still follows the offset.
+  - **Accessibility.** The header is a heading landmark: the title is read as
+    a heading, and the actions stay in reading order after it. Reduced motion
+    makes a snap jump instead of animate.
+  - **Reference.** `common/src/collapsing_header.rs` (`header_metrics`,
+    `header_height`, `collapsed_fraction`, `snap_height`, `snap_offset`),
+    pinned by `conformance/testdata/collapsing_header_vectors.json`.
 - **Reference.** `core/src/scroll_primitives.rs` (`active_item`, `align_offset`,
   `next_auto_advance`, `scroll_link`, `logical_scroll_position`) with its
   vectors (`SCROLL_LINK_VECTORS`, `SCROLL_LINK_RTL_VECTORS`);

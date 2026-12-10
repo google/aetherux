@@ -81,6 +81,7 @@ pub mod constants {
     pub const ATTR_ACTIVE_KEY: &str = "ae-active-key";
     pub const ATTR_SCROLL_OFFSET_KEY: &str = "ae-scroll-offset-key";
     pub const ATTR_SCROLL_PROGRESS_KEY: &str = "ae-scroll-progress-key";
+    pub const ATTR_COLLAPSING_HEADER: &str = "ae-collapsing-header";
     pub const ATTR_ON_SCROLL: &str = "ae-on-scroll";
     pub const ATTR_SCROLL_START: &str = "ae-scroll-start";
     pub const ATTR_SCROLL_END: &str = "ae-scroll-end";
