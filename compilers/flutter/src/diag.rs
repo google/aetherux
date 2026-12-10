@@ -134,6 +134,7 @@ fn default_suggestion(code: &str, message: &str) -> Option<String> {
         "AE1102" => "Use a valid Material Symbols name (`Icons.<name>` or `Symbols.<name>`).",
         "AE1103" => "Use a conditional over literal icons or list runtime Material icons in `icons.material.include`.",
         "AE1106" => "Read the scroll offset only from paint-only widgets: `Opacity`, `Transform`, colors.",
+        "AE1107" => "Write the rotation only from `onScaleUpdate`; it is derived from the gesture's degrees key.",
         "AE2001" => {
             "Fix the syntax at this location. Keep widgets and helper classes at the top level."
         }

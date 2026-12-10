@@ -369,6 +369,12 @@ diagnostic_codes! {
     // paint-only. Scroll-linked state changes every scrolled frame, so only
     // opacity, transform and colors may follow it.
     ScrollLinkedStateMisused => "AE1106", "Scroll-Linked State Misused", "state";
+    // A Flutter radians rotation field (assigned `details.rotation` in an
+    // `onScaleUpdate`) is derived from the degrees key the rotation writes
+    // (STATE_SEMANTICS.md §31.4), so it cannot be written anywhere else: such a
+    // write (a `setState`, an `initState` assignment) would be lost. Write the
+    // rotation only from the gesture, or keep the reset in degrees.
+    RotationStateWrittenElsewhere => "AE1107", "Rotation State Written Elsewhere", "state";
 
     // 2xxx: scripting, actions, helpers and the Kotlin FIR compiler.
     KotlinCompilerError => "AE2001", "Kotlin Compiler Error", "android";

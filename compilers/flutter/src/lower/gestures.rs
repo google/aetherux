@@ -304,4 +304,71 @@ class _PhotoScreenState extends State<PhotoScreen> {
         assert_eq!(g.snap_points_x().len(), 3);
         assert_eq!(g.snap_index_key(), "page");
     }
+
+    /// A rotation screen whose `extra` is spliced into the state class.
+    fn rotation_src(extra: &str) -> String {
+        format!(
+            r#"
+import 'package:flutter/material.dart';
+
+class Dial extends StatefulWidget {{
+  const Dial({{super.key}});
+  @override
+  State<Dial> createState() => _DialState();
+}}
+
+class _DialState extends State<Dial> {{
+  double _angle = 0.0;
+{extra}
+  @override
+  Widget build(BuildContext context) {{
+    return GestureDetector(
+      onScaleUpdate: (d) => setState(() => _angle = d.rotation),
+      child: Transform.rotate(angle: _angle, child: const Text('Dial')),
+    );
+  }}
+}}
+"#
+        )
+    }
+
+    fn ae1107(src: &str) -> Vec<String> {
+        let opts = crate::DartCompileOptions::default();
+        let mut sink = crate::diag::DartDiagnosticSink::new();
+        let _ = crate::compile_dart_str(src, std::path::Path::new("dial.dart"), &opts, &mut sink);
+        sink.diagnostics()
+            .iter()
+            .filter(|d| d.code == "AE1107")
+            .map(|d| d.message.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_radians_rotation_written_elsewhere_is_ae1107() {
+        for extra in [
+            "  void reset() => setState(() => _angle = 0);",
+            "  void spin() { setState(() { _angle += 0.5; }); }",
+            "  void nudge() => setState(() => this._angle -= 0.1);",
+            "  @override\n  void initState() { super.initState(); _angle = 1.0; }",
+        ] {
+            let got = ae1107(&rotation_src(extra));
+            assert_eq!(got.len(), 1, "{extra}: {got:?}");
+            assert!(got[0].contains("'_angle'"), "{}", got[0]);
+        }
+    }
+
+    #[test]
+    fn reading_a_radians_rotation_or_writing_degrees_is_not_ae1107() {
+        for extra in [
+            "",
+            "  bool get tilted => _angle == 0 || _angle >= 1;",
+            "  double _angleBase = 0;\n  void keep() => setState(() => _angleBase = _angle);",
+        ] {
+            assert!(ae1107(&rotation_src(extra)).is_empty(), "{extra}");
+        }
+        // A degrees rotation (`* 180 / pi`) is the key itself: any write is fine.
+        let degrees = rotation_src("  void reset() => setState(() => _angle = 0);")
+            .replace("_angle = d.rotation", "_angle = d.rotation * 180 / pi");
+        assert!(ae1107(&degrees).is_empty());
+    }
 }

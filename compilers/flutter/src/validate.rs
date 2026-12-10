@@ -13,7 +13,8 @@
 // limitations under the License.
 
 //! Static AST validator enforcing sandbox, concurrency, and Zero-JS guardrails
-//! (`AE1011`, `AE1092`..`AE1096`, `AE2001`..`AE2005`, `AE2010`..`AE2012`, `AE2101`, `AE2102`).
+//! (`AE1011`, `AE1092`..`AE1096`, `AE1107`, `AE2001`..`AE2005`, `AE2010`..`AE2012`, `AE2101`,
+//! `AE2102`).
 
 use crate::ast::{ClassKind, DartFile, UiExpr, WidgetNode};
 use crate::diag::{DartDiagnosticSink, Span};
@@ -113,6 +114,84 @@ fn validate_entity_keys(
     }
 }
 
+/// A radians rotation field (an `onScaleUpdate` assigns it Flutter's `details.rotation`) is
+/// derived from the degrees key the gesture writes (STATE_SEMANTICS.md §31.4), so any other
+/// write to it (a `setState`, an `initState` assignment) would be lost: `AE1107`.
+fn validate_radian_rotation_writes(
+    cls: &crate::ast::ClassDecl,
+    file_name: &str,
+    sink: &mut DartDiagnosticSink,
+) {
+    use crate::lower::gestures::{rotation_target, scale_update_callbacks};
+    if cls.kind != ClassKind::StateClass {
+        return;
+    }
+    let mut radians = std::collections::BTreeSet::new();
+    for method in &cls.methods {
+        for cb in scale_update_callbacks(method.body_source.as_str()) {
+            if let Some((state, _, _, true)) = rotation_target(&cb) {
+                radians.insert(state);
+            }
+        }
+    }
+    for method in &cls.methods {
+        let mut body = method.body_source.as_str().to_string();
+        for cb in scale_update_callbacks(method.body_source.as_str()) {
+            body = body.replacen(&cb, "", 1);
+        }
+        for state in &radians {
+            if writes_field(&body, state) {
+                sink.error(
+                    "AE1107",
+                    file_name,
+                    method.span,
+                    format!(
+                        "'{state}' holds the pinch rotation in radians, derived from the degrees the \
+                         gesture writes; '{}' writes it too, and that write would be lost. Write it \
+                         only from `onScaleUpdate`",
+                        method.name
+                    ),
+                );
+            }
+        }
+    }
+}
+
+/// Whether `source` assigns `field` (`=`, a compound assignment, `++` / `--`), as a bare name or
+/// `this.field`.
+fn writes_field(source: &str, field: &str) -> bool {
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$';
+    let mut from = 0;
+    while let Some(at) = source[from..].find(field) {
+        let start = from + at;
+        let end = start + field.len();
+        from = end;
+        let before = &source[..start];
+        let prev = before.chars().next_back();
+        let bare = match prev {
+            Some('.') => before.trim_end_matches('.').ends_with("this"),
+            Some(c) => !is_ident(c),
+            None => true,
+        };
+        if !bare || source[end..].chars().next().is_some_and(is_ident) {
+            continue;
+        }
+        let after = source[end..].trim_start();
+        let assigns = (after.starts_with('=') && !after.starts_with("=="))
+            || ["+=", "-=", "*=", "/=", "~/=", "%=", "??=", "++", "--"]
+                .iter()
+                .any(|op| after.starts_with(op));
+        let prefixed = {
+            let b = before.trim_end_matches('.').trim_end_matches("this").trim_end();
+            b.ends_with("++") || b.ends_with("--")
+        };
+        if assigns || prefixed {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn validate_dart_ast_with_icons(
     file: &DartFile,
     src: &str,
@@ -174,6 +253,7 @@ pub fn validate_dart_ast_with_icons(
     let mut has_widget_class = false;
     for cls in &file.classes {
         validate_entity_keys(cls, &file.file_name, sink);
+        validate_radian_rotation_writes(cls, &file.file_name, sink);
         if let Some(sup) = &cls.superclass {
             if FORBIDDEN_SUPERCLASSES.contains(&sup.as_str()) {
                 sink.error(
