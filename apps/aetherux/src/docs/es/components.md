@@ -166,6 +166,18 @@ incluyan únicamente los glifos referenciados:
     un `LargeTopAppBar` con un comportamiento de desplazamiento de
     `TopAppBarDefaults`, SwiftUI un `.navigationTitle` grande sobre una
     `ScrollView` y Flutter un `SliverAppBar.large` en un `CustomScrollView`.
+*   **Transiciones de desplazamiento**: `scrollTransition={{ opacity: 0.3, scale: 0.75 }}`
+    en un elemento dentro de una `<ScrollView>` lo atenúa y lo reduce a
+    medida que sale del área visible por cualquiera de los bordes,
+    siguiendo el desplazamiento; `{{ leading: {...}, trailing: {...} }}`
+    define cada borde (también `offsetX`, `offsetY` en dp y `rotation` en
+    grados). Con movimiento reducido solo cambia la opacidad. SwiftUI
+    traduce `.scrollTransition { content, phase in ... }` a esta forma; en
+    la web se ejecuta como una animación CSS de línea de tiempo de vista
+    cuando el navegador la admite. En la web, la opacidad y la
+    transformación que leen un único valor vinculado al desplazamiento
+    también se ejecutan como animaciones CSS impulsadas por el
+    desplazamiento, fuera del hilo principal, donde se admiten.
 *   **Limitación de frecuencia y retrasos**: Limita la frecuencia de
     eventos de alta tasa o encadena transiciones temporizadas de forma
     nativa sin bloquear el subproceso de IU mediante

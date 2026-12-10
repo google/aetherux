@@ -143,6 +143,16 @@ Aether resolves icons statically so mobile bundles ship only referenced glyphs:
     `TopAppBarDefaults` scroll behavior, SwiftUI a large `.navigationTitle`
     over a `ScrollView`, and Flutter a `SliverAppBar.large` in a
     `CustomScrollView`.
+*   **Scroll transitions**: `scrollTransition={{ opacity: 0.3, scale: 0.75 }}`
+    on an element inside a `<ScrollView>` fades and shrinks it as it leaves
+    the viewport at either edge, tracking the scroll; `{{ leading: {...},
+    trailing: {...} }}` sets each edge (`offsetX`, `offsetY` in dp and
+    `rotation` in degrees too). With reduced motion only the opacity
+    changes. SwiftUI's `.scrollTransition { content, phase in ... }` lowers
+    to it; on the web it runs as a CSS view-timeline animation where the
+    browser supports one. On the web, opacity and transform that read a
+    single scroll-linked value also run as scroll-driven CSS animations,
+    off the main thread, where supported.
 *   **Rate limiting and delays**: Rate-limit high-frequency events or chain
     timed transitions natively without blocking the UI thread using
     `Aether.debounce(ms, fn)`, `Aether.throttle(ms, fn)`, and

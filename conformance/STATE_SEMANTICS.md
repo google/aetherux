@@ -839,7 +839,7 @@ no dependency array is AE1002.
   that edge's `ScrollTransitionEffect` value at |phase| 1; an unset property
   keeps its identity. Clients evaluate it from the node's laid-out position
   at most once per frame. It writes no state, runs no handlers, and leaves
-  layout, hit testing and the accessibility tree alone. With reduced motion
+  layout and the accessibility tree alone. With reduced motion
   only opacity applies. Outside a scroll view it does nothing. Android
   computes it from the node's and the scroll view's window positions in a
   draw-phase layer; iOS 17+ uses SwiftUI's own `.scrollTransition` phase (iOS

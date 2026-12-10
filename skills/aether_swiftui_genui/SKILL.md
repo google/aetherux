@@ -99,6 +99,10 @@ from a functional prompt.
         { $0.contentOffset.y } action: { _, y in offset = y }` on the
         `ScrollView`; read `offset` only in `.opacity` / `.scaleEffect` /
         `.offset` (layout or text that reads it is `AE1106`).
+    -   **Scroll transitions**: `.scrollTransition { content, phase in
+        content.opacity(phase.isIdentity ? 1 : 0.3).scaleEffect(phase.isIdentity
+        ? 1 : 0.75) }` (or `.offset(y: phase.value * 20)`) lowers on every
+        platform; other effects or forms are `AE1109`.
     -   **Large titles**: `NavigationStack { ScrollView { ... }
         .navigationTitle("Inbox").toolbar { ... } }` is a collapsing header
         on every platform; `.navigationBarTitleDisplayMode(.inline)` keeps
