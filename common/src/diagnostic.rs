@@ -363,6 +363,12 @@ diagnostic_codes! {
     // `value` is ignored. A computed value (`b === '' ? template : b`) is not
     // reported: it is the control's one-way value.
     ControlValueReadsOtherState => "AE1105", "Control Value Reads Other State", "state";
+    // Scroll-linked state (`useScrollOffset` / `useScrollProgress`,
+    // `scroll_offset_key` / `scroll_progress_key`) misused: a hook whose
+    // argument names no scroll view, or a binding that reads it and is not
+    // paint-only. Scroll-linked state changes every scrolled frame, so only
+    // opacity, transform and colors may follow it.
+    ScrollLinkedStateMisused => "AE1106", "Scroll-Linked State Misused", "state";
 
     // 2xxx: scripting, actions, helpers and the Kotlin FIR compiler.
     KotlinCompilerError => "AE2001", "Kotlin Compiler Error", "android";
