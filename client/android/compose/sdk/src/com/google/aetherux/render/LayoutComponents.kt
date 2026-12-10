@@ -529,7 +529,7 @@ internal fun RenderBoxNode(
 ) {
   // A collapsing header's container (STATE_SEMANTICS.md §13) is a Material 3 top app bar over
   // its scroll view.
-  if (isCollapsingHeaderContainer(node, vp)) {
+  if (isCollapsingHeaderContainer(node, vp, renderFlags)) {
     RenderCollapsingHeaderContainer(
       node = node,
       vp = vp,

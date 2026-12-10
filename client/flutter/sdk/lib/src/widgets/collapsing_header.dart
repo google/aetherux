@@ -20,6 +20,7 @@ import '../ffi/upb_tree.dart';
 import '../protocol/client_protocol.dart';
 import '../state/state_write_gate.dart';
 import 'node_renderer.dart';
+import 'node_style.dart';
 import 'runtime_controller.dart';
 
 /// The collapsing header's math (STATE_SEMANTICS.md §13), mirroring
@@ -530,12 +531,34 @@ final class _HeaderBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The Aether theme's surface and text tokens (the host's dark / high
+    // contrast state and any runtime theme variables); Material 3 tints the
+    // bar toward the surface container as content scrolls under it.
     final dark =
         MediaQuery.maybeOf(context)?.platformBrightness == Brightness.dark;
+    final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
+    final vp = controller.tree.viewportPtr;
+    Color? token(String key) => resolveAetherTokenColor(
+      key,
+      dark: dark,
+      highContrast: highContrast,
+      viewportPtr: vp,
+    );
+    final surface =
+        token('color-surface') ??
+        (apple
+            ? (dark ? const Color(0xFF1C1C1E) : const Color(0xFFF9F9F9))
+            : (dark ? const Color(0xFF141218) : const Color(0xFFFEF7FF)));
     final background = apple
-        ? (dark ? const Color(0xFF1C1C1E) : const Color(0xFFF9F9F9))
-        : (dark ? const Color(0xFF141218) : const Color(0xFFFEF7FF));
-    final foreground = dark ? const Color(0xFFE6E0E9) : const Color(0xFF1D1B20);
+        ? surface
+        : Color.lerp(
+            surface,
+            token('color-surface-container') ?? surface,
+            fraction.clamp(0.0, 1.0),
+          )!;
+    final foreground =
+        token('color-text') ??
+        (dark ? const Color(0xFFE6E0E9) : const Color(0xFF1D1B20));
     final inline = apple
         ? TextStyle(
             fontSize: 17,

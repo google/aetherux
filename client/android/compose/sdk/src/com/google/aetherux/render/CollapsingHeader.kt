@@ -121,9 +121,12 @@ internal object CollapsingHeaderMath {
 
 /**
  * Whether [node] is a collapsing header's container: it has the config, and its first child (the
- * header) is followed by a vertical scroll view. Anything else renders as a plain box.
+ * header) is followed by a vertical scroll view. Anything else renders as a plain box. The core
+ * sets `RENDER_FLAG_HAS_SEMANTICS_EXTRAS` on every node with the config, so [renderFlags] without
+ * it answers without a JNI call.
  */
-internal fun isCollapsingHeaderContainer(node: UpbNode, vp: Long): Boolean {
+internal fun isCollapsingHeaderContainer(node: UpbNode, vp: Long, renderFlags: Long): Boolean {
+  if ((renderFlags and RENDER_FLAG_HAS_SEMANTICS_EXTRAS) == 0L) return false
   if (!node.hasCollapsingHeader(vp) || node.childCount(vp) < 2) return false
   val scroll = node.child(vp, 1)
   return scroll.isValid &&
