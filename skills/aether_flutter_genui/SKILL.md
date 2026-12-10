@@ -68,6 +68,11 @@ from a functional prompt.
         _scroll)` makes `_offset` the frame-aligned scroll offset. Read it
         only in `Opacity` / `Transform`; layout or text that reads it is
         `AE1106`.
+    -   **Collapsing app bars**: `CustomScrollView(slivers:
+        [SliverAppBar.large(title: Text('Inbox'), actions: [...]),
+        SliverList.list(children: [...])])` collapses natively on every
+        platform (`SliverAppBar.medium`, `SliverAppBar(pinned: true)`,
+        `SliverAppBar(floating: true, snap: true)`).
     -   Inside `setState(() { ... })`, both in-place collection/map/model
         mutations (`items.add(...)`, `items.removeAt(i)`, `items[i] = ...`,
         `items[i]['status'] = 'ACK'`, `task.done = !task.done`) and immutable

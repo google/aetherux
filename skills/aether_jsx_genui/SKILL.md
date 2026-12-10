@@ -31,6 +31,11 @@ functional prompt.
         `useRouter`, `useTheme`) are built in. Do not import external npm UI
         libraries or re-import ambient hooks when already in scope.
 2.  **Responsive Viewport, State & Handlers (`AE1003` / `AE2107`)**:
+    -   A screen with a collapsing title bar:
+        `<CollapsingHeader variant="large"><AppBar><Text>Inbox</Text>...
+        </AppBar><ScrollView>...</ScrollView></CollapsingHeader>` (exactly a
+        header then a vertical `ScrollView`, `AE1108`); each platform draws its
+        own app bar.
     -   Read viewport size with
         `const { width, height } = useWindowDimensions();` or
         `const isWide = useMedia('(min-width: 600px)');`. Never access

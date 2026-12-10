@@ -142,6 +142,17 @@ layout: "default"
     `Modifier.verticalScroll(state)` (اقرأ `state.value`)، وتحوّل SwiftUI
     `.onScrollGeometryChange(for:of:action:)`، وتحوّل Flutter مستمع
     `ScrollController` الذي ينسخ `controller.offset` إلى الحالة.
+*   **الترويسة القابلة للطي**: يرسم `<CollapsingHeader variant="large">`
+    حول `<AppBar>` (العنوان ثم الإجراءات) و`<ScrollView>` شريط التطبيق
+    القابل للطي الخاص بكل منصة: الشريط العلوي الكبير أو المتوسط أو الصغير من
+    Material 3 على Android وFlutter والويب، ومقاييس العنوان الكبير في iOS على
+    منصات Apple. قيمة `behavior` هي `exitUntilCollapsed` (الافتراضية؛ ينكمش
+    إلى صف شريط الأدوات) أو `enterAlways` (يعود مع أي تمرير عكسي) أو
+    `pinned`؛ ويمنع `snap={false}` استقراره عند الطرف الأقرب. تقرأ
+    `useCollapsedFraction('id')` مقدار طيّه (من 0 إلى 1) لتأثيرات الرسم.
+    تحوّل Compose شريط `LargeTopAppBar` مع سلوك تمرير من
+    `TopAppBarDefaults`، وتحوّل SwiftUI عنوان `.navigationTitle` كبيرًا فوق
+    `ScrollView`، وتحوّل Flutter `SliverAppBar.large` داخل `CustomScrollView`.
 *   **تقييد المعدل والتأخيرات**: قيِّد معدل الأحداث عالية التردد أو اربط
     الانتقالات المؤقتة بشكل أصلي دون حظر خيط واجهة المستخدم عبر
     `Aether.debounce(ms, fn)` و`Aether.throttle(ms, fn)`

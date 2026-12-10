@@ -153,6 +153,19 @@ incluyan únicamente los glifos referenciados:
     `Modifier.verticalScroll(state)` (lee `state.value`), SwiftUI
     `.onScrollGeometryChange(for:of:action:)` y Flutter un listener de
     `ScrollController` que copia `controller.offset` en el estado.
+*   **Encabezado plegable**: `<CollapsingHeader variant="large">` alrededor
+    de un `<AppBar>` (el título y luego las acciones) y una `<ScrollView>`
+    dibuja la barra superior plegable propia de cada plataforma: la barra
+    superior grande, mediana o pequeña de Material 3 en Android, Flutter y
+    la web, y las medidas del título grande de iOS en las plataformas de
+    Apple. `behavior` es `exitUntilCollapsed` (el valor predeterminado; se
+    reduce a la fila de la barra de herramientas), `enterAlways` (vuelve con
+    cualquier desplazamiento inverso) o `pinned`; `snap={false}` evita que se
+    asiente en el extremo más cercano. `useCollapsedFraction('id')` lee
+    cuánto se ha plegado (de 0 a 1) para efectos de pintado. Compose traduce
+    un `LargeTopAppBar` con un comportamiento de desplazamiento de
+    `TopAppBarDefaults`, SwiftUI un `.navigationTitle` grande sobre una
+    `ScrollView` y Flutter un `SliverAppBar.large` en un `CustomScrollView`.
 *   **Limitación de frecuencia y retrasos**: Limita la frecuencia de
     eventos de alta tasa o encadena transiciones temporizadas de forma
     nativa sin bloquear el subproceso de IU mediante
