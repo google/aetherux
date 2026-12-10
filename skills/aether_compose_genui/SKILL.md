@@ -86,8 +86,11 @@ component from a functional prompt.
         zoom).coerceIn(0.5f, 4f)`, and `angle += rotation` binds drag, pinch,
         and rotation. For carousels and sheets add `Modifier.dragBounds(...)`,
         `Modifier.snapPoints(x = listOf(...), indexKey = "page")`, and
-        optionally `Modifier.releaseSpring(spring())` instead of
-        `anchoredDraggable` (an `AE2002` warning).
+        optionally `Modifier.releaseSpring(spring())`, or use
+        `anchoredDraggable` on a `remember { AnchoredDraggableState(...,
+        anchors = DraggableAnchors { A at 0f; B at -300f }) }` (lowered to
+        snap points; `state.currentValue` is the anchor index).
+        `Modifier.onPinchEnd { e -> }` runs once when the fingers lift.
     -   **Scroll-linked headers**: with `val scrollState =
         rememberScrollState()` and `Modifier.verticalScroll(scrollState)`,
         read `scrollState.value` only in paint-only modifiers

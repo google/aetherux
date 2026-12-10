@@ -58,7 +58,8 @@ from a functional prompt.
         setState(() => scale = d.scale.clamp(0.5, 4.0)))` binds drag and pinch.
         For carousels wrap it in `DragPhysics(minX:, maxX:, snapPointsX: [...],
         snapIndexKey: 'page', child: ...)` from
-        `package:aether_flutter/gestures.dart`.
+        `package:aether_flutter/gestures.dart`. `d.rotation` (radians) binds
+        rotation; `onScaleEnd` runs once as `onPinchEnd`.
     -   **Scroll-linked headers**: in `initState`, `_scroll.addListener(() =>
         setState(() => _offset = _scroll.offset))` with `ListView(controller:
         _scroll)` makes `_offset` the frame-aligned scroll offset. Read it

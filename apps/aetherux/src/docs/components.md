@@ -113,6 +113,13 @@ Aether resolves icons statically so mobile bundles ship only referenced glyphs:
     `MagnifyGesture`, `RotateGesture`, and `.dragBounds` / `.snapPoints` /
     `.releaseSpring`; Flutter lowers `GestureDetector(onScaleUpdate:)` and
     `DragPhysics`. Malformed values are `AE1067`.
+*   **Pinch and rotate limits**: past `minScale` / `maxScale` or
+    `minRotation` / `maxRotation` the value rubber-bands and springs back when
+    the fingers lift, as both platforms' photo viewers do
+    (`transformBehavior="clamp"` stops at the limit). `onPinchEnd` /
+    `onRotateEnd` run once per gesture with `$event.scale`, `rotation`,
+    `focalX`, and `focalY`. Compose's `anchoredDraggable` lowers to snap
+    points and an index key.
 *   **Scroll-linked state**: `const y = useScrollOffset('feed')` (or
     `useScrollProgress`, 0 to 1) reads the offset of the scroll view with
     `id="feed"`, written once per frame while it scrolls and clamped to its

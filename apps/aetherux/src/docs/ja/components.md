@@ -138,6 +138,13 @@ Aether はアイコンを静的に解決するため、モバイルバンドル�
     `MagnifyGesture`、`RotateGesture`、`.dragBounds` / `.snapPoints` /
     `.releaseSpring` を、Flutter は `GestureDetector(onScaleUpdate:)` と
     `DragPhysics` を変換します。不正な値は `AE1067` になります。
+*   **ピンチと回転の制限**: `minScale` / `maxScale` や `minRotation` /
+    `maxRotation` を超えると、両プラットフォームの写真ビューアと同様に
+    抵抗しながら伸び、指を離すと戻ります（`transformBehavior="clamp"` は
+    制限で止まります）。`onPinchEnd` / `onRotateEnd` はジェスチャーごとに
+    1 回だけ `$event.scale`、`rotation`、`focalX`、`focalY` 付きで実行
+    されます。Compose の `anchoredDraggable` はスナップポイントと
+    インデックスキーに変換されます。
 *   **スクロール連動ステート**: `const y = useScrollOffset('feed')`
     （または 0〜1 の `useScrollProgress`）は `id="feed"` のスクロール
     ビューのオフセットを読みます。スクロール中はフレームごとに 1 回だけ

@@ -93,7 +93,8 @@ from a functional prompt.
         $0.rotation.degrees }`, and `DragGesture().onChanged { offsetX =
         $0.translation.width }` bind pinch, rotation, and drag. For carousels
         add `.dragBounds(minX:maxX:)`, `.snapPoints(x: [...], indexKey:
-        "page")`, and optionally `.releaseSpring(.snappy)`.
+        "page")`, and optionally `.releaseSpring(.snappy)`. A gesture's
+        `.onEnded` runs once as `onPinchEnd` / `onRotateEnd`.
     -   **Scroll-linked headers**: `.onScrollGeometryChange(for: Double.self)
         { $0.contentOffset.y } action: { _, y in offset = y }` on the
         `ScrollView`; read `offset` only in `.opacity` / `.scaleEffect` /
