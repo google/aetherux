@@ -96,6 +96,16 @@ struct ScrollLinkModifier: ViewModifier {
   private var rtl: Bool { layoutDirection == .rightToLeft }
   @State private var viewport: Double = 0
   @State private var last: [Double]? = nil
+  /// The probe's latest sample, rewritten when the viewport is measured or the frames' direction
+  /// is known: the content's preference can arrive before either.
+  @State private var probed: ScrollLinkSample? = nil
+
+  /// Writes the latest probe sample once the viewport has been measured.
+  private func flushProbe() {
+    guard var sample = probed, viewport > 0 else { return }
+    sample.viewport = viewport
+    write(sample, physical: physicalRtl)
+  }
 
   private func write(_ s: ScrollLinkSample, physical: Bool) {
     let logical = ScrollPrimitives.logicalScrollPosition(
@@ -141,17 +151,21 @@ struct ScrollLinkModifier: ViewModifier {
         .background(
           GeometryReader { g in
             Color.clear
-              .onAppear { viewport = Double(horizontal ? g.size.width : g.size.height) }
+              .onAppear {
+                viewport = Double(horizontal ? g.size.width : g.size.height)
+                flushProbe()
+              }
               .onChange(of: horizontal ? g.size.width : g.size.height) { v in
                 viewport = Double(v)
+                flushProbe()
               }
           }
         )
         .onPreferenceChange(ScrollLinkContentKey.self) { sample in
-          guard var sample else { return }
-          sample.viewport = viewport
-          write(sample, physical: physicalRtl)
+          probed = sample
+          flushProbe()
         }
+        .onChange(of: physicalRtl) { _ in flushProbe() }
     }
   }
 }
