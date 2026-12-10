@@ -303,6 +303,8 @@ const BUILTIN_UPPERCASE_SYMBOLS: &[&str] = &[
     "SuggestionChipDefaults",
     "TopAppBar",
     "CenterAlignedTopAppBar",
+    "MediumTopAppBar",
+    "LargeTopAppBar",
     "TopAppBarDefaults",
     "Scaffold",
     "BoxWithConstraints",
@@ -1335,9 +1337,6 @@ fn validate_call(
             sink.warning("AE2002", file, span, message);
         }
         if let Some(message) = crate::lower::gestures::unsupported_gesture(name, args) {
-            sink.warning("AE2002", file, span, message);
-        }
-        if let Some(message) = crate::lower::scroll_link::unsupported_scroll_api(name) {
             sink.warning("AE2002", file, span, message);
         }
     }

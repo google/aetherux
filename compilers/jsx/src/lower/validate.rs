@@ -105,6 +105,7 @@ pub(super) fn is_framework_supplied_name(name: &str) -> bool {
             | "useDialog"
             | "useScrollOffset"
             | "useScrollProgress"
+            | "useCollapsedFraction"
             | "useMedia"
             | "useMediaQuery"
             | "useAudio"

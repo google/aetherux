@@ -18,6 +18,7 @@
 
 pub mod actions;
 pub mod canvas_js;
+pub mod collapsing_header;
 pub mod components;
 pub mod context_api;
 pub mod gestures;

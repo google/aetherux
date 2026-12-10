@@ -1525,6 +1525,7 @@ impl<'a> Lowerer<'a> {
 
         self.write_lifecycle_scopes();
         self.prune_and_commit_derived_bindings(root_node.as_view());
+        self.check_collapsing_headers(root_node.as_view());
         self.check_scroll_linked_bindings(root_node.as_view());
         if self.opts.scripting {
             let inlined = self.audit.inlined_helpers.borrow();
@@ -2674,6 +2675,7 @@ mod media;
 /// Native views drawn at build time by their package's compiler (`lower/native_view_aot.rs`).
 mod native_view_aot;
 /// Scroll-linked state hooks and their paint-only check (`lower/scroll_link.rs`).
+mod collapsing_header;
 mod scroll_link;
 
 /// Compile-time i18n message catalog and `useTranslation` scope (`lower/i18n.rs`, M5.5).

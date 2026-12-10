@@ -42,6 +42,9 @@ pub struct ExtractedHooks {
     pub handle_vars: BTreeMap<String, (String, String)>,
     /// `remember { AnchoredDraggableState(...) }` states by name (§31.3).
     pub anchored: BTreeMap<String, crate::lower::gestures::AnchoredSpec>,
+    /// `TopAppBarDefaults.<x>ScrollBehavior()` values by name (§13): a `Scaffold` whose top bar
+    /// passes one lowers to a collapsing header.
+    pub top_bar_behaviors: BTreeMap<String, crate::lower::collapsing_header::TopBarBehavior>,
 }
 
 impl ExtractedHooks {
@@ -431,7 +434,13 @@ pub fn process_composable_prop(
         }
     }
 
-    // 2. Call-based hooks
+    // 2. `val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()` (§13).
+    if let Some(spec) = crate::lower::collapsing_header::scroll_behavior(init) {
+        crate::lower::collapsing_header::declare_scroll_behavior(&prop.name, spec, ctx, hooks);
+        return true;
+    }
+
+    // 3. Call-based hooks
     if let Expr::Call { callee, args, trailing_lambda, .. } = init {
         if let Expr::Ident(fn_name, _) = callee.as_ref() {
             match fn_name.as_str() {

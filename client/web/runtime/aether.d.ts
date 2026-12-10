@@ -492,6 +492,18 @@ declare module 'aether' {
     showsVerticalScrollIndicator?: boolean;
   }
 
+  /**
+   * A collapsing top app bar (STATE_SEMANTICS.md §13): two children, the header
+   * (its first child is the title, the rest are actions) and the vertical
+   * `ScrollView` it collapses with. Drawn with each platform's own app bar.
+   */
+  export interface CollapsingHeaderProps extends BoxProps {
+    variant?: 'large' | 'medium' | 'small';
+    behavior?: 'exitUntilCollapsed' | 'enterAlways' | 'pinned';
+    /** Settle to the nearer end when scrolling stops (default true). */
+    snap?: boolean;
+  }
+
   export interface DividerProps extends BoxProps {
     orientation?: 'horizontal' | 'vertical';
     vertical?: boolean;
@@ -685,6 +697,7 @@ declare module 'aether' {
   export const RadioButton: (props: ToggleProps) => any;
   export const Radio: (props: ToggleProps) => any;
   export const ScrollView: (props: ScrollViewProps) => any;
+  export const CollapsingHeader: (props: CollapsingHeaderProps) => any;
 
   // --- UI Node & Controller Interfaces ---
   export interface UINodeHandle {
@@ -777,6 +790,11 @@ declare module 'aether' {
   export function useScrollOffset(scrollViewId: string): number;
   /** As `useScrollOffset`, as a fraction of the scrollable extent in [0, 1]. */
   export function useScrollProgress(scrollViewId: string): number;
+  /**
+   * How far the `CollapsingHeader` with id `collapsingHeaderId` has collapsed,
+   * in [0, 1] (0 expanded), written once per frame. Paint-only bindings only.
+   */
+  export function useCollapsedFraction(collapsingHeaderId: string): number;
   export function useMemo<T>(
     factory: () => T,
     deps: readonly any[] | undefined,
@@ -2208,6 +2226,7 @@ declare module 'aether' {
     Divider: typeof Divider;
     Card: typeof Card;
     ScrollView: typeof ScrollView;
+    CollapsingHeader: typeof CollapsingHeader;
     Trans: typeof Trans;
     useState: typeof useState;
     useRef: typeof useRef;
@@ -2217,6 +2236,7 @@ declare module 'aether' {
     useDialog: typeof useDialog;
     useScrollOffset: typeof useScrollOffset;
     useScrollProgress: typeof useScrollProgress;
+    useCollapsedFraction: typeof useCollapsedFraction;
     useMemo: typeof useMemo;
     useCallback: typeof useCallback;
     useReducer: typeof useReducer;

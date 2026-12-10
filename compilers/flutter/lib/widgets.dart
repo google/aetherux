@@ -1320,6 +1320,41 @@ class ListView extends Widget {
   }) : children = const <Widget>[];
 }
 
+/// A scroll view over slivers. A `SliverAppBar` as its first sliver is a
+/// collapsing header (STATE_SEMANTICS.md §13); the other slivers are its
+/// content (`SliverToBoxAdapter`, `SliverList.list`, `SliverFillRemaining`).
+class CustomScrollView extends Widget {
+  final ScrollController? controller;
+  final ScrollPhysics? physics;
+  final List<Widget> slivers;
+
+  const CustomScrollView({
+    super.key,
+    this.controller,
+    this.physics,
+    this.slivers = const <Widget>[],
+  });
+}
+
+class SliverToBoxAdapter extends Widget {
+  final Widget? child;
+
+  const SliverToBoxAdapter({super.key, this.child});
+}
+
+class SliverFillRemaining extends Widget {
+  final bool hasScrollBody;
+  final Widget? child;
+
+  const SliverFillRemaining({super.key, this.hasScrollBody = true, this.child});
+}
+
+class SliverList extends Widget {
+  final List<Widget> children;
+
+  const SliverList.list({super.key, this.children = const <Widget>[]});
+}
+
 class SliverGridDelegateWithFixedCrossAxisCount {
   const SliverGridDelegateWithFixedCrossAxisCount({
     required int crossAxisCount,

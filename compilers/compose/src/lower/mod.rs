@@ -18,6 +18,7 @@
 
 pub mod actions;
 pub mod code_scanner;
+pub mod collapsing_header;
 pub mod components;
 pub mod composables;
 pub mod gestures;

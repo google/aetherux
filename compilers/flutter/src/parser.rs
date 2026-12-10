@@ -2143,6 +2143,7 @@ fn parse_widget_node_from_syntax(raw_node: &Node, file: &Arc<SourceFile>) -> Opt
                     child_ui = Some(Box::new(ui));
                 }
             } else if arg_name == "children"
+                || (arg_name == "slivers" && widget_type == "CustomScrollView")
                 || (arg_name == "items" && widget_type.starts_with("DropdownButton"))
             {
                 children_ui = parse_ui_expr_list_from_node(val_node, file);
@@ -2179,7 +2180,7 @@ fn parse_widget_node_from_syntax(raw_node: &Node, file: &Arc<SourceFile>) -> Opt
                         }
                     }
                 }
-            } else if matches!(widget_type.as_str(), "AppBar" | "SliverAppBar")
+            } else if (widget_type == "AppBar" || widget_type.starts_with("SliverAppBar"))
                 && matches!(arg_name.as_str(), "leading" | "title" | "actions")
             {
                 if arg_name == "actions" {
@@ -2298,7 +2299,7 @@ fn parse_widget_node_from_syntax(raw_node: &Node, file: &Arc<SourceFile>) -> Opt
         children_ui = combined;
     }
 
-    if matches!(widget_type.as_str(), "AppBar" | "SliverAppBar") {
+    if widget_type == "AppBar" || widget_type.starts_with("SliverAppBar") {
         let mut combined = Vec::new();
         if let Some(ld) = app_bar_leading_ui {
             combined.push(ld);

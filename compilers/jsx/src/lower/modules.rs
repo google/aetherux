@@ -1113,6 +1113,7 @@ impl<'a> Lowerer<'a> {
                                 | "useDialog"
                                 | "useScrollOffset"
                                 | "useScrollProgress"
+                                | "useCollapsedFraction"
                                 | "useEffect"
                                 | "useMemo"
                                 | "useCallback"

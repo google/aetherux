@@ -101,18 +101,51 @@ fn tainted_read(expr: &expr_rust_proto::ExprView<'_>, tainted: &HashSet<String>)
     read
 }
 
+/// What a scroll-linked hook reads (STATE_SEMANTICS.md §13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ScrollLinkKind {
+    /// `useScrollOffset('scroll view id')`: `scroll_offset_key`.
+    Offset,
+    /// `useScrollProgress('scroll view id')`: `scroll_progress_key`.
+    Progress,
+    /// `useCollapsedFraction('collapsing header id')`:
+    /// `collapsing_header.collapsed_fraction_key`.
+    CollapsedFraction,
+}
+
+impl ScrollLinkKind {
+    pub(super) fn of_hook(hook: &str) -> Self {
+        match hook {
+            "useScrollProgress" => Self::Progress,
+            "useCollapsedFraction" => Self::CollapsedFraction,
+            _ => Self::Offset,
+        }
+    }
+
+    pub(super) fn hook(self) -> &'static str {
+        match self {
+            Self::Offset => "useScrollOffset",
+            Self::Progress => "useScrollProgress",
+            Self::CollapsedFraction => "useCollapsedFraction",
+        }
+    }
+}
+
 impl<'a> Lowerer<'a> {
-    /// Sets the scroll keys a `useScrollOffset` / `useScrollProgress` hook links to the scroll
-    /// view whose `id` is `id`.
+    /// Sets the keys a `useScrollOffset` / `useScrollProgress` hook links to the scroll view whose
+    /// `id` is `id`, and a `useCollapsedFraction` hook to the collapsing header with that id.
     pub(super) fn link_scroll_view_id(&mut self, node: &mut UINodeMut<'_>, id: &str) {
-        for (target, progress, key) in &self.state.scroll_links {
+        for (target, kind, key) in &self.state.scroll_links {
             if target != id {
                 continue;
             }
-            if *progress {
-                node.set_scroll_progress_key(key.as_str());
-            } else {
-                node.set_scroll_offset_key(key.as_str());
+            match kind {
+                ScrollLinkKind::Progress => node.set_scroll_progress_key(key.as_str()),
+                ScrollLinkKind::Offset => node.set_scroll_offset_key(key.as_str()),
+                ScrollLinkKind::CollapsedFraction if node.has_collapsing_header() => {
+                    node.collapsing_header_mut().set_collapsed_fraction_key(key.as_str())
+                }
+                ScrollLinkKind::CollapsedFraction => {}
             }
         }
     }
@@ -143,40 +176,63 @@ impl<'a> Lowerer<'a> {
     pub(super) fn check_scroll_linked_bindings(&mut self, root: UINodeView<'_>) {
         let mut keys: HashSet<String> = HashSet::new();
         let mut ids: HashSet<String> = HashSet::new();
-        fn collect(n: UINodeView<'_>, keys: &mut HashSet<String>, ids: &mut HashSet<String>) {
+        let mut header_ids: HashSet<String> = HashSet::new();
+        fn collect(
+            n: UINodeView<'_>,
+            keys: &mut HashSet<String>,
+            ids: &mut HashSet<String>,
+            header_ids: &mut HashSet<String>,
+        ) {
             for k in [n.scroll_offset_key(), n.scroll_progress_key()] {
                 if !k.is_empty() {
                     keys.insert(k.to_str().unwrap_or("").to_string());
+                }
+            }
+            if n.has_collapsing_header() {
+                let k = n.collapsing_header().collapsed_fraction_key();
+                if !k.is_empty() {
+                    keys.insert(k.to_str().unwrap_or("").to_string());
+                }
+                if !n.id().is_empty() {
+                    header_ids.insert(n.id().to_str().unwrap_or("").to_string());
                 }
             }
             if !n.id().is_empty() {
                 ids.insert(n.id().to_str().unwrap_or("").to_string());
             }
             for c in n.children() {
-                collect(c, keys, ids);
+                collect(c, keys, ids, header_ids);
             }
         }
-        collect(root, &mut keys, &mut ids);
+        collect(root, &mut keys, &mut ids, &mut header_ids);
         let file = self.walk.file_path.display().to_string();
-        let unmatched: Vec<(String, bool)> = self
+        let unmatched: Vec<(String, ScrollLinkKind)> = self
             .state
             .scroll_links
             .iter()
-            .filter(|(target, _, _)| !ids.contains(target))
-            .map(|(target, progress, _)| (target.clone(), *progress))
+            .filter(|(target, kind, _)| match kind {
+                ScrollLinkKind::CollapsedFraction => !header_ids.contains(target),
+                _ => !ids.contains(target),
+            })
+            .map(|(target, kind, _)| (target.clone(), *kind))
             .collect();
-        for (target, progress) in unmatched {
-            let hook = if progress { "useScrollProgress" } else { "useScrollOffset" };
+        for (target, kind) in unmatched {
+            let hook = kind.hook();
+            let (what, fix) = if kind == ScrollLinkKind::CollapsedFraction {
+                ("collapsing header", format!("Give the `<CollapsingHeader>` `id=\"{target}\"`."))
+            } else {
+                ("scroll view", format!("Give the scroll view `id=\"{target}\"`."))
+            };
             self.sink.push(
                 AetherDiagnostic::error_code(
                     DiagnosticCode::ScrollLinkedStateMisused,
-                    &format!("`{hook}('{target}')` names no element: no scroll view has id `{target}`."),
+                    &format!("`{hook}('{target}')` names no element: no {what} has id `{target}`."),
                     &*file,
                 )
                 .with_explanation(
-                    "Scroll-linked state is written by the scroll view with the hook's id (STATE_SEMANTICS.md §13).",
+                    "Scroll-linked state is written by the scroll view (or collapsing header) with the hook's id (STATE_SEMANTICS.md §13).",
                 )
-                .with_suggested_fix(format!("Give the scroll view `id=\"{target}\"`.")),
+                .with_suggested_fix(fix),
             );
         }
         if keys.is_empty() {

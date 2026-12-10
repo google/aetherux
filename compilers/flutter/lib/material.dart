@@ -428,6 +428,57 @@ class AppBar extends Widget {
   });
 }
 
+/// A sliver app bar: in a `CustomScrollView` it collapses with the scroll
+/// (STATE_SEMANTICS.md §13). `.large` / `.medium` draw the Material 3 large
+/// and medium titles; `pinned` keeps the toolbar row, `floating` brings the
+/// bar back on any reverse scroll.
+class SliverAppBar extends Widget {
+  final Widget? leading;
+  final Widget? title;
+  final List<Widget>? actions;
+  final bool pinned;
+  final bool floating;
+  final bool snap;
+  final double? expandedHeight;
+  final Color? backgroundColor;
+
+  const SliverAppBar({
+    super.key,
+    this.leading,
+    this.title,
+    this.actions,
+    this.pinned = false,
+    this.floating = false,
+    this.snap = false,
+    this.expandedHeight,
+    this.backgroundColor,
+  });
+
+  const SliverAppBar.medium({
+    super.key,
+    this.leading,
+    this.title,
+    this.actions,
+    this.pinned = true,
+    this.floating = false,
+    this.snap = false,
+    this.expandedHeight,
+    this.backgroundColor,
+  });
+
+  const SliverAppBar.large({
+    super.key,
+    this.leading,
+    this.title,
+    this.actions,
+    this.pinned = true,
+    this.floating = false,
+    this.snap = false,
+    this.expandedHeight,
+    this.backgroundColor,
+  });
+}
+
 class Card extends Widget {
   final Color? color;
   final Color? shadowColor;

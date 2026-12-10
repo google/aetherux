@@ -563,6 +563,15 @@ Every dynamic expression or event handler is lowered into one of three tiers:
   `classList` toggle decided by it, and a bound `disabled` / `checked` /
   `selected` / `aria-invalid` flag, which pick a style case), and a hook
   whose id names no element, is error `AE1106`.
+* **Collapsing header (`AE1108`):** `<CollapsingHeader variant behavior snap
+  id>` lowers to a box with `UINode.collapsing_header`; its two children are
+  the header (`<AppBar>`: the title, then actions) and the vertical
+  `<ScrollView>` it collapses with (STATE_SEMANTICS.md §13). `variant` is
+  `large` | `medium` | `small`, `behavior` is `exitUntilCollapsed` |
+  `enterAlways` | `pinned` (both literals). `useCollapsedFraction('id')`
+  names its `collapsed_fraction_key`, which only paint-only bindings may read
+  (`AE1106`, as for the scroll keys). Any other shape, or a value that is not
+  one of those, is error `AE1108`.
 
 ## Mount Effects
 
