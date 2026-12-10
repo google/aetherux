@@ -138,6 +138,17 @@ Aether はアイコンを静的に解決するため、モバイルバンドル�
     `MagnifyGesture`、`RotateGesture`、`.dragBounds` / `.snapPoints` /
     `.releaseSpring` を、Flutter は `GestureDetector(onScaleUpdate:)` と
     `DragPhysics` を変換します。不正な値は `AE1067` になります。
+*   **スクロール連動ステート**: `const y = useScrollOffset('feed')`
+    （または 0〜1 の `useScrollProgress`）は `id="feed"` のスクロール
+    ビューのオフセットを読みます。スクロール中はフレームごとに 1 回だけ
+    書き込まれ、スクロール可能な範囲にクランプされます。フェードや縮小する
+    ヘッダー（`style={{ opacity: 1 - y / 200 }}`）のように描画のみの
+    プロパティに使ってください。サイズ、位置、テキストが読むと `AE1106`
+    になります。Compose は `rememberScrollState()` と
+    `Modifier.verticalScroll(state)`（`state.value` を読む）を、SwiftUI は
+    `.onScrollGeometryChange(for:of:action:)` を、Flutter は
+    `controller.offset` をステートにコピーする `ScrollController` の
+    リスナーを変換します。
 *   **レート制限と遅延**: `Aether.debounce(ms, fn)`、
     `Aether.throttle(ms, fn)`、`Aether.delayed(ms, fn)`
     （Compose では `debounce(fn, ms)`、`throttle(fn, ms)`、

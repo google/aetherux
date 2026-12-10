@@ -88,6 +88,11 @@ component from a functional prompt.
         `Modifier.snapPoints(x = listOf(...), indexKey = "page")`, and
         optionally `Modifier.releaseSpring(spring())` instead of
         `anchoredDraggable` (an `AE2002` warning).
+    -   **Scroll-linked headers**: with `val scrollState =
+        rememberScrollState()` and `Modifier.verticalScroll(scrollState)`,
+        read `scrollState.value` only in paint-only modifiers
+        (`Modifier.alpha(...)`, `graphicsLayer { translationY = ... }`);
+        layout or text that reads it is `AE1106`.
     -   Use standard `Icon(Icons.Default.<Name>, contentDescription = ...,
         modifier = Modifier.size(20.dp))` (or `Icons.Outlined.*`,
         `Icons.Rounded.*`, `Icons.Sharp.*`, `Icons.AutoMirrored.*` across both

@@ -125,6 +125,15 @@ layout: "default"
     من `MagnifyGesture` و`RotateGesture` و`.dragBounds` / `.snapPoints` /
     `.releaseSpring`، وتحوّل Flutter كلاً من `GestureDetector(onScaleUpdate:)`
     و`DragPhysics`. القيم غير الصالحة تُنتج `AE1067`.
+*   **الحالة المرتبطة بالتمرير**: تقرأ `const y = useScrollOffset('feed')`
+    (أو `useScrollProgress` من 0 إلى 1) إزاحة عرض التمرير ذي
+    `id="feed"`، وتُكتب مرة واحدة في كل إطار أثناء التمرير وتُقيَّد بمدى
+    التمرير. استخدمها لخصائص الرسم فقط، مثل ترويسة تتلاشى أو تنكمش
+    (`style={{ opacity: 1 - y / 200 }}`)؛ أما الحجم أو الموضع أو النص الذي
+    يقرؤها فيُنتج `AE1106`. تحوّل Compose `rememberScrollState()` مع
+    `Modifier.verticalScroll(state)` (اقرأ `state.value`)، وتحوّل SwiftUI
+    `.onScrollGeometryChange(for:of:action:)`، وتحوّل Flutter مستمع
+    `ScrollController` الذي ينسخ `controller.offset` إلى الحالة.
 *   **تقييد المعدل والتأخيرات**: قيِّد معدل الأحداث عالية التردد أو اربط
     الانتقالات المؤقتة بشكل أصلي دون حظر خيط واجهة المستخدم عبر
     `Aether.debounce(ms, fn)` و`Aether.throttle(ms, fn)`

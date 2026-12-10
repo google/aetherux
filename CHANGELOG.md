@@ -54,6 +54,14 @@ tagging.
     `GestureDetector(onScaleUpdate:)` / `DragPhysics` in Flutter. `aether_sim`
     replays `fling`, `pinch`, and `rotate` steps with `--platform` /
     `--platform-style` physics.
+*   Scroll-linked state (`UINode.scroll_offset_key` / `scroll_progress_key`,
+    STATE_SEMANTICS.md §13): a scroll view writes its clamped offset and
+    progress to state once per frame, never as an action, on Android, iOS,
+    Web, and Flutter. Authored as `useScrollOffset` / `useScrollProgress` in
+    TSX, `rememberScrollState()` + `verticalScroll` in Compose,
+    `.onScrollGeometryChange` in SwiftUI, and a `ScrollController` listener in
+    Flutter. Bindings that read it must be paint-only (`AE1106`). `aether_sim`
+    replays `scroll <id> <offset> [<extent>]` steps.
 
 ## [0.1.0] - 2026-12-05
 
