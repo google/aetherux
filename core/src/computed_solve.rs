@@ -298,7 +298,42 @@ pub fn container_solve(
             }
         }
     }
+    let mut style = style;
+    collapsing_header_geometry(node, &mut style, &mut children, env);
     Some(ContainerSolve { style, children, flattened })
+}
+
+/// A collapsing header's container (STATE_SEMANTICS.md §13) as the clients draw it at rest: an
+/// overlay whose header spans the width at the platform's expanded height, over the scroll view,
+/// which fills the container and insets its content by that height. Without the shape (a header
+/// and then a vertical scroll view) nothing changes.
+fn collapsing_header_geometry(
+    node: UINodeView<'_>,
+    style: &mut ComputedLayout,
+    children: &mut [SolveChild],
+    env: &AdapterEnv<'_>,
+) {
+    if !node.has_collapsing_header() || children.len() != 2 {
+        return;
+    }
+    let scroll = &children[1].style;
+    if !scroll.is_scroll_container || scroll.flex_direction == FlexAxis::Row {
+        return;
+    }
+    let variant = i32::from(node.collapsing_header().variant());
+    let (expanded, _) =
+        aether_common::collapsing_header::header_metrics(variant, env.apple_metrics);
+    style.display = Display::Overlay;
+    let header = &mut children[0].style;
+    header.size = Size::new(Dimension::Percent(1.0), Dimension::Length(expanded));
+    header.position = Position::Relative;
+    let scroll = &mut children[1].style;
+    scroll.size = Size::new(Dimension::Percent(1.0), Dimension::Percent(1.0));
+    let top = match scroll.padding.top {
+        LengthPercentage::Length(v) => v,
+        _ => 0.0,
+    };
+    scroll.padding.top = LengthPercentage::Length(top + expanded);
 }
 
 /// The solve for the `.ae-screen` wrapper around the tree root: the root as

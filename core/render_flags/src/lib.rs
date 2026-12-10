@@ -896,6 +896,11 @@ pub fn compute_node_flags_and_typography_with_style_flags(
     if !node.shared_element_tag().is_empty() {
         flags |= RENDER_FLAG_HAS_TRANSITION_OR_ANIMATION | RENDER_FLAG_HAS_SEMANTICS_EXTRAS;
     }
+    // A collapsing header's container (STATE_SEMANTICS.md §13): the clients read the config
+    // only when this bit is set, so ordinary boxes make no extra accessor call.
+    if node.has_collapsing_header() {
+        flags |= RENDER_FLAG_HAS_SEMANTICS_EXTRAS;
+    }
     if !node.language_tag().is_empty() || node.mirror_in_rtl() {
         flags |= RENDER_FLAG_HAS_SEMANTICS_EXTRAS;
     }
@@ -1233,6 +1238,18 @@ mod tests {
     use super::*;
     use layout_proto::{CssAlign, LayoutStyle, NodeType, PositionType, StackDirection, UINode};
     use protobuf::AsView as _;
+
+    /// A collapsing header's container flags the node, so clients read the config only where
+    /// the bit is set; a plain box stays clear.
+    #[test]
+    fn collapsing_headers_set_the_semantics_extras_flag() {
+        let flags = |n: &UINode| compute_node_flags_and_typography(n.as_view(), None, false).0;
+        let plain = UINode::new();
+        assert_eq!(flags(&plain) & RENDER_FLAG_HAS_SEMANTICS_EXTRAS, 0);
+        let mut header = UINode::new();
+        header.collapsing_header_mut().set_snap(true);
+        assert_ne!(flags(&header) & RENDER_FLAG_HAS_SEMANTICS_EXTRAS, 0);
+    }
 
     /// Tags with an implicit accessibility role, and the ARIA attributes the native renderers
     /// announce, put the node on the accessibility path; generic tags keep it lean.
