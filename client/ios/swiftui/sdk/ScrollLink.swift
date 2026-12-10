@@ -42,18 +42,21 @@ extension UpbNode {
   }
 }
 
-/// iOS 16-17: a zero-size probe at the content's origin that reports the content's offset and
-/// length in the scroll view's named coordinate space. iOS 18+ reads `ScrollGeometry` instead, so
-/// the probe is inert there.
+/// iOS 16-17, and RTL horizontal scrolls on every version: a zero-size probe at the content's
+/// origin that reports the content's physical offset (`-minX` / `-minY`) and length in the scroll
+/// view's named coordinate space. iOS 18+ reads `ScrollGeometry` for other scrolls, so the probe is
+/// inert there.
 struct ScrollLinkContentProbe: ViewModifier {
   let active: Bool
   let space: String
   let horizontal: Bool
+  @Environment(\.layoutDirection) private var layoutDirection
+  private var rtl: Bool { layoutDirection == .rightToLeft }
 
   @ViewBuilder
   func body(content: Content) -> some View {
     if active {
-      if #available(iOS 18.0, macOS 15.0, *) {
+      if #available(iOS 18.0, macOS 15.0, *), !(horizontal && rtl) {
         content
       } else {
         content.background(
@@ -73,22 +76,31 @@ struct ScrollLinkContentProbe: ViewModifier {
 }
 
 /// Writes a scroll view's scroll-linked state (STATE_SEMANTICS.md §13): on iOS 18+ from
-/// `onScrollGeometryChange`, before that from `ScrollLinkContentProbe` and the measured viewport.
-/// Values are clamped to the extent, so the bounce is never reported, and a frame that moves less
-/// than the rounding writes nothing. Never an action dispatch.
+/// `onScrollGeometryChange`, before that (and for RTL horizontal scrolls) from
+/// `ScrollLinkContentProbe` and the measured viewport. An RTL probe position is physical (from the
+/// left edge) and is flipped to the logical one. Values are clamped to the extent, so the bounce is
+/// never reported, and a frame that moves less than the rounding writes nothing. Never an action
+/// dispatch.
 struct ScrollLinkModifier: ViewModifier {
   let offsetKey: String?
   let progressKey: String?
   let horizontal: Bool
   let space: String
+  /// The probe's frames run right-to-left (`LogicalScrollRow.physicalRtl`).
+  let physicalRtl: Bool
   let stateStore: StateStore
   let trust: RouteTrust
+  /// An RTL layout: horizontal scrolls then read the probe on every iOS version.
+  @Environment(\.layoutDirection) private var layoutDirection
+  private var rtl: Bool { layoutDirection == .rightToLeft }
   @State private var viewport: Double = 0
   @State private var last: [Double]? = nil
 
-  private func write(_ s: ScrollLinkSample) {
+  private func write(_ s: ScrollLinkSample, physical: Bool) {
+    let logical = ScrollPrimitives.logicalScrollPosition(
+      position: s.offset, viewport: s.viewport, content: s.content, rtl: physical, origin: 2)
     let (offset, progress) = ScrollPrimitives.scrollLink(
-      offset: s.offset, viewport: s.viewport, content: s.content)
+      offset: logical, viewport: s.viewport, content: s.content)
     if last == [offset, progress] { return }
     last = [offset, progress]
     func text(_ v: Double) -> String {
@@ -110,7 +122,7 @@ struct ScrollLinkModifier: ViewModifier {
   func body(content: Content) -> some View {
     if offsetKey == nil && progressKey == nil {
       content
-    } else if #available(iOS 18.0, macOS 15.0, *) {
+    } else if #available(iOS 18.0, macOS 15.0, *), !(horizontal && rtl) {
       content.onScrollGeometryChange(for: ScrollLinkSample.self) { g in
         horizontal
           ? ScrollLinkSample(
@@ -120,7 +132,7 @@ struct ScrollLinkModifier: ViewModifier {
             offset: Double(g.contentOffset.y + g.contentInsets.top),
             viewport: Double(g.containerSize.height), content: Double(g.contentSize.height))
       } action: { _, sample in
-        write(sample)
+        write(sample, physical: false)
       }
     } else {
       content
@@ -137,7 +149,7 @@ struct ScrollLinkModifier: ViewModifier {
         .onPreferenceChange(ScrollLinkContentKey.self) { sample in
           guard var sample else { return }
           sample.viewport = viewport
-          write(sample)
+          write(sample, physical: physicalRtl)
         }
     }
   }
@@ -147,17 +159,18 @@ extension View {
   /// Scroll-linked state for the scroll view this modifies (§13); `contentProbe` goes on its
   /// content. Inert when `node` sets no scroll-linked key.
   func aetherScrollLink(
-    node: UpbNode, vp: Int64, context: SwiftUIComponentContext, horizontal: Bool, space: String
+    node: UpbNode, vp: Int64, context: SwiftUIComponentContext, horizontal: Bool, space: String,
+    physicalRtl: Bool
   ) -> some View {
     let keys = node.scrollLinkKeys(vp: vp)
     return modifier(
       ScrollLinkModifier(
         offsetKey: keys?.offset, progressKey: keys?.progress, horizontal: horizontal,
-        space: space, stateStore: context.stateStore,
+        space: space, physicalRtl: physicalRtl, stateStore: context.stateStore,
         trust: context.resolvedTrust))
   }
 
-  /// The content half of `aetherScrollLink`: the iOS 16-17 probe.
+  /// The content half of `aetherScrollLink`: the probe (iOS 16-17, and RTL horizontal scrolls).
   func aetherScrollLinkContent(node: UpbNode, vp: Int64, horizontal: Bool, space: String)
     -> some View
   {

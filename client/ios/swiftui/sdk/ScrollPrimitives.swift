@@ -119,6 +119,17 @@ public enum ScrollPrimitives {
     return ((clamped * 10).rounded() / 10, (progress * 10_000).rounded() / 10_000)
   }
 
+  /// `core/src/scroll_primitives.rs::logical_scroll_position` (§13): the logical position of a
+  /// horizontal scroll (0 at the leading edge) when the platform reports `position` with `origin`
+  /// in RTL: 0 already logical, 1 negative, 2 from the physical left edge (SwiftUI geometry
+  /// frames, UIKit's `contentOffset`).
+  public static func logicalScrollPosition(
+    position: Double, viewport: Double, content: Double, rtl: Bool, origin: Int
+  ) -> Double {
+    if !rtl || origin == 0 { return position }
+    return origin == 1 ? -position : max(0, content - viewport) - position
+  }
+
   /// `core/src/scroll_primitives.rs::next_auto_advance`; -1 stops.
   public static func nextAutoAdvance(_ current: Int, count: Int, loop: Bool) -> Int {
     if count <= 0 { return -1 }
@@ -381,6 +392,7 @@ struct LogicalScrollRow: View {
   var horizontal: Bool = true
 
   @State private var frames: [Int: CGRect] = [:]
+  @Environment(\.layoutDirection) private var layoutDirection
   @State private var viewport: CGFloat = 0
   @State private var lastActive: Int?
   @State private var lastOffset: Double?
@@ -403,6 +415,15 @@ struct LogicalScrollRow: View {
   }
 
   private func anchorId(_ i: Int) -> String { "\u{1}item:\(scroll.handle):\(i)" }
+
+  /// Whether this horizontal scroll's geometry runs right-to-left in physical coordinates: its
+  /// items' frames do (as `spans` reads them), or, with fewer than two measured items, the layout
+  /// direction is RTL. Scroll-linked state then flips the probe's position (§13).
+  private func physicalRtl(count: Int) -> Bool {
+    guard horizontal else { return false }
+    if count > 1, let a = frames[0], let b = frames[count - 1] { return a.minX > b.minX }
+    return layoutDirection == .rightToLeft
+  }
 
   /// Logical spans relative to the viewport's leading edge, flipped when the frames run
   /// right-to-left.
@@ -572,7 +593,8 @@ struct LogicalScrollRow: View {
       .coordinateSpace(name: space)
       // Scroll-linked state (§13).
       .aetherScrollLink(
-        node: scroll, vp: vp, context: context, horizontal: horizontal, space: space)
+        node: scroll, vp: vp, context: context, horizontal: horizontal, space: space,
+        physicalRtl: physicalRtl(count: count))
       .modifier(SnapModifier(behavior: snapBehavior(count: count)))
       .modifier(
         ScrollPhaseModifier { interacting, idle in
