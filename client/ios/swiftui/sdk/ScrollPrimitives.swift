@@ -400,8 +400,50 @@ struct LogicalScrollRow: View {
   @State private var settleGeneration = 0
   @State private var programmaticUntil = Date.distantPast
   @State private var controller: ScrollItemController?
+  /// The collapsing header the enclosing container draws (§13), when this is its scroll view.
+  @Environment(\.aetherCollapsingHeader) private var collapsingHeaderEnv
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var headerSettle = 0
 
   private var space: String { "aetherScroll:\(scroll.handle)" }
+
+  private var collapsingHeader: CollapsingHeaderLink? {
+    guard !horizontal, let link = collapsingHeaderEnv, link.scrollHandle == scroll.handle else {
+      return nil
+    }
+    return link
+  }
+
+  /// The header follows the offset; before iOS 18 (no scroll phase), a rest of 200 ms settles it.
+  private func headerOffsetChanged(_ offset: Double?, proxy: ScrollViewProxy) {
+    guard let link = collapsingHeader, let offset else { return }
+    link.model.update(offset: offset)
+    if phaseDriven { return }
+    headerSettle &+= 1
+    let generation = headerSettle
+    Task { @MainActor in
+      try? await Task.sleep(nanoseconds: 200_000_000)
+      guard generation == headerSettle else { return }
+      snapHeader(proxy: proxy)
+    }
+  }
+
+  /// A header left part-way settles to the nearer end (§13): the content scrolls to its top or
+  /// to the collapse distance, or an enter-always header moves on its own.
+  private func snapHeader(proxy: ScrollViewProxy) {
+    guard let link = collapsingHeader else { return }
+    let target = link.model.snapTarget()
+    let animation: Animation? = reduceMotion ? nil : .easeOut(duration: 0.25)
+    if let offset = target.offset {
+      let id =
+        offset <= 0
+        ? CollapsingHeaderAnchor.top(scroll.handle)
+        : CollapsingHeaderAnchor.collapsed(scroll.handle)
+      withAnimation(animation) { proxy.scrollTo(id, anchor: .top) }
+    } else if let h = target.height {
+      withAnimation(animation) { link.model.setHeight(h) }
+    }
+  }
 
   /// The padding of a single wrapper STACK the logical items unwrap, else none.
   private var wrapperPadding: EdgeInsets {
@@ -586,11 +628,16 @@ struct LogicalScrollRow: View {
         }
         // An unwrapped wrapper STACK's padding becomes the row's content padding (§13).
         .padding(wrapperPadding)
+        // A collapsing header's scroll content starts below the expanded header (§13).
+        .aetherCollapsingHeaderContent(link: collapsingHeader, space: space)
         // The scrolled content is a bounds root (§17.7).
         .aetherBoundsRoot()
         .aetherScrollLinkContent(node: scroll, vp: vp, horizontal: horizontal, space: space)
       }
       .coordinateSpace(name: space)
+      .onPreferenceChange(CollapsingHeaderOffsetKey.self) { offset in
+        headerOffsetChanged(offset, proxy: proxy)
+      }
       // Scroll-linked state (§13).
       .aetherScrollLink(
         node: scroll, vp: vp, context: context, horizontal: horizontal, space: space,
@@ -599,6 +646,7 @@ struct LogicalScrollRow: View {
       .modifier(
         ScrollPhaseModifier { interacting, idle in
           phaseChanged(interacting: interacting, idle: idle, count: count)
+          if idle { snapHeader(proxy: proxy) }
         }
       )
       .background(

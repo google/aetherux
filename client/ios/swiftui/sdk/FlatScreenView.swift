@@ -957,6 +957,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       if node.scrollSnapMode(vp: vp) != ScrollPrimitives.snapNone
         || !node.scrollActiveItemStateKey(vp: vp).isEmpty
         || node.scrollLinkKeys(vp: vp) != nil
+        || node.isCollapsingHeaderScroll(vp: vp)
         || node.scrollFadeStartDp(vp: vp) > 0
         || node.scrollFadeEndDp(vp: vp) > 0
       {
