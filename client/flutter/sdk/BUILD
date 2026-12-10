@@ -174,6 +174,7 @@ dart_library(
         "lib/src/widgets/catalog_icon_data.dart",
         "lib/src/widgets/fonts.dart",
         "lib/src/widgets/form_components.dart",
+        "lib/src/widgets/gesture_physics.dart",
         "lib/src/widgets/html_renderer.dart",
         "lib/src/widgets/lazy_view.dart",
         "lib/src/widgets/lazy_view_loading.dart",
