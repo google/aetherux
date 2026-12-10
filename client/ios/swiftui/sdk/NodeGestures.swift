@@ -523,137 +523,75 @@ struct DragStateKeysModifier: ViewModifier {
       key: key, value: value, source: .layoutCommand, stateStore: stateStore, trust: routeTrust)
   }
 
-  /// Pinch and rotate (§31.4): the scale multiplies the key's value at gesture start and the
-  /// rotation adds degrees; past `[minScale, maxScale]` / `[minRotation, maxRotation]` they rubber-
-  /// band (or clamp, per `transform_behavior`). When the fingers lift a value past its limit
-  /// springs back on the release spring, and `onPinchEnd` / `onRotateEnd` run once with the
-  /// settled values and the focal point. Simultaneous with the drag, so two-finger pan and zoom
-  /// compose.
+  /// Pinch and rotate (§31.4), run by a `PinchRotateSession`. On iOS the gestures are UIKit's
+  /// `UIPinchGestureRecognizer` and `UIRotationGestureRecognizer`, so the focal point is the live
+  /// centroid of the touches on every version and the session finishes once, when the last finger
+  /// lifts: iOS 18+ attaches them through `UIGestureRecognizerRepresentable`, iOS 16-17 through a
+  /// transparent overlay that never takes a touch itself. Both recognize simultaneously with the
+  /// drag, taps and scrolling, so two-finger pan and zoom compose. Elsewhere (macOS) SwiftUI's
+  /// magnify / rotate gestures drive the same session.
   private struct PinchRotateModifier: ViewModifier {
     let parent: DragStateKeysModifier
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var startScale: Double? = nil
-    @State private var startRotation: Double? = nil
-    @State private var focal: CGPoint = .zero
-    @State private var settleTask: Task<Void, Never>? = nil
+    @State private var session = PinchRotateSession()
 
     private var spec: GesturePhysicsSpec { parent.physics ?? GesturePhysicsSpec() }
 
-    private func pinch(_ magnification: Double) {
-      guard let key = spec.scaleKey else { return }
-      if startScale == nil { settleTask?.cancel() }
-      let start = startScale ?? parent.readNumber(key, 1)
-      startScale = start
-      parent.writeNumber(
-        key,
-        GesturePhysics.boundedScale(
-          start: start, gestureScale: magnification, min: spec.minScale, max: spec.maxScale,
-          behavior: spec.transformBehavior),
-        decimals: 3)
-    }
-
-    private func rotate(_ degrees: Double) {
-      guard let key = spec.rotationKey else { return }
-      if startRotation == nil { settleTask?.cancel() }
-      let start = startRotation ?? parent.readNumber(key, 0)
-      startRotation = start
-      parent.writeNumber(
-        key,
-        GesturePhysics.boundedRotation(
-          start: start, gestureDegrees: degrees, min: spec.minRotation, max: spec.maxRotation,
-          behavior: spec.transformBehavior))
-    }
-
-    /// The fingers lifted from the `trigger` gesture: spring back inside the limits, then run its
-    /// end action once.
-    private func finish(_ trigger: String) {
-      let pinchEnd = trigger == "onPinchEnd"
-      let key = pinchEnd ? spec.scaleKey : spec.rotationKey
-      let lo = pinchEnd ? spec.minScale : spec.minRotation
-      let hi = pinchEnd ? spec.maxScale : spec.maxRotation
-      let decimals = pinchEnd ? 3 : 1
-      let from = parent.readNumber(key, pinchEnd ? 1 : 0)
-      let target = GesturePhysics.transformSettleTarget(from, min: lo, max: hi)
-      if let key, let target {
-        if reduceMotion {
-          parent.writeNumber(key, target, decimals: decimals)
-        } else {
-          let params = spec.releaseParams()
-          let settleMs = SpringMath.settleMs(params, v0: 0)
-          let parent = parent
-          settleTask?.cancel()
-          settleTask = Task { @MainActor in
-            let begin = Date()
-            while !Task.isCancelled {
-              try? await Task.sleep(nanoseconds: 16_666_667)
-              if Task.isCancelled { return }
-              let ms = Date().timeIntervalSince(begin) * 1000
-              if ms >= Double(settleMs) {
-                parent.writeNumber(key, target, decimals: decimals)
-                return
-              }
-              let x = SpringMath.state(params, v0: 0, t: ms / 1000).0
-              parent.writeNumber(key, from + (target - from) * x, decimals: decimals)
-            }
-          }
-        }
-      }
-      guard parent.hasTransformEnd else { return }
-      let scale = pinchEnd ? (target ?? from) : parent.readNumber(spec.scaleKey, 1)
-      let rotation = pinchEnd ? parent.readNumber(spec.rotationKey, 0) : (target ?? from)
-      let ev = InteractionEvent([
-        ("type", .string(trigger)),
-        ("scale", .number(scale)),
-        ("rotation", .number(rotation)),
-        ("focalX", .number(Double(focal.x).rounded())),
-        ("focalY", .number(Double(focal.y).rounded())),
-      ])
-      parent.dispatchEventTrigger?(trigger, ev, "")
+    /// The session, pointed at this render's spec, state store and actions.
+    private func configured() -> PinchRotateSession {
+      let parent = parent
+      session.host = PinchRotateSession.Host(
+        spec: spec, hasTransformEnd: parent.hasTransformEnd, reduceMotion: reduceMotion,
+        read: { key, fallback in parent.readNumber(key, fallback) },
+        write: { key, value, decimals in parent.writeNumber(key, value, decimals: decimals) },
+        dispatch: { trigger, event in parent.dispatchEventTrigger?(trigger, event, "") })
+      return session
     }
 
     @ViewBuilder
     func body(content: Content) -> some View {
       if spec.hasPinchOrRotation || parent.hasTransformEnd {
-        if #available(iOS 17.0, macOS 14.0, *) {
-          content
-            .simultaneousGesture(
-              MagnifyGesture()
-                .onChanged { value in
-                  focal = value.startLocation
-                  pinch(Double(value.magnification))
-                }
-                .onEnded { _ in
-                  startScale = nil
-                  finish("onPinchEnd")
-                }
-            )
-            .simultaneousGesture(
-              RotateGesture()
-                .onChanged { value in rotate(value.rotation.degrees) }
-                .onEnded { _ in
-                  startRotation = nil
-                  finish("onRotateEnd")
-                }
-            )
-        } else {
-          content
-            .simultaneousGesture(
-              MagnificationGesture()
-                .onChanged { value in pinch(Double(value)) }
-                .onEnded { _ in
-                  startScale = nil
-                  finish("onPinchEnd")
-                }
-            )
-            .simultaneousGesture(
-              RotationGesture()
-                .onChanged { angle in rotate(angle.degrees) }
-                .onEnded { _ in
-                  startRotation = nil
-                  finish("onRotateEnd")
-                }
-            )
-        }
+        let session = configured()
+        #if os(iOS)
+          if #available(iOS 18.0, *) {
+            content
+              .gesture(PinchRecognizerRepresentable(session: session))
+              .gesture(RotationRecognizerRepresentable(session: session))
+          } else {
+            content.overlay { PinchRotateOverlay(session: session).allowsHitTesting(false) }
+          }
+        #else
+          if #available(macOS 14.0, *) {
+            content
+              .simultaneousGesture(
+                MagnifyGesture()
+                  .onChanged { value in
+                    session.changed(
+                      .pinch, value: Double(value.magnification), focal: value.startLocation)
+                  }
+                  .onEnded { _ in session.ended(.pinch) }
+              )
+              .simultaneousGesture(
+                RotateGesture()
+                  .onChanged { value in
+                    session.changed(.rotate, value: value.rotation.degrees, focal: nil)
+                  }
+                  .onEnded { _ in session.ended(.rotate) }
+              )
+          } else {
+            content
+              .simultaneousGesture(
+                MagnificationGesture()
+                  .onChanged { value in session.changed(.pinch, value: Double(value), focal: nil) }
+                  .onEnded { _ in session.ended(.pinch) }
+              )
+              .simultaneousGesture(
+                RotationGesture()
+                  .onChanged { angle in session.changed(.rotate, value: angle.degrees, focal: nil) }
+                  .onEnded { _ in session.ended(.rotate) }
+              )
+          }
+        #endif
       } else {
         content
       }
