@@ -17,6 +17,10 @@ import XCTest
 
 @testable import AetherUXSdk
 
+#if canImport(UIKit)
+  import UIKit
+#endif
+
 /// `GesturePhysics` against `conformance/testdata/gesture_vectors.json` (STATE_SEMANTICS.md §31),
 /// replayed in both families (iOS itself is the Apple family), the vectors the core, the web
 /// runtime, Android and Flutter replay too.
@@ -25,6 +29,7 @@ final class GesturePhysicsTest: XCTestCase {
   private struct Tolerance: Decodable {
     let position: Double
     let projection: Double
+    let transform: Double
   }
 
   private struct BoundsCase: Decodable {
@@ -33,6 +38,7 @@ final class GesturePhysicsTest: XCTestCase {
     let max: Double?
     let behavior: Int32
     let coefficient: Double?
+    let dimension: Double?
     let expected: [String: Double]
   }
 
@@ -65,6 +71,21 @@ final class GesturePhysicsTest: XCTestCase {
     let expected: Double
   }
 
+  private struct TransformWant: Decodable {
+    let value: Double
+    let settle: Double?
+  }
+
+  private struct TransformCase: Decodable {
+    let kind: String
+    let start: Double
+    let delta: Double
+    let min: Double?
+    let max: Double?
+    let behavior: Int32
+    let expected: [String: TransformWant]
+  }
+
   private struct Vectors: Decodable {
     let platforms: [String: String]
     let tolerance: Tolerance
@@ -72,6 +93,7 @@ final class GesturePhysicsTest: XCTestCase {
     let projection: [ProjectionCase]
     let release: [ReleaseCase]
     let pinch: [PinchCase]
+    let transform: [TransformCase]
   }
 
   private let families: [(String, Bool)] = [("material", true), ("apple", false)]
@@ -110,7 +132,7 @@ final class GesturePhysicsTest: XCTestCase {
       for (name, material) in families {
         let got = GesturePhysics.applyBounds(
           c.value, min: c.min, max: c.max, behavior: c.behavior, coefficient: c.coefficient,
-          material: material)
+          material: material, dimension: c.dimension)
         XCTAssertEqual(
           got, c.expected[name] ?? .nan, accuracy: v.tolerance.position, "\(c) \(name)")
       }
@@ -159,6 +181,44 @@ final class GesturePhysicsTest: XCTestCase {
         GesturePhysics.pinchScale(
           start: c.start, gestureScale: c.gesture_scale, min: c.min, max: c.max),
         c.expected, accuracy: 1e-9)
+    }
+  }
+
+  func testTransform() throws {
+    let v = try loadVectors()
+    for c in v.transform {
+      for (name, _) in families {
+        let got =
+          c.kind == "scale"
+          ? GesturePhysics.boundedScale(
+            start: c.start, gestureScale: c.delta, min: c.min, max: c.max, behavior: c.behavior)
+          : GesturePhysics.boundedRotation(
+            start: c.start, gestureDegrees: c.delta, min: c.min, max: c.max, behavior: c.behavior)
+        let want = try XCTUnwrap(c.expected[name])
+        XCTAssertEqual(got, want.value, accuracy: v.tolerance.transform, "\(c) \(name)")
+        let settle = GesturePhysics.transformSettleTarget(got, min: c.min, max: c.max)
+        XCTAssertEqual(settle, want.settle, "\(c) \(name)")
+      }
+    }
+  }
+
+  /// §31.3: the Apple projection's constant is UIScrollView's own normal deceleration rate, and
+  /// the closed form the clients use matches stepping that deceleration once per millisecond (the
+  /// semantics of `DragGesture.Value.predictedEndTranslation`, which tests cannot construct).
+  func testAppleProjectionMatchesUIScrollViewDeceleration() {
+    #if canImport(UIKit)
+      XCTAssertEqual(
+        Double(UIScrollView.DecelerationRate.normal.rawValue),
+        GesturePhysics.appleDecelerationRate, accuracy: 1e-6)
+    #endif
+    for v0 in [300.0, 1000.0, 3000.0, 8000.0] {
+      var pos = 0.0
+      var vel = v0 / 1000
+      while abs(vel) > 1e-9 {
+        vel *= GesturePhysics.appleDecelerationRate
+        pos += vel
+      }
+      XCTAssertEqual(GesturePhysics.flingDistance(v0), pos, accuracy: abs(pos) * 1e-3, "\(v0)")
     }
   }
 

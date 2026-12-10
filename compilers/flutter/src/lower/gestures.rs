@@ -21,6 +21,68 @@
 /// `(state, min, max)` of an `onScaleUpdate` callback, `None` when it assigns no state from the
 /// gesture's scale.
 pub fn scale_target(cb: &str) -> Option<(String, Option<f64>, Option<f64>)> {
+    member_target(cb, "scale").map(|(state, lo, hi, _)| (state, lo, hi))
+}
+
+/// The state an `onScaleUpdate` callback assigns from the gesture's rotation (§31.4): `(state,
+/// min, max, radians)`, the limits in degrees. Flutter's `details.rotation` is radians; the
+/// rotation key holds degrees, so a state assigned the radians (`_angle = d.rotation`) is backed by
+/// a degrees key it is derived from, while one assigned degrees (`d.rotation * 180 / pi`) is the
+/// key itself.
+pub fn rotation_target(cb: &str) -> Option<(String, Option<f64>, Option<f64>, bool)> {
+    let (state, lo, hi, tail) = member_target(cb, "rotation")?;
+    let assigned = tail.split([';', ')', '}']).next().unwrap_or("");
+    let radians = !assigned.contains("180");
+    let deg = |v: f64| if radians { v.to_degrees() } else { v };
+    Some((state, lo.map(deg), hi.map(deg), radians))
+}
+
+/// The degrees state key a radians rotation state `name` derives from.
+pub fn degrees_key(name: &str) -> String {
+    format!("{name}Deg")
+}
+
+/// The setter of [`degrees_key`].
+pub fn degrees_setter(key: &str) -> String {
+    let mut c = key.chars();
+    match c.next() {
+        Some(f) => format!("set{}{}", f.to_uppercase(), c.as_str()),
+        None => "set".to_string(),
+    }
+}
+
+/// Every `onScaleUpdate:` callback in `source` (a `build` body).
+pub fn scale_update_callbacks(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(i) = source[from..].find("onScaleUpdate:") {
+        let start = from + i + "onScaleUpdate:".len();
+        let mut depth = 0i32;
+        let mut end = source.len();
+        for (j, c) in source[start..].char_indices() {
+            match c {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' if depth == 0 => {
+                    end = start + j;
+                    break;
+                }
+                ')' | ']' | '}' => depth -= 1,
+                ',' if depth == 0 => {
+                    end = start + j;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        out.push(source[start..end].trim().to_string());
+        from = end;
+    }
+    out
+}
+
+/// `(state, min, max, text after the read)` of the state a callback assigns from its parameter's
+/// `member` (`d.scale`, `d.rotation`).
+fn member_target(cb: &str, member: &str) -> Option<(String, Option<f64>, Option<f64>, String)> {
     let t = cb.trim();
     let rest = t.strip_prefix('(')?;
     let close = rest.find(')')?;
@@ -28,7 +90,7 @@ pub fn scale_target(cb: &str) -> Option<(String, Option<f64>, Option<f64>)> {
     if param.is_empty() || !param.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
-    let needle = format!("{param}.scale");
+    let needle = format!("{param}.{member}");
     let body = &rest[close + 1..];
     let at = body.find(&needle)?;
     // The assignment the read belongs to: the nearest single `=` before it.
@@ -68,7 +130,7 @@ pub fn scale_target(cb: &str) -> Option<(String, Option<f64>, Option<f64>)> {
             Some((parts.next().flatten(), parts.next().flatten()))
         })
         .unwrap_or((None, None));
-    Some((ident, lo, hi))
+    Some((ident, lo, hi, after.to_string()))
 }
 
 fn num(v: f64) -> String {
@@ -121,6 +183,19 @@ pub fn drag_physics_attrs(
             out.push((attr.to_string(), format!("{{[{}]}}", list.join(", "))));
         }
     }
+    for key in ["minRotation", "maxRotation"] {
+        if let Some(v) = lit(key) {
+            out.push((key.to_string(), format!("{{{}}}", num(v))));
+        }
+    }
+    if let Some(b) = args.get("transformBehavior").map(|v| v.to_string()) {
+        let b = match b.trim().rsplit('.').next().unwrap_or("") {
+            "clamp" => "clamp",
+            "rubberBand" => "rubberBand",
+            _ => "platform",
+        };
+        out.push(("transformBehavior".to_string(), format!("\"{b}\"")));
+    }
     if let Some(k) = args.get("snapIndexKey").map(|v| v.to_string()) {
         let k = k.trim().trim_matches(|c| c == '\'' || c == '"');
         if !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') {
@@ -132,7 +207,27 @@ pub fn drag_physics_attrs(
 
 #[cfg(test)]
 mod tests {
-    use super::scale_target;
+    use super::{rotation_target, scale_target, scale_update_callbacks};
+
+    #[test]
+    fn reads_the_rotated_state_in_radians_or_degrees() {
+        assert_eq!(
+            rotation_target("(d) => setState(() => _angle = d.rotation)"),
+            Some(("_angle".to_string(), None, None, true))
+        );
+        assert_eq!(
+            rotation_target("(d) => setState(() => deg = d.rotation * 180 / pi)"),
+            Some(("deg".to_string(), None, None, false))
+        );
+        let (_, lo, hi, radians) =
+            rotation_target("(d) => setState(() => _a = d.rotation.clamp(-0.5, 0.5))").unwrap();
+        assert!(radians);
+        assert!((lo.unwrap() + 28.6479).abs() < 1e-3 && (hi.unwrap() - 28.6479).abs() < 1e-3);
+        assert_eq!(
+            scale_update_callbacks("GestureDetector(onScaleUpdate: (d) => f(d, 1), child: x)"),
+            vec!["(d) => f(d, 1)".to_string()]
+        );
+    }
 
     #[test]
     fn reads_the_scaled_state_and_its_clamp() {
@@ -208,5 +303,72 @@ class _PhotoScreenState extends State<PhotoScreen> {
         assert_eq!(g.bounds().behavior(), BoundsBehavior::RubberBand);
         assert_eq!(g.snap_points_x().len(), 3);
         assert_eq!(g.snap_index_key(), "page");
+    }
+
+    /// A rotation screen whose `extra` is spliced into the state class.
+    fn rotation_src(extra: &str) -> String {
+        format!(
+            r#"
+import 'package:flutter/material.dart';
+
+class Dial extends StatefulWidget {{
+  const Dial({{super.key}});
+  @override
+  State<Dial> createState() => _DialState();
+}}
+
+class _DialState extends State<Dial> {{
+  double _angle = 0.0;
+{extra}
+  @override
+  Widget build(BuildContext context) {{
+    return GestureDetector(
+      onScaleUpdate: (d) => setState(() => _angle = d.rotation),
+      child: Transform.rotate(angle: _angle, child: const Text('Dial')),
+    );
+  }}
+}}
+"#
+        )
+    }
+
+    fn ae1107(src: &str) -> Vec<String> {
+        let opts = crate::DartCompileOptions::default();
+        let mut sink = crate::diag::DartDiagnosticSink::new();
+        let _ = crate::compile_dart_str(src, std::path::Path::new("dial.dart"), &opts, &mut sink);
+        sink.diagnostics()
+            .iter()
+            .filter(|d| d.code == "AE1107")
+            .map(|d| d.message.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_radians_rotation_written_elsewhere_is_ae1107() {
+        for extra in [
+            "  void reset() => setState(() => _angle = 0);",
+            "  void spin() { setState(() { _angle += 0.5; }); }",
+            "  void nudge() => setState(() => this._angle -= 0.1);",
+            "  @override\n  void initState() { super.initState(); _angle = 1.0; }",
+        ] {
+            let got = ae1107(&rotation_src(extra));
+            assert_eq!(got.len(), 1, "{extra}: {got:?}");
+            assert!(got[0].contains("'_angle'"), "{}", got[0]);
+        }
+    }
+
+    #[test]
+    fn reading_a_radians_rotation_or_writing_degrees_is_not_ae1107() {
+        for extra in [
+            "",
+            "  bool get tilted => _angle == 0 || _angle >= 1;",
+            "  double _angleBase = 0;\n  void keep() => setState(() => _angleBase = _angle);",
+        ] {
+            assert!(ae1107(&rotation_src(extra)).is_empty(), "{extra}");
+        }
+        // A degrees rotation (`* 180 / pi`) is the key itself: any write is fine.
+        let degrees = rotation_src("  void reset() => setState(() => _angle = 0);")
+            .replace("_angle = d.rotation", "_angle = d.rotation * 180 / pi");
+        assert!(ae1107(&degrees).is_empty());
     }
 }

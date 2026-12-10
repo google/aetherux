@@ -3959,6 +3959,30 @@ pub fn format_element_attrs(
             attrs.push_str(&format!(" maxScale={{{}}}", num(hi)));
         }
     }
+    if let Some((state, radians)) = &folded.rotate_state {
+        // `_angle = d.rotation` (radians) writes the degrees key it derives from; `deg =
+        // d.rotation * 180 / pi` is the key itself (§31.4).
+        let key = if *radians { crate::lower::gestures::degrees_key(state) } else { state.clone() };
+        let setter = setter_ctx
+            .setter_for(&key)
+            .map(str::to_string)
+            .unwrap_or_else(|| crate::lower::gestures::degrees_setter(&key));
+        attrs.push_str(&format!(" onRotate={{(deg: number) => {setter}(deg)}}"));
+        let num = |v: f64| {
+            let t = format!("{}", (v * 1e4).round() / 1e4);
+            t.strip_suffix(".0").map(str::to_string).unwrap_or(t)
+        };
+        if let Some(lo) = folded.min_rotation {
+            attrs.push_str(&format!(" minRotation={{{}}}", num(lo)));
+        }
+        if let Some(hi) = folded.max_rotation {
+            attrs.push_str(&format!(" maxRotation={{{}}}", num(hi)));
+        }
+    }
+    if let Some(cb) = &folded.on_scale_end {
+        let handler = lower_dart_callback_to_tsx(cb, setter_ctx);
+        attrs.push_str(&format!(" onPinchEnd={{{handler}}}"));
+    }
     if let Some(cb) = &folded.on_drag_start {
         let handler = lower_dart_callback_to_tsx(cb, setter_ctx);
         attrs.push_str(&format!(" onDragStart={{{handler}}}"));

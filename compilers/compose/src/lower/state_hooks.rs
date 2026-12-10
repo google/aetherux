@@ -40,6 +40,8 @@ pub struct ExtractedHooks {
     pub var_to_state_ident: BTreeMap<String, String>,
     /// Maps media/dialog/auth/notifications handle variable name -> `(kind, target_id_js)`.
     pub handle_vars: BTreeMap<String, (String, String)>,
+    /// `remember { AnchoredDraggableState(...) }` states by name (§31.3).
+    pub anchored: BTreeMap<String, crate::lower::gestures::AnchoredSpec>,
 }
 
 impl ExtractedHooks {
@@ -574,6 +576,12 @@ pub fn process_composable_prop(
                     });
                     let trailing_lambda = derived_lambda.or(trailing_lambda.as_deref());
                     if let Some(tl) = trailing_lambda {
+                        if let Some(spec) = crate::lower::gestures::anchored_state(&tl.body, ctx) {
+                            crate::lower::gestures::declare_anchored_state(
+                                &prop.name, &spec, ctx, hooks,
+                            );
+                            return true;
+                        }
                         if let Some(exo_spec) =
                             try_parse_exo_player_remember(&tl.body, &prop.name, ctx)
                         {

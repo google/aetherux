@@ -133,6 +133,14 @@ incluyan únicamente los glifos referenciados:
     `MagnifyGesture`, `RotateGesture` y `.dragBounds` / `.snapPoints` /
     `.releaseSpring`; Flutter traduce `GestureDetector(onScaleUpdate:)` y
     `DragPhysics`. Los valores mal formados producen `AE1067`.
+*   **Límites de pellizco y rotación**: más allá de `minScale` / `maxScale` o
+    `minRotation` / `maxRotation`, el valor se estira con resistencia y vuelve
+    al soltar los dedos, como en los visores de fotos de ambas plataformas
+    (`transformBehavior="clamp"` se detiene en el límite). Al levantar el
+    último dedo, `onPinchEnd` y luego `onRotateEnd` se ejecutan una vez cada
+    uno con `$event.scale`, `rotation`, `focalX` y `focalY` (el centroide de
+    los punteros). `anchoredDraggable` de Compose se traduce
+    a puntos de ajuste y una clave de índice.
 *   **Estado vinculado al desplazamiento**: `const y = useScrollOffset('feed')`
     (o `useScrollProgress`, de 0 a 1) lee el desplazamiento de la vista con
     `id="feed"`, que se escribe una vez por fotograma mientras se desplaza y

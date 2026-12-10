@@ -18,9 +18,11 @@ import {AE} from '../constants';
 import {findClosestAttr} from './common';
 import {
   applyBounds,
+  boundedRotation,
+  boundedScale,
   parseGestureSpec,
-  pinchScale,
   releaseTarget,
+  transformSettleTarget,
   type GestureSpec,
 } from '../gesture_physics';
 import {resolvePlatformStyle} from '../platform_style';
@@ -52,6 +54,9 @@ export function setupGestureListeners(
   // Gesture physics (STATE_SEMANTICS.md §31) of the dragged element.
   let dragSpec: GestureSpec | null = null;
   let dragSnapIndex: number | null = null;
+  // The dragged element's laid-out size: the rubber band's dimension (§31.2).
+  let dragDimX = 0;
+  let dragDimY = 0;
   // Two-pointer pinch / rotate on an element with a scale or rotation key.
   const pinchPointers = new Map<number, {x: number; y: number}>();
   let pinchEl: HTMLElement | null = null;
@@ -62,6 +67,10 @@ export function setupGestureListeners(
     scale: number;
     rotation: number;
   } | null = null;
+  // The last two-finger focal point, page coordinates.
+  let pinchFocal = {x: 0, y: 0};
+  // A pinch ran and is waiting for the last pointer to lift.
+  let pinchPending = false;
 
   const RELEASE_ANIM = '__ae_gesture_release';
   const reducedMotion = () =>
@@ -93,47 +102,23 @@ export function setupGestureListeners(
       dragSpec.bb ?? 0,
       dragSpec.bc,
       resolvePlatformStyle(),
+      axis === 'x' ? dragDimX : dragDimY,
     );
   };
-  // Release (§31.3): each keyed axis springs from its released value and
-  // velocity to the snap point nearest its projection, or back inside its
-  // bounds; the snap index is written at once. Returns the snap index.
-  const releaseDrag = (
+  // Springs each key from its value (and velocity, dp/s) to its target on
+  // `params`; at once under reduced motion.
+  const springMoves = (
     el: HTMLElement,
-    spec: GestureSpec,
-    keyX: string | null,
-    keyY: string | null,
-    vx: number,
-    vy: number,
-  ): number | null => {
-    const family = resolvePlatformStyle();
-    const params: SpringParams = spec.sp?.[family] ?? [700, 0.9, 1, 0.001];
-    const moves: Array<{key: string; from: number; to: number; v: number}> = [];
-    let snapIndex: number | null = null;
-    const axes: Array<['x' | 'y', string | null, number]> = [
-      ['x', keyX, vx],
-      ['y', keyY, vy],
-    ];
-    for (const [axis, key, v] of axes) {
-      if (!key) continue;
-      const from = stateNumber(key, 0);
-      const b = axis === 'x' ? spec.bx : spec.by;
-      const points = axis === 'x' ? spec.sx : spec.sy;
-      const t = releaseTarget(from, v, points, b?.[0], b?.[1], family);
-      if (!t) continue;
-      if (t[1] >= 0 && (snapIndex === null || axis === 'x' || !spec.sx?.length)) {
-        snapIndex = t[1];
-      }
-      moves.push({key, from, to: t[0], v});
-    }
-    if (snapIndex !== null && spec.ik) writeKey(spec.ik, snapIndex);
-    if (moves.length === 0) return snapIndex;
+    params: SpringParams,
+    moves: Array<{key: string; from: number; to: number; v: number}>,
+  ) => {
+    if (moves.length === 0) return;
     const raf = win.requestAnimationFrame as
       | ((cb: (t: number) => void) => number)
       | undefined;
     if (reducedMotion() || typeof raf !== 'function') {
       for (const m of moves) writeKey(m.key, m.to);
-      return snapIndex;
+      return;
     }
     const plans = moves.map((m) => {
       const travel = m.to - m.from;
@@ -165,6 +150,41 @@ export function setupGestureListeners(
       }
     };
     raf(step);
+  };
+  const springParams = (spec: GestureSpec): SpringParams =>
+    spec.sp?.[resolvePlatformStyle()] ?? [700, 0.9, 1, 0.001];
+  // Release (§31.3): each keyed axis springs from its released value and
+  // velocity to the snap point nearest its projection, or back inside its
+  // bounds; the snap index is written at once. Returns the snap index.
+  const releaseDrag = (
+    el: HTMLElement,
+    spec: GestureSpec,
+    keyX: string | null,
+    keyY: string | null,
+    vx: number,
+    vy: number,
+  ): number | null => {
+    const family = resolvePlatformStyle();
+    const moves: Array<{key: string; from: number; to: number; v: number}> = [];
+    let snapIndex: number | null = null;
+    const axes: Array<['x' | 'y', string | null, number]> = [
+      ['x', keyX, vx],
+      ['y', keyY, vy],
+    ];
+    for (const [axis, key, v] of axes) {
+      if (!key) continue;
+      const from = stateNumber(key, 0);
+      const b = axis === 'x' ? spec.bx : spec.by;
+      const points = axis === 'x' ? spec.sx : spec.sy;
+      const t = releaseTarget(from, v, points, b?.[0], b?.[1], family);
+      if (!t) continue;
+      if (t[1] >= 0 && (snapIndex === null || axis === 'x' || !spec.sx?.length)) {
+        snapIndex = t[1];
+      }
+      moves.push({key, from, to: t[0], v});
+    }
+    if (snapIndex !== null && spec.ik) writeKey(spec.ik, snapIndex);
+    springMoves(el, springParams(spec), moves);
     return snapIndex;
   };
 
@@ -481,6 +501,8 @@ export function setupGestureListeners(
         dragKeyX = dragEl.getAttribute(AE.ATTR_DRAG_X);
         dragKeyY = dragEl.getAttribute(AE.ATTR_DRAG_Y);
         dragSpec = parseGestureSpec(dragEl.getAttribute(AE.ATTR_GESTURE));
+        dragDimX = dragEl.offsetWidth;
+        dragDimY = dragEl.offsetHeight;
         dragSnapIndex = null;
         // A new touch catches a release spring in flight.
         cancelRelease(dragEl);
@@ -763,21 +785,54 @@ export function setupGestureListeners(
     const pts = Array.from(pinchPointers.values()).slice(0, 2);
     const dx = pts[1].x - pts[0].x;
     const dy = pts[1].y - pts[0].y;
+    pinchFocal = {x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2};
     return {dist: Math.hypot(dx, dy), angle: Math.atan2(dy, dx)};
+  };
+  const PINCH_TARGETS = `[${AE.ATTR_GESTURE}], [${AE.ATTR_PINCH_END}], [${AE.ATTR_ROTATE_END}]`;
+  // The fingers lifted (§31.4): a value past its limit springs back on the
+  // release spring, then `onPinchEnd` / `onRotateEnd` run once with the
+  // value the key settles on and the last focal point (element-local dp).
+  const finishPinch = (el: HTMLElement, spec: GestureSpec) => {
+    const settle = (key: string | undefined, fallback: number, lim?: [number | null, number | null]) => {
+      const from = stateNumber(key, fallback);
+      const to = key ? transformSettleTarget(from, lim?.[0], lim?.[1]) : null;
+      return {from, to: to ?? from};
+    };
+    const scale = settle(spec.sk, 1, spec.ms);
+    const rotation = settle(spec.rk, 0, spec.mr);
+    const moves: Array<{key: string; from: number; to: number; v: number}> = [];
+    if (spec.sk && scale.to !== scale.from) moves.push({key: spec.sk, ...scale, v: 0});
+    if (spec.rk && rotation.to !== rotation.from) moves.push({key: spec.rk, ...rotation, v: 0});
+    springMoves(el, springParams(spec), moves);
+    const r = el.getBoundingClientRect();
+    const event = {
+      scale: scale.to,
+      rotation: rotation.to,
+      focalX: Math.round(pinchFocal.x - r.left),
+      focalY: Math.round(pinchFocal.y - r.top),
+    };
+    const run = (expr: string | null, type: string) => {
+      if (expr && executeActionFn) (executeActionFn as any)(expr, el, {type, ...event});
+    };
+    run(el.getAttribute(AE.ATTR_PINCH_END), 'onPinchEnd');
+    run(el.getAttribute(AE.ATTR_ROTATE_END), 'onRotateEnd');
   };
   document.addEventListener(
     'pointerdown',
     (e: PointerEvent) => {
       const el = (e.target as Element | null)?.closest?.(
-        `[${AE.ATTR_GESTURE}]`,
+        PINCH_TARGETS,
       ) as HTMLElement | null;
       if (!el || (pinchEl && pinchEl !== el)) return;
-      const spec = parseGestureSpec(el.getAttribute(AE.ATTR_GESTURE));
-      if (!spec || (!spec.sk && !spec.rk)) return;
+      const spec = parseGestureSpec(el.getAttribute(AE.ATTR_GESTURE)) ?? {};
+      const ends =
+        el.hasAttribute(AE.ATTR_PINCH_END) || el.hasAttribute(AE.ATTR_ROTATE_END);
+      if (!spec.sk && !spec.rk && !ends) return;
       pinchEl = el;
       pinchSpec = spec;
       pinchPointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
       if (pinchPointers.size === 2) {
+        cancelRelease(el);
         const g = pinchGeometry();
         pinchStart = {
           dist: Math.max(g.dist, 1),
@@ -799,11 +854,12 @@ export function setupGestureListeners(
       if (pinchSpec.sk) {
         writeKey(
           pinchSpec.sk,
-          pinchScale(
+          boundedScale(
             pinchStart.scale,
             g.dist / pinchStart.dist,
             pinchSpec.ms?.[0],
             pinchSpec.ms?.[1],
+            pinchSpec.tb ?? 0,
           ),
         );
       }
@@ -811,15 +867,31 @@ export function setupGestureListeners(
         let deg = ((g.angle - pinchStart.angle) * 180) / Math.PI;
         if (deg > 180) deg -= 360;
         if (deg < -180) deg += 360;
-        writeKey(pinchSpec.rk, pinchStart.rotation + deg);
+        writeKey(
+          pinchSpec.rk,
+          boundedRotation(
+            pinchStart.rotation,
+            deg,
+            pinchSpec.mr?.[0],
+            pinchSpec.mr?.[1],
+            pinchSpec.tb ?? 0,
+          ),
+        );
       }
     },
     {capture: true},
   );
   const endPinch = (e: PointerEvent) => {
     if (!pinchPointers.delete(e.pointerId)) return;
-    if (pinchPointers.size < 2) pinchStart = null;
+    // Lifting one of two fingers stops tracking; the gesture ends (settle and
+    // end events, once) only when the last pointer lifts (§31.4).
+    if (pinchPointers.size < 2 && pinchStart) {
+      pinchStart = null;
+      pinchPending = true;
+    }
     if (pinchPointers.size === 0) {
+      if (pinchPending && pinchEl && pinchSpec) finishPinch(pinchEl, pinchSpec);
+      pinchPending = false;
       pinchEl = null;
       pinchSpec = null;
     }
@@ -831,7 +903,7 @@ export function setupGestureListeners(
   document.addEventListener(
     'touchmove',
     (e: TouchEvent) => {
-      if (pinchStart || (draggingEl && dragSpec)) e.preventDefault();
+      if (pinchStart || pinchPending || (draggingEl && dragSpec)) e.preventDefault();
     },
     {passive: false, capture: true},
   );

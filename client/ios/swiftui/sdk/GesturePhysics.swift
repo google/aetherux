@@ -30,12 +30,16 @@ public struct GesturePhysicsSpec: Equatable, Sendable {
   public var rotationKey: String?
   public var minScale: Double?
   public var maxScale: Double?
+  public var minRotation: Double?
+  public var maxRotation: Double?
+  public var transformBehavior: Int32
 
   public init(
     minX: Double? = nil, maxX: Double? = nil, minY: Double? = nil, maxY: Double? = nil,
     behavior: Int32 = 0, coefficient: Double? = nil, snapX: [Double] = [], snapY: [Double] = [],
     releaseSpring: SpringFields? = nil, snapIndexKey: String? = nil, scaleKey: String? = nil,
-    rotationKey: String? = nil, minScale: Double? = nil, maxScale: Double? = nil
+    rotationKey: String? = nil, minScale: Double? = nil, maxScale: Double? = nil,
+    minRotation: Double? = nil, maxRotation: Double? = nil, transformBehavior: Int32 = 0
   ) {
     self.minX = minX
     self.maxX = maxX
@@ -51,6 +55,9 @@ public struct GesturePhysicsSpec: Equatable, Sendable {
     self.rotationKey = rotationKey
     self.minScale = minScale
     self.maxScale = maxScale
+    self.minRotation = minRotation
+    self.maxRotation = maxRotation
+    self.transformBehavior = transformBehavior
   }
 
   /// Whether any drag limit is set.
@@ -105,7 +112,10 @@ extension UpbNode {
       scaleKey: nonEmpty(gestureScaleKey(vp: vp)),
       rotationKey: nonEmpty(gestureRotationKey(vp: vp)),
       minScale: hasGestureMinScale(vp: vp) ? Double(gestureMinScale(vp: vp)) : nil,
-      maxScale: hasGestureMaxScale(vp: vp) ? Double(gestureMaxScale(vp: vp)) : nil)
+      maxScale: hasGestureMaxScale(vp: vp) ? Double(gestureMaxScale(vp: vp)) : nil,
+      minRotation: hasGestureMinRotation(vp: vp) ? Double(gestureMinRotation(vp: vp)) : nil,
+      maxRotation: hasGestureMaxRotation(vp: vp) ? Double(gestureMaxRotation(vp: vp)) : nil,
+      transformBehavior: gestureTransformBehavior(vp: vp))
     guard spec.settlesOnRelease || spec.hasPinchOrRotation || spec.snapIndexKey != nil else {
       return nil
     }
@@ -137,14 +147,30 @@ public enum GesturePhysics {
   }
 
   /// The presented value of a drag whose unbounded value is `raw` (§31.2).
+  /// The rubber band's dimension (§31.2): the node's size along the axis measured at drag start,
+  /// else the bounds' span, else the default.
+  public static func rubberBandDimension(measured: Double?, min lo: Double?, max hi: Double?)
+    -> Double
+  {
+    if let measured, measured.isFinite, measured >= 1 { return measured }
+    if let lo, let hi, hi - lo >= 1 { return hi - lo }
+    return defaultRubberBandDimension
+  }
+
   public static func applyBounds(
     _ raw: Double, min lo: Double?, max hi: Double?, behavior: Int32, coefficient: Double?,
-    material: Bool = false
+    material: Bool = false, dimension: Double? = nil
   ) -> Double {
-    let rubber = isRubberBand(behavior, material: material)
+    bounded(
+      raw, min: lo, max: hi, rubber: isRubberBand(behavior, material: material),
+      coefficient: coefficient, dimension: rubberBandDimension(measured: dimension, min: lo, max: hi))
+  }
+
+  static func bounded(
+    _ raw: Double, min lo: Double?, max hi: Double?, rubber: Bool, coefficient: Double?,
+    dimension d: Double
+  ) -> Double {
     let c = coefficient.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? defaultRubberBandCoefficient
-    var d = defaultRubberBandDimension
-    if let lo, let hi, hi - lo >= 1 { d = hi - lo }
     func band(_ x: Double) -> Double { (1 - 1 / (x * c / d + 1)) * d }
     if let lo, raw < lo { return rubber ? lo - band(lo - raw) : lo }
     if let hi, raw > hi { return rubber ? hi + band(raw - hi) : hi }
@@ -202,5 +228,48 @@ public enum GesturePhysics {
     if let hi { s = Swift.min(s, hi) }
     if let lo { s = Swift.max(s, lo) }
     return s
+  }
+
+  public static let scaleRubberBandDimension = log(2.0)
+  public static let rotationRubberBandDimension = 90.0
+
+  /// Whether `transform_behavior` rubber-bands pinch and rotation (§31.4): only an explicit clamp
+  /// clamps, in either family, as both platforms' photo viewers over-scale and spring back.
+  public static func isTransformRubberBand(_ behavior: Int32) -> Bool { behavior != clamp }
+
+  /// A pinch's presented scale (§31.4), rubber-banded in log space.
+  public static func boundedScale(
+    start: Double, gestureScale: Double, min lo: Double?, max hi: Double?, behavior: Int32
+  ) -> Double {
+    let s = start * gestureScale
+    if !isTransformRubberBand(behavior) {
+      return pinchScale(start: start, gestureScale: gestureScale, min: lo, max: hi)
+    }
+    if s.isNaN || s <= 0 { return lo ?? s }
+    let llo = lo.flatMap { $0 > 0 ? log($0) : nil }
+    let lhi = hi.flatMap { $0 > 0 ? log($0) : nil }
+    var d = scaleRubberBandDimension
+    if let llo, let lhi, lhi - llo > 1e-6 { d = lhi - llo }
+    return exp(bounded(log(s), min: llo, max: lhi, rubber: true, coefficient: nil, dimension: d))
+  }
+
+  /// A rotation's presented angle in degrees (§31.4).
+  public static func boundedRotation(
+    start: Double, gestureDegrees: Double, min lo: Double?, max hi: Double?, behavior: Int32
+  ) -> Double {
+    var d = rotationRubberBandDimension
+    if let lo, let hi, hi - lo >= 1 { d = hi - lo }
+    return bounded(
+      start + gestureDegrees, min: lo, max: hi, rubber: isTransformRubberBand(behavior),
+      coefficient: nil, dimension: d)
+  }
+
+  /// The limit a pinch or rotation springs back to, or `nil` (§31.4).
+  public static func transformSettleTarget(_ value: Double, min lo: Double?, max hi: Double?)
+    -> Double?
+  {
+    if let lo, value < lo { return lo }
+    if let hi, value > hi { return hi }
+    return nil
   }
 }

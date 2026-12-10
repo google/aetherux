@@ -1605,11 +1605,21 @@ fn apply_modifier_step(
             }
         }
         // Gesture physics (STATE_SEMANTICS.md §31).
-        "dragBounds" | "snapPoints" | "releaseSpring" => {
+        "dragBounds" | "snapPoints" | "releaseSpring" | "transformBounds" => {
             crate::lower::gestures::lower_physics_modifier(name, args, ctx, out);
         }
         "transformable" => {
             crate::lower::gestures::lower_transformable(args, ctx, hooks, out);
+        }
+        "anchoredDraggable" => {
+            crate::lower::gestures::lower_anchored_draggable(args, hooks, out);
+        }
+        // Once when the fingers lift, with `$event.scale` / `rotation` / `focalX` / `focalY`.
+        "onPinchEnd" | "onRotateEnd" => {
+            if let Some(act) = extract_action_arg(args, trailing_lambda) {
+                let handler = lower_action_handler(&act, name, ctx, hooks);
+                out.attrs.push((name.to_string(), format!("{{{handler}}}")));
+            }
         }
         "pointerInput" => {
             if let Some(tl) = trailing_lambda {

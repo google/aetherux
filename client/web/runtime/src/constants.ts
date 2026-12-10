@@ -214,6 +214,8 @@ export const enum AE {
   ATTR_DRAG_Y = 'ae-drag-y',
   ATTR_GESTURE = 'ae-gesture',
   ATTR_DRAG_END = 'ae-drag-end',
+  ATTR_PINCH_END = 'ae-pinch-end',
+  ATTR_ROTATE_END = 'ae-rotate-end',
   ATTR_DRAG_ENTER = 'ae-drag-enter',
   ATTR_DRAG_OVER = 'ae-drag-over',
   ATTR_DRAG_LEAVE = 'ae-drag-leave',

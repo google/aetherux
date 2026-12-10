@@ -2155,6 +2155,7 @@ internal fun rememberDecoratedNodeModifiers(
       hasDragStartAction = pointerDragStartAction,
       hasDragEndAction = pointerDragEndAction,
       physics = if (hasGesturesOrDrag && !isInert) node.gesturePhysicsSpec(styleVp) else null,
+      hasTransformEndAction = (actionMask and CANVAS_ACTION_ON_TRANSFORM_END) != 0,
       hasTapAction = hasTapAction,
       hasDoubleTapAction = hasDoubleTapAction,
       hasLongPressAction = hasLongPressAction,

@@ -29,6 +29,8 @@ import sys
 
 RUBBER_BAND_COEFFICIENT = 0.55
 RUBBER_BAND_DEFAULT_DIMENSION = 400.0
+SCALE_RUBBER_BAND_DIMENSION = math.log(2)
+ROTATION_RUBBER_BAND_DIMENSION = 90.0
 APPLE_DECELERATION_RATE = 0.998
 MATERIAL_SCROLL_FRICTION = 0.015
 MATERIAL_INFLEXION = 0.35
@@ -72,19 +74,65 @@ def rubber(behavior, family):
   return family == 'apple'
 
 
-def bounded(value, lo, hi, behavior, coefficient, family):
+def band_dimension(measured, lo, hi):
+  if measured is not None and measured >= 1:
+    return measured
+  if lo is not None and hi is not None and hi - lo >= 1:
+    return hi - lo
+  return RUBBER_BAND_DEFAULT_DIMENSION
+
+
+def bounded(value, lo, hi, behavior, coefficient, family, measured=None):
+  return bounded_with(value, lo, hi, rubber(behavior, family), coefficient,
+                      band_dimension(measured, lo, hi))
+
+
+def bounded_with(value, lo, hi, is_rubber, coefficient, d):
   c = coefficient if coefficient and coefficient > 0 else RUBBER_BAND_COEFFICIENT
-  d = (hi - lo) if lo is not None and hi is not None and hi - lo >= 1 else (
-      RUBBER_BAND_DEFAULT_DIMENSION)
 
   def band(x):
     return (1 - 1 / (x * c / d + 1)) * d
 
   if lo is not None and value < lo:
-    return lo - band(lo - value) if rubber(behavior, family) else lo
+    return lo - band(lo - value) if is_rubber else lo
   if hi is not None and value > hi:
-    return hi + band(value - hi) if rubber(behavior, family) else hi
+    return hi + band(value - hi) if is_rubber else hi
   return value
+
+
+def transform_rubber(behavior):
+  # Both families' photo viewers over-scale and spring back (iOS Photos;
+  # Android's Google Photos and PhotoView): only an explicit CLAMP clamps.
+  return behavior != CLAMP
+
+
+def bounded_scale(start, gesture, lo, hi, behavior):
+  s = start * gesture
+  if not transform_rubber(behavior):
+    if hi is not None:
+      s = min(s, hi)
+    if lo is not None:
+      s = max(s, lo)
+    return s
+  llo = math.log(lo) if lo else None
+  lhi = math.log(hi) if hi else None
+  d = (lhi - llo) if llo is not None and lhi is not None and lhi - llo > 1e-6 else (
+      SCALE_RUBBER_BAND_DIMENSION)
+  return math.exp(bounded_with(math.log(s), llo, lhi, True, None, d))
+
+
+def bounded_rotation(start, delta, lo, hi, behavior):
+  d = (hi - lo) if lo is not None and hi is not None and hi - lo >= 1 else (
+      ROTATION_RUBBER_BAND_DIMENSION)
+  return bounded_with(start + delta, lo, hi, transform_rubber(behavior), None, d)
+
+
+def settle(value, lo, hi):
+  if lo is not None and value < lo:
+    return lo
+  if hi is not None and value > hi:
+    return hi
+  return None
 
 
 def release(pos, vel, snaps, lo, hi, family):
@@ -120,6 +168,30 @@ BOUNDS = [
     (500.0, None, 200.0, PLATFORM_DEFAULT, None),
     (-10.0, 0.0, 0.0, RUBBER_BAND, None),
     (50.0, None, None, RUBBER_BAND, None),
+    # Measured node size along the axis (the rubber band's dimension).
+    (-40.0, 0.0, 300.0, RUBBER_BAND, None, 120.0),
+    (-40.0, 0.0, None, RUBBER_BAND, None, 120.0),
+    (380.0, 0.0, 300.0, PLATFORM_DEFAULT, None, 900.0),
+    # Below 1 dp the measurement falls back to the span.
+    (-40.0, 0.0, 300.0, RUBBER_BAND, None, 0.5),
+]
+
+# (kind, start, gesture delta, min, max, transform behavior)
+TRANSFORM = [
+    ('scale', 1.0, 2.0, 0.5, 4.0, PLATFORM_DEFAULT),
+    ('scale', 1.0, 6.0, 0.5, 4.0, PLATFORM_DEFAULT),
+    ('scale', 1.0, 6.0, 0.5, 4.0, UNSPECIFIED),
+    ('scale', 1.0, 6.0, 0.5, 4.0, CLAMP),
+    ('scale', 1.0, 0.2, 0.5, 4.0, RUBBER_BAND),
+    ('scale', 1.0, 0.2, 0.5, 4.0, CLAMP),
+    ('scale', 2.0, 3.0, 1.0, None, PLATFORM_DEFAULT),
+    ('scale', 1.0, 0.5, 1.0, None, PLATFORM_DEFAULT),
+    ('scale', 1.0, 3.0, None, None, PLATFORM_DEFAULT),
+    ('rotation', 0.0, 30.0, -45.0, 45.0, PLATFORM_DEFAULT),
+    ('rotation', 0.0, 80.0, -45.0, 45.0, PLATFORM_DEFAULT),
+    ('rotation', 10.0, -80.0, -45.0, 45.0, CLAMP),
+    ('rotation', 0.0, 120.0, None, 90.0, RUBBER_BAND),
+    ('rotation', 0.0, 400.0, None, None, PLATFORM_DEFAULT),
 ]
 
 PROJECTION = [
@@ -164,6 +236,8 @@ def main():
           'release cases must choose the same snap point in both families.',
       'constants': {
           'rubber_band_coefficient': RUBBER_BAND_COEFFICIENT,
+          'scale_rubber_band_dimension': r6(SCALE_RUBBER_BAND_DIMENSION),
+          'rotation_rubber_band_dimension': ROTATION_RUBBER_BAND_DIMENSION,
           'rubber_band_default_dimension': RUBBER_BAND_DEFAULT_DIMENSION,
           'apple_deceleration_rate': APPLE_DECELERATION_RATE,
           'material_scroll_friction': MATERIAL_SCROLL_FRICTION,
@@ -178,14 +252,22 @@ def main():
           'flutter_macos': 'apple',
       },
       'default_bounds_behavior': {'material': 'clamp', 'apple': 'rubber_band'},
-      'tolerance': {'position': 0.01, 'projection': 0.5},
+      'default_transform_behavior': {
+          'material': 'rubber_band',
+          'apple': 'rubber_band'
+      },
+      'tolerance': {'position': 0.01, 'projection': 0.5, 'transform': 1e-4},
       'bounds': [],
       'projection': [],
       'release': [],
       'pinch': [],
+      'transform': [],
   }
-  for value, lo, hi, behavior, coeff in BOUNDS:
+  for value, lo, hi, behavior, coeff, *measured in BOUNDS:
+    dim = measured[0] if measured else None
     case = {'value': value, 'behavior': behavior}
+    if dim is not None:
+      case['dimension'] = dim
     if lo is not None:
       case['min'] = lo
     if hi is not None:
@@ -193,7 +275,7 @@ def main():
     if coeff is not None:
       case['coefficient'] = coeff
     case['expected'] = {
-        f: r6(bounded(value, lo, hi, behavior, coeff, f)) for f in FAMILIES
+        f: r6(bounded(value, lo, hi, behavior, coeff, f, dim)) for f in FAMILIES
     }
     out['bounds'].append(case)
   for pos, vel in PROJECTION:
@@ -228,6 +310,20 @@ def main():
       case['max'] = hi
     case['expected'] = r6(s)
     out['pinch'].append(case)
+  for kind, start, delta, lo, hi, behavior in TRANSFORM:
+    case = {'kind': kind, 'start': start, 'delta': delta, 'behavior': behavior}
+    if lo is not None:
+      case['min'] = lo
+    if hi is not None:
+      case['max'] = hi
+    fn = bounded_scale if kind == 'scale' else bounded_rotation
+    value = fn(start, delta, lo, hi, behavior)
+    target = settle(value, lo, hi)
+    # Both families resolve the platform default to a rubber band.
+    case['expected'] = {
+        f: {'value': r6(value), 'settle': target} for f in FAMILIES
+    }
+    out['transform'].append(case)
   text = json.dumps(out, indent=2, ensure_ascii=False) + '\n'
   if len(sys.argv) > 1:
     with open(sys.argv[1], 'w', encoding='utf-8') as f:

@@ -1202,6 +1202,18 @@ fn build_node_from_json(spec: &Value) -> lp::UINode {
         if let Some(dyk) = g_obj.get("drag_y_key").and_then(Value::as_str) {
             gc.set_drag_y_key(dyk);
         }
+        if let Some(sk) = g_obj.get("scale_key").and_then(Value::as_str) {
+            gc.set_scale_key(sk);
+        }
+        if let Some(rk) = g_obj.get("rotation_key").and_then(Value::as_str) {
+            gc.set_rotation_key(rk);
+        }
+        if let Some(v) = g_obj.get("min_scale").and_then(Value::as_f64) {
+            gc.set_min_scale(v as f32);
+        }
+        if let Some(v) = g_obj.get("max_scale").and_then(Value::as_f64) {
+            gc.set_max_scale(v as f32);
+        }
         node.set_gesture(gc);
     }
     if let Some(lm) = spec.get("list_marker").and_then(Value::as_object) {

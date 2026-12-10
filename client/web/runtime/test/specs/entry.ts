@@ -35,6 +35,7 @@ import './mcp_app_host_spec';
 import './media_session_spec';
 import './notifications_spec';
 import './offline_queue_spec';
+import './pinch_end_spec';
 import './playback_spec';
 import './qr_decoder_spec';
 import './route_document_spec';

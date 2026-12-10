@@ -306,6 +306,8 @@ fn is_builtin_compose_call_name(name: &str) -> bool {
             | "Image"
             | "Canvas"
             | "FocusRequester"
+            | "AnchoredDraggableState"
+            | "DraggableAnchors"
             | "Path"
             | "Offset"
             | "Size"

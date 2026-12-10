@@ -46,6 +46,7 @@ import 'dart:io';
 
 import 'package:aether_flutter_devtools/aether_flutter_devtools.dart';
 import 'package:aether_flutter/aether_flutter.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -720,6 +721,7 @@ void main() {
             behavior: (c['behavior']! as num).toInt(),
             coefficient: od(c['coefficient']),
             apple: apple,
+            dimension: od(c['dimension']),
           );
           final want = d((c['expected']! as Map<String, Object?>)[name]);
           expect(got, closeTo(want, d(tol['position'])), reason: '$c $name');
@@ -780,6 +782,74 @@ void main() {
           ),
           closeTo(d(c['expected']), 1e-9),
         );
+      }
+      for (final raw in v['transform']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        for (final (name, _) in families) {
+          final behavior = (c['behavior']! as num).toInt();
+          final got = c['kind'] == 'scale'
+              ? GesturePhysics.boundedScale(
+                  d(c['start']),
+                  d(c['delta']),
+                  min: od(c['min']),
+                  max: od(c['max']),
+                  behavior: behavior,
+                )
+              : GesturePhysics.boundedRotation(
+                  d(c['start']),
+                  d(c['delta']),
+                  min: od(c['min']),
+                  max: od(c['max']),
+                  behavior: behavior,
+                );
+          final want =
+              (c['expected']! as Map<String, Object?>)[name]!
+                  as Map<String, Object?>;
+          expect(
+            got,
+            closeTo(d(want['value']), d(tol['transform'])),
+            reason: '$c $name',
+          );
+          expect(
+            GesturePhysics.transformSettleTarget(
+              got,
+              min: od(c['min']),
+              max: od(c['max']),
+            ),
+            od(want['settle']),
+            reason: '$c $name',
+          );
+        }
+      }
+    });
+
+    test('fling projection matches Flutter\'s own scroll simulations', () {
+      // §31.3: the shared formula against the native fling helpers, so a
+      // drift in either shows up here. Clamping (Android) is Android's spline
+      // decay; Bouncing (iOS) is UIScrollView's 0.998/ms deceleration.
+      for (final v in <double>[300, 1000, 3000, 8000]) {
+        final clamping = ClampingScrollSimulation(position: 0, velocity: v);
+        final material = GesturePhysics.flingDistance(v, apple: false);
+        // ignore: avoid_print
+        print(
+          'FLING material v=$v shared=${material.toStringAsFixed(2)} '
+          'flutter=${clamping.x(60).toStringAsFixed(2)}',
+        );
+        expect(clamping.x(60), closeTo(material, material.abs() * 0.02 + 1));
+        final bouncing = BouncingScrollSimulation(
+          position: 0,
+          velocity: v,
+          leadingExtent: -1e9,
+          trailingExtent: 1e9,
+          spring: SpringDescription.withDampingRatio(mass: 0.5, stiffness: 100),
+        );
+        final apple = GesturePhysics.flingDistance(v, apple: true);
+        // ignore: avoid_print
+        print(
+          'FLING apple v=$v shared=${apple.toStringAsFixed(2)} '
+          'flutter=${bouncing.x(60).toStringAsFixed(2)}',
+        );
+        expect(bouncing.x(60), closeTo(apple, apple.abs() * 0.02 + 1));
       }
     });
 
@@ -1623,6 +1693,99 @@ void main() {
           greaterThan(50.0),
         );
         expect(ctrl.stateStore.getString('swipe_dir'), 'down');
+      },
+    );
+
+    testWidgets(
+      'pinch end actions run once, pinch then rotate, when the last pointer lifts',
+      (tester) async {
+        final ctrl = RuntimeController();
+        addTearDown(ctrl.dispose);
+
+        _loadSpec(ctrl, <String, Object?>{
+          'root': <String, Object?>{
+            'id': 'root',
+            'type': 'BOX',
+            'style': <String, Object?>{'width': '360px', 'height': '400px'},
+            'children': <Object?>[
+              <String, Object?>{
+                'id': 'photo',
+                'type': 'BOX',
+                'gesture': <String, Object?>{
+                  'scale_key': 'zoom',
+                  'min_scale': 1,
+                  'max_scale': 4,
+                },
+                'style': <String, Object?>{'width': '300px', 'height': '300px'},
+                'actions': <Object?>[
+                  <String, Object?>{
+                    'trigger': 'onPinchEnd',
+                    'commands': <Object?>[
+                      <String, Object?>{
+                        'kind': 'set_state',
+                        'key': 'pinch_end',
+                        'value_expr': <String, Object?>{
+                          'select': <String, Object?>{
+                            'operand': <String, Object?>{'ident': r'$event'},
+                            'field': 'type',
+                          },
+                        },
+                      },
+                    ],
+                  },
+                  <String, Object?>{
+                    'trigger': 'onRotateEnd',
+                    'commands': <Object?>[
+                      <String, Object?>{
+                        'kind': 'set_state',
+                        'key': 'rotate_end',
+                        'value_expr': <String, Object?>{
+                          'select': <String, Object?>{
+                            'operand': <String, Object?>{'ident': r'$event'},
+                            'field': 'type',
+                          },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        });
+
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
+        await tester.pump();
+
+        final center = tester.getCenter(
+          find.byKey(ctrl.globalKeyForId('photo')),
+        );
+        final a = await tester.startGesture(center - const Offset(20, 0));
+        final b = await tester.startGesture(center + const Offset(20, 0));
+        await tester.pump();
+        for (var i = 1; i <= 5; i++) {
+          await a.moveTo(center - Offset(20.0 + 12 * i, 0));
+          await b.moveTo(center + Offset(20.0 + 12 * i, 0));
+          await tester.pump();
+        }
+        expect(
+          double.parse(ctrl.stateStore.getString('zoom') ?? '0'),
+          closeTo(4, 0.05),
+        );
+
+        await b.up();
+        await tester.pump();
+        expect(ctrl.stateStore.getString('pinch_end'), isNull);
+        expect(ctrl.stateStore.getString('rotate_end'), isNull);
+
+        await a.up();
+        await tester.pumpAndSettle();
+        expect(ctrl.stateStore.getString('pinch_end'), 'onPinchEnd');
+        expect(ctrl.stateStore.getString('rotate_end'), 'onRotateEnd');
+        expect(
+          double.parse(ctrl.stateStore.getString('zoom') ?? '0'),
+          closeTo(4, 1e-6),
+        );
       },
     );
 

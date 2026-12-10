@@ -538,6 +538,7 @@ Numbers are doubles, lengths are in dp, and offsets run along the logical axis.
 | `onKeyDown`, `onEnter` | `key` |
 | `onAnimationComplete` | `progress` (normalized `[0, 1]`), `playing` (bool) |
 | `onDragEnd`, `onSwipe` | the drag (`dx`, `dy`, `velocityX`, `velocityY` in dp/s, `direction`, ...); plus `snapIndex` when the release settles on a snap point (§31.3) |
+| `onPinchEnd`, `onRotateEnd` | once each, in that order, when the last pointer lifts: `scale`, `rotation` (degrees; the values the keys settle on), `focalX`, `focalY` (node-local dp) (§31.4) |
 
 ## 11. Visibility
 
@@ -1972,8 +1973,10 @@ each in both platform families. The family is the client's spring family
    at it (`BOUNDS_BEHAVIOR_CLAMP`) or rubber-bands
    (`BOUNDS_BEHAVIOR_RUBBER_BAND`): an overshoot `x` presents as
    `(1 − 1 / (x·c / d + 1))·d`, UIScrollView's formula, with `c` the
-   `rubber_band_coefficient` (default 0.55) and `d` the bounds' span when both
-   limits are set and at least 1 dp apart, else 400 dp. `UNSPECIFIED` and
+   `rubber_band_coefficient` (default 0.55) and `d` the node's laid-out size
+   along the axis, measured when the drag starts. Headless replay, which
+   measures no layout, uses the bounds' span when both limits are set and at
+   least 1 dp apart, else 400 dp (`rubber_band_dimension`). `UNSPECIFIED` and
    `PLATFORM_DEFAULT` rubber-band in the Apple family and clamp in the Material
    family.
 3. **Release.** The release velocity (dp/s, zero when the pointer rested
@@ -1997,20 +2000,58 @@ each in both platform families. The family is the client's spring family
      on the same index in every family (`same_index` vectors).
 4. **Pinch and rotate.** While two or more pointers are down, `scale_key`
    becomes its value at gesture start (default 1) times the gesture's scale,
-   clamped to `[min_scale, max_scale]`, and `rotation_key` its value at
-   gesture start (default 0) plus the gesture's rotation in degrees. A drag on
-   the same node keeps working, so two-finger pan and zoom compose. Scale and
-   rotation stop where the fingers lift.
+   and `rotation_key` its value at gesture start (default 0) plus the
+   gesture's rotation in degrees. A drag on the same node keeps working, so
+   two-finger pan and zoom compose.
+   - **Limits.** Past `[min_scale, max_scale]` or `[min_rotation,
+     max_rotation]` (degrees) the value follows `transform_behavior`:
+     `BOUNDS_BEHAVIOR_CLAMP` stops at the limit; a rubber band resists with
+     the drag formula of §31.2 (coefficient 0.55), in log space for the scale
+     (so zooming in and out resist alike; `d` is the limits' log span, else
+     ln 2) and in degrees for the rotation (`d` is the limits' span, else
+     90°). `UNSPECIFIED` and `PLATFORM_DEFAULT` rubber-band in **both**
+     families: iOS Photos and Android's photo viewers (Google Photos, the
+     common `PhotoView`) both over-scale under the fingers and spring back.
+   - **Settle.** When the last pointer lifts, a value past its limit springs
+     back to the limit on `release_spring` (zero velocity), once per frame; a
+     value within its limits stays. A new pinch stops the spring where it is.
+   - **End events.** The gesture ends when the **last** pointer lifts (lifting
+     one of two fingers ends nothing; a cancelled gesture ends the same way).
+     Then, and only then, `onPinchEnd` runs once and `onRotateEnd` runs once,
+     always both and always in that order, whichever of scale and rotation
+     moved, never per frame. Both get the same `$event.scale` /
+     `$event.rotation` (the values the keys settle on) and `$event.focalX` /
+     `$event.focalY` (the last focal point: the centroid of the pointers,
+     node-local dp, as it was before the fingers began to lift). iOS reads
+     the centroid from `UIPinchGestureRecognizer` /
+     `UIRotationGestureRecognizer` on every supported version.
 5. **Reduced motion.** Under the platform's reduced-motion setting the drag
    still tracks the finger, and a release jumps to its target.
 6. **Source lowering.** TSX: `onPinch={(s) => setScale(s)}` and
    `onRotate={(deg) => setAngle(deg)}` name the scale and rotation keys as
    `onDrag` names the drag keys; `dragBounds={{ minX, maxX, minY, maxY,
    behavior }}`, `snapPointsX` / `snapPointsY`, `snapIndexKey`,
-   `releaseSpring` (a `spring(...)` timing) and `minScale` / `maxScale` set the
-   rest. Compose (`detectTransformGestures`, `transformable`,
-   `Modifier.dragBounds` / `snapPoints` / `releaseSpring`), SwiftUI
-   (`MagnifyGesture`, `RotateGesture`, `.dragBounds` / `.snapPoints` /
-   `.releaseSpring`) and Flutter (`GestureDetector(onScaleUpdate:)`,
-   `DragPhysics`) lower to the same attributes.
+   `releaseSpring` (a `spring(...)` timing), `minScale` / `maxScale`,
+   `minRotation` / `maxRotation`, `transformBehavior` and the
+   `onPinchEnd` / `onRotateEnd` handlers set the rest.
+   - Compose: `detectTransformGestures`, `transformable` (`coerceIn` limits),
+     `Modifier.dragBounds` / `snapPoints` / `releaseSpring` /
+     `transformBounds` / `onPinchEnd` / `onRotateEnd`, and
+     `Modifier.anchoredDraggable` on a `remember { AnchoredDraggableState(
+     initialValue, anchors = DraggableAnchors { key at offset }, animationSpec)
+     }`. The anchors become snap points and bounds, the state's offset the
+     drag key `<state>Offset`, `currentValue` / `targetValue` /
+     `settledValue` the snap index `<state>Index` (anchor keys read as their
+     indices), and a spring `animationSpec` the release spring.
+   - SwiftUI: `MagnifyGesture`, `RotateGesture` (`min(max(...))` limits),
+     their `.onEnded` (`onPinchEnd` / `onRotateEnd`, the value read as the end
+     event), and `.dragBounds` / `.snapPoints` / `.releaseSpring` /
+     `.transformBounds`.
+   - Flutter: `GestureDetector(onScaleUpdate:)` (`d.scale` and `d.rotation`,
+     `.clamp` limits; a state assigned the radians `d.rotation` is derived from
+     a degrees key, one assigned `d.rotation * 180 / pi` is the key itself;
+     any other write to a derived radians state is error `AE1107`),
+     `onScaleEnd` (`onPinchEnd`) and `DragPhysics`.
+
+   All of them lower to the same attributes.
 

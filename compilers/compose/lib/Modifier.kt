@@ -434,6 +434,31 @@ fun Modifier.snapPoints(
 fun Modifier.releaseSpring(spec: androidx.compose.animation.core.AnimationSpec<Float>): Modifier =
   this
 
+/**
+ * Rotation limits (degrees) for this node's `detectTransformGestures` / `transformable` state, and
+ * what a pinch or rotation past its limits does: rubber band (the platform default) and spring back
+ * when the fingers lift, or clamp.
+ */
+fun Modifier.transformBounds(
+  minRotation: Float? = null,
+  maxRotation: Float? = null,
+  behavior: BoundsBehavior = BoundsBehavior.Platform,
+): Modifier = this
+
+/** What a pinch or rotation ended at (STATE_SEMANTICS.md §31.4). */
+class TransformEndEvent(
+  val scale: Float,
+  val rotation: Float,
+  val focalX: Float,
+  val focalY: Float,
+)
+
+/** Runs once when the fingers lift from a pinch, never per frame. */
+fun Modifier.onPinchEnd(action: (TransformEndEvent) -> Unit): Modifier = this
+
+/** Runs once when the fingers lift from a rotation, never per frame. */
+fun Modifier.onRotateEnd(action: (TransformEndEvent) -> Unit): Modifier = this
+
 // =========================================================================
 // ANALYTICS
 // =========================================================================

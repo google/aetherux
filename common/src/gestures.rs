@@ -56,9 +56,14 @@ pub fn is_rubber_band(behavior_code: i32, family: PlatformFamily) -> bool {
     }
 }
 
-/// The rubber band's dimension: the bounds' span when both limits are set and apart, else
-/// [`DEFAULT_RUBBER_BAND_DIMENSION`].
-pub fn rubber_band_dimension(min: Option<f64>, max: Option<f64>) -> f64 {
+/// The rubber band's dimension (§31.2): the node's laid-out size along the axis, measured when
+/// the drag starts, when it is at least 1 dp; else the bounds' span when both limits are set and
+/// apart; else [`DEFAULT_RUBBER_BAND_DIMENSION`]. The fallbacks are for headless replay, where no
+/// layout is measured.
+pub fn rubber_band_dimension(measured: Option<f64>, min: Option<f64>, max: Option<f64>) -> f64 {
+    if let Some(d) = measured.filter(|d| d.is_finite() && *d >= 1.0) {
+        return d;
+    }
     match (min, max) {
         (Some(lo), Some(hi)) if hi - lo >= 1.0 => hi - lo,
         _ => DEFAULT_RUBBER_BAND_DIMENSION,
@@ -72,20 +77,34 @@ pub fn rubber_band(overshoot: f64, coefficient: f64, dimension: f64) -> f64 {
 }
 
 /// The presented value of a drag whose unbounded value is `raw` (§31.2). An unset limit is open.
-/// A non-positive or non-finite coefficient is the default.
+/// A non-positive or non-finite coefficient is the default. `dimension` is the node's measured
+/// size along the axis (see [`rubber_band_dimension`]).
+#[allow(clippy::too_many_arguments)]
 pub fn apply_bounds(
     raw: f64,
     min: Option<f64>,
     max: Option<f64>,
     behavior_code: i32,
     coefficient: Option<f64>,
+    dimension: Option<f64>,
     family: PlatformFamily,
 ) -> f64 {
     let rubber = is_rubber_band(behavior_code, family);
+    bounded(raw, min, max, rubber, coefficient, rubber_band_dimension(dimension, min, max))
+}
+
+/// `raw` within `[min, max]`: clamped, or rubber-banded with `coefficient` over `dimension`.
+fn bounded(
+    raw: f64,
+    min: Option<f64>,
+    max: Option<f64>,
+    rubber: bool,
+    coefficient: Option<f64>,
+    d: f64,
+) -> f64 {
     let c = coefficient
         .filter(|c| c.is_finite() && *c > 0.0)
         .unwrap_or(DEFAULT_RUBBER_BAND_COEFFICIENT);
-    let d = rubber_band_dimension(min, max);
     if let Some(lo) = min {
         if raw < lo {
             return if rubber { lo - rubber_band(lo - raw, c, d) } else { lo };
@@ -180,6 +199,74 @@ pub fn pinch_scale(start: f64, gesture_scale: f64, min: Option<f64>, max: Option
     s
 }
 
+/// The scale rubber band's dimension when the limits do not give one: one doubling, in log space.
+pub const SCALE_RUBBER_BAND_DIMENSION: f64 = std::f64::consts::LN_2;
+/// The rotation rubber band's dimension, in degrees, when the limits do not give one.
+pub const ROTATION_RUBBER_BAND_DIMENSION: f64 = 90.0;
+
+/// Whether `transform_behavior` resolves to a rubber band for pinch and rotation (§31.4):
+/// explicit values win; unset and platform default rubber-band in both families, because both
+/// platforms' photo viewers over-scale under the fingers and spring back into the limits (iOS
+/// Photos; Android's Google Photos and the common `PhotoView`).
+pub fn is_transform_rubber_band(behavior_code: i32, _family: PlatformFamily) -> bool {
+    behavior_code != behavior::CLAMP
+}
+
+/// A pinch's presented scale (§31.4): the start scale times the gesture's, past a limit clamped
+/// or rubber-banded in log space (so zooming in and out resist alike). The band's dimension is
+/// the limits' log span, else [`SCALE_RUBBER_BAND_DIMENSION`].
+pub fn bounded_scale(
+    start: f64,
+    gesture_scale: f64,
+    min: Option<f64>,
+    max: Option<f64>,
+    behavior_code: i32,
+    family: PlatformFamily,
+) -> f64 {
+    let s = start * gesture_scale;
+    if !is_transform_rubber_band(behavior_code, family) {
+        return pinch_scale(start, gesture_scale, min, max);
+    }
+    let ln = |v: Option<f64>| v.filter(|v| *v > 0.0).map(f64::ln);
+    let (lo, hi) = (ln(min), ln(max));
+    if s.is_nan() || s <= 0.0 {
+        return min.unwrap_or(s);
+    }
+    let d = match (lo, hi) {
+        (Some(lo), Some(hi)) if hi - lo > 1e-6 => hi - lo,
+        _ => SCALE_RUBBER_BAND_DIMENSION,
+    };
+    bounded(s.ln(), lo, hi, true, None, d).exp()
+}
+
+/// A rotation's presented angle in degrees (§31.4): the start angle plus the gesture's, past a
+/// limit clamped or rubber-banded. The band's dimension is the limits' span, else
+/// [`ROTATION_RUBBER_BAND_DIMENSION`].
+pub fn bounded_rotation(
+    start: f64,
+    gesture_degrees: f64,
+    min: Option<f64>,
+    max: Option<f64>,
+    behavior_code: i32,
+    family: PlatformFamily,
+) -> f64 {
+    let rubber = is_transform_rubber_band(behavior_code, family);
+    let d = match (min, max) {
+        (Some(lo), Some(hi)) if hi - lo >= 1.0 => hi - lo,
+        _ => ROTATION_RUBBER_BAND_DIMENSION,
+    };
+    bounded(start + gesture_degrees, min, max, rubber, None, d)
+}
+
+/// Where a pinch or rotation springs back to when the fingers lift (§31.4): the nearest limit
+/// when the value is past one, else `None` (it stays).
+pub fn transform_settle_target(value: f64, min: Option<f64>, max: Option<f64>) -> Option<f64> {
+    if let Some(lo) = min.filter(|lo| value < *lo) {
+        return Some(lo);
+    }
+    max.filter(|hi| value > *hi)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,6 +312,7 @@ mod tests {
                     opt(case, "max"),
                     case["behavior"].as_i64().unwrap() as i32,
                     opt(case, "coefficient"),
+                    opt(case, "dimension"),
                     family,
                 );
                 let want = case["expected"][name].as_f64().unwrap();
@@ -310,12 +398,40 @@ mod tests {
     }
 
     #[test]
+    fn transform_vectors() {
+        let v = vectors();
+        let tol = v["tolerance"]["transform"].as_f64().unwrap();
+        for case in v["transform"].as_array().unwrap() {
+            for (family, name) in families() {
+                let (start, delta) =
+                    (case["start"].as_f64().unwrap(), case["delta"].as_f64().unwrap());
+                let (min, max) = (opt(case, "min"), opt(case, "max"));
+                let behavior = case["behavior"].as_i64().unwrap() as i32;
+                let got = if case["kind"] == "scale" {
+                    bounded_scale(start, delta, min, max, behavior, family)
+                } else {
+                    bounded_rotation(start, delta, min, max, behavior, family)
+                };
+                let want = &case["expected"][name];
+                let value = want["value"].as_f64().unwrap();
+                assert!(close(got, value, tol), "{case} {name}: {got} != {value}");
+                let settle = transform_settle_target(got, min, max);
+                assert_eq!(settle.is_some(), !want["settle"].is_null(), "{case} {name}");
+                if let Some(t) = settle {
+                    assert!(close(t, want["settle"].as_f64().unwrap(), tol), "{case} {name}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rubber_band_resists_more_the_further_it_goes() {
         let a = apply_bounds(
             -50.0,
             Some(0.0),
             Some(300.0),
             behavior::RUBBER_BAND,
+            None,
             None,
             PlatformFamily::Material,
         );
@@ -324,6 +440,7 @@ mod tests {
             Some(0.0),
             Some(300.0),
             behavior::RUBBER_BAND,
+            None,
             None,
             PlatformFamily::Material,
         );
@@ -334,6 +451,7 @@ mod tests {
                 Some(0.0),
                 None,
                 behavior::PLATFORM_DEFAULT,
+                None,
                 None,
                 PlatformFamily::Material
             ),

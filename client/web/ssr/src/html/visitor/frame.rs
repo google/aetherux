@@ -1180,6 +1180,12 @@ impl<'a> SinglePassVisitor<'a> {
                     TRIGGER_DRAG_END => {
                         action_attr.push_str(&format!(" {}=\"{}\"", ATTR_DRAG_END, hash));
                     }
+                    TRIGGER_PINCH_END => {
+                        action_attr.push_str(&format!(" {}=\"{}\"", ATTR_PINCH_END, hash));
+                    }
+                    TRIGGER_ROTATE_END => {
+                        action_attr.push_str(&format!(" {}=\"{}\"", ATTR_ROTATE_END, hash));
+                    }
                     TRIGGER_DRAG_ENTER => {
                         action_attr.push_str(&format!(" {}=\"{}\"", ATTR_DRAG_ENTER, hash));
                     }

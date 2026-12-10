@@ -1018,6 +1018,16 @@ impl ExprLowerContext {
                     let elems: Vec<String> = nums.into_iter().map(|n| n.to_string()).collect();
                     return format!("[{}]", elems.join(", "));
                 }
+                // An aliased zero-argument method (`state.requireOffset()`) reads its alias.
+                if let (Expr::Member { target, name, .. }, true, None) =
+                    (callee.as_ref(), args.is_empty(), trailing_lambda)
+                {
+                    if let Expr::Ident(t_ident, _) = target.as_ref() {
+                        if let Some(mapped) = self.aliases.get(&format!("{t_ident}.{name}()")) {
+                            return mapped.clone();
+                        }
+                    }
+                }
                 // 1. Check comprehension methods (`.filter { ... }`, `.map { ... }`, etc.)
                 if let Expr::Member { target, null_safe, name, .. } = callee.as_ref() {
                     if let Some(comp) = try_lower_comprehension(

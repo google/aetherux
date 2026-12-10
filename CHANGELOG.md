@@ -62,6 +62,17 @@ tagging.
     `.onScrollGeometryChange` in SwiftUI, and a `ScrollController` listener in
     Flutter. Bindings that read it must be paint-only (`AE1106`). `aether_sim`
     replays `scroll <id> <offset> [<extent>]` steps.
+*   Gestures polish (STATE_SEMANTICS.md §31): a drag's rubber band stretches
+    over the node's measured size; pinch and rotation get limits
+    (`min_rotation` / `max_rotation`) and `transform_behavior`, rubber-banding
+    past them and springing back when the fingers lift by default (as both
+    platforms' photo viewers do); when the last finger lifts `onPinchEnd` then
+    `onRotateEnd` run once each with `$event.scale` / `rotation` / `focalX` /
+    `focalY` (the pointers' centroid). iOS pinches and rotates through
+    `UIPinchGestureRecognizer` / `UIRotationGestureRecognizer`, so the focal
+    point is live on every supported version. Compose `anchoredDraggable`
+    lowers to snap points and an index key, and Flutter `details.rotation` to
+    the rotation key (writing that radians state anywhere else is `AE1107`).
 
 ## [0.1.0] - 2026-12-05
 

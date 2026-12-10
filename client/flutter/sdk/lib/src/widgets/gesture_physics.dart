@@ -42,6 +42,9 @@ final class GesturePhysicsSpec {
     this.rotationKey = '',
     this.minScale,
     this.maxScale,
+    this.minRotation,
+    this.maxRotation,
+    this.transformBehavior = 0,
   });
 
   final double? minX;
@@ -62,6 +65,9 @@ final class GesturePhysicsSpec {
   final String rotationKey;
   final double? minScale;
   final double? maxScale;
+  final double? minRotation;
+  final double? maxRotation;
+  final int transformBehavior;
 
   /// Whether any drag limit is set.
   bool get hasBounds =>
@@ -134,6 +140,15 @@ final class GesturePhysicsSpec {
       rotationKey: node.gestureRotationKey(vp),
       minScale: opt(node.hasGestureMinScale(vp), node.gestureMinScale(vp)),
       maxScale: opt(node.hasGestureMaxScale(vp), node.gestureMaxScale(vp)),
+      minRotation: opt(
+        node.hasGestureMinRotation(vp),
+        node.gestureMinRotation(vp),
+      ),
+      maxRotation: opt(
+        node.hasGestureMaxRotation(vp),
+        node.gestureMaxRotation(vp),
+      ),
+      transformBehavior: node.gestureTransformBehavior(vp),
     );
     if (!spec.settlesOnRelease &&
         !spec.hasPinchOrRotation &&
@@ -169,6 +184,21 @@ abstract final class GesturePhysics {
         _ => apple,
       };
 
+  /// The rubber band's dimension (§31.2): the node's size along the axis
+  /// measured at drag start, else the bounds' span, else the default.
+  static double rubberBandDimension(
+    double? measured, {
+    double? min,
+    double? max,
+  }) {
+    if (measured != null && measured.isFinite && measured >= 1) {
+      return measured;
+    }
+    return min != null && max != null && max - min >= 1
+        ? max - min
+        : defaultRubberBandDimension;
+  }
+
   /// The presented value of a drag whose unbounded value is [raw] (§31.2).
   static double applyBounds(
     double raw, {
@@ -177,14 +207,27 @@ abstract final class GesturePhysics {
     required int behavior,
     double? coefficient,
     required bool apple,
+    double? dimension,
+  }) => _bounded(
+    raw,
+    min: min,
+    max: max,
+    rubber: isRubberBand(behavior, apple: apple),
+    coefficient: coefficient,
+    d: rubberBandDimension(dimension, min: min, max: max),
+  );
+
+  static double _bounded(
+    double raw, {
+    double? min,
+    double? max,
+    required bool rubber,
+    double? coefficient,
+    required double d,
   }) {
-    final rubber = isRubberBand(behavior, apple: apple);
     final c = coefficient != null && coefficient.isFinite && coefficient > 0
         ? coefficient
         : defaultRubberBandCoefficient;
-    final d = min != null && max != null && max - min >= 1
-        ? max - min
-        : defaultRubberBandDimension;
     double band(double x) => (1 - 1 / (x * c / d + 1)) * d;
     if (min != null && raw < min) {
       return rubber ? min - band(min - raw) : min;
@@ -270,5 +313,70 @@ abstract final class GesturePhysics {
       s = math.max(s, min);
     }
     return s;
+  }
+
+  static final double scaleRubberBandDimension = math.log(2);
+  static const double rotationRubberBandDimension = 90;
+
+  /// Whether `transform_behavior` rubber-bands pinch and rotation (§31.4):
+  /// only an explicit clamp clamps, in either family, as both platforms'
+  /// photo viewers over-scale and spring back.
+  static bool isTransformRubberBand(int behavior) => behavior != clamp;
+
+  /// A pinch's presented scale (§31.4), rubber-banded in log space.
+  static double boundedScale(
+    double start,
+    double gestureScale, {
+    double? min,
+    double? max,
+    required int behavior,
+  }) {
+    final s = start * gestureScale;
+    if (!isTransformRubberBand(behavior)) {
+      return pinchScale(start, gestureScale, min: min, max: max);
+    }
+    if (s.isNaN || s <= 0) {
+      return min ?? s;
+    }
+    final lo = min != null && min > 0 ? math.log(min) : null;
+    final hi = max != null && max > 0 ? math.log(max) : null;
+    final d = lo != null && hi != null && hi - lo > 1e-6
+        ? hi - lo
+        : scaleRubberBandDimension;
+    return math.exp(
+      _bounded(math.log(s), min: lo, max: hi, rubber: true, d: d),
+    );
+  }
+
+  /// A rotation's presented angle in degrees (§31.4).
+  static double boundedRotation(
+    double start,
+    double gestureDegrees, {
+    double? min,
+    double? max,
+    required int behavior,
+  }) => _bounded(
+    start + gestureDegrees,
+    min: min,
+    max: max,
+    rubber: isTransformRubberBand(behavior),
+    d: min != null && max != null && max - min >= 1
+        ? max - min
+        : rotationRubberBandDimension,
+  );
+
+  /// The limit a pinch or rotation springs back to, or `null` (§31.4).
+  static double? transformSettleTarget(
+    double value, {
+    double? min,
+    double? max,
+  }) {
+    if (min != null && value < min) {
+      return min;
+    }
+    if (max != null && value > max) {
+      return max;
+    }
+    return null;
   }
 }

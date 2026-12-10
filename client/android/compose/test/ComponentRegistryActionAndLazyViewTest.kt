@@ -176,6 +176,56 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
     assertThat(stateStore.getState("navigated")).isEqualTo("/docs/getting_started")
   }
 
+  /**
+   * §31.4: lifting one of two fingers ends nothing; when the last pointer lifts a scale past its
+   * limit springs back and `onPinchEnd` and `onRotateEnd` each run once.
+   */
+  @Test
+  fun pinchEndActionsRunOnceWhenTheLastPointerLifts() {
+    val stateStore =
+      render(
+        uiNode("photo", NodeType.NODE_TYPE_TEXT) {
+          it.setTextValue("Photo")
+          it.setLayoutStyle(
+            com.google.aetherux.protocol.LayoutStyle.newBuilder()
+              .setWidth(dpValue(200f))
+              .setHeight(dpValue(200f))
+          )
+          it.setGesture(
+            com.google.aetherux.protocol.GestureConfig.newBuilder()
+              .setScaleKey("zoom")
+              .setMinScale(1f)
+              .setMaxScale(4f)
+              .setTransformBehavior(com.google.aetherux.protocol.BoundsBehavior.BOUNDS_BEHAVIOR_CLAMP)
+          )
+          it.addActions(typedSetState("onPinchEnd", "pinchEnded", "yes"))
+          it.addActions(typedSetState("onRotateEnd", "rotateEnded", "yes"))
+        }
+      )
+    val photo = composeTestRule.onNodeWithText("Photo")
+    photo.performTouchInput {
+      down(0, center - Offset(20f, 0f))
+      down(1, center + Offset(20f, 0f))
+    }
+    composeTestRule.waitForIdle()
+    photo.performTouchInput {
+      moveTo(0, center - Offset(80f, 0f))
+      moveTo(1, center + Offset(80f, 0f))
+    }
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("zoom")?.toDouble()).isWithin(1e-3).of(4.0)
+
+    photo.performTouchInput { up(1) }
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("pinchEnded")).isNull()
+    assertThat(stateStore.getState("rotateEnded")).isNull()
+
+    photo.performTouchInput { up(0) }
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("pinchEnded")).isEqualTo("yes")
+    assertThat(stateStore.getState("rotateEnded")).isEqualTo("yes")
+  }
+
   // The form controls below used to read only the string map. Each test drives the widget's own
   // gesture and asserts the state its typed `onChange` handler was supposed to write, alongside
   // the value the widget itself bound -- the same terminal effects a user would observe.

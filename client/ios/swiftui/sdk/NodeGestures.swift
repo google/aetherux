@@ -481,6 +481,8 @@ struct DragStateKeysModifier: ViewModifier {
   var dispatchEventTrigger: ((String, InteractionEvent, String) -> Void)? = nil
   /// Bounds, snap points, release spring and pinch / rotation keys (STATE_SEMANTICS.md §31).
   var physics: GesturePhysicsSpec? = nil
+  /// The node has `onPinchEnd` / `onRotateEnd` actions (§31.4).
+  var hasTransformEnd: Bool = false
 
   @ViewBuilder
   func body(content: Content) -> some View {
@@ -521,68 +523,75 @@ struct DragStateKeysModifier: ViewModifier {
       key: key, value: value, source: .layoutCommand, stateStore: stateStore, trust: routeTrust)
   }
 
-  /// Pinch and rotate (§31.4): the scale multiplies the key's value at gesture start, within
-  /// `[minScale, maxScale]`; the rotation adds degrees. Simultaneous with the drag, so two-finger
-  /// pan and zoom compose.
+  /// Pinch and rotate (§31.4), run by a `PinchRotateSession`. On iOS the gestures are UIKit's
+  /// `UIPinchGestureRecognizer` and `UIRotationGestureRecognizer`, so the focal point is the live
+  /// centroid of the touches on every version and the session finishes once, when the last finger
+  /// lifts: iOS 18+ attaches them through `UIGestureRecognizerRepresentable`, iOS 16-17 through a
+  /// transparent overlay that never takes a touch itself. Both recognize simultaneously with the
+  /// drag, taps and scrolling, so two-finger pan and zoom compose. Elsewhere (macOS) SwiftUI's
+  /// magnify / rotate gestures drive the same session.
   private struct PinchRotateModifier: ViewModifier {
     let parent: DragStateKeysModifier
-    @State private var startScale: Double? = nil
-    @State private var startRotation: Double? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var session = PinchRotateSession()
 
-    private func pinch(_ magnification: Double) {
-      guard let spec = parent.physics, let key = spec.scaleKey else { return }
-      let start = startScale ?? parent.readNumber(key, 1)
-      startScale = start
-      parent.writeNumber(
-        key,
-        GesturePhysics.pinchScale(
-          start: start, gestureScale: magnification, min: spec.minScale, max: spec.maxScale),
-        decimals: 3)
-    }
+    private var spec: GesturePhysicsSpec { parent.physics ?? GesturePhysicsSpec() }
 
-    private func rotate(_ degrees: Double) {
-      guard let key = parent.physics?.rotationKey else { return }
-      let start = startRotation ?? parent.readNumber(key, 0)
-      startRotation = start
-      parent.writeNumber(key, start + degrees)
+    /// The session, pointed at this render's spec, state store and actions.
+    private func configured() -> PinchRotateSession {
+      let parent = parent
+      session.host = PinchRotateSession.Host(
+        spec: spec, hasTransformEnd: parent.hasTransformEnd, reduceMotion: reduceMotion,
+        read: { key, fallback in parent.readNumber(key, fallback) },
+        write: { key, value, decimals in parent.writeNumber(key, value, decimals: decimals) },
+        dispatch: { trigger, event in parent.dispatchEventTrigger?(trigger, event, "") })
+      return session
     }
 
     @ViewBuilder
     func body(content: Content) -> some View {
-      if let spec = parent.physics, spec.hasPinchOrRotation {
-        if #available(iOS 17.0, macOS 14.0, *) {
-          content
-            .simultaneousGesture(
-              MagnifyGesture()
-                .onChanged { value in
-                  if spec.scaleKey != nil { pinch(Double(value.magnification)) }
-                }
-                .onEnded { _ in startScale = nil }
-            )
-            .simultaneousGesture(
-              RotateGesture()
-                .onChanged { value in
-                  if spec.rotationKey != nil { rotate(value.rotation.degrees) }
-                }
-                .onEnded { _ in startRotation = nil }
-            )
-        } else {
-          content
-            .simultaneousGesture(
-              MagnificationGesture()
-                .onChanged { value in
-                  if spec.scaleKey != nil { pinch(Double(value)) }
-                }
-                .onEnded { _ in startScale = nil }
-            )
-            .simultaneousGesture(
-              RotationGesture()
-                .onChanged { angle in
-                  if spec.rotationKey != nil { rotate(angle.degrees) }
-                }
-                .onEnded { _ in startRotation = nil }
-            )
-        }
+      if spec.hasPinchOrRotation || parent.hasTransformEnd {
+        let session = configured()
+        #if os(iOS)
+          if #available(iOS 18.0, *) {
+            content
+              .gesture(PinchRecognizerRepresentable(session: session))
+              .gesture(RotationRecognizerRepresentable(session: session))
+          } else {
+            content.overlay { PinchRotateOverlay(session: session).allowsHitTesting(false) }
+          }
+        #else
+          if #available(macOS 14.0, *) {
+            content
+              .simultaneousGesture(
+                MagnifyGesture()
+                  .onChanged { value in
+                    session.changed(
+                      .pinch, value: Double(value.magnification), focal: value.startLocation)
+                  }
+                  .onEnded { _ in session.ended(.pinch) }
+              )
+              .simultaneousGesture(
+                RotateGesture()
+                  .onChanged { value in
+                    session.changed(.rotate, value: value.rotation.degrees, focal: nil)
+                  }
+                  .onEnded { _ in session.ended(.rotate) }
+              )
+          } else {
+            content
+              .simultaneousGesture(
+                MagnificationGesture()
+                  .onChanged { value in session.changed(.pinch, value: Double(value), focal: nil) }
+                  .onEnded { _ in session.ended(.pinch) }
+              )
+              .simultaneousGesture(
+                RotationGesture()
+                  .onChanged { angle in session.changed(.rotate, value: angle.degrees, focal: nil) }
+                  .onEnded { _ in session.ended(.rotate) }
+              )
+          }
+        #endif
       } else {
         content
       }

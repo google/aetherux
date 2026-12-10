@@ -39,6 +39,9 @@ pub struct SetterContext {
     pub custom_painters: BTreeMap<String, ClassDecl>,
     /// `initState` scroll listeners the renderer replaces with scroll-linked state.
     pub scroll_links: Vec<super::scroll_link::ScrollListener>,
+    /// State fields an `onScaleUpdate` assigns Flutter's radians rotation: each is derived from a
+    /// degrees key the rotation writes (§31.4).
+    pub radian_rotations: std::collections::BTreeSet<String>,
 }
 
 impl SetterContext {
@@ -72,6 +75,13 @@ impl SetterContext {
 
         if let Some(init) = model.methods.iter().find(|m| m.name == "initState") {
             ctx.scroll_links = super::scroll_link::scroll_listeners(init.body_source.as_str());
+        }
+        for method in &model.methods {
+            for cb in super::gestures::scale_update_callbacks(method.body_source.as_str()) {
+                if let Some((state, _, _, true)) = super::gestures::rotation_target(&cb) {
+                    ctx.radian_rotations.insert(state);
+                }
+            }
         }
         for method in &model.methods {
             if matches!(method.name.as_str(), "build" | "createState" | "initState" | "dispose")
@@ -240,6 +250,19 @@ pub fn emit_state_hooks_tsx(model: &StateClassModel, setter_ctx: &SetterContext)
         }
         if let Some(link) = setter_ctx.scroll_links.iter().find(|l| l.field == field.name) {
             lines.push(link.hook_line());
+            continue;
+        }
+        if setter_ctx.radian_rotations.contains(&field.name) {
+            // The rotation key holds degrees; the field keeps Flutter's radians (§31.4).
+            let key = super::gestures::degrees_key(&field.name);
+            let setter = super::gestures::degrees_setter(&key);
+            let deg = init
+                .trim()
+                .parse::<f64>()
+                .map(|v| format!("{}", v.to_degrees()))
+                .unwrap_or_else(|_| format!("({init}) * 180 / Math.PI"));
+            lines.push(format!("  const [{key}, {setter}] = useState({deg});"));
+            lines.push(format!("  const {} = {key} * Math.PI / 180;", field.name));
             continue;
         }
         match &field.kind {

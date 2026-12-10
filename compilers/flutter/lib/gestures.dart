@@ -43,6 +43,13 @@ class DragPhysics extends Widget {
   final List<double> snapPointsX;
   final List<double> snapPointsY;
   final String? snapIndexKey;
+
+  /// What a pinch past its scale limits, or a rotation past [minRotation] /
+  /// [maxRotation] (degrees), does: rubber band (the platform default) and
+  /// spring back when the fingers lift, or clamp (STATE_SEMANTICS.md §31.4).
+  final BoundsBehavior transformBehavior;
+  final double? minRotation;
+  final double? maxRotation;
   final Widget child;
 
   const DragPhysics({
@@ -56,6 +63,9 @@ class DragPhysics extends Widget {
     this.snapPointsX = const [],
     this.snapPointsY = const [],
     this.snapIndexKey,
+    this.transformBehavior = BoundsBehavior.platform,
+    this.minRotation,
+    this.maxRotation,
     required this.child,
   });
 }

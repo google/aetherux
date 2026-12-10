@@ -113,9 +113,31 @@ pub fn lower_pinch_rotate(
     if !pinch && !rotate {
         return false;
     }
+    if step == "onEnded" {
+        // Once when the fingers lift (§31.4): `onPinchEnd` / `onRotateEnd`, with the gesture value
+        // read as the end event (`value.magnification` → `$event.scale`, ...). Bookkeeping such as
+        // `lastScale = scale` is harmless there: the key starts each gesture from its value anyway.
+        let p = first_param(tc);
+        let mut g_ctx = ctx.clone();
+        for (member, event) in [
+            ("magnification", "e.scale"),
+            ("rotation.degrees", "e.rotation"),
+            ("rotation.radians", "(e.rotation * Math.PI / 180)"),
+            ("startLocation.x", "e.focalX"),
+            ("startLocation.y", "e.focalY"),
+        ] {
+            g_ctx.aliases.insert(format!("{p}.{member}"), event.to_string());
+        }
+        let stmts = crate::lower::actions::lower_action_stmt_block_with_mode(
+            &tc.body, &g_ctx, hooks, false,
+        );
+        if !stmts.is_empty() {
+            let attr = if pinch { "onPinchEnd" } else { "onRotateEnd" };
+            attrs.push((attr.to_string(), format!("{{(e: any) => {{ {}; }}}}", stmts.join("; "))));
+        }
+        return true;
+    }
     if step != "onChanged" {
-        // `onEnded { _ in lastScale = scale }` bookkeeping: the key starts each gesture from its
-        // current value already (§31.4).
         return true;
     }
     let Some((state, lo, hi)) = assigned_from_value(tc, ctx) else { return true };
@@ -130,6 +152,12 @@ pub fn lower_pinch_rotate(
         }
     } else {
         attrs.push(("onRotate".to_string(), format!("{{(deg: number) => {setter}(deg)}}")));
+        if let Some(lo) = lo {
+            attrs.push(("minRotation".to_string(), format!("{{{}}}", num(lo))));
+        }
+        if let Some(hi) = hi {
+            attrs.push(("maxRotation".to_string(), format!("{{{}}}", num(hi))));
+        }
     }
     true
 }
@@ -191,6 +219,25 @@ pub fn lower_physics_modifier(
                 if !k.is_empty() {
                     out.attrs.push(("snapIndexKey".to_string(), format!("\"{k}\"")));
                 }
+            }
+            true
+        }
+        // `.transformBounds(minRotation:maxRotation:behavior:)` (§31.4).
+        "transformBounds" => {
+            for key in ["minRotation", "maxRotation"] {
+                if let Some(v) =
+                    find_arg(args, key, None).and_then(|e| eval_const_float_with_ctx(e, ctx))
+                {
+                    out.attrs.push((key.to_string(), format!("{{{}}}", num(v))));
+                }
+            }
+            if let Some(Expr::LeadingDot { name, .. }) = find_arg(args, "behavior", None) {
+                let b = match name.as_str() {
+                    "clamp" => "clamp",
+                    "rubberBand" => "rubberBand",
+                    _ => "platform",
+                };
+                out.attrs.push(("transformBehavior".to_string(), format!("\"{b}\"")));
             }
             true
         }

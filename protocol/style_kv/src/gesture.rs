@@ -13,8 +13,9 @@
 // limitations under the License.
 
 //! Gesture attributes (STATE_SEMANTICS.md §31) as authored in TSX: `dragBounds`,
-//! `snapPointsX` / `snapPointsY`, `releaseSpring`, `minScale` / `maxScale`, and the state keys
-//! `scaleKey`, `rotationKey`, `snapIndexKey`. Object and array values arrive as JSON.
+//! `snapPointsX` / `snapPointsY`, `releaseSpring`, `minScale` / `maxScale`, `minRotation` /
+//! `maxRotation`, `transformBehavior`, and the state keys `scaleKey`, `rotationKey`,
+//! `snapIndexKey`. Object and array values arrive as JSON.
 
 use crate::transition::{parse_timing, set_spring, SpringDecl, Timing};
 use crate::StyleKvOutcome;
@@ -30,6 +31,10 @@ pub const RELEASE_SPRING_ACCEPTS: &str =
     "`spring`, `spring(snappy | bouncy | gentle)`, or `spring(stiffness, dampingRatio[, mass])`";
 /// What `minScale` / `maxScale` accept.
 pub const SCALE_ACCEPTS: &str = "a positive literal number";
+/// What `minRotation` / `maxRotation` accept.
+pub const ROTATION_ACCEPTS: &str = "a literal number of degrees";
+/// What `transformBehavior` accepts.
+pub const TRANSFORM_BEHAVIOR_ACCEPTS: &str = "`'clamp'`, `'rubberBand'`, or `'platform'`";
 
 /// `dragBounds` as authored.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -131,6 +136,9 @@ pub fn is_gesture_attr(name: &str) -> bool {
             | "releaseSpring"
             | "minScale"
             | "maxScale"
+            | "minRotation"
+            | "maxRotation"
+            | "transformBehavior"
             | "scaleKey"
             | "scale_key"
             | "rotationKey"
@@ -189,6 +197,24 @@ pub fn apply_gesture_attr(
             }
             _ => rejected(SCALE_ACCEPTS),
         },
+        "minRotation" | "maxRotation" => match value.trim().parse::<f32>() {
+            Ok(d) if d.is_finite() => {
+                if name == "minRotation" {
+                    g.set_min_rotation(d);
+                } else {
+                    g.set_max_rotation(d);
+                }
+                StyleKvOutcome::Typed
+            }
+            _ => rejected(ROTATION_ACCEPTS),
+        },
+        "transformBehavior" => match behavior_named(value) {
+            Some(code) => {
+                g.set_transform_behavior(BoundsBehavior::from(code));
+                StyleKvOutcome::Typed
+            }
+            None => rejected(TRANSFORM_BEHAVIOR_ACCEPTS),
+        },
         "scaleKey" | "scale_key" => {
             g.set_scale_key(value);
             StyleKvOutcome::Typed
@@ -238,6 +264,15 @@ mod tests {
             Some(StyleKvOutcome::Typed)
         );
         assert_eq!(apply_gesture_attr(&mut m, "maxScale", "4"), Some(StyleKvOutcome::Typed));
+        assert_eq!(apply_gesture_attr(&mut m, "maxRotation", "45"), Some(StyleKvOutcome::Typed));
+        assert_eq!(
+            apply_gesture_attr(&mut m, "transformBehavior", "clamp"),
+            Some(StyleKvOutcome::Typed)
+        );
+        assert!(matches!(
+            apply_gesture_attr(&mut m, "transformBehavior", "wobbly"),
+            Some(StyleKvOutcome::Rejected { .. })
+        ));
         assert!(matches!(
             apply_gesture_attr(&mut m, "snapPointsY", "[]"),
             Some(StyleKvOutcome::Rejected { .. })

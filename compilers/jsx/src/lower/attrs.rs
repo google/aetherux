@@ -1537,7 +1537,13 @@ impl<'a> Lowerer<'a> {
                 JSXExpression::BooleanLiteral(b) => Some(bool_text(b.value)),
                 _ => {
                     if let Some(expr) = c.expression.as_expression() {
-                        self.extract_static_expr_value(expr)
+                        self.extract_static_expr_value(expr).or_else(|| {
+                            // A negative gesture limit (`minRotation={-45}`) is a literal too.
+                            aether_style_kv::gesture::is_gesture_attr(canonical_name)
+                                .then(|| literal_json(expr.without_parentheses()))
+                                .flatten()
+                                .map(|v| Cow::Owned(v.to_string()))
+                        })
                     } else {
                         None
                     }

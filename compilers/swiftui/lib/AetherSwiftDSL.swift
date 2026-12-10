@@ -509,6 +509,14 @@ extension View {
 
   /// The spring a release (snap or rubber-band return) moves on. Default: the platform's.
   public func releaseSpring(_ animation: Animation) -> some View { self }
+
+  /// Rotation limits (degrees) for this view's `RotateGesture` state, and what a pinch or rotation
+  /// past its limits does: rubber band (the platform default) and spring back when the fingers
+  /// lift, or clamp (§31.4).
+  public func transformBounds(
+    minRotation: Double? = nil, maxRotation: Double? = nil,
+    behavior: AetherBoundsBehavior = .platform
+  ) -> some View { self }
 }
 
 /// What a bounded drag does past its limits (`.dragBounds(behavior:)`).
