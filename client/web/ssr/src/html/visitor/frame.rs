@@ -152,6 +152,32 @@ impl<'a> SinglePassVisitor<'a> {
         }
     }
 
+    /// The scroll-driven animation of a bound opacity or transform override that reads exactly
+    /// one scroll-linked key with a single writer (`scroll_timeline`, §13), sampled through the
+    /// SSR evaluator with only that key set, or `None`.
+    fn scroll_animation_for(
+        &self,
+        value: &ProtoExprView<'_>,
+        spec: &aether_style_kv::StyleFieldSpec,
+    ) -> Option<crate::html::scroll_timeline::ScrollAnimation> {
+        let keys = crate::expr::find_all_proto_input_binding_keys(value);
+        let [key] = keys.as_slice() else { return None };
+        let key = key.trim_start_matches("state.");
+        if key.contains('.') {
+            return None;
+        }
+        let src = *self.scroll_timelines.get(key).filter(|s| s.writers == 1)?;
+        let value_at = |v: f64| -> Option<String> {
+            let mut state = serde_json::Map::new();
+            state.insert(key.to_string(), serde_json::json!(v));
+            let state = serde_json::Value::Object(state);
+            let out = crate::expr::evaluate_proto_expr_value(value, Some(&state))?;
+            (!aether_style_kv::is_unset_override_value(&out))
+                .then(|| css_override_value(spec, &out))
+        };
+        crate::html::scroll_timeline::scroll_animation(spec.css, key, src, &value_at)
+    }
+
     /// Classes and styles: the resolved web style, state bindings, style overrides,
     /// transitions-independent class handling and `class_expr`.
     #[inline]
@@ -665,11 +691,28 @@ impl<'a> SinglePassVisitor<'a> {
         // Bound style properties (`StyleOverride`): the first frame's value inline, after the
         // node's classes as an inline style is, and an `ae-attr` comment per input the runtime
         // re-evaluates the field on (`style.<key>`, CSSOM-assigned).
+        // Opacity and transform driven by one scroll-linked key also run as scroll-driven CSS
+        // animations where supported (`scroll_timeline`, §13). Not on a node with keyframe
+        // animations or transitions of its own, whose `animation` the class would replace.
+        let mut scroll_anims: Vec<crate::html::scroll_timeline::ScrollAnimation> = Vec::new();
+        let may_scroll_animate =
+            !self.scroll_timelines.is_empty() && !node.has_animation() && !shimmer;
         for o in node.style_overrides().iter() {
             let Some(spec) = aether_style_kv::style_field_spec(o.field()) else {
                 continue;
             };
             let value = o.value();
+            if may_scroll_animate
+                && matches!(
+                    o.field(),
+                    layout_rust_proto::StyleField::Opacity
+                        | layout_rust_proto::StyleField::Transform
+                )
+            {
+                if let Some(anim) = self.scroll_animation_for(&value, spec) {
+                    scroll_anims.push(anim);
+                }
+            }
             let is_background = o.field() == layout_rust_proto::StyleField::Background;
             if let Some(evaluated) = self.eval_expr(&value) {
                 if !aether_style_kv::is_unset_override_value(&evaluated) {
@@ -801,6 +844,16 @@ impl<'a> SinglePassVisitor<'a> {
                     )));
                 }
             }
+        }
+
+        if let Some((class, css)) = crate::html::scroll_timeline::animations_css(&scroll_anims) {
+            if !self.page_css_builder.contains(&css) {
+                self.page_css_builder.push_str(&css);
+            }
+            for a in &scroll_anims {
+                self.scroll_timelines_used.insert(a.timeline.clone());
+            }
+            classes.push(Cow::Owned(class));
         }
 
         if let Some(ref bg) = bg_val_opt {

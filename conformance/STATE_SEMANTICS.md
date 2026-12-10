@@ -730,6 +730,17 @@ no dependency array is AE1002.
   value, and a bound flag (disabled, checked, selected, invalid) all pick a
   `style_switch` case whose style set can change layout. The compilers
   report any such read as `AE1106`.
+  On the web, an `opacity` or `transform` style override that reads exactly
+  one of these keys (written by exactly one scroll view) is also rendered as
+  a scroll-driven CSS animation on that scroll view's named `scroll-timeline`,
+  inside `@supports (animation-timeline: scroll())`: the SSR samples the
+  expression over the key's range (0..1 for progress; for an offset, until
+  the value settles, or linearly to 100000 dp when it never does) and emits
+  the fewest keyframes within 0.2% of it. Supporting browsers then run it on
+  the compositor, with or without script; the runtime still writes the state
+  (CSS animations override its inline values), and elsewhere nothing changes.
+  Expressions that do not reduce to at most 48 keyframes of one shape stay
+  the runtime's.
 - **Collapsing header.** `UINode.collapsing_header` on a container whose
   children are a header and then a vertical scroll view makes the header a
   top app bar that collapses with that scroll view's scroll, drawn
