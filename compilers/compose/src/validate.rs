@@ -310,6 +310,8 @@ const BUILTIN_UPPERCASE_SYMBOLS: &[&str] = &[
     "SnackbarHostState",
     "MutableInteractionSource",
     "FocusRequester",
+    "AnchoredDraggableState",
+    "DraggableAnchors",
     "Stroke",
     "Fill",
     "Path",
@@ -1332,7 +1334,7 @@ fn validate_call(
         if let Some(message) = crate::lower::motion::unsupported_animation(name, args) {
             sink.warning("AE2002", file, span, message);
         }
-        if let Some(message) = crate::lower::gestures::unsupported_gesture(name) {
+        if let Some(message) = crate::lower::gestures::unsupported_gesture(name, args) {
             sink.warning("AE2002", file, span, message);
         }
         if let Some(message) = crate::lower::scroll_link::unsupported_scroll_api(name) {

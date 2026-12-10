@@ -1485,7 +1485,7 @@ fn apply_single_modifier_step(
             crate::lower::scroll_link::lower_scroll_geometry_change(step, &mut out.inner);
         }
         // Gesture physics (STATE_SEMANTICS.md §31).
-        "dragBounds" | "snapPoints" | "releaseSpring" => {
+        "dragBounds" | "snapPoints" | "releaseSpring" | "transformBounds" => {
             crate::lower::gestures::lower_physics_modifier(
                 step.name,
                 step.args,

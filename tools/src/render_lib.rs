@@ -1674,6 +1674,8 @@ impl RenderSession {
                 hi,
                 behavior,
                 coefficient,
+                // Headless: no layout is measured, so the band uses the bounds' span.
+                None,
                 family,
             );
             let mut value = released;
@@ -1740,29 +1742,59 @@ impl RenderSession {
                 if let Some(node) = tree.node(h) {
                     if node.has_gesture() {
                         let g = node.gesture();
+                        use aether_common::gestures;
                         let sk = g.scale_key().to_str().unwrap_or("").to_string();
                         let rk = g.rotation_key().to_str().unwrap_or("").to_string();
+                        let family = self.gesture_family();
+                        let behavior = i32::from(g.transform_behavior());
                         let mut fired = false;
+                        // Headless replay shows where the gesture comes to rest: past a limit,
+                        // the limit it springs back to (§31.4).
+                        let mut end_scale = self.state_number(&sk, 1.0);
+                        let mut end_rotation = self.state_number(&rk, 0.0);
                         if let (Some(s), false) = (scale, sk.is_empty()) {
                             let min = g.has_min_scale().then(|| f64::from(g.min_scale()));
                             let max = g.has_max_scale().then(|| f64::from(g.max_scale()));
-                            let v = aether_common::gestures::pinch_scale(
-                                self.state_number(&sk, 1.0),
-                                s,
-                                min,
-                                max,
+                            let v =
+                                gestures::bounded_scale(end_scale, s, min, max, behavior, family);
+                            end_scale = gestures::transform_settle_target(v, min, max).unwrap_or(v);
+                            let _ = self.viewport.apply_state_float_handles(
+                                sk,
+                                (end_scale * 1000.0).round() / 1000.0,
                             );
-                            let _ = self
-                                .viewport
-                                .apply_state_float_handles(sk, (v * 1000.0).round() / 1000.0);
                             fired = true;
                         }
                         if let (Some(d), false) = (degrees, rk.is_empty()) {
-                            let v = self.state_number(&rk, 0.0) + d;
-                            let _ = self
-                                .viewport
-                                .apply_state_float_handles(rk, (v * 10.0).round() / 10.0);
+                            let min = g.has_min_rotation().then(|| f64::from(g.min_rotation()));
+                            let max = g.has_max_rotation().then(|| f64::from(g.max_rotation()));
+                            let v = gestures::bounded_rotation(
+                                end_rotation,
+                                d,
+                                min,
+                                max,
+                                behavior,
+                                family,
+                            );
+                            end_rotation =
+                                gestures::transform_settle_target(v, min, max).unwrap_or(v);
+                            let _ = self.viewport.apply_state_float_handles(
+                                rk,
+                                (end_rotation * 10.0).round() / 10.0,
+                            );
                             fired = true;
+                        }
+                        let ended = if scale.is_some() { "onpinchend" } else { "onrotateend" };
+                        let fields = [
+                            ("scale", end_scale),
+                            ("rotation", end_rotation),
+                            ("focalX", f64::from(((x - l) / density).round())),
+                            ("focalY", f64::from(((y - t) / density).round())),
+                        ];
+                        for action in node.actions() {
+                            let trig = action.trigger().to_str().unwrap_or("").to_ascii_lowercase();
+                            if trig == ended {
+                                fired |= self.run_event_action(action, &fields);
+                            }
                         }
                         if fired {
                             flush_state_changes(&self.store, &self.viewport, &self.engine);
@@ -2062,6 +2094,29 @@ impl RenderSession {
     /// Runs one action's script (if any) and typed commands, whatever its
     /// trigger. Returns whether it did anything. A script that throws is
     /// recorded in [`Self::take_script_errors`] rather than dropped.
+    /// Runs `action`'s commands with `$event` holding the numeric `fields` (an end event such as
+    /// `onPinchEnd`, §31.4).
+    fn run_event_action(
+        &mut self,
+        action: layout_rust_proto::ActionView<'_>,
+        fields: &[(&str, f64)],
+    ) -> bool {
+        let obj: HashMap<String, EvaluatedValue> =
+            fields.iter().map(|(k, v)| ((*k).to_string(), EvaluatedValue::Number(*v))).collect();
+        let mut locals = HashMap::new();
+        for (k, v) in fields {
+            locals.insert(format!("$event.{k}"), EvaluatedValue::Number(*v));
+        }
+        locals.insert("$event".to_string(), EvaluatedValue::Object(obj.clone()));
+        locals.insert("event".to_string(), EvaluatedValue::Object(obj));
+        let mut fired = false;
+        for cmd in action.commands() {
+            self.execute_command(cmd, None, &locals);
+            fired = true;
+        }
+        fired
+    }
+
     fn run_action(
         &mut self,
         action: layout_rust_proto::ActionView<'_>,

@@ -61,6 +61,13 @@ pub struct FoldedWrapperProps {
     pub pinch_state: Option<String>,
     pub min_scale: Option<f64>,
     pub max_scale: Option<f64>,
+    /// The state an `onScaleUpdate` assigns from the gesture's rotation, whether it holds radians,
+    /// and its limits in degrees (§31.4).
+    pub rotate_state: Option<(String, bool)>,
+    pub min_rotation: Option<f64>,
+    pub max_rotation: Option<f64>,
+    /// `onScaleEnd`: once when the fingers lift (`onPinchEnd`, §31.4).
+    pub on_scale_end: Option<String>,
     /// `DragPhysics` (`package:aether_flutter/gestures.dart`, §31): TSX attribute values for
     /// `dragBounds`, `snapPointsX`, `snapPointsY` and `snapIndexKey`.
     pub drag_physics: Vec<(String, String)>,
@@ -717,6 +724,18 @@ pub fn apply_wrapper_props(wrapper: &WidgetNode, out: &mut FoldedWrapperProps) {
                 out.pinch_state = Some(state);
                 out.min_scale = lo;
                 out.max_scale = hi;
+            }
+            if let Some((state, lo, hi, radians)) = wrapper
+                .named_args
+                .get("onScaleUpdate")
+                .and_then(|cb| crate::lower::gestures::rotation_target(&cb.to_string()))
+            {
+                out.rotate_state = Some((state, radians));
+                out.min_rotation = lo;
+                out.max_rotation = hi;
+            }
+            if let Some(end) = wrapper.named_args.get("onScaleEnd") {
+                out.on_scale_end = Some(end.to_string());
             }
             if let Some(dr) = wrapper.named_args.get("draggable") {
                 out.draggable = Some(dr.to_string());

@@ -122,6 +122,24 @@ rust_test(
     ],
 )
 
+# Cross-dialect parity: the same bounded pinch / rotate with an end handler in TSX, Compose,
+# SwiftUI and Flutter lowers to the same keys, limits and `onPinchEnd` (STATE_SEMANTICS.md §31.4).
+rust_test(
+    name = "transform_parity_test",
+    size = "small",
+    srcs = ["transform_parity_test.rs"],
+    compile_data = glob(["testdata/transform/*"]),
+    edition = "2021",
+    deps = [
+        "//compilers/compose:aether_compose_compiler",
+        "//compilers/flutter:aether_flutter_compiler",
+        "//compilers/jsx:aether_compiler",
+        "//compilers/swiftui:aether_swift_compiler",
+        "//protocol:layout_rust_proto",
+        "//protocol:protobuf",
+    ],
+)
+
 # Cross-dialect parity: the same scroll-linked header in TSX, Compose, SwiftUI and Flutter lowers
 # to the same scroll keys and paint-only readers (STATE_SEMANTICS.md §13).
 rust_test(
