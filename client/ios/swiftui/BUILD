@@ -167,6 +167,7 @@ swift_library(
         "sdk/ScrollComponents.swift",
         "sdk/ScrollLink.swift",
         "sdk/ScrollPrimitives.swift",
+        "sdk/ScrollTransition.swift",
         "sdk/SecurityPolicy.swift",
         "sdk/ServerAction.swift",
         "sdk/Springs.swift",
