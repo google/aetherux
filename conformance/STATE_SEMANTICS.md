@@ -707,8 +707,12 @@ no dependency array is AE1002.
   `scroll_progress_key` name state the scroll view writes directly, at most
   once per frame while the offset changes and once when it mounts. The write
   is a state write, never an action dispatch, so it records no history and
-  runs no handlers. The offset is in dp along the logical axis (the leading
-  edge is 0, flipped in RTL on a horizontal scroll), clamped to
+  runs no handlers. The offset is in dp along the logical axis: the leading
+  edge is 0 and it grows toward the logical end, so in RTL a horizontal
+  scroll starts at its right edge. Each platform converts its own convention
+  (`logical_scroll_position`: Compose and Flutter positions are already
+  logical, the web's `scrollLeft` runs negative, SwiftUI geometry is
+  measured from the physical left edge). The offset is clamped to
   `[0, extent]` with `extent = max(content - viewport, 0)`: overscroll
   (rubber band, stretch) is not reported. Progress is `offset / extent`, 0
   when nothing scrolls. Offsets round to 0.1 dp and progress to 4 decimals,
@@ -717,9 +721,14 @@ no dependency array is AE1002.
   Bindings that read these keys, directly or through derived values, must be
   paint-only (opacity, transform, colors): one that changes layout or text
   would relayout every frame and could move the scroll content under the
-  offset it reads. The compilers report any other read as `AE1106`.
+  offset it reads. The same holds for the indirect style paths: a computed
+  class list (`class_expr`), a class toggled by a command that reads the
+  value, and a bound flag (disabled, checked, selected, invalid) all pick a
+  `style_switch` case whose style set can change layout. The compilers
+  report any such read as `AE1106`.
 - **Reference.** `core/src/scroll_primitives.rs` (`active_item`, `align_offset`,
-  `next_auto_advance`, `scroll_link`) with its vectors (`SCROLL_LINK_VECTORS`);
+  `next_auto_advance`, `scroll_link`, `logical_scroll_position`) with its
+  vectors (`SCROLL_LINK_VECTORS`, `SCROLL_LINK_RTL_VECTORS`);
   Android (`ScrollPrimitives.kt`), iOS (`ScrollPrimitives.swift`), Flutter
   (`scroll_primitives.dart`) and the web (`scroll_views.ts`) mirror
   it. A horizontal scroll view with snap, an active-item key or a scroll

@@ -129,8 +129,9 @@ layout: "default"
     (أو `useScrollProgress` من 0 إلى 1) إزاحة عرض التمرير ذي
     `id="feed"`، وتُكتب مرة واحدة في كل إطار أثناء التمرير وتُقيَّد بمدى
     التمرير. استخدمها لخصائص الرسم فقط، مثل ترويسة تتلاشى أو تنكمش
-    (`style={{ opacity: 1 - y / 200 }}`)؛ أما الحجم أو الموضع أو النص الذي
-    يقرؤها فيُنتج `AE1106`. تحوّل Compose `rememberScrollState()` مع
+    (`style={{ opacity: 1 - y / 200 }}`)؛ أما الحجم أو الموضع أو النص أو
+    الفئة أو العلامة المرتبطة التي تقرؤها فتُنتج `AE1106`. في اتجاه RTL يُبلغ
+    التمرير الأفقي عن إزاحته المنطقية (0 عند الحافة اليمنى). تحوّل Compose `rememberScrollState()` مع
     `Modifier.verticalScroll(state)` (اقرأ `state.value`)، وتحوّل SwiftUI
     `.onScrollGeometryChange(for:of:action:)`، وتحوّل Flutter مستمع
     `ScrollController` الذي ينسخ `controller.offset` إلى الحالة.

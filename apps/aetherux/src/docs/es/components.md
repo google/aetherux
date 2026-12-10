@@ -138,8 +138,10 @@ incluyan únicamente los glifos referenciados:
     `id="feed"`, que se escribe una vez por fotograma mientras se desplaza y
     se limita a su extensión desplazable. Úsalo solo para propiedades de
     pintado, como un encabezado que se desvanece o se encoge
-    (`style={{ opacity: 1 - y / 200 }}`); un tamaño, una posición o un texto
-    que lo lea produce `AE1106`. Compose traduce `rememberScrollState()` con
+    (`style={{ opacity: 1 - y / 200 }}`); un tamaño, una posición, un texto,
+    una clase o un indicador enlazado que lo lea produce `AE1106`. En RTL,
+    un desplazamiento horizontal informa su posición lógica (0 en el borde
+    derecho). Compose traduce `rememberScrollState()` con
     `Modifier.verticalScroll(state)` (lee `state.value`), SwiftUI
     `.onScrollGeometryChange(for:of:action:)` y Flutter un listener de
     `ScrollController` que copia `controller.offset` en el estado.

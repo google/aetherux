@@ -143,8 +143,9 @@ Aether はアイコンを静的に解決するため、モバイルバンドル�
     ビューのオフセットを読みます。スクロール中はフレームごとに 1 回だけ
     書き込まれ、スクロール可能な範囲にクランプされます。フェードや縮小する
     ヘッダー（`style={{ opacity: 1 - y / 200 }}`）のように描画のみの
-    プロパティに使ってください。サイズ、位置、テキストが読むと `AE1106`
-    になります。Compose は `rememberScrollState()` と
+    プロパティに使ってください。サイズ、位置、テキスト、クラス、
+    バインドされたフラグが読むと `AE1106` になります。RTL では横スクロールは
+    論理オフセット（右端が 0）を報告します。Compose は `rememberScrollState()` と
     `Modifier.verticalScroll(state)`（`state.value` を読む）を、SwiftUI は
     `.onScrollGeometryChange(for:of:action:)` を、Flutter は
     `controller.offset` をステートにコピーする `ScrollController` の

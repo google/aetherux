@@ -118,7 +118,8 @@ Aether resolves icons statically so mobile bundles ship only referenced glyphs:
     `id="feed"`, written once per frame while it scrolls and clamped to its
     scrollable extent. Drive only paint-only properties from it, such as a
     fading or shrinking header (`style={{ opacity: 1 - y / 200 }}`); a size,
-    position, or text that reads it is `AE1106`. Compose lowers
+    position, text, class, or bound flag that reads it is `AE1106`. In RTL
+    a horizontal scroll reports its logical offset (0 at the right edge). Compose lowers
     `rememberScrollState()` with `Modifier.verticalScroll(state)` (read
     `state.value`), SwiftUI `.onScrollGeometryChange(for:of:action:)`, and
     Flutter a `ScrollController` listener that copies `controller.offset` into
