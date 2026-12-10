@@ -418,6 +418,24 @@ void main() {
       );
     });
 
+    test('replays SCROLL_LINK_VECTORS from core/src/scroll_primitives.rs', () {
+      const vectors = <(double, double, double, double, double)>[
+        (0, 600, 1800, 0, 0),
+        (300, 600, 1800, 300, 0.25),
+        (1200, 600, 1800, 1200, 1),
+        (-40, 600, 1800, 0, 0),
+        (1260, 600, 1800, 1200, 1),
+        (12, 600, 400, 0, 0),
+        (123.456, 600, 1600, 123.5, 0.1235),
+        (1, 100, 103, 1, 0.3333),
+      ];
+      for (final (off, vp, content, wantOff, wantP) in vectors) {
+        final (o, p) = ScrollPrimitives.scrollLink(off, vp, content);
+        expect(o, closeTo(wantOff, 1e-9), reason: '$off');
+        expect(p, closeTo(wantP, 1e-9), reason: '$off');
+      }
+    });
+
     test('replays ACTIVE_ITEM_VECTORS, ALIGN_VECTORS, and ADVANCE_VECTORS from core/src/scroll_primitives.rs', () {
       const three = <(double, double)>[
         (0.0, 100.0),
