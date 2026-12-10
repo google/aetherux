@@ -187,6 +187,8 @@ pub mod constants {
     pub const ATTR_DRAG_Y: &str = "ae-drag-y";
     pub const ATTR_GESTURE: &str = "ae-gesture";
     pub const ATTR_DRAG_END: &str = "ae-drag-end";
+    pub const ATTR_PINCH_END: &str = "ae-pinch-end";
+    pub const ATTR_ROTATE_END: &str = "ae-rotate-end";
     pub const ATTR_DRAG_ENTER: &str = "ae-drag-enter";
     pub const ATTR_DRAG_OVER: &str = "ae-drag-over";
     pub const ATTR_DRAG_LEAVE: &str = "ae-drag-leave";
@@ -610,6 +612,9 @@ pub mod constants {
     pub const TRIGGER_DRAG: &str = "onDrag";
     pub const TRIGGER_DRAG_START: &str = "onDragStart";
     pub const TRIGGER_DRAG_END: &str = "onDragEnd";
+    // Pinch / rotate end (STATE_SEMANTICS.md §31.4): once per gesture, never per frame.
+    pub const TRIGGER_PINCH_END: &str = "onPinchEnd";
+    pub const TRIGGER_ROTATE_END: &str = "onRotateEnd";
     pub const TRIGGER_DRAG_ENTER: &str = "onDragEnter";
     pub const TRIGGER_DRAG_LEAVE: &str = "onDragLeave";
     pub const TRIGGER_DRAG_OVER: &str = "onDragOver";

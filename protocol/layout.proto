@@ -3884,6 +3884,16 @@ message GestureConfig {
   // Bounds for `scale_key`. Unset: no limit.
   optional float min_scale = 12;
   optional float max_scale = 13;
+  // What a pinch past `min_scale` / `max_scale`, or a rotation past
+  // `min_rotation` / `max_rotation`, does (§31.4). Rubber band: it resists in
+  // log space (scale) or degrees (rotation) and springs back to the limit on
+  // `release_spring` when the fingers lift. Unset and PLATFORM_DEFAULT rubber-
+  // band in both families, as the platforms' photo viewers do; CLAMP stops at
+  // the limit.
+  BoundsBehavior transform_behavior = 14;
+  // Bounds for `rotation_key`, in degrees. Unset: no limit.
+  optional float min_rotation = 15;
+  optional float max_rotation = 16;
 }
 
 // What a bounded drag does past its limits (STATE_SEMANTICS.md §31.2).
