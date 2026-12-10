@@ -530,8 +530,8 @@ final class _HeaderBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = MediaQuery.maybeOf(context)?.platformBrightness ==
-        Brightness.dark;
+    final dark =
+        MediaQuery.maybeOf(context)?.platformBrightness == Brightness.dark;
     final background = apple
         ? (dark ? const Color(0xFF1C1C1E) : const Color(0xFFF9F9F9))
         : (dark ? const Color(0xFF141218) : const Color(0xFFFEF7FF));

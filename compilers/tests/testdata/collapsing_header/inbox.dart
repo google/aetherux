@@ -27,11 +27,11 @@ class Inbox extends StatelessWidget {
       slivers: [
         SliverAppBar.large(
           title: const Text('Inbox'),
-          actions: [ElevatedButton(onPressed: () {}, child: const Text('Search'))],
+          actions: [
+            ElevatedButton(onPressed: () {}, child: const Text('Search')),
+          ],
         ),
-        SliverList.list(
-          children: [for (final m in messages) Text(m)],
-        ),
+        SliverList.list(children: [for (final m in messages) Text(m)]),
       ],
     );
   }
