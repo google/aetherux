@@ -199,6 +199,52 @@ final class ScrollPrimitives {
     return slot >= 0 && slot < items.length ? items[slot].index : null;
   }
 
+  /// `core/src/scroll_primitives.rs::scroll_transition_phase` (§13): 0 while a
+  /// node spanning `[itemStart, itemEnd]` is fully visible in (or covers) the
+  /// viewport, running to -1 past the leading edge and +1 past the trailing
+  /// edge by the hidden fraction of min(node, viewport) length. Logical
+  /// coordinates along the scroll axis; rounded to 4 decimals.
+  static double scrollTransitionPhase(
+    double itemStart,
+    double itemEnd,
+    double viewportStart,
+    double viewportEnd,
+  ) {
+    final finite =
+        itemStart.isFinite &&
+        itemEnd.isFinite &&
+        viewportStart.isFinite &&
+        viewportEnd.isFinite;
+    final viewportLen = viewportEnd - viewportStart;
+    if (!finite || viewportLen <= 0) return 0;
+    final len = itemEnd - itemStart;
+    final side = itemStart < viewportStart ? -1.0 : 1.0;
+    if (len <= 0) {
+      return itemStart >= viewportStart && itemStart <= viewportEnd ? 0 : side;
+    }
+    final visible = math.max(
+      0.0,
+      math.min(itemEnd, viewportEnd) - math.max(itemStart, viewportStart),
+    );
+    final ratio = math.min(visible / math.min(len, viewportLen), 1.0);
+    if (ratio >= 1) return 0;
+    return (side * (1 - ratio) * 10000).roundToDouble() / 10000;
+  }
+
+  /// `core/src/scroll_primitives.rs::scroll_transition_value` (§13):
+  /// [identity] at phase 0, interpolated to [leading] at -1 or [trailing] at
+  /// +1 (null keeps the identity).
+  static double scrollTransitionValue(
+    double phase,
+    double identity,
+    double? leading,
+    double? trailing,
+  ) {
+    if (!phase.isFinite) return identity;
+    final target = (phase < 0 ? leading : trailing) ?? identity;
+    return identity + (target - identity) * math.min(phase.abs(), 1.0);
+  }
+
   /// `core/src/scroll_primitives.rs::scroll_link` (§13): the offset a scroll
   /// view writes to its scroll-linked keys, clamped to `[0, extent]` and
   /// rounded to 0.1, and its fraction of the extent rounded to 4 decimals (0

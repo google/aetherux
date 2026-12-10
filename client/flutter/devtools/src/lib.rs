@@ -1236,6 +1236,35 @@ fn build_node_from_json(spec: &Value) -> lp::UINode {
         }
         node.set_collapsing_header(cfg);
     }
+    if let Some(st) = spec.get("scroll_transition").and_then(Value::as_object) {
+        let mut cfg = lp::ScrollTransition::new();
+        for (name, is_leading) in [("leading", true), ("trailing", false)] {
+            let Some(e) = st.get(name).and_then(Value::as_object) else { continue };
+            let mut effect = lp::ScrollTransitionEffect::new();
+            let num = |k: &str| e.get(k).and_then(Value::as_f64).map(|v| v as f32);
+            if let Some(v) = num("opacity") {
+                effect.set_opacity(v);
+            }
+            if let Some(v) = num("scale") {
+                effect.set_scale(v);
+            }
+            if let Some(v) = num("offset_x") {
+                effect.set_offset_x(v);
+            }
+            if let Some(v) = num("offset_y") {
+                effect.set_offset_y(v);
+            }
+            if let Some(v) = num("rotation_deg") {
+                effect.set_rotation_deg(v);
+            }
+            if is_leading {
+                cfg.set_leading(effect);
+            } else {
+                cfg.set_trailing(effect);
+            }
+        }
+        node.set_scroll_transition(cfg);
+    }
     if let Some(lm) = spec.get("list_marker").and_then(Value::as_object) {
         let mut info = lp::ListMarkerInfo::new();
         if let Some(st) = lm.get("start").and_then(Value::as_i64) {
