@@ -313,6 +313,105 @@ pub(in crate::html) fn timeline_scope_css(names: &std::collections::BTreeSet<Str
     )
 }
 
+/// One edge of a scroll transition (§13) with its unset properties at their identity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::html) struct TransitionEdge {
+    pub opacity: Option<f32>,
+    pub scale: Option<f32>,
+    pub offset_x: Option<f32>,
+    pub offset_y: Option<f32>,
+    pub rotation_deg: Option<f32>,
+}
+
+impl TransitionEdge {
+    pub(in crate::html) fn of(e: layout_rust_proto::ScrollTransitionEffectView<'_>) -> Self {
+        let opt = |has: bool, v: f32| (has && v.is_finite()).then_some(v);
+        Self {
+            opacity: opt(e.has_opacity(), e.opacity()),
+            scale: opt(e.has_scale(), e.scale()),
+            offset_x: opt(e.has_offset_x(), e.offset_x()),
+            offset_y: opt(e.has_offset_y(), e.offset_y()),
+            rotation_deg: opt(e.has_rotation_deg(), e.rotation_deg()),
+        }
+    }
+}
+
+fn css_num(v: f32) -> String {
+    let r = (f64::from(v) * 10_000.0).round() / 10_000.0;
+    format!("{}", if r == 0.0 { 0.0 } else { r })
+}
+
+/// A scroll transition (§13) as a CSS view-timeline animation: the class and the
+/// `@supports (animation-timeline: view())`-guarded page CSS. The trailing edge's effect is the
+/// `entry` range's start (a node scrolls into view at the end edge) and the leading edge's the
+/// `exit` range's end; both ranges end at the node being fully in view or covering the
+/// scrollport, as `scroll_transition_phase` does. Only the properties either edge sets are
+/// animated, so the node's own values of the rest stand. With reduced motion only opacity is.
+/// `inline` picks the inline scroll axis (a horizontal scroll view); CSS measures it from the
+/// logical start, so RTL needs no flip.
+pub(in crate::html) fn scroll_transition_css(
+    leading: TransitionEdge,
+    trailing: TransitionEdge,
+    inline: bool,
+) -> Option<(String, String)> {
+    let set =
+        |f: fn(&TransitionEdge) -> Option<f32>| f(&leading).is_some() || f(&trailing).is_some();
+    let has_opacity = set(|e| e.opacity);
+    let has_scale = set(|e| e.scale);
+    let has_translate = set(|e| e.offset_x) || set(|e| e.offset_y);
+    let has_rotate = set(|e| e.rotation_deg);
+    if !(has_opacity || has_scale || has_translate || has_rotate) {
+        return None;
+    }
+    let decls = |e: Option<&TransitionEdge>, motion: bool| -> String {
+        let mut out = Vec::new();
+        if has_opacity {
+            out.push(format!("opacity:{}", css_num(e.and_then(|e| e.opacity).unwrap_or(1.0))));
+        }
+        if motion && has_scale {
+            out.push(format!("scale:{}", css_num(e.and_then(|e| e.scale).unwrap_or(1.0))));
+        }
+        if motion && has_translate {
+            out.push(format!(
+                "translate:{}px {}px",
+                css_num(e.and_then(|e| e.offset_x).unwrap_or(0.0)),
+                css_num(e.and_then(|e| e.offset_y).unwrap_or(0.0))
+            ));
+        }
+        if motion && has_rotate {
+            out.push(format!(
+                "rotate:{}deg",
+                css_num(e.and_then(|e| e.rotation_deg).unwrap_or(0.0))
+            ));
+        }
+        out.join(";")
+    };
+    let frames = |motion: bool| {
+        format!(
+            "entry 0%{{{}}}entry 100%{{{}}}exit 0%{{{}}}exit 100%{{{}}}",
+            decls(Some(&trailing), motion),
+            decls(None, motion),
+            decls(None, motion),
+            decls(Some(&leading), motion)
+        )
+    };
+    let full = frames(true);
+    let hash = crate::expr::compute_expression_hash(&format!("scroll-transition:{full}|{inline}"));
+    let name = format!("ae-st-{}", hash.trim_start_matches("e_"));
+    let axis = if inline { "inline" } else { "block" };
+    let mut css = format!(
+        "@supports (animation-timeline: view()){{@keyframes {name}{{{full}}}.{name}{{animation:{name} auto linear both;animation-timeline:view({axis});animation-range:entry 0% exit 100%}}"
+    );
+    let reduced = if has_opacity {
+        css.push_str(&format!("@keyframes {name}-o{{{}}}", frames(false)));
+        format!("animation-name:{name}-o")
+    } else {
+        "animation:none".to_string()
+    };
+    css.push_str(&format!("@media (prefers-reduced-motion: reduce){{.{name}{{{reduced}}}}}}}\n"));
+    Some((name, css))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,6 +465,42 @@ mod tests {
         };
         assert!(scroll_animation("transform", "y", OFFSET, &shape).is_none());
         assert!(scroll_animation("opacity", "y", OFFSET, &|_| None).is_none());
+    }
+
+    #[test]
+    fn a_scroll_transition_is_a_view_timeline_animation() {
+        let none = TransitionEdge {
+            opacity: None,
+            scale: None,
+            offset_x: None,
+            offset_y: None,
+            rotation_deg: None,
+        };
+        let fade = TransitionEdge { opacity: Some(0.3), scale: Some(0.75), ..none };
+        let (class, css) = scroll_transition_css(fade, fade, false).unwrap();
+        assert!(class.starts_with("ae-st-"));
+        assert!(
+            css.starts_with("@supports (animation-timeline: view()){@keyframes ae-st-"),
+            "{css}"
+        );
+        assert!(
+            css.contains("{entry 0%{opacity:0.3;scale:0.75}entry 100%{opacity:1;scale:1}exit 0%{opacity:1;scale:1}exit 100%{opacity:0.3;scale:0.75}}"),
+            "{css}"
+        );
+        assert!(css.contains("animation-timeline:view(block);animation-range:entry 0% exit 100%"));
+        // Reduced motion keeps only the fade.
+        assert!(css.contains("-o{entry 0%{opacity:0.3}entry 100%{opacity:1}"), "{css}");
+        assert!(css.contains("@media (prefers-reduced-motion: reduce){."), "{css}");
+        // Signed offsets: the leading edge's at the exit's end, the trailing edge's at the entry's
+        // start; a horizontal scroll view runs along the inline axis.
+        let up = TransitionEdge { offset_y: Some(-20.0), ..none };
+        let down = TransitionEdge { offset_y: Some(20.0), ..none };
+        let (_, css) = scroll_transition_css(up, down, true).unwrap();
+        assert!(css.contains("entry 0%{translate:0px 20px}"), "{css}");
+        assert!(css.contains("exit 100%{translate:0px -20px}"), "{css}");
+        assert!(css.contains("view(inline)"), "{css}");
+        assert!(css.contains("{animation:none}"), "no opacity: reduced motion drops it: {css}");
+        assert!(scroll_transition_css(none, none, false).is_none());
     }
 
     #[test]

@@ -695,8 +695,25 @@ impl<'a> SinglePassVisitor<'a> {
         // animations where supported (`scroll_timeline`, §13). Not on a node with keyframe
         // animations or transitions of its own, whose `animation` the class would replace.
         let mut scroll_anims: Vec<crate::html::scroll_timeline::ScrollAnimation> = Vec::new();
-        let may_scroll_animate =
-            !self.scroll_timelines.is_empty() && !node.has_animation() && !shimmer;
+        // A scroll transition (§13) runs as a view-timeline animation inside a scroll view, and
+        // then owns the node's `animation`.
+        let scroll_transition = (node.has_scroll_transition()
+            && self.scroll_view_depth > 0
+            && !node.has_animation()
+            && !shimmer)
+            .then(|| {
+                let st = node.scroll_transition();
+                crate::html::scroll_timeline::scroll_transition_css(
+                    crate::html::scroll_timeline::TransitionEdge::of(st.leading()),
+                    crate::html::scroll_timeline::TransitionEdge::of(st.trailing()),
+                    self.vertical_scroll_depth == 0,
+                )
+            })
+            .flatten();
+        let may_scroll_animate = !self.scroll_timelines.is_empty()
+            && !node.has_animation()
+            && !shimmer
+            && scroll_transition.is_none();
         for o in node.style_overrides().iter() {
             let Some(spec) = aether_style_kv::style_field_spec(o.field()) else {
                 continue;
@@ -846,6 +863,12 @@ impl<'a> SinglePassVisitor<'a> {
             }
         }
 
+        if let Some((class, css)) = scroll_transition {
+            if !self.page_css_builder.contains(&css) {
+                self.page_css_builder.push_str(&css);
+            }
+            classes.push(Cow::Owned(class));
+        }
         if let Some((class, css)) = crate::html::scroll_timeline::animations_css(&scroll_anims) {
             if !self.page_css_builder.contains(&css) {
                 self.page_css_builder.push_str(&css);
