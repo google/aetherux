@@ -700,6 +700,69 @@ void main() {
   });
 
   group('Phase 4 Conformance Corpora', () {
+    test('matches collapsing_header_vectors.json', () {
+      final file = _findRunfile(
+        'conformance/testdata/collapsing_header_vectors.json',
+      );
+      expect(file, isNotNull, reason: 'collapsing_header_vectors.json missing');
+      final v = jsonDecode(file!.readAsStringSync()) as Map<String, Object?>;
+      double d(Object? x) => x is num ? x.toDouble() : double.nan;
+      for (final raw in v['metrics']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        expect(
+          CollapsingHeaderMath.metrics(
+            (c['variant']! as num).toInt(),
+            apple: c['family'] == 'apple',
+          ),
+          (d(c['expanded']), d(c['collapsed'])),
+          reason: '$c',
+        );
+      }
+      final tol = d(v['tolerance']);
+      for (final raw in v['sequences']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        final behavior = (c['behavior']! as num).toInt();
+        final e = d(c['expanded']);
+        final col = d(c['collapsed']);
+        var height = e;
+        var offset = 0.0;
+        for (final rawStep in c['steps']! as List<Object?>) {
+          final s = rawStep! as Map<String, Object?>;
+          final next = d(s['offset']);
+          final delta = next.isFinite ? next - offset : 0.0;
+          height = CollapsingHeaderMath.height(
+            behavior,
+            e,
+            col,
+            next,
+            height,
+            delta,
+          );
+          offset = next.isFinite ? (next < 0 ? 0.0 : next) : 0.0;
+          expect(height, closeTo(d(s['height']), tol), reason: '$c $s');
+          expect(
+            CollapsingHeaderMath.fraction(behavior, e, col, height),
+            closeTo(d(s['fraction']), 1e-4),
+            reason: '$c $s',
+          );
+          final snapH = s['snap_height'] == null ? null : d(s['snap_height']);
+          expect(
+            CollapsingHeaderMath.snapHeight(behavior, e, col, height),
+            snapH,
+            reason: '$s',
+          );
+          if (behavior != CollapsingHeaderMath.enterAlways) {
+            final snapO = s['snap_offset'] == null ? null : d(s['snap_offset']);
+            expect(
+              CollapsingHeaderMath.snapOffset(behavior, e, col, offset),
+              snapO,
+              reason: '$s',
+            );
+          }
+        }
+      }
+    });
+
     test('matches gesture_vectors.json in both platform families', () {
       final file = _findRunfile('conformance/testdata/gesture_vectors.json');
       expect(file, isNotNull, reason: 'gesture_vectors.json missing');
@@ -1693,6 +1756,86 @@ void main() {
           greaterThan(50.0),
         );
         expect(ctrl.stateStore.getString('swipe_dir'), 'down');
+      },
+    );
+
+    testWidgets(
+      'a collapsing header draws over its scroll view and collapses with it',
+      (tester) async {
+        final ctrl = RuntimeController();
+        addTearDown(ctrl.dispose);
+        _loadSpec(ctrl, <String, Object?>{
+          'root': <String, Object?>{
+            'id': 'inbox_screen',
+            'type': 'BOX',
+            'style': <String, Object?>{'width': '360px', 'height': '600px'},
+            'collapsing_header': <String, Object?>{
+              'variant': 1,
+              'collapsed_fraction_key': 'inboxCollapsed',
+              'snap': false,
+            },
+            'children': <Object?>[
+              <String, Object?>{
+                'id': 'inbox_bar',
+                'type': 'APP_BAR',
+                'children': <Object?>[
+                  <String, Object?>{
+                    'id': 'inbox_title',
+                    'type': 'TEXT',
+                    'text_value': 'Inbox',
+                  },
+                  <String, Object?>{
+                    'id': 'inbox_search',
+                    'type': 'TEXT',
+                    'text_value': 'Search',
+                  },
+                ],
+              },
+              <String, Object?>{
+                'id': 'inbox_list',
+                'type': 'SCROLL_VIEW',
+                'style': <String, Object?>{
+                  'flexDirection': 'column',
+                  'flexGrow': 1,
+                },
+                'children': <Object?>[
+                  for (var i = 0; i < 120; i++)
+                    <String, Object?>{
+                      'id': 'row_$i',
+                      'type': 'TEXT',
+                      'text_value': 'Message $i',
+                      'style': <String, Object?>{'height': '60px'},
+                    },
+                ],
+              },
+            ],
+          },
+        });
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
+        await tester.pump();
+        await tester.pump();
+
+        Finder byId(String id) => find.byKey(ctrl.globalKeyForId(id));
+        expect(byId('inbox_search'), findsOneWidget);
+        // The title is the platform's app-bar text (large while expanded).
+        expect(find.text('Inbox'), findsWidgets);
+        expect(ctrl.stateStore.getString('inboxCollapsed'), '0');
+        // The content starts below the expanded (152 dp) Material header.
+        expect(tester.getTopLeft(byId('row_0')).dy, greaterThanOrEqualTo(152));
+
+        await tester.drag(byId('row_2'), const Offset(0, -44));
+        await tester.pump();
+        await tester.pump();
+        expect(
+          double.parse(ctrl.stateStore.getString('inboxCollapsed') ?? '0'),
+          closeTo(0.5, 0.05),
+        );
+        await tester.drag(byId('row_4'), const Offset(0, -300));
+        await tester.pumpAndSettle();
+        expect(ctrl.stateStore.getString('inboxCollapsed'), '1');
+        await tester.drag(byId('inbox_list'), const Offset(0, 2000));
+        await tester.pumpAndSettle();
+        expect(ctrl.stateStore.getString('inboxCollapsed'), '0');
       },
     );
 
