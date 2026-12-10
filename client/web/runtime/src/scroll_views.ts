@@ -188,6 +188,23 @@ export function scrollLink(
   return [Math.round(clamped * 10) / 10, Math.round(progress * 10000) / 10000];
 }
 
+/**
+ * The logical position of a horizontal scroll (§13): 0 at the leading edge,
+ * growing toward the logical end. `origin` is how the platform reports it in
+ * RTL: 0 already logical, 1 negative (`scrollLeft`), 2 from the physical left
+ * edge. Mirrors `core/src/scroll_primitives.rs::logical_scroll_position`.
+ */
+export function logicalScrollPosition(
+  position: number,
+  viewport: number,
+  content: number,
+  rtl: boolean,
+  origin: number,
+): number {
+  if (!rtl || origin === 0) return position;
+  return origin === 1 ? -position : Math.max(0, content - viewport) - position;
+}
+
 function axisOf(el: HTMLElement): Axis {
   const horizontal = el.classList.contains(AE.CLASS_ROW);
   const rtl = horizontal && getComputedStyle(el).direction === 'rtl';
@@ -195,7 +212,9 @@ function axisOf(el: HTMLElement): Axis {
     horizontal,
     rtl,
     // RTL `scrollLeft` runs from 0 down to -(max).
-    offset: horizontal ? Math.abs(el.scrollLeft) : el.scrollTop,
+    offset: horizontal
+      ? logicalScrollPosition(el.scrollLeft, 0, 0, rtl, 1)
+      : el.scrollTop,
     viewport: horizontal ? el.clientWidth : el.clientHeight,
     content: horizontal ? el.scrollWidth : el.scrollHeight,
   };
