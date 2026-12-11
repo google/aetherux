@@ -3523,4 +3523,88 @@ class Probe extends StatelessWidget {
             "errorText should suppress helperText: {texts:?}"
         );
     }
+
+    #[test]
+    fn theme_extension_fallback_and_conditional_sibling() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class Probe extends StatelessWidget {
+  const Probe({super.key});
+  @override
+  Widget build(BuildContext context) => Panel(message: 'M1 message', onRetry: () {});
+}
+
+final class Spacing extends ThemeExtension<Spacing> {
+  const Spacing({this.gap = 16});
+  final double gap;
+
+  static Spacing of(BuildContext context) =>
+      Theme.of(context).extension<Spacing>() ?? const Spacing();
+
+  @override
+  Spacing copyWith({double? gap}) => Spacing(gap: gap ?? this.gap);
+
+  @override
+  Spacing lerp(covariant Spacing? other, double t) => this;
+}
+
+class Panel extends StatelessWidget {
+  const Panel({super.key, required this.message, this.onRetry});
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text('1 before the gap'),
+      SizedBox(height: Spacing.of(context).gap),
+      Text(message),
+      if (onRetry != null)
+        TextButton(onPressed: onRetry, child: Text('3 conditional button')),
+      Text('4 unconditional text after'),
+    ],
+  );
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let tsx = transpile_dart_str_to_tsx(
+            src,
+            Path::new("probe.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("probe.dart should transpile")
+        .tsx_source;
+        assert!(tsx.contains("const __ae_theme_ext_Spacing = { gap: 16 };"), "{tsx}");
+        assert!(tsx.contains("__ae_theme_ext_Spacing.gap"), "{tsx}");
+        assert!(!tsx.contains("Spacing.of("), "{tsx}");
+
+        let bytes = compile_dart_str(
+            src,
+            Path::new("probe.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("probe.dart should compile");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
+        let root = screen.root();
+        assert_eq!(root.children().len(), 5, "{root:?}");
+        // The SizedBox (child 1) has its height folded to constant 16, not a runtime derived key.
+        let spacer = root.children().get(1).unwrap();
+        let spacer_dbg = format!("{spacer:?}");
+        assert!(spacer_dbg.contains("16"), "expected folded height 16: {spacer_dbg}");
+        assert!(
+            !spacer_dbg.contains("__ae_derived_"),
+            "ThemeExtension default should fold statically: {spacer_dbg}"
+        );
+        // The conditional button sibling (child 3) is preserved.
+        let btn = root.children().get(3).unwrap();
+        assert_eq!(
+            btn.children().get(0).unwrap().text_value().to_str().unwrap(),
+            "3 conditional button"
+        );
+    }
 }

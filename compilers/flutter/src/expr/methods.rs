@@ -17,6 +17,35 @@
 
 use crate::lower::context_api::{is_media_query_size, is_of_context, is_theme_expr};
 use crate::syntax::{Kind, Node, SourceFile};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+
+thread_local! {
+    static THEME_EXTENSIONS: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+}
+
+pub(crate) struct ThemeExtensionGuard {
+    prev: BTreeSet<String>,
+}
+
+impl Drop for ThemeExtensionGuard {
+    fn drop(&mut self) {
+        THEME_EXTENSIONS.with(|cell| {
+            *cell.borrow_mut() = std::mem::take(&mut self.prev);
+        });
+    }
+}
+
+/// Installs the set of `ThemeExtension` class names visible in the current file/workspace
+/// so `ClassName.of(context)` and `const ClassName(...)` lower to their default objects.
+pub(crate) fn enter_theme_extensions(names: BTreeSet<String>) -> ThemeExtensionGuard {
+    let prev = THEME_EXTENSIONS.with(|cell| std::mem::replace(&mut *cell.borrow_mut(), names));
+    ThemeExtensionGuard { prev }
+}
+
+fn is_theme_extension_class(name: &str) -> bool {
+    THEME_EXTENSIONS.with(|cell| cell.borrow().contains(name))
+}
 
 /// Rewrites idiomatic Dart receiver getters/methods into TSX expressions that
 /// lower to canonical CEL AST calls.
@@ -257,9 +286,35 @@ pub fn lower_method_call_node(node: &Node, file: &SourceFile) -> Option<String> 
         }
     }
 
+    // 2b. `ThemeExtension` constructor (`const Spacing()` / `Spacing(gap: 24)`)
+    if let Some(ident) = callee_inner.ident() {
+        if is_theme_extension_class(ident) {
+            if args.is_empty() {
+                return Some(format!("__ae_theme_ext_{ident}"));
+            }
+            let overrides: Vec<String> = args
+                .iter()
+                .filter_map(|arg| {
+                    let (k, v) = arg.named()?;
+                    Some(format!("{k}: {}", crate::expr::lower_dart_node(v, file)))
+                })
+                .collect();
+            if !overrides.is_empty() {
+                return Some(format!(
+                    "({{ ...__ae_theme_ext_{ident}, {} }})",
+                    overrides.join(", ")
+                ));
+            }
+            return Some(format!("__ae_theme_ext_{ident}"));
+        }
+    }
+
     // 3. Static qualified calls (`Color.fromARGB`, `List.filled`, `List.generate`, `Set.from`,
-    //    `int.parse`, `math.*`)
+    //    `int.parse`, `math.*`, `<ThemeExtension>.of(context)`)
     if let Some((class_name, method_name)) = callee_inner.qualified() {
+        if method_name == "of" && args.len() == 1 && is_theme_extension_class(class_name) {
+            return Some(format!("__ae_theme_ext_{class_name}"));
+        }
         match (class_name, method_name) {
             ("math", "Random") if args.is_empty() => return Some("Math".to_string()),
             (
@@ -478,6 +533,12 @@ pub fn lower_method_call_node(node: &Node, file: &SourceFile) -> Option<String> 
         let recv = crate::expr::lower_dart_node(recv_node, file);
         let new_callee = format!("{recv}?.");
         return Some(crate::expr::format_call_with_callee(&new_callee, callee, args, node, file));
+    }
+
+    // `Theme.of(context).extension<T>()` -> `null` (standalone preview has no installed
+    // ThemeExtension, so `?? const MyExt()` falls back to its default values).
+    if !*null_safe && name == "extension" && args.is_empty() && is_theme_expr(recv_node, file) {
+        return Some("null".to_string());
     }
 
     // `Navigator.of(context).*` and `router.*`
