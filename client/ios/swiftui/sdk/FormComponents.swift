@@ -480,6 +480,38 @@ extension ComponentRegistry {
       let flags = node.renderFlags(vp: vp)
       let hasCssHeight =
         (flags & (RENDER_FLAG_HAS_EXPLICIT_HEIGHT | RENDER_FLAG_HAS_MIN_MAX_HEIGHT)) != 0
+      let rangeEndKey = node.sliderRangeEndKey(vp: vp)
+      if !rangeEndKey.isEmpty {
+        let minDistance = node.hasSliderMinDistance(vp: vp) ? Double(node.sliderMinDistance(vp: vp)) : 0.0
+        let rawEnd: Double = {
+          if let raw = context.observedControlState(rangeEndKey), let parsed = Double(raw),
+            parsed.isFinite
+          {
+            return parsed
+          }
+          return maxVal
+        }()
+        let (clampedStart, clampedEnd) = RangeSliderMath.clampRange(
+          start: currentVal, end: rawEnd, min: minVal, max: maxVal, step: stepVal,
+          minDistance: minDistance, movedStart: false)
+        return AnyView(
+          AetherRangeSlider(
+            startValue: clampedStart,
+            endValue: clampedEnd,
+            minVal: minVal,
+            maxVal: maxVal,
+            stepVal: stepVal,
+            minDistance: minDistance,
+            accentColor: accent ?? aetherThemeColors().primary,
+            isDisabled: isDisabled
+          ) { ns, ne in
+            writeControlState(key: rangeEndKey, value: String(ne), context: context)
+            commitControlChange(
+              node: node, vp: vp, stateKey: stateKey, value: String(ns),
+              context: context, eventValue: .string("\(ns),\(ne)"))
+          }
+        )
+      }
       return AnyView(
         Group {
           if showsDiscreteSteps {

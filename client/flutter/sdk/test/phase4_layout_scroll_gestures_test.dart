@@ -906,6 +906,44 @@ void main() {
       }
     });
 
+    test('matches range_slider_vectors.json', () {
+      final file = _findRunfile(
+        'conformance/testdata/range_slider_vectors.json',
+      );
+      expect(file, isNotNull, reason: 'range_slider_vectors.json missing');
+      final v = jsonDecode(file!.readAsStringSync()) as Map<String, Object?>;
+      double d(Object? x) => (x! as num).toDouble();
+      for (final raw in v['clamp']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        final (s, e) = RangeSliderMath.clampRange(
+          start: d(c['start']),
+          end: d(c['end']),
+          min: d(c['min']),
+          max: d(c['max']),
+          step: d(c['step']),
+          minDistance: d(c['min_distance']),
+          movedStart: c['moved_start']! as bool,
+        );
+        expect(s, closeTo(d(c['expected_start']), 1e-4), reason: '$c');
+        expect(e, closeTo(d(c['expected_end']), 1e-4), reason: '$c');
+      }
+      for (final raw in v['step']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        final (s, e) = RangeSliderMath.stepRange(
+          start: d(c['start']),
+          end: d(c['end']),
+          min: d(c['min']),
+          max: d(c['max']),
+          step: d(c['step']),
+          minDistance: d(c['min_distance']),
+          thumbStart: c['thumb_start']! as bool,
+          deltaSteps: c['delta_steps']! as int,
+        );
+        expect(s, closeTo(d(c['expected_start']), 1e-4), reason: '$c');
+        expect(e, closeTo(d(c['expected_end']), 1e-4), reason: '$c');
+      }
+    });
+
     test('matches gesture_vectors.json in both platform families', () {
       final file = _findRunfile('conformance/testdata/gesture_vectors.json');
       expect(file, isNotNull, reason: 'gesture_vectors.json missing');

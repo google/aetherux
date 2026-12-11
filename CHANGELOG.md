@@ -119,6 +119,13 @@ tagging.
     (`LAZY_OFFSET_VECTORS`) instead of a mean of the visible rows, and the web
     SSR renders opacity / transform that read one scroll-linked key as
     scroll-driven CSS animations (`animation-timeline`) where supported.
+*   Dual-thumb range slider (STATE_SEMANTICS.md §33): `UINode.slider_range_end_key`
+    (233) and `UINode.slider_min_distance` (234). Shared reference math
+    (`common/src/range_slider.rs`) and vectors (`range_slider_vectors.json`)
+    replayed across Rust, Android (Material 3 `RangeSlider`), iOS (custom
+    two-thumb `AetherRangeSlider` with per-thumb adjustable accessibility),
+    Flutter (`RangeSlider`), and Web (paired `<input type="range">` on one track);
+    TSX `rangeEndKey` and `minDistance` attributes.
 
 ## [0.1.0] - 2026-12-05
 

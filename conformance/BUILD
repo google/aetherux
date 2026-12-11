@@ -56,6 +56,9 @@ exports_files([
     # reference (`common/src/sheet_detents.rs`), the web runtime, Android, iOS,
     # and Flutter.
     "testdata/sheet_detent_vectors.json",
+    # Dual-thumb range slider vectors (STATE_SEMANTICS.md §33), run by the
+    # shared reference (`common/src/range_slider.rs`), Web, Android, iOS, and Flutter.
+    "testdata/range_slider_vectors.json",
     # Read by the iOS and Flutter `ClientConformanceTest`s; the canonical cases
     # live in `behavior_conformance_test.rs` (`:behavior_conformance_test`).
     "testdata/client_behavior_corpus.json",

@@ -48,6 +48,7 @@ import 'media_playback.dart';
 import 'node_accessibility.dart';
 import 'node_gestures.dart';
 import 'node_style.dart';
+import 'range_slider_math.dart';
 import 'runtime_controller.dart';
 import 'scroll_primitives.dart';
 import 'scroll_transition.dart';
@@ -3801,6 +3802,75 @@ final class _NodeWidgetState extends State<NodeWidget> {
       dark: isDark,
       highContrast: isHighContrast,
     );
+
+    final rangeEndKey = node.sliderRangeEndKey(vp);
+    if (rangeEndKey.isNotEmpty) {
+      final minDistance = node.hasSliderMinDistance(vp)
+          ? node.sliderMinDistance(vp)
+          : 0.0;
+      final effEndKey = StateWriteGate.controlReadKey(
+        key: rangeEndKey,
+        isTrusted: isTrusted,
+      );
+      final rawEnd = double.tryParse(store.getString(effEndKey) ?? '') ?? max;
+      final (clampedStart, clampedEnd) = RangeSliderMath.clampRange(
+        start: value,
+        end: rawEnd,
+        min: min,
+        max: max,
+        step: step ?? 0.0,
+        minDistance: minDistance,
+        movedStart: false,
+      );
+      return NodeRangeSlider(
+        start: clampedStart,
+        end: clampedEnd,
+        min: min,
+        max: max,
+        step: step ?? 0.0,
+        minDistance: minDistance,
+        activeColor: activeColor,
+        inactiveColor: inactiveColor,
+        onChanged: disabled
+            ? null
+            : (ns, ne) {
+                if (rawKey.isNotEmpty) {
+                  final fmtS = cBridgeReadString(
+                    (ob, bc) => core.c_aether_js_number_to_string(ns, ob, bc),
+                    core.c_aether_read_result_bytes,
+                  );
+                  store.writeGated(
+                    key: rawKey,
+                    value: fmtS,
+                    source: StateWriteSource.layoutCommand,
+                    isTrusted: isTrusted,
+                  );
+                }
+                final fmtE = cBridgeReadString(
+                  (ob, bc) => core.c_aether_js_number_to_string(ne, ob, bc),
+                  core.c_aether_read_result_bytes,
+                );
+                store.writeGated(
+                  key: rangeEndKey,
+                  value: fmtE,
+                  source: StateWriteSource.layoutCommand,
+                  isTrusted: isTrusted,
+                );
+                final actions = _actionsMatching(tree, node, const <String>{
+                  'onChange',
+                  'onInput',
+                });
+                if (actions.isNotEmpty) {
+                  _fireActions(
+                    actions,
+                    slotKey,
+                    context,
+                    event: <String, Object?>{'start': ns, 'end': ne},
+                  );
+                }
+              },
+      );
+    }
 
     return NodeSlider(
       value: value,

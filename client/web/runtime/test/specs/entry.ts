@@ -23,6 +23,7 @@ import './bound_color_spec';
 import './canvas2d_spec';
 import './class_spec_spec';
 import './collapsing_header_spec';
+import './range_slider_spec';
 import './dialog_spec';
 import './gesture_physics_spec';
 import './golden_contract_spec';

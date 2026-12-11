@@ -2220,5 +2220,28 @@ interaction ceiling (`dialog_sheet_background_interaction_up_to`, field 232).
 6. **Reference.** `common/src/sheet_detents.rs` pinned by
    `conformance/testdata/sheet_detent_vectors.json`, replayed by Rust, Android,
    iOS, Flutter, and Web.
+## 33. Dual-thumb range slider
+
+When `slider_range_end_key` (field 233) is non-empty on a `NODE_TYPE_SLIDER`,
+the slider renders two thumbs on a single track: the existing value key holds
+the start value and `slider_range_end_key` holds the end value. It reuses
+`min_value`, `max_value`, `value_step`, tick visibility, haptic, and accent
+fields.
+
+1. **Clamping & minimum distance.** Both thumbs quantize to `value_step` (when
+   `> 0`) and clamp to `[min, max]`. When `slider_min_distance` (field 234) is
+   `> 0`, `end - start >= min(slider_min_distance, max - min)` is enforced by
+   holding the stationary thumb fixed and clamping the moved thumb against it.
+2. **Accessibility.** Each thumb is exposed as its own adjustable element
+   ("minimum" / "maximum") supporting incremental step adjustments (`step` when
+   `> 0`, else `(max - min) / 10`).
+3. **Clients.** Android renders Material 3 `RangeSlider`; iOS renders a custom
+   two-thumb control (`AetherRangeSlider`) matching system `Slider` metrics with
+   per-thumb `.accessibilityAdjustableAction`; Flutter renders `RangeSlider`;
+   Web renders two `<input type="range">` elements inside `.ae-range-slider`
+   enforced by `enforceRangeSliderPair`.
+4. **Reference.** `common/src/range_slider.rs` (`clamp_range`, `step_range`)
+   pinned by `conformance/testdata/range_slider_vectors.json`, replayed by Rust,
+   Android, iOS, Flutter, and Web.
 
 

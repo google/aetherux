@@ -750,7 +750,17 @@ export function initForms(ctx?: any): void {
     }
   };
 
-  document.addEventListener('input', handleFormEvent, {capture: true});
+  document.addEventListener(
+    'input',
+    (e: Event) => {
+      const t = e.target as HTMLInputElement | null;
+      if (t && t.tagName === 'INPUT' && t.type === 'range') {
+        enforceRangeSliderPair(t);
+      }
+      handleFormEvent(e);
+    },
+    {capture: true},
+  );
   document.addEventListener('change', handleFormEvent, {capture: true});
 
   // 4. Form Blur & Focus Event Handling
@@ -1145,4 +1155,94 @@ export function writeControlValue(el: Element, value: unknown): void {
       input.value = String(value ?? '');
     }
   }
+}
+
+function quantizeRange(v: number, min: number, max: number, step: number): number {
+  const clamped = Number.isFinite(v) ? Math.min(Math.max(v, min), max) : min;
+  if (Number.isFinite(step) && step > 0) {
+    const snapped = min + Math.round((clamped - min) / step) * step;
+    return Math.min(Math.max(snapped, min), max);
+  }
+  return clamped;
+}
+
+/** Dual-thumb range slider clamp (STATE_SEMANTICS.md §33). */
+export function clampRangeSlider(
+  start: number,
+  end: number,
+  min: number,
+  max: number,
+  step: number,
+  minDistance: number,
+  movedStart: boolean,
+): [number, number] {
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
+    return [min, min];
+  }
+  const span = max - min;
+  const dist =
+    Number.isFinite(minDistance) && minDistance > 0
+      ? Math.min(minDistance, span)
+      : 0;
+  let s = quantizeRange(start, min, max, step);
+  let e = quantizeRange(end, min, max, step);
+  if (e - s < dist) {
+    if (movedStart) {
+      s = quantizeRange(e - dist, min, max, step);
+      if (e - s < dist) s = Math.max(e - dist, min);
+    } else {
+      e = quantizeRange(s + dist, min, max, step);
+      if (e - s < dist) e = Math.min(s + dist, max);
+    }
+  }
+  if (e < s) {
+    if (movedStart) s = e;
+    else e = s;
+  }
+  return [s, e];
+}
+
+/** Dual-thumb range slider accessible step adjustment (STATE_SEMANTICS.md §33). */
+export function stepRangeSlider(
+  start: number,
+  end: number,
+  min: number,
+  max: number,
+  step: number,
+  minDistance: number,
+  thumbStart: boolean,
+  deltaSteps: number,
+): [number, number] {
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
+    return [min, min];
+  }
+  const inc = Number.isFinite(step) && step > 0 ? step : (max - min) / 10;
+  const delta = inc * deltaSteps;
+  return thumbStart
+    ? clampRangeSlider(start + delta, end, min, max, step, minDistance, true)
+    : clampRangeSlider(start, end + delta, min, max, step, minDistance, false);
+}
+
+/** Enforces min-distance between dual-thumb range inputs on live input events. */
+export function enforceRangeSliderPair(target: HTMLInputElement): void {
+  const wrap = target.parentElement;
+  if (!wrap || !wrap.classList.contains('ae-range-slider')) return;
+  const startEl = wrap.querySelector('.ae-range-start') as HTMLInputElement | null;
+  const endEl = wrap.querySelector('.ae-range-end') as HTMLInputElement | null;
+  if (!startEl || !endEl) return;
+  const min = Number(startEl.min || 0);
+  const max = Number(startEl.max || 100);
+  const step = startEl.step === 'any' || !startEl.step ? 0 : Number(startEl.step);
+  const minDist = Number(wrap.getAttribute('data-ae-min-distance') || 0);
+  const [s, e] = clampRangeSlider(
+    Number(startEl.value),
+    Number(endEl.value),
+    min,
+    max,
+    step,
+    minDist,
+    target === startEl,
+  );
+  if (Number(startEl.value) !== s) startEl.value = String(s);
+  if (Number(endEl.value) !== e) endEl.value = String(e);
 }

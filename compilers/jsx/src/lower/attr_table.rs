@@ -1213,6 +1213,7 @@ pub(super) static ATTRS: &[(&str, Set)] = &[
     })),
     ("method", Custom(|cx, n, a| cx.form_passthrough(n, a))),
     ("min", Text(|n, v| value_bound_rule(n, v, |n, b| n.set_min_value(b), "min"))),
+    ("minDistance", Number32(|n, d| n.set_slider_min_distance(d.max(0.0)))),
     ("minlength", Int(|n, len| {
         n.set_min_length(len);
         validation_rule(n, "minlength", "");
@@ -1266,6 +1267,7 @@ pub(super) static ATTRS: &[(&str, Set)] = &[
     (PROP_PREFETCH, Enum(&PREFETCH)),
     ("preload", Enum(&PRELOAD)),
     ("priority", Bool(|n, b| n.set_image_priority(b))),
+    ("rangeEndKey", Text(|n, v| n.set_slider_range_end_key(v))),
     ("readonly", Bool(|n, b| n.set_read_only(b))),
     ("referrerpolicy", Enum(&REFERRERPOLICY)),
     ("rel", Text(|n, v| n.set_link_relations(v))),

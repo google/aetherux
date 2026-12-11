@@ -337,6 +337,7 @@ flutter_test_suite(
         "//conformance:testdata/flex_layout_corpus.json",
         "//conformance:testdata/collapsing_header_vectors.json",
         "//conformance:testdata/sheet_detent_vectors.json",
+        "//conformance:testdata/range_slider_vectors.json",
         "//conformance:testdata/gesture_vectors.json",
         "//conformance:testdata/lazy_scroll_plans.json",
         "//core:hermetic_test_fonts",
