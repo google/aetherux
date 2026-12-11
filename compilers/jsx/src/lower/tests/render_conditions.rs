@@ -580,3 +580,53 @@ fn test_boolean_and_null_literals_render_nothing() {
     assert_eq!(root.children().len(), 1, "{root:?}");
     assert_eq!(root.children().get(0).unwrap().text_value().to_str().unwrap(), "only");
 }
+
+#[test]
+fn test_function_prop_in_logical_and_renders_element() {
+    let tsx = r#"
+        function Inner({
+            fn,
+            namedFn,
+            declFn,
+            missing,
+        }: {
+            fn?: () => void;
+            namedFn?: () => void;
+            declFn?: () => void;
+            missing?: () => void;
+        }) {
+            return (
+                <div>
+                    {fn && <p>inline arrow</p>}
+                    {namedFn && <p>named arrow</p>}
+                    {declFn && <p>function decl</p>}
+                    {!fn && <p>negated arrow</p>}
+                    {missing && <p>omitted prop</p>}
+                    {0 && <p>zero</p>}
+                </div>
+            );
+        }
+
+        export default function Probe() {
+            const onNamed = () => {};
+            function onDecl() {}
+            return <Inner fn={() => {}} namedFn={onNamed} declFn={onDecl} />;
+        }
+    "#;
+    let pb = compile_str(tsx).expect("Compilation failed");
+    let screen = UIScreen::parse(&pb).expect("Protobuf parse failed");
+    let root = screen.root();
+    let texts: Vec<String> = root
+        .children()
+        .iter()
+        .map(|c| c.text_value().to_str().unwrap().to_string())
+        .collect();
+    assert_eq!(texts, vec!["inline arrow", "named arrow", "function decl", "0"]);
+    for i in 0..3 {
+        let child = root.children().get(i).unwrap();
+        assert!(
+            render_conditions(&child).is_empty(),
+            "function-prop guard should fold away at compile time: {child:?}"
+        );
+    }
+}

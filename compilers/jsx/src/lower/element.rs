@@ -2306,6 +2306,14 @@ impl<'a> Lowerer<'a> {
                 Ok(())
             }
             Expression::LogicalExpression(log) if log.operator == LogicalOperator::And => {
+                if let Some(truthy) = self.static_truthiness(&log.left) {
+                    if truthy {
+                        return self.lower_jsx_expression(parent, &log.right);
+                    }
+                    if self.known_numeric(&log.left).is_none() {
+                        return Ok(());
+                    }
+                }
                 let start = parent.mark();
                 // The condition as written, lowered once and in force while
                 // the right side lowers; the refusal of a numeric one below

@@ -496,34 +496,63 @@ impl<'a> Lowerer<'a> {
         expr: &'a Expression<'a>,
         view: View,
     ) -> Option<bool> {
+        self.static_truthiness_in_depth(expr, view, 8)
+    }
+
+    fn static_truthiness_in_depth(
+        &self,
+        expr: &'a Expression<'a>,
+        view: View,
+        depth: usize,
+    ) -> Option<bool> {
         match expr.get_inner_expression() {
             Expression::BooleanLiteral(b) => Some(b.value),
             Expression::StringLiteral(s) => Some(!s.value.is_empty()),
             Expression::NumericLiteral(n) => Some(n.value != 0.0 && !n.value.is_nan()),
             Expression::NullLiteral(_) => Some(false),
+            Expression::ObjectExpression(_)
+            | Expression::ArrayExpression(_)
+            | Expression::ArrowFunctionExpression(_)
+            | Expression::FunctionExpression(_) => Some(true),
             Expression::Identifier(id) => {
-                self.bound_in(id.name.as_str(), view).and_then(|b| bound_truthiness(b.value))
+                if let Some(b) = self.bound_in(id.name.as_str(), view) {
+                    if let Some(t) = bound_truthiness(b.value) {
+                        return Some(t);
+                    }
+                    if let BoundValue::Expression(e) = b.value {
+                        if super::components::is_function_valued(Some(e)) {
+                            return Some(true);
+                        }
+                        if depth > 0 {
+                            return self.static_truthiness_in_depth(e, b.view, depth - 1);
+                        }
+                    }
+                }
+                if self.find_helper_ast_in(id.name.as_str(), view).is_some() {
+                    return Some(true);
+                }
+                None
             }
             Expression::UnaryExpression(u)
                 if u.operator == oxc_syntax::operator::UnaryOperator::LogicalNot =>
             {
-                self.static_truthiness_in(&u.argument, view).map(|b| !b)
+                self.static_truthiness_in_depth(&u.argument, view, depth).map(|b| !b)
             }
             Expression::LogicalExpression(log) => {
-                let l = self.static_truthiness_in(&log.left, view)?;
+                let l = self.static_truthiness_in_depth(&log.left, view, depth)?;
                 match log.operator {
                     LogicalOperator::And => {
                         if !l {
                             Some(false)
                         } else {
-                            self.static_truthiness_in(&log.right, view)
+                            self.static_truthiness_in_depth(&log.right, view, depth)
                         }
                     }
                     LogicalOperator::Or => {
                         if l {
                             Some(true)
                         } else {
-                            self.static_truthiness_in(&log.right, view)
+                            self.static_truthiness_in_depth(&log.right, view, depth)
                         }
                     }
                     LogicalOperator::Coalesce => None,
@@ -1616,11 +1645,13 @@ impl<'a> Lowerer<'a> {
     /// number, a boolean, `null` -- or to markup, which is an object and so
     /// true (`{icon ? <Slot>{icon}</Slot> : null}`).
     pub(super) fn static_truthiness(&self, test: &'a Expression<'a>) -> Option<bool> {
-        let bound = match test.without_parentheses() {
-            Expression::Identifier(ident) => self.bound(ident.name.as_str())?,
-            Expression::StaticMemberExpression(m) => self.bound_member(m)?,
-            _ => return None,
-        };
-        super::static_eval::bound_truthiness(bound.value)
+        if let Expression::StaticMemberExpression(m) = test.without_parentheses() {
+            if let Some(bound) = self.bound_member(m) {
+                if let Some(t) = super::static_eval::bound_truthiness(bound.value) {
+                    return Some(t);
+                }
+            }
+        }
+        self.static_truthiness_in(test, self.scope.view)
     }
 }
