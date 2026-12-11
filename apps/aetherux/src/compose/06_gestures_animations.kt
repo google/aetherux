@@ -51,6 +51,12 @@ fun GesturesAnimationsScreen() {
       )
     }
     var draggedIdx by remember { mutableIntStateOf(-1) }
+    var snapX by remember { mutableFloatStateOf(0f) }
+    var snapIdx by remember { mutableIntStateOf(0) }
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var zoomAngle by remember { mutableFloatStateOf(0f) }
+    var sheetOpen by remember { mutableStateOf(false) }
+    var sheetDetent by remember { mutableIntStateOf(0) }
 
     Column(modifier = Modifier.weight(1.0f).verticalScroll(rememberScrollState())) {
       Column(
@@ -265,6 +271,160 @@ fun GesturesAnimationsScreen() {
                   Text(text = "⋮⋮", color = AetherTheme.colors.textMuted, fontSize = 12.sp)
                 }
               }
+            }
+          }
+        }
+
+        // Section 4: Snap-Point Swipe Card
+        Column(
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier =
+            Modifier.padding(16.dp)
+              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+        ) {
+          Text(text = "Snap-point swipe card", modifier = Modifier.a11yHeadingLevel(3))
+          Text(
+            text = "Drag left or right and release to fling and spring onto the nearest snap stop.",
+            color = AetherTheme.colors.textMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
+          )
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .height(60.dp)
+                .background(AetherTheme.colors.surfaceSubtle, RoundedCornerShape(30.dp))
+                .padding(4.dp)
+                .clipToBounds()
+          ) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
+                Modifier.id("snap_card")
+                  .size(width = 96.dp, height = 52.dp)
+                  .background(AetherTheme.colors.primary, RoundedCornerShape(26.dp))
+                  .offset(x = snapX.dp, y = 0.dp)
+                  .dragBounds(minX = 0f, maxX = 200f)
+                  .snapPoints(x = listOf(0f, 100f, 200f), indexKey = "snapIdx")
+                  .releaseSpring(spring())
+                  .onDrag { dx -> snapX = dx },
+            ) {
+              Text(
+                text = "Snap ↔",
+                color = AetherTheme.colors.onPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+          Text(
+            text = "Snap Stop: $snapIdx",
+            color = AetherTheme.colors.primary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.id("snap_stop_label"),
+          )
+        }
+
+        // Section 5: Pinch & Rotate Surface
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier =
+            Modifier.padding(16.dp)
+              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+        ) {
+          Text(text = "Pinch and rotate surface", modifier = Modifier.a11yHeadingLevel(3))
+          Text(
+            text =
+              "Pinch to zoom (0.5x–3.0x) or twist to rotate (-45° to 45°), with rubber-band bounce back.",
+            color = AetherTheme.colors.textMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
+          )
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+              Modifier.id("pinch_surface")
+                .size(width = 140.dp, height = 90.dp)
+                .background(AetherTheme.colors.surfaceSubtle, RoundedCornerShape(12.dp))
+                .border(2.dp, AetherTheme.colors.primary, RoundedCornerShape(12.dp))
+                .graphicsLayer {
+                  scaleX = zoomScale
+                  scaleY = zoomScale
+                  rotationZ = zoomAngle
+                }
+                .pointerInput(Unit) {
+                  detectTransformGestures { _, _, zoom, rotation ->
+                    zoomScale = (zoomScale * zoom).coerceIn(0.5f, 3f)
+                    zoomAngle = (zoomAngle + rotation).coerceIn(-45f, 45f)
+                  }
+                },
+          ) {
+            Text(
+              text = "Pinch / Rotate",
+              color = AetherTheme.colors.text,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          Text(
+            text = "Scale: ${(zoomScale * 100f).roundToInt()}% · Angle: ${zoomAngle.roundToInt()}°",
+            color = AetherTheme.colors.primary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.id("pinch_label"),
+          )
+          Button(
+            onClick = {
+              zoomScale = 1f
+              zoomAngle = 0f
+            }
+          ) {
+            Text(text = "Reset transform")
+          }
+        }
+
+        // Section 6: Multi-Detent Bottom Sheet
+        Column(
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier =
+            Modifier.padding(16.dp)
+              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+        ) {
+          Text(text = "Multi-detent bottom sheet", modifier = Modifier.a11yHeadingLevel(3))
+          Text(
+            text = "Open a platform-native bottom sheet with peek, half, and full detents.",
+            color = AetherTheme.colors.textMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
+          )
+          Button(onClick = { sheetOpen = true }) { Text(text = "Open detent sheet") }
+        }
+
+        if (sheetOpen) {
+          ModalBottomSheet(onDismissRequest = { sheetOpen = false }) {
+            Column(
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+              modifier = Modifier.padding(16.dp),
+            ) {
+              Text(text = "Place details", modifier = Modifier.a11yHeadingLevel(3))
+              Text(
+                text = "Active detent index: $sheetDetent",
+                color = AetherTheme.colors.textMuted,
+                fontSize = 14.sp,
+                modifier = Modifier.paragraph(),
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { sheetDetent = 0 }) { Text(text = "Peek") }
+                Button(onClick = { sheetDetent = 1 }) { Text(text = "Half") }
+                Button(onClick = { sheetDetent = 2 }) { Text(text = "Full") }
+              }
+              Button(onClick = { sheetOpen = false }) { Text(text = "Close") }
             }
           }
         }
