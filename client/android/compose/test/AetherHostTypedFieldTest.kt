@@ -338,6 +338,41 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
   }
 
   /**
+   * Applies each `(key, value)` pair to [stateStore] and waits until `AetherHost` has drained it
+   * into [viewportState] and invalidated [nodeId]'s version state on the main thread.
+   *
+   * `AetherHost` drains `StateStore` updates on the main looper when `stateApplyMutex` is
+   * uncontended, and otherwise defers to `Dispatchers.IO` and posts `invalidateNodes` back to the
+   * main looper. Idling the main looper once races the background drain whenever a prior drain is
+   * still holding the mutex. Waiting on `versionOf(handle)` synchronizes with whichever path
+   * applied the update without advancing `composeTestRule.mainClock`.
+   */
+  private fun setStateAndAwaitInvalidation(
+    stateStore: StateStore,
+    viewportState: com.google.aetherux.render.AetherHostState,
+    nodeId: String,
+    vararg updates: Pair<String, String>,
+    timeoutMillis: Long = 5_000,
+  ) {
+    val node = com.google.aetherux.render.upbFindById(viewportState.getRawHandle(), nodeId)
+    assertThat(node.isValid).isTrue()
+    val version = viewportState.versionOf(node.handle)
+    for ((key, value) in updates) {
+      val before = version.intValue
+      stateStore.setState(key, value)
+      val deadline = System.currentTimeMillis() + timeoutMillis
+      while (version.intValue <= before && System.currentTimeMillis() < deadline) {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (version.intValue <= before) {
+          Thread.sleep(10)
+        }
+      }
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      assertThat(version.intValue).isGreaterThan(before)
+    }
+  }
+
+  /**
    * An `animate_on_unmount` transition retains the node while animating to `exit_to`, suppresses
    * pointer/a11y interactions during exit, cancels exit retention if re-shown mid-exit, and removes
    * the node + dispatches `onTransitionComplete` with `$event.phase = "unmount"` when the exit
@@ -409,8 +444,7 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
       composeTestRule.mainClock.autoAdvance = false
 
       // 1. Trigger hide and advance 100ms (mid-exit of 300ms unmount track).
-      stateStore.setState("hide_card", "true")
-      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      setStateAndAwaitInvalidation(stateStore, viewportState, "unmount_card", "hide_card" to "true")
       composeTestRule.mainClock.advanceTimeBy(100)
       composeTestRule.onNode(hasText("Toast exiting")).assertExists()
       composeTestRule.onNode(hasText("Toast exiting")).performTouchInput { click() }
@@ -419,15 +453,18 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
 
       // 2. Re-show mid-exit (`hide_card = false`): cancels exit retention and pending unmount
       // completion.
-      stateStore.setState("hide_card", "false")
-      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      setStateAndAwaitInvalidation(
+        stateStore,
+        viewportState,
+        "unmount_card",
+        "hide_card" to "false",
+      )
       composeTestRule.mainClock.advanceTimeBy(400)
       assertThat(stateStore.getState("tx_phase")).isNotEqualTo("unmount")
       composeTestRule.onNode(hasText("Toast exiting")).assertExists()
 
       // 3. Hide again and let the 300ms unmount batch run to completion.
-      stateStore.setState("hide_card", "true")
-      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      setStateAndAwaitInvalidation(stateStore, viewportState, "unmount_card", "hide_card" to "true")
       composeTestRule.mainClock.autoAdvance = true
       composeTestRule.waitForIdle()
       assertThat(stateStore.getState("tx_phase")).isEqualTo("unmount")
@@ -546,9 +583,13 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
 
       // Trigger a change transition (100x60 -> 200x120 over 200ms linear).
       composeTestRule.mainClock.autoAdvance = false
-      stateStore.setState("w", "200")
-      stateStore.setState("h", "120")
-      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      setStateAndAwaitInvalidation(
+        stateStore,
+        viewportState,
+        "bounds_card",
+        "w" to "200",
+        "h" to "120",
+      )
       composeTestRule.mainClock.advanceTimeBy(100)
       val midChangeBounds =
         composeTestRule
@@ -572,8 +613,12 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
       assertThat(settledChangeBounds.height / density).isWithin(1f).of(120f)
 
       // Trigger an unmount transition (`hide_bounds = true` -> exit_to 10x0 over 200ms).
-      stateStore.setState("hide_bounds", "true")
-      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      setStateAndAwaitInvalidation(
+        stateStore,
+        viewportState,
+        "bounds_card",
+        "hide_bounds" to "true",
+      )
       composeTestRule.waitForIdle()
       assertThat(stateStore.getState("bounds_phase")).isEqualTo("unmount")
       composeTestRule.onNode(hasText("Bounds box")).assertDoesNotExist()
@@ -793,8 +838,7 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
 
       // The parent moves down 100dp (`grow` appears above it); the glider follows over 200ms.
       composeTestRule.mainClock.autoAdvance = false
-      stateStore.setState("hide_grow", "false")
-      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      setStateAndAwaitInvalidation(stateStore, viewportState, "grow", "hide_grow" to "false")
       composeTestRule.mainClock.advanceTimeBy(100)
       val midTop = labelTop()
       assertThat(midTop).isGreaterThan(startTop + 10f)
@@ -843,8 +887,7 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
       val startTop = labelTop()
 
       composeTestRule.mainClock.autoAdvance = false
-      stateStore.setState("hide_grow", "false")
-      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      setStateAndAwaitInvalidation(stateStore, viewportState, "grow", "hide_grow" to "false")
       composeTestRule.mainClock.advanceTimeBy(100)
       assertThat(labelTop()).isWithin(1f).of(startTop + 100f)
 
@@ -1011,8 +1054,12 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
       val startTop = labelTop()
 
       composeTestRule.mainClock.autoAdvance = false
-      stateStore.setState("hide_lazy_grow", "false")
-      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      setStateAndAwaitInvalidation(
+        stateStore,
+        viewportState,
+        "lazy_grow",
+        "hide_lazy_grow" to "false",
+      )
       composeTestRule.mainClock.advanceTimeBy(100)
       val midTop = labelTop()
       assertThat(midTop).isGreaterThan(startTop + 5f)
