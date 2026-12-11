@@ -3607,4 +3607,79 @@ class Panel extends StatelessWidget {
             "3 conditional button"
         );
     }
+
+    #[test]
+    fn draggable_scrollable_sheet_lowers_dialog_sheet_detents() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class SheetPage extends StatefulWidget {
+  const SheetPage({super.key});
+  @override
+  State<SheetPage> createState() => _SheetPageState();
+}
+
+class _SheetPageState extends State<SheetPage> {
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        ElevatedButton(
+          onPressed: () => showModalBottomSheet(
+            context: context,
+            showDragHandle: true,
+            builder: (ctx) => DraggableScrollableSheet(
+              snapSizes: const [0.25, 0.5, 1.0],
+              builder: (ctx, scrollController) => ListView(
+                controller: scrollController,
+                children: [Text('Modal detent item')],
+              ),
+            ),
+          ),
+          child: const Text('Open'),
+        ),
+        DraggableScrollableSheet(
+          minChildSize: 0.25,
+          initialChildSize: 0.5,
+          maxChildSize: 1.0,
+          builder: (ctx, sc) => Column(children: [Text('Peek sheet')]),
+        ),
+      ],
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let bytes = compile_dart_str(
+            src,
+            Path::new("sheet_page.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("sheet_page.dart should compile");
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
+        fn collect_dialogs<'a>(
+            node: layout_rust_proto::UINodeView<'a>,
+            out: &mut Vec<layout_rust_proto::UINodeView<'a>>,
+        ) {
+            if node.r#type() == layout_rust_proto::NodeType::Dialog {
+                out.push(node);
+            }
+            for child in node.children().iter() {
+                collect_dialogs(child, out);
+            }
+        }
+        let mut dialogs = Vec::new();
+        collect_dialogs(screen.root(), &mut dialogs);
+        assert_eq!(dialogs.len(), 2, "expected modal + standalone sheet dialogs");
+
+        let modal_sheet = dialogs[0];
+        assert_eq!(modal_sheet.dialog_sheet_detents().len(), 3);
+        assert!(modal_sheet.has_dialog_sheet_drag_indicator());
+        assert!(modal_sheet.dialog_sheet_drag_indicator());
+
+        let peek_sheet = dialogs[1];
+        assert_eq!(peek_sheet.dialog_sheet_detents().len(), 3);
+        assert!(!peek_sheet.dialog_modal());
+    }
 }

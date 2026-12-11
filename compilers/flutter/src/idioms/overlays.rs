@@ -268,18 +268,75 @@ fn finish_drawer(
 // Modal bottom sheets
 // ---------------------------------------------------------------------------
 
-/// The widget a builder closure returns: `(c) => W` or `(c) { return W; }`.
-fn builder_body<'a>(code: &'a DartCode, builder: &Node) -> Option<&'a str> {
+/// The widget node a builder closure returns: `(c) => W` or `(c) { return W; }`.
+fn builder_body_node<'a>(builder: &'a Node) -> Option<&'a Node> {
     let Kind::Closure { body, .. } = &builder.kind else { return None };
     match &body.kind {
         Kind::Block(stmts) => stmts.iter().find_map(|s| match &s.kind {
-            Kind::Group { tag: "return", children } => {
-                children.first().map(|r| code.text(&r.range))
-            }
+            Kind::Group { tag: "return", children } => children.first(),
             _ => None,
         }),
-        _ => Some(code.text(&body.range)),
+        _ => Some(body),
     }
+}
+
+/// The widget a builder closure returns: `(c) => W` or `(c) { return W; }`.
+fn builder_body<'a>(code: &'a DartCode, builder: &Node) -> Option<&'a str> {
+    builder_body_node(builder).map(|n| code.text(&n.range))
+}
+
+/// Extract `(detents_list_expr, inner_child_src)` from a `DraggableScrollableSheet(...)` call.
+fn extract_draggable_sheet(code: &DartCode, node: &Node) -> Option<(String, String)> {
+    let (callee, args) = node.call()?;
+    if callee.ident() != Some("DraggableScrollableSheet") {
+        return None;
+    }
+    let builder = named(args, "builder")?;
+    let body_src = builder_body(code, builder)?;
+
+    // Strip `controller: <scrollParam>` from the inner scrollable if the builder took a 2nd param.
+    let mut inner = body_src.to_string();
+    if let Kind::Closure { params, .. } = &builder.kind {
+        let param_list = code.text(params).trim().trim_start_matches('(').trim_end_matches(')');
+        if let Some(second) = param_list.split(',').nth(1) {
+            if let Some(p) = second.split_whitespace().last() {
+                if !p.is_empty() && p != "_" {
+                    for pat in [
+                        format!("controller: {p}, "),
+                        format!("controller: {p},"),
+                        format!(", controller: {p}"),
+                        format!("controller: {p}"),
+                    ] {
+                        inner = inner.replace(&pat, "");
+                    }
+                }
+            }
+        }
+    }
+
+    let detents = if let Some(snaps) = named(args, "snapSizes") {
+        let raw = code.text(&snaps.range).trim();
+        raw.strip_prefix("const ").unwrap_or(raw).trim().to_string()
+    } else {
+        let mut vals: Vec<(f64, String)> = Vec::new();
+        for key in ["minChildSize", "initialChildSize", "maxChildSize"] {
+            if let Some(arg) = named(args, key) {
+                let txt = code.text(&arg.range).trim().to_string();
+                let num = txt.parse::<f64>().unwrap_or(0.5);
+                if !vals.iter().any(|(v, _)| (*v - num).abs() < 1e-6) {
+                    vals.push((num, txt));
+                }
+            }
+        }
+        if vals.is_empty() {
+            "[0.5, 1.0]".to_string()
+        } else {
+            vals.sort_by(|a, b| a.0.total_cmp(&b.0));
+            format!("[{}]", vals.into_iter().map(|(_, s)| s).collect::<Vec<_>>().join(", "))
+        }
+    };
+
+    Some((detents, inner))
 }
 
 /// `showModalBottomSheet(context: context, builder: (context) => W)` in a handler ->
@@ -296,10 +353,15 @@ pub(super) fn bottom_sheets(src: &str) -> Option<String> {
             continue;
         }
         let Some(builder) = named(args, "builder") else { continue };
-        let Some(content) = builder_body(&code, builder) else { continue };
+        let Some(body_node) = builder_body_node(builder) else { continue };
         let state_var = fresh(&code, "bottomSheetOpen");
         let param = single_param(&code, builder).unwrap_or("context").to_string();
-        let mut sheet_src = content.to_string();
+        let (detents_opt, mut sheet_src) =
+            if let Some((detents, inner)) = extract_draggable_sheet(&code, body_node) {
+                (Some(detents), inner)
+            } else {
+                (None, code.text(&body_node.range).to_string())
+            };
         for pat in [
             format!("Navigator.of({param}).pop()"),
             format!("Navigator.pop({param})"),
@@ -311,6 +373,12 @@ pub(super) fn bottom_sheets(src: &str) -> Option<String> {
         let mut sheet_parts = vec![format!("open: {state_var}")];
         if let Some(d) = named(args, "isDismissible") {
             sheet_parts.push(format!("dismissible: {}", code.text(&d.range)));
+        }
+        if let Some(h) = named(args, "showDragHandle") {
+            sheet_parts.push(format!("dragIndicator: {}", code.text(&h.range)));
+        }
+        if let Some(detents) = detents_opt {
+            sheet_parts.push(format!("detents: {detents}"));
         }
         sheet_parts.push(format!("child: {sheet_src}"));
         let sheet = format!("BottomSheet({})", sheet_parts.join(", "));
@@ -332,6 +400,27 @@ pub(super) fn bottom_sheets(src: &str) -> Option<String> {
         return edits.apply(src);
     }
     None
+}
+
+/// Standalone `DraggableScrollableSheet(snapSizes: [...], builder: (ctx, sc) => W)` ->
+/// `BottomSheet(open: true, modal: false, detents: [...], child: W)`.
+pub(super) fn draggable_scrollable_sheets(src: &str) -> Option<String> {
+    let code = DartCode::new(src);
+    let mut found: Option<(std::ops::Range<usize>, String)> = None;
+    code.tree().walk(&mut |n| {
+        if found.is_some() {
+            return;
+        }
+        if let Some((detents, inner)) = extract_draggable_sheet(&code, n) {
+            let replacement =
+                format!("BottomSheet(open: true, modal: false, detents: {detents}, child: {inner})");
+            found = Some((n.range.clone(), replacement));
+        }
+    });
+    let (range, replacement) = found?;
+    let mut edits = Edits::default();
+    edits.replace(range, replacement);
+    edits.apply(src)
 }
 
 // ---------------------------------------------------------------------------

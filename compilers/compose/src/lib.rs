@@ -3889,4 +3889,68 @@ fun ScanScreen() {
         assert!(!cp.on_success().is_empty(), "{cmds:?}");
         assert!(!cp.on_error().is_empty(), "{cmds:?}");
     }
+
+    #[test]
+    fn modal_bottom_sheet_lowers_detents_and_drag_handle() {
+        let kt_src = r#"
+import androidx.compose.runtime.*
+import androidx.compose.material3.*
+import androidx.compose.foundation.layout.*
+
+@Composable
+fun SheetScreen() {
+  var open by remember { mutableStateOf(false) }
+  var sheetDetent by remember { mutableStateOf(1) }
+  Column {
+    ModalBottomSheet(
+      open = open,
+      detents = listOf(0.25f, 0.5f, 1.0f),
+      detentKey = "sheetDetent",
+      dragHandle = null,
+      backgroundInteractionUpTo = 0,
+      onDismissRequest = { open = false },
+    ) {
+      Text("Detent sheet")
+    }
+    ModalBottomSheet(
+      open = open,
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+      onDismissRequest = { open = false },
+    ) {
+      Text("Full-only sheet")
+    }
+  }
+}
+"#;
+        let options = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let bytes = compile_compose_str(kt_src, Path::new("SheetScreen.kt"), &options, &mut sink)
+            .expect("should compile");
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
+        fn collect_sheets<'a>(
+            node: layout_rust_proto::UINodeView<'a>,
+            out: &mut Vec<layout_rust_proto::UINodeView<'a>>,
+        ) {
+            if node.r#type() == layout_rust_proto::NodeType::Dialog {
+                out.push(node);
+            }
+            for child in node.children().iter() {
+                collect_sheets(child, out);
+            }
+        }
+        let mut sheets = Vec::new();
+        collect_sheets(screen.root(), &mut sheets);
+        assert_eq!(sheets.len(), 2, "expected 2 sheet dialogs");
+
+        let s0 = sheets[0];
+        assert_eq!(s0.dialog_sheet_detents().len(), 3);
+        assert_eq!(s0.dialog_sheet_detent_key().to_str().unwrap(), "sheetDetent");
+        assert!(s0.has_dialog_sheet_drag_indicator());
+        assert!(!s0.dialog_sheet_drag_indicator());
+        assert!(s0.has_dialog_sheet_background_interaction_up_to());
+        assert_eq!(s0.dialog_sheet_background_interaction_up_to(), 0);
+
+        let s1 = sheets[1];
+        assert_eq!(s1.dialog_sheet_detents().len(), 1);
+    }
 }

@@ -1126,6 +1126,10 @@ fn lower_bottom_sheet_call(
     let mut modi = find_arg(args, "modifier", None)
         .map(|m| lower_modifier_chain(m, ctx, hooks))
         .unwrap_or_default();
+    let mut has_detents = false;
+    let mut has_drag_indicator = false;
+    let mut drag_handle_indicator: Option<bool> = None;
+    let mut sheet_state_detents: Option<&'static str> = None;
     for (idx, arg) in args.iter().enumerate() {
         let name = arg.name.as_deref().unwrap_or(if idx == 0 { "visibleKey" } else { "" });
         match name {
@@ -1142,14 +1146,49 @@ fn lower_bottom_sheet_call(
                 };
                 modi.attrs.push(("open".to_string(), open_val));
             }
-            "modal" | "dismissible" | "peekFraction" | "scrimOpacity" => {
+            "modal" | "dismissible" | "peekFraction" | "scrimOpacity"
+            | "backgroundInteractionUpTo" => {
                 modi.attrs.push((name.to_string(), format!("{{{}}}", ctx.lower_expr(&arg.value))));
+            }
+            "detents" => {
+                has_detents = true;
+                modi.attrs.push(("detents".to_string(), format!("{{{}}}", ctx.lower_expr(&arg.value))));
+            }
+            "detentKey" => {
+                modi.attrs.push(("detentKey".to_string(), format_jsx_attr_val(&arg.value, ctx)));
+            }
+            "dragIndicator" => {
+                has_drag_indicator = true;
+                modi.attrs.push(("dragIndicator".to_string(), format!("{{{}}}", ctx.lower_expr(&arg.value))));
+            }
+            "dragHandle" => {
+                drag_handle_indicator = Some(!matches!(arg.value, Expr::NullLit(_)));
+            }
+            "sheetState" => {
+                if let Expr::Call { callee, args: state_args, .. } = &arg.value {
+                    if matches!(callee.as_ref(), Expr::Ident(n, _) if n == "rememberModalBottomSheetState")
+                    {
+                        let skip_partial = find_arg(state_args, "skipPartiallyExpanded", Some(0))
+                            .is_some_and(|e| matches!(e, Expr::BoolLit(true, _)));
+                        sheet_state_detents = Some(if skip_partial { "{[1]}" } else { "{[0.5, 1]}" });
+                    }
+                }
             }
             "onDismissRequest" | "onCancel" | "onDismiss" => {
                 let handler = lower_action_handler(&arg.value, "onCancel", ctx, hooks);
                 modi.attrs.push(("onCancel".to_string(), format!("{{{handler}}}")));
             }
             _ => {}
+        }
+    }
+    if !has_detents {
+        if let Some(detents) = sheet_state_detents {
+            modi.attrs.push(("detents".to_string(), detents.to_string()));
+        }
+    }
+    if !has_drag_indicator {
+        if let Some(show) = drag_handle_indicator {
+            modi.attrs.push(("dragIndicator".to_string(), format!("{{{show}}}")));
         }
     }
     // A stock `ModalBottomSheet` is shown whenever it is composed (`if (open) { ... }`).
