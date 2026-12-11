@@ -27,6 +27,7 @@ fn env(tokens: &dyn DimensionTokens) -> AdapterEnv<'_> {
         pending_suspense: &[],
         memo: None,
         headless_disclosure: false,
+        apple_metrics: false,
     }
 }
 
@@ -729,6 +730,7 @@ fn only_the_active_route_is_laid_out() {
         pending_suspense: &[],
         memo: None,
         headless_disclosure: false,
+        apple_metrics: false,
     };
     assert_eq!(displays(&at("a")), (Display::Flex, Display::None));
     // No match: the first route.
@@ -791,4 +793,33 @@ fn authored_display_block_ignores_child_flex_factors() {
     assert_eq!(child_style.flex_grow, 0.0);
     assert_eq!(child_style.flex_shrink, 0.0);
     assert_eq!(child_style.flex_basis, Dimension::Auto);
+}
+
+/// A collapsing header's container lays out as the clients draw it at rest (§13): the header
+/// spans the width at the expanded height over the scroll view, whose content is inset by it.
+#[test]
+fn collapsing_header_overlays_the_header_on_the_inset_scroll_view() {
+    let mut root = node("inbox", NodeType::Box);
+    root.collapsing_header_mut().set_variant(layout_rust_proto::CollapsingHeaderVariant::Large);
+    root.children_mut().push(node("bar", NodeType::Box));
+    root.children_mut().push(node("list", NodeType::ScrollView));
+    let tree = tree_of(root);
+    for (apple, expanded) in [(false, 152.0), (true, 96.0)] {
+        let env = AdapterEnv { apple_metrics: apple, ..env(&NoTokens) };
+        let solve = container_solve(&tree, tree.root(), &env).unwrap();
+        assert_eq!(solve.style.display, Display::Overlay);
+        let header = &solve.children[0].style;
+        assert_eq!(header.size.height, Dimension::Length(expanded));
+        assert_eq!(header.size.width, Dimension::Percent(1.0));
+        let scroll = &solve.children[1].style;
+        assert_eq!(scroll.padding.top, LengthPercentage::Length(expanded));
+        assert_eq!(scroll.size.height, Dimension::Percent(1.0));
+    }
+    // Without the shape, a plain box.
+    let mut plain = node("plain", NodeType::Box);
+    plain.collapsing_header_mut().set_snap(true);
+    plain.children_mut().push(node("only", NodeType::Box));
+    let tree = tree_of(plain);
+    let solve = container_solve(&tree, tree.root(), &env(&NoTokens)).unwrap();
+    assert_eq!(solve.children[0].style.size.height, Dimension::Auto);
 }

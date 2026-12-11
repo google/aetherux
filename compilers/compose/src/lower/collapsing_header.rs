@@ -124,14 +124,18 @@ pub fn lower_scaffold(
     let open = format_opening_tag(tag, modi, false);
     out.push(format!("{pad}{open}"));
     let snap = if spec.snap { "" } else { " snap={false}" };
+    let nav_icon = lambda_lines(bar_args, "navigationIcon", ctx, hooks, indent + 6);
+    let has_leading = !nav_icon.is_empty();
+    let leading_attr = if has_leading { " leading" } else { "" };
     out.push(format!(
-        "{inner}<CollapsingHeader id=\"{id}\" variant=\"{variant}\" behavior=\"{}\"{snap} style={{{{ flexGrow: 1 }}}}>",
+        "{inner}<CollapsingHeader id=\"{id}\" variant=\"{variant}\" behavior=\"{}\"{snap}{leading_attr} style={{{{ flexGrow: 1 }}}}>",
         spec.behavior
     ));
     out.push(format!("{inner}  <AppBar>"));
+    if has_leading {
+        out.extend(nav_icon);
+    }
     out.extend(lambda_lines(bar_args, "title", ctx, hooks, indent + 6));
-    // The navigation icon has no slot of its own in the header: it renders with the actions.
-    out.extend(lambda_lines(bar_args, "navigationIcon", ctx, hooks, indent + 6));
     out.extend(lambda_lines(bar_args, "actions", ctx, hooks, indent + 6));
     out.push(format!("{inner}  </AppBar>"));
     if let Some(tl) = trailing_lambda {

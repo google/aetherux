@@ -731,16 +731,28 @@ no dependency array is AE1002.
   children are a header and then a vertical scroll view makes the header a
   top app bar that collapses with that scroll view's scroll, drawn
   with each platform's own app bar (Material 3 `LargeTopAppBar` /
-  `MediumTopAppBar` / `TopAppBar` with the matching scroll behavior on Android,
-  iOS large-title metrics and typography on iOS, a header in the target
-  platform's app-bar style drawn over the scroll view on Flutter, a sticky
-  header on the web). The header's title is its first child (or the header itself when it is
-  a TEXT), set in the platform's app-bar typography (large when expanded,
-  toolbar-size when collapsed); its other children are the actions, at the
-  trailing end of the toolbar row. The header node's own style is not drawn
-  (the platform draws the bar); its children's are. Without that shape (fewer
-  than two children, or a second child that is not a vertical scroll view)
-  the config is ignored and the container renders as usual.
+  `MediumTopAppBar` / `TopAppBar` with the matching scroll behavior on Android;
+  on iOS, the native `.navigationTitle` + `.navigationBarTitleDisplayMode(.large)`
+  / `.inline` + `.toolbar` bar when the container is the root of a frame inside
+  the host `NavigationStack`, its title is a TEXT node, and its behavior is
+  exit-until-collapsed or a pinned small bar, and the drawn large-title bar
+  everywhere else; a header in the target platform's app-bar style drawn over
+  the scroll view using Aether theme tokens on Flutter; a sticky header on the
+  web). When `leading` is true (and the header has at least two children), the
+  header's first child is the leading item (Material 3 `navigationIcon`, iOS
+  leading toolbar item, Flutter/web toolbar start), its second child is the
+  title, and the rest are trailing actions; otherwise the header's first child
+  (or the header itself when it is a TEXT) is the title and the rest are
+  trailing actions. The title is set in the platform's app-bar typography
+  (large when expanded, toolbar-size when collapsed). The header node's own
+  style is not drawn (the platform draws the bar); its children's are. Without
+  that shape (fewer than two children, a second child that is not a vertical
+  scroll view, or `leading` with fewer than two header children) the config is
+  ignored and the container renders as usual.
+  - **Headless layout.** The layout solver (`computed_solve`) lays out a
+    collapsing-header container as an overlay at rest: the header spans the
+    container width at the expanded height (Material 3 or iOS metrics) over the
+    scroll view, whose content is inset at the top by the same height.
   - **Metrics.** Each platform's own `(expanded, collapsed)` heights in dp:
     Material 3 `(152, 64)` large, `(112, 64)` medium, `(64, 64)` small, on
     Android, non-Apple Flutter targets and non-Apple web; iOS `(96, 44)`
@@ -765,7 +777,12 @@ no dependency array is AE1002.
     rounded to 4 decimals; 0 when the header cannot collapse. The client
     writes it to `collapsed_fraction_key` like a scroll-linked key: on mount,
     then at most once per frame while it changes, never as an action, and
-    only paint-only bindings may read it (`AE1106`).
+    only paint-only bindings may read it (`AE1106`). The key is two-way: an
+    app write of `0` expands the header and `1` collapses it with the
+    platform's animation (scrolling to `0` or `min(expanded - collapsed, extent)`
+    for `EXIT_UNTIL_COLLAPSED`, animating the bar height for `ENTER_ALWAYS`,
+    animating `heightOffset` on Android; reduced motion jumps). Any other
+    value, an already-settled header, or `PINNED` is ignored.
   - **Snap.** Unless `snap` is false, a header left part-way when scrolling
     stops settles to the nearer end: expanded when the fraction is below 0.5,
     else collapsed (or hidden). For `EXIT_UNTIL_COLLAPSED` the content scrolls
@@ -773,25 +790,28 @@ no dependency array is AE1002.
   - **Accessibility.** The header is a heading landmark: the title is read as
     a heading, and the actions stay in reading order after it. Reduced motion
     makes a snap jump instead of animate.
-  - **Source lowering.** TSX: `<CollapsingHeader variant behavior snap id>`
+  - **Source lowering.** TSX: `<CollapsingHeader variant behavior snap leading id>`
     around the header (`<AppBar>`) and the `<ScrollView>`;
     `useCollapsedFraction('id')` reads the fraction. A malformed one (not a
-    header then a vertical scroll view, an unknown variant or behavior) is
-    `AE1108`. Compose: a `Scaffold` whose `topBar` is a `LargeTopAppBar` /
-    `MediumTopAppBar` / `TopAppBar` with `scrollBehavior =
+    header then a vertical scroll view, `leading` with fewer than two header
+    children, or an unknown variant or behavior) is `AE1108`. Compose: a
+    `Scaffold` whose `topBar` is a `LargeTopAppBar` / `MediumTopAppBar` /
+    `TopAppBar` with `scrollBehavior =
     TopAppBarDefaults.exitUntilCollapsedScrollBehavior()` (or
     `enterAlwaysScrollBehavior()` / `pinnedScrollBehavior()`;
-    `snapAnimationSpec = null` turns the snap off); its content becomes the
-    scroll view and `scrollBehavior.state.collapsedFraction` the fraction.
-    SwiftUI: a `NavigationStack` whose body is a `ScrollView` with
-    `.navigationTitle` (large, exit-until-collapsed) or
-    `.navigationBarTitleDisplayMode(.inline)` (small, pinned), with the
-    `.toolbar` items as actions. Flutter: a `CustomScrollView` whose first
-    sliver is `SliverAppBar.large` / `.medium` / `SliverAppBar` (`pinned`,
+    `snapAnimationSpec = null` turns the snap off; `navigationIcon` lowers to
+    `leading`); its content becomes the scroll view and
+    `scrollBehavior.state.collapsedFraction` the fraction. SwiftUI: a
+    `NavigationStack` whose body is a `ScrollView` with `.navigationTitle`
+    (large, exit-until-collapsed) or `.navigationBarTitleDisplayMode(.inline)`
+    (small, pinned), with leading `.toolbar` items in `leading` and trailing
+    items as actions. Flutter: a `CustomScrollView` whose first sliver is
+    `SliverAppBar.large` / `.medium` / `SliverAppBar` (`leading`, `pinned`,
     `floating`, `snap`); the other slivers are the content.
   - **Reference.** `common/src/collapsing_header.rs` (`header_metrics`,
-    `header_height`, `collapsed_fraction`, `snap_height`, `snap_offset`),
-    pinned by `conformance/testdata/collapsing_header_vectors.json`.
+    `header_height`, `collapsed_fraction`, `snap_height`, `snap_offset`,
+    `fraction_request`), pinned by
+    `conformance/testdata/collapsing_header_vectors.json`.
 - **Reference.** `core/src/scroll_primitives.rs` (`active_item`, `align_offset`,
   `next_auto_advance`, `scroll_link`, `logical_scroll_position`) with its
   vectors (`SCROLL_LINK_VECTORS`, `SCROLL_LINK_RTL_VECTORS`);

@@ -360,6 +360,7 @@ impl LayoutEnv {
             pending_suspense: &self.pending_suspense,
             memo: None,
             headless_disclosure: false,
+            apple_metrics: self.platform == LayoutPlatform::Ios,
         }
     }
 }

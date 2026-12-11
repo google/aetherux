@@ -45,15 +45,15 @@ pub(crate) fn behavior_of(value: &str) -> Option<CollapseBehavior> {
 }
 
 impl<'a> Lowerer<'a> {
-    /// `variant` / `behavior` / `snap` on a `<CollapsingHeader>`; `false` for any other attribute,
-    /// which lowers as on a box.
+    /// `variant` / `behavior` / `snap` / `leading` on a `<CollapsingHeader>`; `false` for any
+    /// other attribute, which lowers as on a box.
     pub(super) fn lower_collapsing_header_attribute(
         &mut self,
         node: &mut UINodeMut<'_>,
         name: &str,
         attr: &'a JSXAttribute<'a>,
     ) -> bool {
-        if !matches!(name, "variant" | "behavior" | "snap") {
+        if !matches!(name, "variant" | "behavior" | "snap" | "leading") {
             return false;
         }
         let text: Option<String> = match &attr.value {
@@ -63,7 +63,7 @@ impl<'a> Lowerer<'a> {
                 JSXExpression::BooleanLiteral(b) => Some(b.value.to_string()),
                 _ => None,
             },
-            // `<CollapsingHeader snap>`.
+            // `<CollapsingHeader snap>` or `<CollapsingHeader leading>`.
             None => Some("true".to_string()),
             _ => None,
         };
@@ -80,6 +80,8 @@ impl<'a> Lowerer<'a> {
             }
             ("snap", Some("true")) => node.collapsing_header_mut().set_snap(true),
             ("snap", Some("false")) => node.collapsing_header_mut().set_snap(false),
+            ("leading", Some("true")) => node.collapsing_header_mut().set_leading(true),
+            ("leading", Some("false")) => node.collapsing_header_mut().set_leading(false),
             _ => {
                 let expected = match name {
                     "variant" => "`\"large\"`, `\"medium\"` or `\"small\"`",
@@ -104,9 +106,17 @@ impl<'a> Lowerer<'a> {
         fn walk(n: UINodeView<'_>, out: &mut Vec<(String, String)>) {
             if n.has_collapsing_header() {
                 let kids: Vec<UINodeView<'_>> = n.children().iter().collect();
+                let header = kids.first();
                 let scroll = kids.get(1);
                 let problem = if kids.len() != 2 {
                     Some(format!("has {} children", kids.len()))
+                } else if n.collapsing_header().leading()
+                    && header.is_some_and(|h| h.children().len() < 2)
+                {
+                    Some(
+                        "has `leading` set, which needs a leading child followed by the title"
+                            .to_string(),
+                    )
                 } else if scroll.is_some_and(|s| s.r#type() != NodeType::ScrollView) {
                     Some("has a second child that is not a ScrollView".to_string())
                 } else if scroll.is_some_and(|s| {

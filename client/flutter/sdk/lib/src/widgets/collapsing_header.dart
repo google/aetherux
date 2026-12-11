@@ -19,6 +19,7 @@ import '../ffi/upb_node.g.dart';
 import '../ffi/upb_tree.dart';
 import '../state/state_write_gate.dart';
 import 'node_renderer.dart';
+import 'node_style.dart';
 import 'runtime_controller.dart';
 
 /// The collapsing header's math (STATE_SEMANTICS.md §13), mirroring
@@ -123,6 +124,69 @@ abstract final class CollapsingHeaderMath {
     final target = snapHeight(behavior, expanded, collapsed, h);
     return target == null ? null : expanded - target;
   }
+
+  static FractionRequest? fractionRequest(
+    int behavior,
+    double expanded,
+    double collapsed,
+    double offset,
+    double extent,
+    double height,
+    double requested,
+  ) {
+    if (!(requested == 0 || requested == 1) || behavior == pinned) {
+      return null;
+    }
+    final lo = minHeight(behavior, expanded, collapsed);
+    if (expanded - lo <= 0 ||
+        fraction(behavior, expanded, collapsed, height) == requested) {
+      return null;
+    }
+    final off = _finite0(offset);
+    final clampedOff = off > 0 ? off : 0.0;
+    if (behavior == enterAlways) {
+      final target = requested == 0
+          ? expanded
+          : (lo > expanded - clampedOff ? lo : expanded - clampedOff);
+      return target != height ? FractionHeight(target) : null;
+    }
+    if (requested == 0) {
+      return const FractionScrollTo(0);
+    }
+    final clampedExtent = _finite0(extent);
+    final maxScroll = clampedExtent > 0 ? clampedExtent : 0.0;
+    final delta = expanded - collapsed;
+    final target = delta < maxScroll ? delta : maxScroll;
+    return target > clampedOff ? FractionScrollTo(target) : null;
+  }
+}
+
+sealed class FractionRequest {
+  const FractionRequest();
+}
+
+final class FractionScrollTo extends FractionRequest {
+  const FractionScrollTo(this.offset);
+  final double offset;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FractionScrollTo && other.offset == offset;
+
+  @override
+  int get hashCode => Object.hash(FractionScrollTo, offset);
+}
+
+final class FractionHeight extends FractionRequest {
+  const FractionHeight(this.height);
+  final double height;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FractionHeight && other.height == height;
+
+  @override
+  int get hashCode => Object.hash(FractionHeight, height);
 }
 
 /// Whether [node] is a collapsing header's container: it has the config, and
@@ -325,6 +389,50 @@ final class CollapsingHeaderModel extends ChangeNotifier {
     SchedulerBinding.instance.ensureVisualUpdate();
   }
 
+  /// Applies an app write to `collapsed_fraction_key` (two-way, §13).
+  void applyExternalFraction(String? raw) {
+    final requested = raw == null ? null : double.tryParse(raw);
+    if (requested == null || !(requested == 0 || requested == 1)) {
+      return;
+    }
+    if (requested == _lastFraction) {
+      return;
+    }
+    final pos = _position;
+    final extent = pos != null
+        ? (pos.maxScrollExtent - pos.minScrollExtent)
+        : (expanded - collapsed);
+    final req = CollapsingHeaderMath.fractionRequest(
+      behavior,
+      expanded,
+      collapsed,
+      _offset,
+      extent,
+      height,
+      requested,
+    );
+    switch (req) {
+      case null:
+        return;
+      case FractionHeight(:final height):
+        animateHeight(height);
+      case FractionScrollTo(:final offset):
+        if (pos == null) {
+          return;
+        }
+        final to = offset + pos.minScrollExtent;
+        if (reduceMotion) {
+          pos.jumpTo(to);
+        } else {
+          pos.animateTo(
+            to,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+          );
+        }
+    }
+  }
+
   @override
   void dispose() {
     _controller?.removeListener(_onScroll);
@@ -360,6 +468,30 @@ final class CollapsingHeaderContainer extends StatefulWidget {
 final class _CollapsingHeaderContainerState
     extends State<CollapsingHeaderContainer> {
   CollapsingHeaderModel? _model;
+  String _watchedKey = '';
+  void Function(String? value)? _keyListener;
+
+  void _syncKeyListener(String key) {
+    if (_watchedKey == key) {
+      return;
+    }
+    if (_watchedKey.isNotEmpty && _keyListener != null) {
+      widget.controller.stateStore
+          .cellForKey(_watchedKey)
+          .removeListener(_keyListener!);
+    }
+    _watchedKey = key;
+    if (key.isEmpty) {
+      _keyListener = null;
+      return;
+    }
+    void onChange(String? value) {
+      _model?.applyExternalFraction(value);
+    }
+
+    _keyListener = onChange;
+    widget.controller.stateStore.cellForKey(key).addListener(onChange);
+  }
 
   void _writeFraction(String key, double f) {
     if (key.isEmpty || widget.controller.isDisposed) {
@@ -376,6 +508,11 @@ final class _CollapsingHeaderContainerState
 
   @override
   void dispose() {
+    if (_watchedKey.isNotEmpty && _keyListener != null) {
+      widget.controller.stateStore
+          .cellForKey(_watchedKey)
+          .removeListener(_keyListener!);
+    }
     _model?.dispose();
     super.dispose();
   }
@@ -415,13 +552,26 @@ final class _CollapsingHeaderContainerState
       ..snaps = snaps
       ..reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false
       ..onFraction = (f) => _writeFraction(key, f);
+    _syncKeyListener(key);
 
     final header = tree.childAt(node, 0);
     final scroll = tree.childAt(node, 1);
     final headerChildren = tree.childCount(header);
-    final title = headerChildren == 0 ? header : tree.childAt(header, 0);
+    final hasLeading = node.collapsingHeaderLeading(vp) && headerChildren >= 2;
+    final leading = hasLeading
+        ? NodeWidget(
+            key: ValueKey<int>(tree.childAt(header, 0).handle),
+            controller: widget.controller,
+            handle: tree.childAt(header, 0).handle,
+            debugOnBuild: widget.debugOnBuild,
+          )
+        : null;
+    final title = headerChildren == 0
+        ? header
+        : tree.childAt(header, hasLeading ? 1 : 0);
+    final actionsStart = hasLeading ? 2 : 1;
     final actions = <Widget>[
-      for (var i = 1; i < headerChildren; i++)
+      for (var i = actionsStart; i < headerChildren; i++)
         NodeWidget(
           key: ValueKey<int>(tree.childAt(header, i).handle),
           controller: widget.controller,
@@ -452,6 +602,7 @@ final class _CollapsingHeaderContainerState
             listenable: model,
             builder: (context, _) => _HeaderBar(
               controller: widget.controller,
+              leading: leading,
               title: title,
               actions: actions,
               small: variant == CollapsingHeaderMath.variantSmall,
@@ -482,6 +633,7 @@ final class _CollapsingHeaderContainerState
 final class _HeaderBar extends StatelessWidget {
   const _HeaderBar({
     required this.controller,
+    required this.leading,
     required this.title,
     required this.actions,
     required this.small,
@@ -492,6 +644,7 @@ final class _HeaderBar extends StatelessWidget {
   });
 
   final RuntimeController controller;
+  final Widget? leading;
   final UpbNode title;
   final List<Widget> actions;
   final bool small;
@@ -529,12 +682,34 @@ final class _HeaderBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The Aether theme's surface and text tokens (the host's dark / high
+    // contrast state and any runtime theme variables); Material 3 tints the
+    // bar toward the surface container as content scrolls under it.
     final dark =
         MediaQuery.maybeOf(context)?.platformBrightness == Brightness.dark;
+    final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
+    final vp = controller.tree.viewportPtr;
+    Color? token(String key) => resolveAetherTokenColor(
+      key,
+      dark: dark,
+      highContrast: highContrast,
+      viewportPtr: vp,
+    );
+    final surface =
+        token('color-surface') ??
+        (apple
+            ? (dark ? const Color(0xFF1C1C1E) : const Color(0xFFF9F9F9))
+            : (dark ? const Color(0xFF141218) : const Color(0xFFFEF7FF)));
     final background = apple
-        ? (dark ? const Color(0xFF1C1C1E) : const Color(0xFFF9F9F9))
-        : (dark ? const Color(0xFF141218) : const Color(0xFFFEF7FF));
-    final foreground = dark ? const Color(0xFFE6E0E9) : const Color(0xFF1D1B20);
+        ? surface
+        : Color.lerp(
+            surface,
+            token('color-surface-container') ?? surface,
+            fraction.clamp(0.0, 1.0),
+          )!;
+    final foreground =
+        token('color-text') ??
+        (dark ? const Color(0xFFE6E0E9) : const Color(0xFF1D1B20));
     final inline = apple
         ? TextStyle(
             fontSize: 17,
@@ -555,6 +730,11 @@ final class _HeaderBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(
           children: <Widget>[
+            if (leading != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: leading!,
+              ),
             Expanded(
               child: small
                   ? _titleText(inline)

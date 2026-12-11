@@ -1120,6 +1120,37 @@ class AetherHostCommandTest : AetherHostTestBase() {
         }
       }
     }
+    val requests = v.getJSONArray("requests")
+    for (i in 0 until requests.length()) {
+      val c = requests.getJSONObject(i)
+      val (e, col) = m.metrics(c.getInt("variant"), c.getString("family") == "apple")
+      val got =
+        m.fractionRequest(
+          c.getInt("behavior"),
+          e,
+          col,
+          c.optDouble("offset", Double.NaN).toFloat(),
+          c.optDouble("extent", Double.NaN).toFloat(),
+          c.optDouble("height", Double.NaN).toFloat(),
+          c.optDouble("requested", Double.NaN).toFloat(),
+        )
+      val expected =
+        if (c.isNull("result")) {
+          null
+        } else {
+          val r = c.getJSONObject("result")
+          if (r.has("scroll_to")) {
+            com.google.aetherux.render.CollapsingHeaderMath.FractionRequest.ScrollTo(
+              r.getDouble("scroll_to").toFloat()
+            )
+          } else {
+            com.google.aetherux.render.CollapsingHeaderMath.FractionRequest.Height(
+              r.getDouble("height").toFloat()
+            )
+          }
+        }
+      assertWithMessage("request $c").that(got).isEqualTo(expected)
+    }
   }
 
   /**

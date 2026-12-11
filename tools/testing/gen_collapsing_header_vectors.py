@@ -75,6 +75,37 @@ def snap_height(behavior, expanded, collapsed, h):
   return expanded if fraction(behavior, expanded, collapsed, h) < 0.5 else lo
 
 
+def request(behavior, variant, apple, offset, extent, h, requested):
+  """What an app write of `requested` to the fraction key does (§13, two-way key)."""
+  e, c = metrics(variant, apple)
+  case = {
+      'behavior': behavior,
+      'variant': variant,
+      'family': 'apple' if apple else 'material',
+      'offset': offset,
+      'extent': extent,
+      'height': h,
+      'requested': requested if math.isfinite(requested) else 'NaN',
+  }
+  lo = lowest(behavior, e, c)
+  result = None
+  if (math.isfinite(requested) and requested in (0.0, 1.0) and behavior != PINNED
+      and e - lo > 0 and fraction(behavior, e, c, h) != requested):
+    if behavior == ENTER_ALWAYS:
+      # The header can't be shorter than the content above the viewport leaves it.
+      target = e if requested == 0 else max(lo, e - max(offset, 0.0))
+      if target != h:
+        result = {'height': target}
+    elif requested == 0:
+      result = {'scroll_to': 0.0}
+    else:
+      target = min(e - c, max(extent, 0.0))
+      if target > offset:
+        result = {'scroll_to': target}
+  case['result'] = result
+  return case
+
+
 def sequence(behavior, variant, apple, offsets):
   e, c = metrics(variant, apple)
   h, offset, steps = e, 0.0, []
@@ -111,7 +142,9 @@ def main():
           ' common/src/collapsing_header.rs, the web runtime, Android, iOS and'
           ' Flutter. Offsets are logical dp from the top; a step\'s delta is'
           ' its offset minus the previous one (the first step starts from 0).'
-          ' "NaN" offsets read as 0.'
+          ' "NaN" offsets read as 0. A request is what the app writing'
+          ' `requested` to the fraction key does: scroll the scroll view to'
+          ' `scroll_to`, set the header height to `height`, or nothing (null).'
       ),
       'tolerance': 1e-3,
       'metrics': [
@@ -137,6 +170,28 @@ def main():
           sequence(ENTER_ALWAYS, LARGE, True, [0, 40, 1000, 960, 1000, 0]),
           # Pinned never moves.
           sequence(PINNED, LARGE, False, [0, 200, 0]),
+      ],
+      'requests': [
+          # Exit-until-collapsed: collapse scrolls to expanded - collapsed ...
+          request(EXIT_UNTIL_COLLAPSED, LARGE, False, 0.0, 1000.0, 152.0, 1.0),
+          request(EXIT_UNTIL_COLLAPSED, LARGE, True, 10.0, 1000.0, 86.0, 1.0),
+          # ... or as far as the content scrolls; expand scrolls to the top.
+          request(EXIT_UNTIL_COLLAPSED, LARGE, False, 0.0, 50.0, 152.0, 1.0),
+          request(EXIT_UNTIL_COLLAPSED, LARGE, False, 40.0, 1000.0, 112.0, 0.0),
+          request(0, MEDIUM, False, 400.0, 1000.0, 64.0, 0.0),
+          # Already there, or not 0 / 1: nothing.
+          request(EXIT_UNTIL_COLLAPSED, LARGE, False, 200.0, 1000.0, 64.0, 1.0),
+          request(EXIT_UNTIL_COLLAPSED, LARGE, False, 0.0, 1000.0, 152.0, 0.0),
+          request(EXIT_UNTIL_COLLAPSED, LARGE, False, 0.0, 1000.0, 152.0, 0.5),
+          request(EXIT_UNTIL_COLLAPSED, LARGE, False, 0.0, 1000.0, 152.0, float('nan')),
+          # Enter-always sets the height (never past what the content above allows).
+          request(ENTER_ALWAYS, SMALL, False, 300.0, 1000.0, 64.0, 1.0),
+          request(ENTER_ALWAYS, LARGE, True, 300.0, 1000.0, 44.0, 0.0),
+          request(ENTER_ALWAYS, SMALL, False, 0.0, 1000.0, 64.0, 1.0),
+          request(ENTER_ALWAYS, SMALL, False, 30.0, 1000.0, 64.0, 1.0),
+          # Pinned and single-row exit headers never collapse.
+          request(PINNED, LARGE, False, 0.0, 1000.0, 152.0, 1.0),
+          request(EXIT_UNTIL_COLLAPSED, SMALL, False, 0.0, 1000.0, 64.0, 1.0),
       ],
   }
   text = json.dumps(out, indent=2, ensure_ascii=False) + '\n'

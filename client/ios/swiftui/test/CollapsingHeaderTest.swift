@@ -92,6 +92,57 @@ final class CollapsingHeaderTest: XCTestCase {
         }
       }
     }
+    for c in v["requests"] as? [[String: Any]] ?? [] {
+      let (e, col) = CollapsingHeaderMath.metrics(
+        variant: Int32(c["variant"] as? Int ?? 0),
+        apple: (c["family"] as? String) == "apple")
+      let got = CollapsingHeaderMath.fractionRequest(
+        behavior: Int32(c["behavior"] as? Int ?? 0),
+        expanded: e,
+        collapsed: col,
+        offset: num(c["offset"]),
+        extent: num(c["extent"]),
+        height: num(c["height"]),
+        requested: num(c["requested"]))
+      let expected: CollapsingHeaderMath.FractionRequest?
+      if let r = c["result"] as? [String: Any] {
+        if let st = r["scroll_to"] {
+          expected = .scrollTo(num(st))
+        } else {
+          expected = .height(num(r["height"]))
+        }
+      } else {
+        expected = nil
+      }
+      XCTAssertEqual(got, expected, "\(c)")
+    }
+  }
+
+  func testNativeNavBarSelection() {
+    XCTAssertTrue(
+      CollapsingHeaderMath.usesNativeNavBar(
+        isNavStackRoot: true, titleIsText: true, variant: 1,
+        behavior: CollapsingHeaderMath.exitUntilCollapsed))
+    XCTAssertTrue(
+      CollapsingHeaderMath.usesNativeNavBar(
+        isNavStackRoot: true, titleIsText: true, variant: CollapsingHeaderMath.variantSmall,
+        behavior: CollapsingHeaderMath.pinned))
+    XCTAssertFalse(
+      CollapsingHeaderMath.usesNativeNavBar(
+        isNavStackRoot: false, titleIsText: true, variant: 1,
+        behavior: CollapsingHeaderMath.exitUntilCollapsed))
+    XCTAssertFalse(
+      CollapsingHeaderMath.usesNativeNavBar(
+        isNavStackRoot: true, titleIsText: false, variant: 1,
+        behavior: CollapsingHeaderMath.exitUntilCollapsed))
+    XCTAssertFalse(
+      CollapsingHeaderMath.usesNativeNavBar(
+        isNavStackRoot: true, titleIsText: true, variant: 1,
+        behavior: CollapsingHeaderMath.enterAlways))
+    XCTAssertFalse(
+      CollapsingHeaderMath.usesNativeNavBar(
+        isNavStackRoot: true, titleIsText: true, variant: 1,
+        behavior: CollapsingHeaderMath.pinned))
   }
 
   func testModelFollowsTheOffsetAndWritesEachFractionOnce() {

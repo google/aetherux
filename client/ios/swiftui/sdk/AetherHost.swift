@@ -557,6 +557,7 @@ public struct AetherHost: View {
                 stateStore: stateStore,
                 navigationListener: navigationListener
               )
+              .environment(\.aetherNavStackRootHandle, rootNode.handle)
               .id(firstFrame.transition == "none" ? "aether_root_frame" : firstFrame.path)
             }
           }
@@ -572,6 +573,7 @@ public struct AetherHost: View {
                 stateStore: stateStore,
                 navigationListener: navigationListener
               )
+              .environment(\.aetherNavStackRootHandle, rootNode.handle)
               .id(frame.path)
             }
           }

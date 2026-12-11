@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import Combine
 import Foundation
 import SwiftUI
 import aether_client_core_shared
@@ -93,6 +94,45 @@ public enum CollapsingHeaderMath {
     return snapHeight(behavior: behavior, expanded: expanded, collapsed: collapsed, height: h)
       .map { expanded - $0 }
   }
+
+  public enum FractionRequest: Equatable, Sendable {
+    case scrollTo(Double)
+    case height(Double)
+  }
+
+  public static func fractionRequest(
+    behavior: Int32, expanded: Double, collapsed: Double, offset: Double, extent: Double,
+    height: Double, requested: Double
+  ) -> FractionRequest? {
+    guard requested == 0 || requested == 1, behavior != pinned else { return nil }
+    let lo = minHeight(behavior: behavior, expanded: expanded, collapsed: collapsed)
+    if expanded - lo <= 0
+      || fraction(behavior: behavior, expanded: expanded, collapsed: collapsed, height: height)
+        == requested
+    {
+      return nil
+    }
+    let off = max(finite0(offset), 0)
+    if behavior == enterAlways {
+      let target = requested == 0 ? expanded : max(lo, expanded - off)
+      return target != height ? .height(target) : nil
+    }
+    if requested == 0 { return .scrollTo(0) }
+    let target = min(expanded - collapsed, max(finite0(extent), 0))
+    return target > off ? .scrollTo(target) : nil
+  }
+
+  /// Whether a collapsing header inside `NavigationStack` can use the system large-title
+  /// navigation bar: root of a navigation frame, plain text title, and a behavior UIKit's
+  /// navigation bar implements natively (exit-until-collapsed, or pinned small bar).
+  public static func usesNativeNavBar(
+    isNavStackRoot: Bool, titleIsText: Bool, variant: Int32, behavior: Int32
+  ) -> Bool {
+    guard isNavStackRoot, titleIsText else { return false }
+    let effective = behavior == 0 ? exitUntilCollapsed : behavior
+    if effective == exitUntilCollapsed { return true }
+    return effective == pinned && variant == variantSmall
+  }
 }
 
 extension UpbNode {
@@ -120,10 +160,13 @@ extension UpbNode {
 /// callbacks).
 final class CollapsingHeaderModel: ObservableObject, @unchecked Sendable {
   @Published private(set) var height: Double = 152
+  @Published private(set) var scrollRequestId: Int = 0
+  private(set) var pendingScrollOffset: Double? = nil
   var behavior: Int32 = CollapsingHeaderMath.exitUntilCollapsed
   var expanded: Double = 152
   var collapsed: Double = 64
   var snaps = true
+  var extent: Double = .infinity
   var onFraction: (Double) -> Void = { _ in }
   private(set) var offset: Double = 0
   private var lastFraction: Double? = nil
@@ -158,10 +201,31 @@ final class CollapsingHeaderModel: ObservableObject, @unchecked Sendable {
     publishFraction()
   }
 
-  /// Moves an enter-always header without moving the content (a snap).
+  /// Moves an enter-always header without moving the content (a snap or two-way request).
   func setHeight(_ h: Double) {
     height = h
     publishFraction()
+  }
+
+  /// Applies an app write to `collapsed_fraction_key` (two-way, §13).
+  func applyExternalFraction(_ raw: String, reduceMotion: Bool) {
+    guard let requested = Double(raw), requested == 0 || requested == 1 else { return }
+    if requested == lastFraction { return }
+    let effectiveExtent = extent.isFinite ? extent : max(expanded - collapsed, 0)
+    guard
+      let req = CollapsingHeaderMath.fractionRequest(
+        behavior: behavior, expanded: expanded, collapsed: collapsed, offset: offset,
+        extent: effectiveExtent, height: height, requested: requested)
+    else { return }
+    switch req {
+    case .height(let target):
+      withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+        setHeight(target)
+      }
+    case .scrollTo(let target):
+      pendingScrollOffset = target
+      scrollRequestId &+= 1
+    }
   }
 
   private func publishFraction() {
@@ -190,16 +254,22 @@ final class CollapsingHeaderModel: ObservableObject, @unchecked Sendable {
 }
 
 /// What a collapsing header hands its scroll view: the scroll view it is for, the top inset its
-/// content starts below (the expanded header) and the model it reports its offset to.
+/// content starts below (the expanded header, or 0 when the native iOS navigation bar insets it),
+/// whether the host `NavigationStack` owns the bar, and the model it reports its offset to.
 struct CollapsingHeaderLink: Sendable {
   let scrollHandle: Int64
   let inset: Double
   let collapseDistance: Double
+  let nativeNavBar: Bool
   let model: CollapsingHeaderModel
 }
 
 private struct CollapsingHeaderLinkKey: EnvironmentKey {
   static let defaultValue: CollapsingHeaderLink? = nil
+}
+
+private struct NavStackRootHandleKey: EnvironmentKey {
+  static let defaultValue: Int64? = nil
 }
 
 extension EnvironmentValues {
@@ -208,14 +278,27 @@ extension EnvironmentValues {
     get { self[CollapsingHeaderLinkKey.self] }
     set { self[CollapsingHeaderLinkKey.self] = newValue }
   }
+
+  /// The root node handle of the current frame inside the host `NavigationStack`, if any.
+  var aetherNavStackRootHandle: Int64? {
+    get { self[NavStackRootHandleKey.self] }
+    set { self[NavStackRootHandleKey.self] = newValue }
+  }
 }
 
-/// The scroll offset of a collapsing header's scroll content, measured in the scroll view's named
-/// coordinate space (every iOS version; the bounce reads as a negative offset, which the math
-/// clamps to 0).
+struct CollapsingHeaderGeometry: Equatable, Sendable {
+  let offset: Double
+  let contentHeight: Double
+}
+
+/// The scroll offset and content height of a collapsing header's scroll content, measured in the
+/// scroll view's named coordinate space (every iOS version; the bounce reads as a negative offset,
+/// which the math clamps to 0).
 struct CollapsingHeaderOffsetKey: PreferenceKey {
-  static let defaultValue: Double? = nil
-  static func reduce(value: inout Double?, nextValue: () -> Double?) {
+  static let defaultValue: CollapsingHeaderGeometry? = nil
+  static func reduce(
+    value: inout CollapsingHeaderGeometry?, nextValue: () -> CollapsingHeaderGeometry?
+  ) {
     if let next = nextValue() { value = next }
   }
 }
@@ -247,7 +330,9 @@ extension View {
           GeometryReader { g in
             Color.clear.preference(
               key: CollapsingHeaderOffsetKey.self,
-              value: Double(-g.frame(in: .named(space)).minY))
+              value: CollapsingHeaderGeometry(
+                offset: Double(-g.frame(in: .named(space)).minY),
+                contentHeight: Double(g.size.height)))
           })
     } else {
       self
@@ -266,6 +351,8 @@ struct CollapsingHeaderContainerView: View {
   let vp: Int64
   let context: SwiftUIComponentContext
   @StateObject private var model = CollapsingHeaderModel()
+  @Environment(\.aetherNavStackRootHandle) private var navStackRootHandle
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var behavior: Int32 {
     let b = node.collapsingHeaderBehavior(vp: vp)
@@ -291,35 +378,107 @@ struct CollapsingHeaderContainerView: View {
       behavior: behavior, expanded: metrics.0, collapsed: metrics.1, snaps: snaps)
   }
 
+  @ViewBuilder
+  private func scrollContent(scroll: UpbNode, inset: Double, nativeNavBar: Bool) -> some View {
+    let (expanded, collapsed) = metrics
+    RenderSwiftUINode(
+      node: scroll,
+      viewportState: context.viewportState,
+      stateStore: context.stateStore,
+      navigationListener: context.navigationListener,
+      parentType: .box,
+      parent: node,
+      renderEnv: context.renderEnv
+    )
+    .environment(
+      \.aetherCollapsingHeader,
+      CollapsingHeaderLink(
+        scrollHandle: scroll.handle, inset: inset,
+        collapseDistance: behavior == CollapsingHeaderMath.exitUntilCollapsed
+          ? expanded - collapsed : 0,
+        nativeNavBar: nativeNavBar,
+        model: model))
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
   var body: some View {
     let header = node.child(vp: vp, index: 0)
     let scroll = node.child(vp: vp, index: 1)
+    let variant = node.collapsingHeaderVariant(vp: vp)
+    let small = variant == CollapsingHeaderMath.variantSmall
+    let headerCount = header.childCount(vp: vp)
+    let hasLeading = node.collapsingHeaderLeading(vp: vp) && headerCount >= 2
+    let titleIndex: Int32 = hasLeading ? 1 : 0
+    let actionsStart = hasLeading ? 2 : 1
+    let titleNode = headerCount == 0 ? header : header.child(vp: vp, index: titleIndex)
+    let titleIsText = ClientNodeType.fromProtoType(titleNode.type(vp: vp)) == .text
+    let useNative = CollapsingHeaderMath.usesNativeNavBar(
+      isNavStackRoot: navStackRootHandle == node.handle,
+      titleIsText: titleIsText,
+      variant: variant,
+      behavior: behavior)
     let (expanded, collapsed) = metrics
-    ZStack(alignment: .top) {
-      RenderSwiftUINode(
-        node: scroll,
-        viewportState: context.viewportState,
-        stateStore: context.stateStore,
-        navigationListener: context.navigationListener,
-        parentType: .box,
-        parent: node,
-        renderEnv: context.renderEnv
-      )
-      .environment(
-        \.aetherCollapsingHeader,
-        CollapsingHeaderLink(
-          scrollHandle: scroll.handle, inset: expanded,
-          collapseDistance: behavior == CollapsingHeaderMath.exitUntilCollapsed
-            ? expanded - collapsed : 0,
-          model: model))
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      CollapsingHeaderBar(
-        model: model, header: header, vp: vp, context: context,
-        small: node.collapsingHeaderVariant(vp: vp) == CollapsingHeaderMath.variantSmall,
-        collapsed: collapsed)
+    let key = node.collapsingHeaderCollapsedFractionKey(vp: vp)
+
+    Group {
+      #if os(iOS)
+        if useNative {
+          scrollContent(scroll: scroll, inset: 0, nativeNavBar: true)
+            .navigationTitle(titleNode.textValueStr(vp: vp) ?? "")
+            .navigationBarTitleDisplayMode(small ? .inline : .large)
+            .toolbar {
+              if hasLeading {
+                ToolbarItem(placement: .navigationBarLeading) {
+                  RenderSwiftUINode(
+                    node: header.child(vp: vp, index: 0),
+                    viewportState: context.viewportState,
+                    stateStore: context.stateStore,
+                    navigationListener: context.navigationListener,
+                    parentType: .appBar,
+                    parent: header,
+                    renderEnv: context.renderEnv
+                  )
+                }
+              }
+              if Int(headerCount) > actionsStart {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                  ForEach(Array(actionsStart..<Int(headerCount)), id: \.self) { i in
+                    RenderSwiftUINode(
+                      node: header.child(vp: vp, index: Int32(i)),
+                      viewportState: context.viewportState,
+                      stateStore: context.stateStore,
+                      navigationListener: context.navigationListener,
+                      parentType: .appBar,
+                      parent: header,
+                      renderEnv: context.renderEnv
+                    )
+                  }
+                }
+              }
+            }
+        } else {
+          ZStack(alignment: .top) {
+            scrollContent(scroll: scroll, inset: expanded, nativeNavBar: false)
+            CollapsingHeaderBar(
+              model: model, header: header, vp: vp, context: context,
+              small: small, hasLeading: hasLeading, collapsed: collapsed)
+          }
+        }
+      #else
+        ZStack(alignment: .top) {
+          scrollContent(scroll: scroll, inset: expanded, nativeNavBar: false)
+          CollapsingHeaderBar(
+            model: model, header: header, vp: vp, context: context,
+            small: small, hasLeading: hasLeading, collapsed: collapsed)
+        }
+      #endif
     }
     .onAppear { configure() }
-    .onChange(of: node.collapsingHeaderCollapsedFractionKey(vp: vp)) { _ in configure() }
+    .onChange(of: key) { _ in configure() }
+    .onReceive(StateChangeDrain.drain(for: context.stateStore).events) { event in
+      guard !key.isEmpty, let change = event.changes.last(where: { $0.key == key }) else { return }
+      model.applyExternalFraction(change.value, reduceMotion: reduceMotion)
+    }
   }
 }
 
@@ -330,10 +489,11 @@ struct CollapsingHeaderBar: View {
   let vp: Int64
   let context: SwiftUIComponentContext
   let small: Bool
+  let hasLeading: Bool
   let collapsed: Double
 
   private var titleNode: UpbNode {
-    header.childCount(vp: vp) == 0 ? header : header.child(vp: vp, index: 0)
+    header.childCount(vp: vp) == 0 ? header : header.child(vp: vp, index: hasLeading ? 1 : 0)
   }
 
   @ViewBuilder
@@ -364,6 +524,7 @@ struct CollapsingHeaderBar: View {
     let height = model.height
     let fraction = model.fraction
     let count = header.childCount(vp: vp)
+    let actionsStart = hasLeading ? 2 : 1
     VStack(spacing: 0) {
       ZStack {
         if !small {
@@ -371,13 +532,9 @@ struct CollapsingHeaderBar: View {
             .opacity(min(max(fraction * 4 - 3, 0), 1))
         }
         HStack(spacing: 8) {
-          if small {
-            title(.headline, semantic: true)
-          }
-          Spacer(minLength: 0)
-          ForEach(Array(1..<max(Int(count), 1)), id: \.self) { i in
+          if hasLeading {
             RenderSwiftUINode(
-              node: header.child(vp: vp, index: Int32(i)),
+              node: header.child(vp: vp, index: 0),
               viewportState: context.viewportState,
               stateStore: context.stateStore,
               navigationListener: context.navigationListener,
@@ -385,6 +542,23 @@ struct CollapsingHeaderBar: View {
               parent: header,
               renderEnv: context.renderEnv
             )
+          }
+          if small {
+            title(.headline, semantic: true)
+          }
+          Spacer(minLength: 0)
+          if Int(count) > actionsStart {
+            ForEach(Array(actionsStart..<Int(count)), id: \.self) { i in
+              RenderSwiftUINode(
+                node: header.child(vp: vp, index: Int32(i)),
+                viewportState: context.viewportState,
+                stateStore: context.stateStore,
+                navigationListener: context.navigationListener,
+                parentType: .appBar,
+                parent: header,
+                renderEnv: context.renderEnv
+              )
+            }
           }
         }
         .padding(.horizontal, 16)

@@ -3921,11 +3921,19 @@ message CollapsingHeader {
   // State key the client writes with how far the header has collapsed, in
   // [0, 1] (0 expanded), on mount and at most once per frame while it changes,
   // never as an action. Like `scroll_offset_key`, bindings that read it must
-  // be paint-only.
+  // be paint-only. It is two-way: the app writing exactly 0 or 1 expands or
+  // collapses the header with the platform's animation (STATE_SEMANTICS.md
+  // §13, collapsing header).
   string collapsed_fraction_key = 3;
   // Whether a header left part-way collapsed when scrolling stops settles to
   // the nearer end. Unset: true (the Material 3 and iOS default).
   optional bool snap = 4;
+  // The header's first child is a leading item (a navigation icon or back
+  // button), drawn at the platform's leading position: Material 3's
+  // `navigationIcon`, iOS's leading toolbar item, the start of the toolbar row
+  // on Flutter and the web. The title is then the second child and the actions
+  // follow it.
+  bool leading = 5;
 }
 
 // The size of a collapsing header (STATE_SEMANTICS.md §13, collapsing header).

@@ -382,6 +382,7 @@ fn tier_a_matches_chromium_through_the_core_adapter() {
             pending_suspense: &[],
             memo: None,
             headless_disclosure: false,
+            apple_metrics: false,
         };
         let layout = Layout { tree: &tree, env };
         let bounds = layout.layout_screen();
@@ -697,6 +698,7 @@ fn tier_b_golden_routes_lay_out_without_non_finite_frames() {
             pending_suspense: &[],
             memo: None,
             headless_disclosure: false,
+            apple_metrics: false,
         };
         let layout = Layout { tree: &tree, env };
         let bounds = layout.layout_screen();

@@ -284,6 +284,38 @@ export function snapOffset(
   return target === null ? null : expanded - target;
 }
 
+export type FractionRequest = {scrollTo: number} | {height: number};
+
+/** What an app write of `requested` (0 or 1) to `collapsed_fraction_key` asks for. */
+export function fractionRequest(
+  behavior: number,
+  expanded: number,
+  collapsed: number,
+  offset: number,
+  extent: number,
+  height: number,
+  requested: number,
+): FractionRequest | null {
+  if (!(requested === 0 || requested === 1) || behavior === CH_PINNED) {
+    return null;
+  }
+  const lo = headerMin(behavior, expanded, collapsed);
+  if (
+    expanded - lo <= 0 ||
+    collapsedFraction(behavior, expanded, collapsed, height) === requested
+  ) {
+    return null;
+  }
+  const off = Math.max(finite0(offset), 0);
+  if (behavior === CH_ENTER_ALWAYS) {
+    const target = requested === 0 ? expanded : Math.max(lo, expanded - off);
+    return target !== height ? {height: target} : null;
+  }
+  if (requested === 0) return {scrollTo: 0};
+  const target = Math.min(expanded - collapsed, Math.max(finite0(extent), 0));
+  return target > off ? {scrollTo: target} : null;
+}
+
 /**
  * A scroll view's collapsing header (§13): the header's height follows the
  * offset through CSS (`position: sticky` with a negative `top`), so this only
@@ -349,23 +381,9 @@ function headerTracker(el: HTMLElement) {
     apply(headerHeight(behavior, e, c, next, prev, next - offset));
     offset = next;
   };
-  const snap = () => {
-    if (!snaps) return;
-    const [e, c] = metrics();
-    const reduced =
-      typeof matchMedia === 'function' &&
-      matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (behavior !== CH_ENTER_ALWAYS) {
-      const target = snapOffset(behavior, e, c, el.scrollTop);
-      if (target !== null) {
-        el.scrollTo({top: target, behavior: reduced ? 'auto' : 'smooth'});
-      }
-      return;
-    }
-    const target = snapHeight(behavior, e, c, height);
-    if (target === null) return;
+  const animateToHeight = (target: number, reduced: boolean) => {
     if (reduced) return apply(target);
-    const from = height;
+    const from = Number.isFinite(height) ? height : metrics()[0];
     const start = performance.now();
     cancelAnimationFrame(anim);
     const step = (now: number) => {
@@ -375,6 +393,56 @@ function headerTracker(el: HTMLElement) {
     };
     anim = requestAnimationFrame(step);
   };
+  const reducedMotion = () =>
+    typeof matchMedia === 'function' &&
+    matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const snap = () => {
+    if (!snaps) return;
+    const [e, c] = metrics();
+    const reduced = reducedMotion();
+    if (behavior !== CH_ENTER_ALWAYS) {
+      const target = snapOffset(behavior, e, c, el.scrollTop);
+      if (target !== null) {
+        el.scrollTo({top: target, behavior: reduced ? 'auto' : 'smooth'});
+      }
+      return;
+    }
+    const target = snapHeight(behavior, e, c, height);
+    if (target === null) return;
+    animateToHeight(target, reduced);
+  };
+  if (key && typeof (window as any).Aether?.watch === 'function') {
+    let unwatch: (() => void) | undefined;
+    unwatch = (window as any).Aether.watch(key, (val: unknown) => {
+      if (!el.isConnected) {
+        unwatch?.();
+        return;
+      }
+      const requested = typeof val === 'number' ? val : Number(val);
+      if (!(requested === 0 || requested === 1) || requested === lastFraction) {
+        return;
+      }
+      const [e, c] = metrics();
+      const curH = Number.isFinite(height) ? height : e;
+      const extent = Math.max(0, el.scrollHeight - el.clientHeight);
+      const req = fractionRequest(
+        behavior,
+        e,
+        c,
+        el.scrollTop,
+        extent,
+        curH,
+        requested,
+      );
+      if (!req) return;
+      const reduced = reducedMotion();
+      if ('scrollTo' in req) {
+        el.scrollTo({top: req.scrollTo, behavior: reduced ? 'auto' : 'smooth'});
+      } else {
+        animateToHeight(req.height, reduced);
+      }
+    });
+  }
   return {
     update: () => {
       cancelAnimationFrame(anim);

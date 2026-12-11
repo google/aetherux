@@ -92,6 +92,9 @@ pub struct AdapterEnv<'a> {
     /// of host-measured leaves. Set by headless scene builds, which have no native
     /// disclosure widget to measure and draw them.
     pub headless_disclosure: bool,
+    /// Apple metrics for platform-drawn chrome (a collapsing header's expanded height, §13):
+    /// `sys.platform` is `ios` / `macos`. Material metrics otherwise.
+    pub apple_metrics: bool,
 }
 
 /// Remembers [`computed_layout`] results for one layout pass over a tree that does not change

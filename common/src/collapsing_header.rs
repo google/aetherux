@@ -143,6 +143,52 @@ pub fn snap_offset(behavior: i32, expanded: f32, collapsed: f32, offset: f32) ->
     snap_height(behavior, expanded, collapsed, h).map(|target| expanded - target)
 }
 
+/// What the app writing `requested` to the collapsed-fraction key does (the key is two-way,
+/// §13): exactly 0 expands and exactly 1 collapses, with the platform's animation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FractionRequest {
+    /// Scroll the scroll view to this logical offset (`EXIT_UNTIL_COLLAPSED`, whose height
+    /// follows the offset): 0 to expand, `expanded - collapsed` (or as far as the content
+    /// scrolls) to collapse.
+    ScrollTo(f32),
+    /// Set the header's height (`ENTER_ALWAYS`): `expanded` to expand, its lowest height to
+    /// collapse, but never shorter than the content above the viewport leaves it.
+    Height(f32),
+}
+
+/// The request an app write of `requested` makes of a header at `height` whose scroll view is
+/// at `offset` of `extent`, or `None` when it asks for nothing (not exactly 0 or 1, already
+/// there, a `PINNED` or single-row exit header, or no room to scroll).
+pub fn fraction_request(
+    behavior: i32,
+    expanded: f32,
+    collapsed: f32,
+    offset: f32,
+    extent: f32,
+    height: f32,
+    requested: f32,
+) -> Option<FractionRequest> {
+    if !(requested == 0.0 || requested == 1.0) || behavior == BEHAVIOR_PINNED {
+        return None;
+    }
+    let lo = min_height(behavior, expanded, collapsed);
+    if expanded - lo <= 0.0
+        || collapsed_fraction(behavior, expanded, collapsed, height) == requested
+    {
+        return None;
+    }
+    let offset = finite_or_zero(offset).max(0.0);
+    if behavior == BEHAVIOR_ENTER_ALWAYS {
+        let target = if requested == 0.0 { expanded } else { lo.max(expanded - offset) };
+        return (target != height).then_some(FractionRequest::Height(target));
+    }
+    if requested == 0.0 {
+        return Some(FractionRequest::ScrollTo(0.0));
+    }
+    let target = (expanded - collapsed).min(finite_or_zero(extent).max(0.0));
+    (target > offset).then_some(FractionRequest::ScrollTo(target))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,6 +241,33 @@ mod tests {
                     assert_eq!(snap_offset(behavior, e, col, offset), opt(s, "snap_offset"), "{s}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn request_vectors() {
+        let v = vectors();
+        for c in v["requests"].as_array().unwrap() {
+            let behavior = c["behavior"].as_i64().unwrap() as i32;
+            let variant = c["variant"].as_i64().unwrap() as i32;
+            let (e, col) = header_metrics(variant, c["family"] == "apple");
+            let got = fraction_request(
+                behavior,
+                e,
+                col,
+                num(c, "offset"),
+                num(c, "extent"),
+                num(c, "height"),
+                num(c, "requested"),
+            );
+            let want = match &c["result"] {
+                serde_json::Value::Null => None,
+                r => Some(match opt(r, "scroll_to") {
+                    Some(o) => FractionRequest::ScrollTo(o),
+                    None => FractionRequest::Height(num(r, "height")),
+                }),
+            };
+            assert_eq!(got, want, "{c}");
         }
     }
 
