@@ -142,15 +142,18 @@ layout: "default"
     `Modifier.verticalScroll(state)` (اقرأ `state.value`)، وتحوّل SwiftUI
     `.onScrollGeometryChange(for:of:action:)`، وتحوّل Flutter مستمع
     `ScrollController` الذي ينسخ `controller.offset` إلى الحالة.
-*   **الترويسة القابلة للطي**: يرسم `<CollapsingHeader variant="large">`
-    حول `<AppBar>` (العنوان ثم الإجراءات) و`<ScrollView>` شريط التطبيق
-    القابل للطي الخاص بكل منصة: الشريط العلوي الكبير أو المتوسط أو الصغير من
-    Material 3 على Android وFlutter والويب، ومقاييس العنوان الكبير في iOS على
-    منصات Apple. قيمة `behavior` هي `exitUntilCollapsed` (الافتراضية؛ ينكمش
-    إلى صف شريط الأدوات) أو `enterAlways` (يعود مع أي تمرير عكسي) أو
-    `pinned`؛ ويمنع `snap={false}` استقراره عند الطرف الأقرب. تقرأ
-    `useCollapsedFraction('id')` مقدار طيّه (من 0 إلى 1) لتأثيرات الرسم.
-    تحوّل Compose شريط `LargeTopAppBar` مع سلوك تمرير من
+*   **الترويسة القابلة للطي**: يرسم `<CollapsingHeader variant="large" leading>`
+    حول `<AppBar>` (أيقونة تنقل ابتدائية اختيارية عند تفعيل `leading`، ثم
+    العنوان فالإجراءات) و`<ScrollView>` شريط التطبيق القابل للطي الخاص بكل
+    منصة: الشريط العلوي الكبير أو المتوسط أو الصغير من Material 3 على Android
+    وFlutter والويب، وشريط `.navigationTitle` + `.toolbar` الأصلي في iOS (أو
+    مقاييس العنوان الكبير خارج `NavigationStack`) على منصات Apple. قيمة
+    `behavior` هي `exitUntilCollapsed` (الافتراضية؛ ينكمش إلى صف شريط الأدوات)
+    أو `enterAlways` (يعود مع أي تمرير عكسي) أو `pinned`؛ ويمنع `snap={false}`
+    استقراره عند الطرف الأقرب. وتعمل `useCollapsedFraction('id')` في الاتجاهين:
+    تقرأ مقدار الطي (من 0 إلى 1) لتأثيرات الرسم، وتؤدي كتابة `0` أو `1` إلى
+    توسيع الترويسة أو طيّها بحركة المنصة الأصلية. تحوّل Compose شريط
+    `LargeTopAppBar` (`navigationIcon` و`title` و`actions`) مع سلوك تمرير من
     `TopAppBarDefaults`، وتحوّل SwiftUI عنوان `.navigationTitle` كبيرًا فوق
     `ScrollView`، وتحوّل Flutter `SliverAppBar.large` داخل `CustomScrollView`.
 *   **انتقالات التمرير**: يؤدي `scrollTransition={{ opacity: 0.3, scale: 0.75 }}`
@@ -163,6 +166,21 @@ layout: "default"
     يدعمها المتصفح. وعلى الويب أيضًا، تعمل الشفافية والتحويل اللذان
     يقرآن قيمة واحدة مرتبطة بالتمرير كرسوم متحركة CSS يقودها التمرير،
     خارج الخيط الرئيسي، حيثما كانت مدعومة.
+*   **مواضع توقف الورقة السفلية**: يتوقف
+    `<BottomSheet open={open} detents={[0.25, 0.5, 1]} detentKey="sheetDetent"
+    backgroundInteractionUpTo={0}>` (أو `<Dialog presentation="bottomSheet">`)
+    عند نسب مئوية في `(0, 1]` أو ارتفاعات `"300dp"` أو `"fit"` (`fit_content`).
+    الحقل `detentKey` ثنائي الاتجاه (فهرس الموضع النشط بدءًا من 0)؛ ويتبع
+    `dragIndicator` افتراضي المنصة (iOS عند موضعين فأكثر، وMaterial دائمًا)؛
+    ويسمح `backgroundInteractionUpTo` بالتفاعل مع الخلفية حتى الفهرس المحدد.
+    وتحوّل SwiftUI كلًا من `.presentationDetents([...])` و
+    `.presentationDragIndicator(...)` مباشرة إلى هذه الحقول.
+*   **شريط تمرير النطاق بمقبضين**: يعرض
+    `<Slider inputStateKey="minPrice" rangeEndKey="maxPrice" min={0} max={100}
+    step={5} minDistance={10} />` مقبضين على مسار واحد (`RangeSlider` من
+    Material 3 على Android، وعنصر مخصص بمقبضين مع إمكانية وصول قابلة للتعديل
+    لكل مقبض على iOS، و`RangeSlider` على Flutter، وزوج من `<input type="range">`
+    على الويب)، مع إعادة استخدام إعدادات `min` و`max` و`step` والعلامات والاهتزاز.
 *   **تقييد المعدل والتأخيرات**: قيِّد معدل الأحداث عالية التردد أو اربط
     الانتقالات المؤقتة بشكل أصلي دون حظر خيط واجهة المستخدم عبر
     `Aether.debounce(ms, fn)` و`Aether.throttle(ms, fn)`

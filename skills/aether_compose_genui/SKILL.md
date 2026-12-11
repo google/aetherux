@@ -99,9 +99,10 @@ component from a functional prompt.
     -   **Collapsing app bars**: `val scrollBehavior =
         TopAppBarDefaults.exitUntilCollapsedScrollBehavior()` and
         `Scaffold(topBar = { LargeTopAppBar(title = { Text("Inbox") },
-        actions = { ... }, scrollBehavior = scrollBehavior) }) { LazyColumn
-        { ... } }` collapse natively on every platform (`MediumTopAppBar`,
-        `TopAppBar`; `enterAlwaysScrollBehavior()`, `pinnedScrollBehavior()`).
+        navigationIcon = { ... }, actions = { ... }, scrollBehavior =
+        scrollBehavior) }) { LazyColumn { ... } }` collapse natively on every
+        platform (`MediumTopAppBar`, `TopAppBar`; `enterAlwaysScrollBehavior()`,
+        `pinnedScrollBehavior()`).
     -   Use standard `Icon(Icons.Default.<Name>, contentDescription = ...,
         modifier = Modifier.size(20.dp))` (or `Icons.Outlined.*`,
         `Icons.Rounded.*`, `Icons.Sharp.*`, `Icons.AutoMirrored.*` across both

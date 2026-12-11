@@ -53,8 +53,10 @@ description: Translates visual mockups and calibration specs into pixel-accurate
     `AsyncImage(url: URL(string: "/images/..."))` and use pre-staged workspace
     components (`TutorialHeader`, `TutorialCard`, `.tutorialTitleLarge()`) when
     listed in the prompt instead of hand-drawing substitute headers or logos.
--   **Interactive Verification Steps**: Store mutable state in
-    `@State private var ...` properties and mutate them directly (including
-    struct field and array index mutations) inside `Button(...) { ... }` or
-    `.onTapGesture { ... }` closures so every step in `steps.txt` updates the UI
-    deterministically.
+-   **Interactive Verification Steps & Platform-Default Motion**: Store mutable
+    state in `@State private var ...` properties and mutate them directly
+    (including struct field and array index mutations) inside
+    `Button(...) { ... }` or `.onTapGesture { ... }` closures so every step in
+    `steps.txt` updates the UI deterministically. When animating state or
+    presenting sheets, prefer platform-default `.animation(.smooth, value:)` and
+    `.presentationDetents([...])` over custom numeric spring parameters.

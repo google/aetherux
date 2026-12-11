@@ -153,19 +153,24 @@ incluyan únicamente los glifos referenciados:
     `Modifier.verticalScroll(state)` (lee `state.value`), SwiftUI
     `.onScrollGeometryChange(for:of:action:)` y Flutter un listener de
     `ScrollController` que copia `controller.offset` en el estado.
-*   **Encabezado plegable**: `<CollapsingHeader variant="large">` alrededor
-    de un `<AppBar>` (el título y luego las acciones) y una `<ScrollView>`
-    dibuja la barra superior plegable propia de cada plataforma: la barra
-    superior grande, mediana o pequeña de Material 3 en Android, Flutter y
-    la web, y las medidas del título grande de iOS en las plataformas de
-    Apple. `behavior` es `exitUntilCollapsed` (el valor predeterminado; se
-    reduce a la fila de la barra de herramientas), `enterAlways` (vuelve con
-    cualquier desplazamiento inverso) o `pinned`; `snap={false}` evita que se
-    asiente en el extremo más cercano. `useCollapsedFraction('id')` lee
-    cuánto se ha plegado (de 0 a 1) para efectos de pintado. Compose traduce
-    un `LargeTopAppBar` con un comportamiento de desplazamiento de
-    `TopAppBarDefaults`, SwiftUI un `.navigationTitle` grande sobre una
-    `ScrollView` y Flutter un `SliverAppBar.large` en un `CustomScrollView`.
+*   **Encabezado plegable**: `<CollapsingHeader variant="large" leading>`
+    alrededor de un `<AppBar>` (un ícono de navegación inicial opcional cuando
+    `leading` está activo, seguido del título y las acciones) y una
+    `<ScrollView>` dibuja la barra superior plegable propia de cada plataforma:
+    la barra superior grande, mediana o pequeña de Material 3 en Android,
+    Flutter y la web, y `.navigationTitle` + `.toolbar` nativos de iOS (o las
+    medidas del título grande de iOS fuera de `NavigationStack`) en las
+    plataformas de Apple. `behavior` es `exitUntilCollapsed` (el valor
+    predeterminado; se reduce a la fila de la barra de herramientas),
+    `enterAlways` (vuelve con cualquier desplazamiento inverso) o `pinned`;
+    `snap={false}` evita que se asiente en el extremo más cercano.
+    `useCollapsedFraction('id')` es bidireccional: lee cuánto se ha plegado
+    (de 0 a 1) para efectos de pintado, y escribir `0` o `1` expande o pliega
+    el encabezado con la animación propia de la plataforma. Compose traduce un
+    `LargeTopAppBar` (`navigationIcon`, `title`, `actions`) con un
+    comportamiento de desplazamiento de `TopAppBarDefaults`, SwiftUI un
+    `.navigationTitle` grande sobre una `ScrollView` y Flutter un
+    `SliverAppBar.large` en un `CustomScrollView`.
 *   **Transiciones de desplazamiento**: `scrollTransition={{ opacity: 0.3, scale: 0.75 }}`
     en un elemento dentro de una `<ScrollView>` lo atenúa y lo reduce a
     medida que sale del área visible por cualquiera de los bordes,
@@ -178,6 +183,22 @@ incluyan únicamente los glifos referenciados:
     transformación que leen un único valor vinculado al desplazamiento
     también se ejecutan como animaciones CSS impulsadas por el
     desplazamiento, fuera del hilo principal, donde se admiten.
+*   **Detents de hoja inferior**: `<BottomSheet open={open} detents={[0.25, 0.5, 1]}
+    detentKey="sheetDetent" backgroundInteractionUpTo={0}>` (o
+    `<Dialog presentation="bottomSheet">`) se ajusta entre fracciones en
+    `(0, 1]`, alturas `"300dp"` o `"fit"` (`fit_content`). `detentKey` es
+    bidireccional (índice activo basado en 0); `dragIndicator` sigue el valor
+    predeterminado de cada plataforma (iOS con 2+ detents, Material siempre); y
+    `backgroundInteractionUpTo` mantiene interactivo el fondo hasta el índice
+    indicado. En SwiftUI, `.presentationDetents([...])` y
+    `.presentationDragIndicator(...)` se traducen directamente a estos campos.
+*   **Control deslizante de rango con doble mando**:
+    `<Slider inputStateKey="minPrice" rangeEndKey="maxPrice" min={0} max={100}
+    step={5} minDistance={10} />` renderiza dos mandos en una sola pista
+    (`RangeSlider` de Material 3 en Android, control personalizado de dos mandos
+    con accesibilidad ajustable por mando en iOS, `RangeSlider` en Flutter y
+    controles `<input type="range">` emparejados en la web), reutilizando `min`,
+    `max`, `step`, marcas y háptica.
 *   **Limitación de frecuencia y retrasos**: Limita la frecuencia de
     eventos de alta tasa o encadena transiciones temporizadas de forma
     nativa sin bloquear el subproceso de IU mediante

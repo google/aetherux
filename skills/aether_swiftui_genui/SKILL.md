@@ -104,9 +104,16 @@ from a functional prompt.
         ? 1 : 0.75) }` (or `.offset(y: phase.value * 20)`) lowers on every
         platform; other effects or forms are `AE1109`.
     -   **Large titles**: `NavigationStack { ScrollView { ... }
-        .navigationTitle("Inbox").toolbar { ... } }` is a collapsing header
-        on every platform; `.navigationBarTitleDisplayMode(.inline)` keeps
-        a small bar that never collapses.
+        .navigationTitle("Inbox").toolbar { ToolbarItem(placement: .navigationBarLeading) { ... }; ... } }`
+        is a collapsing header on every platform (using native iOS
+        `.navigationTitle` + `.toolbar` on iOS when the title is plain text);
+        `.navigationBarTitleDisplayMode(.inline)` keeps a small bar that never
+        collapses.
+    -   **Bottom-sheet detents**: `.sheet(isPresented: $open) { ...
+        .presentationDetents([.fraction(0.3), .medium, .large])
+        .presentationDragIndicator(.visible) }` lowers directly to multi-detent
+        bottom sheets across every platform (omit `.presentationDragIndicator`
+        for the platform default).
     -   **Icons & Custom Brand SVGs (`AE1102` / `AE1103`)**:
         `Image(systemName: "...")` and `Label("...", systemImage: "...")`
         support the cross-platform SF Symbol catalog (native SF Symbols on iOS,

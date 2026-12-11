@@ -55,8 +55,11 @@ description: Translates visual mockups and calibration specs into pixel-accurate
     "/images/...", contentDescription = ..., contentScale = ContentScale.Crop)`
     (`painterResource` takes a resource id, not a path), never `BitmapFactory`,
     `java.io.File`, or drawn substitutes.
--   **Interactive Steps**: Declare state with
+-   **Interactive Steps & Platform-Default Motion**: Declare state with
     `var selected by remember { mutableStateOf(...) }` (or `mutableIntStateOf`,
     `mutableStateListOf`, `mutableStateMapOf`) and update it in
     `.clickable { ... }` or `onClick = { ... }` so every tap in `steps.txt`
-    matches `step_1.png`.
+    matches `step_1.png`. When adding animations or gestures, prefer
+    platform-default `spring()` (with no arguments) or
+    `MaterialTheme.motionScheme.*Spec()` over hardcoded stiffness/damping
+    constants.
