@@ -1825,6 +1825,1028 @@ root {
             }
           }
         }
+        children {
+          id: "n_W8Aq0J"
+          children {
+            id: "n_qYtew0"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_N8LYrx"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Snap-point swipe card"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_9j4In4"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Drag left or right and release to fling and spring onto the nearest snap stop."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_vtnsiB"
+              children {
+                id: "snap_card"
+                children {
+                  id: "n_58oRzV"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_SPAN
+                  text_value: "Snap ↔"
+                  layout_style {
+                    text_style {
+                      font_size {
+                        token_key: "text-sm"
+                      }
+                      font_weight: 700
+                      color {
+                        token_key: "color-on-primary"
+                      }
+                    }
+                  }
+                }
+                animation {
+                  tracks {
+                    property: ANIMATED_PROPERTY_TRANSLATION_X
+                    transition_on_change: true
+                    spring {
+                      preset: SPRING_PRESET_PLATFORM_DEFAULT
+                    }
+                  }
+                  tracks {
+                    property: ANIMATED_PROPERTY_TRANSLATION_Y
+                    transition_on_change: true
+                    spring {
+                      preset: SPRING_PRESET_PLATFORM_DEFAULT
+                    }
+                  }
+                  tracks {
+                    property: ANIMATED_PROPERTY_SCALE
+                    transition_on_change: true
+                    spring {
+                      preset: SPRING_PRESET_PLATFORM_DEFAULT
+                    }
+                  }
+                  tracks {
+                    property: ANIMATED_PROPERTY_ROTATION_DEG
+                    transition_on_change: true
+                    spring {
+                      preset: SPRING_PRESET_PLATFORM_DEFAULT
+                    }
+                  }
+                }
+                gesture {
+                  drag_x_key: "snapX"
+                  bounds {
+                    min_x: 0.0
+                    max_x: 200.0
+                  }
+                  snap_points_x: 0.0
+                  snap_points_x: 100.0
+                  snap_points_x: 200.0
+                  release_spring {
+                    preset: SPRING_PRESET_PLATFORM_DEFAULT
+                  }
+                  snap_index_key: "snapIdx"
+                }
+                layout_style {
+                  width {
+                    dp: 96.0
+                  }
+                  height {
+                    dp: 52.0
+                  }
+                  background_color {
+                    token_key: "color-primary"
+                  }
+                  radius {
+                    top_left {
+                      dp: 26.0
+                    }
+                    top_right {
+                      dp: 26.0
+                    }
+                    bottom_left {
+                      dp: 26.0
+                    }
+                    bottom_right {
+                      dp: 26.0
+                    }
+                  }
+                  align_items: CSS_ALIGN_CENTER
+                  justify_items: CSS_ALIGN_CENTER
+                }
+                style_overrides {
+                  field: STYLE_FIELD_TRANSFORM
+                  value {
+                    call_expr {
+                      function: "_+_"
+                      args {
+                        call_expr {
+                          function: "_+_"
+                          args {
+                            const_expr {
+                              string_value: "translate("
+                            }
+                          }
+                          args {
+                            ident_expr {
+                              name: "snapX"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "px, 0px)"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_DIV
+              layout_style {
+                width {
+                  percentage: 1.0
+                }
+                height {
+                  dp: 60.0
+                }
+                padding {
+                  top {
+                    dp: 4.0
+                  }
+                  bottom {
+                    dp: 4.0
+                  }
+                  left {
+                    dp: 4.0
+                  }
+                  right {
+                    dp: 4.0
+                  }
+                }
+                background_color {
+                  token_key: "color-surface-subtle"
+                }
+                radius {
+                  top_left {
+                    dp: 30.0
+                  }
+                  top_right {
+                    dp: 30.0
+                  }
+                  bottom_left {
+                    dp: 30.0
+                  }
+                  bottom_right {
+                    dp: 30.0
+                  }
+                }
+                overflow: OVERFLOW_MODE_HIDDEN
+              }
+            }
+            children {
+              id: "snap_stop_label"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "_+_"
+                    args {
+                      const_expr {
+                        string_value: "Snap Stop: "
+                      }
+                    }
+                    args {
+                      ident_expr {
+                        name: "snapIdx"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              layout_style {
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  font_weight: 700
+                  color {
+                    token_key: "color-primary"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_e5k1iy"
+          children {
+            id: "n_RV1hn1"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_vKIxru"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Pinch and rotate surface"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_9ApNvX"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Pinch to zoom (0.5x–3.0x) or twist to rotate (-45° to 45°), with rubber-band bounce back."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "pinch_surface"
+              children {
+                id: "n_rfOjET"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                text_value: "Pinch / Rotate"
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-sm"
+                    }
+                    font_weight: 700
+                    color {
+                      token_key: "color-text"
+                    }
+                  }
+                }
+              }
+              gesture {
+                scale_key: "zoomScale"
+                rotation_key: "zoomAngle"
+                min_scale: 0.5
+                max_scale: 3.0
+                min_rotation: -45.0
+                max_rotation: 45.0
+              }
+              layout_style {
+                width {
+                  dp: 140.0
+                }
+                height {
+                  dp: 90.0
+                }
+                background_color {
+                  token_key: "color-surface-subtle"
+                }
+                border {
+                  width: 2.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-primary"
+                  }
+                  width_dim {
+                    dp: 2.0
+                  }
+                }
+                radius {
+                  top_left {
+                    dp: 12.0
+                  }
+                  top_right {
+                    dp: 12.0
+                  }
+                  bottom_left {
+                    dp: 12.0
+                  }
+                  bottom_right {
+                    dp: 12.0
+                  }
+                }
+                align_items: CSS_ALIGN_CENTER
+                align_self: CSS_ALIGN_CENTER
+                justify_items: CSS_ALIGN_CENTER
+              }
+              style_overrides {
+                field: STYLE_FIELD_TRANSFORM
+                value {
+                  call_expr {
+                    function: "_+_"
+                    args {
+                      call_expr {
+                        function: "_+_"
+                        args {
+                          const_expr {
+                            string_value: "scale("
+                          }
+                        }
+                        args {
+                          ident_expr {
+                            name: "zoomScale"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: ")"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            children {
+              id: "pinch_label"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "_+_"
+                    args {
+                      const_expr {
+                        string_value: "Scale: "
+                      }
+                    }
+                    args {
+                      ident_expr {
+                        name: "zoomScale"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              layout_style {
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  font_weight: 700
+                  color {
+                    token_key: "color-primary"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_rA2GEl"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_5pJWIO"
+                type: NODE_TYPE_TEXT
+                text_value: "Reset transform"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "zoomScale"
+                    value {
+                      int_value: 1
+                    }
+                  }
+                }
+                commands {
+                  set_state_params {
+                    key: "zoomAngle"
+                    value {
+                      int_value: 0
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_PRIMARY
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_48g90a"
+          children {
+            id: "n_qiySVH"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_lNEF96"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Multi-detent bottom sheet"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_HXXp4D"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Open a platform-native bottom sheet with peek, half, and full detents."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_uNt6Ii"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_QXLQDP"
+                type: NODE_TYPE_TEXT
+                text_value: "Open detent sheet"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "bottomSheetOpen"
+                    value {
+                      bool_value: true
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_PRIMARY
+              a11y_role: "button"
+              layout_style {
+                align_self: CSS_ALIGN_FLEX_START
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_MsRCRe"
+          children {
+            id: "n_8DamML"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_cNQdzU"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Price-range filter"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_yY8Xvr"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Drag both thumbs on one track with a minimum separation of $40."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "price_range"
+              type: NODE_TYPE_SLIDER
+              state_bindings {
+                ast {
+                  ident_expr {
+                    name: "minPrice"
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              input_state_key: "minPrice"
+              min_value {
+                number: 0.0
+              }
+              max_value {
+                number: 500.0
+              }
+              value_step: 10.0
+              validation_rules {
+                rule_type: "min"
+              }
+              validation_rules {
+                rule_type: "max"
+              }
+              slider_range_end_key: "maxPrice"
+              slider_min_distance: 40.0
+            }
+            children {
+              id: "price_range_label"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "_+_"
+                    args {
+                      const_expr {
+                        string_value: "Min: $"
+                      }
+                    }
+                    args {
+                      ident_expr {
+                        name: "minPrice"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              layout_style {
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  font_weight: 700
+                  color {
+                    token_key: "color-primary"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_glv0Dj"
+          type: NODE_TYPE_DIALOG
+          children {
+            id: "n_UbcgHM"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_7lGz47"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Place details"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_LbnP8A"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "_+_"
+                    args {
+                      const_expr {
+                        string_value: "Active detent index: "
+                      }
+                    }
+                    args {
+                      ident_expr {
+                        name: "sheetDetent"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-sm"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_PGi2Vb"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_tvZiZE"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_GGtBlZ"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Peek"
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "sheetDetent"
+                      value {
+                        int_value: 0
+                      }
+                    }
+                  }
+                }
+                variant: COMPONENT_VARIANT_PRIMARY
+                a11y_role: "button"
+              }
+              children {
+                id: "n_kwaRqs"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_ueMDRu"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Half"
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "sheetDetent"
+                      value {
+                        int_value: 1
+                      }
+                    }
+                  }
+                }
+                variant: COMPONENT_VARIANT_PRIMARY
+                a11y_role: "button"
+              }
+              children {
+                id: "n_Qp5nN1"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_czo7Iy"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Full"
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "sheetDetent"
+                      value {
+                        int_value: 2
+                      }
+                    }
+                  }
+                }
+                variant: COMPONENT_VARIANT_PRIMARY
+                a11y_role: "button"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            children {
+              id: "n_yJGRE5"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_UTZBzC"
+                type: NODE_TYPE_TEXT
+                text_value: "Close"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "bottomSheetOpen"
+                    value {
+                      bool_value: false
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_PRIMARY
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              padding {
+                top {
+                  dp: 16.0
+                }
+                bottom {
+                  dp: 16.0
+                }
+                left {
+                  dp: 16.0
+                }
+                right {
+                  dp: 16.0
+                }
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          state_bindings {
+            ast {
+              ident_expr {
+                name: "bottomSheetOpen"
+              }
+            }
+            field: BINDING_FIELD_DETAILS_OPEN
+          }
+          dialog_visible_key: "bottomSheetOpen"
+          dialog_modal: true
+          a11y_modal: true
+          dialog_presentation: DIALOG_PRESENTATION_BOTTOM_SHEET
+          dialog_sheet_detents {
+            fraction: 0.35
+          }
+          dialog_sheet_detents {
+            fraction: 0.7
+          }
+          dialog_sheet_detents {
+            fraction: 1.0
+          }
+          dialog_sheet_detent_key: "sheetDetent"
+          dialog_sheet_background_interaction_up_to: 0
+        }
         layout_style {
           gap {
             dp: 16.0
@@ -1860,6 +2882,12 @@ root {
   }
   semantic_tag: SEMANTIC_TAG_MAIN
   a11y_role: "main"
+}
+initial_state {
+  key: "bottomSheetOpen"
+  value {
+    bool_value: false
+  }
 }
 initial_state {
   key: "cards"
@@ -1901,5 +2929,69 @@ initial_state {
     string_value: "None"
   }
 }
+initial_state {
+  key: "maxPrice"
+  value {
+    int_value: 320
+  }
+}
+initial_state {
+  key: "minPrice"
+  value {
+    int_value: 80
+  }
+}
+initial_state {
+  key: "sheetDetent"
+  value {
+    int_value: 0
+  }
+}
+initial_state {
+  key: "snapIdx"
+  value {
+    int_value: 0
+  }
+}
+initial_state {
+  key: "snapX"
+  value {
+    int_value: 0
+  }
+}
+initial_state {
+  key: "zoomAngle"
+  value {
+    int_value: 0
+  }
+}
+initial_state {
+  key: "zoomScale"
+  value {
+    int_value: 1
+  }
+}
 app_version: "1.0.0"
 description: "Direct manipulation gestures, drag-drop physics, and declarative micro-animations in Aether."
+messages {
+  key: "aether.validation.max"
+  value {
+    tokens {
+      literal: "Value must not exceed "
+    }
+    tokens {
+      arg: "max"
+    }
+  }
+}
+messages {
+  key: "aether.validation.min"
+  value {
+    tokens {
+      literal: "Value must be at least "
+    }
+    tokens {
+      arg: "min"
+    }
+  }
+}

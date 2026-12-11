@@ -53,8 +53,12 @@
   "06_gestures_animations": [
     {
       "scroll_view": "n_8YQgJR",
-      "lazy": false,
-      "reason": "BelowMinItems"
+      "lazy": true,
+      "items": 10,
+      "placeholders": 0,
+      "wrapper": "n_MOxwOk",
+      "spliced_repeaters": [],
+      "item_max_width": 728.0
     }
   ],
   "07_vector_canvas": [
