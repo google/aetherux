@@ -26,11 +26,12 @@
 
 *Disclaimer: This isn't an officially supported Google product.*
 
-Aether compiles Jetpack Compose, SwiftUI, React (JSX), Flutter, and A2UI in
-pure Rust for a sub-100 ms verification loop. Render, accessibility-audit, and
-pixel-fit AI-generated UI headlessly—ahead of time in your IDE or inline at
-request time—or embed live server-generated UI inside an untrusted capability
-sandbox across **Android, iOS, Web, Flutter, and React Native**.
+Models write their best UI in languages they already know—Jetpack Compose,
+SwiftUI, React (JSX), and Flutter—rather than custom schemas or DSLs. Aether
+compiles all four in pure Rust, with no Xcode, Gradle, emulator, or browser, so
+you can **verify and pixel-fit screens in your IDE** or **embed live
+LLM-generated UI inside a native capability sandbox** (no `WebView`) on
+**Android, iOS, Web, Flutter, and React Native**.
 
 ![Animated progression of a Jetpack Compose EV charging card from a zero-shot agent draft (64.3% exact pixels), to mechanical aether_fix and aether_fit tuning with zero model tokens (88.3% exact, 93.5% fit), to the final verified UI (99.0% aligned match)](apps/aetherux/src/images/docs/hero_mcp_fit.gif)
 
@@ -49,14 +50,17 @@ example, `.mcp.json` or `~/.gemini/settings.json`):
 ```
 
 Pass `standalone: true` (CLI: `--standalone`) when checking code in an app that
-doesn't use the Aether runtime. Your agent gets six core verification tools:
+doesn't use the Aether runtime. Standalone mode targets new AI-generated
+screens, design-to-code drafts, and self-contained UI components—not arbitrary
+existing app code or third-party UI libraries. Your agent gets six core
+verification tools:
 
 *   **`aether_inspect`**: Measures any PNG or Figma export into a layout and
-    color calibration table, or audits a rendered screen (`AE6101` through
-    `AE6204`).
-*   **`aether_validate`**: Checks syntax, semantics, standalone compatibility
-    (`AE2119`), and sandbox rules across `.kt`, `.swift`, `.tsx`, `.dart`,
-    `.md`, and `.a2ui` files.
+    color calibration table, or audits a rendered screen for WCAG AA contrast,
+    `48x48 dp` tap targets, overlap, missing labels, `2x` text scaling, and RTL.
+*   **`aether_validate`**: Checks syntax, semantics, standalone portability, and
+    sandbox rules across `.kt`, `.swift`, `.tsx`, `.dart`, `.md`, and `.a2ui`
+    files.
 *   **`aether_fix`**: Repairs mechanical compiler findings from the syntax tree
     using zero model tokens.
 *   **`aether_fit`**: Tunes numeric style literals (`fontSize`, `padding`,
@@ -77,11 +81,20 @@ See [Verify AI-generated UI](apps/aetherux/src/docs/mcp.md).
 
 ## Embed AI-generated UI in an existing app
 
-Compile request-time LLM-generated screens in `5 to 38 ms` into data-only
-Protocol Buffers or stream live [A2UI](apps/aetherux/src/docs/a2ui.md) into
-`AetherHost` (`<aether-host>` on the web) inside an **untrusted capability
-sandbox**—isolating state to `sandbox.*`, blocking host credentials and unlisted
-endpoints, and rendering with native platform controls rather than a `WebView`.
+The same Rust compiler that verifies screens in your IDE can run inline on your
+backend—compiling live LLM-generated Compose, SwiftUI, JSX, or Flutter into a
+data-only binary IR in `5 to 38 ms`, rendered with native platform controls
+inside `AetherHost` (`<aether-host>` on the web) in an **untrusted capability
+sandbox** (isolating state to `sandbox.*`, blocking host credentials and
+unlisted endpoints, with no `WebView` or `eval`). Already emitting
+[A2UI](apps/aetherux/src/docs/a2ui.md)? Aether renders A2UI payloads in the same
+native sandbox.
+
+```text
+LLM → Compose / SwiftUI / JSX / Flutter
+    → Rust compiler (validate, auto-fix, pixel-fit)
+    → data-only IR → AetherHost (native Compose, SwiftUI, HTML, Flutter)
+```
 
 Start with [Embed AI-generated UI](apps/aetherux/src/docs/quickstart.md) or
 go straight to your platform guide:
@@ -89,11 +102,6 @@ go straight to your platform guide:
 [iOS](apps/aetherux/src/docs/ios.md), [Web](apps/aetherux/src/docs/web.md),
 [Flutter](apps/aetherux/src/docs/flutter.md), or
 [React Native](apps/aetherux/src/docs/react_native.md).
-
-Building a whole app from one shared codebase instead? See
-[Create and preview an app](apps/aetherux/src/docs/multiplatform_apps.md) to
-scaffold a project with `aether init`, preview in Aether Studio and on your
-phone, and ship to app stores.
 
 ## Benchmarks
 
@@ -120,13 +128,20 @@ MCP latency on a 43-node interactive screen, code generation across 50 tasks
     [Dialect differences and lean mode](apps/aetherux/src/docs/compatibility.md).
 *   **A replacement for Compose, SwiftUI, or Flutter.** Aether renders with
     them and embeds in apps built with them.
-*   **An alternative to A2UI.** A2UI is the protocol for agent-generated UI;
-    Aether is a native renderer and authoring toolchain for it.
+*   **Tied to a custom schema or DSL.** Models author directly in Compose,
+    SwiftUI, JSX, or Flutter—while existing
+    [A2UI](apps/aetherux/src/docs/a2ui.md) producers also render natively in the
+    same sandbox.
+*   **A replacement for Xcode, Gradle, or your app's CI on legacy screens.** Use
+    `@aetherux/mcp` for fast drafting and pixel fitting on new or isolated UI,
+    then hand off to your platform toolchain (or `--renderer`) for full-app
+    builds.
 
 ## Documentation
 
-Read the guides in [`apps/aetherux/src/docs/`](apps/aetherux/src/docs/) or open
-the local docs portal (`aether dev` → `http://localhost:8080/_aether/docs`):
+Read the guides at [aetherux.dev](https://aetherux.dev), in
+[`apps/aetherux/src/docs/`](apps/aetherux/src/docs/), or in the local docs
+portal (`aether dev` → `http://localhost:8080/_aether/docs`):
 
 *   **Start**: [Aether overview](apps/aetherux/src/docs/index.md) ·
     [Why Aether](apps/aetherux/src/docs/why.md)

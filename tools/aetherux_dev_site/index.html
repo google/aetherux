@@ -20,7 +20,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description"
-        content="Aether: native UI built for agents, on Android, iOS and the web. Write JSX or Compose; see it on your phone as you type.">
+        content="Aether: verify, repair, and embed AI-generated UI natively across Android, iOS, Web, Flutter, and React Native.">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'">
   <link rel="icon" href="images/aetherux_icon_black.svg" type="image/svg+xml">
@@ -55,7 +55,6 @@
     .tagline { margin: 0; font-size: .95rem; font-weight: 500; letter-spacing: .2px; color: var(--text-muted); }
     .lede { margin: 20px auto 0; max-width: 32rem; text-align: center; font-size: 1.05rem; }
     .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 24px; }
-    .badges img { height: 48px; width: auto; display: block; }
     .link {
       display: inline-block; padding: 10px 18px; border-radius: 10px; font-weight: 600;
       color: var(--text); text-decoration: none; border: 1px solid var(--border);
@@ -85,34 +84,30 @@
         <source srcset="images/aetherux_logo_white.svg" media="(prefers-color-scheme: dark)">
         <img src="images/aetherux_logo_black.svg" alt="AetherUX">
       </picture>
-      <p class="tagline">Native UI. Built for Agents.</p>
+      <p class="tagline">Verify, repair, and embed AI-generated UI—natively.</p>
     </div>
     <p class="lede">
-      Your coding agent writes screens in JSX or Compose. Aether renders them as native Jetpack
-      Compose, SwiftUI and HTML, and your app updates live.
+      Models write their best UI in languages they already know—Jetpack Compose, SwiftUI, React
+      (JSX), and Flutter—rather than custom schemas or DSLs. Aether compiles all four in pure Rust
+      with no Xcode, Gradle, emulator, or browser.
     </p>
 
-    <div class="row badges">
-      <a href="https://play.google.com/store/apps/details?id=dev.aetherux.app">
-        <img src="images/google_play_badge.svg" alt="Get it on Google Play">
-      </a>
-      <a href="https://apps.apple.com/app/idREPLACE_WITH_APP_STORE_ID">
-        <img src="images/app_store_badge.svg" alt="Download on the App Store">
-      </a>
-    </div>
     <div class="row">
       <a class="link" href="https://github.com/google/aetherux">GitHub</a>
+      <a class="link" href="https://www.npmjs.com/package/@aetherux/mcp">@aetherux/mcp</a>
       <a class="link" href="https://github.com/google/aetherux/tree/main/apps/aetherux/src/docs">Docs</a>
     </div>
 
     <section class="card">
-      <h2>How it works</h2>
+      <h2>Quick start</h2>
       <ol>
-        <li>Install the CLI (see the <a href="https://github.com/google/aetherux#installation">README</a>).</li>
-        <li>Create an app and start its dev server: <code>aether init my-app</code>, then
-          <code>aether dev</code>.</li>
-        <li>Scan the QR code it prints with the Aether app. Your app opens on your phone, and every
-          save reloads it.</li>
+        <li>Verify and pixel-fit AI-generated UI in your IDE or CI with zero runtime: add
+          <code>npx -y @aetherux/mcp</code> to your agent's MCP config.</li>
+        <li>Embed live LLM-generated UI inside a native capability sandbox (no <code>WebView</code>)
+          using <code>AetherHost</code> on Android, iOS, Web, Flutter, and React Native.</li>
+        <li>Read the <a href="https://github.com/google/aetherux#readme">README</a> and
+          <a href="https://github.com/google/aetherux/blob/main/apps/aetherux/src/docs/why.md">Why Aether</a>
+          for platform guides and benchmarks.</li>
       </ol>
     </section>
 

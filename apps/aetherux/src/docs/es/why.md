@@ -26,6 +26,20 @@ mientras que el sandbox de capacidades de Aether renderiza la IU
 generada no confiable con controles nativos en Android, iOS, Web,
 Flutter y React Native.
 
+## La apuesta central: código real de IU, no esquemas personalizados ni WebViews
+
+Los modelos de frontera ya dominan Compose, SwiftUI, React JSX y Flutter —y
+mejoran en ellos con cada generación de modelos—, mientras que los esquemas
+personalizados y los DSL quedan fuera de su preentrenamiento principal y chocan
+con límites de expresividad en cuanto la IU se vuelve interactiva.
+
+Compilar el subconjunto declarativo de esos lenguajes a una **IR binaria solo de
+datos** evita tener que elegir entre *`WebView`s expresivos pero inseguros* y
+*catálogos de componentes seguros pero rígidos*. El mismo compilador en Rust
+impulsa tanto la verificación en tiempo de desarrollo en tu IDE (sin runtime)
+como la incrustación nativa en tiempo de solicitud dentro de un sandbox de
+capacidades no confiable.
+
 ## Para qué está diseñado Aether
 
 Aether resuelve cinco cuellos de botella en la IU creada por agentes y
