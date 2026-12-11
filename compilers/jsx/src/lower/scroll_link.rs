@@ -19,7 +19,7 @@
 //! on every scrolled frame, and a layout that moves the scroll content can feed back into the
 //! offset. `AE1106` reports both a hook without a scroll view and such a binding.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use layout_rust_proto::{CommandType, CommandView};
 
@@ -86,6 +86,44 @@ fn restyling_flag(field: layout_rust_proto::BindingField) -> bool {
             | B::A11YDisabled
             | B::A11YInvalid
     )
+}
+
+/// Collects all string literal constants reachable in `expr` (e.g. `commands_ref` table keys).
+fn collect_string_literals(e: &expr_rust_proto::ExprView<'_>, out: &mut Vec<String>) {
+    if e.has_const_expr() && e.const_expr().has_string_value() {
+        let s = e.const_expr().string_value().to_str().unwrap_or("");
+        if !s.is_empty() {
+            out.push(s.to_string());
+        }
+    } else if e.has_select_expr() {
+        collect_string_literals(&e.select_expr().operand(), out);
+    } else if e.has_call_expr() {
+        let call = e.call_expr();
+        if call.has_target() {
+            collect_string_literals(&call.target(), out);
+        }
+        for arg in call.args().iter() {
+            collect_string_literals(&arg, out);
+        }
+    } else if e.has_list_expr() {
+        for el in e.list_expr().elements().iter() {
+            collect_string_literals(&el, out);
+        }
+    } else if e.has_struct_expr() {
+        for entry in e.struct_expr().entries().iter() {
+            if entry.has_map_key() {
+                collect_string_literals(&entry.map_key(), out);
+            }
+            collect_string_literals(&entry.value(), out);
+        }
+    } else if e.has_comprehension_expr() {
+        let comp = e.comprehension_expr();
+        collect_string_literals(&comp.iter_range(), out);
+        collect_string_literals(&comp.accu_init(), out);
+        collect_string_literals(&comp.loop_condition(), out);
+        collect_string_literals(&comp.loop_step(), out);
+        collect_string_literals(&comp.result(), out);
+    }
 }
 
 /// The first tainted state key `expr` reads.
@@ -251,63 +289,11 @@ impl<'a> Lowerer<'a> {
                 break;
             }
         }
-        let mut findings: Vec<(String, String, String)> = Vec::new();
-        fn walk(
-            n: UINodeView<'_>,
-            tainted: &HashSet<String>,
-            out: &mut Vec<(String, String, String)>,
-        ) {
-            let id = n.id().to_str().unwrap_or("").to_string();
-            for b in n.state_bindings() {
-                let Some(key) = tainted_read(&b.ast(), tainted) else { continue };
-                let phases = aether_style_kv::binding_phases_for_binding(n.r#type(), b);
-                // A bound flag is paint-only by itself, but the style linker makes it pick the
-                // node's style case (`style_switch`), whose style set can change layout.
-                let switches_style = restyling_flag(b.field());
-                if switches_style || phases != Some(PAINT_ONLY) {
-                    let field = if b.key().is_empty() {
-                        format!("{:?}", b.field())
-                    } else {
-                        b.key().to_str().unwrap_or("").to_string()
-                    };
-                    out.push((id.clone(), field, key));
-                }
-            }
-            for o in n.style_overrides() {
-                let Some(key) = tainted_read(&o.value(), tainted) else { continue };
-                if !paint_only_style_field(o.field()) {
-                    out.push((id.clone(), format!("{:?}", o.field()), key));
-                }
-            }
-            // A computed class list switches between whole style sets (`style_switch`), which
-            // can change layout.
-            if n.has_class_expr() {
-                if let Some(key) = tainted_read(&n.class_expr(), tainted) {
-                    out.push((id.clone(), "className".to_string(), key));
-                }
-            }
-            // So does a class toggled by a handler whose command reads the value.
-            for act in n.actions() {
-                for cmd in act.commands() {
-                    if !toggles_class(&cmd) {
-                        continue;
-                    }
-                    let mut read: Option<String> = None;
-                    Lowerer::visit_command_exprs(&cmd, 0, &id, &mut |e, _, _, _| {
-                        if read.is_none() {
-                            read = tainted_read(e, tainted);
-                        }
-                    });
-                    if let Some(key) = read {
-                        out.push((id.clone(), "classList".to_string(), key));
-                    }
-                }
-            }
-            for c in n.children() {
-                walk(c, tainted, out);
-            }
-        }
-        walk(root, &tainted, &mut findings);
+        let findings = find_scroll_linked_violations(
+            root,
+            self.screen.command_table(),
+            &tainted,
+        );
         for (node_id, field, key) in findings {
             self.sink.push(
                 AetherDiagnostic::error_code(
@@ -326,5 +312,230 @@ impl<'a> Lowerer<'a> {
                 ),
             );
         }
+    }
+}
+
+/// Walks `root` and `command_table` to collect `(node_id, field, tainted_key)` AE1106 violations.
+fn find_scroll_linked_violations(
+    root: UINodeView<'_>,
+    command_table: protobuf::MapView<'_, protobuf::ProtoString, layout_rust_proto::CommandList>,
+    tainted: &HashSet<String>,
+) -> Vec<(String, String, String)> {
+    // Pre-index shared command-table entries (`UIScreen.command_table`) so actions referencing
+    // them via `Action.commands_ref` are checked for class toggles reading scroll-linked state.
+    let mut table_toggles_class: HashSet<String> = HashSet::new();
+    let mut table_tainted_class_read: HashMap<String, String> = HashMap::new();
+    for (table_key_bytes, list) in command_table {
+        let table_key = table_key_bytes.to_str().unwrap_or("").to_string();
+        for cmd in list.commands() {
+            if !toggles_class(&cmd) {
+                continue;
+            }
+            table_toggles_class.insert(table_key.clone());
+            let mut read: Option<String> = None;
+            Lowerer::visit_command_exprs(&cmd, 0, &table_key, &mut |e, _, _, _| {
+                if read.is_none() {
+                    read = tainted_read(e, tainted);
+                }
+            });
+            if let Some(key) = read {
+                table_tainted_class_read.entry(table_key.clone()).or_insert(key);
+            }
+        }
+    }
+    let mut findings: Vec<(String, String, String)> = Vec::new();
+    fn walk(
+        n: UINodeView<'_>,
+        tainted: &HashSet<String>,
+        table_toggles_class: &HashSet<String>,
+        table_tainted_class_read: &HashMap<String, String>,
+        out: &mut Vec<(String, String, String)>,
+    ) {
+        let id = n.id().to_str().unwrap_or("").to_string();
+        for b in n.state_bindings() {
+            let Some(key) = tainted_read(&b.ast(), tainted) else { continue };
+            let phases = aether_style_kv::binding_phases_for_binding(n.r#type(), b);
+            // A bound flag is paint-only by itself, but the style linker makes it pick the
+            // node's style case (`style_switch`), whose style set can change layout.
+            let switches_style = restyling_flag(b.field());
+            if switches_style || phases != Some(PAINT_ONLY) {
+                let field = if b.key().is_empty() {
+                    format!("{:?}", b.field())
+                } else {
+                    b.key().to_str().unwrap_or("").to_string()
+                };
+                out.push((id.clone(), field, key));
+            }
+        }
+        for o in n.style_overrides() {
+            let Some(key) = tainted_read(&o.value(), tainted) else { continue };
+            if !paint_only_style_field(o.field()) {
+                out.push((id.clone(), format!("{:?}", o.field()), key));
+            }
+        }
+        // A computed class list switches between whole style sets (`style_switch`), which
+        // can change layout.
+        if n.has_class_expr() {
+            if let Some(key) = tainted_read(&n.class_expr(), tainted) {
+                out.push((id.clone(), "className".to_string(), key));
+            }
+        }
+        // So does a class toggled by a handler whose command reads the value (inline or via
+        // `commands_ref` into `UIScreen.command_table`).
+        for act in n.actions() {
+            for cmd in act.commands() {
+                if !toggles_class(&cmd) {
+                    continue;
+                }
+                let mut read: Option<String> = None;
+                Lowerer::visit_command_exprs(&cmd, 0, &id, &mut |e, _, _, _| {
+                    if read.is_none() {
+                        read = tainted_read(e, tainted);
+                    }
+                });
+                if let Some(key) = read {
+                    out.push((id.clone(), "classList".to_string(), key));
+                }
+            }
+            if act.has_commands_ref() {
+                let ref_expr = act.commands_ref();
+                let mut ref_keys = Vec::new();
+                collect_string_literals(&ref_expr, &mut ref_keys);
+                let ref_tainted = tainted_read(&ref_expr, tainted);
+                let mut reported = false;
+                for rk in &ref_keys {
+                    if let Some(key) = table_tainted_class_read.get(rk) {
+                        out.push((id.clone(), "classList".to_string(), key.clone()));
+                        reported = true;
+                    } else if let Some(ref key) = ref_tainted {
+                        if table_toggles_class.contains(rk) {
+                            out.push((id.clone(), "classList".to_string(), key.clone()));
+                            reported = true;
+                        }
+                    }
+                }
+                if !reported && ref_keys.is_empty() {
+                    if let Some(key) = ref_tainted {
+                        if !table_toggles_class.is_empty() {
+                            out.push((id.clone(), "classList".to_string(), key));
+                        }
+                    }
+                }
+            }
+        }
+        for c in n.children() {
+            walk(c, tainted, table_toggles_class, table_tainted_class_read, out);
+        }
+    }
+    walk(root, tainted, &table_toggles_class, &table_tainted_class_read, &mut findings);
+    findings
+}
+
+#[cfg(test)]
+mod commands_ref_tests {
+    use super::*;
+    use expr_rust_proto::{Constant, Expr};
+    use layout_rust_proto::{Action, Command, CommandList, UINode, UIScreen};
+
+    fn str_expr(s: &str) -> Expr {
+        let mut e = Expr::new();
+        let mut c = Constant::new();
+        c.set_string_value(s);
+        e.set_const_expr(c);
+        e
+    }
+
+    fn ident_expr(name: &str) -> Expr {
+        let mut e = Expr::new();
+        e.ident_expr_mut().set_name(name);
+        e
+    }
+
+    fn cond_call_expr(cond_ident: &str, then_key: &str, else_key: &str) -> Expr {
+        let mut e = Expr::new();
+        let mut call = e.call_expr_mut();
+        call.set_function("_?_:_");
+        call.args_mut().push(ident_expr(cond_ident));
+        call.args_mut().push(str_expr(then_key));
+        call.args_mut().push(str_expr(else_key));
+        e
+    }
+
+    #[test]
+    fn follows_class_toggles_through_commands_ref() {
+        let mut screen = UIScreen::new();
+
+        // 1. Table entry whose conditional ToggleClass command reads tainted key `y`.
+        let mut list_tainted = CommandList::new();
+        let mut cmd_tainted = Command::new();
+        cmd_tainted.set_type(CommandType::Conditional);
+        let mut inner_toggle = Command::new();
+        inner_toggle.set_type(CommandType::ToggleClass);
+        cmd_tainted.conditional_params_mut().set_condition(ident_expr("y"));
+        cmd_tainted.conditional_params_mut().then_commands_mut().push(inner_toggle);
+        list_tainted.commands_mut().push(cmd_tainted);
+        screen.command_table_mut().insert("toggle_tainted", list_tainted);
+
+        // 2. Table entry whose ToggleClass command does NOT read `y`.
+        let mut list_plain_toggle = CommandList::new();
+        let mut cmd_plain_toggle = Command::new();
+        cmd_plain_toggle.set_type(CommandType::ToggleClass);
+        list_plain_toggle.commands_mut().push(cmd_plain_toggle);
+        screen.command_table_mut().insert("toggle_plain", list_plain_toggle);
+
+        // 3. Table entry with a non-class-toggling command.
+        let mut list_state = CommandList::new();
+        let mut cmd_state = Command::new();
+        cmd_state.set_type(CommandType::SetState);
+        list_state.commands_mut().push(cmd_state);
+        screen.command_table_mut().insert("set_state_only", list_state);
+
+        let mut root = UINode::new();
+        root.set_id("root");
+
+        // Node A: commands_ref = "toggle_tainted" -> MUST flag AE1106.
+        let mut node_a = UINode::new();
+        node_a.set_id("node_a");
+        let mut act_a = Action::new();
+        act_a.set_commands_ref(str_expr("toggle_tainted"));
+        node_a.actions_mut().push(act_a);
+        root.children_mut().push(node_a);
+
+        // Node B: commands_ref = y ? "toggle_plain" : "" -> MUST flag AE1106.
+        let mut node_b = UINode::new();
+        node_b.set_id("node_b");
+        let mut act_b = Action::new();
+        act_b.set_commands_ref(cond_call_expr("y", "toggle_plain", ""));
+        node_b.actions_mut().push(act_b);
+        root.children_mut().push(node_b);
+
+        // Node C: commands_ref = y ? "set_state_only" : "" -> MUST NOT flag AE1106.
+        let mut node_c = UINode::new();
+        node_c.set_id("node_c");
+        let mut act_c = Action::new();
+        act_c.set_commands_ref(cond_call_expr("y", "set_state_only", ""));
+        node_c.actions_mut().push(act_c);
+        root.children_mut().push(node_c);
+
+        // Node D: commands_ref = "toggle_plain" (untainted) -> MUST NOT flag AE1106.
+        let mut node_d = UINode::new();
+        node_d.set_id("node_d");
+        let mut act_d = Action::new();
+        act_d.set_commands_ref(str_expr("toggle_plain"));
+        node_d.actions_mut().push(act_d);
+        root.children_mut().push(node_d);
+
+        screen.set_root(root);
+
+        let tainted = HashSet::from(["y".to_string()]);
+        let findings =
+            find_scroll_linked_violations(screen.root(), screen.command_table(), &tainted);
+        assert_eq!(
+            findings,
+            vec![
+                ("node_a".to_string(), "classList".to_string(), "y".to_string()),
+                ("node_b".to_string(), "classList".to_string(), "y".to_string()),
+            ]
+        );
     }
 }
