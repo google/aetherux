@@ -1629,8 +1629,8 @@ fn lower_widget_node_to_tsx_inner(
         }
     }
 
-    // Slider defaults in Flutter are `min = 0.0`, `max = 1.0` (unlike HTML's `0..100`).
-    if target.widget_type == "Slider" {
+    // Slider / RangeSlider defaults in Flutter are `min = 0.0`, `max = 1.0` (unlike HTML's `0..100`).
+    if matches!(target.widget_type.as_str(), "Slider" | "RangeSlider") {
         if !target.named_args.contains_key("min") {
             extra_attrs.push_str(" min={0}");
         }
@@ -1660,6 +1660,36 @@ fn lower_widget_node_to_tsx_inner(
                 if div_n > 0.0 {
                     let step = (max_n - min_n) / div_n;
                     extra_attrs.push_str(&format!(" step={{{step}}}"));
+                }
+            }
+        }
+        if target.widget_type == "RangeSlider" {
+            if let Some(values_code) = target.named_args.get("values") {
+                if let Some((callee, rv_args)) = values_code.expr().without_const().call() {
+                    if callee.ident() == Some("RangeValues") && rv_args.len() >= 2 {
+                        let start_raw = values_code
+                            .source()
+                            .text(&rv_args[0].range)
+                            .trim()
+                            .trim_end_matches(".toDouble()");
+                        let end_raw = values_code
+                            .source()
+                            .text(&rv_args[1].range)
+                            .trim()
+                            .trim_end_matches(".toDouble()");
+                        extra_attrs.push_str(&format_jsx_attr_pair("value", start_raw));
+                        if !target.named_args.contains_key("rangeEndKey")
+                            && end_raw.chars().all(|c| c.is_alphanumeric() || c == '_')
+                            && !end_raw.is_empty()
+                        {
+                            extra_attrs.push_str(&format!(" rangeEndKey=\"{end_raw}\""));
+                        }
+                        if let Some(setter) = setter_ctx.setter_for(start_raw) {
+                            extra_attrs.push_str(&format!(
+                                " onChange={{(e: any) => {setter}(e.target.value)}}"
+                            ));
+                        }
+                    }
                 }
             }
         }
@@ -2142,6 +2172,9 @@ fn lower_widget_node_to_tsx_inner(
                 if let Some(fv) = fit_val {
                     folded.set_style("objectFit", fv);
                 }
+            }
+            "values" | "onChanged" | "labels" if target.widget_type == "RangeSlider" => {
+                continue;
             }
             "alignment" | "filterQuality" | "isAntiAlias" | "gaplessPlayback" | "repeat"
                 if tag == "img" =>
@@ -3667,7 +3700,7 @@ fn resolve_jsx_tag_name(target: &WidgetNode, folded: &mut FoldedWrapperProps) ->
         "SegmentedButton" | "SegmentedControl" => "SegmentedControl".to_string(),
         "DropdownButton" | "Picker" => "Picker".to_string(),
         "DropdownMenuItem" => "option".to_string(),
-        "Slider" => "Slider".to_string(),
+        "Slider" | "RangeSlider" => "Slider".to_string(),
         "Switch" | "Switch.adaptive" => "Switch".to_string(),
         "Checkbox" => "Checkbox".to_string(),
         "LinearProgressIndicator" | "ProgressBar" => "progress".to_string(),

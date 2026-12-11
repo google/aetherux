@@ -3953,4 +3953,51 @@ fun SheetScreen() {
         let s1 = sheets[1];
         assert_eq!(s1.dialog_sheet_detents().len(), 1);
     }
+
+    #[test]
+    fn range_slider_lowers_start_end_keys_and_min_distance() {
+        let kt_src = r#"
+import androidx.compose.runtime.*
+import androidx.compose.material3.*
+import androidx.compose.foundation.layout.*
+
+@Composable
+fun PriceFilter() {
+  var minPrice by remember { mutableStateOf(80) }
+  var maxPrice by remember { mutableStateOf(420) }
+  Column {
+    RangeSlider(
+      onValueChange = { r -> minPrice = r.start.toInt(); maxPrice = r.endInclusive.toInt() },
+      value = minPrice.toFloat()..maxPrice.toFloat(),
+      valueRange = 0f..500f,
+      steps = 49,
+      minDistance = 40f,
+    )
+  }
+}
+"#;
+        let options = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let bytes = compile_compose_str(kt_src, Path::new("PriceFilter.kt"), &options, &mut sink)
+            .expect("should compile");
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
+        fn find_slider<'a>(
+            node: layout_rust_proto::UINodeView<'a>,
+        ) -> Option<layout_rust_proto::UINodeView<'a>> {
+            if node.r#type() == layout_rust_proto::NodeType::Slider {
+                return Some(node);
+            }
+            for child in node.children().iter() {
+                if let Some(s) = find_slider(child) {
+                    return Some(s);
+                }
+            }
+            None
+        }
+        let slider = find_slider(screen.root()).expect("expected Slider node");
+        assert_eq!(slider.input_state_key().to_str().unwrap(), "minPrice");
+        assert_eq!(slider.slider_range_end_key().to_str().unwrap(), "maxPrice");
+        assert!(slider.has_slider_min_distance());
+        assert!((slider.slider_min_distance() - 40.0).abs() < 1e-4);
+    }
 }

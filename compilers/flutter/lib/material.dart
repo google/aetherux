@@ -1448,6 +1448,45 @@ class Slider extends Widget {
   });
 }
 
+class RangeValues {
+  final double start;
+  final double end;
+  const RangeValues(this.start, this.end);
+}
+
+class RangeLabels {
+  final String start;
+  final String end;
+  const RangeLabels(this.start, this.end);
+}
+
+class RangeSlider extends Widget {
+  final RangeValues values;
+  final double min;
+  final double max;
+  final int? divisions;
+  final RangeLabels? labels;
+  final Color? activeColor;
+  final Color? inactiveColor;
+  final void Function(RangeValues)? onChanged;
+  final void Function(RangeValues)? onChangeStart;
+  final void Function(RangeValues)? onChangeEnd;
+
+  const RangeSlider({
+    super.key,
+    required this.values,
+    this.min = 0.0,
+    this.max = 1.0,
+    this.divisions,
+    this.labels,
+    this.activeColor,
+    this.inactiveColor,
+    required this.onChanged,
+    this.onChangeStart,
+    this.onChangeEnd,
+  });
+}
+
 class Switch extends Widget {
   final bool value;
   final Color? activeColor;
