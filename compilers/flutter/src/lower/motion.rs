@@ -25,7 +25,14 @@ use crate::lower::wrapper_fold::FoldedWrapperProps;
 
 /// `Duration(milliseconds: 300)` / `const Duration(seconds: 1, milliseconds: 500)` in ms.
 pub fn duration_ms(code: &DartCode) -> Option<i64> {
-    let text = code.as_str();
+    duration_ms_text(code.as_str())
+}
+
+/// [`duration_ms`] on source text. `Duration.zero` is 0.
+pub fn duration_ms_text(text: &str) -> Option<i64> {
+    if text.trim().trim_start_matches("const").trim() == "Duration.zero" {
+        return Some(0);
+    }
     let inner = text.trim().trim_start_matches("const").trim();
     let args = inner.strip_prefix("Duration(")?.strip_suffix(')')?;
     let mut ms = 0f64;
@@ -151,7 +158,12 @@ pub fn apply_wrapper_motion(w: &WidgetNode, out: &mut FoldedWrapperProps) {
         "AnimatedSwitcher" => {
             let Some(d) = w.named_args.get("duration").and_then(duration_ms) else { return };
             out.enter_from = Some("{{ opacity: 0 }}".to_string());
-            out.exit_to = Some("{{ opacity: 0 }}".to_string());
+            // `reverseDuration: Duration.zero` removes the outgoing child at once.
+            let instant_exit =
+                w.named_args.get("reverseDuration").and_then(duration_ms) == Some(0);
+            if !instant_exit {
+                out.exit_to = Some("{{ opacity: 0 }}".to_string());
+            }
             push(out, format!("opacity {d}ms linear"));
             return;
         }

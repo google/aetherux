@@ -20,6 +20,7 @@
 //! into canonical TSX elements.
 
 use crate::ast::{CallArg, Expr, LambdaExpr, Stmt};
+use crate::diag::Span;
 use crate::expr::const_fold::{eval_static_float, eval_static_int};
 use crate::expr::i18n::{is_annotated_string_resource_call, lower_annotated_string_to_trans_jsx};
 use crate::expr::{quote_js_string, ExprLowerContext};
@@ -127,7 +128,7 @@ pub fn lower_composable_call(
         "TextField" | "OutlinedTextField" => lower_input_call(fn_name, args, ctx, hooks, indent),
         "BasicTextField" => lower_basic_text_field_call(args, ctx, hooks, indent),
         "AnimatedContent" | "Crossfade" => {
-            lower_animated_content_call(args, trailing_lambda, ctx, hooks, indent)
+            lower_animated_content_call(fn_name, args, trailing_lambda, ctx, hooks, indent)
         }
         "Checkbox" | "RadioButton" | "Switch" => {
             lower_toggle_control_call(fn_name, args, ctx, hooks, indent)
@@ -248,7 +249,7 @@ fn lower_animated_visibility(
     lines.push(format!("{inner}</Box>"));
     if let Some(static_val) = crate::expr::const_fold::eval_static_bool(vis, ctx) {
         return Some(if static_val {
-            lines.into_iter().map(|l| l[2.min(l.len())..].to_string()).collect()
+            lines.into_iter().map(|l| l.strip_prefix("  ").unwrap_or(&l).to_string()).collect()
         } else {
             Vec::new()
         });
@@ -2814,10 +2815,15 @@ fn lower_basic_text_field_call(
 }
 
 /// `AnimatedContent(targetState = s) { v -> ... }` / `Crossfade(s) { v -> ... }`: the content
-/// for the current state, with the lambda parameter bound to the target state. Transition
-/// specs (`transitionSpec`, `animationSpec`) and `label` only animate the change, so they
-/// do not affect the rendered screen; a `modifier` or `contentAlignment` keeps a `Box`.
+/// for the current state, with the lambda parameter bound to the target state. When the content
+/// switches between branches (`if` / `else if` / `when`), each branch mounts with the
+/// container's enter transition (STATE_SEMANTICS.md §17.4): `Crossfade` fades in with its
+/// `animationSpec` (default `tween(300)`), `AnimatedContent` uses `transitionSpec`'s enter side
+/// (default: Compose's fade + scale in). The outgoing branch is removed at once. Content that
+/// changes in place (no branches) renders without a transition. `label` does not affect the
+/// screen; a `modifier` or `contentAlignment` keeps a `Box`.
 fn lower_animated_content_call(
+    fn_name: &str,
     args: &[CallArg],
     trailing_lambda: Option<&LambdaExpr>,
     ctx: &ExprLowerContext,
@@ -2844,6 +2850,9 @@ fn lower_animated_content_call(
             content_ctx.expr_aliases.insert(param, ctx.resolve_expr(target).clone());
         }
     }
+    let enter = animated_content_enter(fn_name, args);
+    let mut content = content.clone();
+    content.body = crossfade_branches(&content.body, &enter);
     let box_args: Vec<CallArg> = args
         .iter()
         .filter(|a| matches!(a.name.as_deref(), Some("modifier" | "contentAlignment")))
@@ -2855,6 +2864,144 @@ fn lower_animated_content_call(
     let mut body_only = content.clone();
     body_only.params.clear();
     lower_composable_call("Box", &box_args, Some(&body_only), &content_ctx, hooks, indent)
+}
+
+fn synth_call(name: &str, args: Vec<(Option<&str>, Expr)>) -> Expr {
+    Expr::Call {
+        callee: Box::new(Expr::Ident(name.to_string(), Span::default())),
+        type_args: Vec::new(),
+        args: args
+            .into_iter()
+            .map(|(n, value)| CallArg { name: n.map(str::to_string), value, span: Span::default() })
+            .collect(),
+        trailing_lambda: None,
+        span: Span::default(),
+    }
+}
+
+fn synth_tween(duration: i64, delay: i64) -> Expr {
+    let mut args = vec![(Some("durationMillis"), Expr::IntLit(duration, Span::default()))];
+    if delay > 0 {
+        args.push((Some("delayMillis"), Expr::IntLit(delay, Span::default())));
+    }
+    synth_call("tween", args)
+}
+
+/// The enter transition each branch of a `Crossfade` / `AnimatedContent` mounts with:
+/// `Crossfade`'s `fadeIn(animationSpec)` (default `tween(300)`), `AnimatedContent`'s
+/// `transitionSpec` enter side, or Compose's `AnimatedContent` default
+/// (`fadeIn(tween(220, 90)) + scaleIn(0.92f, tween(220, 90))`).
+fn animated_content_enter(fn_name: &str, args: &[CallArg]) -> Expr {
+    if fn_name == "Crossfade" {
+        let spec = find_arg(args, "animationSpec", None)
+            .cloned()
+            .unwrap_or_else(|| synth_tween(300, 0));
+        return synth_call("fadeIn", vec![(Some("animationSpec"), spec)]);
+    }
+    if let Some(Expr::Lambda(l)) = find_arg(args, "transitionSpec", None) {
+        if let Some((enter, _exit)) = crate::lower::motion::split_together_with(&l.body) {
+            return enter;
+        }
+    }
+    Expr::Binary {
+        op: crate::ast::BinOp::Add,
+        left: Box::new(synth_call("fadeIn", vec![(Some("animationSpec"), synth_tween(220, 90))])),
+        right: Box::new(synth_call(
+            "scaleIn",
+            vec![
+                (Some("initialScale"), Expr::FloatLit(0.92, Span::default())),
+                (Some("animationSpec"), synth_tween(220, 90)),
+            ],
+        )),
+        span: Span::default(),
+    }
+}
+
+/// Wraps each branch of the single top-level `if` / `else if` / `when` in `content` in an
+/// always-visible `AnimatedVisibility(enter)`, so switching branches mounts the new content with
+/// `enter`. The outgoing branch is removed at once (no exit transition): Aether keeps an exiting
+/// node in its layout box, so fading it out would stack both branches and shift the layout for
+/// the length of the transition. Other content is returned unchanged.
+fn crossfade_branches(content: &[Stmt], enter: &Expr) -> Vec<Stmt> {
+    fn wrap(body: &[Stmt], enter: &Expr) -> Vec<Stmt> {
+        // `else if`: the nested `if` is a chain of branches, each wrapped on its own.
+        if let [only] = body {
+            if let Some(chained) = wrap_branches(only, enter) {
+                return vec![chained];
+            }
+        }
+        if body.is_empty() {
+            return Vec::new();
+        }
+        let exit_none = Expr::Member {
+            target: Box::new(Expr::Ident("ExitTransition".to_string(), Span::default())),
+            null_safe: false,
+            name: "None".to_string(),
+            span: Span::default(),
+        };
+        let mut call = synth_call(
+            "AnimatedVisibility",
+            vec![
+                (Some("visible"), Expr::BoolLit(true, Span::default())),
+                (Some("enter"), enter.clone()),
+                (Some("exit"), exit_none),
+            ],
+        );
+        if let Expr::Call { trailing_lambda, .. } = &mut call {
+            *trailing_lambda = Some(Box::new(LambdaExpr {
+                params: Vec::new(),
+                body: body.to_vec(),
+                span: Span::default(),
+            }));
+        }
+        vec![Stmt::Expr(call)]
+    }
+    fn wrap_when(branches: &[crate::ast::WhenBranch], enter: &Expr) -> Vec<crate::ast::WhenBranch> {
+        branches
+            .iter()
+            .map(|b| crate::ast::WhenBranch { body: wrap(&b.body, enter), ..b.clone() })
+            .collect()
+    }
+    fn wrap_branches(stmt: &Stmt, enter: &Expr) -> Option<Stmt> {
+        Some(match stmt {
+            Stmt::If { cond, then_branch, else_branch, span } => Stmt::If {
+                cond: cond.clone(),
+                then_branch: wrap(then_branch, enter),
+                else_branch: wrap(else_branch, enter),
+                span: span.clone(),
+            },
+            Stmt::When { subject, branches, span } => Stmt::When {
+                subject: subject.clone(),
+                branches: wrap_when(branches, enter),
+                span: span.clone(),
+            },
+            Stmt::Expr(Expr::IfExpr { cond, then_branch, else_branch, span }) => {
+                Stmt::Expr(Expr::IfExpr {
+                    cond: cond.clone(),
+                    then_branch: wrap(then_branch, enter),
+                    else_branch: wrap(else_branch, enter),
+                    span: span.clone(),
+                })
+            }
+            Stmt::Expr(Expr::WhenExpr { subject, branches, span }) => Stmt::Expr(Expr::WhenExpr {
+                subject: subject.clone(),
+                branches: wrap_when(branches, enter),
+                span: span.clone(),
+            }),
+            _ => return None,
+        })
+    }
+    let meaningful: Vec<usize> = content
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| !matches!(s, Stmt::Prop(_) | Stmt::LocalFun(_)))
+        .map(|(i, _)| i)
+        .collect();
+    let [only] = meaningful.as_slice() else { return content.to_vec() };
+    let Some(wrapped) = wrap_branches(&content[*only], enter) else { return content.to_vec() };
+    let mut out = content.to_vec();
+    out[*only] = wrapped;
+    out
 }
 
 fn lower_toggle_control_call(

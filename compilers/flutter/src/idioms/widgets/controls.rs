@@ -66,14 +66,30 @@ pub(super) fn expansion_tile(call: &Call) -> Lowered {
     Lowered::Replace(Call::new("ExpansionTile", args).render())
 }
 
-/// `AnimatedCrossFade(firstChild: a, secondChild: b, crossFadeState: s, ...)` ->
-/// `Container(child: ...)` selecting between `a` and `b`.
+/// `AnimatedCrossFade(firstChild: a, secondChild: b, crossFadeState: s, duration: d, ...)` ->
+/// `Container(child: ...)` selecting between `a` and `b`. With a literal `duration:`
+/// (`Duration(milliseconds: 250)`), each child is wrapped in
+/// `AnimatedSwitcher(duration: d, reverseDuration: Duration.zero, ...)`, so the incoming child
+/// fades in and the outgoing one is removed at once (STATE_SEMANTICS.md §17.4; Aether keeps an
+/// exiting node in its layout box, so fading it out would stack both children). Curves are
+/// dropped: the fade is linear, like `AnimatedSwitcher`'s. A non-literal `duration:` switches
+/// without a transition.
 pub(super) fn animated_cross_fade(call: &Call) -> Lowered {
     if call.ctor.is_some() {
         return Lowered::Keep;
     }
     let (Some(first), Some(second)) = (call.named("firstChild"), call.named("secondChild")) else {
         return Lowered::Keep;
+    };
+    let duration = call
+        .named("duration")
+        .map(|d| d.text().to_string())
+        .filter(|d| crate::lower::motion::duration_ms_text(d).is_some());
+    let fade = |child: &str| match &duration {
+        Some(d) => format!(
+            "AnimatedSwitcher(duration: {d}, reverseDuration: Duration.zero, child: {child})"
+        ),
+        None => child.to_string(),
     };
     if let Some(state) = call.named("crossFadeState") {
         if let Some((cond, then, _els)) = state.ternary() {
@@ -82,8 +98,8 @@ pub(super) fn animated_cross_fade(call: &Call) -> Lowered {
             return Lowered::Replace(format!(
                 "Container(child: {} ? {} : {})",
                 cond.text(),
-                a.text(),
-                b.text()
+                fade(a.text()),
+                fade(b.text())
             ));
         }
         if state.text().ends_with("showSecond") {

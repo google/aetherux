@@ -438,6 +438,135 @@ fun RouteScreen() {
         assert!(tsx.contains("Home page") && tsx.contains("Details page"), "{tsx}");
         assert!(!tsx.contains("transitionSpec") && !tsx.contains("togetherWith"), "{tsx}");
         assert!(!tsx.contains("current"), "lambda param must be bound to the state: {tsx}");
+        // Crossfade branches fade in and out with the default `tween(300)`.
+        assert_eq!(tsx.matches("enterFrom={{ opacity: 0 }}").count(), 2, "{tsx}");
+        // The outgoing branch is removed at once, so the two never stack.
+        assert!(!tsx.contains("exitTo"), "{tsx}");
+        assert!(tsx.contains("opacity 300ms"), "{tsx}");
+        // AnimatedContent with in-place content (no branches) renders without a transition.
+        assert_eq!(tsx.matches("<Box").count(), 2, "{tsx}");
+    }
+
+    #[test]
+    fn animated_content_branches_use_transition_spec_or_compose_default() {
+        let tsx = compile_ok(
+            r#"
+package demo.compose
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+
+@Composable
+fun TabsScreen() {
+    var tab by remember { mutableStateOf(0) }
+    Column {
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = { slideInHorizontally { 40 } + fadeIn(tween(150)) togetherWith fadeOut(tween(150)) },
+            label = "tabs"
+        ) { t ->
+            when (t) {
+                0 -> Text("First tab")
+                else -> Text("Other tab")
+            }
+        }
+        AnimatedContent(targetState = tab, label = "default") { t ->
+            if (t == 0) { Text("Zero") } else { Text("Nonzero") }
+        }
+        Crossfade(targetState = tab, animationSpec = tween(500)) { t ->
+            if (t == 0) Text("A") else Text("B")
+        }
+    }
+}
+"#,
+        );
+        assert!(tsx.contains("translateX(40px)"), "{tsx}");
+        assert!(tsx.contains("opacity 150ms"), "{tsx}");
+        // Compose's default AnimatedContent motion: fade + scale in, fade out.
+        assert!(tsx.contains("scale(0.92)"), "{tsx}");
+        assert!(tsx.contains("opacity 220ms"), "{tsx}");
+        assert!(tsx.contains("opacity 500ms"), "{tsx}");
+        assert!(tsx.contains("First tab") && tsx.contains("Other tab"), "{tsx}");
+        assert!(!tsx.contains("togetherWith"), "{tsx}");
+    }
+
+    #[test]
+    fn crossfade_wraps_each_else_if_branch_and_accepts_size_transform() {
+        let tsx = compile_ok(
+            r#"
+package demo.compose
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+
+@Composable
+fun StepsScreen() {
+    var step by remember { mutableStateOf(0) }
+    Column {
+        Crossfade(targetState = step) { s ->
+            if (s == 0) Text("Step zero") else if (s == 1) Text("Step one") else Text("Step two")
+        }
+        AnimatedContent(
+            targetState = step,
+            transitionSpec = {
+                if (targetState > initialState) {
+                    slideInVertically { 30 } + fadeIn() togetherWith fadeOut() using SizeTransform(clip = false)
+                } else {
+                    fadeIn() togetherWith fadeOut()
+                }
+            },
+        ) { s ->
+            Text("Count $s")
+        }
+        AnimatedContent(targetState = step, transitionSpec = { EnterTransition.None togetherWith ExitTransition.None }) { s ->
+            when (s) { 0 -> Text("None zero") else -> Text("None other") }
+        }
+    }
+}
+"#,
+        );
+        // Three branches, three fade-in boxes (else-if chains are wrapped branch by branch).
+        assert_eq!(tsx.matches("enterFrom={{ opacity: 0 }}").count(), 3, "{tsx}");
+        assert!(tsx.contains("Step zero") && tsx.contains("Step one") && tsx.contains("Step two"));
+        assert!(!tsx.contains("SizeTransform") && !tsx.contains("using"), "{tsx}");
+        assert!(tsx.contains("None zero") && tsx.contains("None other"), "{tsx}");
+    }
+
+    #[test]
+    fn unsupported_crossfade_and_animated_content_transitions_are_warnings() {
+        let src = r#"
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+
+@Composable
+fun WarnScreen() {
+    var tab by remember { mutableStateOf(0) }
+    Column {
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Left) togetherWith fadeOut() },
+        ) { t -> if (t == 0) Text("A") else Text("B") }
+        Crossfade(targetState = tab, animationSpec = keyframes { durationMillis = 300 }) { t ->
+            if (t == 0) Text("C") else Text("D")
+        }
+    }
+}
+"#;
+        let opts = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let _ = transpile_compose_str_to_tsx(src, Path::new("WarnScreen.kt"), &opts, &mut sink);
+        let warnings: Vec<_> = sink
+            .diagnostics()
+            .iter()
+            .filter(|d| d.code == "AE2002")
+            .map(|d| d.message.clone())
+            .collect();
+        assert!(warnings.iter().any(|m| m.contains("slideIntoContainer")), "{warnings:?}");
+        assert!(warnings.iter().any(|m| m.contains("Crossfade") && m.contains("keyframes")), "{warnings:?}");
     }
 
     #[test]
