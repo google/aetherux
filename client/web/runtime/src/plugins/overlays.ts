@@ -15,6 +15,144 @@
 import {AE} from '../constants';
 import {trustedHTML} from '../trusted_types';
 
+export type SheetDetentSpec = {f: number} | {h: number} | {fit: true};
+
+interface SheetDetentsConfig {
+  d?: SheetDetentSpec[];
+  k?: string;
+  i?: boolean;
+  bg?: number;
+}
+
+const SHEET_DECEL = Math.log(0.78) / Math.log(0.9);
+const SHEET_FC = 0.015 * (9.80665 * 39.37 * 160.0 * 0.84);
+
+function sheetFlingDistance(velocity: number, apple: boolean): number {
+  if (!Number.isFinite(velocity) || velocity === 0) return 0;
+  if (apple) return (velocity / 1000) * (0.998 / (1 - 0.998));
+  const l = Math.log((0.35 * Math.abs(velocity)) / SHEET_FC);
+  const d = SHEET_FC * Math.exp((SHEET_DECEL / (SHEET_DECEL - 1)) * l);
+  return velocity < 0 ? -d : d;
+}
+
+/** Resolves bottom-sheet detents to logical px heights (STATE_SEMANTICS.md §32). */
+export function resolveSheetDetents(
+  detents: SheetDetentSpec[],
+  peekFraction: number | null,
+  viewportHeight: number,
+  contentHeight: number,
+): number[] {
+  if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) return [];
+  const content =
+    Number.isFinite(contentHeight) && contentHeight > 0
+      ? contentHeight
+      : viewportHeight;
+  if (!detents.length) {
+    if (
+      peekFraction !== null &&
+      Number.isFinite(peekFraction) &&
+      peekFraction > 0 &&
+      peekFraction < 1
+    ) {
+      return [peekFraction * viewportHeight, viewportHeight];
+    }
+    return [viewportHeight];
+  }
+  const out: number[] = [];
+  for (const d of detents) {
+    let h = 0;
+    if ('f' in d && Number.isFinite(d.f) && d.f > 0) {
+      h = Math.min(d.f, 1) * viewportHeight;
+    } else if ('h' in d && Number.isFinite(d.h) && d.h > 0) {
+      h = Math.min(d.h, viewportHeight);
+    } else if ('fit' in d && d.fit) {
+      h = Math.min(content, viewportHeight);
+    }
+    if (h > 0) out.push(h);
+  }
+  return out.length ? out : [viewportHeight];
+}
+
+/** Picks the settled detent index after a vertical drag release, or null to dismiss. */
+export function nearestSheetDetent(
+  heights: number[],
+  currentHeight: number,
+  velocityY: number,
+  apple: boolean,
+  dismissible: boolean,
+): number | null {
+  if (!heights.length || !Number.isFinite(currentHeight)) return null;
+  const projected = currentHeight - sheetFlingDistance(velocityY, apple);
+  const minH = Math.min(...heights);
+  if (dismissible && projected < minH * 0.5) return null;
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < heights.length; i++) {
+    const h = heights[i];
+    const dist = Math.abs(h - projected);
+    if (
+      dist < bestDist - 1e-6 ||
+      (Math.abs(dist - bestDist) <= 1e-6 && h > heights[bestIdx])
+    ) {
+      bestDist = dist;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+export function showSheetDragIndicator(
+  explicit: boolean | null,
+  detentCount: number,
+  apple: boolean,
+): boolean {
+  if (explicit !== null) return explicit;
+  return apple ? detentCount >= 2 : true;
+}
+
+export function allowsSheetBackgroundInteraction(
+  modal: boolean,
+  activeIndex: number,
+  upTo: number | null,
+): boolean {
+  if (!modal) return true;
+  return upTo !== null && upTo >= 0 && activeIndex <= upTo;
+}
+
+function parseSheetDetents(sheet: HTMLElement): SheetDetentsConfig | null {
+  const raw = sheet.getAttribute(AE.ATTR_SHEET_DETENTS);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as SheetDetentsConfig;
+  } catch {
+    return null;
+  }
+}
+
+function applySheetDetent(
+  sheet: HTMLDialogElement,
+  cfg: SheetDetentsConfig,
+  index: number,
+  writeState: boolean,
+): void {
+  const detents = cfg.d || [];
+  if (!detents.length) return;
+  const idx = Math.max(0, Math.min(index, detents.length - 1));
+  sheet.dataset.aeDetentIdx = String(idx);
+  const spec = detents[idx];
+  if ('f' in spec) {
+    sheet.style.setProperty('--ae-sheet-height', `${spec.f * 100}vh`);
+  } else if ('h' in spec) {
+    sheet.style.setProperty('--ae-sheet-height', `${spec.h}px`);
+  } else {
+    sheet.style.setProperty('--ae-sheet-height', 'auto');
+  }
+  if (writeState && cfg.k) {
+    const state = (window as any).Aether?.state;
+    if (state) state[cfg.k] = idx;
+  }
+}
+
 /**
  * Dismisses all open dialogs and drawers across the application.
  */
@@ -713,6 +851,23 @@ export function initOverlayListeners(): void {
     dragSheet = null;
     dragDeltaY = 0;
     const dismissible = sheet.getAttribute(AE.ATTR_DISMISS) === 'true';
+    const cfg = parseSheetDetents(sheet);
+    if (cfg?.d?.length) {
+      const vpH = window.innerHeight || 800;
+      const heights = resolveSheetDetents(cfg.d, null, vpH, sheet.scrollHeight || vpH * 0.5);
+      const curIdx = Number(sheet.dataset.aeDetentIdx || 0);
+      const curH = Math.max(0, Math.min(vpH, (heights[curIdx] ?? vpH) - dy));
+      const apple =
+        document.documentElement?.getAttribute('data-ae-platform-style') === 'apple';
+      const settled = nearestSheetDetent(heights, curH, 0, apple, dismissible);
+      sheet.style.transform = '';
+      if (settled === null) {
+        if (dismissible) closeDialogElement(sheet);
+      } else {
+        applySheetDetent(sheet, cfg, settled, true);
+      }
+      return;
+    }
     if (dy > 72 && dismissible) {
       closeDialogElement(sheet);
     } else if (dy < -48) {

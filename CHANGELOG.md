@@ -96,6 +96,15 @@ tagging.
     expands, `1` collapses with platform animation); Flutter header colors from
     Aether theme tokens; headless overlay layout geometry in `computed_solve`;
     and Android `render_flags` gating for collapsing containers.
+*   Bottom-sheet detents (STATE_SEMANTICS.md §32): `UINode.dialog_sheet_detents`
+    (229, `SheetDetent` oneof `fraction` / `height_dp` / `fit_content`),
+    two-way `dialog_sheet_detent_key` (230), `dialog_sheet_drag_indicator`
+    (231, platform default: iOS 2+ detents, Material always), and
+    `dialog_sheet_background_interaction_up_to` (232). Shared reference math
+    (`common/src/sheet_detents.rs`) and vectors (`sheet_detent_vectors.json`)
+    replayed across Rust, Android, iOS, Flutter, and Web; TSX (`detents`,
+    `detentKey`, `dragIndicator`, `backgroundInteractionUpTo`) and SwiftUI
+    (`.presentationDetents`, `.presentationDragIndicator`) compiler lowering.
 
 ## [0.1.0] - 2026-12-05
 

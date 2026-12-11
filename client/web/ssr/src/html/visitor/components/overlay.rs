@@ -37,6 +37,9 @@ impl<'a> SinglePassVisitor<'a> {
         {
             filtered_classes.push(CLASS_SHEET);
         }
+        if node.has_dialog_sheet_drag_indicator() && !node.dialog_sheet_drag_indicator() {
+            filtered_classes.push("ae-sheet-no-handle");
+        }
         let class_attr = if !filtered_classes.is_empty() {
             format_class_attr(filtered_classes)
         } else {
@@ -78,6 +81,61 @@ impl<'a> SinglePassVisitor<'a> {
             let peek = node.dialog_sheet_peek_fraction().clamp(0.0, 1.0);
             if peek > 0.0 {
                 inline_styles.push(format!("--ae-sheet-peek: {}", peek));
+            }
+        }
+        let has_sheet_detents = !node.dialog_sheet_detents().is_empty()
+            || !node.dialog_sheet_detent_key().is_empty()
+            || node.has_dialog_sheet_drag_indicator()
+            || node.has_dialog_sheet_background_interaction_up_to();
+        if has_sheet_detents {
+            let mut detents_json = Vec::new();
+            for d in node.dialog_sheet_detents().iter() {
+                if d.has_fraction() {
+                    detents_json.push(format!("{{\"f\":{}}}", d.fraction().clamp(0.0, 1.0)));
+                } else if d.has_height_dp() {
+                    detents_json.push(format!("{{\"h\":{}}}", d.height_dp().max(0.0)));
+                } else if d.has_fit_content() && d.fit_content() {
+                    detents_json.push("{\"fit\":true}".to_string());
+                }
+            }
+            let mut parts = vec![format!("\"d\":[{}]", detents_json.join(","))];
+            let dkey = node.dialog_sheet_detent_key().to_str().unwrap_or("");
+            if !dkey.is_empty() {
+                parts.push(format!(
+                    "\"k\":{}",
+                    serde_json::to_string(dkey).unwrap_or_else(|_| "\"\"".to_string())
+                ));
+            }
+            if node.has_dialog_sheet_drag_indicator() {
+                parts.push(format!("\"i\":{}", node.dialog_sheet_drag_indicator()));
+            }
+            if node.has_dialog_sheet_background_interaction_up_to() {
+                parts.push(format!(
+                    "\"bg\":{}",
+                    node.dialog_sheet_background_interaction_up_to()
+                ));
+            }
+            let cfg_json = format!("{{{}}}", parts.join(","));
+            vis_attr.push_str(&format!(
+                " {}=\"{}\"",
+                ATTR_SHEET_DETENTS,
+                crate::escape_html(&cfg_json)
+            ));
+            // Set initial height from the first detent if none was set by peek_fraction.
+            if !node.has_dialog_sheet_peek_fraction() {
+                if let Some(first) = node.dialog_sheet_detents().iter().next() {
+                    if first.has_fraction() {
+                        inline_styles.push(format!(
+                            "--ae-sheet-peek: {}",
+                            first.fraction().clamp(0.0, 1.0)
+                        ));
+                    } else if first.has_height_dp() {
+                        inline_styles.push(format!(
+                            "--ae-sheet-height: {}px",
+                            first.height_dp().max(0.0)
+                        ));
+                    }
+                }
             }
         }
         let blur_val = if node.dialog_backdrop_blur() > 0 {

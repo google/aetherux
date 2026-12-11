@@ -657,6 +657,57 @@ impl<'a> Lowerer<'a> {
             return Ok(());
         }
 
+        // Bottom-sheet detents (STATE_SEMANTICS.md §32): `detents={[0.25, 0.5, 1]}` / `"fit"` / `"300dp"`.
+        if name == "detents" {
+            if let Some(JSXAttributeValue::ExpressionContainer(c)) = val_opt {
+                if let Some(Expression::ArrayExpression(arr)) = c.expression.as_expression() {
+                    for el in &arr.elements {
+                        let Some(expr) = el.as_expression() else { continue };
+                        let mut detent = layout_rust_proto::SheetDetent::new();
+                        match expr.without_parentheses() {
+                            Expression::NumericLiteral(n) => {
+                                let v = n.value as f32;
+                                if v > 0.0 && v <= 1.0 {
+                                    detent.set_fraction(v);
+                                } else if v > 1.0 {
+                                    detent.set_height_dp(v);
+                                } else {
+                                    continue;
+                                }
+                            }
+                            Expression::StringLiteral(s) => {
+                                let raw = s.value.as_str().trim();
+                                if matches!(raw, "fit" | "fitContent" | "fit_content") {
+                                    detent.set_fit_content(true);
+                                } else if raw == "medium" {
+                                    detent.set_fraction(0.5);
+                                } else if raw == "large" {
+                                    detent.set_fraction(1.0);
+                                } else if let Some(num) =
+                                    raw.strip_suffix("dp").or_else(|| raw.strip_suffix("px"))
+                                {
+                                    if let Ok(v) = num.trim().parse::<f32>() {
+                                        if v > 0.0 {
+                                            detent.set_height_dp(v);
+                                        } else {
+                                            continue;
+                                        }
+                                    } else {
+                                        continue;
+                                    }
+                                } else {
+                                    continue;
+                                }
+                            }
+                            _ => continue,
+                        }
+                        node.dialog_sheet_detents_mut().push(detent);
+                    }
+                }
+            }
+            return Ok(());
+        }
+
         // Visibility options configure the node's visibility actions
         // (`finish_visibility_actions`, after its handlers are lowered).
         if super::actions::VISIBILITY_OPTION_PROPS.contains(&name) {

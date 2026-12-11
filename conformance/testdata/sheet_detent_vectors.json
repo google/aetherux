@@ -1,0 +1,127 @@
+{
+  "_doc": "Shared bottom-sheet detent conformance vectors (STATE_SEMANTICS.md §32), replayed by Rust, Android, iOS, Flutter, and Web.",
+  "resolve": [
+    {
+      "detents": [
+        {"fraction": 0.25},
+        {"fraction": 0.5},
+        {"fraction": 1.0}
+      ],
+      "viewport_height": 800.0,
+      "content_height": 300.0,
+      "expected": [200.0, 400.0, 800.0]
+    },
+    {
+      "detents": [
+        {"height_dp": 240.0},
+        {"fit_content": true},
+        {"fraction": 1.0}
+      ],
+      "viewport_height": 800.0,
+      "content_height": 420.0,
+      "expected": [240.0, 420.0, 800.0]
+    },
+    {
+      "detents": [
+        {"height_dp": 1200.0},
+        {"fit_content": true}
+      ],
+      "viewport_height": 600.0,
+      "content_height": 900.0,
+      "expected": [600.0, 600.0]
+    },
+    {
+      "detents": [],
+      "peek_fraction": 0.5,
+      "viewport_height": 800.0,
+      "content_height": 300.0,
+      "expected": [400.0, 800.0]
+    },
+    {
+      "detents": [],
+      "viewport_height": 800.0,
+      "content_height": 300.0,
+      "expected": [800.0]
+    }
+  ],
+  "nearest": [
+    {
+      "heights": [200.0, 400.0, 800.0],
+      "current_height": 300.0,
+      "velocity_y": 0.0,
+      "family": "material",
+      "dismissible": true,
+      "expected": 1
+    },
+    {
+      "heights": [200.0, 400.0, 800.0],
+      "current_height": 290.0,
+      "velocity_y": 0.0,
+      "family": "apple",
+      "dismissible": true,
+      "expected": 0
+    },
+    {
+      "heights": [200.0, 400.0, 800.0],
+      "current_height": 350.0,
+      "velocity_y": -1500.0,
+      "family": "apple",
+      "dismissible": true,
+      "expected": 2
+    },
+    {
+      "heights": [200.0, 400.0, 800.0],
+      "current_height": 350.0,
+      "velocity_y": -1500.0,
+      "family": "material",
+      "dismissible": true,
+      "expected": 2
+    },
+    {
+      "heights": [200.0, 400.0, 800.0],
+      "current_height": 80.0,
+      "velocity_y": 0.0,
+      "family": "apple",
+      "dismissible": true,
+      "expected": null
+    },
+    {
+      "heights": [200.0, 400.0, 800.0],
+      "current_height": 80.0,
+      "velocity_y": 0.0,
+      "family": "apple",
+      "dismissible": false,
+      "expected": 0
+    },
+    {
+      "heights": [200.0, 400.0, 800.0],
+      "current_height": 250.0,
+      "velocity_y": 1500.0,
+      "family": "material",
+      "dismissible": true,
+      "expected": null
+    },
+    {
+      "heights": [200.0, 400.0, 800.0],
+      "current_height": 250.0,
+      "velocity_y": 1500.0,
+      "family": "material",
+      "dismissible": false,
+      "expected": 0
+    }
+  ],
+  "drag_indicator": [
+    {"detent_count": 1, "family": "apple", "expected": false},
+    {"detent_count": 2, "family": "apple", "expected": true},
+    {"detent_count": 1, "family": "material", "expected": true},
+    {"explicit": true, "detent_count": 1, "family": "apple", "expected": true},
+    {"explicit": false, "detent_count": 3, "family": "material", "expected": false}
+  ],
+  "background_interaction": [
+    {"modal": false, "active_index": 2, "expected": true},
+    {"modal": true, "active_index": 0, "expected": false},
+    {"modal": true, "active_index": 0, "up_to": 0, "expected": true},
+    {"modal": true, "active_index": 1, "up_to": 0, "expected": false},
+    {"modal": true, "active_index": 1, "up_to": 1, "expected": true}
+  ]
+}

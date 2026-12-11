@@ -395,7 +395,49 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     val autoDismissMs = node.upb(vp).dialogAutoDismissMsVal(vp)
     val scrimOpacity = node.upb(vp).dialogScrimOpacityVal(vp)
     val peekFraction = node.upb(vp).dialogSheetPeekFractionVal(vp)
+    val sheetDetents = node.upb(vp).dialogSheetDetentsVal(vp)
+    val sheetDetentKey = node.upb(vp).dialogSheetDetentKeyVal(vp)
+    val sheetDragIndicator = node.upb(vp).dialogSheetDragIndicatorVal(vp)
+    val sheetBgUpTo = node.upb(vp).dialogSheetBackgroundInteractionUpToVal(vp)
     val isBottomSheet = presentation == 2
+    val effectiveDetentCount =
+      if (sheetDetents.isNotEmpty()) sheetDetents.size
+      else if (peekFraction != null && peekFraction > 0f && peekFraction < 1f) 2
+      else 1
+    var activeDetentIndex by
+      remember(node.id, sheetDetentKey, effectiveDetentCount) {
+        val fromState =
+          sheetDetentKey?.let { context.stateStore.getState(it)?.toIntOrNull() } ?: 0
+        mutableStateOf(SheetDetentMath.clampDetentIndex(fromState, effectiveDetentCount))
+      }
+    if (isBottomSheet && sheetDetentKey != null) {
+      DisposableEffect(sheetDetentKey, context.stateStore, effectiveDetentCount) {
+        val listener =
+          object : StateStore.StateChangeListener {
+            override fun onStateChanged(changedKey: String, value: String) {
+              if (changedKey != sheetDetentKey) return
+              val idx = value.toIntOrNull() ?: return
+              val clamped = SheetDetentMath.clampDetentIndex(idx, effectiveDetentCount)
+              if (clamped != activeDetentIndex) {
+                activeDetentIndex = clamped
+              }
+            }
+          }
+        context.stateStore.registerListener(listener)
+        onDispose { context.stateStore.removeListener(listener) }
+      }
+    }
+    val selectDetent: (Int) -> Unit = { idx ->
+      val clamped = SheetDetentMath.clampDetentIndex(idx, effectiveDetentCount)
+      activeDetentIndex = clamped
+      if (sheetDetentKey != null) {
+        context.writeControlState(sheetDetentKey, clamped.toString())
+      }
+    }
+    val showDragIndicator =
+      SheetDetentMath.showDragIndicator(sheetDragIndicator, effectiveDetentCount, apple = false)
+    val allowBackgroundInteraction =
+      SheetDetentMath.allowsBackgroundInteraction(isModal, activeDetentIndex, sheetBgUpTo)
 
     val requestClose: () -> Unit = {
       if (node.id.isNotEmpty()) {
@@ -433,8 +475,11 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     }
 
     if (isOpen) {
-      if (isBottomSheet && isModal) {
-        val skipPartiallyExpanded = peekFraction != null && peekFraction >= 1f
+      if (isBottomSheet && isModal && !allowBackgroundInteraction) {
+        val activeSpec = sheetDetents.getOrNull(activeDetentIndex)
+        val skipPartiallyExpanded =
+          if (sheetDetents.isNotEmpty()) effectiveDetentCount <= 1
+          else peekFraction != null && peekFraction >= 1f
         val sheetState =
           androidx.compose.material3.rememberModalBottomSheetState(
             skipPartiallyExpanded = skipPartiallyExpanded,
@@ -449,23 +494,40 @@ internal fun ComponentRegistry.registerNavigationComponents() {
           onDismissRequest = { if (isDismissible) requestClose() },
           sheetState = sheetState,
           scrimColor = resolvedScrimColor,
+          dragHandle =
+            if (showDragIndicator) {
+              { androidx.compose.material3.BottomSheetDefaults.DragHandle() }
+            } else {
+              null
+            },
           properties =
             androidx.compose.material3.ModalBottomSheetProperties(
               shouldDismissOnBackPress = isDismissible
             ),
         ) {
           CompositionLocalProvider(LocalInUnboundedVerticalScroll provides false) {
-            val peekModifier =
-              if (peekFraction != null && peekFraction > 0f && peekFraction < 1f) {
-                Modifier.fillMaxHeight(peekFraction)
-              } else {
-                Modifier
+            val detentModifier =
+              when (activeSpec) {
+                is SheetDetentSpec.Fraction ->
+                  if (activeSpec.value > 0.0 && activeSpec.value < 1.0) {
+                    Modifier.fillMaxHeight(activeSpec.value.toFloat())
+                  } else {
+                    Modifier
+                  }
+                is SheetDetentSpec.HeightDp -> Modifier.height(activeSpec.dp.dp)
+                SheetDetentSpec.FitContent -> Modifier
+                null ->
+                  if (peekFraction != null && peekFraction > 0f && peekFraction < 1f) {
+                    Modifier.fillMaxHeight(peekFraction)
+                  } else {
+                    Modifier
+                  }
               }
             Column(
               modifier =
                 layoutModifier
                   .fillMaxWidth()
-                  .then(peekModifier)
+                  .then(detentModifier)
                   .then(if (backdropBlur > 0) Modifier.blur(backdropBlur.dp) else Modifier)
             ) {
               for (child in node.children) {
@@ -489,11 +551,20 @@ internal fun ComponentRegistry.registerNavigationComponents() {
           }
         }
       } else if (isBottomSheet) {
-        var expanded by
-          remember(node.id) {
-            mutableStateOf(peekFraction == null || peekFraction <= 0f || peekFraction >= 1f)
-          }
-        var dragOffsetPx by remember(node.id) { mutableStateOf(0f) }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val screenHeightDp =
+          androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toDouble().coerceAtLeast(1.0)
+        val resolvedHeights =
+          SheetDetentMath.resolveDetents(
+            detents = sheetDetents,
+            peekFraction = peekFraction?.toDouble(),
+            viewportHeight = screenHeightDp,
+            contentHeight = screenHeightDp * 0.5,
+          )
+        val targetHeightDp =
+          resolvedHeights.getOrElse(activeDetentIndex) { screenHeightDp }
+        var dragDeltaDp by remember(node.id) { mutableStateOf(0.0) }
+        val activeHeightDp = (targetHeightDp - dragDeltaDp).coerceIn(0.0, screenHeightDp)
         Popup(
           alignment = Alignment.BottomCenter,
           properties =
@@ -505,48 +576,68 @@ internal fun ComponentRegistry.registerNavigationComponents() {
           onDismissRequest = { if (isDismissible) requestClose() },
         ) {
           CompositionLocalProvider(LocalInUnboundedVerticalScroll provides false) {
-            val peekModifier =
-              if (!expanded && peekFraction != null && peekFraction > 0f && peekFraction < 1f) {
-                Modifier.fillMaxHeight(peekFraction)
-              } else {
+            val heightModifier =
+              if (sheetDetents.getOrNull(activeDetentIndex) == SheetDetentSpec.FitContent && dragDeltaDp == 0.0) {
                 Modifier
+              } else {
+                Modifier.height(activeHeightDp.dp)
               }
             Box(
               modifier =
                 layoutModifier
                   .fillMaxWidth()
-                  .then(peekModifier)
+                  .then(heightModifier)
                   .then(if (backdropBlur > 0) Modifier.blur(backdropBlur.dp) else Modifier)
                   .background(
                     aetherColorScheme.surface.copy(alpha = 0.98f),
                     shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
                   )
-                  .pointerInput(isDismissible, expanded) {
+                  .pointerInput(isDismissible, resolvedHeights, activeDetentIndex) {
+                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                     detectVerticalDragGestures(
                       onDragEnd = {
-                        if (dragOffsetPx < -48f) {
-                          expanded = true
-                        } else if (dragOffsetPx > 72f && isDismissible) {
-                          requestClose()
+                        val velY = with(density) { tracker.calculateVelocity().y.toDp().value.toDouble() }
+                        val curH = (targetHeightDp - dragDeltaDp).coerceIn(0.0, screenHeightDp)
+                        val settled =
+                          SheetDetentMath.nearestDetent(
+                            heights = resolvedHeights,
+                            currentHeight = curH,
+                            velocityY = velY,
+                            apple = false,
+                            dismissible = isDismissible,
+                          )
+                        dragDeltaDp = 0.0
+                        tracker.resetTracking()
+                        if (settled == null) {
+                          if (isDismissible) requestClose()
+                        } else {
+                          selectDetent(settled)
                         }
-                        dragOffsetPx = 0f
                       },
-                      onDragCancel = { dragOffsetPx = 0f },
-                      onVerticalDrag = { _, dragAmount -> dragOffsetPx += dragAmount },
+                      onDragCancel = {
+                        dragDeltaDp = 0.0
+                        tracker.resetTracking()
+                      },
+                      onVerticalDrag = { change, dragAmount ->
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        dragDeltaDp += with(density) { dragAmount.toDp().value.toDouble() }
+                      },
                     )
                   }
             ) {
               Column(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                  modifier =
-                    Modifier.padding(vertical = 8.dp)
-                      .size(width = 36.dp, height = 4.dp)
-                      .background(
-                        aetherColorScheme.onSurface.copy(alpha = 0.2f),
-                        shape = CircleShape,
-                      )
-                      .align(Alignment.CenterHorizontally)
-                )
+                if (showDragIndicator) {
+                  Box(
+                    modifier =
+                      Modifier.padding(vertical = 8.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .background(
+                          aetherColorScheme.onSurface.copy(alpha = 0.2f),
+                          shape = CircleShape,
+                        )
+                        .align(Alignment.CenterHorizontally)
+                  )
+                }
                 for (child in node.children) {
                   RenderComposeNode(
                     node = child,

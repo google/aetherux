@@ -2974,9 +2974,23 @@ message UINode {
   // MediumTopAppBar / TopAppBar with the matching TopAppBarScrollBehavior over
   // nested scrolling, iOS large-title metrics, a Flutter header drawn over the
   // scroll view, and a sticky header inside the scroll view on the web.
-  // 229-234 are allocated to the fields of the next two features (sheet
-  // detents, then the range slider), which replace this line as they land.
-  reserved 229 to 234;
+  // Bottom-sheet detents (STATE_SEMANTICS.md §32): resting heights for
+  // `DIALOG_PRESENTATION_BOTTOM_SHEET`. Replaces `dialog_sheet_peek_fraction`
+  // when non-empty; ordered from smallest to largest.
+  repeated SheetDetent dialog_sheet_detents = 229;
+  // Two-way state key holding the 0-based index into `dialog_sheet_detents` of
+  // the active detent. The client writes it when the user settles on a detent;
+  // an app write animates the sheet to that detent.
+  string dialog_sheet_detent_key = 230;
+  // Whether a bottom sheet draws its drag handle (grabber). Unset: platform
+  // default (iOS shows it on multi-detent sheets; Material 3 always shows it).
+  optional bool dialog_sheet_drag_indicator = 231;
+  // Non-modal "peek" sheet: background content stays interactive up through
+  // this 0-based detent index (inclusive). Unset: background interaction is
+  // controlled by `dialog_modal` alone.
+  optional int32 dialog_sheet_background_interaction_up_to = 232;
+  // 233-234 are allocated to the dual-thumb range slider.
+  reserved 233, 234;
   optional CollapsingHeader collapsing_header = 235;
 }
 
@@ -3908,6 +3922,18 @@ message GestureConfig {
   // Bounds for `rotation_key`, in degrees. Unset: no limit.
   optional float min_rotation = 15;
   optional float max_rotation = 16;
+}
+
+// One resting height of a bottom sheet (STATE_SEMANTICS.md §32).
+message SheetDetent {
+  oneof kind {
+    // Fraction of the available window height in (0, 1].
+    float fraction = 1;
+    // Fixed height in logical dp (> 0).
+    float height_dp = 2;
+    // Size to the sheet's own content height (clamped to the window).
+    bool fit_content = 3;
+  }
 }
 
 // A collapsing top app bar (STATE_SEMANTICS.md §13, collapsing header). Heights

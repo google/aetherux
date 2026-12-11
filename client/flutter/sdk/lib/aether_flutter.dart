@@ -34,6 +34,13 @@ export 'src/widgets/collapsing_header.dart'
         FractionHeight,
         FractionRequest,
         FractionScrollTo;
+export 'src/widgets/sheet_detents.dart'
+    show
+        SheetDetentFitContent,
+        SheetDetentFraction,
+        SheetDetentHeightDp,
+        SheetDetentMath,
+        SheetDetentSpec;
 export 'src/widgets/fonts.dart';
 export 'src/widgets/form_components.dart';
 export 'src/widgets/gesture_physics.dart';

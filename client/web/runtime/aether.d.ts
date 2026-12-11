@@ -667,7 +667,7 @@ declare module 'aether' {
   export const Link: (props: LinkProps) => any;
   export const Dialog: (props: DialogProps) => any;
   export const Drawer: (props: any) => any;
-  /** A modal sheet anchored to the bottom edge: `open` / `visibleKey`, `dismissible`, `peekFraction`, `scrimOpacity`, `autoDismissMs`. */
+  /** A modal sheet anchored to the bottom edge: `open` / `visibleKey`, `dismissible`, `peekFraction`, `detents`, `detentKey`, `dragIndicator`, `backgroundInteractionUpTo`, `scrimOpacity`, `autoDismissMs`. */
   export const BottomSheet: (props: any) => any;
   /** Tabs (WAI-ARIA): `<Tabs value onChange>` around a `<TabList>` of `<Tab value>` and `<TabPanel value>`s. */
   export const Tabs: (props: any) => any;

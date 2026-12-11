@@ -20,7 +20,19 @@
 // and an untrusted route's dialog is a notice that answers `null` so nothing
 // runs after it.
 
-import {BootedPage, bootGoldenPage, describeDom} from '../harness';
+import {
+  allowsSheetBackgroundInteraction,
+  nearestSheetDetent,
+  resolveSheetDetents,
+  SheetDetentSpec,
+  showSheetDragIndicator,
+} from '../../src/plugins/overlays';
+import {
+  BootedPage,
+  bootGoldenPage,
+  describeDom,
+  readConformanceJson,
+} from '../harness';
 
 function dialogButton(page: BootedPage, cls: string): any {
   const el = page.document.querySelector(`.ae-dialog-scrim .${cls}`);
@@ -238,5 +250,66 @@ describeDom('Aether.dialog.present on an untrusted route', () => {
     await page.settle();
     expect(Aether.state.answer).toBeUndefined();
     expect(Aether.state.note).toBeUndefined();
+  });
+});
+
+describe('sheet detent vectors (conformance/testdata/sheet_detent_vectors.json)', () => {
+  const v = readConformanceJson('sheet_detent_vectors.json') as any;
+
+  it('resolves detents', () => {
+    for (const c of v.resolve) {
+      const detents: SheetDetentSpec[] = c.detents.map((d: any) =>
+        d.fraction !== undefined
+          ? {f: d.fraction}
+          : d.height_dp !== undefined
+            ? {h: d.height_dp}
+            : {fit: true},
+      );
+      const got = resolveSheetDetents(
+        detents,
+        c.peek_fraction ?? null,
+        c.viewport_height,
+        c.content_height,
+      );
+      expect(got.length).toBe(c.expected.length);
+      for (let i = 0; i < got.length; i++) {
+        expect(Math.abs(got[i] - c.expected[i])).toBeLessThanOrEqual(1e-4);
+      }
+    }
+  });
+
+  it('picks nearest detent or dismiss', () => {
+    for (const c of v.nearest) {
+      expect(
+        nearestSheetDetent(
+          c.heights,
+          c.current_height,
+          c.velocity_y,
+          c.family === 'apple',
+          c.dismissible,
+        ),
+      ).toEqual(c.expected ?? null);
+    }
+  });
+
+  it('resolves drag indicator and background interaction', () => {
+    for (const c of v.drag_indicator) {
+      expect(
+        showSheetDragIndicator(
+          c.explicit ?? null,
+          c.detent_count,
+          c.family === 'apple',
+        ),
+      ).toBe(c.expected);
+    }
+    for (const c of v.background_interaction) {
+      expect(
+        allowsSheetBackgroundInteraction(
+          c.modal,
+          c.active_index,
+          c.up_to ?? null,
+        ),
+      ).toBe(c.expected);
+    }
   });
 });
