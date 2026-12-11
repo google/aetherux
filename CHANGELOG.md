@@ -27,6 +27,11 @@ tagging.
 
 ### Added
 
+*   SwiftUI `withAnimation(animation) { ... }` animates the paint modifiers
+    (`.opacity`, `.scaleEffect`, `.offset`, `.background`, ...) of the views
+    that read the states the block writes, with the block's animation; it no
+    longer warns `AE2002` unless the animation has no declarative equivalent.
+    `withAnimation(.x, { ... })` (body as an argument) now runs its body.
 *   Snap points as fractions of the dragged node's size
     (`snap_fractions_x` / `snap_fractions_y`; JSX `snapPointsX={['0%', '-50%']}`;
     Compose `updateAnchors(DraggableAnchors { K at size.width * k })`).

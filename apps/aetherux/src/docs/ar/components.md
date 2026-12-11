@@ -232,8 +232,11 @@ const [query, setQuery] = useState("");
     و`AnimatedScale` و`AnimatedRotation` و`AnimatedSlide` و`AnimatedSize`
     و`AnimatedContainer` (`duration:` و`curve:`) في Flutter. تتحرّك الشفافية
     والتحويل ولون الخلفية ولون النص (`color`) والعرض والارتفاع لكل خاصية على
-    حدة، وتستخدم الخصائص
-    الأخرى مدة العقدة.
+    حدة، وتستخدم الخصائص الأخرى مدة العقدة. وفي SwiftUI، تحرّك
+    `withAnimation(.snappy) { expanded.toggle() }` العروضَ في `View` نفسه التي
+    يقرأ فيها `.opacity` أو `.scaleEffect` أو `.rotationEffect` أو `.offset` أو
+    `.background` أو `.foregroundColor` القيمةَ `expanded` (مباشرةً أو عبر خاصية
+    محسوبة).
 *   **الظهور والاختفاء**: `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}`
     و`exitTo={{ opacity: 0 }}` على عنصر JSX يُعرَض بشرط، أو
     `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`
@@ -253,8 +256,7 @@ const [query, setQuery] = useState("");
 *   **التشخيصات**: قيمة `transition` أو `enterFrom` لا يمكن لأي مسار حملها تُنتج
     `AE1067`. ومواصفة الحركة أو الانتقال أو المنحنى الذي لا مكافئ تصريحيًا له
     (`keyframes` و`.repeatForever()` و`Curve` مخصّص) تُنتج تحذيرًا `AE2002`،
-    وتقفز القيمة إلى هدفها. تعمل كتل `withAnimation` دون حركة؛ أضف
-    `.animation(_:value:)` إلى العروض التي يجب أن تتحرّك.
+    وتقفز القيمة إلى هدفها.
 
 ## رسومات SVG ولوحة الرسم ثنائية الأبعاد (2D Canvas) {#svg-and-2d-canvas}
 

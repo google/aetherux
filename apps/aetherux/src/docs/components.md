@@ -223,7 +223,11 @@ dialect's idiom lowers to the same transition tracks:
     background color, text color (`color`, which also reaches the texts that
     inherit it; Compose `Text(color = animated)`, SwiftUI `.foregroundColor`
     with `.animation`, Flutter `AnimatedDefaultTextStyle`), width, and height
-    animate per property; other properties use the node's duration.
+    animate per property; other properties use the node's duration. In
+    SwiftUI, `withAnimation(.snappy) { expanded.toggle() }` animates the views
+    in the same `View` whose `.opacity`, `.scaleEffect`, `.rotationEffect`,
+    `.offset`, `.background`, or `.foregroundColor` reads `expanded` (directly
+    or through a computed property).
 *   **Entrances and exits**: `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}`
     and `exitTo={{ opacity: 0 }}` on a conditionally rendered JSX element,
     `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`
@@ -242,9 +246,7 @@ dialect's idiom lowers to the same transition tracks:
 *   **Diagnostics**: A `transition` or `enterFrom` value no track can carry is
     `AE1067`. An animation spec, transition, or curve without a declarative
     equivalent (`keyframes`, `.repeatForever()`, a custom `Curve`) is an
-    `AE2002` warning, and the value jumps to its target. `withAnimation` blocks
-    run without animation; add `.animation(_:value:)` to the views that should
-    animate.
+    `AE2002` warning, and the value jumps to its target.
 
 ## SVG and 2D Canvas
 
