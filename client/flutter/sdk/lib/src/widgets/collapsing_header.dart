@@ -17,7 +17,6 @@ import 'package:flutter/scheduler.dart';
 
 import '../ffi/upb_node.g.dart';
 import '../ffi/upb_tree.dart';
-import '../protocol/client_protocol.dart';
 import '../state/state_write_gate.dart';
 import 'node_renderer.dart';
 import 'runtime_controller.dart';
