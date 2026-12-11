@@ -127,7 +127,7 @@ directly into deterministic `UIScreen` Protocol Buffer payloads (`0` runtime JVM
 
 ## 8. Animations & Visibility
 - `val alpha by animateFloatAsState(targetValue = if (active) 1f else 0.4f, animationSpec = tween(300, easing = FastOutSlowInEasing))` -> the modifier reading it (`Modifier.alpha(alpha)`, `.scale`, `.rotate`, `.offset`, `.background`, `.size`) animates that property natively.
-- Also `animateDpAsState`, `animateIntAsState`, `animateColorAsState`, `animateSizeAsState`, `animateOffsetAsState`.
+- Also `animateDpAsState`, `animateIntAsState`, `animateColorAsState`, `animateSizeAsState`, `animateOffsetAsState`. `Text("Inbox", color = labelColor)` with `val labelColor by animateColorAsState(...)` animates the text color.
 - Specs: `spring()` (platform default spring), `spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)`, `MaterialTheme.motionScheme.fastSpatialSpec()` / `defaultSpatialSpec()` / `slowSpatialSpec()` / `*EffectsSpec()`, `tween(durationMillis, delayMillis, easing)` (named easings and `CubicBezierEasing(...)`), `snap()`. `keyframes` / `infiniteRepeatable` on an `animate*AsState` are `AE2002` warnings (no animation).
 - `Modifier.animateContentSize()` animates width and height.
 - `AnimatedVisibility(visible = expanded, enter = fadeIn() + slideInVertically { 40 }, exit = fadeOut() + shrinkVertically()) { ... }` -> mount / unmount transitions (fade, scale, slide, expand, shrink).

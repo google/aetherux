@@ -160,6 +160,7 @@ pub(in crate::html) fn transition_tracks(
         let (key, css_prop) = match tr.property() {
             P::AnimatedPropertyOpacity => ("opacity", "opacity"),
             P::AnimatedPropertyBackgroundColor => ("bg", "background-color"),
+            P::AnimatedPropertyTextColor => ("fg", "color"),
             P::AnimatedPropertyTranslationX => ("tx", "transform"),
             P::AnimatedPropertyTranslationY => ("ty", "transform"),
             P::AnimatedPropertyScale => ("s", "transform"),
@@ -191,7 +192,7 @@ pub(in crate::html) fn transition_tracks(
             "ease-in-out"
         });
         // Colors have no scalar endpoint: change transitions only (§17.3).
-        let is_color = css_prop == "background-color";
+        let is_color = css_prop == "background-color" || css_prop == "color";
         let spring = track_spring(&tr, &anim, is_color || key == "opacity");
         let (duration_ms, curve) = match spring {
             Some(pair) => (pair.material.settle_ms(0.0), pair.material.css_linear()),

@@ -150,7 +150,8 @@ internal object TransitionMath {
       )
     val effects =
       track.property == AnimatedPropertyType.ANIMATED_PROPERTY_OPACITY ||
-        track.property == AnimatedPropertyType.ANIMATED_PROPERTY_BACKGROUND_COLOR
+        track.property == AnimatedPropertyType.ANIMATED_PROPERTY_BACKGROUND_COLOR ||
+        track.property == AnimatedPropertyType.ANIMATED_PROPERTY_TEXT_COLOR
     val spring =
       SpringMath.resolve(track.spring, effects)
         ?: if (track.durationMs <= 0 && track.curve.isEmpty()) {
@@ -380,6 +381,53 @@ private enum class TxProp {
 internal class UnmountRetentionState {
   var wasVisible: Boolean = false
   val settledWhileHidden = androidx.compose.runtime.mutableStateOf(false)
+}
+
+/** The node's `ANIMATED_PROPERTY_TEXT_COLOR` transition track (§17.3), or `null`. */
+@Composable
+private fun rememberTextColorTrack(node: UpbNode, vp: Long) =
+  remember(node.handle, vp) {
+    node.animationTracksList(vp).firstOrNull {
+      it.isTransition && it.property == AnimatedPropertyType.ANIMATED_PROPERTY_TEXT_COLOR
+    }
+  }
+
+/** Whether [node] has a `color` transition track (§17.3). */
+@Composable
+internal fun hasTextColorTransition(node: UpbNode, vp: Long): Boolean =
+  rememberTextColorTrack(node, vp) != null
+
+/**
+ * The presented text color of [node] (STATE_SEMANTICS.md §17.3): [target] at first, then each
+ * change animates on the node's `ANIMATED_PROPERTY_TEXT_COLOR` transition track's timing (or
+ * spring). [target] unchanged when the node has no such track.
+ */
+@Composable
+internal fun animatedTextColor(node: UpbNode, vp: Long, target: Color): Color {
+  if (target == Color.Unspecified) return target
+  val track = rememberTextColorTrack(node, vp) ?: return target
+  val timing =
+    TransitionMath.resolveTrackTiming(
+      track,
+      remember(node.handle, vp) { node.animationSpringFields(vp) },
+      node.animationDurationMsVal(vp) ?: 0,
+      node.animationDelayMsVal(vp) ?: 0,
+      node.animationCurveStr(vp) ?: "",
+      node.transitionDurationMsVal(vp),
+    )
+  val anim = remember(node.handle) { androidx.compose.animation.Animatable(target) }
+  val first = remember(node.handle) { BooleanArray(1) { true } }
+  LaunchedEffect(target) {
+    if (first[0]) {
+      first[0] = false
+      anim.snapTo(target)
+      return@LaunchedEffect
+    }
+    if (anim.value == target && !anim.isRunning) return@LaunchedEffect
+    SpringMath.awaitSpringDelay(timing)
+    anim.animateTo(target, SpringMath.spec(timing))
+  }
+  return anim.value
 }
 
 /**

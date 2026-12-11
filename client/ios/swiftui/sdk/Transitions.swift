@@ -106,8 +106,8 @@ public enum TransitionMath {
       trackCurve: track.curve, animationDurationMs: animationDurationMs,
       animationDelayMs: animationDelayMs, animationCurve: animationCurve,
       transitionDurationMs: transitionDurationMs)
-    // Opacity (1) and background color (2) default to the effects spring.
-    let effects = track.propertyCode == 1 || track.propertyCode == 2
+    // Opacity (1), background color (2) and text color (13) default to the effects spring.
+    let effects = track.propertyCode == 1 || track.propertyCode == 2 || track.propertyCode == 13
     let ownTiming = track.durationMs > 0 || !track.curve.isEmpty
     guard
       let spring = SpringMath.resolve(track.spring, effectsProperty: effects)
@@ -157,6 +157,23 @@ public enum TransitionMath {
     }
     let delay = PlatformShim.isReduceMotionEnabled ? 0 : Double(timing.delayMs) / 1000
     return delay > 0 ? base.delay(delay) : base
+  }
+}
+
+extension UpbNode {
+  /// The resolved timing of this node's text-color transition track (`ANIMATED_PROPERTY_TEXT_COLOR`,
+  /// STATE_SEMANTICS.md §17.3), or nil when it has none. Only nodes with `RENDER_FLAG_HAS_ANIMATION`
+  /// can have one.
+  func textColorTransitionTiming(vp: Int64, flags: UInt64) -> TransitionMath.Timing? {
+    guard (flags & RENDER_FLAG_HAS_ANIMATION) != 0, isValid,
+      let t = animationTracksList(vp: vp).first(where: { $0.isTransition && $0.propertyCode == 13 })
+    else { return nil }
+    return TransitionMath.resolveTrackTiming(
+      t, animationSpring: animationSpringFields(vp: vp),
+      animationDurationMs: animationDurationMsVal(vp: vp) ?? 0,
+      animationDelayMs: animationDelayMsVal(vp: vp) ?? 0,
+      animationCurve: animationCurveStr(vp: vp) ?? "",
+      transitionDurationMs: Int(transitionDurationMsVal(vp: vp)))
   }
 }
 

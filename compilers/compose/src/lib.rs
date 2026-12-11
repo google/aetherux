@@ -448,6 +448,34 @@ fun RouteScreen() {
     }
 
     #[test]
+    fn animated_text_color_lowers_to_a_color_transition() {
+        let tsx = compile_ok(
+            r#"
+package demo.compose
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
+
+@Composable
+fun TabLabel() {
+    var selected by remember { mutableStateOf(false) }
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) Color(0xFF6750A4) else Color(0xFF49454F),
+        animationSpec = tween(250),
+    )
+    Column {
+        Button(onClick = { selected = !selected }) { Text("Toggle") }
+        Text("Inbox", color = labelColor)
+    }
+}
+"#,
+        );
+        assert!(tsx.contains("color 250ms"), "{tsx}");
+    }
+
+    #[test]
     fn animated_content_branches_use_transition_spec_or_compose_default() {
         let tsx = compile_ok(
             r#"

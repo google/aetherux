@@ -3639,6 +3639,7 @@ fn resolve_jsx_tag_name(target: &WidgetNode, folded: &mut FoldedWrapperProps) ->
         | "SliderTheme"
         | "Theme"
         | "DefaultTextStyle"
+        | "AnimatedDefaultTextStyle"
         | "Builder"
         | "LayoutBuilder"
         | "Hero"

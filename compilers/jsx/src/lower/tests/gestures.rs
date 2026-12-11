@@ -117,3 +117,33 @@ fn malformed_gesture_values_are_findings() {
     });
     assert_eq!(count.count(), 4, "{codes:?}");
 }
+
+/// `transition: 'color ...'` is a text-color track (§17.3).
+#[test]
+fn color_transition_lowers_to_a_text_color_track() {
+    let tsx = r#"
+        export default function Label() {
+            const [on, setOn] = useState(false);
+            return (
+                <Text onClick={() => setOn(!on)} style={{ color: on ? '#6750a4' : '#49454f', transition: 'color 200ms ease-out' }}>
+                    Inbox
+                </Text>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).expect("compiles");
+    let screen = UIScreen::parse(&pb).expect("parses");
+    fn find(n: layout_rust_proto::UINodeView<'_>) -> Option<layout_rust_proto::AnimationTrack> {
+        if n.has_animation() {
+            if let Some(t) = n.animation().tracks().iter().find(|t| {
+                t.property() == layout_rust_proto::AnimatedPropertyType::AnimatedPropertyTextColor
+            }) {
+                return Some(t.to_owned());
+            }
+        }
+        n.children().iter().find_map(find)
+    }
+    let t = find(screen.root()).expect("a text color track");
+    assert!(t.transition_on_change());
+    assert_eq!(t.duration_ms(), 200);
+}

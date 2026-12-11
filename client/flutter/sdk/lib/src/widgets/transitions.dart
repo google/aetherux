@@ -929,7 +929,8 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
       // the track sets no duration or curve of its own.
       final effects =
           prop == AnimatedPropertyType.animatedPropertyOpacity ||
-          prop == AnimatedPropertyType.animatedPropertyBackgroundColor;
+          prop == AnimatedPropertyType.animatedPropertyBackgroundColor ||
+          prop == AnimatedPropertyType.animatedPropertyTextColor;
       final ownTiming =
           node.animationTracksDurationMs(vp, i) > 0 ||
           node.animationTracksCurve(vp, i).isNotEmpty;
@@ -2204,4 +2205,209 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
 
     return KeyedSubtree(key: _measureKey, child: current);
   }
+}
+
+/// The resolved timing of a node's text-color transition track
+/// (`ANIMATED_PROPERTY_TEXT_COLOR`, STATE_SEMANTICS.md §17.3).
+final class TextColorTiming {
+  const TextColorTiming({
+    required this.durationMs,
+    required this.delayMs,
+    required this.curvePoints,
+    this.spring,
+  });
+
+  final int durationMs;
+  final int delayMs;
+  final List<double> curvePoints;
+  final SpringParams? spring;
+}
+
+/// The text-color transition timing of [node], or `null` when it has none.
+TextColorTiming? resolveTextColorTiming(UpbNode node, int vp) {
+  final count = node.animationTracksCount(vp);
+  for (var i = 0; i < count; i++) {
+    if (node.animationTracksProperty(vp, i) !=
+        AnimatedPropertyType.animatedPropertyTextColor.wireValue) {
+      continue;
+    }
+    final isTransition =
+        node.animationTracksTransitionOnChange(vp, i) ||
+        node.animationTracksAnimateOnMount(vp, i) ||
+        node.animationTracksAnimateOnUnmount(vp, i);
+    if (!isTransition) {
+      continue;
+    }
+    final timing = TransitionMath.resolveTiming(
+      trackDurationMs: node.animationTracksDurationMs(vp, i),
+      trackDelayMs: node.animationTracksDelayMs(vp, i),
+      trackCurve: node.animationTracksCurve(vp, i),
+      animationDurationMs: node.animationDurationMs(vp),
+      animationDelayMs: node.animationDelayMs(vp),
+      animationCurve: node.animationCurve(vp),
+      transitionDurationMs: node.layoutStyleTransitionDurationMs(vp),
+    );
+    final apple = SpringMath.isApple(defaultTargetPlatform);
+    final ownTiming =
+        node.animationTracksDurationMs(vp, i) > 0 ||
+        node.animationTracksCurve(vp, i).isNotEmpty;
+    // Colors default to the effects spring (§30), like opacity.
+    final spring =
+        SpringMath.resolve(
+          preset: node.animationTracksSpringPreset(vp, i),
+          stiffness: node.hasAnimationTracksSpringStiffness(vp, i)
+              ? node.animationTracksSpringStiffness(vp, i)
+              : null,
+          dampingRatio: node.hasAnimationTracksSpringDampingRatio(vp, i)
+              ? node.animationTracksSpringDampingRatio(vp, i)
+              : null,
+          mass: node.hasAnimationTracksSpringMass(vp, i)
+              ? node.animationTracksSpringMass(vp, i)
+              : null,
+          restThreshold: node.hasAnimationTracksSpringRestThreshold(vp, i)
+              ? node.animationTracksSpringRestThreshold(vp, i)
+              : null,
+          effectsProperty: true,
+          apple: apple,
+        ) ??
+        (ownTiming
+            ? null
+            : SpringMath.resolve(
+                preset: node.animationSpringPreset(vp),
+                stiffness: node.hasAnimationSpringStiffness(vp)
+                    ? node.animationSpringStiffness(vp)
+                    : null,
+                dampingRatio: node.hasAnimationSpringDampingRatio(vp)
+                    ? node.animationSpringDampingRatio(vp)
+                    : null,
+                mass: node.hasAnimationSpringMass(vp)
+                    ? node.animationSpringMass(vp)
+                    : null,
+                restThreshold: node.hasAnimationSpringRestThreshold(vp)
+                    ? node.animationSpringRestThreshold(vp)
+                    : null,
+                effectsProperty: true,
+                apple: apple,
+              ));
+    return TextColorTiming(
+      durationMs: spring != null
+          ? SpringMath.settleMs(spring)
+          : timing.durationMs,
+      delayMs: timing.delayMs,
+      curvePoints: TransitionMath.parseCurve(timing.curve),
+      spring: spring,
+    );
+  }
+  return null;
+}
+
+/// [span] with every run drawn in [base] (or inheriting it) drawn in [color]
+/// instead. Recognizers and other run fields are kept.
+InlineSpan recolorTextSpan(InlineSpan span, Color base, Color color) {
+  if (span is! TextSpan) {
+    return span;
+  }
+  final style = span.style;
+  final restyled = style == null
+      ? null
+      : (style.color == null || style.color == base)
+      ? style.copyWith(color: color)
+      : style;
+  return TextSpan(
+    text: span.text,
+    style: restyled,
+    recognizer: span.recognizer,
+    mouseCursor: span.mouseCursor,
+    onEnter: span.onEnter,
+    onExit: span.onExit,
+    semanticsLabel: span.semanticsLabel,
+    locale: span.locale,
+    spellOut: span.spellOut,
+    children: span.children
+        ?.map((c) => recolorTextSpan(c, base, color))
+        .toList(),
+  );
+}
+
+/// Animates a text's color changes on its text-color transition track
+/// (§17.3): [builder] draws the text in the presented color, which starts at
+/// [target] and, when [target] changes, moves to it with [timing]. Reduced
+/// motion (§17.6) jumps.
+class TextColorTransition extends StatefulWidget {
+  const TextColorTransition({
+    super.key,
+    required this.target,
+    required this.timing,
+    required this.builder,
+    this.reduceMotion,
+  });
+
+  final Color target;
+  final TextColorTiming timing;
+  final Widget Function(Color color) builder;
+
+  /// Whether the runtime's `sys.reduce_motion` asks for no motion (§17.6), on
+  /// top of the platform's setting.
+  final bool Function()? reduceMotion;
+
+  @override
+  State<TextColorTransition> createState() => _TextColorTransitionState();
+}
+
+class _TextColorTransitionState extends State<TextColorTransition>
+    with SingleTickerProviderStateMixin {
+  Ticker? _ticker;
+  _ActiveColorTween? _tween;
+  int _clockMs = 0;
+
+  void _onTick(Duration elapsed) {
+    final tween = _tween;
+    if (tween == null) {
+      _ticker?.stop();
+      return;
+    }
+    setState(() => _clockMs = elapsed.inMilliseconds);
+    if (tween.isFinishedAt(_clockMs)) {
+      _tween = null;
+      _ticker?.stop();
+    }
+  }
+
+  @override
+  void didUpdateWidget(TextColorTransition old) {
+    super.didUpdateWidget(old);
+    if (old.target == widget.target) {
+      return;
+    }
+    final reduceMotion =
+        (widget.reduceMotion?.call() ?? false) ||
+        (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+    final from = _tween?.sampleAt(_clockMs) ?? old.target;
+    _ticker?.stop();
+    _clockMs = 0;
+    if (reduceMotion || widget.timing.durationMs <= 0) {
+      _tween = null;
+      return;
+    }
+    _tween = _ActiveColorTween(
+      from: from,
+      to: widget.target,
+      startElapsedMs: 0,
+      delayMs: widget.timing.delayMs,
+      durationMs: widget.timing.durationMs,
+      curvePoints: widget.timing.curvePoints,
+      spring: widget.timing.spring,
+    );
+    (_ticker ??= createTicker(_onTick)).start();
+  }
+
+  @override
+  void dispose() {
+    _ticker?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(_tween?.sampleAt(_clockMs) ?? widget.target);
 }

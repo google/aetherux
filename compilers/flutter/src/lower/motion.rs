@@ -149,6 +149,9 @@ pub fn apply_wrapper_motion(w: &WidgetNode, out: &mut FoldedWrapperProps) {
         "AnimatedOpacity" => &["opacity"],
         "AnimatedScale" | "AnimatedRotation" | "AnimatedSlide" => &["transform"],
         "AnimatedSize" => &["width", "height"],
+        // Only a text animates its own color natively (§17.3): the track needs a `Text` target.
+        "AnimatedDefaultTextStyle" if wraps_text(w) => &["color"],
+        "AnimatedDefaultTextStyle" => return,
         // Padding and alignment have no track: the node-level duration animates them.
         "AnimatedPadding" | "AnimatedAlign" | "AnimatedFractionallySizedBox" => &["all"],
         "AnimatedContainer" => {
@@ -175,6 +178,19 @@ pub fn apply_wrapper_motion(w: &WidgetNode, out: &mut FoldedWrapperProps) {
     }
 }
 
+/// Whether the widget the wrapper `w` folds into (through any single-child wrappers) is a `Text`.
+fn wraps_text(w: &WidgetNode) -> bool {
+    let mut cur = w.child();
+    while let Some(c) = cur {
+        if crate::lower::wrapper_fold::SINGLE_CHILD_WRAPPERS.contains(&c.widget_type.as_str()) {
+            cur = c.child();
+            continue;
+        }
+        return matches!(c.widget_type.as_str(), "Text" | "Text.rich" | "SelectableText");
+    }
+    false
+}
+
 /// `AnimatedContainer(duration:, curve:)`: its color, size and transform animate as tracks, and
 /// everything else it animates (padding, decoration) with the node-level duration.
 pub fn apply_container_motion(w: &WidgetNode, out: &mut FoldedWrapperProps) {
@@ -198,6 +214,7 @@ const IMPLICIT: &[&str] = &[
     "AnimatedAlign",
     "AnimatedFractionallySizedBox",
     "AnimatedSwitcher",
+    "AnimatedDefaultTextStyle",
 ];
 
 /// The finding for an implicitly animated widget whose `duration:` or `curve:` has no
@@ -207,6 +224,13 @@ pub fn unsupported_animation(w: &WidgetNode) -> Option<String> {
     let ty = w.widget_type.as_str();
     if !IMPLICIT.contains(&ty) {
         return None;
+    }
+    if ty == "AnimatedDefaultTextStyle" && !wraps_text(w) {
+        return Some(
+            "`AnimatedDefaultTextStyle` animates the color of a `Text` child only (a text's own \
+             color); the text inside this child changes color without animating."
+                .to_string(),
+        );
     }
     if let Some(d) = w.named_args.get("duration") {
         if duration_ms(d).is_none() {

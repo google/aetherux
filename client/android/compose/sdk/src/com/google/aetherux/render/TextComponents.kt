@@ -912,7 +912,13 @@ internal inline fun RenderTextNode(
   // `ital` / `slnt` axes unless FastText draws the node (both RenderFastTextNode calls below; it
   // hit-tests and draws those). It skips the FastText and plain BasicText paths below.
   val richSpans = if (hasSpansOrCoalesced) node.packedTextSpans(vp) else null
-  val fastTextDraws = useBasicText && PerfFlags.fastText && effectiveLocaleList == null
+  // A `color` transition track (§17.3) animates the text's own color, so the text skips both
+  // FastText paths (they pack the color into the typography key, which would re-shape per frame)
+  // and draws with BasicText below.
+  val textColorAnimated =
+    (renderFlags and RENDER_FLAG_HAS_ANIMATION) != 0L && hasTextColorTransition(node, vp)
+  val fastTextDraws =
+    !textColorAnimated && useBasicText && PerfFlags.fastText && effectiveLocaleList == null
   val isRichText =
     richTextNeeded(
       node,
@@ -932,7 +938,7 @@ internal inline fun RenderTextNode(
     }
 
   // Fast path: pure scalar / semantic typography with BasicText.
-  if (!isRichText && useBasicText && isPureScalarTypo(typoHi, renderFlags)) {
+  if (!isRichText && !textColorAnimated && useBasicText && isPureScalarTypo(typoHi, renderFlags)) {
     val scalarInteractionColor = resolveScalarInteractionColor(node, vp, typoHi, interactionText)
     val effectiveTypoLo =
       if (scalarInteractionColor != null) {
@@ -1102,7 +1108,7 @@ internal inline fun RenderTextNode(
     interactionText
       ?.takeIf { it.ownerId != nodeId && node.takesTextColorFrom(it.ownerId, vp) }
       ?.color
-  val colorVal =
+  val colorValRaw =
     ownInteractionColor
       ?: ancestorInteractionColor
       ?: (if (lean) {
@@ -1118,6 +1124,8 @@ internal inline fun RenderTextNode(
       })
       ?: inheritedInteractionColor
       ?: Color.Unspecified
+  // A `color` transition track animates changes of the text's own color (§17.3).
+  val colorVal = if (textColorAnimated) animatedTextColor(node, vp, colorValRaw) else colorValRaw
 
   val fontWeightVal =
     if (lean) {
@@ -1280,7 +1288,13 @@ internal inline fun RenderTextNode(
     return
   }
 
-  if (useBasicText && PerfFlags.fastText && effectiveLocaleList == null && textShadowVal == null) {
+  if (
+    !textColorAnimated &&
+      useBasicText &&
+      PerfFlags.fastText &&
+      effectiveLocaleList == null &&
+      textShadowVal == null
+  ) {
     val effectiveColor = if (colorVal != Color.Unspecified) colorVal else DefaultTextColor.color
     val resolvedLo = packResolvedTypoLo(effectiveColor, fontSizeVal)
     val resolvedHi =

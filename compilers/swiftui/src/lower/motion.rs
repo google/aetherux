@@ -372,6 +372,9 @@ struct MotionScreen: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
             Button("Toggle") { on.toggle() }
+            Text("Tinted")
+                .foregroundColor(on ? .blue : .gray)
+                .animation(.easeOut(duration: 0.2), value: on)
         }
     }
 }
@@ -392,6 +395,9 @@ struct MotionScreen: View {
             "{tsx}"
         );
         assert!(tsx.contains("opacity 300ms ease-in-out 50ms"), "{tsx}");
+        // A view that sets its own foreground color animates it too (§17.3).
+        assert!(tsx.contains("color 200ms ease-out"), "{tsx}");
+        assert!(tsx.contains("background-color 200ms ease-out, color 200ms ease-out"), "{tsx}");
         assert!(tsx.contains("opacity spring(246.7401, 0.7)"), "{tsx}");
         assert!(tsx.contains("enterFrom={{ opacity: 0, transform: 'translateY(24px)' }}"), "{tsx}");
         assert!(tsx.contains("exitTo={{ opacity: 0, transform: 'translateY(24px)' }}"), "{tsx}");
@@ -439,5 +445,33 @@ struct MotionScreen: View {
             .collect();
         assert!(warnings.iter().any(|m| m.contains("repeatForever")), "{warnings:?}");
         assert!(warnings.iter().any(|m| m.contains("withAnimation")), "{warnings:?}");
+    }
+
+    #[test]
+    fn only_a_text_keeps_its_color_transition() {
+        let src = r#"
+import SwiftUI
+
+struct TintScreen: View {
+    @State private var on = false
+
+    var body: some View {
+        VStack {
+            Text("Label")
+            Button("Toggle") { on.toggle() }
+        }
+        .foregroundColor(on ? .blue : .gray)
+        .animation(.easeOut(duration: 0.2), value: on)
+    }
+}
+"#;
+        let opts = crate::SwiftCompileOptions::default();
+        let mut sink = crate::SwiftDiagnosticSink::new();
+        let tsx = transpile_swift_str_to_tsx(src, Path::new("TintScreen.swift"), &opts, &mut sink)
+            .expect("transpiles")
+            .tsx_source;
+        // Native clients animate a text's own color only (§17.3): a container keeps none.
+        assert!(tsx.contains("opacity 200ms ease-out"), "{tsx}");
+        assert!(!tsx.contains(", color 200ms"), "{tsx}");
     }
 }

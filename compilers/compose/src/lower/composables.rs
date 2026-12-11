@@ -1431,6 +1431,14 @@ fn lower_text_call(
             }
             "color" => {
                 modi.styles.push(("color".to_string(), lower_color_style_val(&arg.value, ctx)));
+                // `Text(color = c)` with `val c by animateColorAsState(...)`: a color transition
+                // track (STATE_SEMANTICS.md §17.3).
+                if let Some(spec) =
+                    crate::lower::motion::animated_values_in(std::slice::from_ref(arg), None, ctx)
+                        .first()
+                {
+                    crate::lower::motion::push_transition(&mut modi.styles, &spec.css_entry("color"));
+                }
             }
             "fontSize" => {
                 modi.styles
