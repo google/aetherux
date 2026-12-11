@@ -405,6 +405,8 @@ final class _DecodedTrack {
     required this.boundsOrigin,
     required this.stops,
     this.spring,
+    this.enterFromFraction = false,
+    this.exitToFraction = false,
   });
 
   final AnimatedPropertyType property;
@@ -425,6 +427,15 @@ final class _DecodedTrack {
 
   /// A spring track's spring (§30); then [durationMs] is its settle time.
   final SpringParams? spring;
+
+  /// [enterFrom] / [exitTo] of a translation track as a fraction of the node's
+  /// own size (§17.3): the slide runs on a fraction channel resting at 0.
+  final bool enterFromFraction;
+  final bool exitToFraction;
+
+  bool get isTranslation =>
+      property == AnimatedPropertyType.animatedPropertyTranslationX ||
+      property == AnimatedPropertyType.animatedPropertyTranslationY;
 
   bool get isBoundsProperty =>
       property == AnimatedPropertyType.animatedPropertyBoundsX ||
@@ -709,6 +720,10 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
   String? _lastTriggerRawValue;
   int? _pendingTriggerCompleteMs;
 
+  /// Size-relative mount / unmount slides (§17.3), keyed by TRANSLATION_X /
+  /// TRANSLATION_Y: fractions of the node's own size, resting at 0.
+  final Map<AnimatedPropertyType, _ActiveScalarTween> _fractionTweens =
+      <AnimatedPropertyType, _ActiveScalarTween>{};
   final Map<AnimatedPropertyType, _ActiveScalarTween> _scalarTweens =
       <AnimatedPropertyType, _ActiveScalarTween>{};
   _ActiveColorTween? _bgColorTween;
@@ -792,6 +807,19 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
         _scalarTweens.remove(prop);
       }
     }
+    final completedFractions = <AnimatedPropertyType>[];
+    for (final entry in _fractionTweens.entries) {
+      if (entry.value.isFinishedAt(_clockMs)) {
+        completedFractions.add(entry.key);
+      } else {
+        anyRunning = true;
+      }
+    }
+    if (!_exiting) {
+      for (final prop in completedFractions) {
+        _fractionTweens.remove(prop);
+      }
+    }
 
     if (_bgColorTween != null) {
       if (_bgColorTween!.isFinishedAt(_clockMs)) {
@@ -811,6 +839,7 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
         widget.controller.setNodeExiting(widget.node.handle, false);
         _lastVisibleChild = null;
         _scalarTweens.clear();
+        _fractionTweens.clear();
         _bgColorTween = null;
       }
       _dispatchLifecycleTrigger(
@@ -1022,6 +1051,8 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
           exitTo: node.animationTracksExitTo(vp, i),
           boundsOrigin: boundsOrigin,
           stops: stops,
+          enterFromFraction: node.animationTracksEnterFromFraction(vp, i),
+          exitToFraction: node.animationTracksExitToFraction(vp, i),
         ),
       );
     }
@@ -1416,14 +1447,45 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
       );
       final started = <({int delayMs, int durationMs})>[];
       for (final track in spec.tracks) {
+        final leftover = _fractionTweens[track.property];
+        final mounts = track.animateOnMount || track.hasEnterFrom;
         if (track.stops.isNotEmpty ||
-            !(track.animateOnMount || track.hasEnterFrom) ||
+            !(mounts || (track.isTranslation && leftover != null)) ||
             track.isBoundsProperty) {
           continue;
         }
         if (track.property ==
             AnimatedPropertyType.animatedPropertyBackgroundColor) {
           continue;
+        }
+        if (track.isTranslation &&
+            (track.enterFromFraction || leftover != null)) {
+          // A size-relative slide: the fraction channel from `enterFrom` (or,
+          // re-shown mid-exit, from where the exit is) back to 0.
+          final from = leftover?.sampleAt(_clockMs) ?? track.enterFrom;
+          if (from.abs() > 1e-6) {
+            started.add((delayMs: track.delayMs, durationMs: track.durationMs));
+            if (!reduceMotion) {
+              _fractionTweens[track.property] = _ActiveScalarTween(
+                property: track.property,
+                from: from,
+                to: 0,
+                startElapsedMs: _clockMs,
+                delayMs: track.delayMs,
+                durationMs: track.durationMs,
+                curvePoints: track.curvePoints,
+                spring: track.spring,
+                initialVelocity: leftover?.velocityAt(_clockMs) ?? 0,
+              );
+            } else {
+              _fractionTweens.remove(track.property);
+            }
+          } else {
+            _fractionTweens.remove(track.property);
+          }
+          if (track.enterFromFraction || !mounts) {
+            continue;
+          }
         }
         final toVal = _restingValueFor(track.property);
         final defaultFrom =
@@ -1467,6 +1529,25 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
         }
         if (track.property ==
             AnimatedPropertyType.animatedPropertyBackgroundColor) {
+          continue;
+        }
+        if (track.isTranslation && track.exitToFraction) {
+          // A size-relative slide: the fraction channel to `exitTo`.
+          started.add((delayMs: track.delayMs, durationMs: track.durationMs));
+          if (!reduceMotion) {
+            _fractionTweens[track.property] = _ActiveScalarTween(
+              property: track.property,
+              from: _fractionTweens[track.property]?.sampleAt(_clockMs) ?? 0,
+              to: track.hasExitTo ? track.exitTo : 0,
+              startElapsedMs: _clockMs,
+              delayMs: track.delayMs,
+              durationMs: track.durationMs,
+              curvePoints: track.curvePoints,
+              spring: track.spring,
+              initialVelocity:
+                  _fractionTweens[track.property]?.velocityAt(_clockMs) ?? 0,
+            );
+          }
           continue;
         }
         final fromVal = _currentDisplayedScalar(track.property);
@@ -2218,6 +2299,25 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
       current = Transform(
         transform: flipMat,
         alignment: Alignment.topLeft,
+        child: current,
+      );
+    }
+
+    // Size-relative slides (§17.3) move by fractions of the node's own size;
+    // wrapped whenever the node has one, so the widget tree stays stable.
+    if (spec?.tracks.any(
+          (t) => t.isTranslation && (t.enterFromFraction || t.exitToFraction),
+        ) ??
+        false) {
+      current = FractionalTranslation(
+        translation: Offset(
+          _fractionTweens[AnimatedPropertyType.animatedPropertyTranslationX]
+                  ?.sampleAt(_clockMs) ??
+              0.0,
+          _fractionTweens[AnimatedPropertyType.animatedPropertyTranslationY]
+                  ?.sampleAt(_clockMs) ??
+              0.0,
+        ),
         child: current,
       );
     }

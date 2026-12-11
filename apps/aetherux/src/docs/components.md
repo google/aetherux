@@ -233,7 +233,9 @@ dialect's idiom lowers to the same transition tracks:
     `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`
     in Compose, `.transition(.opacity)` (`.scale`, `.offset`, `.move(edge:)`,
     `.slide`, `.asymmetric(...)`) in SwiftUI, or `AnimatedSwitcher` in Flutter.
-    Entrances also play on the screen's first paint.
+    Entrances also play on the screen's first paint. A percentage translate
+    (`translateY(100%)`, Compose `slideInVertically { it }`, SwiftUI
+    `.move(edge:)`) slides by that fraction of the node's own size.
 *   **Springs**: `spring` is the platform's default spring (Material 3 on
     Android, SwiftUI's on iOS, and the visitor's OS on the web). Use
     `spring(snappy)`, `spring(bouncy)`, `spring(gentle)`, or

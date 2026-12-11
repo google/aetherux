@@ -50,8 +50,12 @@ interface TxTrackJson {
   chg?: number;
   mnt?: number;
   from?: number;
+  /** `1`: `from` is a fraction of the element's own size (a `%` translate). */
+  fromf?: number;
   unm?: number;
   to?: number;
+  /** `1`: `to` is a fraction of the element's own size (a `%` translate). */
+  tof?: number;
   /** `1`: a `bx`/`by` track measured in the bounds root (`BOUNDS_ORIGIN_ROOT`). */
   o?: number;
   /**
@@ -830,7 +834,14 @@ export function startTransitionUnmount(el: HTMLElement): boolean {
   let hasHeight = false;
 
   for (const t of unmTracks) {
-    const to = typeof t.to === 'number' && Number.isFinite(t.to) ? t.to : 0;
+    const raw = typeof t.to === 'number' && Number.isFinite(t.to) ? t.to : 0;
+    // A fraction endpoint is an offset of that fraction of the element's own
+    // (untransformed) border box from its current translate (§17.3).
+    const to = !t.tof
+      ? raw
+      : t.p === 'ty'
+        ? curTransform.ty + raw * (el.offsetHeight || 0)
+        : curTransform.tx + raw * (el.offsetWidth || 0);
     switch (t.p) {
       case 'opacity':
         if (Math.abs(curOpacity - to) > 1e-4) {

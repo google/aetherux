@@ -1088,7 +1088,12 @@ tracks, one track per scalar axis.
    transition: its resolved `layout_style` (opacity, transform, background,
    text color) or, for `BOUNDS_*`, its
    laid-out frame. `SCALE` drives both axes. An unset `enter_from` /
-   `exit_to` is 0.
+   `exit_to` is 0. With `enter_from_fraction` / `exit_to_fraction`, a
+   `TRANSLATION_X/Y` endpoint is instead an offset from the resting
+   translation by that fraction of the node's own laid-out border-box width /
+   height (`translateY(100%)` slides in from one full height below where the
+   node rests, a resting `%` translate included), resolved against the size
+   when it is drawn. Change transitions of the track stay in dp.
 4. **Phases.**
    - *Mount.* When the node becomes visible (it is rendered for the first
      time, including a screen's first paint, or `hidden` turns false), each

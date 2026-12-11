@@ -1436,6 +1436,12 @@ data class TypedAnimationTrack(
   val boundsOrigin: Int = 0,
   /** The track's own `SpringSpec` (§30), `null` when it has none. */
   val spring: SpringFields? = null,
+  /**
+   * `enterFrom` / `exitTo` of a `TRANSLATION_X` / `TRANSLATION_Y` track as a fraction of the node's
+   * own size (§17.3).
+   */
+  val enterFromFraction: Boolean = false,
+  val exitToFraction: Boolean = false,
 ) {
   /** A transition track (§17): never played as a keyframe animation. */
   val isTransition: Boolean
@@ -1526,6 +1532,8 @@ fun UpbNode.animationTracksList(vp: Long): List<TypedAnimationTrack> {
           if (hasAnimationTracksEnterFrom(vp, i)) animationTracksEnterFrom(vp, i) else null,
         animateOnUnmount = animationTracksAnimateOnUnmount(vp, i),
         exitTo = if (hasAnimationTracksExitTo(vp, i)) animationTracksExitTo(vp, i) else null,
+        enterFromFraction = animationTracksEnterFromFraction(vp, i),
+        exitToFraction = animationTracksExitToFraction(vp, i),
         boundsOrigin = animationTracksBoundsOrigin(vp, i),
         spring =
           SpringFields(

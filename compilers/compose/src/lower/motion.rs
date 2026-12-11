@@ -26,7 +26,7 @@
 //! * `tween(durationMillis, delayMillis, easing)` a duration and exact cubic-bezier (Compose's
 //!   and Material's named easings map to their control points); `snap()` no animation.
 
-use crate::ast::{BinOp, CallArg, Expr, LambdaExpr, Stmt};
+use crate::ast::{BinOp, CallArg, Expr, LambdaExpr, LambdaParam, Stmt, UnaryOp};
 use crate::expr::const_fold::{eval_const_float_with_ctx, eval_const_int_with_ctx};
 use crate::expr::{AnimatedValueSpec, ExprLowerContext};
 use crate::lower::styles::find_arg;
@@ -335,30 +335,74 @@ impl VisibilityMotion {
 }
 
 /// `fadeIn() + slideInVertically { 40 }` as endpoints and timings. `exit` reads the `*Out`
-/// family. A slide whose offset depends on the content size (Compose's default, a fraction of
-/// the full height) slides by 24 dp.
+/// family. A slide by a fraction of the content size (`{ it }`, Compose's default `-it / 2`)
+/// slides by that fraction of the node's own size.
 pub fn visibility_motion(expr: &Expr, ctx: &ExprLowerContext, exit: bool) -> VisibilityMotion {
     let mut m = VisibilityMotion::default();
     add_visibility(ctx.resolve_expr(expr), ctx, exit, &mut m);
     m
 }
 
+/// The slide offset of `slideInVertically { ... }` (and the other slides) as a CSS translate
+/// length: a literal lambda (`{ 40 }`) in px, one linear in the lambda's size parameter (`{ it }`,
+/// `{ -it / 2 }`, `{ fullHeight * 3 / 4 }`) as a percentage of the node's own size (§17.3), and
+/// no lambda as Compose's default, half the size toward the start (`-50%`).
 fn lambda_offset(
     args: &[CallArg],
     trailing: Option<&LambdaExpr>,
     name: &str,
     ctx: &ExprLowerContext,
-) -> f64 {
+) -> String {
     // `slideInVertically(animationSpec, initialOffsetY)`: the offset lambda is second.
     let lambda = find_arg(args, name, Some(1))
         .and_then(|e| if let Expr::Lambda(l) = e { Some(l) } else { None })
         .or(trailing);
-    lambda
-        .and_then(|l| match l.body.last() {
-            Some(Stmt::Expr(e)) => eval_const_float_with_ctx(e, ctx),
-            _ => None,
-        })
-        .unwrap_or(24.0)
+    let Some(l) = lambda else { return "-50%".to_string() };
+    let param = match l.params.first() {
+        Some(LambdaParam::Single(p)) => p.as_str(),
+        _ => "it",
+    };
+    match l.body.last() {
+        Some(Stmt::Expr(e)) => {
+            if let Some(f) = size_fraction(e, param, ctx) {
+                format!("{}%", num(f * 100.0))
+            } else {
+                format!("{}px", num(eval_const_float_with_ctx(e, ctx).unwrap_or(24.0)))
+            }
+        }
+        _ => "24px".to_string(),
+    }
+}
+
+/// `expr` as `k * param` (`it`, `-it`, `it / 2`, `fullHeight * 3 / 4`): `Some(k)`, or `None` when
+/// it isn't linear in `param` with constant factors.
+fn size_fraction(expr: &Expr, param: &str, ctx: &ExprLowerContext) -> Option<f64> {
+    // `(it * 0.75f).toInt()`, `(it / 2).roundToInt()`: the conversion keeps the fraction.
+    if let Expr::Call { callee, args, .. } = expr {
+        if args.is_empty() {
+            if let Expr::Member { target, name, .. } = callee.as_ref() {
+                if matches!(name.as_str(), "toInt" | "roundToInt" | "toFloat") {
+                    return size_fraction(target, param, ctx);
+                }
+            }
+        }
+    }
+    match expr {
+        Expr::Ident(n, _) if n == param => Some(1.0),
+        Expr::Unary { op: UnaryOp::Neg, expr, .. } => size_fraction(expr, param, ctx).map(|f| -f),
+        Expr::Unary { op: UnaryOp::Pos, expr, .. } => size_fraction(expr, param, ctx),
+        Expr::Binary { op: BinOp::Mul, left, right, .. } => size_fraction(left, param, ctx)
+            .zip(eval_const_float_with_ctx(right, ctx))
+            .or_else(|| {
+                size_fraction(right, param, ctx).zip(eval_const_float_with_ctx(left, ctx))
+            })
+            .map(|(f, k)| f * k),
+        Expr::Binary { op: BinOp::Div, left, right, .. } => {
+            let k = eval_const_float_with_ctx(right, ctx).filter(|k| *k != 0.0)?;
+            size_fraction(left, param, ctx).map(|f| f / k)
+        }
+        _ => None,
+    }
 }
 
 fn add_visibility(expr: &Expr, ctx: &ExprLowerContext, exit: bool, m: &mut VisibilityMotion) {
@@ -398,14 +442,12 @@ fn add_visibility(expr: &Expr, ctx: &ExprLowerContext, exit: bool, m: &mut Visib
         }
         ("slideInVertically", false) | ("slideOutVertically", true) => {
             let key = if exit { "targetOffsetY" } else { "initialOffsetY" };
-            m.transforms
-                .push(format!("translateY({}px)", num(lambda_offset(args, trailing, key, ctx))));
+            m.transforms.push(format!("translateY({})", lambda_offset(args, trailing, key, ctx)));
             "transform"
         }
         ("slideInHorizontally", false) | ("slideOutHorizontally", true) => {
             let key = if exit { "targetOffsetX" } else { "initialOffsetX" };
-            m.transforms
-                .push(format!("translateX({}px)", num(lambda_offset(args, trailing, key, ctx))));
+            m.transforms.push(format!("translateX({})", lambda_offset(args, trailing, key, ctx)));
             "transform"
         }
         ("expandVertically", false) | ("shrinkVertically", true) => {
@@ -701,5 +743,45 @@ fun MotionScreen() {
             .collect();
         assert!(warnings.iter().any(|m| m.contains("keyframes")), "{warnings:?}");
         assert!(warnings.iter().any(|m| m.contains("slideIn")), "{warnings:?}");
+    }
+
+    #[test]
+    fn content_size_slides_lower_to_percentages() {
+        let src = r#"
+@Composable
+fun Sheet() {
+  var on by remember { mutableStateOf(false) }
+  Column {
+    AnimatedVisibility(visible = on, enter = slideInVertically { it }, exit = slideOutVertically()) {
+      Text("Full")
+    }
+    AnimatedVisibility(visible = on, enter = slideInHorizontally { fullWidth -> -fullWidth / 4 }) {
+      Text("Quarter")
+    }
+    AnimatedVisibility(visible = on, enter = slideInVertically { (it * 0.75f).toInt() }) {
+      Text("Rounded")
+    }
+    Button(onClick = { on = !on }) { Text("Toggle") }
+  }
+}
+"#;
+        let opts = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let tsx = transpile_compose_str_to_tsx(src, Path::new("Sheet.kt"), &opts, &mut sink)
+            .expect("transpiles")
+            .tsx_source;
+        assert!(tsx.contains("enterFrom={{ transform: 'translateY(100%)' }}"), "{tsx}");
+        // Compose's default slide is half the size toward the start.
+        assert!(tsx.contains("exitTo={{ transform: 'translateY(-50%)' }}"), "{tsx}");
+        assert!(tsx.contains("enterFrom={{ transform: 'translateX(-25%)' }}"), "{tsx}");
+        assert!(tsx.contains("enterFrom={{ transform: 'translateY(75%)' }}"), "{tsx}");
+        let bytes = compile_compose_str(src, Path::new("Sheet.kt"), &opts, &mut sink)
+            .expect("compiles");
+        let screen = UIScreen::parse(&bytes).expect("parses");
+        let full = screen.root().children().get(0).expect("full");
+        let ty = full.animation().tracks().get(0).expect("translate y");
+        assert_eq!(ty.property(), P::AnimatedPropertyTranslationY);
+        assert!(ty.enter_from_fraction() && ty.exit_to_fraction());
+        assert_eq!((ty.enter_from(), ty.exit_to()), (1.0, -0.5));
     }
 }

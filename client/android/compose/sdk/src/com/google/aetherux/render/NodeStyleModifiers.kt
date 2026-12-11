@@ -2031,8 +2031,13 @@ internal fun rememberDecoratedNodeModifiers(
           if (canUseLiveX || transitionStates?.translationXDp != null) 0f else layerTxFraction
         val tyFraction =
           if (canUseLiveY || transitionStates?.translationYDp != null) 0f else layerTyFraction
-        if (tx != 0f || txFraction != 0f) translationX = tx * density + txFraction * size.width
-        if (ty != 0f || tyFraction != 0f) translationY = ty * density + tyFraction * size.height
+        // A size-relative mount / unmount slide (§17.3) adds its fraction of the layer's size.
+        val txSlide = transitionStates?.translationXFraction?.value ?: 0f
+        val tySlide = transitionStates?.translationYFraction?.value ?: 0f
+        val txFrac = txFraction + txSlide
+        val tyFrac = tyFraction + tySlide
+        if (tx != 0f || txFrac != 0f) translationX = tx * density + txFrac * size.width
+        if (ty != 0f || tyFrac != 0f) translationY = ty * density + tyFrac * size.height
       }
     } else {
       Modifier

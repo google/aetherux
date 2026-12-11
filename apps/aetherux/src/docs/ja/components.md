@@ -269,7 +269,9 @@ const [query, setQuery] = useState("");
     `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`、
     SwiftUI の `.transition(.opacity)`（`.scale`、`.offset`、`.move(edge:)`、
     `.slide`、`.asymmetric(...)`）、Flutter の `AnimatedSwitcher` を使います。
-    表示のアニメーションは画面の最初の描画でも再生されます。
+    表示のアニメーションは画面の最初の描画でも再生されます。パーセントの移動
+    （`translateY(100%)`、Compose の `slideInVertically { it }`、SwiftUI の
+    `.move(edge:)`）は、ノード自身のサイズのその割合だけスライドします。
 *   **スプリング**: `spring` はプラットフォームのデフォルトのスプリングです
     （Android では Material 3、iOS では SwiftUI、ウェブでは訪問者の OS に
     従います）。CSS では `spring(snappy)`、`spring(bouncy)`、`spring(gentle)`、

@@ -79,8 +79,8 @@ SwiftUI modifiers wrap views from the inside out:
     `.linear(duration:)`, and `.timingCurve(...)` set a curve.
 -   `.transition(.opacity)` (`.scale`, `.offset(x:y:)`, `.move(edge:)`, `.slide`,
     `.push(from:)`, `.asymmetric(insertion:removal:)`, `.combined(with:)`) on a
-    view inside `if` animates its entrance and exit. `.move(edge:)` and `.slide`
-    move 24 points. An entrance also plays on the screen's first paint.
+    view inside `if` animates its entrance and exit. `.move(edge:)`, `.slide`
+    and `.push(from:)` move by the view's full size. An entrance also plays on the screen's first paint.
 -   `withAnimation(.snappy) { expanded.toggle() }`: every view in the same
     `View` whose `.opacity`, `.scaleEffect`, `.rotationEffect`, `.offset`,
     `.background`, or `.foregroundColor` reads a state the block writes

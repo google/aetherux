@@ -39,6 +39,9 @@ fun Transitions() {
     AnimatedVisibility(visible = on, enter = fadeIn(), exit = fadeOut()) {
       Text("Toast")
     }
+    AnimatedVisibility(visible = on, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+      Text("Sheet")
+    }
     Button(onClick = { on = !on }) { Text("Toggle") }
   }
 }

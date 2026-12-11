@@ -3805,6 +3805,12 @@ message AnimationTrack {
   // when the spring does, and a re-targeted track keeps its current velocity.
   // Unset falls back to `AnimationConfig.spring`.
   SpringSpec spring = 13;
+  // `enter_from` / `exit_to` of a TRANSLATION_X / TRANSLATION_Y track as a
+  // fraction of the node's own border-box width / height (CSS
+  // `translateY(100%)`), resolved after layout: 1 slides the node by its full
+  // size (§17.3). Change transitions stay in dp.
+  bool enter_from_fraction = 14;
+  bool exit_to_fraction = 15;
 }
 
 // The platform spring a `SpringSpec` starts from (STATE_SEMANTICS.md §30.1).
