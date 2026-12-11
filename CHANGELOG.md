@@ -27,6 +27,9 @@ tagging.
 
 ### Added
 
+*   Snap points as fractions of the dragged node's size
+    (`snap_fractions_x` / `snap_fractions_y`; JSX `snapPointsX={['0%', '-50%']}`;
+    Compose `updateAnchors(DraggableAnchors { K at size.width * k })`).
 *   Compose `Crossfade` / `AnimatedContent` and Flutter `AnimatedCrossFade`
     animate between content branches with enter and exit transitions.
 *   Physics springs for declarative transitions (`SpringSpec` on

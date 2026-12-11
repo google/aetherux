@@ -22,6 +22,7 @@ import {
   boundedScale,
   parseGestureSpec,
   releaseTarget,
+  resolveSnapPoints,
   transformSettleTarget,
   type GestureSpec,
 } from '../gesture_physics';
@@ -163,8 +164,12 @@ export function setupGestureListeners(
     keyY: string | null,
     vx: number,
     vy: number,
+    dimX = 0,
+    dimY = 0,
   ): number | null => {
     const family = resolvePlatformStyle();
+    const snapX = resolveSnapPoints(spec.sx, spec.fx, dimX);
+    const snapY = resolveSnapPoints(spec.sy, spec.fy, dimY);
     const moves: Array<{key: string; from: number; to: number; v: number}> = [];
     let snapIndex: number | null = null;
     const axes: Array<['x' | 'y', string | null, number]> = [
@@ -175,10 +180,10 @@ export function setupGestureListeners(
       if (!key) continue;
       const from = stateNumber(key, 0);
       const b = axis === 'x' ? spec.bx : spec.by;
-      const points = axis === 'x' ? spec.sx : spec.sy;
+      const points = axis === 'x' ? snapX : snapY;
       const t = releaseTarget(from, v, points, b?.[0], b?.[1], family);
       if (!t) continue;
-      if (t[1] >= 0 && (snapIndex === null || axis === 'x' || !spec.sx?.length)) {
+      if (t[1] >= 0 && (snapIndex === null || axis === 'x' || !snapX?.length)) {
         snapIndex = t[1];
       }
       moves.push({key, from, to: t[0], v});
@@ -695,6 +700,8 @@ export function setupGestureListeners(
           dragKeyY,
           e.type === 'pointerup' ? vx : 0,
           e.type === 'pointerup' ? vy : 0,
+          dragDimX,
+          dragDimY,
         );
       }
       dragSpec = null;

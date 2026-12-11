@@ -122,7 +122,9 @@ incluyan únicamente los glifos referenciados:
     estado (`onDrag={(dx) => setX(dx)}`) admite `dragBounds={{ minX: -600, maxX: 0 }}`
     (al pasar un límite se estira como una banda elástica en las plataformas de
     Apple y se detiene en las demás, o fija `behavior: 'clamp' | 'rubberBand'`),
-    `snapPointsX={[0, -300, -600]}` / `snapPointsY`, `snapIndexKey="page"` y
+    `snapPointsX={[0, -300, -600]}` / `snapPointsY` (o porcentajes del tamaño
+    del propio nodo, medido al empezar el arrastre:
+    `snapPointsX={['0%', '-50%', '-100%']}`), `snapIndexKey="page"` y
     `releaseSpring="spring(snappy)"`. Al soltar, el valor se desliza con la
     inercia propia de la plataforma y vuelve con un resorte al punto de anclaje
     más cercano; `$event.snapIndex` llega a `onDragEnd`.

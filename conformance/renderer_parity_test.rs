@@ -908,6 +908,8 @@ fn parse_c_node_accessors() -> Vec<AccessorEntry> {
                             | "polygon"
                             | "snap_points_x"
                             | "snap_points_y"
+                            | "snap_fractions_x"
+                            | "snap_fractions_y"
                     ) {
                         *last = stripped.to_string();
                         is_count = true;

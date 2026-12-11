@@ -35,8 +35,9 @@ functional prompt.
         transition: 'transform spring, opacity 200ms ease-out' }}`, or
         `spring(snappy|bouncy|gentle)`) instead of hardcoded stiffness/damping
         numbers so each platform uses its native motion. For carousels and
-        photo surfaces, use `onDrag` + `dragBounds` + `snapPointsX`/`Y` +
-        `snapIndexKey` + `releaseSpring="spring"`, and `onPinch` / `onRotate`
+        photo surfaces, use `onDrag` + `dragBounds` + `snapPointsX`/`Y` (dp,
+        or `'-50%'`-style fractions of the node's size) + `snapIndexKey` +
+        `releaseSpring="spring"`, and `onPinch` / `onRotate`
         with `minScale`/`maxScale` and `onPinchEnd`/`onRotateEnd`.
     -   A screen with a collapsing title bar:
         `<CollapsingHeader variant="large" leading><AppBar><Button>Menu</Button><Text>Inbox</Text>...

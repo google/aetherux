@@ -463,6 +463,12 @@ pub fn validate_kotlin_file(
 }
 
 thread_local! {
+    /// How the file being validated sets and uses anchored-draggable states (§31.3).
+    static ANCHOR_USES: std::cell::RefCell<crate::lower::gestures::AnchorUses> =
+        std::cell::RefCell::new(Default::default());
+    /// Whether the `val` being validated is a `remember { AnchoredDraggableState(...) }` whose
+    /// anchors come from the measured size and lower (§31.3).
+    static IN_SIZE_ANCHORED_PROP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static ACTIVE_ICONS_CONFIG: std::cell::RefCell<aether_common::icons_config::IconsConfig> =
         std::cell::RefCell::new(aether_common::icons_config::IconsConfig::default());
 }
@@ -490,6 +496,21 @@ pub fn validate_kotlin_file_with_icons(
         let prev = std::mem::replace(&mut *slot.borrow_mut(), icons_config.clone());
         IconsValidationGuard(prev)
     });
+    let mut anchor_uses = crate::lower::gestures::AnchorUses::default();
+    for decl in &ast.declarations {
+        match decl {
+            TopDecl::Fun(f) => {
+                crate::lower::gestures::collect_update_anchors(&f.body, &mut anchor_uses)
+            }
+            TopDecl::Class(c) => {
+                for m in &c.methods {
+                    crate::lower::gestures::collect_update_anchors(&m.body, &mut anchor_uses);
+                }
+            }
+            _ => {}
+        }
+    }
+    ANCHOR_USES.with(|u| *u.borrow_mut() = anchor_uses);
     // 1. Validate imports (`AE2002`, `AE2003`)
     let mut allowed_symbols: HashSet<String> =
         BUILTIN_UPPERCASE_SYMBOLS.iter().map(|s| (*s).to_string()).collect();
@@ -916,6 +937,22 @@ fn validate_screen_annotation(
     }
 }
 
+/// Whether `val <name> = remember { AnchoredDraggableState(...) }` (no inline anchors) lowers
+/// with anchors from the measured size: `<name>.updateAnchors(...)` with size-multiple anchors
+/// that start at 0 and match the drag's orientation (§31.3).
+fn size_anchored_state_lowers(name: &str, init: &Expr) -> bool {
+    let Expr::Call { callee, trailing_lambda: Some(tl), .. } = init else { return false };
+    if !matches!(callee.as_ref(), Expr::Ident(n, _) if n == "remember" || n == "rememberSaveable") {
+        return false;
+    }
+    ANCHOR_USES.with(|u| {
+        let uses = u.borrow();
+        let ctx = crate::expr::ExprLowerContext::new();
+        crate::lower::gestures::anchored_state(&tl.body, &ctx, uses.anchors.get(name))
+            .is_some_and(|spec| spec.fractions && uses.axis_matches(name, &spec))
+    })
+}
+
 fn validate_fun_decl(
     f: &FunDecl,
     file: &str,
@@ -977,7 +1014,10 @@ fn validate_stmt(
     match stmt {
         Stmt::Prop(p) => {
             if let Some(init) = &p.init {
+                let size_anchored = size_anchored_state_lowers(&p.name, init);
+                let prev = IN_SIZE_ANCHORED_PROP.with(|c| c.replace(size_anchored));
                 validate_expr(init, file, allowed_symbols, in_composable, in_action_handler, sink);
+                IN_SIZE_ANCHORED_PROP.with(|c| c.set(prev));
             }
         }
         Stmt::LocalFun(f) => validate_fun_decl(f, file, allowed_symbols, sink),
@@ -1341,7 +1381,10 @@ fn validate_call(
         if let Some(message) = crate::lower::motion::unsupported_animation(name, args) {
             sink.warning("AE2002", file, span, message);
         }
-        if let Some(message) = crate::lower::gestures::unsupported_gesture(name, args) {
+        let has_size_anchors = IN_SIZE_ANCHORED_PROP.with(|c| c.get());
+        if let Some(message) =
+            crate::lower::gestures::unsupported_gesture(name, args, has_size_anchors)
+        {
             sink.warning("AE2002", file, span, message);
         }
     }

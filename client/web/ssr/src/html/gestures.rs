@@ -30,6 +30,8 @@ pub(crate) fn has_physics(g: &GestureConfigView<'_>) -> bool {
     g.has_bounds()
         || !g.snap_points_x().is_empty()
         || !g.snap_points_y().is_empty()
+        || !g.snap_fractions_x().is_empty()
+        || !g.snap_fractions_y().is_empty()
         || !g.scale_key().is_empty()
         || !g.rotation_key().is_empty()
         || !g.snap_index_key().is_empty()
@@ -37,7 +39,8 @@ pub(crate) fn has_physics(g: &GestureConfigView<'_>) -> bool {
 
 /// The `ae-gesture` JSON of `g`, `None` when it has no physics. Keys: `sk` scale key, `rk`
 /// rotation key, `ik` snap-index key, `bx` / `by` `[min, max]` (null = open), `bb` bounds
-/// behavior, `bc` rubber-band coefficient, `sx` / `sy` snap points, `ms` `[min, max]` scale,
+/// behavior, `bc` rubber-band coefficient, `sx` / `sy` snap points (dp), `fx` / `fy` snap points
+/// as fractions of the element's size, `ms` `[min, max]` scale,
 /// `mr` `[min, max]` rotation, `tb` transform behavior, `sp` `{material, apple}` release springs
 /// as `[k, ζ, m, rest]`.
 pub(crate) fn gesture_json(g: &GestureConfigView<'_>) -> Option<String> {
@@ -77,6 +80,12 @@ pub(crate) fn gesture_json(g: &GestureConfigView<'_>) -> Option<String> {
     }
     if !g.snap_points_y().is_empty() {
         m.insert("sy".into(), points(g.snap_points_y()));
+    }
+    if !g.snap_fractions_x().is_empty() {
+        m.insert("fx".into(), points(g.snap_fractions_x()));
+    }
+    if !g.snap_fractions_y().is_empty() {
+        m.insert("fy".into(), points(g.snap_fractions_y()));
     }
     if g.has_min_scale() || g.has_max_scale() {
         m.insert(
@@ -170,5 +179,17 @@ mod tests {
         // Snappy: Material k 1400, Apple `.snappy` ζ 0.85.
         assert_eq!(v["sp"]["material"][0], 1400.0);
         assert_eq!(v["sp"]["apple"][1], 0.85);
+    }
+
+    #[test]
+    fn snap_fractions_alone_are_physics() {
+        let mut g = GestureConfig::new();
+        g.set_drag_y_key("y");
+        g.snap_fractions_y_mut().push(0.0);
+        g.snap_fractions_y_mut().push(-0.5);
+        let json = gesture_json(&g.as_view()).expect("physics");
+        let v: serde_json::Value = serde_json::from_str(&json).expect("json");
+        assert_eq!(v["fy"], serde_json::json!([0.0, -0.5]));
+        assert!(v.get("fx").is_none() && v.get("sy").is_none());
     }
 }

@@ -1644,15 +1644,36 @@ impl RenderSession {
     /// A whole drag on a node with bounds or snap points (§31): each keyed axis moves from its
     /// value at gesture start by the drag, within its bounds, then settles where the release
     /// comes to rest. Headless replay shows the settled value. Returns whether it applied.
-    fn settle_physics_drag(&self, node: UINodeView<'_>, coords: GestureCoords) -> bool {
+    fn settle_physics_drag(
+        &self,
+        node: UINodeView<'_>,
+        handle: NodeHandle,
+        coords: GestureCoords,
+    ) -> bool {
         use aether_common::gestures;
         let g = node.gesture();
         let b = g.bounds();
         let opt = |has: bool, v: f32| has.then_some(f64::from(v));
         let (min_x, max_x) = (opt(b.has_min_x(), b.min_x()), opt(b.has_max_x(), b.max_x()));
         let (min_y, max_y) = (opt(b.has_min_y(), b.min_y()), opt(b.has_max_y(), b.max_y()));
-        let snap_x: Vec<f64> = g.snap_points_x().iter().map(f64::from).collect();
-        let snap_y: Vec<f64> = g.snap_points_y().iter().map(f64::from).collect();
+        let frac_x: Vec<f64> = g.snap_fractions_x().iter().map(f64::from).collect();
+        let frac_y: Vec<f64> = g.snap_fractions_y().iter().map(f64::from).collect();
+        // Fraction snap points resolve against the node's laid-out size (§31.3).
+        let (w_dp, h_dp) = if frac_x.is_empty() && frac_y.is_empty() {
+            (0.0, 0.0)
+        } else {
+            self.node_size_dp(handle).unwrap_or((0.0, 0.0))
+        };
+        let snap_x = gestures::resolve_snap_points(
+            &g.snap_points_x().iter().map(f64::from).collect::<Vec<_>>(),
+            &frac_x,
+            w_dp,
+        );
+        let snap_y = gestures::resolve_snap_points(
+            &g.snap_points_y().iter().map(f64::from).collect::<Vec<_>>(),
+            &frac_y,
+            h_dp,
+        );
         let has_bounds = min_x.is_some() || max_x.is_some() || min_y.is_some() || max_y.is_some();
         if !has_bounds && snap_x.is_empty() && snap_y.is_empty() {
             return false;
@@ -1678,7 +1699,7 @@ impl RenderSession {
                 hi,
                 behavior,
                 coefficient,
-                // Headless: no layout is measured, so the band uses the bounds' span.
+                // Headless: the band uses the bounds' span (fraction snap points use the frame).
                 None,
                 family,
             );
@@ -1703,6 +1724,22 @@ impl RenderSession {
             let _ = self.viewport.apply_state_float_handles(index_key.to_string(), i as f64);
         }
         applied
+    }
+
+    /// The laid-out size of the node `handle` in dp: its border box from the scene's paint
+    /// metadata (every laid-out node), else its hit region or accessibility node.
+    fn node_size_dp(&self, handle: NodeHandle) -> Option<(f64, f64)> {
+        let scene = self.render_scene().ok()?;
+        let density = f64::from(self.options.density.max(0.1));
+        let painted = scene
+            .paint_meta
+            .as_deref()
+            .and_then(|m| m.nodes.iter().find(|n| n.handle == handle).map(|n| n.border_box));
+        let rect = painted
+            .or_else(|| scene.hit_regions.iter().find(|r| r.node_handle == handle).map(|r| r.rect))
+            .or_else(|| scene.a11y_nodes.iter().find(|a| a.node_handle == handle).map(|a| a.rect))?;
+        let [l, t, r, b] = rect;
+        Some((f64::from(r - l) / density, f64::from(b - t) / density))
     }
 
     /// A whole drag released at `(vx, vy)` dp/s (§31.3): `fling x0 y0 x1 y1 vx vy`.
@@ -1926,7 +1963,7 @@ impl RenderSession {
                     return Ok(false);
                 }
                 let mut fired = false;
-                if node.has_gesture() && self.settle_physics_drag(node, coords) {
+                if node.has_gesture() && self.settle_physics_drag(node, h, coords) {
                     fired = true;
                 } else if node.has_gesture() {
                     let g = node.gesture();

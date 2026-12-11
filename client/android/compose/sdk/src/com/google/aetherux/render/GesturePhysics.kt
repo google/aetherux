@@ -33,6 +33,9 @@ internal data class GesturePhysicsSpec(
   val coefficient: Float? = null,
   val snapX: List<Float> = emptyList(),
   val snapY: List<Float> = emptyList(),
+  /** Snap points as fractions of the node's width / height (§31.3). */
+  val snapFractionsX: List<Float> = emptyList(),
+  val snapFractionsY: List<Float> = emptyList(),
   val releaseSpring: SpringFields? = null,
   val snapIndexKey: String? = null,
   val scaleKey: String? = null,
@@ -45,7 +48,20 @@ internal data class GesturePhysicsSpec(
 ) {
   /** Whether a release can move the drag keys (bounds or snap points). */
   val settlesOnRelease: Boolean
-    get() = hasBounds || snapX.isNotEmpty() || snapY.isNotEmpty()
+    get() =
+      hasBounds ||
+        snapX.isNotEmpty() ||
+        snapY.isNotEmpty() ||
+        snapFractionsX.isNotEmpty() ||
+        snapFractionsY.isNotEmpty()
+
+  /** The x snap points for a node [widthDp] wide (§31.3): dp points, then fractions × width. */
+  fun resolvedSnapX(widthDp: Float): List<Float> =
+    GesturePhysics.resolveSnapPoints(snapX, snapFractionsX, widthDp)
+
+  /** The y snap points for a node [heightDp] tall. */
+  fun resolvedSnapY(heightDp: Float): List<Float> =
+    GesturePhysics.resolveSnapPoints(snapY, snapFractionsY, heightDp)
 
   /** The release spring (§31.3): the authored one, else the platform default. */
   fun releaseParams(apple: Boolean = false): SpringMath.Params =
@@ -108,6 +124,8 @@ internal fun UpbNode.gesturePhysicsSpec(vp: Long): GesturePhysicsSpec? {
   if (!isValid) return null
   val snapX = List(gestureSnapPointsXCount(vp)) { gestureSnapPointsX(vp, it) }
   val snapY = List(gestureSnapPointsYCount(vp)) { gestureSnapPointsY(vp, it) }
+  val fracX = List(gestureSnapFractionsXCount(vp)) { gestureSnapFractionsX(vp, it) }
+  val fracY = List(gestureSnapFractionsYCount(vp)) { gestureSnapFractionsY(vp, it) }
   val minX = if (hasGestureBoundsMinX(vp)) gestureBoundsMinX(vp) else null
   val maxX = if (hasGestureBoundsMaxX(vp)) gestureBoundsMaxX(vp) else null
   val minY = if (hasGestureBoundsMinY(vp)) gestureBoundsMinY(vp) else null
@@ -120,6 +138,8 @@ internal fun UpbNode.gesturePhysicsSpec(vp: Long): GesturePhysicsSpec? {
     !hasBounds &&
       snapX.isEmpty() &&
       snapY.isEmpty() &&
+      fracX.isEmpty() &&
+      fracY.isEmpty() &&
       scaleKey == null &&
       rotationKey == null &&
       snapIndexKey == null
@@ -138,6 +158,8 @@ internal fun UpbNode.gesturePhysicsSpec(vp: Long): GesturePhysicsSpec? {
       else null,
     snapX = snapX,
     snapY = snapY,
+    snapFractionsX = fracX,
+    snapFractionsY = fracY,
     releaseSpring =
       SpringFields(
         preset = gestureReleaseSpringPreset(vp),
@@ -241,6 +263,16 @@ internal object GesturePhysics {
     val fc = MATERIAL_SCROLL_FRICTION * MATERIAL_PHYSICAL_COEFF
     val l = ln(MATERIAL_INFLEXION * abs(velocity) / fc)
     return sign(velocity) * fc * exp(decel / (decel - 1.0) * l)
+  }
+
+  /**
+   * The snap points of one axis (§31.3): [points] (dp), then each of [fractions] times [size],
+   * the node's size along the axis measured at drag start (0 when not finite and positive).
+   */
+  fun resolveSnapPoints(points: List<Float>, fractions: List<Float>, size: Float): List<Float> {
+    if (fractions.isEmpty()) return points
+    val dim = if (size.isFinite() && size > 0f) size else 0f
+    return points + fractions.map { it * dim + 0f }
   }
 
   /** The index of the snap point nearest [value] (ties: lower index), or -1. */

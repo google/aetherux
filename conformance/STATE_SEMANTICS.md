@@ -2114,10 +2114,16 @@ each in both platform families. The family is the client's spring family
    family's fling decay: Android's spline-based decay
    (`ViewConfiguration` scroll friction 0.015) in the Material family,
    UIScrollView's normal deceleration rate (0.998 per ms) in the Apple family.
+   - An axis's snap points are its `snap_points_x` / `snap_points_y` (dp)
+     followed by its `snap_fractions_x` / `snap_fractions_y`, each times the
+     node's laid-out width / height measured when the drag starts (a size that
+     is not positive counts as 0; headless replay uses the node's frame). The
+     index counts in that order.
    - With snap points, the target is the snap point nearest the projection
      clamped to the bounds (ties go to the lower index). Its index is written
-     to `snap_index_key` at release (from `snap_points_x` when it is set, else
-     `snap_points_y`) and is `$event.snapIndex` for `onDragEnd` / `onSwipe`.
+     to `snap_index_key` at release (from the x snap points when the x axis has
+     any, else the y snap points) and is `$event.snapIndex` for `onDragEnd` /
+     `onSwipe`.
    - Without snap points, a value past a limit returns to that limit; a value
      within bounds stays where it was released.
    - The value moves to its target on `release_spring` (unset: the platform

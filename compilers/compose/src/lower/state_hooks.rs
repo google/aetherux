@@ -42,6 +42,9 @@ pub struct ExtractedHooks {
     pub handle_vars: BTreeMap<String, (String, String)>,
     /// `remember { AnchoredDraggableState(...) }` states by name (§31.3).
     pub anchored: BTreeMap<String, crate::lower::gestures::AnchoredSpec>,
+    /// `state.updateAnchors(DraggableAnchors { ... })` lambdas by state name, for anchored states
+    /// whose anchors are multiples of the measured size (§31.3).
+    pub size_anchors: crate::lower::gestures::AnchorUses,
     /// `TopAppBarDefaults.<x>ScrollBehavior()` values by name (§13): a `Scaffold` whose top bar
     /// passes one lowers to a collapsing header.
     pub top_bar_behaviors: BTreeMap<String, crate::lower::collapsing_header::TopBarBehavior>,
@@ -165,6 +168,9 @@ pub fn extract_hooks_from_stmts(
     mut top_level: bool,
 ) {
     let is_root = top_level;
+    if is_root {
+        crate::lower::gestures::collect_update_anchors(stmts, &mut hooks.size_anchors);
+    }
     for stmt in stmts {
         if top_level
             && crate::lower::components::try_apply_composable_local_mutation(stmt, ctx, hooks)
@@ -585,7 +591,14 @@ pub fn process_composable_prop(
                     });
                     let trailing_lambda = derived_lambda.or(trailing_lambda.as_deref());
                     if let Some(tl) = trailing_lambda {
-                        if let Some(spec) = crate::lower::gestures::anchored_state(&tl.body, ctx) {
+                        let size_anchors = hooks.size_anchors.anchors.get(&prop.name).cloned();
+                        if let Some(spec) = crate::lower::gestures::anchored_state(
+                            &tl.body,
+                            ctx,
+                            size_anchors.as_ref(),
+                        )
+                        .filter(|s| hooks.size_anchors.axis_matches(&prop.name, s))
+                        {
                             crate::lower::gestures::declare_anchored_state(
                                 &prop.name, &spec, ctx, hooks,
                             );

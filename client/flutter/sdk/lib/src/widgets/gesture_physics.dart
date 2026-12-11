@@ -32,6 +32,8 @@ final class GesturePhysicsSpec {
     this.coefficient,
     this.snapX = const <double>[],
     this.snapY = const <double>[],
+    this.snapFractionsX = const <double>[],
+    this.snapFractionsY = const <double>[],
     this.springPreset = 0,
     this.springStiffness,
     this.springDampingRatio,
@@ -55,6 +57,10 @@ final class GesturePhysicsSpec {
   final double? coefficient;
   final List<double> snapX;
   final List<double> snapY;
+
+  /// Snap points as fractions of the node's width / height (§31.3).
+  final List<double> snapFractionsX;
+  final List<double> snapFractionsY;
   final int springPreset;
   final double? springStiffness;
   final double? springDampingRatio;
@@ -75,7 +81,20 @@ final class GesturePhysicsSpec {
 
   /// Whether a release can move the drag keys (bounds or snap points).
   bool get settlesOnRelease =>
-      hasBounds || snapX.isNotEmpty || snapY.isNotEmpty;
+      hasBounds ||
+      snapX.isNotEmpty ||
+      snapY.isNotEmpty ||
+      snapFractionsX.isNotEmpty ||
+      snapFractionsY.isNotEmpty;
+
+  /// The x snap points for a node [width] wide (§31.3): dp points, then
+  /// fractions × width.
+  List<double> resolvedSnapX(double width) =>
+      GesturePhysics.resolveSnapPoints(snapX, snapFractionsX, width);
+
+  /// The y snap points for a node [height] tall.
+  List<double> resolvedSnapY(double height) =>
+      GesturePhysics.resolveSnapPoints(snapY, snapFractionsY, height);
 
   /// Whether the node pinches or rotates.
   bool get hasPinchOrRotation => scaleKey.isNotEmpty || rotationKey.isNotEmpty;
@@ -117,6 +136,14 @@ final class GesturePhysicsSpec {
       snapY: List<double>.generate(
         node.gestureSnapPointsYCount(vp),
         (i) => node.gestureSnapPointsY(vp, i),
+      ),
+      snapFractionsX: List<double>.generate(
+        node.gestureSnapFractionsXCount(vp),
+        (i) => node.gestureSnapFractionsX(vp, i),
+      ),
+      snapFractionsY: List<double>.generate(
+        node.gestureSnapFractionsYCount(vp),
+        (i) => node.gestureSnapFractionsY(vp, i),
       ),
       springPreset: node.gestureReleaseSpringPreset(vp),
       springStiffness: opt(
@@ -168,6 +195,21 @@ final class GesturePhysicsSpec {
 /// clamp and project with the Android spline decay `ClampingScrollSimulation`
 /// models.
 abstract final class GesturePhysics {
+  /// The snap points of one axis (§31.3): [points] (dp), then each of
+  /// [fractions] times [size], the node's size along the axis measured at drag
+  /// start (0 when not finite and positive).
+  static List<double> resolveSnapPoints(
+    List<double> points,
+    List<double> fractions,
+    double size,
+  ) {
+    if (fractions.isEmpty) {
+      return points;
+    }
+    final dim = size.isFinite && size > 0 ? size : 0.0;
+    return [...points, for (final f in fractions) f * dim + 0.0];
+  }
+
   static const int clamp = 2;
   static const int rubberBand = 3;
   static const double defaultRubberBandCoefficient = 0.55;

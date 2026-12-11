@@ -42,6 +42,9 @@ export interface GestureSpec {
   bc?: number;
   sx?: number[];
   sy?: number[];
+  /** Snap points as fractions of the element's width / height (§31.3). */
+  fx?: number[];
+  fy?: number[];
   ms?: [number | null, number | null];
   /** `[min_rotation, max_rotation]`, degrees. */
   mr?: [number | null, number | null];
@@ -59,6 +62,21 @@ export function parseGestureSpec(text: string | null): GestureSpec | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The snap points of one axis (§31.3), in px: the dp points, then each
+ * fraction times the element's size along the axis measured at drag start.
+ * `undefined` when the axis has none.
+ */
+export function resolveSnapPoints(
+  points: number[] | undefined,
+  fractions: number[] | undefined,
+  size: number,
+): number[] | undefined {
+  if (!fractions?.length) return points;
+  const dim = Number.isFinite(size) && size > 0 ? size : 0;
+  return [...(points ?? []), ...fractions.map((f) => f * dim + 0)];
 }
 
 /** Whether `behavior` is a rubber band in `family` (§31.2). */

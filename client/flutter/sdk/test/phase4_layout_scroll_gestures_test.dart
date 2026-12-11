@@ -981,6 +981,21 @@ void main() {
           expect(got, closeTo(want, d(tol['projection'])), reason: '$c $name');
         }
       }
+      final fractionCases = v['snap_fractions']! as List<Object?>;
+      expect(fractionCases, isNotEmpty);
+      for (final raw in fractionCases) {
+        final c = raw! as Map<String, Object?>;
+        List<double> nums(String k) => (c[k]! as List<Object?>).map(d).toList();
+        expect(
+          GesturePhysics.resolveSnapPoints(
+            nums('points'),
+            nums('fractions'),
+            d(c['size']),
+          ),
+          nums('expected'),
+          reason: '$c',
+        );
+      }
       for (final raw in v['release']! as List<Object?>) {
         final c = raw! as Map<String, Object?>;
         final points = (c['snap_points']! as List<Object?>).map(d).toList();

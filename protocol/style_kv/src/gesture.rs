@@ -25,7 +25,8 @@ use layout_rust_proto::{BoundsBehavior, GestureConfigMut};
 pub const DRAG_BOUNDS_ACCEPTS: &str = "an object of literal numbers `{ minX, maxX, minY, maxY }`, \
      optionally with `behavior: 'clamp' | 'rubberBand' | 'platform'` and `rubberBandCoefficient`";
 /// What `snapPointsX` / `snapPointsY` accept.
-pub const SNAP_POINTS_ACCEPTS: &str = "an array of literal numbers (dp), e.g. `[0, -300, -600]`";
+pub const SNAP_POINTS_ACCEPTS: &str = "an array of literal numbers (dp), e.g. `[0, -300, -600]`, \
+     or of percentages of the node's size, e.g. `['0%', '-50%', '-100%']` (not mixed)";
 /// What `releaseSpring` accepts.
 pub const RELEASE_SPRING_ACCEPTS: &str =
     "`spring`, `spring(snappy | bouncy | gentle)`, or `spring(stiffness, dampingRatio[, mass])`";
@@ -111,11 +112,31 @@ pub fn apply_drag_bounds(g: &mut GestureConfigMut<'_>, b: &BoundsDecl) {
     }
 }
 
-/// Parses `snapPointsX` / `snapPointsY`: a non-empty array of finite numbers.
-pub fn parse_snap_points(json: &str) -> Result<Vec<f32>, ()> {
+/// Snap points as authored: dp, or fractions of the node's size along the axis.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SnapPoints {
+    /// `[0, -300]`: logical dp (`snap_points_x` / `snap_points_y`).
+    Dp(Vec<f32>),
+    /// `['0%', '-50%']`: fractions of the laid-out size (`snap_fractions_x` / `_y`).
+    Fractions(Vec<f32>),
+}
+
+/// A `'50%'` / `'-12.5%'` string as a fraction (`0.5`, `-0.125`).
+fn percent(v: &serde_json::Value) -> Option<f32> {
+    let n: f64 = v.as_str()?.trim().strip_suffix('%')?.trim().parse().ok()?;
+    n.is_finite().then(|| (n / 100.0) as f32)
+}
+
+/// Parses `snapPointsX` / `snapPointsY`: a non-empty array of finite numbers (dp), or of
+/// percentage strings (fractions of the node's size). Mixing the two is rejected.
+pub fn parse_snap_points(json: &str) -> Result<SnapPoints, ()> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|_| ())?;
     let arr = v.as_array().filter(|a| !a.is_empty()).ok_or(())?;
-    arr.iter().map(|v| finite(v).ok_or(())).collect()
+    if arr.iter().all(|v| v.is_string()) {
+        let fractions = arr.iter().map(|v| percent(v).ok_or(())).collect::<Result<_, _>>();
+        return fractions.map(SnapPoints::Fractions);
+    }
+    arr.iter().map(|v| finite(v).ok_or(())).collect::<Result<_, _>>().map(SnapPoints::Dp)
 }
 
 /// Parses `releaseSpring`: a spring timing (`spring(bouncy)`), or a bare preset name (`bouncy`).
@@ -166,14 +187,25 @@ pub fn apply_gesture_attr(
         },
         "snapPointsX" | "snapPointsY" => match parse_snap_points(value) {
             Ok(points) => {
-                let mut list = if name == "snapPointsX" {
-                    g.snap_points_x_mut()
-                } else {
-                    g.snap_points_y_mut()
+                let x = name == "snapPointsX";
+                // The other list is cleared so a re-applied attribute replaces, never merges.
+                let (values, fractions) = match points {
+                    SnapPoints::Dp(v) => (v, false),
+                    SnapPoints::Fractions(v) => (v, true),
                 };
-                list.clear();
-                for p in points {
-                    list.push(p);
+                for clear_fractions in [false, true] {
+                    let mut list = match (x, clear_fractions) {
+                        (true, false) => g.snap_points_x_mut(),
+                        (true, true) => g.snap_fractions_x_mut(),
+                        (false, false) => g.snap_points_y_mut(),
+                        (false, true) => g.snap_fractions_y_mut(),
+                    };
+                    list.clear();
+                    if clear_fractions == fractions {
+                        for p in &values {
+                            list.push(*p);
+                        }
+                    }
                 }
                 StyleKvOutcome::Typed
             }
@@ -281,8 +313,26 @@ mod tests {
             apply_gesture_attr(&mut m, "releaseSpring", "ease-out"),
             Some(StyleKvOutcome::Rejected { .. })
         ));
+        assert_eq!(
+            apply_gesture_attr(&mut m, "snapPointsY", "[\"0%\", \"-50%\", \"-100%\"]"),
+            Some(StyleKvOutcome::Typed)
+        );
+        assert!(matches!(
+            apply_gesture_attr(&mut m, "snapPointsY", "[0, \"50%\"]"),
+            Some(StyleKvOutcome::Rejected { .. })
+        ));
+        assert!(matches!(
+            apply_gesture_attr(&mut m, "snapPointsY", "[\"half\"]"),
+            Some(StyleKvOutcome::Rejected { .. })
+        ));
+        // dp -> percent -> dp on one axis replaces each time.
+        assert_eq!(apply_gesture_attr(&mut m, "snapPointsX", "[\"0%\", \"100%\"]"), Some(StyleKvOutcome::Typed));
+        assert_eq!(apply_gesture_attr(&mut m, "snapPointsX", "[0, -300, -600]"), Some(StyleKvOutcome::Typed));
         assert_eq!(apply_gesture_attr(&mut m, "onTap", "x"), None);
         assert_eq!(g.snap_points_x().len(), 3);
+        assert!(g.snap_fractions_x().is_empty());
+        assert!(g.snap_points_y().is_empty());
+        assert_eq!(g.snap_fractions_y().iter().collect::<Vec<_>>(), vec![0.0, -0.5, -1.0]);
         assert_eq!(g.release_spring().preset(), SpringPreset::Bouncy);
         assert_eq!(g.max_scale(), 4.0);
         assert_eq!(parse_release_spring("snappy").unwrap().preset, 2);
