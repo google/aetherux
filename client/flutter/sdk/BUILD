@@ -172,6 +172,7 @@ dart_library(
         "lib/src/widgets/auth_offline_telemetry.dart",
         "lib/src/widgets/cached_image.dart",
         "lib/src/widgets/catalog_icon_data.dart",
+        "lib/src/widgets/collapsing_header.dart",
         "lib/src/widgets/fonts.dart",
         "lib/src/widgets/form_components.dart",
         "lib/src/widgets/gesture_physics.dart",
