@@ -20,12 +20,12 @@ layout: "default"
 
 **Verify, repair, and embed AI-generated UI—natively.**
 
-Aether compiles Jetpack Compose, SwiftUI, React (JSX), Flutter, and A2UI in
-pure Rust for a sub-100 ms verification loop. Use it headlessly to render,
-accessibility-audit, and pixel-fit AI-generated UI—ahead of time in your IDE or
-inline at request time—or embed live server-generated UI inside an untrusted
-capability sandbox using real native controls on Android, iOS, Web, Flutter,
-and React Native.
+Models write their best UI in languages they already know—Jetpack Compose,
+SwiftUI, React (JSX), and Flutter—rather than custom schemas or DSLs. Aether
+compiles all four in pure Rust, with no Xcode, Gradle, emulator, or browser, so
+you can **verify and pixel-fit screens in your IDE** or **embed live
+LLM-generated UI inside a native capability sandbox** (no `WebView`) on
+Android, iOS, Web, Flutter, and React Native.
 
 ![Animated progression of a Jetpack Compose EV charging card from a zero-shot agent draft (64.3% exact pixels), to mechanical aether_fix and aether_fit tuning with zero model tokens (88.3% exact, 93.5% fit), to the final verified UI (99.0% aligned match)](/images/docs/hero_mcp_fit.gif)
 
@@ -34,18 +34,14 @@ and React Native.
 *   **[Verify AI-generated UI](mcp)** *(no Aether runtime required)*: Connect
     `npx -y @aetherux/mcp`—or run Aether inline on your server—to compile,
     render, audit accessibility (WCAG AA contrast, `48x48 dp` tap targets,
-    screen-reader labels, `2x` large text, RTL), and pixel-fit Compose,
-    SwiftUI, React, or Flutter components with zero model tokens for mechanical
-    fixes.
+    screen-reader labels, `2x` large text, RTL), and pixel-fit new AI-generated
+    Compose, SwiftUI, React, or Flutter screens with zero model tokens for
+    mechanical fixes.
 *   **[Embed AI-generated UI](quickstart)** *(`2.4 to 3.3 MB` mobile,
-    under `8 kB` web)*: Compile request-time LLM UI in **any authoring
-    format**—Compose, SwiftUI, JSX, Flutter, or [A2UI](a2ui)—into data-only
-    `.pb` payloads (`no WebView, no eval`) confined inside an untrusted
-    capability sandbox in your Android, iOS, Web, Flutter, or React Native app.
-*   **[Build a new app](multiplatform_apps)**: Author screens once in Compose,
-    SwiftUI, JSX, or Flutter (`aether init`), preview across platforms in
-    Aether Studio and on your phone, and ship native releases with offline
-    bundles, experiments, and SSE live updates.
+    under `8 kB` web)*: Compile request-time LLM-generated Compose, SwiftUI,
+    JSX, or Flutter (plus [A2UI](a2ui) for interop) into a data-only binary IR
+    (`no WebView, no eval`) confined inside an untrusted capability sandbox in
+    your Android, iOS, Web, Flutter, or React Native app.
 
 ## Supported platforms
 
@@ -77,3 +73,5 @@ forms, theming, and internationalization in your preferred dialect:
     [Why Aether](why).
 *   Check supported language constructs and lean mobile builds in
     [Dialect differences and lean mode](compatibility).
+*   Prototyping a greenfield multiplatform app? Scaffold and preview one with
+    `aether init` in [Create and preview an app](multiplatform_apps).
