@@ -1335,7 +1335,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                     "downTo" | "step" | "or" | "and" | "xor" | "shl" | "shr" | "ushr" | "zip"
                     | "orElse" | "eq" | "neq" | "ne" | "gt" | "gte" | "ge" | "lt" | "lte"
                     | "le" | "plus" | "minus" | "times" | "div" | "rem" | "at" | "field"
-                    | "matches" | "provides" | "providesDefault" => {
+                    | "matches" | "provides" | "providesDefault" | "togetherWith" | "using" => {
                         let fn_name = word.clone();
                         let span = self.advance().span;
                         let right = self.parse_range();

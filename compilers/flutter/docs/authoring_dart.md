@@ -147,6 +147,7 @@ like their static counterparts and animate natively with their `duration:` and
 `curve:`. `Curves.*` and `Easing.*` compile to their exact cubic-beziers; the
 elastic and bounce curves, which no bezier draws, run as the platform's bouncy
 spring (an `AE2002` warning). `AnimatedSwitcher` fades its child in and out.
+`AnimatedCrossFade` with a literal `duration:` fades the incoming child in.
 
 ## 4. Material Icons & Custom Vector Graphics (`Icon` & `CustomPaint`)
 

@@ -110,7 +110,9 @@ import.
     `Modifier.animateContentSize()` animates the size, and
     `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`
     animates entrances and exits (an entrance also plays on the screen's first
-    paint). Specs without a declarative equivalent (`keyframes`,
+    paint). `Crossfade` and `AnimatedContent` (`transitionSpec = { enter
+    togetherWith exit }`) fade in the new branch when their content is a
+    single `if` / `else if` / `when`; the outgoing branch is removed at once. Specs without a declarative equivalent (`keyframes`,
     `infiniteRepeatable`) are `AE2002` warnings.
 -   **Video, audio & sandboxed webviews**: Use stock Media3 `ExoPlayer` with
     `PlayerSurface(player = exoPlayer)` (chromeless) or

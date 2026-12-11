@@ -27,6 +27,8 @@ tagging.
 
 ### Added
 
+*   Compose `Crossfade` / `AnimatedContent` and Flutter `AnimatedCrossFade`
+    animate between content branches with enter and exit transitions.
 *   Physics springs for declarative transitions (`SpringSpec` on
     `AnimationTrack.spring` and `AnimationConfig.spring`, STATE_SEMANTICS.md
     §30). Presets resolve per platform: Material 3 motion scheme springs on

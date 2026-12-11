@@ -349,7 +349,8 @@ fn lambda_offset(
     name: &str,
     ctx: &ExprLowerContext,
 ) -> f64 {
-    let lambda = find_arg(args, name, Some(0))
+    // `slideInVertically(animationSpec, initialOffsetY)`: the offset lambda is second.
+    let lambda = find_arg(args, name, Some(1))
         .and_then(|e| if let Expr::Lambda(l) = e { Some(l) } else { None })
         .or(trailing);
     lambda
@@ -372,7 +373,9 @@ fn add_visibility(expr: &Expr, ctx: &ExprLowerContext, exit: bool, m: &mut Visib
         Expr::Call { trailing_lambda, .. } => trailing_lambda.as_deref(),
         _ => None,
     };
-    let spec = find_arg(args, "animationSpec", None)
+    // Every enter / exit transition takes `animationSpec` first (`fadeIn(tween(150))`);
+    // `motion_of_spec` ignores a first argument that is not a spec.
+    let spec = find_arg(args, "animationSpec", Some(0))
         .and_then(|s| motion_of_spec(s, ctx))
         .unwrap_or_else(|| AnimatedValueSpec::spring("spring"));
     let property = match (name, exit) {
@@ -479,6 +482,66 @@ pub fn unsupported_animation(callee: &str, args: &[CallArg]) -> Option<String> {
             }
             None
         }
+        "AnimatedContent" => {
+            let Some(Expr::Lambda(l)) = find_arg(args, "transitionSpec", None) else {
+                return None;
+            };
+            let Some((enter, _exit)) = split_together_with(&l.body) else {
+                return Some(
+                    "`AnimatedContent` transitionSpec is not `enter togetherWith exit`; branches \
+                     switch without a transition."
+                        .to_string(),
+                );
+            };
+            let mut unknown = Vec::new();
+            collect_unknown_visibility(&enter, false, &mut unknown);
+            (!unknown.is_empty()).then(|| {
+                format!(
+                    "`AnimatedContent` enter transition `{}` has no declarative equivalent and is \
+                     skipped. Use fade, scale, slide and expand transitions.",
+                    unknown.join("`, `")
+                )
+            })
+        }
+        "Crossfade" => {
+            let spec = find_arg(args, "animationSpec", None)?;
+            if motion_of_spec(spec, &ctx).is_some() || !matches!(spec, Expr::Call { .. }) {
+                return None;
+            }
+            Some(format!(
+                "`Crossfade` animationSpec `{}` has no declarative equivalent; branches fade in \
+                 with the platform default spring. Use `spring(...)`, `tween(...)` or `snap()`.",
+                callee_name(spec).unwrap_or("?")
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// `enter togetherWith exit` from an `AnimatedContent` `transitionSpec` body: its last
+/// expression, looking through `using SizeTransform(...)` and taking the first branch of an
+/// `if` / `when` that picks a spec per direction.
+pub fn split_together_with(stmts: &[Stmt]) -> Option<(Expr, Expr)> {
+    fn from_expr(e: &Expr) -> Option<(Expr, Expr)> {
+        match e {
+            Expr::Call { callee, args, .. } => match callee.as_ref() {
+                Expr::Member { target, name, .. } if name == "togetherWith" => {
+                    Some((target.as_ref().clone(), args.first()?.value.clone()))
+                }
+                Expr::Member { target, name, .. } if name == "using" => from_expr(target),
+                _ => None,
+            },
+            Expr::IfExpr { then_branch, .. } => split_together_with(then_branch),
+            Expr::WhenExpr { branches, .. } => {
+                branches.iter().find_map(|b| split_together_with(&b.body))
+            }
+            _ => None,
+        }
+    }
+    match stmts.last()? {
+        Stmt::Expr(e) | Stmt::Return { value: Some(e), .. } => from_expr(e),
+        Stmt::If { then_branch, .. } => split_together_with(then_branch),
+        Stmt::When { branches, .. } => branches.iter().find_map(|b| split_together_with(&b.body)),
         _ => None,
     }
 }

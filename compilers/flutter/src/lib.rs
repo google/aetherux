@@ -3684,6 +3684,60 @@ class _SheetPageState extends State<SheetPage> {
     }
 
     #[test]
+    fn animated_cross_fade_fades_each_child_on_switch() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class Fader extends StatefulWidget {
+  const Fader({super.key});
+  @override
+  State<Fader> createState() => _FaderState();
+}
+
+class _FaderState extends State<Fader> {
+  bool showFirst = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        ElevatedButton(
+          onPressed: () => setState(() => showFirst = !showFirst),
+          child: const Text('Toggle'),
+        ),
+        AnimatedCrossFade(
+          firstChild: const Text('First child'),
+          secondChild: const Text('Second child'),
+          crossFadeState: showFirst ? CrossFadeState.showFirst : CrossFadeState.showSecond,
+          duration: const Duration(milliseconds: 250),
+        ),
+      ],
+    );
+  }
+}
+"#;
+        let tsx = tsx_of_clean(src);
+        assert!(tsx.contains("First child") && tsx.contains("Second child"), "{tsx}");
+        assert_eq!(tsx.matches("enterFrom={{ opacity: 0 }}").count(), 2, "{tsx}");
+        // The outgoing child is removed at once, so the two never stack.
+        assert!(!tsx.contains("exitTo"), "{tsx}");
+        assert!(tsx.contains("opacity 250ms linear"), "{tsx}");
+        assert!(!tsx.contains("AnimatedCrossFade") && !tsx.contains("AnimatedSwitcher"), "{tsx}");
+
+        // A non-literal duration switches without a transition (no synthetic warnings).
+        let non_literal = src.replace(
+            "duration: const Duration(milliseconds: 250)",
+            "duration: kFadeDuration",
+        );
+        let tsx = tsx_of_clean(&non_literal.replace(
+            "class Fader extends",
+            "const kFadeDuration = Duration(milliseconds: 250);\n\nclass Fader extends",
+        ));
+        assert!(tsx.contains("First child") && tsx.contains("Second child"), "{tsx}");
+        assert!(!tsx.contains("enterFrom"), "{tsx}");
+    }
+
+    #[test]
     fn range_slider_lowers_range_values_and_divisions() {
         let src = r#"
 import 'package:flutter/material.dart';
