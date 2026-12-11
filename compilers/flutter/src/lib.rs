@@ -3682,4 +3682,65 @@ class _SheetPageState extends State<SheetPage> {
         assert_eq!(peek_sheet.dialog_sheet_detents().len(), 3);
         assert!(!peek_sheet.dialog_modal());
     }
+
+    #[test]
+    fn range_slider_lowers_range_values_and_divisions() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class PriceFilter extends StatefulWidget {
+  const PriceFilter({super.key});
+  @override
+  State<PriceFilter> createState() => _PriceFilterState();
+}
+
+class _PriceFilterState extends State<PriceFilter> {
+  double minPrice = 80;
+  double maxPrice = 420;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        RangeSlider(
+          values: RangeValues(minPrice, maxPrice),
+          min: 0,
+          max: 500,
+          divisions: 50,
+          onChanged: (RangeValues v) => setState(() {
+            minPrice = v.start;
+            maxPrice = v.end;
+          }),
+        ),
+      ],
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let bytes = compile_dart_str(
+            src,
+            Path::new("price_filter.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("price_filter.dart should compile");
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
+        fn find_slider<'a>(
+            node: layout_rust_proto::UINodeView<'a>,
+        ) -> Option<layout_rust_proto::UINodeView<'a>> {
+            if node.r#type() == layout_rust_proto::NodeType::Slider {
+                return Some(node);
+            }
+            for child in node.children().iter() {
+                if let Some(s) = find_slider(child) {
+                    return Some(s);
+                }
+            }
+            None
+        }
+        let slider = find_slider(screen.root()).expect("expected Slider node");
+        assert_eq!(slider.input_state_key().to_str().unwrap(), "minPrice");
+        assert_eq!(slider.slider_range_end_key().to_str().unwrap(), "maxPrice");
+    }
 }

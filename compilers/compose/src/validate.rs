@@ -98,6 +98,7 @@ const BUILTIN_UPPERCASE_SYMBOLS: &[&str] = &[
     "RadioButton",
     "Switch",
     "Slider",
+    "RangeSlider",
     "DatePicker",
     "LinearProgressIndicator",
     "CircularProgressIndicator",

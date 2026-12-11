@@ -132,7 +132,8 @@ pub fn lower_composable_call(
         "Checkbox" | "RadioButton" | "Switch" => {
             lower_toggle_control_call(fn_name, args, ctx, hooks, indent)
         }
-        "Slider" => lower_slider_call(args, ctx, hooks, indent),
+        "Slider" => lower_slider_call(args, ctx, hooks, indent, false),
+        "RangeSlider" => lower_slider_call(args, ctx, hooks, indent, true),
         "SingleChoiceSegmentedButtonRow" => {
             lower_segmented_button_row_call(args, trailing_lambda, ctx, hooks, indent)
         }
@@ -2948,6 +2949,7 @@ fn lower_slider_call(
     ctx: &ExprLowerContext,
     hooks: &ExtractedHooks,
     indent: usize,
+    is_range: bool,
 ) -> Vec<String> {
     let pad = " ".repeat(indent);
     let mut modi = find_arg(args, "modifier", None)
@@ -2955,9 +2957,27 @@ fn lower_slider_call(
         .unwrap_or_default();
 
     let mut has_on_change = false;
+    let mut is_range_slider = is_range;
     let mut inferred_state_var: Option<String> = None;
     let mut range_bounds: Option<(f64, f64)> = None;
     let mut m3_steps: Option<i64> = None;
+
+    fn unwrap_to_float<'a>(expr: &'a Expr, ctx: &ExprLowerContext) -> &'a Expr {
+        match expr {
+            Expr::Call { callee, args: c_args, trailing_lambda: None, .. }
+                if c_args.is_empty()
+                    && matches!(
+                        callee.as_ref(),
+                        Expr::Member { name, target, null_safe: false, .. }
+                            if name == "toFloat" && ctx.is_int_expr(target)
+                    ) =>
+            {
+                let Expr::Member { target, .. } = callee.as_ref() else { unreachable!() };
+                target.as_ref()
+            }
+            other => other,
+        }
+    }
 
     for (idx, arg) in args.iter().enumerate() {
         let name = arg.name.as_deref().unwrap_or(match idx {
@@ -2971,26 +2991,43 @@ fn lower_slider_call(
                 modi.attrs.push(("id".to_string(), format_jsx_attr_val(&arg.value, ctx)))
             }
             "value" => {
-                // Stock M3 `Slider` takes `Float`, so an `Int` state is passed as `v.toFloat()`;
-                // only unwrap `.toFloat()` on an integer expression (never `String.toFloat()`).
-                let val_expr = match &arg.value {
-                    Expr::Call { callee, args: c_args, trailing_lambda: None, .. }
-                        if c_args.is_empty()
-                            && matches!(
-                                callee.as_ref(),
-                                Expr::Member { name, target, null_safe: false, .. }
-                                    if name == "toFloat" && ctx.is_int_expr(target)
-                            ) =>
-                    {
-                        let Expr::Member { target, .. } = callee.as_ref() else { unreachable!() };
-                        target.as_ref()
+                if let Expr::Binary { op: crate::ast::BinOp::Range, left, right, .. } = &arg.value {
+                    is_range_slider = true;
+                    let start_expr = unwrap_to_float(left, ctx);
+                    let end_expr = unwrap_to_float(right, ctx);
+                    if let Some(sv) = find_state_var_in_expr(start_expr, hooks) {
+                        inferred_state_var = Some(sv);
                     }
-                    other => other,
-                };
-                if let Some(sv) = find_state_var_in_expr(val_expr, hooks) {
-                    inferred_state_var = Some(sv);
+                    modi.attrs.push((
+                        "value".to_string(),
+                        format!("{{{}}}", ctx.lower_expr(start_expr)),
+                    ));
+                    if let Some(end_sv) = find_state_var_in_expr(end_expr, hooks) {
+                        modi.attrs.push(("rangeEndKey".to_string(), format!("\"{end_sv}\"")));
+                    }
+                } else {
+                    // Stock M3 `Slider` takes `Float`, so an `Int` state is passed as `v.toFloat()`;
+                    // only unwrap `.toFloat()` on an integer expression (never `String.toFloat()`).
+                    let val_expr = unwrap_to_float(&arg.value, ctx);
+                    if let Some(sv) = find_state_var_in_expr(val_expr, hooks) {
+                        inferred_state_var = Some(sv);
+                    }
+                    modi.attrs.push((
+                        "value".to_string(),
+                        format!("{{{}}}", ctx.lower_expr(val_expr)),
+                    ));
                 }
-                modi.attrs.push(("value".to_string(), format!("{{{}}}", ctx.lower_expr(val_expr))));
+            }
+            "rangeEndKey" => {
+                is_range_slider = true;
+                modi.attrs.retain(|(k, _)| k != "rangeEndKey");
+                modi.attrs.push(("rangeEndKey".to_string(), format_jsx_attr_val(&arg.value, ctx)));
+            }
+            "minDistance" => {
+                modi.attrs.push((
+                    "minDistance".to_string(),
+                    format!("{{{}}}", ctx.lower_expr(&arg.value)),
+                ));
             }
             "stateKey" => {
                 if let Expr::StringLit(k, _) = &arg.value {
@@ -3050,6 +3087,12 @@ fn lower_slider_call(
                     .push(("disabled".to_string(), format!("{{{}}}", ctx.lower_expr(&arg.value))));
             }
             "onValueChange" | "onChange" => {
+                // For `RangeSlider(value = start..end, onValueChange = { r -> ... })`, the
+                // start/end keys are already bound directly via `value` + `rangeEndKey`; emit the
+                // direct two-way setter for the start key below instead of lowering `r.start`.
+                if is_range_slider {
+                    continue;
+                }
                 has_on_change = true;
                 // `{ vol = it.roundToInt() }` / `{ vol = it.toInt() }` on an `Int` state is a
                 // direct two-way binding (`setVol(e.target.value)` -> `input_state_key`).
