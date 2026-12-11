@@ -3439,4 +3439,88 @@ class _ScanScreenState extends State<ScanScreen> {
         assert!(!cmds[0].camera_params().on_success().is_empty(), "{cmds:?}");
         assert!(!cmds[0].camera_params().on_error().is_empty(), "{cmds:?}");
     }
+
+    #[test]
+    fn input_decoration_renders_error_helper_and_prefers_label_over_hint() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class Probe extends StatelessWidget {
+  const Probe({super.key});
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      TextField(
+        decoration: InputDecoration(labelText: 'A label only'),
+      ),
+      TextField(
+        decoration: InputDecoration(
+          labelText: 'B label',
+          hintText: 'B hint',
+          errorText: 'B error text',
+          helperText: 'B suppressed helper',
+        ),
+      ),
+      TextField(
+        decoration: InputDecoration(
+          labelText: 'C label',
+          helperText: 'C helper text',
+        ),
+      ),
+      TextField(
+        decoration: InputDecoration(
+          hintText: 'D hint only',
+        ),
+      ),
+    ],
+  );
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let tsx = transpile_dart_str_to_tsx(
+            src,
+            Path::new("probe.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("probe.dart should transpile")
+        .tsx_source;
+        assert!(tsx.contains("placeholder=\"A label only\""), "{tsx}");
+        assert!(tsx.contains("placeholder=\"B label\""), "{tsx}");
+        assert!(!tsx.contains("placeholder=\"B hint\""), "{tsx}");
+        assert!(tsx.contains("'B error text'"), "{tsx}");
+        assert!(!tsx.contains("'B suppressed helper'"), "{tsx}");
+        assert!(tsx.contains("#B3261E"), "{tsx}");
+        assert!(tsx.contains("placeholder=\"C label\""), "{tsx}");
+        assert!(tsx.contains("'C helper text'"), "{tsx}");
+        assert!(tsx.contains("placeholder=\"D hint only\""), "{tsx}");
+
+        let bytes = compile_dart_str(
+            src,
+            Path::new("probe.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("probe.dart should compile");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
+        fn collect_texts(node: layout_rust_proto::UINodeView<'_>, out: &mut Vec<String>) {
+            let tv = node.text_value().to_str().unwrap_or("");
+            if !tv.is_empty() {
+                out.push(tv.to_string());
+            }
+            for child in node.children().iter() {
+                collect_texts(child, out);
+            }
+        }
+        let mut texts = Vec::new();
+        collect_texts(screen.root(), &mut texts);
+        assert!(texts.iter().any(|t| t == "B error text"), "missing errorText: {texts:?}");
+        assert!(texts.iter().any(|t| t == "C helper text"), "missing helperText: {texts:?}");
+        assert!(
+            !texts.iter().any(|t| t == "B suppressed helper"),
+            "errorText should suppress helperText: {texts:?}"
+        );
+    }
 }
