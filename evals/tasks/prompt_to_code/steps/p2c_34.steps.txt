@@ -1,0 +1,3 @@
+capture initial.png
+tap 195 480 Open|Details|Sheet
+capture step_1.png

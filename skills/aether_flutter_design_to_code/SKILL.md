@@ -51,6 +51,9 @@ description: Translates visual mockups and calibration specs into pixel-accurate
     referenced images with `Image.asset('/images/...')` (an `.svg` with
     `SvgPicture.asset('/images/...')` from `package:flutter_svg`) rather than
     painting a substitute.
--   **Interactive Steps**: Use a `StatefulWidget` + `State<T>` subclass and
-    mutate state inside `setState(() { ... })` (in-place list/map mutations and
-    reassignments both work) so every tap in `steps.txt` matches `step_1.png`.
+-   **Interactive Steps & Platform-Default Motion**: Use a `StatefulWidget` +
+    `State<T>` subclass and mutate state inside `setState(() { ... })` (in-place
+    list/map mutations and reassignments both work) so every tap in `steps.txt`
+    matches `step_1.png`. Prefer platform-default implicit animations
+    (`AnimatedContainer`, `AnimatedOpacity`, `AnimatedScale`) and
+    `SliverAppBar.large` over custom spring math.

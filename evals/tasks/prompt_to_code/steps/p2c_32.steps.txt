@@ -1,0 +1,4 @@
+capture initial.png
+pinch 200 220 1.8
+rotate 200 220 15
+capture step_1.png

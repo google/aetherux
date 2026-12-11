@@ -29,6 +29,14 @@ struct GesturesAnimationsScreen: View {
     "3. Verify Across Platforms",
   ]
   @State private var draggedIdx = -1
+  @State private var snapX: Double = 0
+  @State private var snapIdx = 0
+  @State private var zoomScale: Double = 1
+  @State private var zoomAngle: Double = 0
+  @State private var bottomSheetOpen = false
+  @State private var sheetDetent = 0
+  @State private var minPrice: Double = 80
+  @State private var maxPrice: Double = 320
 
   func handleCardDrop(_ targetIdx: Int) {
     if draggedIdx >= 0 && draggedIdx != targetIdx {
@@ -191,6 +199,151 @@ struct GesturesAnimationsScreen: View {
                   return true
                 }
               }
+            }
+          }
+
+          TutorialCard {
+            VStack(alignment: .leading, spacing: 12) {
+              Text("Snap-point swipe card")
+                .accessibilityHeading(.h3)
+
+              Text("Drag left or right and release to fling and spring onto the nearest snap stop.")
+                .font(.caption)
+                .foregroundStyle(AetherTheme.colors.textMuted)
+                .lineSpacing(AetherTheme.leading.normal)
+
+              ZStack(alignment: .leading) {
+                HStack {
+                  Text("Snap ↔")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(AetherTheme.colors.onPrimary)
+                }
+                .frame(width: 96, height: 52)
+                .background(AetherTheme.colors.primary)
+                .clipShape(RoundedRectangle(cornerRadius: 26))
+                .offset(x: snapX, y: 0)
+                .animation(.smooth, value: snapIdx)
+                .id("snap_card")
+                .gesture(
+                  DragGesture().onChanged { value in
+                    snapX = value.translation.width
+                  }
+                )
+                .dragBounds(minX: 0, maxX: 200)
+                .snapPoints(x: [0, 100, 200], indexKey: "snapIdx")
+                .releaseSpring(.smooth)
+              }
+              .padding(4)
+              .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 60, alignment: .leading)
+              .background(AetherTheme.colors.surfaceSubtle)
+              .clipShape(RoundedRectangle(cornerRadius: 30))
+
+              Text("Snap Stop: \(snapIdx)")
+                .font(.caption.bold())
+                .foregroundStyle(AetherTheme.colors.primary)
+                .id("snap_stop_label")
+            }
+          }
+
+          TutorialCard {
+            VStack(spacing: 12) {
+              Text("Pinch and rotate surface")
+                .accessibilityHeading(.h3)
+
+              Text("Pinch to zoom (0.5x–3.0x) or twist to rotate (-45° to 45°), with rubber-band bounce back.")
+                .font(.caption)
+                .foregroundStyle(AetherTheme.colors.textMuted)
+                .lineSpacing(AetherTheme.leading.normal)
+
+              VStack {
+                Text("Pinch / Rotate")
+                  .font(.subheadline.bold())
+                  .foregroundStyle(AetherTheme.colors.text)
+              }
+              .frame(width: 140, height: 90)
+              .background(AetherTheme.colors.surfaceSubtle)
+              .clipShape(RoundedRectangle(cornerRadius: 12))
+              .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                  .stroke(AetherTheme.colors.primary, lineWidth: 2)
+              )
+              .scaleEffect(zoomScale)
+              .id("pinch_surface")
+              .gesture(
+                MagnifyGesture().onChanged { value in
+                  zoomScale = min(max(value.magnification, 0.5), 3.0)
+                }
+              )
+              .simultaneousGesture(
+                RotateGesture().onChanged { value in
+                  zoomAngle = min(max(value.rotation.degrees, -45), 45)
+                }
+              )
+
+              Text("Scale: \(zoomScale)")
+                .font(.caption.bold())
+                .foregroundStyle(AetherTheme.colors.primary)
+                .id("pinch_label")
+
+              Button("Reset transform") {
+                zoomScale = 1
+                zoomAngle = 0
+              }
+              .buttonStyle(.borderedProminent)
+            }
+          }
+
+          TutorialCard {
+            VStack(alignment: .leading, spacing: 12) {
+              Text("Multi-detent bottom sheet")
+                .accessibilityHeading(.h3)
+
+              Text("Open a platform-native bottom sheet with peek, half, and full detents.")
+                .font(.caption)
+                .foregroundStyle(AetherTheme.colors.textMuted)
+                .lineSpacing(AetherTheme.leading.normal)
+
+              Button("Open detent sheet") {
+                bottomSheetOpen = true
+              }
+              .buttonStyle(.borderedProminent)
+            }
+          }
+          .sheet(isPresented: $bottomSheetOpen) {
+            VStack(alignment: .leading, spacing: 12) {
+              Text("Place details")
+                .accessibilityHeading(.h3)
+              Text("Active detent index: \(sheetDetent)")
+                .font(.subheadline)
+                .foregroundStyle(AetherTheme.colors.textMuted)
+              HStack(spacing: 8) {
+                Button("Peek") { sheetDetent = 0 }.buttonStyle(.borderedProminent)
+                Button("Half") { sheetDetent = 1 }.buttonStyle(.borderedProminent)
+                Button("Full") { sheetDetent = 2 }.buttonStyle(.borderedProminent)
+              }
+              Button("Close") { bottomSheetOpen = false }.buttonStyle(.borderedProminent)
+            }
+            .padding(16)
+            .presentationDetents([.fraction(0.35), .fraction(0.7), .large])
+          }
+
+          TutorialCard {
+            VStack(alignment: .leading, spacing: 12) {
+              Text("Price-range filter")
+                .accessibilityHeading(.h3)
+
+              Text("Drag both thumbs on one track with a minimum separation of $40.")
+                .font(.caption)
+                .foregroundStyle(AetherTheme.colors.textMuted)
+                .lineSpacing(AetherTheme.leading.normal)
+
+              Slider(value: $minPrice, in: 0...500, step: 10)
+                .id("price_range")
+
+              Text("Min: $\(minPrice)")
+                .font(.caption.bold())
+                .foregroundStyle(AetherTheme.colors.primary)
+                .id("price_range_label")
             }
           }
         }

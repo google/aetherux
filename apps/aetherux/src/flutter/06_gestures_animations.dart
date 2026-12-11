@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import 'package:aether_flutter/aether_annotations.dart';
+import 'package:aether_flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'global.dart';
@@ -40,6 +41,13 @@ class _GesturesAnimationsScreenState extends State<GesturesAnimationsScreen> {
     '3. Verify Across Platforms',
   ];
   int draggedIdx = -1;
+  double snapX = 0;
+  int snapIdx = 0;
+  double zoomScale = 1;
+  double zoomAngle = 0;
+  int sheetDetent = 0;
+  double minPrice = 80;
+  double maxPrice = 320;
 
   void handleCardDrop(int targetIdx) {
     setState(() {
@@ -321,6 +329,244 @@ class _GesturesAnimationsScreenState extends State<GesturesAnimationsScreen> {
                                       ),
                                 ),
                             ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 12,
+                        children: [
+                          Text(
+                            'Snap-point swipe card',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          Text(
+                            'Drag left or right and release to fling and spring onto the nearest snap stop.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          Container(
+                            width: double.infinity,
+                            height: 60,
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(30),
+                            ),
+                            child: Row(
+                              children: [
+                                DragPhysics(
+                                  minX: 0,
+                                  maxX: 200,
+                                  snapPointsX: const [0, 100, 200],
+                                  snapIndexKey: 'snapIdx',
+                                  child: GestureDetector(
+                                    onHorizontalDragUpdate: (d) =>
+                                        setState(() => snapX += d.delta.dx),
+                                    child: Transform.translate(
+                                      offset: Offset(snapX, 0),
+                                      child: Container(
+                                        key: const ValueKey('snap_card'),
+                                        width: 96,
+                                        height: 52,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: theme.colorScheme.primary,
+                                          borderRadius: BorderRadius.circular(
+                                            26,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'Snap ↔',
+                                          style: kLabelBoldStyle.copyWith(
+                                            color: theme.colorScheme.onPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            'Snap Stop: $snapIdx',
+                            key: const ValueKey('snap_stop_label'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        spacing: 12,
+                        children: [
+                          Text(
+                            'Pinch and rotate surface',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          Text(
+                            'Pinch to zoom (0.5x–3.0x) or twist to rotate (-45° to 45°), with rubber-band bounce back.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          GestureDetector(
+                            onScaleUpdate: (d) => setState(() {
+                              zoomScale = d.scale.clamp(0.5, 3.0);
+                              zoomAngle = (d.rotation * 180 / 3.14159265).clamp(
+                                -45.0,
+                                45.0,
+                              );
+                            }),
+                            child: Transform.scale(
+                              scale: zoomScale,
+                              child: Container(
+                                key: const ValueKey('pinch_surface'),
+                                width: 140,
+                                height: 90,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.surfaceContainerLow,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: theme.colorScheme.primary,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: Text(
+                                  'Pinch / Rotate',
+                                  style: kLabelBoldStyle.copyWith(
+                                    color: theme.colorScheme.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Text(
+                            'Scale: $zoomScale',
+                            key: const ValueKey('pinch_label'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                          ElevatedButton(
+                            onPressed: () => setState(() {
+                              zoomScale = 1;
+                              zoomAngle = 0;
+                            }),
+                            child: const Text('Reset transform'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 12,
+                        children: [
+                          Text(
+                            'Multi-detent bottom sheet',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          Text(
+                            'Open a platform-native bottom sheet with peek, half, and full detents.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          ElevatedButton(
+                            onPressed: () => showModalBottomSheet(
+                              context: context,
+                              builder: (ctx) => Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  spacing: 12,
+                                  children: [
+                                    Text(
+                                      'Place details',
+                                      style: theme.textTheme.titleSmall,
+                                    ),
+                                    Text('Active detent index: $sheetDetent'),
+                                    Row(
+                                      spacing: 8,
+                                      children: [
+                                        ElevatedButton(
+                                          onPressed: () =>
+                                              setState(() => sheetDetent = 0),
+                                          child: const Text('Peek'),
+                                        ),
+                                        ElevatedButton(
+                                          onPressed: () =>
+                                              setState(() => sheetDetent = 1),
+                                          child: const Text('Half'),
+                                        ),
+                                        ElevatedButton(
+                                          onPressed: () =>
+                                              setState(() => sheetDetent = 2),
+                                          child: const Text('Full'),
+                                        ),
+                                      ],
+                                    ),
+                                    ElevatedButton(
+                                      onPressed: () => Navigator.pop(ctx),
+                                      child: const Text('Close'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            child: const Text('Open detent sheet'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TutorialCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 12,
+                        children: [
+                          Text(
+                            'Price-range filter',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          Text(
+                            'Drag both thumbs on one track with a minimum separation of \$40.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          Slider(
+                            key: const ValueKey('price_range'),
+                            value: minPrice,
+                            min: 0,
+                            max: 500,
+                            divisions: 50,
+                            onChanged: (v) => setState(() => minPrice = v),
+                          ),
+                          Text(
+                            'Min: \$$minPrice',
+                            key: const ValueKey('price_range_label'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.primary,
+                            ),
                           ),
                         ],
                       ),

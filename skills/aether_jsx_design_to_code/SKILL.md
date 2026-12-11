@@ -51,6 +51,9 @@ description: Translates visual mockups and calibration specs into pixel-accurate
     are provided, show photos, logos, and illustrations with
     `<img src="/images/...">` instead of redrawing them with shapes or
     gradients.
--   **Interactive Steps**: Ensure interactive controls cover the `(X, Y)`
-    coordinates in `steps.txt` and update `useState` so every tap in `steps.txt`
-    matches `step_1.png`.
+-   **Interactive Steps & Platform-Default Motion**: Ensure interactive controls
+    cover the `(X, Y)` coordinates in `steps.txt` and update `useState` so every
+    tap in `steps.txt` matches `step_1.png`. When adding transitions, sheets, or
+    range sliders, prefer platform-default springs (`transition: 'transform spring'`),
+    `<BottomSheet detents={[...]} />`, and `<Slider rangeEndKey="..." />` over
+    custom numeric spring curves or hand-drawn tracks.

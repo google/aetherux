@@ -1,0 +1,4 @@
+capture initial.png
+drag 100 185 170 185
+tap 200 265 Mid|Budget|Luxury|Reset
+capture step_1.png

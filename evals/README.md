@@ -26,17 +26,19 @@ generation across Aether's four primary authoring dialects:
 
 ## Overview
 
-The v2 benchmark contains **50 active UI evaluation tasks** across two tracks,
+The v2 benchmark contains **55 active UI evaluation tasks** across two tracks,
 plus **10 demoted offline CI smoke tasks** (`--arm=smoke`, `40` dialect×task
 cells):
 
-1.  **Prompt-to-Code (`p2c`, 25 active tasks in
+1.  **Prompt-to-Code (`p2c`, 30 active tasks in
     `evals/tasks/prompt_to_code/prompts_25.json` + 5 smoke tasks in
     `smoke_prompts_5.json`)**: Functional natural-language specifications
     spanning data-dense cards, interactive STEM `<svg>`/`Canvas` labs, coupled
-    multi-filter/estimator pipelines, and multi-step stateful mini-apps with
-    deterministic step scripts (`steps/*.steps.txt`) and layout & accessibility
-    audits.
+    multi-filter/estimator pipelines, multi-step stateful mini-apps, and
+    native-feel interactivity (snap carousels, pinch/rotate inspectors,
+    collapsing headers, multi-detent bottom sheets, and dual-thumb range
+    sliders) with deterministic step scripts (`steps/*.steps.txt`) and layout &
+    accessibility audits.
 2.  **Design-to-Code (`d2c`, 25 active tasks in
     `evals/tasks/design_to_code/specs_25.json` + 5 smoke tasks in
     `smoke_specs_5.json`)**: Visual mock reconstruction tasks spanning static

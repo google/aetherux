@@ -31,15 +31,29 @@ functional prompt.
         `useRouter`, `useTheme`) are built in. Do not import external npm UI
         libraries or re-import ambient hooks when already in scope.
 2.  **Responsive Viewport, State & Handlers (`AE1003` / `AE2107`)**:
+    -   **Motion & Gestures**: Prefer platform-default springs (`style={{
+        transition: 'transform spring, opacity 200ms ease-out' }}`, or
+        `spring(snappy|bouncy|gentle)`) instead of hardcoded stiffness/damping
+        numbers so each platform uses its native motion. For carousels and
+        photo surfaces, use `onDrag` + `dragBounds` + `snapPointsX`/`Y` +
+        `snapIndexKey` + `releaseSpring="spring"`, and `onPinch` / `onRotate`
+        with `minScale`/`maxScale` and `onPinchEnd`/`onRotateEnd`.
     -   A screen with a collapsing title bar:
-        `<CollapsingHeader variant="large"><AppBar><Text>Inbox</Text>...
+        `<CollapsingHeader variant="large" leading><AppBar><Button>Menu</Button><Text>Inbox</Text>...
         </AppBar><ScrollView>...</ScrollView></CollapsingHeader>` (exactly a
-        header then a vertical `ScrollView`, `AE1108`); each platform draws its
-        own app bar.
+        header then a vertical `ScrollView`, `AE1108`; omit `leading` when the
+        first child is the title); each platform draws its own app bar, and
+        `useCollapsedFraction('id')` is two-way (`0` expands, `1` collapses).
     -   Cards that fade as they scroll out:
         `<Box scrollTransition={{ opacity: 0.3, scale: 0.75 }}>` inside a
         `ScrollView` (literal numbers for `opacity`, `scale`, `offsetX`,
         `offsetY`, `rotation`, or per-edge `leading` / `trailing`; `AE1109`).
+    -   **Multi-detent bottom sheets & range sliders**: Use
+        `<BottomSheet open={open} detents={[0.3, 0.6, 1]} detentKey="detent"
+        backgroundInteractionUpTo={0}>` (fractions in `(0, 1]`, `"300dp"`, or
+        `"fit"`; omit `dragIndicator` for platform default) and
+        `<Slider inputStateKey="minVal" rangeEndKey="maxVal" min={0} max={100}
+        step={5} minDistance={10} />` for dual-thumb range filters.
     -   Read viewport size with
         `const { width, height } = useWindowDimensions();` or
         `const isWide = useMedia('(min-width: 600px)');`. Never access

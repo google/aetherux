@@ -131,15 +131,19 @@ Aether resolves icons statically so mobile bundles ship only referenced glyphs:
     `state.value`), SwiftUI `.onScrollGeometryChange(for:of:action:)`, and
     Flutter a `ScrollController` listener that copies `controller.offset` into
     state.
-*   **Collapsing header**: `<CollapsingHeader variant="large">` around an
-    `<AppBar>` (the title, then actions) and a `<ScrollView>` draws each
-    platform's own collapsing app bar: Material 3's large, medium, or small
-    top app bar on Android, Flutter, and the web, and iOS large-title
-    metrics on Apple platforms. `behavior` is `exitUntilCollapsed` (the
-    default; it shrinks to the toolbar row), `enterAlways` (it comes back on
-    any reverse scroll), or `pinned`; `snap={false}` stops it settling to the
-    nearer end. `useCollapsedFraction('id')` reads how far it has collapsed
-    (0 to 1) for paint-only effects. Compose lowers a `LargeTopAppBar` with a
+*   **Collapsing header**: `<CollapsingHeader variant="large" leading>` around an
+    `<AppBar>` (an optional leading navigation icon when `leading` is set, then
+    the title and actions) and a `<ScrollView>` draws each platform's own
+    collapsing app bar: Material 3's large, medium, or small top app bar on
+    Android, Flutter, and the web, and native iOS `.navigationTitle` +
+    `.toolbar` (or iOS large-title metrics outside `NavigationStack`) on Apple
+    platforms. `behavior` is `exitUntilCollapsed` (the default; it shrinks to
+    the toolbar row), `enterAlways` (it comes back on any reverse scroll), or
+    `pinned`; `snap={false}` stops it settling to the nearer end.
+    `useCollapsedFraction('id')` is two-way: it reads how far it has collapsed
+    (0 to 1) for paint-only effects, and writing `0` or `1` expands or collapses
+    the header with the platform's own animation. Compose lowers a
+    `LargeTopAppBar` (`navigationIcon`, `title`, `actions`) with a
     `TopAppBarDefaults` scroll behavior, SwiftUI a large `.navigationTitle`
     over a `ScrollView`, and Flutter a `SliverAppBar.large` in a
     `CustomScrollView`.
@@ -153,6 +157,21 @@ Aether resolves icons statically so mobile bundles ship only referenced glyphs:
     browser supports one. On the web, opacity and transform that read a
     single scroll-linked value also run as scroll-driven CSS animations,
     off the main thread, where supported.
+*   **Bottom-sheet detents**: `<BottomSheet open={open} detents={[0.25, 0.5, 1]}
+    detentKey="sheetDetent" backgroundInteractionUpTo={0}>` (or
+    `<Dialog presentation="bottomSheet">`) snaps across fractions in `(0, 1]`,
+    `"300dp"` heights, or `"fit"` (`fit_content`). `detentKey` is two-way
+    (0-based active detent index); `dragIndicator` defaults to platform
+    convention (iOS on 2+ detents, Material always); and
+    `backgroundInteractionUpTo` keeps the backdrop interactive up through the
+    named detent index. SwiftUI's `.presentationDetents([...])` and
+    `.presentationDragIndicator(...)` lower directly to these fields.
+*   **Dual-thumb range slider**: `<Slider inputStateKey="minPrice"
+    rangeEndKey="maxPrice" min={0} max={100} step={5} minDistance={10} />`
+    renders two thumbs on one track (Material 3 `RangeSlider` on Android, a
+    custom two-thumb slider with per-thumb adjustable accessibility on iOS,
+    `RangeSlider` on Flutter, and paired `<input type="range">` controls on the
+    web), reusing `min`, `max`, `step`, tick, and haptic settings.
 *   **Rate limiting and delays**: Rate-limit high-frequency events or chain
     timed transitions natively without blocking the UI thread using
     `Aether.debounce(ms, fn)`, `Aether.throttle(ms, fn)`, and

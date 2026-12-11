@@ -49,13 +49,13 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 describe('Aether OSS Evals Suite', () => {
-  it('loads 25 Prompt-to-Code and 25 Design-to-Code v2 tasks (50 total)', () => {
+  it('loads 30 Prompt-to-Code and 25 Design-to-Code v2 tasks (55 total)', () => {
     const allTasks = loadTasks(REPO_ROOT, 'all', 'vanilla');
-    assert.equal(allTasks.length, 50);
+    assert.equal(allTasks.length, 55);
 
     const p2c = allTasks.filter((t) => t.track === 'p2c');
     const d2c = allTasks.filter((t) => t.track === 'd2c');
-    assert.equal(p2c.length, 25);
+    assert.equal(p2c.length, 30);
     assert.equal(d2c.length, 25);
 
     for (const task of p2c) {

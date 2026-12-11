@@ -157,16 +157,20 @@ Aether はアイコンを静的に解決するため、モバイルバンドル�
     `.onScrollGeometryChange(for:of:action:)` を、Flutter は
     `controller.offset` をステートにコピーする `ScrollController` の
     リスナーを変換します。
-*   **折りたたみヘッダー**: `<AppBar>`（タイトル、続いてアクション）と
-    `<ScrollView>` を `<CollapsingHeader variant="large">` で囲むと、各
-    プラットフォーム自身の折りたたみアプリバーを描画します。Android、
-    Flutter、Web では Material 3 の大・中・小のトップアプリバー、Apple
-    プラットフォームでは iOS の大きなタイトルの寸法です。`behavior` は
+*   **折りたたみヘッダー**: `<AppBar>`（`leading` 指定時は先頭のナビゲーション
+    アイコン、続いてタイトルとアクション）と `<ScrollView>` を
+    `<CollapsingHeader variant="large" leading>` で囲むと、各プラットフォーム
+    自身の折りたたみアプリバーを描画します。Android、Flutter、Web では
+    Material 3 の大・中・小のトップアプリバー、Apple プラットフォームでは
+    `NavigationStack` 内でネイティブの iOS `.navigationTitle` + `.toolbar`
+    （それ以外では iOS の大きなタイトル寸法）を使います。`behavior` は
     `exitUntilCollapsed`（既定。ツールバーの行まで縮む）、`enterAlways`
     （逆方向のスクロールで戻る）、`pinned` のいずれかで、`snap={false}` は
-    近い端への吸着を止めます。`useCollapsedFraction('id')` は折りたたみの
-    度合い（0〜1）を描画のみの効果のために読みます。Compose は
-    `TopAppBarDefaults` のスクロール動作を持つ `LargeTopAppBar` を、SwiftUI は
+    近い端への吸着を止めます。`useCollapsedFraction('id')` は双方向で、
+    折りたたみの度合い（0〜1）を描画のみの効果のために読み、`0` または `1` を
+    書き込むとプラットフォーム自身のアニメーションで展開・折りたたみを実行
+    します。Compose は `TopAppBarDefaults` のスクロール動作を持つ
+    `LargeTopAppBar`（`navigationIcon`、`title`、`actions`）を、SwiftUI は
     `ScrollView` 上の大きな `.navigationTitle` を、Flutter は
     `CustomScrollView` 内の `SliverAppBar.large` を変換します。
 *   **スクロールトランジション**: `<ScrollView>` 内の要素に
@@ -180,6 +184,23 @@ Aether はアイコンを静的に解決するため、モバイルバンドル�
     動きます。Web では、スクロール連動の値を 1 つだけ読む不透明度と変形も、
     対応環境ではメインスレッド外で動くスクロール駆動の CSS アニメーション
     になります。
+*   **ボトムシートのデテント**:
+    `<BottomSheet open={open} detents={[0.25, 0.5, 1]} detentKey="sheetDetent"
+    backgroundInteractionUpTo={0}>`（または
+    `<Dialog presentation="bottomSheet">`）は `(0, 1]` の比率、`"300dp"` の
+    高さ、または `"fit"`（`fit_content`）にスナップします。`detentKey` は
+    双方向（0 始まりのアクティブなデテント番号）で、`dragIndicator` は
+    プラットフォーム既定（iOS は 2 つ以上のデテントで表示、Material は常時
+    表示）に従い、`backgroundInteractionUpTo` は指定したデテント番号まで背景の
+    操作を有効に保ちます。SwiftUI の `.presentationDetents([...])` と
+    `.presentationDragIndicator(...)` はこれらのフィールドに直接変換されます。
+*   **デュアルサム レンジスライダー**:
+    `<Slider inputStateKey="minPrice" rangeEndKey="maxPrice" min={0} max={100}
+    step={5} minDistance={10} />` は 1 本のトラック上に 2 つのつまみを描画
+    します（Android は Material 3 `RangeSlider`、iOS はつまみごとに調整可能な
+    アクセシビリティを備えたカスタム 2 つまみスライダー、Flutter は
+    `RangeSlider`、Web は対になった `<input type="range">`）。`min`、`max`、
+    `step`、目盛り、ハプティクスの設定をそのまま再利用します。
 *   **レート制限と遅延**: `Aether.debounce(ms, fn)`、
     `Aether.throttle(ms, fn)`、`Aether.delayed(ms, fn)`
     （Compose では `debounce(fn, ms)`、`throttle(fn, ms)`、

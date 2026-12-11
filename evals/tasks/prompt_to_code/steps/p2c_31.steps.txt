@@ -1,0 +1,3 @@
+capture initial.png
+drag 300 220 60 220
+capture step_1.png
