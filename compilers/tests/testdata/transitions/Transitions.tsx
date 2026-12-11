@@ -27,6 +27,11 @@ export default function Transitions() {
           Toast
         </Text>
       )}
+      {on && (
+        <Text enterFrom={{ transform: 'translateY(100%)' }} exitTo={{ transform: 'translateY(100%)' }}>
+          Sheet
+        </Text>
+      )}
       <Button onClick={() => setOn(!on)}>Toggle</Button>
     </VStack>
   );

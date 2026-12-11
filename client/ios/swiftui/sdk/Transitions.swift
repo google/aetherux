@@ -204,6 +204,10 @@ struct TransitionValues: Equatable {
   /// it for the completion batch (§17.5).
   var bgColorKey: Double = 0
   var textColorKey: Double = 0
+  /// Size-relative mount / unmount slides (`enter_from_fraction` / `exit_to_fraction`, §17.3):
+  /// fractions of the node's own size, resting at 0.
+  var translationXFraction: CGFloat = 0
+  var translationYFraction: CGFloat = 0
 
   /// A key that changes when `color` does (0 for none).
   static func colorKey(_ color: Color?) -> Double {
@@ -219,6 +223,8 @@ struct TransitionTrackSpec: Equatable {
     case boundsX, boundsY, boundsWidth, boundsHeight
     /// Color change tracks, timed for the completion batch only (§17.5).
     case bgColor, textColor
+    /// Size-relative slides (`enter_from_fraction` / `exit_to_fraction`, §17.3).
+    case translationXFraction, translationYFraction
   }
   /// The space a `BOUNDS_X` / `BOUNDS_Y` position is measured in (§17.7,
   /// `AnimationTrack.bounds_origin`); other properties ignore it.
@@ -271,8 +277,8 @@ struct TransitionTrackSpec: Equatable {
     animationCurve: String, transitionDurationMs: Int,
     animationSpring: SpringFields? = nil
   ) -> [TransitionTrackSpec] {
-    tracks.compactMap { t in
-      guard t.isTransition else { return nil }
+    tracks.flatMap { t -> [TransitionTrackSpec] in
+      guard t.isTransition else { return [] }
       let property: Property
       switch t.propertyCode {
       case 1: property = .opacity
@@ -286,20 +292,37 @@ struct TransitionTrackSpec: Equatable {
       case 10: property = .boundsY
       case 11: property = .boundsWidth
       case 12: property = .boundsHeight
-      default: return nil
+      default: return []
       }
-      return TransitionTrackSpec(
-        property: property,
-        timing: TransitionMath.resolveTrackTiming(
-          t, animationSpring: animationSpring,
-          animationDurationMs: animationDurationMs, animationDelayMs: animationDelayMs,
-          animationCurve: animationCurve, transitionDurationMs: transitionDurationMs),
-        change: t.transitionOnChange,
-        mount: mountsEnabled && t.animateOnMount,
-        enterFrom: Double(t.enterFrom ?? 0),
-        unmount: unmountsEnabled && t.animateOnUnmount,
-        exitTo: Double(t.exitTo ?? 0),
+      let timing = TransitionMath.resolveTrackTiming(
+        t, animationSpring: animationSpring,
+        animationDurationMs: animationDurationMs, animationDelayMs: animationDelayMs,
+        animationCurve: animationCurve, transitionDurationMs: transitionDurationMs)
+      let mount = mountsEnabled && t.animateOnMount
+      let unmount = unmountsEnabled && t.animateOnUnmount
+      // A translation whose mount / unmount endpoint is a fraction of the node's size (§17.3)
+      // splits in two: its dp change transitions, and a fraction channel resting at 0.
+      let fractionProperty: Property? =
+        property == .translationX
+        ? .translationXFraction : property == .translationY ? .translationYFraction : nil
+      let enterFraction = fractionProperty != nil && t.enterFromFraction
+      let exitFraction = fractionProperty != nil && t.exitToFraction
+      let dp = TransitionTrackSpec(
+        property: property, timing: timing, change: t.transitionOnChange,
+        mount: mount && !enterFraction, enterFrom: Double(t.enterFrom ?? 0),
+        unmount: unmount && !exitFraction, exitTo: Double(t.exitTo ?? 0),
         boundsOrigin: t.boundsOrigin == 1 ? .root : .parent)
+      // The dp spec only when it still animates something: a dp track drops a resting %
+      // translate.
+      var out = fractionProperty == nil || dp.change || dp.mount || dp.unmount ? [dp] : []
+      if let fp = fractionProperty, enterFraction || exitFraction {
+        out.append(
+          TransitionTrackSpec(
+            property: fp, timing: timing, change: false,
+            mount: mount && enterFraction, enterFrom: Double(t.enterFrom ?? 0),
+            unmount: unmount && exitFraction, exitTo: Double(t.exitTo ?? 0)))
+      }
+      return out
     }
   }
 }
@@ -747,6 +770,12 @@ struct TransitionModifier: ViewModifier {
       .rotationEffect(.degrees(Double(has(.rotation) ? presented.rotationDeg : 0)), anchor: anchor)
       .modifier(StaticOffsetEffect(offset: staticOffset))
       .offset(x: tx, y: ty)
+      .modifier(
+        FractionalOffsetEffect(
+          fraction: CGSize(
+            width: has(.translationXFraction) ? presented.translationXFraction : 0,
+            height: has(.translationYFraction) ? presented.translationYFraction : 0))
+      )
       .opacity((has(.opacity) ? presented.opacity : 1) * (pendingMount ? 0 : 1))
       .allowsHitTesting(!isExiting)
       .accessibilityHidden(isExiting)
@@ -928,6 +957,8 @@ struct TransitionModifier: ViewModifier {
     case .boundsHeight: v.boundsHeight = CGFloat(x)
     case .bgColor: v.bgColorKey = x
     case .textColor: v.textColorKey = x
+    case .translationXFraction: v.translationXFraction = CGFloat(x)
+    case .translationYFraction: v.translationYFraction = CGFloat(x)
     }
   }
 
@@ -947,6 +978,8 @@ struct TransitionModifier: ViewModifier {
     case .boundsHeight: return Double(v.boundsHeight)
     case .bgColor: return v.bgColorKey
     case .textColor: return v.textColorKey
+    case .translationXFraction: return Double(v.translationXFraction)
+    case .translationYFraction: return Double(v.translationYFraction)
     }
   }
 

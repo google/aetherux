@@ -30,6 +30,10 @@ struct Transitions: View {
                 Text("Toast")
                     .transition(.opacity)
             }
+            if on {
+                Text("Sheet")
+                    .transition(.move(edge: .bottom))
+            }
             Button("Toggle") { on.toggle() }
         }
     }

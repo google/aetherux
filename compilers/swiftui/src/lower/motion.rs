@@ -224,7 +224,8 @@ impl Endpoints {
 }
 
 /// The insertion and removal endpoints of a `.transition(...)` value. A transition that moves by
-/// the view's size (`.slide`, `.move(edge:)`) moves 24 dp, toward its edge.
+/// the view's size (`.slide`, `.move(edge:)`) moves by its full size toward its edge (a `100%`
+/// translate, §17.3).
 pub fn transition_endpoints(expr: &Expr, ctx: &ExprLowerContext) -> Option<(Endpoints, Endpoints)> {
     let expr = ctx.resolve_expr(expr);
     let (name, args, receiver) = name_and_args(expr)?;
@@ -249,10 +250,10 @@ pub fn transition_endpoints(expr: &Expr, ctx: &ExprLowerContext) -> Option<(Endp
     };
     let edge_move = |edge: &str| -> String {
         match edge {
-            "top" => "translateY(-24px)".into(),
-            "bottom" => "translateY(24px)".into(),
-            "leading" => "translateX(-24px)".into(),
-            _ => "translateX(24px)".into(),
+            "top" => "translateY(-100%)".into(),
+            "bottom" => "translateY(100%)".into(),
+            "leading" => "translateX(-100%)".into(),
+            _ => "translateX(100%)".into(),
         }
     };
     Some(match name {
@@ -524,8 +525,8 @@ struct MotionScreen: View {
         assert!(tsx.contains("color 200ms ease-out"), "{tsx}");
         assert!(tsx.contains("background-color 200ms ease-out, color 200ms ease-out"), "{tsx}");
         assert!(tsx.contains("opacity spring(246.7401, 0.7)"), "{tsx}");
-        assert!(tsx.contains("enterFrom={{ opacity: 0, transform: 'translateY(24px)' }}"), "{tsx}");
-        assert!(tsx.contains("exitTo={{ opacity: 0, transform: 'translateY(24px)' }}"), "{tsx}");
+        assert!(tsx.contains("enterFrom={{ opacity: 0, transform: 'translateY(100%)' }}"), "{tsx}");
+        assert!(tsx.contains("exitTo={{ opacity: 0, transform: 'translateY(100%)' }}"), "{tsx}");
 
         let bytes = compile_swift_str(SRC, Path::new("MotionScreen.swift"), &opts, &mut sink)
             .expect("compiles");

@@ -36,8 +36,8 @@ pub const TRANSITION_ACCEPTS: &str = "a comma-separated list of `<property> <dur
 
 /// What an `enterFrom` / `exitTo` object may contain.
 pub const ENDPOINTS_ACCEPTS: &str = "an object of `opacity`, `transform` (`translate()`, \
-     `translateX()`, `translateY()`, `scale()`, `scaleX()`, `scaleY()`, `rotate()`), `width` and \
-     `height` with literal values";
+     `translateX()`, `translateY()` in px or % of the node's size, `scale()`, `scaleX()`, \
+     `scaleY()`, `rotate()`), `width` and `height` with literal values";
 
 /// A spring as authored (`SpringSpec` before platform resolution).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -357,16 +357,22 @@ pub fn apply_transition(
     (StyleKvOutcome::Typed, node_duration)
 }
 
-/// The scalar endpoints of an `enterFrom` / `exitTo` style object: `(track, value)` pairs, or
-/// `Err` when a key or value is not one a track can carry.
-pub fn parse_endpoints(pairs: &[(String, String)]) -> Result<Vec<(P, f32)>, ()> {
+/// One `enterFrom` / `exitTo` endpoint: the track, its value, and whether the value is a fraction
+/// of the node's own size (a `%` translate, `AnimationTrack.enter_from_fraction`).
+pub type Endpoint = (P, f32, bool);
+
+/// The scalar endpoints of an `enterFrom` / `exitTo` style object, or `Err` when a key or value is
+/// not one a track can carry.
+pub fn parse_endpoints(pairs: &[(String, String)]) -> Result<Vec<Endpoint>, ()> {
     let mut out = Vec::new();
     for (k, v) in pairs {
         let v = v.trim();
         match kebab(k).as_str() {
-            "opacity" => out.push((P::AnimatedPropertyOpacity, v.parse::<f32>().map_err(|_| ())?)),
-            "width" => out.push((P::AnimatedPropertyBoundsWidth, px(v)?)),
-            "height" => out.push((P::AnimatedPropertyBoundsHeight, px(v)?)),
+            "opacity" => {
+                out.push((P::AnimatedPropertyOpacity, v.parse::<f32>().map_err(|_| ())?, false))
+            }
+            "width" => out.push((P::AnimatedPropertyBoundsWidth, px(v)?, false)),
+            "height" => out.push((P::AnimatedPropertyBoundsHeight, px(v)?, false)),
             "transform" => out.extend(transform_endpoints(v)?),
             _ => return Err(()),
         }
@@ -384,8 +390,22 @@ fn px(v: &str) -> Result<f32, ()> {
         .and_then(|f| if f.is_finite() { Ok(f) } else { Err(()) })
 }
 
+/// `16px` (dp) or `100%` (a fraction of the node's own size, `(1.0, true)`): a translate length.
+fn translate_len(v: &str) -> Result<(f32, bool), ()> {
+    match v.trim().strip_suffix('%') {
+        Some(n) => n
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|f| f.is_finite())
+            .map(|f| (f / 100.0, true))
+            .ok_or(()),
+        None => px(v).map(|f| (f, false)),
+    }
+}
+
 /// `translateY(16px) scale(0.9) rotate(-8deg)` as per-axis endpoints.
-fn transform_endpoints(v: &str) -> Result<Vec<(P, f32)>, ()> {
+fn transform_endpoints(v: &str) -> Result<Vec<Endpoint>, ()> {
     let mut out = Vec::new();
     if v.eq_ignore_ascii_case("none") {
         return Ok(out);
@@ -404,21 +424,31 @@ fn transform_endpoints(v: &str) -> Result<Vec<(P, f32)>, ()> {
         };
         match name.trim() {
             "translate" => {
-                out.push((P::AnimatedPropertyTranslationX, px(a[0])?));
+                let (x, xf) = translate_len(a[0])?;
+                out.push((P::AnimatedPropertyTranslationX, x, xf));
                 if let Some(y) = a.get(1) {
-                    out.push((P::AnimatedPropertyTranslationY, px(y)?));
+                    let (y, yf) = translate_len(y)?;
+                    out.push((P::AnimatedPropertyTranslationY, y, yf));
                 }
             }
-            "translateX" => out.push((P::AnimatedPropertyTranslationX, px(a[0])?)),
-            "translateY" => out.push((P::AnimatedPropertyTranslationY, px(a[0])?)),
-            "scale" if a.len() == 1 => out.push((P::AnimatedPropertyScale, num(a[0])?)),
-            "scale" => {
-                out.push((P::AnimatedPropertyScaleX, num(a[0])?));
-                out.push((P::AnimatedPropertyScaleY, num(a[1])?));
+            "translateX" => {
+                let (x, f) = translate_len(a[0])?;
+                out.push((P::AnimatedPropertyTranslationX, x, f));
             }
-            "scaleX" => out.push((P::AnimatedPropertyScaleX, num(a[0])?)),
-            "scaleY" => out.push((P::AnimatedPropertyScaleY, num(a[0])?)),
-            "rotate" | "rotateZ" => out.push((P::AnimatedPropertyRotationDeg, deg(a[0])?)),
+            "translateY" => {
+                let (y, f) = translate_len(a[0])?;
+                out.push((P::AnimatedPropertyTranslationY, y, f));
+            }
+            "scale" if a.len() == 1 => out.push((P::AnimatedPropertyScale, num(a[0])?, false)),
+            "scale" => {
+                out.push((P::AnimatedPropertyScaleX, num(a[0])?, false));
+                out.push((P::AnimatedPropertyScaleY, num(a[1])?, false));
+            }
+            "scaleX" => out.push((P::AnimatedPropertyScaleX, num(a[0])?, false)),
+            "scaleY" => out.push((P::AnimatedPropertyScaleY, num(a[0])?, false)),
+            "rotate" | "rotateZ" => {
+                out.push((P::AnimatedPropertyRotationDeg, deg(a[0])?, false))
+            }
             _ => return Err(()),
         }
     }
@@ -429,20 +459,22 @@ fn transform_endpoints(v: &str) -> Result<Vec<(P, f32)>, ()> {
 /// (`animate_on_unmount` + `exit_to`) endpoints onto `anim`'s tracks. A track with no timing of
 /// its own takes the `AnimationConfig`'s, which defaults to the platform spring when the config
 /// has no timing either.
-pub fn apply_endpoints(anim: &mut AnimationConfigMut<'_>, endpoints: &[(P, f32)], exit: bool) {
+pub fn apply_endpoints(anim: &mut AnimationConfigMut<'_>, endpoints: &[Endpoint], exit: bool) {
     if endpoints.is_empty() {
         return;
     }
-    for &(prop, value) in endpoints {
+    for &(prop, value, fraction) in endpoints {
         let i = upsert_track(anim, prop);
         let mut list = anim.tracks_mut();
         let Some(mut t) = list.get_mut(i) else { continue };
         if exit {
             t.set_animate_on_unmount(true);
             t.set_exit_to(value);
+            t.set_exit_to_fraction(fraction);
         } else {
             t.set_animate_on_mount(true);
             t.set_enter_from(value);
+            t.set_enter_from_fraction(fraction);
         }
     }
     if exit {
@@ -567,5 +599,26 @@ mod tests {
         assert_eq!(anim.tracks().get(2).unwrap().property(), P::AnimatedPropertyScale);
         assert!(parse_endpoints(&[("color".into(), "red".into())]).is_err());
         assert!(parse_endpoints(&[("transform".into(), "skew(10deg)".into())]).is_err());
+    }
+
+    #[test]
+    fn percent_translates_are_fractions_of_the_nodes_size() {
+        let enter =
+            parse_endpoints(&[("transform".into(), "translateY(100%) translateX(-50%)".into())])
+                .unwrap();
+        assert_eq!(enter[0], (P::AnimatedPropertyTranslationY, 1.0, true));
+        assert_eq!(enter[1], (P::AnimatedPropertyTranslationX, -0.5, true));
+        let exit = parse_endpoints(&[("transform".into(), "translate(24px, 100%)".into())]).unwrap();
+        assert_eq!(exit[0], (P::AnimatedPropertyTranslationX, 24.0, false));
+        assert_eq!(exit[1], (P::AnimatedPropertyTranslationY, 1.0, true));
+        let mut anim = layout_rust_proto::AnimationConfig::new();
+        apply_endpoints(&mut anim.as_mut(), &enter, false);
+        apply_endpoints(&mut anim.as_mut(), &exit, true);
+        let ty = anim.tracks().get(0).unwrap();
+        assert!(ty.enter_from_fraction() && ty.exit_to_fraction());
+        let tx = anim.tracks().get(1).unwrap();
+        assert!(tx.enter_from_fraction() && !tx.exit_to_fraction());
+        assert!(parse_endpoints(&[("width".into(), "50%".into())]).is_err());
+        assert!(parse_endpoints(&[("transform".into(), "translateY(x%)".into())]).is_err());
     }
 }

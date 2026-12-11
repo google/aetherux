@@ -2651,6 +2651,12 @@ fn build_animation_from_json(anim: &serde_json::Map<String, Value>) -> lp::Anima
             if let Some(et) = t.get("exit_to").and_then(Value::as_f64) {
                 tr.set_exit_to(et as f32);
             }
+            if let Some(f) = t.get("enter_from_fraction").and_then(Value::as_bool) {
+                tr.set_enter_from_fraction(f);
+            }
+            if let Some(f) = t.get("exit_to_fraction").and_then(Value::as_bool) {
+                tr.set_exit_to_fraction(f);
+            }
             if let Some(sp) = t.get("spring") {
                 apply_spring_json(sp, tr.spring_mut());
             }

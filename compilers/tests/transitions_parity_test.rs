@@ -76,7 +76,9 @@ fn projections(bytes: &[u8]) -> BTreeMap<String, BTreeMap<String, String>> {
             let mut labels = Vec::new();
             texts(n, &mut labels);
             if let Some(label) =
-                labels.into_iter().find(|l| matches!(l.as_str(), "Fade" | "Snap" | "Toast"))
+                labels
+                    .into_iter()
+                    .find(|l| matches!(l.as_str(), "Fade" | "Snap" | "Toast" | "Sheet"))
             {
                 let anim = n.animation();
                 let config_spring = if anim.has_spring() {
@@ -90,12 +92,14 @@ fn projections(bytes: &[u8]) -> BTreeMap<String, BTreeMap<String, String>> {
                 let mut tracks = BTreeMap::new();
                 for t in anim.tracks().iter() {
                     let fields = match label.as_str() {
-                        "Toast" => format!(
-                            "mount={} unmount={} enter={} exit={} timing={}",
+                        "Toast" | "Sheet" => format!(
+                            "mount={} unmount={} enter={}{} exit={}{} timing={}",
                             t.animate_on_mount() && anim.animate_on_mount(),
                             t.animate_on_unmount() && anim.animate_on_unmount(),
                             t.enter_from(),
+                            if t.enter_from_fraction() { "x" } else { "" },
                             t.exit_to(),
+                            if t.exit_to_fraction() { "x" } else { "" },
                             timing(&t, &config_spring)
                         ),
                         _ => format!(
@@ -160,6 +164,7 @@ fn key_track(label: &str) -> String {
         "{:?}",
         match label {
             "Snap" => P::AnimatedPropertyScale,
+            "Sheet" => P::AnimatedPropertyTranslationY,
             _ => P::AnimatedPropertyOpacity,
         }
     )
@@ -168,10 +173,13 @@ fn key_track(label: &str) -> String {
 #[test]
 fn the_same_intent_lowers_to_the_same_track_in_every_dialect() {
     let reference = projections(&tsx());
-    assert_eq!(reference.keys().cloned().collect::<Vec<_>>(), ["Fade", "Snap", "Toast"]);
+    assert_eq!(
+        reference.keys().cloned().collect::<Vec<_>>(),
+        ["Fade", "Sheet", "Snap", "Toast"]
+    );
     for (dialect, bytes, labels) in [
-        ("compose", kt(), &["Fade", "Snap", "Toast"][..]),
-        ("swiftui", swift(), &["Fade", "Snap", "Toast"][..]),
+        ("compose", kt(), &["Fade", "Snap", "Toast", "Sheet"][..]),
+        ("swiftui", swift(), &["Fade", "Snap", "Toast", "Sheet"][..]),
         ("flutter", dart(), &["Fade"][..]),
     ] {
         let got = projections(&bytes);
@@ -194,5 +202,10 @@ fn the_same_intent_lowers_to_the_same_track_in_every_dialect() {
     assert_eq!(
         reference["Toast"][&key_track("Toast")],
         "mount=true unmount=true enter=0 exit=0 timing=spring(preset=1, k=None, z=None, m=None)"
+    );
+    // A slide by the node's full size (§17.3).
+    assert_eq!(
+        reference["Sheet"][&key_track("Sheet")],
+        "mount=true unmount=true enter=1x exit=1x timing=spring(preset=1, k=None, z=None, m=None)"
     );
 }

@@ -28,8 +28,12 @@ pub(in crate::html) struct TxTrack {
     change: bool,
     mount: bool,
     enter_from: f32,
+    /// `enter_from` is a fraction of the node's size (a `%` translate, §17.3).
+    enter_from_fraction: bool,
     unmount: bool,
     exit_to: f32,
+    /// `exit_to` is a fraction of the node's size.
+    exit_to_fraction: bool,
     /// `BOUNDS_X` / `BOUNDS_Y` measured in the bounds root (`BOUNDS_ORIGIN_ROOT`, §17.7).
     root_origin: bool,
     /// A spring track (§30): its spring resolved for each web platform style. `duration_ms` and
@@ -207,8 +211,10 @@ pub(in crate::html) fn transition_tracks(
             change: tr.transition_on_change() || is_color,
             mount: tr.animate_on_mount() && !is_color,
             enter_from: if tr.has_enter_from() { tr.enter_from() } else { 0.0 },
+            enter_from_fraction: tr.enter_from_fraction() && matches!(key, "tx" | "ty"),
             unmount: tr.animate_on_unmount() && !is_color,
             exit_to: if tr.has_exit_to() { tr.exit_to() } else { 0.0 },
+            exit_to_fraction: tr.exit_to_fraction() && matches!(key, "tx" | "ty"),
             root_origin: matches!(key, "bx" | "by")
                 && tr.bounds_origin() == layout_rust_proto::BoundsOrigin::Root,
             spring,
@@ -274,24 +280,37 @@ pub(in crate::html) fn starting_style_body(
     if mounts.iter().any(|t| t.css_prop == "transform") {
         let tr = style.transform();
         let has = style.has_transform();
-        let dim = |d: layout_rust_proto::DimensionValueView<'_>| -> f32 {
-            // Only dp lengths have a scalar resting value; others rest at 0.
+        // The resting translate: a dp length or a percentage of the node's own size; others
+        // rest at 0.
+        let dim = |d: layout_rust_proto::DimensionValueView<'_>| -> String {
             if d.has_dp() {
-                d.dp()
+                format!("{}px", d.dp())
+            } else if d.has_percentage() {
+                format!("{}%", d.percentage() * 100.0)
             } else {
-                0.0
+                "0px".to_string()
             }
         };
-        let mut tx = if has { dim(tr.translate_x()) } else { 0.0 };
-        let mut ty = if has { dim(tr.translate_y()) } else { 0.0 };
+        let rest_x = if has { dim(tr.translate_x()) } else { "0px".to_string() };
+        let rest_y = if has { dim(tr.translate_y()) } else { "0px".to_string() };
+        let (mut tx, mut ty) = (rest_x.clone(), rest_y.clone());
+        // A dp endpoint replaces the resting translate; a fraction endpoint is an offset of that
+        // fraction of the node's own size from it (§17.3).
+        let len = |m: &TxTrack, rest: &str| {
+            if m.enter_from_fraction {
+                format!("calc({rest} + {}%)", m.enter_from * 100.0)
+            } else {
+                format!("{}px", m.enter_from)
+            }
+        };
         let mut r = if has { tr.rotate_deg() } else { 0.0 };
         let rest_sx = if has && tr.scale_x() != 0.0 { tr.scale_x() } else { 1.0 };
         let rest_sy = if has && tr.scale_y() != 0.0 { tr.scale_y() } else { 1.0 };
         let (mut sx, mut sy) = (rest_sx, rest_sy);
         for m in &mounts {
             match m.key {
-                "tx" => tx = m.enter_from,
-                "ty" => ty = m.enter_from,
+                "tx" => tx = len(m, &rest_x),
+                "ty" => ty = len(m, &rest_y),
                 "r" => r = m.enter_from,
                 "s" => {
                     sx = m.enter_from;
@@ -302,7 +321,7 @@ pub(in crate::html) fn starting_style_body(
                 _ => {}
             }
         }
-        let mut fns = vec![format!("translate({tx}px, {ty}px)")];
+        let mut fns = vec![format!("translate({tx}, {ty})")];
         if r != 0.0 {
             fns.push(format!("rotate({r}deg)"));
         }
@@ -368,10 +387,16 @@ pub(in crate::html) fn tx_attr_json(tracks: &[TxTrack]) -> String {
             if t.mount {
                 o.insert("mnt".into(), 1.into());
                 o.insert("from".into(), serde_json::json!(t.enter_from));
+                if t.enter_from_fraction {
+                    o.insert("fromf".into(), 1.into());
+                }
             }
             if t.unmount {
                 o.insert("unm".into(), 1.into());
                 o.insert("to".into(), serde_json::json!(t.exit_to));
+                if t.exit_to_fraction {
+                    o.insert("tof".into(), 1.into());
+                }
             }
             if t.root_origin {
                 o.insert("o".into(), 1.into());

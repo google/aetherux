@@ -291,6 +291,12 @@ internal class NodeTransitionStates(
   val rotationZ: State<Float>? = null,
   val translationXDp: State<Float>? = null,
   val translationYDp: State<Float>? = null,
+  /**
+   * Mount / unmount slides as a fraction of the node's own size (`enter_from_fraction` /
+   * `exit_to_fraction`, §17.3), added to the translation in the layer, where the size is known.
+   */
+  val translationXFraction: State<Float>? = null,
+  val translationYFraction: State<Float>? = null,
   val bgColor: State<Color>? = null,
   /**
    * Records the node's flow position for `BOUNDS_X` / `BOUNDS_Y` (§17.7). Goes outside the node's
@@ -313,7 +319,9 @@ internal class NodeTransitionStates(
         scaleY != null ||
         rotationZ != null ||
         translationXDp != null ||
-        translationYDp != null
+        translationYDp != null ||
+        translationXFraction != null ||
+        translationYFraction != null
 }
 
 /** The resting values the transitions animate to (the node's resolved style). */
@@ -373,6 +381,9 @@ private enum class TxProp {
   ROTATION,
   TX,
   TY,
+  /** A size-relative mount / unmount slide (`enter_from_fraction` / `exit_to_fraction`). */
+  TX_FRACTION,
+  TY_FRACTION,
   BOUNDS_X,
   BOUNDS_Y,
   BOUNDS_WIDTH,
@@ -507,24 +518,51 @@ internal fun rememberNodeTransitionStates(
   val mountFlags = HashMap<TxProp, Boolean>()
   var bgState: State<Color>? = null
 
-  for (track in tracks) {
+  // A translation track whose mount / unmount endpoint is a fraction of the node's size (§17.3)
+  // splits in two: its dp change transitions, and a fraction channel resting at 0 that runs the
+  // size-relative slide (resolved against the layer's size).
+  val expanded = ArrayList<Pair<TypedAnimationTrack, TxProp?>>(tracks.size)
+  for (t in tracks) {
+    val isTx = t.property == AnimatedPropertyType.ANIMATED_PROPERTY_TRANSLATION_X
+    val isTy = t.property == AnimatedPropertyType.ANIMATED_PROPERTY_TRANSLATION_Y
+    if ((isTx || isTy) && (t.enterFromFraction || t.exitToFraction)) {
+      val dp =
+        t.copy(
+          animateOnMount = t.animateOnMount && !t.enterFromFraction,
+          animateOnUnmount = t.animateOnUnmount && !t.exitToFraction,
+        )
+      // Only when it still animates something: a dp track drops a resting % translate.
+      if (dp.isTransition) expanded.add(dp to null)
+      expanded.add(
+        t.copy(
+          transitionOnChange = false,
+          animateOnMount = t.animateOnMount && t.enterFromFraction,
+          animateOnUnmount = t.animateOnUnmount && t.exitToFraction,
+        ) to (if (isTx) TxProp.TX_FRACTION else TxProp.TY_FRACTION)
+      )
+    } else {
+      expanded.add(t to null)
+    }
+  }
+  for ((track, fractionProp) in expanded) {
     val prop =
-      when (track.property) {
-        AnimatedPropertyType.ANIMATED_PROPERTY_OPACITY -> TxProp.ALPHA
-        AnimatedPropertyType.ANIMATED_PROPERTY_SCALE -> TxProp.SCALE
-        AnimatedPropertyType.ANIMATED_PROPERTY_SCALE_X -> TxProp.SCALE_X
-        AnimatedPropertyType.ANIMATED_PROPERTY_SCALE_Y -> TxProp.SCALE_Y
-        AnimatedPropertyType.ANIMATED_PROPERTY_ROTATION_DEG -> TxProp.ROTATION
-        AnimatedPropertyType.ANIMATED_PROPERTY_TRANSLATION_X -> TxProp.TX
-        AnimatedPropertyType.ANIMATED_PROPERTY_TRANSLATION_Y -> TxProp.TY
-        AnimatedPropertyType.ANIMATED_PROPERTY_BOUNDS_X -> TxProp.BOUNDS_X
-        AnimatedPropertyType.ANIMATED_PROPERTY_BOUNDS_Y -> TxProp.BOUNDS_Y
-        AnimatedPropertyType.ANIMATED_PROPERTY_BOUNDS_WIDTH -> TxProp.BOUNDS_WIDTH
-        AnimatedPropertyType.ANIMATED_PROPERTY_BOUNDS_HEIGHT -> TxProp.BOUNDS_HEIGHT
-        AnimatedPropertyType.ANIMATED_PROPERTY_BACKGROUND_COLOR,
-        AnimatedPropertyType.ANIMATED_PROPERTY_TEXT_COLOR -> null
-        else -> continue
-      }
+      fractionProp
+        ?: when (track.property) {
+          AnimatedPropertyType.ANIMATED_PROPERTY_OPACITY -> TxProp.ALPHA
+          AnimatedPropertyType.ANIMATED_PROPERTY_SCALE -> TxProp.SCALE
+          AnimatedPropertyType.ANIMATED_PROPERTY_SCALE_X -> TxProp.SCALE_X
+          AnimatedPropertyType.ANIMATED_PROPERTY_SCALE_Y -> TxProp.SCALE_Y
+          AnimatedPropertyType.ANIMATED_PROPERTY_ROTATION_DEG -> TxProp.ROTATION
+          AnimatedPropertyType.ANIMATED_PROPERTY_TRANSLATION_X -> TxProp.TX
+          AnimatedPropertyType.ANIMATED_PROPERTY_TRANSLATION_Y -> TxProp.TY
+          AnimatedPropertyType.ANIMATED_PROPERTY_BOUNDS_X -> TxProp.BOUNDS_X
+          AnimatedPropertyType.ANIMATED_PROPERTY_BOUNDS_Y -> TxProp.BOUNDS_Y
+          AnimatedPropertyType.ANIMATED_PROPERTY_BOUNDS_WIDTH -> TxProp.BOUNDS_WIDTH
+          AnimatedPropertyType.ANIMATED_PROPERTY_BOUNDS_HEIGHT -> TxProp.BOUNDS_HEIGHT
+          AnimatedPropertyType.ANIMATED_PROPERTY_BACKGROUND_COLOR,
+          AnimatedPropertyType.ANIMATED_PROPERTY_TEXT_COLOR -> null
+          else -> continue
+        }
     val timing =
       TransitionMath.resolveTrackTiming(
         track,
@@ -578,8 +616,11 @@ internal fun rememberNodeTransitionStates(
         TxProp.BOUNDS_Y -> targetYDp
         TxProp.BOUNDS_WIDTH -> targetWDp
         TxProp.BOUNDS_HEIGHT -> targetHDp
+        // A size-relative slide rests at 0 (no offset).
+        TxProp.TX_FRACTION,
+        TxProp.TY_FRACTION -> 0f
       }
-    key(track.propertyCode) {
+    key(track.propertyCode, fractionProp) {
       val mounts = anyMount && track.animateOnMount
       val unmounts = anyUnmount && track.animateOnUnmount
       val start =
@@ -781,6 +822,8 @@ internal fun rememberNodeTransitionStates(
     rotationZ = floatStates[TxProp.ROTATION],
     translationXDp = floatStates[TxProp.TX],
     translationYDp = floatStates[TxProp.TY],
+    translationXFraction = floatStates[TxProp.TX_FRACTION],
+    translationYFraction = floatStates[TxProp.TY_FRACTION],
     bgColor = bgState,
     boundsPositionProbe = positionProbe,
     boundsOuterModifier = boundsOuterMod,

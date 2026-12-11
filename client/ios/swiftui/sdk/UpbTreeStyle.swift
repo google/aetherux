@@ -271,14 +271,20 @@ public struct TypedAnimationTrack {
   public let boundsOrigin: Int32
   /// The track's own `SpringSpec` (§30), `nil` when it has none.
   public let spring: SpringFields?
+  /// `enterFrom` / `exitTo` of a `TRANSLATION_X` / `TRANSLATION_Y` track as a fraction of the
+  /// node's own size (§17.3).
+  public let enterFromFraction: Bool
+  public let exitToFraction: Bool
 
   public init(
     propertyCode: Int32, propertyName: String, stops: [TypedKeyframeStop],
     durationMs: Int32 = 0, delayMs: Int32 = 0, curve: String = "",
     transitionOnChange: Bool = false, animateOnMount: Bool = false, enterFrom: Float? = nil,
     animateOnUnmount: Bool = false, exitTo: Float? = nil, boundsOrigin: Int32 = 0,
-    spring: SpringFields? = nil
+    spring: SpringFields? = nil, enterFromFraction: Bool = false, exitToFraction: Bool = false
   ) {
+    self.enterFromFraction = enterFromFraction
+    self.exitToFraction = exitToFraction
     self.propertyCode = propertyCode
     self.propertyName = propertyName
     self.stops = stops
@@ -1261,7 +1267,9 @@ extension UpbNode {
             mass: hasAnimationTracksSpringMass(vp: vp, i)
               ? animationTracksSpringMass(vp: vp, i) : nil,
             restThreshold: hasAnimationTracksSpringRestThreshold(vp: vp, i)
-              ? animationTracksSpringRestThreshold(vp: vp, i) : nil)
+              ? animationTracksSpringRestThreshold(vp: vp, i) : nil),
+          enterFromFraction: animationTracksEnterFromFraction(vp: vp, i),
+          exitToFraction: animationTracksExitToFraction(vp: vp, i)
         )
       )
     }

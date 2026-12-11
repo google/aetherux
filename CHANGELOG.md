@@ -27,6 +27,12 @@ tagging.
 
 ### Added
 
+*   Size-relative entrance / exit slides (`AnimationTrack.enter_from_fraction` /
+    `exit_to_fraction`; JSX `enterFrom={{ transform: 'translateY(100%)' }}`,
+    Compose `slideInVertically { it }` and its default, SwiftUI
+    `.move(edge:)` / `.slide` / `.push(from:)`) slide by a fraction of the
+    node's own size from where it rests on every client, where they used to
+    move 24 dp.
 *   SwiftUI `withAnimation(animation) { ... }` animates the paint modifiers
     (`.opacity`, `.scaleEffect`, `.offset`, `.background`, ...) of the views
     that read the states the block writes, with the block's animation; it no

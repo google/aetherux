@@ -243,6 +243,8 @@ const [query, setQuery] = useState("");
     في Compose، أو `.transition(.opacity)` (و`.scale` و`.offset`
     و`.move(edge:)` و`.slide` و`.asymmetric(...)`) في SwiftUI، أو
     `AnimatedSwitcher` في Flutter. ويُشغَّل الظهور أيضًا عند أول عرض للشاشة.
+    والإزاحة بنسبة مئوية (`translateY(100%)`، و`slideInVertically { it }` في
+    Compose، و`.move(edge:)` في SwiftUI) تُزيح العقدة بتلك النسبة من حجمها.
 *   **النوابض**: `spring` هو النابض الافتراضي للمنصة (Material 3 على Android،
     ونابض SwiftUI على iOS، ونظام تشغيل الزائر على الويب). استخدم
     `spring(snappy)` أو `spring(bouncy)` أو `spring(gentle)` أو

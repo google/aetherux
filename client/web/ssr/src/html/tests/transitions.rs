@@ -244,3 +244,29 @@ fn text_color_track_is_a_css_color_change_transition() {
         Some("color 200ms ease-out 0ms")
     );
 }
+
+#[test]
+fn fraction_endpoints_slide_by_a_percentage_of_the_node() {
+    use layout_rust_proto::{AnimatedPropertyType, AnimationConfig, AnimationTrack, UINode};
+    let mut node = UINode::new();
+    let mut anim = AnimationConfig::new();
+    let mut tr = AnimationTrack::new();
+    tr.set_property(AnimatedPropertyType::AnimatedPropertyTranslationY);
+    tr.set_duration_ms(300);
+    tr.set_animate_on_mount(true);
+    tr.set_enter_from(1.0);
+    tr.set_enter_from_fraction(true);
+    tr.set_animate_on_unmount(true);
+    tr.set_exit_to(-0.5);
+    tr.set_exit_to_fraction(true);
+    anim.tracks_mut().push(tr);
+    node.set_animation(anim);
+    let view = node.as_view();
+    let tracks = crate::html::transitions::transition_tracks(&view, 0);
+    let style = layout_rust_proto::LayoutStyle::new();
+    let start = crate::html::transitions::starting_style_body(&tracks, &style)
+        .expect("a starting style");
+    assert!(start.contains("translate(0px, calc(0px + 100%))"), "{start}");
+    let json = crate::html::transitions::tx_attr_json(&tracks);
+    assert!(json.contains("\"fromf\":1") && json.contains("\"tof\":1"), "{json}");
+}

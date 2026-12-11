@@ -266,6 +266,9 @@ compila en las mismas pistas de transición:
     en Compose, `.transition(.opacity)` (`.scale`, `.offset`, `.move(edge:)`,
     `.slide`, `.asymmetric(...)`) en SwiftUI, o `AnimatedSwitcher` en Flutter.
     Las entradas también se reproducen en el primer renderizado de la pantalla.
+    Una traslación en porcentaje (`translateY(100%)`, `slideInVertically { it }`
+    en Compose, `.move(edge:)` en SwiftUI) desplaza esa fracción del tamaño del
+    propio nodo.
 *   **Resortes**: `spring` es el resorte predeterminado de la plataforma
     (Material 3 en Android, el de SwiftUI en iOS y el del sistema operativo del
     visitante en la web). Usa `spring(snappy)`, `spring(bouncy)`,
