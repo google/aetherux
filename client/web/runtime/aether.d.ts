@@ -502,6 +502,8 @@ declare module 'aether' {
     behavior?: 'exitUntilCollapsed' | 'enterAlways' | 'pinned';
     /** Settle to the nearer end when scrolling stops (default true). */
     snap?: boolean;
+  /** Whether the header's first child is a leading item (back / navigation icon). */
+  leading?: boolean;
   }
 
   export interface DividerProps extends BoxProps {

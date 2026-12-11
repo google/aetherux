@@ -904,7 +904,11 @@ impl<'a> SinglePassVisitor<'a> {
             _ => "exit",
         };
         let leaf = header.children().is_empty();
-        let title = if leaf { Some(*header) } else { header.children().iter().next() };
+        let has_leading = cfg.leading() && header.children().len() >= 2;
+        let leading = if has_leading { header.children().iter().next() } else { None };
+        let title_idx = usize::from(has_leading);
+        let actions_skip = if has_leading { 2 } else { 1 };
+        let title = if leaf { Some(*header) } else { header.children().iter().nth(title_idx) };
         let id = header.id().to_str().unwrap_or("");
         let id_attr = if id.is_empty() {
             String::new()
@@ -916,6 +920,11 @@ impl<'a> SinglePassVisitor<'a> {
         ));
         let open_title = "<div class=\"ae-ch-title\" role=\"heading\" aria-level=\"1\">";
         self.html_buf.push_str("<div class=\"ae-ch-bar\">");
+        if let Some(l) = &leading {
+            self.html_buf.push_str("<div class=\"ae-ch-leading\">");
+            self.visit_node_inplace(l);
+            self.html_buf.push_str("</div>");
+        }
         if variant == "small" {
             self.html_buf.push_str(open_title);
             if let Some(t) = &title {
@@ -933,7 +942,7 @@ impl<'a> SinglePassVisitor<'a> {
         }
         self.html_buf.push_str("<div class=\"ae-ch-actions\">");
         if !leaf {
-            for action in header.children().iter().skip(1) {
+            for action in header.children().iter().skip(actions_skip) {
                 self.visit_node_inplace(&action);
             }
         }

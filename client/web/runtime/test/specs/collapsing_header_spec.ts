@@ -20,6 +20,7 @@
 import {AE} from '../../src/constants';
 import {
   collapsedFraction,
+  fractionRequest,
   headerHeight,
   headerMetrics,
   initScrollViews,
@@ -44,6 +45,16 @@ interface Vectors {
     expanded: number;
     collapsed: number;
     steps: Step[];
+  }>;
+  requests: Array<{
+    behavior: number;
+    variant: number;
+    family: string;
+    offset: number | string;
+    extent: number | string;
+    height: number | string;
+    requested: number | string;
+    result: {scroll_to?: number; height?: number} | null;
   }>;
 }
 
@@ -77,6 +88,28 @@ describe('collapsing header vectors (conformance/testdata/collapsing_header_vect
           );
         }
       }
+    }
+  });
+
+  it('two-way fraction requests', () => {
+    const num = (x: number | string) => (typeof x === 'number' ? x : NaN);
+    for (const c of v.requests) {
+      const [e, col] = headerMetrics(c.variant, c.family === 'apple');
+      const got = fractionRequest(
+        c.behavior,
+        e,
+        col,
+        num(c.offset),
+        num(c.extent),
+        num(c.height),
+        num(c.requested),
+      );
+      const expected = c.result
+        ? c.result.scroll_to !== undefined
+          ? {scrollTo: c.result.scroll_to}
+          : {height: c.result.height!}
+        : null;
+      expect(got).toEqual(expected);
     }
   });
 });

@@ -1958,6 +1958,52 @@ fn test_collapsing_header_renders_the_first_child_as_an_app_bar() {
     let small = render(CollapsingHeaderVariant::Small, CollapseBehavior::EnterAlways, Some(false));
     assert!(small.contains("class=\"ae-ch ae-ch-small ae-ch-enter\""), "{small}");
     assert!(small.contains("&quot;b&quot;:2"), "{small}");
+
+    // Leading slot: first child renders in `.ae-ch-leading`, second is the title, third is an action.
+    let mut lead_container = UINode::new();
+    lead_container.set_id("screen_lead");
+    lead_container.set_type(NodeType::Box);
+    lead_container.collapsing_header_mut().set_leading(true);
+    let mut lead_bar = UINode::new();
+    lead_bar.set_id("bar_lead");
+    lead_bar.set_type(NodeType::AppBar);
+    let mut back = UINode::new();
+    back.set_id("back");
+    back.set_type(NodeType::Button);
+    back.set_text_value("Back");
+    lead_bar.children_mut().push(back);
+    lead_bar.children_mut().push(text("title", "Inbox"));
+    let mut more = UINode::new();
+    more.set_id("more");
+    more.set_type(NodeType::Button);
+    more.set_text_value("More");
+    lead_bar.children_mut().push(more);
+    let mut lead_scroll = UINode::new();
+    lead_scroll.set_id("inbox_lead");
+    lead_scroll.set_type(NodeType::ScrollView);
+    lead_scroll.children_mut().push(text("row_1", "Row"));
+    lead_container.children_mut().push(lead_bar);
+    lead_container.children_mut().push(lead_scroll);
+    let mut lead_screen = layout_rust_proto::UIScreen::new();
+    lead_screen.set_screen_id("inbox_lead");
+    lead_screen.set_root(lead_container);
+    let lead_html = transcode_upb_screen_direct(
+        &lead_screen,
+        "/inbox",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        true,
+        &frozen,
+    )
+    .unwrap()
+    .shell_root_html;
+    let lead_pos = lead_html.find("<div class=\"ae-ch-leading\">").expect(&lead_html);
+    let back_pos = lead_html.find("Back").expect(&lead_html);
+    let inline_pos = lead_html.find("<span class=\"ae-ch-inline\" aria-hidden=\"true\">Inbox</span>").expect(&lead_html);
+    let actions_pos = lead_html.find("<div class=\"ae-ch-actions\">").expect(&lead_html);
+    let more_pos = lead_html.find("More").expect(&lead_html);
+    assert!(lead_pos < back_pos && back_pos < inline_pos && inline_pos < actions_pos && actions_pos < more_pos, "{lead_html}");
     assert!(small.contains("&quot;s&quot;:false"), "{small}");
     // A small header keeps its title in the bar and has no copy.
     assert!(!small.contains("ae-ch-inline"), "{small}");

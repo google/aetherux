@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import Combine
 import SwiftUI
 import aether_client_core_shared
 
@@ -415,10 +416,13 @@ struct LogicalScrollRow: View {
   }
 
   /// The header follows the offset; before iOS 18 (no scroll phase), a rest of 200 ms settles it.
-  private func headerOffsetChanged(_ offset: Double?, proxy: ScrollViewProxy) {
-    guard let link = collapsingHeader, let offset else { return }
-    link.model.update(offset: offset)
-    if phaseDriven { return }
+  private func headerOffsetChanged(_ geom: CollapsingHeaderGeometry?, proxy: ScrollViewProxy) {
+    guard let link = collapsingHeader, let geom else { return }
+    if viewport > 0 {
+      link.model.extent = max(0, geom.contentHeight - Double(viewport))
+    }
+    link.model.update(offset: geom.offset)
+    if link.nativeNavBar || phaseDriven { return }
     headerSettle &+= 1
     let generation = headerSettle
     Task { @MainActor in
@@ -431,7 +435,7 @@ struct LogicalScrollRow: View {
   /// A header left part-way settles to the nearer end (§13): the content scrolls to its top or
   /// to the collapse distance, or an enter-always header moves on its own.
   private func snapHeader(proxy: ScrollViewProxy) {
-    guard let link = collapsingHeader else { return }
+    guard let link = collapsingHeader, !link.nativeNavBar else { return }
     let target = link.model.snapTarget()
     let animation: Animation? = reduceMotion ? nil : .easeOut(duration: 0.25)
     if let offset = target.offset {
@@ -443,6 +447,17 @@ struct LogicalScrollRow: View {
     } else if let h = target.height {
       withAnimation(animation) { link.model.setHeight(h) }
     }
+  }
+
+  /// Executes a two-way `collapsed_fraction_key` scroll request (0 expands, 1 collapses).
+  private func performHeaderScrollRequest(proxy: ScrollViewProxy) {
+    guard let link = collapsingHeader, let target = link.model.pendingScrollOffset else { return }
+    let animation: Animation? = reduceMotion ? nil : .easeOut(duration: 0.25)
+    let id =
+      target <= 0
+      ? CollapsingHeaderAnchor.top(scroll.handle)
+      : CollapsingHeaderAnchor.collapsed(scroll.handle)
+    withAnimation(animation) { proxy.scrollTo(id, anchor: .top) }
   }
 
   /// The padding of a single wrapper STACK the logical items unwrap, else none.
@@ -635,8 +650,14 @@ struct LogicalScrollRow: View {
         .aetherScrollLinkContent(node: scroll, vp: vp, horizontal: horizontal, space: space)
       }
       .coordinateSpace(name: space)
-      .onPreferenceChange(CollapsingHeaderOffsetKey.self) { offset in
-        headerOffsetChanged(offset, proxy: proxy)
+      .onPreferenceChange(CollapsingHeaderOffsetKey.self) { geom in
+        headerOffsetChanged(geom, proxy: proxy)
+      }
+      .onReceive(
+        collapsingHeader?.model.$scrollRequestId.dropFirst().eraseToAnyPublisher()
+          ?? Empty<Int, Never>().eraseToAnyPublisher()
+      ) { _ in
+        performHeaderScrollRequest(proxy: proxy)
       }
       // Scroll-linked state (§13).
       .aetherScrollLink(

@@ -87,6 +87,15 @@ tagging.
     `.navigationTitle` over a `ScrollView` (SwiftUI), or a `SliverAppBar` in a
     `CustomScrollView` (Flutter); a malformed one is `AE1108`. `aether_sim`
     `scroll` steps write the fraction.
+*   Collapsing header completion (STATE_SEMANTICS.md §13): native iOS
+    `.navigationTitle` + `.navigationBarTitleDisplayMode(.large)` + `.toolbar`
+    bar when the collapsing-header container is a `NavigationStack` frame root
+    with a text title; `CollapsingHeader.leading` slot across all four clients
+    and compilers (Compose `navigationIcon`, SwiftUI leading `ToolbarItem`,
+    Flutter `leading`, JSX `leading`); two-way `collapsed_fraction_key` (`0`
+    expands, `1` collapses with platform animation); Flutter header colors from
+    Aether theme tokens; headless overlay layout geometry in `computed_solve`;
+    and Android `render_flags` gating for collapsing containers.
 
 ## [0.1.0] - 2026-12-05
 

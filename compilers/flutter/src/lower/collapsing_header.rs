@@ -71,19 +71,18 @@ pub fn lower_custom_scroll_view(
         _ => "enterAlways",
     };
     let snap = flag(bar, "snap");
+    let slots: Vec<&UiExpr> = bar.children_ui.iter().collect();
+    let has_leading = bar.named_args.contains_key("leading")
+        && slots.len() > 1
+        && bar.named_args.contains_key("title");
+    let leading_attr = if has_leading { " leading" } else { "" };
     let pad = "  ".repeat(indent);
     let mut out = vec![format!(
-        "{pad}<CollapsingHeader variant=\"{variant}\" behavior=\"{behavior}\" snap={{{snap}}} style={{{{ flexGrow: 1 }}}}>"
+        "{pad}<CollapsingHeader variant=\"{variant}\" behavior=\"{behavior}\" snap={{{snap}}}{leading_attr} style={{{{ flexGrow: 1 }}}}>"
     )];
     out.push(format!("{pad}  <AppBar>"));
-    // The parser lists a bar's slots as leading, title, actions; the title comes first here.
-    let mut slots: Vec<&UiExpr> = bar.children_ui.iter().collect();
-    if bar.named_args.contains_key("leading")
-        && slots.len() > 1
-        && bar.named_args.contains_key("title")
-    {
-        slots.swap(0, 1);
-    }
+    // The parser lists a bar's slots as leading, title, actions, which matches the `leading` slot
+    // order directly when `leading` is present.
     for ui in slots {
         out.push(lower_ui_expr_to_tsx(ui, ws, setter_ctx, indent + 2, true));
     }

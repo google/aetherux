@@ -16,6 +16,7 @@
 
 package com.google.aetherux.render
 
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Column
@@ -30,7 +31,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -38,6 +42,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.google.aetherux.adapter.NavigationListener
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * The collapsing header's math (STATE_SEMANTICS.md §13), mirroring `common/src/collapsing_header.rs`
@@ -117,6 +123,36 @@ internal object CollapsingHeaderMath {
     val h = height(behavior, expanded, collapsed, offset, expanded, 0f)
     return snapHeight(behavior, expanded, collapsed, h)?.let { expanded - it }
   }
+
+  sealed class FractionRequest {
+    data class ScrollTo(val offset: Float) : FractionRequest()
+
+    data class Height(val height: Float) : FractionRequest()
+  }
+
+  fun fractionRequest(
+    behavior: Int,
+    expanded: Float,
+    collapsed: Float,
+    offset: Float,
+    extent: Float,
+    height: Float,
+    requested: Float,
+  ): FractionRequest? {
+    if (!(requested == 0f || requested == 1f) || behavior == PINNED) return null
+    val lo = minHeight(behavior, expanded, collapsed)
+    if (expanded - lo <= 0f || fraction(behavior, expanded, collapsed, height) == requested) {
+      return null
+    }
+    val off = finiteOr0(offset).coerceAtLeast(0f)
+    if (behavior == ENTER_ALWAYS) {
+      val target = if (requested == 0f) expanded else maxOf(lo, expanded - off)
+      return if (target != height) FractionRequest.Height(target) else null
+    }
+    if (requested == 0f) return FractionRequest.ScrollTo(0f)
+    val target = minOf(expanded - collapsed, finiteOr0(extent).coerceAtLeast(0f))
+    return if (target > off) FractionRequest.ScrollTo(target) else null
+  }
 }
 
 /**
@@ -183,12 +219,13 @@ internal fun RenderCollapsingHeaderContainer(
     }
   if (key != null) {
     val onStateChanged = if (env != null) env.onStateChanged else LocalOnStateStoreChanged.current
+    val scope = rememberCoroutineScope()
+    val lastWritten = remember(key) { arrayOfNulls<Float>(1) }
     LaunchedEffect(key, behavior) {
-      var last: Float? = null
       snapshotFlow { CollapsingHeaderMath.round4(behavior.state.collapsedFraction.coerceIn(0f, 1f)) }
         .collect { f ->
-          if (f == last) return@collect
-          last = f
+          if (f == lastWritten[0]) return@collect
+          lastWritten[0] = f
           val text = if (f == f.toInt().toFloat()) f.toInt().toString() else f.toString()
           stateStore.writeGatedState(
             key,
@@ -199,12 +236,70 @@ internal fun RenderCollapsingHeaderContainer(
           onStateChanged?.invoke()
         }
     }
+    DisposableEffect(key, stateStore, behavior, behaviorCode, small, reducedMotion) {
+      var animJob: Job? = null
+      val listener =
+        object : StateStore.StateChangeListener {
+          override fun onStateChanged(changedKey: String, value: String) {
+            if (changedKey != key) return
+            val requested = value.toFloatOrNull() ?: return
+            if (!(requested == 0f || requested == 1f)) return
+            if (requested == lastWritten[0]) return
+            if (behaviorCode == CollapsingHeaderMath.PINNED) return
+            if (small && behaviorCode != CollapsingHeaderMath.ENTER_ALWAYS) return
+            animJob?.cancel()
+            animJob =
+              scope.launch {
+                val limit = behavior.state.heightOffsetLimit
+                if (limit >= 0f) return@launch
+                val target = if (requested == 0f) 0f else limit
+                if (behavior.state.heightOffset == target) return@launch
+                val animSpec =
+                  if (reducedMotion) {
+                    snap<Float>()
+                  } else {
+                    spring<Float>(
+                      stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                    )
+                  }
+                animate(
+                  initialValue = behavior.state.heightOffset,
+                  targetValue = target,
+                  animationSpec = animSpec,
+                ) { v, _ ->
+                  behavior.state.heightOffset = v
+                }
+              }
+          }
+        }
+      stateStore.registerListener(listener)
+      onDispose {
+        animJob?.cancel()
+        stateStore.removeListener(listener)
+      }
+    }
   }
 
   val header = node.child(vp, 0)
   val scroll = node.child(vp, 1)
   val headerChildren = header.childCount(vp)
-  val titleNode = if (headerChildren == 0) header else header.child(vp, 0)
+  val hasLeading = node.collapsingHeaderLeading(vp) && headerChildren >= 2
+  val titleIndex = if (hasLeading) 1 else 0
+  val actionsStart = if (hasLeading) 2 else 1
+  val titleNode = if (headerChildren == 0) header else header.child(vp, titleIndex)
+  val navigationIcon: @Composable () -> Unit = {
+    if (hasLeading) {
+      RenderComposeNodeSingleLean(
+        node = header.child(vp, 0),
+        viewportState = viewportState,
+        stateStore = stateStore,
+        layoutCache = layoutCache,
+        parentHandle = header.handle,
+        navigationListener = navigationListener,
+        env = env,
+      )
+    }
+  }
   val title: @Composable () -> Unit = {
     if (titleNode.nodeTypeVal(vp) == ClientNodeType.TEXT) {
       rememberNodeVersion(viewportState, titleNode).intValue
@@ -228,7 +323,7 @@ internal fun RenderCollapsingHeaderContainer(
     }
   }
   val actions: @Composable RowScope.() -> Unit = {
-    for (i in 1 until headerChildren) {
+    for (i in actionsStart until headerChildren) {
       RenderComposeNodeSingleLean(
         node = header.child(vp, i),
         viewportState = viewportState,
@@ -243,10 +338,26 @@ internal fun RenderCollapsingHeaderContainer(
   Column(layoutModifier.nestedScroll(behavior.nestedScrollConnection)) {
     when (variant) {
       CollapsingHeaderMath.VARIANT_SMALL ->
-        TopAppBar(title = title, actions = actions, scrollBehavior = behavior)
+        TopAppBar(
+          title = title,
+          navigationIcon = navigationIcon,
+          actions = actions,
+          scrollBehavior = behavior,
+        )
       CollapsingHeaderMath.VARIANT_MEDIUM ->
-        MediumTopAppBar(title = title, actions = actions, scrollBehavior = behavior)
-      else -> LargeTopAppBar(title = title, actions = actions, scrollBehavior = behavior)
+        MediumTopAppBar(
+          title = title,
+          navigationIcon = navigationIcon,
+          actions = actions,
+          scrollBehavior = behavior,
+        )
+      else ->
+        LargeTopAppBar(
+          title = title,
+          navigationIcon = navigationIcon,
+          actions = actions,
+          scrollBehavior = behavior,
+        )
     }
     RenderComposeNodeSingleLean(
       node = scroll,

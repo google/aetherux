@@ -81,7 +81,8 @@ pub fn lower_large_title(
     });
     let (variant, behavior) =
         if inline { ("small", "pinned") } else { ("large", "exitUntilCollapsed") };
-    let mut items = Vec::new();
+    let mut leading_items = Vec::new();
+    let mut trailing_items = Vec::new();
     for step in steps.iter().filter(|s| s.name == "toolbar") {
         let content = step.trailing_closure.or_else(|| {
             find_arg(step.args, "content", Some(0)).and_then(|e| match e {
@@ -91,18 +92,41 @@ pub fn lower_large_title(
         });
         if let Some(c) = content {
             let (leading, trailing) = split_toolbar_items(&c.body);
-            items.extend(leading);
-            items.extend(trailing);
+            leading_items.extend(leading);
+            trailing_items.extend(trailing);
         }
     }
+    let has_leading = !leading_items.is_empty();
+    let leading_attr = if has_leading { " leading" } else { "" };
     let pad = " ".repeat(indent);
     let title_txt = format_inline_text_expr(&title, ctx);
     let mut out = vec![
-        format!("{pad}<CollapsingHeader variant=\"{variant}\" behavior=\"{behavior}\" style={{{{ flexGrow: 1 }}}}>"),
+        format!("{pad}<CollapsingHeader variant=\"{variant}\" behavior=\"{behavior}\"{leading_attr} style={{{{ flexGrow: 1 }}}}>"),
         format!("{pad}  <AppBar>"),
-        format!("{pad}    <Text>{title_txt}</Text>"),
     ];
-    out.extend(lower_stmt_list_to_jsx_with_parent(&items, true, ctx, hooks, indent + 4));
+    if has_leading {
+        if leading_items.len() == 1 {
+            out.extend(lower_stmt_list_to_jsx_with_parent(
+                &leading_items,
+                true,
+                ctx,
+                hooks,
+                indent + 4,
+            ));
+        } else {
+            out.push(format!("{pad}    <Row>"));
+            out.extend(lower_stmt_list_to_jsx_with_parent(
+                &leading_items,
+                true,
+                ctx,
+                hooks,
+                indent + 6,
+            ));
+            out.push(format!("{pad}    </Row>"));
+        }
+    }
+    out.push(format!("{pad}    <Text>{title_txt}</Text>"));
+    out.extend(lower_stmt_list_to_jsx_with_parent(&trailing_items, true, ctx, hooks, indent + 4));
     out.push(format!("{pad}  </AppBar>"));
     let scroll = Stmt::Expr(strip_modifiers(expr, HEADER_MODIFIERS));
     out.extend(lower_stmt_list_to_jsx_with_parent(

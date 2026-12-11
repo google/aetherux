@@ -365,6 +365,11 @@ dialog.ae-sheet[open]::before {
   box-sizing: border-box;
   background: inherit;
 }
+.ae-ch-leading {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
 .ae-ch-actions {
   display: flex;
   align-items: center;

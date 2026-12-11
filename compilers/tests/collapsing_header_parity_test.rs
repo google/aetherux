@@ -63,9 +63,10 @@ fn projection(bytes: &[u8]) -> String {
     let mut messages = Vec::new();
     rows(scroll, &mut messages);
     format!(
-        "variant={:?} behavior={:?} header={header:?} scroll={:?} rows={}",
+        "variant={:?} behavior={:?} leading={} header={header:?} scroll={:?} rows={}",
         cfg.variant(),
         cfg.behavior(),
+        cfg.leading(),
         scroll.r#type(),
         messages.len(),
     )
@@ -114,9 +115,133 @@ fn the_same_inbox_lowers_to_the_same_collapsing_header_in_every_dialect() {
     assert_eq!(
         reference,
         "variant=CollapsingHeaderVariant::Large behavior=CollapseBehavior::ExitUntilCollapsed \
-         header=[\"Inbox\", \"Search\"] scroll=NodeType::ScrollView rows=3"
+         leading=false header=[\"Inbox\", \"Search\"] scroll=NodeType::ScrollView rows=3"
     );
     for (dialect, bytes) in [("compose", kt()), ("swiftui", swift()), ("flutter", dart())] {
+        assert_eq!(projection(&bytes), reference, "{dialect}");
+    }
+}
+
+#[test]
+fn leading_slot_lowers_to_the_same_shape_in_every_dialect() {
+    let tsx_src = r#"
+import { AppBar, Button, CollapsingHeader, ScrollView, Text } from 'aether';
+export default function Screen() {
+  return (
+    <CollapsingHeader variant="large" behavior="exitUntilCollapsed" leading>
+      <AppBar>
+        <Button>Back</Button>
+        <Text>Inbox</Text>
+        <Button>Search</Button>
+      </AppBar>
+      <ScrollView>
+        <Text>a</Text>
+      </ScrollView>
+    </CollapsingHeader>
+  );
+}
+"#;
+    let kt_src = r#"
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Screen() {
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            LargeTopAppBar(
+                navigationIcon = { IconButton(onClick = {}) { Text("Back") } },
+                title = { Text("Inbox") },
+                actions = { IconButton(onClick = {}) { Text("Search") } },
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { padding ->
+        LazyColumn {
+            item { Text("a") }
+        }
+    }
+}
+"#;
+    let swift_src = r#"
+import SwiftUI
+
+struct Screen: View {
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack { Text("a") }
+            }
+            .navigationTitle("Inbox")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Back") { }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Search") { }
+                }
+            }
+        }
+    }
+}
+"#;
+    let dart_src = r#"
+import 'package:flutter/material.dart';
+
+class Screen extends StatelessWidget {
+  const Screen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return CustomScrollView(
+      slivers: [
+        SliverAppBar.large(
+          leading: TextButton(onPressed: () {}, child: const Text('Back')),
+          title: const Text('Inbox'),
+          actions: [TextButton(onPressed: () {}, child: const Text('Search'))],
+        ),
+        SliverList.list(children: const [Text('a')]),
+      ],
+    );
+  }
+}
+"#;
+    let reference = projection(&aether_compiler::compile_str(tsx_src).expect("tsx compiles"));
+    assert_eq!(
+        reference,
+        "variant=CollapsingHeaderVariant::Large behavior=CollapseBehavior::ExitUntilCollapsed \
+         leading=true header=[\"Back\", \"Inbox\", \"Search\"] scroll=NodeType::ScrollView rows=1"
+    );
+    let mut kt_sink = aether_compose_compiler::diag::ComposeDiagnosticSink::new();
+    let kt_pb = aether_compose_compiler::compile_compose_str(
+        kt_src,
+        Path::new("Screen.kt"),
+        &aether_compose_compiler::ComposeCompileOptions::default(),
+        &mut kt_sink,
+    )
+    .expect("kt compiles");
+    let mut swift_sink = aether_swift_compiler::diag::SwiftDiagnosticSink::new();
+    let swift_pb = aether_swift_compiler::compile_swift_str(
+        swift_src,
+        Path::new("Screen.swift"),
+        &aether_swift_compiler::SwiftCompileOptions::default(),
+        &mut swift_sink,
+    )
+    .expect("swift compiles");
+    let mut dart_sink = aether_flutter_compiler::diag::DartDiagnosticSink::new();
+    let dart_pb = aether_flutter_compiler::compile_dart_str(
+        dart_src,
+        Path::new("screen.dart"),
+        &aether_flutter_compiler::DartCompileOptions::default(),
+        &mut dart_sink,
+    )
+    .expect("dart compiles");
+    for (dialect, bytes) in [("compose", kt_pb), ("swiftui", swift_pb), ("flutter", dart_pb)] {
         assert_eq!(projection(&bytes), reference, "{dialect}");
     }
 }

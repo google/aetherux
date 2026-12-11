@@ -761,6 +761,29 @@ void main() {
           }
         }
       }
+      for (final raw in v['requests']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        final (e, col) = CollapsingHeaderMath.metrics(
+          c['variant']! as int,
+          apple: c['family'] == 'apple',
+        );
+        final got = CollapsingHeaderMath.fractionRequest(
+          c['behavior']! as int,
+          e,
+          col,
+          c['offset'] == null ? double.nan : d(c['offset']),
+          c['extent'] == null ? double.nan : d(c['extent']),
+          c['height'] == null ? double.nan : d(c['height']),
+          c['requested'] == null ? double.nan : d(c['requested']),
+        );
+        final res = c['result'] as Map<String, Object?>?;
+        final expected = res == null
+            ? null
+            : res.containsKey('scroll_to')
+            ? FractionScrollTo(d(res['scroll_to']))
+            : FractionHeight(d(res['height']));
+        expect(got, expected, reason: '$c');
+      }
     });
 
     test('matches gesture_vectors.json in both platform families', () {
