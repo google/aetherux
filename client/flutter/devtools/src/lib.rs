@@ -2619,6 +2619,7 @@ fn build_animation_from_json(anim: &serde_json::Map<String, Value>) -> lp::Anima
                     "bounds_y" => lp::AnimatedPropertyType::AnimatedPropertyBoundsY,
                     "bounds_width" => lp::AnimatedPropertyType::AnimatedPropertyBoundsWidth,
                     "bounds_height" => lp::AnimatedPropertyType::AnimatedPropertyBoundsHeight,
+                    "text_color" => lp::AnimatedPropertyType::AnimatedPropertyTextColor,
                     _ => lp::AnimatedPropertyType::AnimatedPropertyUnspecified,
                 };
                 tr.set_property(p);

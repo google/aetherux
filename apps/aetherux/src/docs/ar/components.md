@@ -231,7 +231,8 @@ const [query, setQuery] = useState("");
     في Compose، أو `.animation(_:value:)` في SwiftUI، أو `AnimatedOpacity`
     و`AnimatedScale` و`AnimatedRotation` و`AnimatedSlide` و`AnimatedSize`
     و`AnimatedContainer` (`duration:` و`curve:`) في Flutter. تتحرّك الشفافية
-    والتحويل ولون الخلفية والعرض والارتفاع لكل خاصية على حدة، وتستخدم الخصائص
+    والتحويل ولون الخلفية ولون النص (`color`) والعرض والارتفاع لكل خاصية على
+    حدة، وتستخدم الخصائص
     الأخرى مدة العقدة.
 *   **الظهور والاختفاء**: `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}`
     و`exitTo={{ opacity: 0 }}` على عنصر JSX يُعرَض بشرط، أو

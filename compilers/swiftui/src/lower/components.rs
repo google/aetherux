@@ -447,7 +447,12 @@ fn lower_view_expr_in_env(
             }
         }
     }
-    let view_mods = lower_swiftui_modifiers(&mod_steps, parent_is_hstack, ctx, hooks);
+    let mut view_mods = lower_swiftui_modifiers(&mod_steps, parent_is_hstack, ctx, hooks);
+    let is_text = matches!(base, Expr::Call { callee, .. }
+        if matches!(callee.as_ref(), Expr::Ident(n, _) if n == "Text"));
+    if !is_text {
+        crate::lower::modifiers::drop_text_color_transition(&mut view_mods.inner);
+    }
 
     // Handle standalone Color / `Color.black.opacity(0.4)` in `@ViewBuilder`!
     if try_lower_color_expr_is_some(base, ctx) {

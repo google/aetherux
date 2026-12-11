@@ -267,6 +267,7 @@ pub fn property_tracks(property: &str) -> Option<&'static [P]> {
         "scale" => &[P::AnimatedPropertyScale],
         "rotate" => &[P::AnimatedPropertyRotationDeg],
         "background-color" | "background" => &[P::AnimatedPropertyBackgroundColor],
+        "color" => &[P::AnimatedPropertyTextColor],
         "width" => &[P::AnimatedPropertyBoundsWidth],
         "height" => &[P::AnimatedPropertyBoundsHeight],
         "all" => &[
@@ -276,6 +277,7 @@ pub fn property_tracks(property: &str) -> Option<&'static [P]> {
             P::AnimatedPropertyScale,
             P::AnimatedPropertyRotationDeg,
             P::AnimatedPropertyBackgroundColor,
+            P::AnimatedPropertyTextColor,
         ],
         _ => return None,
     })
@@ -312,7 +314,7 @@ pub fn set_spring(mut s: layout_rust_proto::SpringSpecMut<'_>, d: &SpringDecl) {
 /// Writes `entries` as change transition tracks (§17.4) on `anim`. An `all` entry with a curve
 /// is the node-level `transition_duration_ms` (returned so the caller writes it to the style);
 /// with a spring it becomes tracks for every paint property. A property no track can carry
-/// (`box-shadow`, `color`, ...) falls back to the node-level duration, as every transition did
+/// (`box-shadow`, ...) falls back to the node-level duration, as every transition did
 /// before tracks existed (§17.4: a property without a track keeps the node-level behavior).
 pub fn apply_transition(
     anim: &mut AnimationConfigMut<'_>,
@@ -485,6 +487,21 @@ mod tests {
             let Some(Timing::Spring(d)) = parse_timing(s) else { panic!("{s}") };
             assert_eq!(d.css(), s);
         }
+    }
+
+    #[test]
+    fn color_is_a_text_color_track() {
+        assert_eq!(property_tracks("color"), Some(&[P::AnimatedPropertyTextColor][..]));
+        let mut anim = layout_rust_proto::AnimationConfig::new();
+        let entries = parse_transition("color 200ms ease-out").unwrap();
+        let (_, node_duration) = apply_transition(&mut anim.as_mut(), &entries);
+        assert_eq!(node_duration, None);
+        let t = anim.tracks().get(0).expect("a track");
+        assert_eq!(t.property(), P::AnimatedPropertyTextColor);
+        assert!(t.transition_on_change());
+        assert_eq!(t.duration_ms(), 200);
+        // `all` with a spring animates the text color too, as CSS `all` does.
+        assert!(property_tracks("all").unwrap().contains(&P::AnimatedPropertyTextColor));
     }
 
     #[test]

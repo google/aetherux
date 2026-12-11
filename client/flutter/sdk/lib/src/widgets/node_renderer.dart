@@ -2798,8 +2798,8 @@ final class _NodeWidgetState extends State<NodeWidget> {
         ownedRecognizers: _ownedRecognizers,
         onRunTap: handleRunTap,
       );
-      textWidget = RichText(
-        text: span,
+      Widget richText(InlineSpan text) => RichText(
+        text: text,
         textAlign: typo.textAlign,
         textDirection: dir,
         maxLines: typo.maxLines,
@@ -2807,6 +2807,29 @@ final class _NodeWidgetState extends State<NodeWidget> {
         softWrap: typo.softWrap,
         locale: typo.style.locale,
       );
+      // A `color` transition track animates changes of the text's own color
+      // (§17.3).
+      final baseColor = typo.style.color;
+      final colorTiming = baseColor == null
+          ? null
+          : resolveTextColorTiming(node, vp);
+      textWidget = colorTiming == null
+          ? richText(span)
+          : TextColorTransition(
+              target: baseColor!,
+              timing: colorTiming,
+              reduceMotion: () {
+                final store = widget.controller.stateStore;
+                if (store.isDisposed) {
+                  return false;
+                }
+                final v = store.getString('sys.reduce_motion');
+                return v == 'true' || v == '1' || v == 'reduce';
+              },
+              builder: (c) => richText(
+                c == baseColor ? span : recolorTextSpan(span, baseColor, c),
+              ),
+            );
     }
     final pad = _resolveOptionalCssPadding(vp, styleNode, dir);
     if (pad != null) {

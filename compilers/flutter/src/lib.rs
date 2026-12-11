@@ -3738,6 +3738,96 @@ class _FaderState extends State<Fader> {
     }
 
     #[test]
+    fn animated_default_text_style_lowers_to_a_color_transition() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class Label extends StatefulWidget {
+  const Label({super.key});
+  @override
+  State<Label> createState() => _LabelState();
+}
+
+class _LabelState extends State<Label> {
+  bool selected = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        ElevatedButton(
+          onPressed: () => setState(() => selected = !selected),
+          child: const Text('Toggle'),
+        ),
+        AnimatedDefaultTextStyle(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          style: TextStyle(color: selected ? const Color(0xFF6750A4) : const Color(0xFF49454F)),
+          child: const Text('Inbox'),
+        ),
+      ],
+    );
+  }
+}
+"#;
+        let tsx = tsx_of_clean(src);
+        assert!(tsx.contains("color 200ms"), "{tsx}");
+        assert!(tsx.contains("#6750a4") || tsx.contains("#6750A4"), "{tsx}");
+        assert!(!tsx.contains("AnimatedDefaultTextStyle"), "{tsx}");
+    }
+
+    #[test]
+    fn animated_default_text_style_over_a_container_warns_and_keeps_no_track() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class Label extends StatefulWidget {
+  const Label({super.key});
+  @override
+  State<Label> createState() => _LabelState();
+}
+
+class _LabelState extends State<Label> {
+  bool selected = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedDefaultTextStyle(
+      duration: const Duration(milliseconds: 200),
+      style: TextStyle(color: selected ? const Color(0xFF6750A4) : const Color(0xFF49454F)),
+      child: Row(children: const [Text('Inbox'), Text('3')]),
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let tsx = transpile_dart_str_to_tsx(
+            src,
+            Path::new("Label.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("lowers")
+        .tsx_source;
+        // Native clients animate a text's own color only (§17.3).
+        assert!(!tsx.contains("color 200ms"), "{tsx}");
+        let mut sink = DartDiagnosticSink::new();
+        let _ = compile_dart_str(
+            src,
+            Path::new("Label.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        );
+        assert!(
+            sink.diagnostics()
+                .iter()
+                .any(|d| d.code == "AE2002" && d.message.contains("`Text` child only")),
+            "{:?}",
+            sink.diagnostics()
+        );
+    }
+
+    #[test]
     fn range_slider_lowers_range_values_and_divisions() {
         let src = r#"
 import 'package:flutter/material.dart';

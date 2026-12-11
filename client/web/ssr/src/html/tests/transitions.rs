@@ -222,3 +222,25 @@ fn spring_tracks_emit_per_platform_style_custom_properties() {
     assert!(html.contains("&quot;sp&quot;:{"), "{html}");
     assert!(html.contains("&quot;m&quot;:[") && html.contains("&quot;a&quot;:["), "{html}");
 }
+
+#[test]
+fn text_color_track_is_a_css_color_change_transition() {
+    use layout_rust_proto::{AnimatedPropertyType, AnimationConfig, AnimationTrack, UINode};
+    let mut node = UINode::new();
+    let mut anim = AnimationConfig::new();
+    let mut tr = AnimationTrack::new();
+    tr.set_property(AnimatedPropertyType::AnimatedPropertyTextColor);
+    tr.set_duration_ms(200);
+    tr.set_curve("ease-out");
+    tr.set_transition_on_change(true);
+    anim.tracks_mut().push(tr);
+    node.set_animation(anim);
+    let view = node.as_view();
+    let tracks = crate::html::transitions::transition_tracks(&view, 0);
+    assert_eq!(tracks.len(), 1);
+    assert!(crate::html::transitions::tx_attr_json(&tracks).contains("\"p\":\"fg\""));
+    assert_eq!(
+        crate::html::transitions::transition_decl(&tracks, 0).as_deref(),
+        Some("color 200ms ease-out 0ms")
+    );
+}

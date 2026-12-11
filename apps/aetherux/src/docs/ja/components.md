@@ -257,7 +257,8 @@ const [query, setQuery] = useState("");
     SwiftUI では `.animation(_:value:)`、Flutter では `AnimatedOpacity`、
     `AnimatedScale`、`AnimatedRotation`、`AnimatedSlide`、`AnimatedSize`、
     `AnimatedContainer`（`duration:`、`curve:`）を使います。不透明度、変形、
-    背景色、幅、高さはプロパティごとにアニメーションし、それ以外のプロパティは
+    背景色、文字色（`color`）、幅、高さはプロパティごとにアニメーションし、
+    それ以外のプロパティは
     ノードの再生時間を使います。
 *   **表示と非表示**: 条件付きで描画する JSX 要素の
     `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}` と

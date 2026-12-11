@@ -137,6 +137,7 @@ pub const SINGLE_CHILD_WRAPPERS: &[&str] = &[
     "DragTarget",
     "Theme",
     "DefaultTextStyle",
+    "AnimatedDefaultTextStyle",
     "Builder",
     "LayoutBuilder",
     "Hero",
@@ -835,6 +836,23 @@ pub fn apply_wrapper_props(wrapper: &WidgetNode, out: &mut FoldedWrapperProps) {
             }
         }
         "Transform.flip" => apply_transform_flip(wrapper, out),
+        // `AnimatedDefaultTextStyle(style: TextStyle(color: c), ...)`: the color its text
+        // inherits (its timing is a `color` transition, `motion.rs`).
+        "AnimatedDefaultTextStyle" => {
+            if let Some(style) = wrapper.named_args.get("style") {
+                if let Some((_, args)) = style.expr().without_const().call() {
+                    if let Some(color) = crate::syntax::named(args, "color") {
+                        let folded =
+                            crate::expr::const_fold::fold_dart_color_node(color, style.source())
+                                .map(|c| format!("'{c}'"))
+                                .unwrap_or_else(|| {
+                                    crate::expr::lower_dart_node(color, style.source())
+                                });
+                        out.set_style("color", folded);
+                    }
+                }
+            }
+        }
         _ => {}
     }
     crate::lower::motion::apply_wrapper_motion(wrapper, out);

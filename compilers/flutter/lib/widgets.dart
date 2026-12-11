@@ -779,6 +779,21 @@ class Semantics extends Widget {
   });
 }
 
+class AnimatedDefaultTextStyle extends Widget {
+  final TextStyle style;
+  final Duration duration;
+  final Curve curve;
+  final Widget child;
+
+  const AnimatedDefaultTextStyle({
+    super.key,
+    required this.style,
+    required this.duration,
+    this.curve = Curves.linear,
+    required this.child,
+  });
+}
+
 class DefaultTextStyle extends Widget {
   final TextStyle style;
   final TextAlign? textAlign;

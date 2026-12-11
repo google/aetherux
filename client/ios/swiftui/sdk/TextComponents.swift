@@ -269,9 +269,10 @@ private struct LegacySwiftUITextNode: View {
   @Environment(\.aetherInteractionText) private var interaction
   @Environment(\.aetherSpeechLanguage) private var speechLanguage
 
+  @ViewBuilder
   var body: some View {
     let _ = revision
-    renderLegacySwiftUITextNode(
+    let text = renderLegacySwiftUITextNode(
       node: node,
       vp: vp,
       flags: flags,
@@ -282,6 +283,18 @@ private struct LegacySwiftUITextNode: View {
       interaction: interaction,
       speechLanguage: speechLanguage
     )
+    // A `color` transition track animates changes of the color the text draws (its own, or a
+    // hovered / pressed one that reaches it), §17.3. Without a track no `.animation` is attached,
+    // so an animated ancestor's transaction still reaches the text.
+    if let timing = node.textColorTransitionTiming(vp: vp, flags: flags) {
+      text.animation(
+        TransitionMath.animation(timing),
+        value: resolvedAetherInteractionText(
+          interaction, for: node, vp: vp, viewportState: viewportState)?.color
+          ?? node.textColorVal(vp: vp, viewportState: viewportState))
+    } else {
+      text
+    }
   }
 }
 
@@ -337,6 +350,8 @@ private func canRenderWithFastText(
   parent: UpbNode? = nil
 ) -> Bool {
   guard PerfFlags.fastText && PerfFlags.precomputedTreeAndAbi else { return false }
+  // FastText draws a fixed color: a text-color transition (§17.3) needs SwiftUI's `Text`.
+  if node.textColorTransitionTiming(vp: vp, flags: flags) != nil { return false }
   if let parent = parent,
     parent.isValid,
     (flags & RENDER_FLAG_TEXT_HAS_COLOR) == 0,
@@ -519,7 +534,10 @@ internal func renderLegacySwiftUITextNode(
     }
   let hasLocale =
     (flags & RENDER_FLAG_HAS_SEMANTICS_EXTRAS) != 0 && node.localeVal(vp: vp) != nil
+  // GreedyTextKit1 draws into a `Canvas`, which `.animation` can't interpolate: a text-color
+  // transition (§17.3) draws with SwiftUI's `Text`.
   if PerfFlags.precomputedTreeAndAbi
+    && node.textColorTransitionTiming(vp: vp, flags: flags) == nil
     && !isParentButton
     && !userSelectable
     && !hasLocale

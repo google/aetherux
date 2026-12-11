@@ -800,7 +800,7 @@ export function commitBoundsAfterUpdate(root?: ParentNode): void {
 export function startTransitionUnmount(el: HTMLElement): boolean {
   if (!el.isConnected) return false;
   const unmTracks = parseTracks(el).filter(
-    (t) => Boolean(t && t.unm) && t.p !== 'bg',
+    (t) => Boolean(t && t.unm) && t.p !== 'bg' && t.p !== 'fg',
   );
   if (unmTracks.length === 0) return false;
 

@@ -30,6 +30,11 @@ tagging.
 *   Snap points as fractions of the dragged node's size
     (`snap_fractions_x` / `snap_fractions_y`; JSX `snapPointsX={['0%', '-50%']}`;
     Compose `updateAnchors(DraggableAnchors { K at size.width * k })`).
+*   Text color transitions (`ANIMATED_PROPERTY_TEXT_COLOR`) on a text node:
+    JSX `transition: 'color 200ms'` (and `all` with a spring), Compose
+    `Text(color = c)` with `val c by animateColorAsState(...)`, SwiftUI
+    `Text` + `.foregroundColor` + `.animation`, Flutter
+    `AnimatedDefaultTextStyle` over a `Text`.
 *   Compose `Crossfade` / `AnimatedContent` and Flutter `AnimatedCrossFade`
     animate between content branches with enter and exit transitions.
 *   Physics springs for declarative transitions (`SpringSpec` on
