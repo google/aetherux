@@ -10202,10 +10202,16 @@ final class _RenderListItemLayout extends RenderBox
     required double blockGap,
     required bool fillBodyWidth,
     required TextDirection textDirection,
+    // Named private initializing formals require Dart 3.12+, above ^3.8.0.
+    // ignore: prefer_initializing_formals
   }) : _hasMarker = hasMarker,
+       // ignore: prefer_initializing_formals
        _markerGap = markerGap,
+       // ignore: prefer_initializing_formals
        _blockGap = blockGap,
+       // ignore: prefer_initializing_formals
        _fillBodyWidth = fillBodyWidth,
+       // ignore: prefer_initializing_formals
        _textDirection = textDirection;
 
   bool _hasMarker;

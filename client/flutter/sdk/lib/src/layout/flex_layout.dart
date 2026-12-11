@@ -233,7 +233,11 @@ final class _RenderScrollportScope extends RenderProxyBox
   _RenderScrollportScope({
     required ScrollportBox box,
     required EdgeInsets padding,
+    // Named private initializing formals (`this._box`) require Dart 3.12+,
+    // above this package's ^3.8.0 SDK constraint.
+    // ignore: prefer_initializing_formals
   }) : _box = box,
+       // ignore: prefer_initializing_formals
        _padding = padding;
 
   ScrollportBox _box;
@@ -624,6 +628,7 @@ final class RenderFlexLayout extends RenderBox
     BoxConstraints? scrollportConstraints,
     ScrollPosition? scrollPosition,
     TextDirection textDirection = TextDirection.ltr,
+    // ignore: prefer_initializing_formals
   }) : _scrollAxis = scrollAxis,
        _activeViewportPtr = viewportPtr,
        _activeContainerHandle = containerHandle,
