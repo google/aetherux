@@ -1081,7 +1081,11 @@ tracks, one track per scalar axis.
    text nodes below it that inherit their color through it: their own color
    unset, and the track's node at or below the nearest ancestor setting a
    color. A variant button resets the color its label inherits, so an outer
-   track stops there. Natively only `TEXT` nodes follow an ancestor's track
+   track stops there. CSS `transition: all 300ms` lowers to the node-level
+   `transition_duration_ms` plus a `TEXT_COLOR` track with its timing, so
+   `color` animates natively as it does on the web (a stylesheet class's
+   `transition` sets only the node-level duration, which does not animate
+   `color` natively). Natively only `TEXT` nodes follow an ancestor's track
    (an input's text, icons, list markers, and colors baked into inline runs
    change at once)), and `BOUNDS_*` (dp,
    item 7). The **resting value** is what the node shows without the

@@ -27,6 +27,9 @@ tagging.
 
 ### Added
 
+*   `transition: all 300ms` also writes a text color track, so text color (and
+    the texts that inherit it) animates on Android, iOS and Flutter as on the
+    web.
 *   Size-relative entrance / exit slides (`AnimationTrack.enter_from_fraction` /
     `exit_to_fraction`; JSX `enterFrom={{ transform: 'translateY(100%)' }}`,
     Compose `slideInVertically { it }` and its default, SwiftUI

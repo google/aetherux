@@ -59,7 +59,7 @@ fn style_transition_lowers_to_change_tracks_with_springs() {
 }
 
 #[test]
-fn transition_all_with_a_curve_stays_node_level() {
+fn transition_all_with_a_curve_stays_node_level_plus_a_color_track() {
     let tsx = r#"
         export default function Card() {
             return <Box style={{ transition: 'all 150ms ease' }}><Text>Card</Text></Box>;
@@ -67,7 +67,13 @@ fn transition_all_with_a_curve_stays_node_level() {
     "#;
     let screen = UIScreen::parse(&compile_str(tsx).expect("compiles")).expect("parses");
     assert_eq!(screen.root().layout_style().transition_duration_ms(), 150);
-    assert_eq!(screen.root().animation().tracks().len(), 0);
+    // A text color track carries `all`'s timing to the texts that inherit the color (§17.3).
+    let tracks = screen.root().animation().tracks();
+    assert_eq!(tracks.len(), 1);
+    let t = tracks.get(0).unwrap();
+    assert_eq!(t.property(), layout_rust_proto::AnimatedPropertyType::AnimatedPropertyTextColor);
+    assert_eq!(t.duration_ms(), 150);
+    assert!(t.transition_on_change());
 }
 
 #[test]
