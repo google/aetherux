@@ -472,6 +472,7 @@ impl UpbNodeTree {
             aux_slots: self.aux_slots,
             archetype_id: self.archetype_id,
             accounted_bytes: 0,
+            text_color_tracks: std::sync::OnceLock::new(),
         }
     }
 

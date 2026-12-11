@@ -220,10 +220,10 @@ dialect's idiom lowers to the same transition tracks:
     in Compose, `.animation(_:value:)` in SwiftUI, or `AnimatedOpacity`,
     `AnimatedScale`, `AnimatedRotation`, `AnimatedSlide`, `AnimatedSize`, and
     `AnimatedContainer` (`duration:`, `curve:`) in Flutter. Opacity, transform,
-    background color, text color (`color` on the text itself; Compose
-    `Text(color = animated)`, SwiftUI `Text` with `.foregroundColor` and
-    `.animation`, Flutter `AnimatedDefaultTextStyle` over a `Text`), width, and
-    height animate per property; other properties use the node's duration.
+    background color, text color (`color`, which also reaches the texts that
+    inherit it; Compose `Text(color = animated)`, SwiftUI `.foregroundColor`
+    with `.animation`, Flutter `AnimatedDefaultTextStyle`), width, and height
+    animate per property; other properties use the node's duration.
 *   **Entrances and exits**: `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}`
     and `exitTo={{ opacity: 0 }}` on a conditionally rendered JSX element,
     `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`

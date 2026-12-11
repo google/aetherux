@@ -21,6 +21,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../ffi/upb_node.g.dart';
+import '../ffi/upb_tree.dart' show c_upb_tree_text_color_transition_source;
 import '../protocol/client_protocol.dart';
 import '../state/observable_state_store.dart';
 import '../state/state_write_gate.dart';
@@ -631,6 +632,7 @@ final class AnimatedNodeWrapper extends StatefulWidget {
     required this.restingTransform,
     required this.borderRadius,
     this.restingDecoration,
+    this.restingTextColor,
     required this.child,
     super.key,
   });
@@ -661,6 +663,11 @@ final class AnimatedNodeWrapper extends StatefulWidget {
 
   /// Resting CSS background color (when solid).
   final Color? restingBackgroundColor;
+
+  /// Resting text color (CSS `color`) when the node sets one. A change times a
+  /// `color` transition track for the completion batch (§17.5); the text draws
+  /// the animated color itself (`TextColorTransition`).
+  final Color? restingTextColor;
 
   /// Resting CSS 2D transform.
   final ResolvedTransform? restingTransform;
@@ -716,6 +723,7 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
   double _prevRestingSy = 1.0;
   double _prevRestingRot = 0.0;
   Color? _prevRestingBg;
+  Color? _prevRestingText;
 
   Rect? _lastMeasuredBounds;
   BoundsOrigin? _lastMeasuredOrigin;
@@ -1637,11 +1645,26 @@ final class _AnimatedNodeWrapperState extends State<AnimatedNodeWrapper>
         }
       }
 
+      // A text-color change (§17.3) joins the batch; the text animates it.
+      final curText = widget.restingTextColor;
+      if (_prevRestingText != null &&
+          curText != null &&
+          _prevRestingText != curText) {
+        for (final t in spec.tracks) {
+          if (t.transitionOnChange &&
+              t.property == AnimatedPropertyType.animatedPropertyTextColor) {
+            started.add((delayMs: t.delayMs, durationMs: t.durationMs));
+            break;
+          }
+        }
+      }
+
       if (started.isNotEmpty) {
         _schedulePhaseBatch('change', started, reduceMotion: reduceMotion);
       }
     }
 
+    _prevRestingText = widget.restingTextColor;
     _prevRestingOpacity = curOpacity;
     _prevRestingTx = curTx;
     _prevRestingTy = curTy;
@@ -2223,19 +2246,27 @@ final class TextColorTiming {
   final SpringParams? spring;
 }
 
-/// The text-color transition timing of [node], or `null` when it has none.
+/// The timing of the text-color transition that animates the color [node]
+/// draws: its own track, or that of the ancestor it inherits its color from
+/// (CSS `color` inheritance). `null` when none.
 TextColorTiming? resolveTextColorTiming(UpbNode node, int vp) {
+  if (vp == 0) {
+    return null;
+  }
+  final source = c_upb_tree_text_color_transition_source(vp, node.handle);
+  return source < 0 ? null : _ownTextColorTiming(UpbNode(source), vp);
+}
+
+/// The timing of [node]'s own text-color transition track, or `null`.
+TextColorTiming? _ownTextColorTiming(UpbNode node, int vp) {
   final count = node.animationTracksCount(vp);
   for (var i = 0; i < count; i++) {
     if (node.animationTracksProperty(vp, i) !=
         AnimatedPropertyType.animatedPropertyTextColor.wireValue) {
       continue;
     }
-    final isTransition =
-        node.animationTracksTransitionOnChange(vp, i) ||
-        node.animationTracksAnimateOnMount(vp, i) ||
-        node.animationTracksAnimateOnUnmount(vp, i);
-    if (!isTransition) {
+    // Colors are change transitions only (§17.3).
+    if (!node.animationTracksTransitionOnChange(vp, i)) {
       continue;
     }
     final timing = TransitionMath.resolveTiming(

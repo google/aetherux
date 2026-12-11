@@ -3749,10 +3749,9 @@ enum AnimatedPropertyType {
   ANIMATED_PROPERTY_BOUNDS_Y = 10;
   ANIMATED_PROPERTY_BOUNDS_WIDTH = 11;
   ANIMATED_PROPERTY_BOUNDS_HEIGHT = 12;
-  // The color a text node draws (CSS `color`). Native clients animate it on
-  // the text node that owns the track; the web's CSS `color` also reaches
-  // descendants. Like BACKGROUND_COLOR it has no scalar endpoint: change
-  // transitions only (STATE_SEMANTICS.md §17.3).
+  // The color a text node draws (CSS `color`): on a node that sets a color, it
+  // also animates the text nodes that inherit it. Like BACKGROUND_COLOR it has
+  // no scalar endpoint: change transitions only (STATE_SEMANTICS.md §17.3).
   ANIMATED_PROPERTY_TEXT_COLOR = 13;
 }
 

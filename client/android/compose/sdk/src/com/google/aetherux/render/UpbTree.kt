@@ -172,6 +172,14 @@ internal object UpbTreeBridge {
   @JvmStatic
   external fun nativeTakesTextColorFrom(viewportHandle: Long, handle: Long, ancestor: Long): Int
 
+  /**
+   * `UpbNodeTree::text_color_transition_source`: the node whose text-color transition animates
+   * [handle]'s color ([handle] or an ancestor it inherits its color from), or -1 when none.
+   */
+  @CriticalNative
+  @JvmStatic
+  external fun nativeTextColorTransitionSource(viewportHandle: Long, handle: Long): Long
+
   // @FastNative: the viewport lookup and the render-tree load are both
   // lock-free, and find_by_id is a hash-bucket probe rather than a scan, so the
   // work is bounded by one bucket. Not @CriticalNative only because it takes a
@@ -996,6 +1004,17 @@ fun UpbNode.takesTextColorFrom(ancestorId: String, vp: Long = resolveVp()): Bool
   val ancestor = upbFindById(vp, ancestorId)
   return ancestor.isValid &&
     UpbTreeBridge.nativeTakesTextColorFrom(vp, handle, ancestor.handle) != 0
+}
+
+/**
+ * The node whose `color` transition track (STATE_SEMANTICS.md §17.3) animates the color this node
+ * draws: itself, or the ancestor it inherits its color from when that ancestor has the track (CSS
+ * `color` inheritance). `null` when none.
+ */
+fun UpbNode.textColorTransitionSource(vp: Long = resolveVp()): UpbNode? {
+  if (!isValid || vp == 0L) return null
+  val source = UpbTreeBridge.nativeTextColorTransitionSource(vp, handle)
+  return if (source < 0L) null else UpbNode(source)
 }
 
 /**

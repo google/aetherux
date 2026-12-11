@@ -325,6 +325,11 @@ internal data class TransitionRestingValues(
   val translationXDp: Float,
   val translationYDp: Float,
   val bgColor: Color?,
+  /**
+   * The node's resolved text color when it has a `color` transition track: its changes join the
+   * node's completion batch (§17.5); the text draws the animated color itself.
+   */
+  val textColor: Color? = null,
   val boundsXDp: Float = Float.NaN,
   val boundsYDp: Float = Float.NaN,
   val boundsWidthDp: Float = Float.NaN,
@@ -383,37 +388,34 @@ internal class UnmountRetentionState {
   val settledWhileHidden = androidx.compose.runtime.mutableStateOf(false)
 }
 
-/** The node's `ANIMATED_PROPERTY_TEXT_COLOR` transition track (§17.3), or `null`. */
-@Composable
-private fun rememberTextColorTrack(node: UpbNode, vp: Long) =
-  remember(node.handle, vp) {
-    node.animationTracksList(vp).firstOrNull {
-      it.isTransition && it.property == AnimatedPropertyType.ANIMATED_PROPERTY_TEXT_COLOR
-    }
+/** The `ANIMATED_PROPERTY_TEXT_COLOR` change transition track (§17.3) of [node], or `null`. */
+private fun textColorTrackOf(node: UpbNode, vp: Long) =
+  node.animationTracksList(vp).firstOrNull {
+    it.transitionOnChange && it.property == AnimatedPropertyType.ANIMATED_PROPERTY_TEXT_COLOR
   }
 
 /** Whether [node] has a `color` transition track (§17.3). */
 @Composable
 internal fun hasTextColorTransition(node: UpbNode, vp: Long): Boolean =
-  rememberTextColorTrack(node, vp) != null
+  remember(node.handle, vp) { textColorTrackOf(node, vp) } != null
 
 /**
- * The presented text color of [node] (STATE_SEMANTICS.md §17.3): [target] at first, then each
- * change animates on the node's `ANIMATED_PROPERTY_TEXT_COLOR` transition track's timing (or
- * spring). [target] unchanged when the node has no such track.
+ * The presented text color of the text [node] (STATE_SEMANTICS.md §17.3): [target] at first, then
+ * each change animates on the `ANIMATED_PROPERTY_TEXT_COLOR` transition track of [source] -- the
+ * text itself, or the ancestor it inherits its color from ([UpbNode.textColorTransitionSource]).
  */
 @Composable
-internal fun animatedTextColor(node: UpbNode, vp: Long, target: Color): Color {
+internal fun animatedTextColor(node: UpbNode, source: UpbNode, vp: Long, target: Color): Color {
   if (target == Color.Unspecified) return target
-  val track = rememberTextColorTrack(node, vp) ?: return target
+  val track = remember(source.handle, vp) { textColorTrackOf(source, vp) } ?: return target
   val timing =
     TransitionMath.resolveTrackTiming(
       track,
-      remember(node.handle, vp) { node.animationSpringFields(vp) },
-      node.animationDurationMsVal(vp) ?: 0,
-      node.animationDelayMsVal(vp) ?: 0,
-      node.animationCurveStr(vp) ?: "",
-      node.transitionDurationMsVal(vp),
+      remember(source.handle, vp) { source.animationSpringFields(vp) },
+      source.animationDurationMsVal(vp) ?: 0,
+      source.animationDelayMsVal(vp) ?: 0,
+      source.animationCurveStr(vp) ?: "",
+      source.transitionDurationMsVal(vp),
     )
   val anim = remember(node.handle) { androidx.compose.animation.Animatable(target) }
   val first = remember(node.handle) { BooleanArray(1) { true } }
@@ -519,7 +521,8 @@ internal fun rememberNodeTransitionStates(
         AnimatedPropertyType.ANIMATED_PROPERTY_BOUNDS_Y -> TxProp.BOUNDS_Y
         AnimatedPropertyType.ANIMATED_PROPERTY_BOUNDS_WIDTH -> TxProp.BOUNDS_WIDTH
         AnimatedPropertyType.ANIMATED_PROPERTY_BOUNDS_HEIGHT -> TxProp.BOUNDS_HEIGHT
-        AnimatedPropertyType.ANIMATED_PROPERTY_BACKGROUND_COLOR -> null
+        AnimatedPropertyType.ANIMATED_PROPERTY_BACKGROUND_COLOR,
+        AnimatedPropertyType.ANIMATED_PROPERTY_TEXT_COLOR -> null
         else -> continue
       }
     val timing =
@@ -532,8 +535,10 @@ internal fun rememberNodeTransitionStates(
         styleDurationMs,
       )
     if (prop == null) {
-      // Colors: change transitions only (§17.3).
-      val target = resting.bgColor ?: continue
+      // Colors: change transitions only (§17.3). The text draws its own (and its inheriting
+      // descendants') animated color; this run only times the change for the batch.
+      val isBg = track.property == AnimatedPropertyType.ANIMATED_PROPERTY_BACKGROUND_COLOR
+      val target = (if (isBg) resting.bgColor else resting.textColor) ?: continue
       key(track.propertyCode) {
         val anim = remember(node.handle) { androidx.compose.animation.Animatable(target) }
         val first = remember(node.handle) { BooleanArray(1) { true } }
@@ -556,7 +561,7 @@ internal fun rememberNodeTransitionStates(
             if (batch.end(completed)) completeState.value?.invoke(batch.phase)
           }
         }
-        bgState = anim.asState()
+        if (isBg) bgState = anim.asState()
       }
       continue
     }

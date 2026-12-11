@@ -448,7 +448,7 @@ struct MotionScreen: View {
     }
 
     #[test]
-    fn only_a_text_keeps_its_color_transition() {
+    fn a_container_color_transition_reaches_its_texts() {
         let src = r#"
 import SwiftUI
 
@@ -470,8 +470,7 @@ struct TintScreen: View {
         let tsx = transpile_swift_str_to_tsx(src, Path::new("TintScreen.swift"), &opts, &mut sink)
             .expect("transpiles")
             .tsx_source;
-        // Native clients animate a text's own color only (§17.3): a container keeps none.
-        assert!(tsx.contains("opacity 200ms ease-out"), "{tsx}");
-        assert!(!tsx.contains(", color 200ms"), "{tsx}");
+        // The texts that inherit the stack's color animate it (§17.3).
+        assert!(tsx.contains(", color 200ms ease-out"), "{tsx}");
     }
 }

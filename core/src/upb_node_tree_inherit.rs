@@ -765,11 +765,69 @@ impl UpbNodeTree {
             if a == ancestor {
                 return true;
             }
-            if sets_color(a) {
+            if sets_color(a) || self.slot_resets_text_color(a) {
                 return false;
             }
             at = self.slots[a].parent;
         }
         false
+    }
+
+    /// Whether the node at slot `index` has a `TEXT_COLOR` change transition track (§17.3).
+    fn has_text_color_track_at(&self, index: usize) -> bool {
+        self.node_at_slot(index).is_some_and(|n| {
+            n.has_animation()
+                && n.animation().tracks().iter().any(|t| {
+                    t.property() == layout_proto::AnimatedPropertyType::AnimatedPropertyTextColor
+                        && t.transition_on_change()
+                })
+        })
+    }
+
+    /// The node whose `ANIMATED_PROPERTY_TEXT_COLOR` change transition track (STATE_SEMANTICS.md
+    /// §17.3) animates the color the node at `handle` draws, as CSS `color` transitions reach the
+    /// text that inherits the color: the node itself when it has one; else, when it takes its
+    /// color from its ancestors (its own color unset), the nearest ancestor with the track, up to
+    /// and including the nearest ancestor that sets a color. A variant button, which resets the
+    /// color its label inherits ([`context_resets`]), ends the walk. `None` otherwise.
+    pub fn text_color_transition_source(&self, handle: NodeHandle) -> Option<NodeHandle> {
+        let any = *self.text_color_tracks.get_or_init(|| {
+            (0..self.slots.len()).any(|index| self.has_text_color_track_at(index))
+        });
+        if !any {
+            return None;
+        }
+        let index = self.index_of(handle)?;
+        if self.has_text_color_track_at(index) {
+            return Some(handle);
+        }
+        if self.slot_sets_text_color(index) {
+            return None;
+        }
+        let mut at = self.slots[index].parent;
+        while at >= 0 {
+            let a = at as usize;
+            if self.has_text_color_track_at(a) {
+                return Some(self.handle_for(a as u32));
+            }
+            if self.slot_sets_text_color(a) || self.slot_resets_text_color(a) {
+                return None;
+            }
+            at = self.slots[a].parent;
+        }
+        None
+    }
+
+    /// Whether the node at slot `index` sets a text color in its own style.
+    fn slot_sets_text_color(&self, index: usize) -> bool {
+        // SAFETY: a live slot's own style is null or kept alive by an arena or `style_keep`.
+        unsafe { style_view(self.uninherited_style(index)) }
+            .is_some_and(|ls| ls.has_text_style() && ls.text_style().has_color())
+    }
+
+    /// Whether the node at slot `index` resets the color its descendants inherit (a variant
+    /// button, [`context_resets`]).
+    fn slot_resets_text_color(&self, index: usize) -> bool {
+        self.node_at_slot(index).is_some_and(|n| context_resets(n) & INHERIT_COLOR != 0)
     }
 }

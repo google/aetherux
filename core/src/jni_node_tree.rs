@@ -249,6 +249,15 @@ critical_nav!(
 );
 
 critical_nav!(
+    /// `UpbNodeTree::text_color_transition_source`: the node whose text-color transition animates
+    /// `handle`'s color (`handle` or an ancestor it inherits its color from), or -1 when none.
+    fn upb_tree_text_color_transition_source(viewport_handle: jlong, handle: jlong) -> jlong {
+        with_tree(viewport_handle, |t| t.text_color_transition_source(handle).unwrap_or(-1))
+            .unwrap_or(-1)
+    }
+);
+
+critical_nav!(
     /// `UpbNodeTree::takes_text_color_from`: 1 when `handle` takes its text color from
     /// `ancestor` (so `ancestor`'s hover / pressed color reaches it), else 0.
     fn upb_tree_takes_text_color_from(
@@ -1034,6 +1043,11 @@ pub fn tree_accessor_methods() -> Vec<(&'static str, &'static str, *mut std::ffi
             "nativeTakesTextColorFrom",
             "(JJJ)I",
             upb_tree_takes_text_color_from as *mut std::ffi::c_void,
+        ),
+        (
+            "nativeTextColorTransitionSource",
+            "(JJ)J",
+            upb_tree_text_color_transition_source as *mut std::ffi::c_void,
         ),
         (
             "nativeTreeCoalescedTextRev",

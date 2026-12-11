@@ -135,6 +135,12 @@ internal func c_upb_tree_takes_text_color_from(
   _ viewportPtr: Int64, _ handle: Int64, _ ancestor: Int64
 ) -> UInt8
 
+/// The node whose text-color transition (§17.3) animates `handle`'s color: `handle`, an ancestor
+/// it inherits its color from, or `-1` when none (`UpbNodeTree::text_color_transition_source`).
+@_silgen_name("c_upb_tree_text_color_transition_source")
+internal func c_upb_tree_text_color_transition_source(_ viewportPtr: Int64, _ handle: Int64)
+  -> Int64
+
 @_silgen_name("c_upb_tree_typo_lo")
 internal func c_upb_tree_typo_lo(_ viewportPtr: Int64, _ handle: Int64) -> UInt64
 

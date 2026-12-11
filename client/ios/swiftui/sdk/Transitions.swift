@@ -161,12 +161,22 @@ public enum TransitionMath {
 }
 
 extension UpbNode {
-  /// The resolved timing of this node's text-color transition track (`ANIMATED_PROPERTY_TEXT_COLOR`,
-  /// STATE_SEMANTICS.md §17.3), or nil when it has none. Only nodes with `RENDER_FLAG_HAS_ANIMATION`
-  /// can have one.
+  /// The resolved timing of the text-color transition track (`ANIMATED_PROPERTY_TEXT_COLOR`,
+  /// STATE_SEMANTICS.md §17.3) that animates the color this node draws: its own, or that of the
+  /// ancestor it inherits its color from (CSS `color` inheritance). nil when none.
   func textColorTransitionTiming(vp: Int64, flags: UInt64) -> TransitionMath.Timing? {
-    guard (flags & RENDER_FLAG_HAS_ANIMATION) != 0, isValid,
-      let t = animationTracksList(vp: vp).first(where: { $0.isTransition && $0.propertyCode == 13 })
+    guard isValid else { return nil }
+    let source = c_upb_tree_text_color_transition_source(vp, handle)
+    guard source >= 0 else { return nil }
+    return UpbNode(handle: source).ownTextColorTransitionTiming(vp: vp)
+  }
+
+  /// The resolved timing of this node's own text-color transition track, or nil.
+  func ownTextColorTransitionTiming(vp: Int64) -> TransitionMath.Timing? {
+    guard
+      let t = animationTracksList(vp: vp).first(where: {
+        $0.transitionOnChange && $0.propertyCode == 13
+      })
     else { return nil }
     return TransitionMath.resolveTrackTiming(
       t, animationSpring: animationSpringFields(vp: vp),
@@ -189,6 +199,17 @@ struct TransitionValues: Equatable {
   var boundsY: CGFloat = 0
   var boundsWidth: CGFloat = 0
   var boundsHeight: CGFloat = 0
+  /// Keys of the background / text color the node rests at: a color change transition
+  /// (§17.3) animates on the background or the text itself, and `TransitionModifier` only times
+  /// it for the completion batch (§17.5).
+  var bgColorKey: Double = 0
+  var textColorKey: Double = 0
+
+  /// A key that changes when `color` does (0 for none).
+  static func colorKey(_ color: Color?) -> Double {
+    guard let color else { return 0 }
+    return Double(color.hashValue | 1)
+  }
 }
 
 /// One transition track, with its timing resolved (§17.1).
@@ -196,6 +217,8 @@ struct TransitionTrackSpec: Equatable {
   enum Property: Equatable {
     case opacity, scale, scaleX, scaleY, rotation, translationX, translationY
     case boundsX, boundsY, boundsWidth, boundsHeight
+    /// Color change tracks, timed for the completion batch only (§17.5).
+    case bgColor, textColor
   }
   /// The space a `BOUNDS_X` / `BOUNDS_Y` position is measured in (§17.7,
   /// `AnimationTrack.bounds_origin`); other properties ignore it.
@@ -214,6 +237,30 @@ struct TransitionTrackSpec: Equatable {
   let unmount: Bool
   let exitTo: Double
   var boundsOrigin: BoundsOrigin = .parent
+
+  /// The background (2) and text (13) color change tracks of `tracks`, which join the node's
+  /// completion batch (§17.5); change transitions only (§17.3).
+  static func colorTracks(
+    _ tracks: [TypedAnimationTrack], animationDurationMs: Int, animationDelayMs: Int,
+    animationCurve: String, transitionDurationMs: Int, animationSpring: SpringFields? = nil
+  ) -> [TransitionTrackSpec] {
+    tracks.compactMap { t in
+      guard t.isTransition, t.transitionOnChange else { return nil }
+      let property: Property
+      switch t.propertyCode {
+      case 2: property = .bgColor
+      case 13: property = .textColor
+      default: return nil
+      }
+      return TransitionTrackSpec(
+        property: property,
+        timing: TransitionMath.resolveTrackTiming(
+          t, animationSpring: animationSpring,
+          animationDurationMs: animationDurationMs, animationDelayMs: animationDelayMs,
+          animationCurve: animationCurve, transitionDurationMs: transitionDurationMs),
+        change: true, mount: false, enterFrom: 0, unmount: false, exitTo: 0)
+    }
+  }
 
   /// The paint and layout-bounds tracks of `tracks` (colors ride the node's own background
   /// animation).
@@ -879,6 +926,8 @@ struct TransitionModifier: ViewModifier {
     case .boundsY: v.boundsY = CGFloat(x)
     case .boundsWidth: v.boundsWidth = CGFloat(x)
     case .boundsHeight: v.boundsHeight = CGFloat(x)
+    case .bgColor: v.bgColorKey = x
+    case .textColor: v.textColorKey = x
     }
   }
 
@@ -896,6 +945,8 @@ struct TransitionModifier: ViewModifier {
     case .boundsY: return Double(v.boundsY)
     case .boundsWidth: return Double(v.boundsWidth)
     case .boundsHeight: return Double(v.boundsHeight)
+    case .bgColor: return v.bgColorKey
+    case .textColor: return v.textColorKey
     }
   }
 
