@@ -105,6 +105,20 @@ tagging.
     replayed across Rust, Android, iOS, Flutter, and Web; TSX (`detents`,
     `detentKey`, `dragIndicator`, `backgroundInteractionUpTo`) and SwiftUI
     (`.presentationDetents`, `.presentationDragIndicator`) compiler lowering.
+*   Scroll transitions (STATE_SEMANTICS.md §13): `UINode.scroll_transition`
+    interpolates a node's opacity, scale, offset and rotation by its phase at
+    the edges of the enclosing scroll view's viewport (per-edge effects;
+    opacity only with reduced motion). Android draws it in a draw-phase
+    layer, iOS 17+ through SwiftUI's own `.scrollTransition`, Flutter at
+    paint time from the scrollable's viewport, and the web as a CSS
+    view-timeline animation where supported. Authored as
+    `scrollTransition={{...}}` (TSX) or `.scrollTransition { content, phase
+    in ... }` (SwiftUI); a malformed one is `AE1109`.
+*   Scroll polish (STATE_SEMANTICS.md §13): Android lazy lists report
+    scroll-linked offsets from measured row sizes cached per item key
+    (`LAZY_OFFSET_VECTORS`) instead of a mean of the visible rows, and the web
+    SSR renders opacity / transform that read one scroll-linked key as
+    scroll-driven CSS animations (`animation-timeline`) where supported.
 
 ## [0.1.0] - 2026-12-05
 

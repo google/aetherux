@@ -2677,6 +2677,7 @@ mod native_view_aot;
 /// Scroll-linked state hooks and their paint-only check (`lower/scroll_link.rs`).
 mod collapsing_header;
 mod scroll_link;
+pub(crate) mod scroll_transition;
 
 /// Compile-time i18n message catalog and `useTranslation` scope (`lower/i18n.rs`, M5.5).
 pub mod i18n;

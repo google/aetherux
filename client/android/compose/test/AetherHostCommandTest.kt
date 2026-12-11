@@ -1640,6 +1640,80 @@ class AetherHostCommandTest : AetherHostTestBase() {
         .that(p.logicalScrollPosition(v[0], v[1], v[2], false, v[3].toInt()))
         .isEqualTo(v[0])
     }
+    // `SCROLL_TRANSITION_PHASE_VECTORS` / `SCROLL_TRANSITION_VALUE_VECTORS` (§13).
+    for ((v, want) in
+      listOf(
+        floatArrayOf(100f, 200f, 0f, 600f) to 0f,
+        floatArrayOf(-50f, 50f, 0f, 600f) to -0.5f,
+        floatArrayOf(550f, 650f, 0f, 600f) to 0.5f,
+        floatArrayOf(-25f, 75f, 0f, 600f) to -0.25f,
+        floatArrayOf(-100f, 0f, 0f, 600f) to -1f,
+        floatArrayOf(600f, 700f, 0f, 600f) to 1f,
+        floatArrayOf(-900f, -800f, 0f, 600f) to -1f,
+        floatArrayOf(-200f, 1000f, 0f, 600f) to 0f,
+        floatArrayOf(-300f, 500f, 0f, 600f) to -0.1667f,
+        floatArrayOf(200f, 1000f, 0f, 600f) to 0.3333f,
+        floatArrayOf(950f, 1050f, 1000f, 1600f) to -0.5f,
+        floatArrayOf(300f, 300f, 0f, 600f) to 0f,
+        floatArrayOf(-10f, -10f, 0f, 600f) to -1f,
+        floatArrayOf(0f, 100f, 0f, 0f) to 0f,
+      )) {
+      assertWithMessage("phase ${v.toList()}")
+        .that(p.scrollTransitionPhase(v[0], v[1], v[2], v[3]))
+        .isWithin(1e-5f)
+        .of(want)
+    }
+    data class StValue(val phase: Float, val id: Float, val l: Float?, val t: Float?, val want: Float)
+    for (v in
+      listOf(
+        StValue(0f, 1f, 0.3f, 0.3f, 1f),
+        StValue(-0.5f, 1f, 0.3f, 0.3f, 0.65f),
+        StValue(0.25f, 0f, -20f, 20f, 5f),
+        StValue(-0.25f, 0f, -20f, 20f, -5f),
+        StValue(1f, 1f, null, 0.5f, 0.5f),
+        StValue(-1f, 1f, null, 0.5f, 1f),
+        StValue(-2f, 0f, 30f, 30f, 30f),
+      )) {
+      assertWithMessage("value $v").that(p.scrollTransitionValue(v.phase, v.id, v.l, v.t))
+        .isWithin(1e-5f)
+        .of(v.want)
+    }
+    // `LAZY_OFFSET_VECTORS` (§13): sizes (null = never laid out), first index, first offset,
+    // spacing, paddings, viewport, can scroll back / forward -> (offset, extent).
+    data class Lazy(
+      val sizes: List<Float?>,
+      val first: Int,
+      val firstOffset: Float,
+      val spacing: Float,
+      val before: Float,
+      val after: Float,
+      val viewport: Float,
+      val back: Boolean,
+      val fwd: Boolean,
+      val want: Pair<Float, Float>?,
+    )
+    val mixed = listOf(100f, 40f, 200f, 40f, 100f, 40f)
+    for (v in
+      listOf(
+        Lazy(mixed, 2, 30f, 8f, 0f, 0f, 100f, true, true, 186f to 460f),
+        Lazy(mixed, 2, 31f, 8f, 0f, 0f, 100f, true, true, 187f to 460f),
+        Lazy(mixed, 3, 0f, 8f, 0f, 0f, 100f, true, true, 364f to 460f),
+        Lazy(listOf(null, null, 40f, 60f, 50f, null), 2, 10f, 0f, 16f, 16f, 120f, true, true,
+          110f to 212f),
+        Lazy(mixed, 0, 0f, 8f, 0f, 0f, 100f, false, true, 0f to 460f),
+        Lazy(mixed, 4, 2f, 8f, 0f, 0f, 100f, true, false, 460f to 460f),
+        Lazy(listOf(20f, 20f), 0, 0f, 4f, 0f, 0f, 300f, false, false, 0f to 0f),
+        Lazy(listOf(null, null), 0, 0f, 0f, 0f, 0f, 300f, false, true, null),
+      )) {
+      val measured = HashMap<Int, Float>()
+      v.sizes.forEachIndexed { i, size -> if (size != null) measured[i] = size }
+      val got =
+        p.lazyListOffset(
+          measured, v.sizes.size, v.first, v.firstOffset, v.spacing, v.before, v.after,
+          v.viewport, v.back, v.fwd,
+        )
+      assertWithMessage("lazy $v").that(got).isEqualTo(v.want)
+    }
   }
 
   /**

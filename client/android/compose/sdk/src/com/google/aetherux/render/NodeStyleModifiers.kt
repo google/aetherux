@@ -2032,7 +2032,9 @@ internal fun rememberDecoratedNodeModifiers(
       Modifier
     }
   val outerLayerModifier: Modifier =
-    outerGfxModifier.aetherSkew(baseSkewX, baseSkewY, parsedTransformOrigin)
+    outerGfxModifier
+      .aetherSkew(baseSkewX, baseSkewY, parsedTransformOrigin)
+      .aetherScrollTransition(node, styleVp)
   val sharedTag = if (hasSemanticsExtras) node.sharedElementTagStr(styleVp) else null
   val sharedElementModifier: Modifier =
     if (lean) {

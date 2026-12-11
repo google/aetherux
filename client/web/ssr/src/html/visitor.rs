@@ -304,6 +304,11 @@ pub struct SinglePassVisitor<'a> {
     /// Node ids referenced by commands or cross-element HTML/ARIA attributes anywhere on the
     /// screen.
     pub referenced_node_ids: &'a std::collections::HashSet<String>,
+    /// Scroll-linked keys and their writers (prepass), and the timelines this render's
+    /// scroll-driven animations use, for the page's `timeline-scope` (`scroll_timeline`).
+    pub scroll_timelines:
+        &'a std::collections::HashMap<String, super::scroll_timeline::ScrollTimelineSource>,
+    pub scroll_timelines_used: std::collections::BTreeSet<String>,
     /// While a repeater row is being recorded as a [`RowTemplate`], what the
     /// row's render reads from its item. `None` otherwise.
     pub row_recorder: std::cell::RefCell<Option<RowRecorder>>,

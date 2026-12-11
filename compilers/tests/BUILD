@@ -175,3 +175,19 @@ rust_test(
         "//protocol:protobuf",
     ],
 )
+
+# Cross-dialect parity: the same scroll transitions in TSX and SwiftUI lower to the same per-edge
+# effects (STATE_SEMANTICS.md §13).
+rust_test(
+    name = "scroll_transition_parity_test",
+    size = "small",
+    srcs = ["scroll_transition_parity_test.rs"],
+    compile_data = glob(["testdata/scroll_transition/*"]),
+    edition = "2021",
+    deps = [
+        "//compilers/jsx:aether_compiler",
+        "//compilers/swiftui:aether_swift_compiler",
+        "//protocol:layout_rust_proto",
+        "//protocol:protobuf",
+    ],
+)

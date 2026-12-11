@@ -169,6 +169,17 @@ Aether はアイコンを静的に解決するため、モバイルバンドル�
     `TopAppBarDefaults` のスクロール動作を持つ `LargeTopAppBar` を、SwiftUI は
     `ScrollView` 上の大きな `.navigationTitle` を、Flutter は
     `CustomScrollView` 内の `SliverAppBar.large` を変換します。
+*   **スクロールトランジション**: `<ScrollView>` 内の要素に
+    `scrollTransition={{ opacity: 0.3, scale: 0.75 }}` を付けると、どちらの
+    端からビューポートを出るときもスクロールに追従してフェードし縮小します。
+    `{{ leading: {...}, trailing: {...} }}` で端ごとに指定できます
+    （`offsetX`、`offsetY`（dp）、`rotation`（度）も可）。視差効果を減らす
+    設定では不透明度だけが変わります。SwiftUI の
+    `.scrollTransition { content, phase in ... }` はこれに変換され、Web では
+    ブラウザが対応していれば CSS のビュータイムライン アニメーションとして
+    動きます。Web では、スクロール連動の値を 1 つだけ読む不透明度と変形も、
+    対応環境ではメインスレッド外で動くスクロール駆動の CSS アニメーション
+    になります。
 *   **レート制限と遅延**: `Aether.debounce(ms, fn)`、
     `Aether.throttle(ms, fn)`、`Aether.delayed(ms, fn)`
     （Compose では `debounce(fn, ms)`、`throttle(fn, ms)`、

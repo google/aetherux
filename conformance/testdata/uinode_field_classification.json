@@ -159,6 +159,7 @@
     "scroll_progress_key": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "scroll_snap_deceleration": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "scroll_snap_mode": "Read directly from UPB arena via zero-copy C/JNI accessors.",
+    "scroll_transition": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "scroll_virtualized": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "select_options": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "slider_haptic_feedback": "Read directly from UPB arena via zero-copy C/JNI accessors.",

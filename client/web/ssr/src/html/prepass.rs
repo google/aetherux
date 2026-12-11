@@ -50,6 +50,10 @@ pub struct ScreenPrepassMeta {
     pub has_lightbox_script: bool,
     pub node_count: u32,
     pub tree_depth: u32,
+    /// Scroll-linked keys and their writers (STATE_SEMANTICS.md §13), for scroll-driven CSS
+    /// animations (`scroll_timeline`).
+    pub scroll_timelines:
+        std::collections::HashMap<String, super::scroll_timeline::ScrollTimelineSource>,
 }
 
 impl ScreenPrepassMeta {
@@ -182,6 +186,7 @@ impl ScreenPrepassMeta {
 
     /// Observes a single node's own attributes and actions (non-recursive).
     pub fn observe_node_shallow(&mut self, n: &layout_rust_proto::UINodeView<'_>) {
+        super::scroll_timeline::observe_scroll_keys(n, &mut self.scroll_timelines);
         Self::add_id(&mut self.referenced_node_ids, n.labels_node_id().to_str().unwrap_or(""));
         Self::add_id(&mut self.referenced_node_ids, n.datalist_id().to_str().unwrap_or(""));
         Self::add_id(&mut self.referenced_node_ids, n.popover_target_id().to_str().unwrap_or(""));

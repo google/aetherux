@@ -380,6 +380,11 @@ pub(crate) fn classify_flat_local(
     };
     let definite_hybrid_size = intrinsic_hybrid_size
         || (render_flags & (RENDER_FLAG_HAS_EXPLICIT_HEIGHT | RENDER_FLAG_HAS_ASPECT_RATIO) != 0);
+    // A scroll transition (STATE_SEMANTICS.md §13) repaints the node every scrolled frame from
+    // its position in the scroll view's viewport.
+    if node.has_scroll_transition() {
+        reasons |= FLAT_REASON_ANIMATION;
+    }
     match node_type {
         // BOX, STACK, EACH.
         0 | 1 | 7 => {

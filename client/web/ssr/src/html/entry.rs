@@ -534,12 +534,17 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
         atomic: crate::atomic::AtomicSink::new(is_development),
         class_toggles: &active_prepass.class_toggles,
         referenced_node_ids: &active_prepass.referenced_node_ids,
+        scroll_timelines: &active_prepass.scroll_timelines,
+        scroll_timelines_used: std::collections::BTreeSet::new(),
         row_recorder: std::cell::RefCell::new(None),
         agent_stamps: &agent_stamps,
         icon_symbols: Some(&mut icon_symbols),
     };
     visitor.visit_node_inplace(&root_view);
     let atomic_sink = std::mem::take(&mut visitor.atomic);
+    let timeline_scope = super::scroll_timeline::timeline_scope_css(&std::mem::take(
+        &mut visitor.scroll_timelines_used,
+    ));
     let mut dynamic_screen_title: Option<String> = None;
     let mut dynamic_screen_description: Option<String> = None;
     if Kind::of(&root_view) == Kind::Screen {
@@ -1007,9 +1012,10 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
     // not repeated.
     let passthrough_css = screen.css_passthrough().to_str().unwrap_or("");
     let inlined_css = format!(
-        "{}{}{}",
+        "{}{}{}{}",
         atomic_sink.page_css_excluding(&frozen_registry.global_classes),
         page_css,
+        timeline_scope,
         passthrough_css
     );
 
@@ -1351,6 +1357,8 @@ pub fn transcode_tree_patches(
             atomic: std::mem::replace(&mut atomic, crate::atomic::AtomicSink::new(is_development)),
             class_toggles: &prepass.class_toggles,
             referenced_node_ids: &prepass.referenced_node_ids,
+            scroll_timelines: &prepass.scroll_timelines,
+            scroll_timelines_used: std::collections::BTreeSet::new(),
             row_recorder: std::cell::RefCell::new(None),
             agent_stamps: &agent_stamps,
             icon_symbols: None,

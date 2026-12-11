@@ -36,6 +36,10 @@ functional prompt.
         </AppBar><ScrollView>...</ScrollView></CollapsingHeader>` (exactly a
         header then a vertical `ScrollView`, `AE1108`); each platform draws its
         own app bar.
+    -   Cards that fade as they scroll out:
+        `<Box scrollTransition={{ opacity: 0.3, scale: 0.75 }}>` inside a
+        `ScrollView` (literal numbers for `opacity`, `scale`, `offsetX`,
+        `offsetY`, `rotation`, or per-edge `leading` / `trailing`; `AE1109`).
     -   Read viewport size with
         `const { width, height } = useWindowDimensions();` or
         `const isWide = useMedia('(min-width: 600px)');`. Never access

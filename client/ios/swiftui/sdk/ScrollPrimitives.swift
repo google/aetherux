@@ -120,6 +120,38 @@ public enum ScrollPrimitives {
     return ((clamped * 10).rounded() / 10, (progress * 10_000).rounded() / 10_000)
   }
 
+  /// `core/src/scroll_primitives.rs::scroll_transition_phase` (§13): 0 while a node spanning
+  /// `[itemStart, itemEnd]` is fully visible in (or covers) the viewport, running to -1 past the
+  /// leading edge and +1 past the trailing edge by the hidden fraction of min(node, viewport)
+  /// length. Logical coordinates along the scroll axis; rounded to 4 decimals.
+  public static func scrollTransitionPhase(
+    itemStart: Double, itemEnd: Double, viewportStart: Double, viewportEnd: Double
+  ) -> Double {
+    let finite =
+      itemStart.isFinite && itemEnd.isFinite && viewportStart.isFinite && viewportEnd.isFinite
+    let viewportLen = viewportEnd - viewportStart
+    guard finite, viewportLen > 0 else { return 0 }
+    let len = itemEnd - itemStart
+    let side: Double = itemStart < viewportStart ? -1 : 1
+    if len <= 0 {
+      return itemStart >= viewportStart && itemStart <= viewportEnd ? 0 : side
+    }
+    let visible = max(0, min(itemEnd, viewportEnd) - max(itemStart, viewportStart))
+    let ratio = min(visible / min(len, viewportLen), 1)
+    if ratio >= 1 { return 0 }
+    return (side * (1 - ratio) * 10_000).rounded() / 10_000
+  }
+
+  /// `core/src/scroll_primitives.rs::scroll_transition_value` (§13): `identity` at phase 0,
+  /// interpolated to `leading` at -1 or `trailing` at +1 (nil keeps the identity).
+  public static func scrollTransitionValue(
+    phase: Double, identity: Double, leading: Double?, trailing: Double?
+  ) -> Double {
+    guard phase.isFinite else { return identity }
+    let target = (phase < 0 ? leading : trailing) ?? identity
+    return identity + (target - identity) * min(abs(phase), 1)
+  }
+
   /// `core/src/scroll_primitives.rs::logical_scroll_position` (§13): the logical position of a
   /// horizontal scroll (0 at the leading edge) when the platform reports `position` with `origin`
   /// in RTL: 0 already logical, 1 negative, 2 from the physical left edge (SwiftUI geometry

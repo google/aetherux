@@ -50,6 +50,7 @@ import 'node_gestures.dart';
 import 'node_style.dart';
 import 'runtime_controller.dart';
 import 'scroll_primitives.dart';
+import 'scroll_transition.dart';
 import 'transitions.dart';
 import 'visibility.dart';
 
@@ -1265,6 +1266,13 @@ final class _NodeWidgetState extends State<NodeWidget> {
           );
         }
       }
+    }
+
+    // A scroll transition (STATE_SEMANTICS.md §13) paints the visual content
+    // by its phase in the enclosing scrollable; gestures stay outside it.
+    final scrollTransition = ScrollTransitionSpec.of(node, vp);
+    if (scrollTransition != null) {
+      current = AetherScrollTransition(spec: scrollTransition, child: current);
     }
 
     // Attach node-level tap / long-press / double-tap gestures for non-button,

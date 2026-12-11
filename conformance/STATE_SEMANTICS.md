@@ -717,8 +717,11 @@ no dependency array is AE1002.
   `[0, extent]` with `extent = max(content - viewport, 0)`: overscroll
   (rubber band, stretch) is not reported. Progress is `offset / extent`, 0
   when nothing scrolls. Offsets round to 0.1 dp and progress to 4 decimals,
-  so platforms agree. A lazy list that does not know its full content size
-  estimates it from the mean size of its laid-out rows (exact at both ends).
+  so platforms agree. A lazy list that keeps no absolute offset (Compose's
+  `LazyListState`) caches each row's size, per item key, when the row is laid
+  out, and counts the rows above the viewport at those sizes; rows never laid
+  out count at the mean measured size, and both ends are exact
+  (`lazy_list_offset`, `LAZY_OFFSET_VECTORS`).
   Bindings that read these keys, directly or through derived values, must be
   paint-only (opacity, transform, colors): one that changes layout or text
   would relayout every frame and could move the scroll content under the
@@ -727,6 +730,17 @@ no dependency array is AE1002.
   value, and a bound flag (disabled, checked, selected, invalid) all pick a
   `style_switch` case whose style set can change layout. The compilers
   report any such read as `AE1106`.
+  On the web, an `opacity` or `transform` style override that reads exactly
+  one of these keys (written by exactly one scroll view) is also rendered as
+  a scroll-driven CSS animation on that scroll view's named `scroll-timeline`,
+  inside `@supports (animation-timeline: scroll())`: the SSR samples the
+  expression over the key's range (0..1 for progress; for an offset, until
+  the value settles, or linearly to 100000 dp when it never does) and emits
+  the fewest keyframes within 0.2% of it. Supporting browsers then run it on
+  the compositor, with or without script; the runtime still writes the state
+  (CSS animations override its inline values), and elsewhere nothing changes.
+  Expressions that do not reduce to at most 48 keyframes of one shape stay
+  the runtime's.
 - **Collapsing header.** `UINode.collapsing_header` on a container whose
   children are a header and then a vertical scroll view makes the header a
   top app bar that collapses with that scroll view's scroll, drawn
@@ -812,6 +826,37 @@ no dependency array is AE1002.
     `header_height`, `collapsed_fraction`, `snap_height`, `snap_offset`,
     `fraction_request`), pinned by
     `conformance/testdata/collapsing_header_vectors.json`.
+- **Scroll transition.** `UINode.scroll_transition` on a descendant of a
+  scroll view is a paint-only effect applied as the node enters and leaves the
+  nearest enclosing scroll view's viewport (SwiftUI's `.scrollTransition`
+  with its interactive configuration). Its phase is 0 while the node is fully
+  visible along the scroll axis, or covers the viewport; it runs linearly to
+  -1 as the node is hidden past the leading edge and to +1 past the trailing
+  edge, by the hidden fraction of `min(node length, viewport length)`
+  (logical axis, so RTL horizontal leads on the right). Each property is
+  interpolated from its identity (opacity 1, scale 1 about the center,
+  offset 0 dp, rotation 0 degrees clockwise about the center) at phase 0 to
+  that edge's `ScrollTransitionEffect` value at |phase| 1; an unset property
+  keeps its identity. Clients evaluate it from the node's laid-out position
+  at most once per frame. It writes no state, runs no handlers, and leaves
+  layout and the accessibility tree alone. With reduced motion
+  only opacity applies. Outside a scroll view it does nothing. Android
+  computes it from the node's and the scroll view's window positions in a
+  draw-phase layer; iOS 17+ uses SwiftUI's own `.scrollTransition` phase (iOS
+  16 draws the identity); Flutter computes it from the enclosing
+  `Scrollable`'s viewport each scroll frame; the web runs it as a CSS
+  view-timeline animation (`animation-timeline: view()`, entry and exit
+  ranges) where supported and draws the identity elsewhere.
+  - **Sources.** SwiftUI: `.scrollTransition { content, phase in ... }` whose
+    effects use `phase.isIdentity ? identity : value` (both edges) or
+    `phase.value * k` (signed: `-k` leading, `k` trailing) for `.opacity`,
+    `.scaleEffect`, `.offset(x:y:)` and `.rotationEffect(.degrees(...))`.
+    JSX: `scrollTransition={{ opacity, scale, offsetX, offsetY, rotation }}`
+    (both edges) or `{{ leading: {...}, trailing: {...} }}`. Anything else is
+    `AE1109`. Compose and Flutter have no equivalent API.
+  - **Reference.** `scroll_transition_phase` and `scroll_transition_value` in
+    `core/src/scroll_primitives.rs`, pinned by
+    `SCROLL_TRANSITION_PHASE_VECTORS` and `SCROLL_TRANSITION_VALUE_VECTORS`.
 - **Reference.** `core/src/scroll_primitives.rs` (`active_item`, `align_offset`,
   `next_auto_advance`, `scroll_link`, `logical_scroll_position`) with its
   vectors (`SCROLL_LINK_VECTORS`, `SCROLL_LINK_RTL_VECTORS`);

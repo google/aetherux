@@ -1165,6 +1165,11 @@ impl<'a> Lowerer<'a> {
             return Ok(());
         }
 
+        if canonical_name == "scrollTransition" {
+            self.apply_scroll_transition_attr(node, val_opt, span_start);
+            return Ok(());
+        }
+
         if canonical_name == "style"
             || canonical_name == "contentContainerStyle"
             || canonical_name == "stylex"

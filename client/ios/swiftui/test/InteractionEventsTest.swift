@@ -234,6 +234,37 @@ final class InteractionEventsTests: XCTestCase {
         P.logicalScrollPosition(
           position: pos, viewport: vp, content: content, rtl: false, origin: origin), pos)
     }
+    // `SCROLL_TRANSITION_PHASE_VECTORS` / `SCROLL_TRANSITION_VALUE_VECTORS` (§13).
+    let phases: [(Double, Double, Double, Double, Double)] = [
+      (100, 200, 0, 600, 0), (-50, 50, 0, 600, -0.5), (550, 650, 0, 600, 0.5),
+      (-25, 75, 0, 600, -0.25), (-100, 0, 0, 600, -1), (600, 700, 0, 600, 1),
+      (-900, -800, 0, 600, -1), (-200, 1000, 0, 600, 0), (-300, 500, 0, 600, -0.1667),
+      (200, 1000, 0, 600, 0.3333), (950, 1050, 1000, 1600, -0.5), (300, 300, 0, 600, 0),
+      (-10, -10, 0, 600, -1), (0, 100, 0, 0, 0),
+    ]
+    for (s, e, vs, ve, want) in phases {
+      XCTAssertEqual(
+        P.scrollTransitionPhase(itemStart: s, itemEnd: e, viewportStart: vs, viewportEnd: ve),
+        want, accuracy: 1e-9, "phase \(s)..\(e) in \(vs)..\(ve)")
+    }
+    let values: [(Double, Double, Double?, Double?, Double)] = [
+      (0, 1, 0.3, 0.3, 1), (-0.5, 1, 0.3, 0.3, 0.65), (0.25, 0, -20, 20, 5),
+      (-0.25, 0, -20, 20, -5), (1, 1, nil, 0.5, 0.5), (-1, 1, nil, 0.5, 1), (-2, 0, 30, 30, 30),
+    ]
+    for (phase, identity, leading, trailing, want) in values {
+      XCTAssertEqual(
+        P.scrollTransitionValue(
+          phase: phase, identity: identity, leading: leading, trailing: trailing),
+        want, accuracy: 1e-9, "value at \(phase)")
+    }
+    // A spec applies each edge's values with the identities filled in.
+    let spec = ScrollTransitionSpec(
+      leading: ScrollTransitionEdge(opacity: 0.3, offsetY: -20),
+      trailing: ScrollTransitionEdge(opacity: 0.3, offsetY: 20))
+    XCTAssertEqual(spec.opacity(-0.5), 0.65, accuracy: 1e-9)
+    XCTAssertEqual(spec.offsetY(0.25), 5, accuracy: 1e-9)
+    XCTAssertEqual(spec.scale(1), 1, accuracy: 1e-9)
+    XCTAssertEqual(ScrollTransitionSpec.identity.opacity(-1), 1, accuracy: 1e-9)
     XCTAssertEqual(P.nextAutoAdvance(0, count: 3, loop: false), 1)
     XCTAssertEqual(P.nextAutoAdvance(2, count: 3, loop: false), -1)
     XCTAssertEqual(P.nextAutoAdvance(2, count: 3, loop: true), 0)

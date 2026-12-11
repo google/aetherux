@@ -46,7 +46,9 @@ import 'dart:io';
 
 import 'package:aether_flutter_devtools/aether_flutter_devtools.dart';
 import 'package:aether_flutter/aether_flutter.dart';
+import 'package:aether_flutter/src/widgets/scroll_transition.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -434,6 +436,48 @@ void main() {
         final (o, p) = ScrollPrimitives.scrollLink(off, vp, content);
         expect(o, closeTo(wantOff, 1e-9), reason: '$off');
         expect(p, closeTo(wantP, 1e-9), reason: '$off');
+      }
+    });
+
+    test('replays SCROLL_TRANSITION_PHASE_VECTORS and _VALUE_VECTORS', () {
+      const phases = <(double, double, double, double, double)>[
+        (100, 200, 0, 600, 0),
+        (-50, 50, 0, 600, -0.5),
+        (550, 650, 0, 600, 0.5),
+        (-25, 75, 0, 600, -0.25),
+        (-100, 0, 0, 600, -1),
+        (600, 700, 0, 600, 1),
+        (-900, -800, 0, 600, -1),
+        (-200, 1000, 0, 600, 0),
+        (-300, 500, 0, 600, -0.1667),
+        (200, 1000, 0, 600, 0.3333),
+        (950, 1050, 1000, 1600, -0.5),
+        (300, 300, 0, 600, 0),
+        (-10, -10, 0, 600, -1),
+        (0, 100, 0, 0, 0),
+      ];
+      for (final (s, e, vs, ve, want) in phases) {
+        expect(
+          ScrollPrimitives.scrollTransitionPhase(s, e, vs, ve),
+          closeTo(want, 1e-9),
+          reason: '$s..$e in $vs..$ve',
+        );
+      }
+      const values = <(double, double, double?, double?, double)>[
+        (0, 1, 0.3, 0.3, 1),
+        (-0.5, 1, 0.3, 0.3, 0.65),
+        (0.25, 0, -20, 20, 5),
+        (-0.25, 0, -20, 20, -5),
+        (1, 1, null, 0.5, 0.5),
+        (-1, 1, null, 0.5, 1),
+        (-2, 0, 30, 30, 30),
+      ];
+      for (final (phase, identity, l, t, want) in values) {
+        expect(
+          ScrollPrimitives.scrollTransitionValue(phase, identity, l, t),
+          closeTo(want, 1e-9),
+          reason: 'value at $phase',
+        );
       }
     });
 
@@ -1294,6 +1338,59 @@ void main() {
   });
 
   group('Phase 4 Sticky Layout, Rich Scroll, Overlays, Gestures & Lifecycle', () {
+    testWidgets(
+      'a scroll transition paints by its phase in the scroll viewport (§13)',
+      (tester) async {
+        final ctrl = RuntimeController();
+        addTearDown(ctrl.dispose);
+        Map<String, Object?> box(String id, String height, {bool fx = false}) =>
+            <String, Object?>{
+              'id': id,
+              'type': 'BOX',
+              'style': <String, Object?>{
+                'width': '300px',
+                'height': height,
+                'flexShrink': '0',
+              },
+              if (fx)
+                'scroll_transition': <String, Object?>{
+                  'leading': <String, Object?>{'opacity': 0.0, 'offset_y': -20},
+                  'trailing': <String, Object?>{'opacity': 0.0, 'offset_y': 20},
+                },
+            };
+        _loadSpec(ctrl, <String, Object?>{
+          'root': <String, Object?>{
+            'id': 'st_feed',
+            'type': 'SCROLL_VIEW',
+            'style': <String, Object?>{
+              'width': '300px',
+              'height': '300px',
+              'flexDirection': 'column',
+            },
+            'children': <Object?>[
+              box('st_spacer', '250px'),
+              box('st_card', '100px', fx: true),
+              box('st_tail', '600px'),
+            ],
+          },
+        });
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
+        await tester.pump();
+        final render = tester.renderObject<RenderAetherScrollTransition>(
+          find.byType(AetherScrollTransition),
+        );
+        // 250..350 in a 300-tall viewport: half hidden past the trailing edge.
+        expect(render.phase, closeTo(0.5, 1e-3));
+        final layer = render.debugLayer! as OpacityLayer;
+        expect(layer.alpha, (0.5 * 255).round());
+        // Scrolled 100 up: fully in view, the identity.
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -100));
+        await tester.pump();
+        expect(render.phase, 0);
+        expect((render.debugLayer! as OpacityLayer).alpha, 255);
+      },
+    );
+
     testWidgets(
       'CSS position: sticky clamps header to scroll viewport and pushes out at section end',
       (tester) async {

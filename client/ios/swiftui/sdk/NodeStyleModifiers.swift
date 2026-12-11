@@ -194,6 +194,8 @@ extension NodeRenderer {
     // Declarative transition tracks (STATE_SEMANTICS.md §17) are presented by
     // `TransitionModifier`, never played here as keyframe / trigger animations.
     let animTracks = allAnimTracks.filter { !$0.isTransition }
+    // A scroll transition (STATE_SEMANTICS.md §13), applied by `ScrollTransitionModifier`.
+    let scrollTransitionSpec = node.scrollTransitionSpec(vp: vp)
     let transitionTracks: [TransitionTrackSpec] =
       allAnimTracks.count == animTracks.count
       ? []
@@ -1111,6 +1113,10 @@ extension NodeRenderer {
           onUnmountFinished: onUnmountFinished,
           onComplete: onTransitionComplete,
           positionInset: boundsPositionInset)
+      )
+      .gated(
+        scrollTransitionSpec != nil,
+        ScrollTransitionModifier(spec: scrollTransitionSpec ?? .identity)
       )
       .gated(needsOuterMargin, NodePaddingModifier(insets: margin))
       .gated(hasBoundsPosition, BoundsNoImplicitMotionModifier())

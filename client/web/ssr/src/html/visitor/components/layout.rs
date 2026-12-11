@@ -694,6 +694,7 @@ impl<'a> SinglePassVisitor<'a> {
     ) {
         let NodeFrame { mut classes, mut inline_styles, action_attr, id_attr, style_attr, .. } =
             frame;
+        let frame_inline_len = inline_styles.len();
         if !classes.iter().any(|c| c == CLASS_SCROLL) {
             classes.push(Cow::Borrowed(CLASS_SCROLL));
         }
@@ -781,6 +782,17 @@ impl<'a> SinglePassVisitor<'a> {
                 ));
             }
         }
+        // Its named scroll timelines, for scroll-driven animations of the keys' consumers
+        // (`scroll_timeline`); ignored where unsupported.
+        let keys = [
+            node.scroll_offset_key().to_str().unwrap_or(""),
+            node.scroll_progress_key().to_str().unwrap_or(""),
+        ];
+        if let Some(style) =
+            crate::html::scroll_timeline::scroll_view_timeline_style(&keys, self.scroll_timelines)
+        {
+            inline_styles.push(style);
+        }
         // Collapsing header (STATE_SEMANTICS.md §13): the first child becomes a
         // sticky app bar (`emit_collapsing_header`); the runtime writes the
         // collapsed fraction and snaps.
@@ -828,7 +840,12 @@ impl<'a> SinglePassVisitor<'a> {
         // [ae-row-height]) > *` reads it from this variable.
         let row_var = (node.scroll_item_height() > 0)
             .then(|| format!("--ae-row-height: {}px", node.scroll_item_height()));
-        let style_attr = if row_var.is_some() || fade_vars.is_some() {
+        // Re-rendered when this arm added declarations (scroll timelines, overscroll) or
+        // variables.
+        let style_attr = if row_var.is_some()
+            || fade_vars.is_some()
+            || inline_styles.len() != frame_inline_len
+        {
             format_style_attr(
                 inline_styles
                     .iter()

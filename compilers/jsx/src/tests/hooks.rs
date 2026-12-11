@@ -253,3 +253,41 @@ fn test_use_ref_and_focus_lowering() {
     assert!(html.contains(&format!("id=\"{}\"", node_id)), "HTML missing id: {}", html);
     assert!(!html.contains("ref=\"inputRef\""), "HTML leaked the ref name: {}", html);
 }
+
+/// Opacity and transform driven by one scroll-linked key also render as scroll-driven CSS
+/// animations on the scroll view's named timeline (STATE_SEMANTICS.md §13), guarded by
+/// `@supports (animation-timeline: scroll())`; a color stays the runtime's.
+#[test]
+fn scroll_linked_opacity_and_transform_render_scroll_driven_animations() {
+    let tsx = r#"
+        export default function Feed() {
+            const y = useScrollOffset('feed');
+            const p = useScrollProgress('feed');
+            return (
+                <VStack>
+                    <Box style={{
+                        opacity: Math.min(Math.max(1 - y / 200, 0), 1),
+                        transform: `translateY(${-y / 2}px)`,
+                    }}>
+                        <Text>Header</Text>
+                    </Box>
+                    <Box style={{ backgroundColor: p > 0.5 ? 'red' : 'blue' }}><Text>Tint</Text></Box>
+                    <ScrollView id="feed"><Text>Row</Text></ScrollView>
+                </VStack>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).expect("compiles");
+    let artifacts = ssr_artifacts(&pb, "/feed");
+    let css = &artifacts.inlined_css;
+    let html = &artifacts.shell_root_html;
+    assert!(html.contains("scroll-timeline-name: --ae-sl-"), "{html}");
+    assert!(html.contains("scroll-timeline-axis: block, block"), "{html}");
+    assert!(css.contains("@supports (animation-timeline: scroll()){@keyframes ae-sl-"), "{css}");
+    assert!(css.contains("{0%{opacity:1}100%{opacity:0}}"), "a clamped fade: {css}");
+    assert!(css.contains("animation-range:0px 200px,0px 100000px"), "{css}");
+    assert!(css.contains("translateY(-50000px)"), "an unbounded parallax: {css}");
+    assert!(css.contains(":root{timeline-scope:--ae-sl-"), "{css}");
+    assert!(!css.contains("background-color:red"), "a color stays the runtime's: {css}");
+    assert!(html.contains("ae-slc-"), "the consumer takes the animation class: {html}");
+}

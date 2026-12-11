@@ -2992,6 +2992,11 @@ message UINode {
   // 233-234 are allocated to the dual-thumb range slider.
   reserved 233, 234;
   optional CollapsingHeader collapsing_header = 235;
+  // A visual effect on a scroll view's descendant as it enters or leaves the
+  // nearest enclosing scroll view's viewport (STATE_SEMANTICS.md §13, scroll
+  // transition; SwiftUI's `.scrollTransition`). Paint-only: never changes
+  // layout. Ignored outside a scroll view.
+  optional ScrollTransition scroll_transition = 236;
 }
 
 // `UINode.scroll_overscroll_mode`.
@@ -3960,6 +3965,30 @@ message CollapsingHeader {
   // on Flutter and the web. The title is then the second child and the actions
   // follow it.
   bool leading = 5;
+}
+
+// `UINode.scroll_transition` (STATE_SEMANTICS.md §13, scroll transition). The
+// node's phase is 0 while it is fully visible in the scroll view's viewport (or
+// covers it), and runs to -1 as it leaves past the leading edge and to +1 past
+// the trailing edge, linearly in the hidden fraction of
+// min(node length, viewport length) along the scroll axis. Each property is
+// interpolated from its identity at phase 0 to the edge's effect at |phase| 1.
+message ScrollTransition {
+  ScrollTransitionEffect leading = 1;
+  ScrollTransitionEffect trailing = 2;
+}
+
+// One edge's effect at |phase| 1. An unset property keeps its identity.
+message ScrollTransitionEffect {
+  // Identity 1.
+  optional float opacity = 1;
+  // Uniform scale about the center; identity 1.
+  optional float scale = 2;
+  // Translation in dp (physical x, y); identity 0.
+  optional float offset_x = 3;
+  optional float offset_y = 4;
+  // Clockwise rotation in degrees about the center; identity 0.
+  optional float rotation_deg = 5;
 }
 
 // The size of a collapsing header (STATE_SEMANTICS.md §13, collapsing header).

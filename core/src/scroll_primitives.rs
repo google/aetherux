@@ -17,7 +17,8 @@
 //! The clients own the geometry (Compose `LazyListState.layoutInfo`, SwiftUI geometry, the
 //! DOM) and mirror these functions. This module is the reference that the shared vectors
 //! ([`ACTIVE_ITEM_VECTORS`], [`ALIGN_VECTORS`], [`ADVANCE_VECTORS`], [`SCROLL_LINK_VECTORS`],
-//! [`SCROLL_LINK_RTL_VECTORS`])
+//! [`SCROLL_LINK_RTL_VECTORS`], [`LAZY_OFFSET_VECTORS`],
+//! [`SCROLL_TRANSITION_PHASE_VECTORS`], [`SCROLL_TRANSITION_VALUE_VECTORS`])
 //! pin; the Kotlin, Swift
 //! and TypeScript code replays the same tables.
 //!
@@ -161,6 +162,258 @@ pub fn scroll_link(offset: f32, viewport_len: f32, content_len: f32) -> (f32, f3
     let progress = if extent > 0.0 { clamped / extent } else { 0.0 };
     ((clamped * 10.0).round() / 10.0, (progress * 10_000.0).round() / 10_000.0)
 }
+
+/// A scroll transition's phase (§13, scroll transition) for a node spanning
+/// `[item_start, item_end]` in a viewport spanning `[viewport_start, viewport_end]`, both along
+/// the scroll axis in logical coordinates (leading edge first). 0 while the node is fully
+/// visible or covers the viewport; otherwise `-(1 - ratio)` when it is cut by (or lies beyond)
+/// the leading edge and `+(1 - ratio)` at the trailing edge, where `ratio` is its visible length
+/// over `min(node length, viewport length)`. A zero-length node is 0 inside the viewport and
+/// ±1 outside it. Rounded to 4 decimals; 0 for a degenerate viewport or non-finite input.
+pub fn scroll_transition_phase(
+    item_start: f32,
+    item_end: f32,
+    viewport_start: f32,
+    viewport_end: f32,
+) -> f32 {
+    let finite = [item_start, item_end, viewport_start, viewport_end].iter().all(|v| v.is_finite());
+    let viewport_len = viewport_end - viewport_start;
+    if !finite || viewport_len <= 0.0 {
+        return 0.0;
+    }
+    let len = item_end - item_start;
+    let side = if item_start < viewport_start { -1.0 } else { 1.0 };
+    if len <= 0.0 {
+        let inside = item_start >= viewport_start && item_start <= viewport_end;
+        return if inside { 0.0 } else { side };
+    }
+    let visible = (item_end.min(viewport_end) - item_start.max(viewport_start)).max(0.0);
+    let ratio = (visible / len.min(viewport_len)).min(1.0);
+    if ratio >= 1.0 {
+        return 0.0;
+    }
+    let phase = side * (1.0 - ratio);
+    (phase * 10_000.0).round() / 10_000.0
+}
+
+/// A scroll transition property at `phase` (§13): `identity` at 0, interpolated linearly to the
+/// leading edge's value at -1 or the trailing edge's at +1 (an unset edge keeps the identity).
+/// `|phase|` is clamped to 1.
+pub fn scroll_transition_value(
+    phase: f32,
+    identity: f32,
+    leading: Option<f32>,
+    trailing: Option<f32>,
+) -> f32 {
+    if !phase.is_finite() {
+        return identity;
+    }
+    let target = if phase < 0.0 { leading } else { trailing }.unwrap_or(identity);
+    identity + (target - identity) * phase.abs().min(1.0)
+}
+
+/// `(item_start, item_end, viewport_start, viewport_end, expected_phase)`.
+pub const SCROLL_TRANSITION_PHASE_VECTORS: &[(f32, f32, f32, f32, f32)] = &[
+    // Fully visible.
+    (100.0, 200.0, 0.0, 600.0, 0.0),
+    // Half cut by the leading edge, then the trailing edge.
+    (-50.0, 50.0, 0.0, 600.0, -0.5),
+    (550.0, 650.0, 0.0, 600.0, 0.5),
+    (-25.0, 75.0, 0.0, 600.0, -0.25),
+    // Just outside: the far end of the transition.
+    (-100.0, 0.0, 0.0, 600.0, -1.0),
+    (600.0, 700.0, 0.0, 600.0, 1.0),
+    (-900.0, -800.0, 0.0, 600.0, -1.0),
+    // Longer than the viewport: identity while it covers it, else measured against the
+    // viewport's length.
+    (-200.0, 1000.0, 0.0, 600.0, 0.0),
+    (-300.0, 500.0, 0.0, 600.0, -0.1667),
+    (200.0, 1000.0, 0.0, 600.0, 0.3333),
+    // A viewport that does not start at 0.
+    (950.0, 1050.0, 1000.0, 1600.0, -0.5),
+    // Zero-length nodes and degenerate viewports.
+    (300.0, 300.0, 0.0, 600.0, 0.0),
+    (-10.0, -10.0, 0.0, 600.0, -1.0),
+    (0.0, 100.0, 0.0, 0.0, 0.0),
+];
+
+/// `(phase, identity, leading, trailing, expected_value)`.
+pub const SCROLL_TRANSITION_VALUE_VECTORS: &[(f32, f32, Option<f32>, Option<f32>, f32)] = &[
+    (0.0, 1.0, Some(0.3), Some(0.3), 1.0),
+    (-0.5, 1.0, Some(0.3), Some(0.3), 0.65),
+    (0.25, 0.0, Some(-20.0), Some(20.0), 5.0),
+    (-0.25, 0.0, Some(-20.0), Some(20.0), -5.0),
+    (1.0, 1.0, None, Some(0.5), 0.5),
+    (-1.0, 1.0, None, Some(0.5), 1.0),
+    (-2.0, 0.0, Some(30.0), Some(30.0), 30.0),
+];
+
+/// A lazy list's scroll position for scroll-linked state (§13), `(offset, extent)`, when the
+/// platform keeps no absolute offset (Compose's `LazyListState`). `sizes[i]` is item `i`'s
+/// main-axis size the last time it was laid out (`None` if it never was); items never measured
+/// count at the mean measured size. The offset is the sizes before `first_index`, plus one
+/// `spacing` per item, plus `first_scroll_offset`; the content is every item, the gaps between
+/// them and both content paddings. The ends are exact: 0 when the list cannot scroll back and the
+/// extent when it cannot scroll forward. `None` before any item is measured.
+#[allow(clippy::too_many_arguments)]
+pub fn lazy_list_offset(
+    sizes: &[Option<f32>],
+    first_index: usize,
+    first_scroll_offset: f32,
+    spacing: f32,
+    padding_before: f32,
+    padding_after: f32,
+    viewport_len: f32,
+    can_scroll_back: bool,
+    can_scroll_forward: bool,
+) -> Option<(f32, f32)> {
+    let measured: Vec<f32> = sizes.iter().flatten().copied().collect();
+    if measured.is_empty() {
+        return None;
+    }
+    let mean = measured.iter().sum::<f32>() / measured.len() as f32;
+    let size = |s: &Option<f32>| s.unwrap_or(mean);
+    let n = sizes.len();
+    let content = sizes.iter().map(size).sum::<f32>()
+        + spacing * n.saturating_sub(1) as f32
+        + padding_before
+        + padding_after;
+    let extent = (content - viewport_len).max(0.0);
+    let first = first_index.min(n);
+    let offset = if !can_scroll_back {
+        0.0
+    } else if !can_scroll_forward {
+        extent
+    } else {
+        sizes[..first].iter().map(size).sum::<f32>() + spacing * first as f32 + first_scroll_offset
+    };
+    Some((offset, extent))
+}
+
+/// [`lazy_list_offset`] vectors.
+pub struct LazyOffsetVector {
+    pub sizes: &'static [Option<f32>],
+    pub first_index: usize,
+    pub first_scroll_offset: f32,
+    pub spacing: f32,
+    pub padding_before: f32,
+    pub padding_after: f32,
+    pub viewport_len: f32,
+    pub can_scroll_back: bool,
+    pub can_scroll_forward: bool,
+    /// `(offset, extent)`, or `None` before any item is measured.
+    pub expected: Option<(f32, f32)>,
+}
+
+const MIXED: &[Option<f32>] =
+    &[Some(100.0), Some(40.0), Some(200.0), Some(40.0), Some(100.0), Some(40.0)];
+
+pub const LAZY_OFFSET_VECTORS: &[LazyOffsetVector] = &[
+    // Mixed row heights, all measured: the offset is the exact sum (100 + 40 + 2 gaps + 30), not a
+    // mean of whichever rows happen to be visible.
+    LazyOffsetVector {
+        sizes: MIXED,
+        first_index: 2,
+        first_scroll_offset: 30.0,
+        spacing: 8.0,
+        padding_before: 0.0,
+        padding_after: 0.0,
+        viewport_len: 100.0,
+        can_scroll_back: true,
+        can_scroll_forward: true,
+        expected: Some((186.0, 460.0)),
+    },
+    // Scrolling within the tall row moves the offset one-for-one.
+    LazyOffsetVector {
+        sizes: MIXED,
+        first_index: 2,
+        first_scroll_offset: 31.0,
+        spacing: 8.0,
+        padding_before: 0.0,
+        padding_after: 0.0,
+        viewport_len: 100.0,
+        can_scroll_back: true,
+        can_scroll_forward: true,
+        expected: Some((187.0, 460.0)),
+    },
+    // Crossing into the next row is continuous: the end of row 2 is the start of row 3.
+    LazyOffsetVector {
+        sizes: MIXED,
+        first_index: 3,
+        first_scroll_offset: 0.0,
+        spacing: 8.0,
+        padding_before: 0.0,
+        padding_after: 0.0,
+        viewport_len: 100.0,
+        can_scroll_back: true,
+        can_scroll_forward: true,
+        expected: Some((364.0, 460.0)),
+    },
+    // Rows never laid out (a jump past them) count at the mean measured size, 50.
+    LazyOffsetVector {
+        sizes: &[None, None, Some(40.0), Some(60.0), Some(50.0), None],
+        first_index: 2,
+        first_scroll_offset: 10.0,
+        spacing: 0.0,
+        padding_before: 16.0,
+        padding_after: 16.0,
+        viewport_len: 120.0,
+        can_scroll_back: true,
+        can_scroll_forward: true,
+        expected: Some((110.0, 212.0)),
+    },
+    // The ends are exact whatever the estimate.
+    LazyOffsetVector {
+        sizes: MIXED,
+        first_index: 0,
+        first_scroll_offset: 0.0,
+        spacing: 8.0,
+        padding_before: 0.0,
+        padding_after: 0.0,
+        viewport_len: 100.0,
+        can_scroll_back: false,
+        can_scroll_forward: true,
+        expected: Some((0.0, 460.0)),
+    },
+    LazyOffsetVector {
+        sizes: MIXED,
+        first_index: 4,
+        first_scroll_offset: 2.0,
+        spacing: 8.0,
+        padding_before: 0.0,
+        padding_after: 0.0,
+        viewport_len: 100.0,
+        can_scroll_back: true,
+        can_scroll_forward: false,
+        expected: Some((460.0, 460.0)),
+    },
+    // Content shorter than the viewport never scrolls.
+    LazyOffsetVector {
+        sizes: &[Some(20.0), Some(20.0)],
+        first_index: 0,
+        first_scroll_offset: 0.0,
+        spacing: 4.0,
+        padding_before: 0.0,
+        padding_after: 0.0,
+        viewport_len: 300.0,
+        can_scroll_back: false,
+        can_scroll_forward: false,
+        expected: Some((0.0, 0.0)),
+    },
+    // Nothing measured yet.
+    LazyOffsetVector {
+        sizes: &[None, None],
+        first_index: 0,
+        first_scroll_offset: 0.0,
+        spacing: 0.0,
+        padding_before: 0.0,
+        padding_after: 0.0,
+        viewport_len: 300.0,
+        can_scroll_back: false,
+        can_scroll_forward: true,
+        expected: None,
+    },
+];
 
 /// `(offset, viewport_len, content_len, expected_offset, expected_progress)`.
 pub const SCROLL_LINK_VECTORS: &[(f32, f32, f32, f32, f32)] = &[
@@ -328,6 +581,39 @@ mod tests {
             assert_eq!(scroll_link(logical, vp, content), (want_off, want_p), "rtl vector {i}");
             // LTR positions are already logical.
             assert_eq!(logical_scroll_position(pos, vp, content, false, origin), pos);
+        }
+    }
+
+    #[test]
+    fn scroll_transition_vectors() {
+        for (i, &(is, ie, vs, ve, want)) in SCROLL_TRANSITION_PHASE_VECTORS.iter().enumerate() {
+            assert_eq!(scroll_transition_phase(is, ie, vs, ve), want, "phase vector {i}");
+        }
+        for (i, &(phase, identity, leading, trailing, want)) in
+            SCROLL_TRANSITION_VALUE_VECTORS.iter().enumerate()
+        {
+            let got = scroll_transition_value(phase, identity, leading, trailing);
+            assert!((got - want).abs() < 1e-5, "value vector {i}: {got} != {want}");
+        }
+        assert_eq!(scroll_transition_phase(f32::NAN, 1.0, 0.0, 600.0), 0.0);
+        assert_eq!(scroll_transition_value(f32::NAN, 1.0, Some(0.0), Some(0.0)), 1.0);
+    }
+
+    #[test]
+    fn lazy_offset_vectors() {
+        for (i, v) in LAZY_OFFSET_VECTORS.iter().enumerate() {
+            let got = lazy_list_offset(
+                v.sizes,
+                v.first_index,
+                v.first_scroll_offset,
+                v.spacing,
+                v.padding_before,
+                v.padding_after,
+                v.viewport_len,
+                v.can_scroll_back,
+                v.can_scroll_forward,
+            );
+            assert_eq!(got, v.expected, "lazy vector {i}");
         }
     }
 

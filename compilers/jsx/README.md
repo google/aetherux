@@ -572,6 +572,12 @@ Every dynamic expression or event handler is lowered into one of three tiers:
   names its `collapsed_fraction_key`, which only paint-only bindings may read
   (`AE1106`, as for the scroll keys). Any other shape, or a value that is not
   one of those, is error `AE1108`.
+* **Scroll transition (`AE1109`):** `scrollTransition={{ opacity, scale,
+  offsetX, offsetY, rotation }}` (both edges) or `{{ leading: {...},
+  trailing: {...} }}` lowers to `UINode.scroll_transition` (STATE_SEMANTICS.md
+  §13): the effect at each edge of the enclosing scroll view's viewport,
+  interpolated by the node's phase. Values must be number literals
+  (`opacity` in [0, 1], `scale` >= 0); anything else is error `AE1109`.
 
 ## Mount Effects
 

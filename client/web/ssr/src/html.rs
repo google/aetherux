@@ -48,6 +48,7 @@ pub(crate) mod proto_util;
 mod repeater_probe;
 pub(crate) mod route_scripts;
 pub(crate) mod row_template;
+pub(crate) mod scroll_timeline;
 mod svg;
 pub(crate) mod tags;
 mod text_attributed;
