@@ -129,6 +129,81 @@ function parseSheetDetents(sheet: HTMLElement): SheetDetentsConfig | null {
   }
 }
 
+const switchingModalityDialogs = new WeakSet<HTMLDialogElement>();
+let detentWatchBound = false;
+
+function syncSheetModality(
+  sheet: HTMLDialogElement,
+  cfg: SheetDetentsConfig,
+  idx: number,
+): void {
+  const baseModal = sheet.getAttribute(AE.ATTR_MODAL) !== 'false';
+  const upTo = typeof cfg.bg === 'number' ? cfg.bg : null;
+  const allowBg = allowsSheetBackgroundInteraction(baseModal, idx, upTo);
+  sheet.dataset.aeBgInteractive = allowBg ? 'true' : 'false';
+  sheet.setAttribute('aria-modal', allowBg ? 'false' : 'true');
+
+  if (upTo === null || !baseModal) return;
+  if (!sheet.open && !sheet.hasAttribute('open')) return;
+
+  let isCurrentlyModal = sheet.dataset.aeModalMode === 'modal';
+  if (!sheet.dataset.aeModalMode) {
+    try {
+      isCurrentlyModal = sheet.matches(':modal');
+    } catch {
+      isCurrentlyModal = true;
+    }
+  }
+  const wantModal = !allowBg;
+  if (wantModal === isCurrentlyModal) {
+    sheet.dataset.aeModalMode = wantModal ? 'modal' : 'nonmodal';
+    return;
+  }
+
+  const savedScrollTop = sheet.scrollTop;
+  const activeEl =
+    typeof document !== 'undefined' &&
+    document.activeElement instanceof HTMLElement &&
+    sheet.contains(document.activeElement)
+      ? document.activeElement
+      : null;
+
+  switchingModalityDialogs.add(sheet);
+  try {
+    try {
+      if (typeof sheet.close === 'function') {
+        sheet.close();
+      } else {
+        sheet.removeAttribute('open');
+      }
+    } catch {
+      sheet.removeAttribute('open');
+    }
+    try {
+      if (wantModal && typeof sheet.showModal === 'function') {
+        sheet.showModal();
+      } else if (!wantModal && typeof sheet.show === 'function') {
+        sheet.show();
+      } else {
+        sheet.setAttribute('open', '');
+      }
+    } catch {
+      sheet.setAttribute('open', '');
+    }
+    sheet.dataset.aeModalMode = wantModal ? 'modal' : 'nonmodal';
+    sheet.scrollTop = savedScrollTop;
+    if (activeEl) {
+      try {
+        activeEl.focus({preventScroll: true});
+      } catch {
+        // Focus restore is best-effort.
+      }
+    }
+  } finally {
+    switchingModalityDialogs.delete(sheet);
+  }
+}
+
 function applySheetDetent(
   sheet: HTMLDialogElement,
   cfg: SheetDetentsConfig,
@@ -137,7 +212,7 @@ function applySheetDetent(
 ): void {
   const detents = cfg.d || [];
   if (!detents.length) return;
-  const idx = Math.max(0, Math.min(index, detents.length - 1));
+  const idx = Math.max(0, Math.min(Math.trunc(index), detents.length - 1));
   sheet.dataset.aeDetentIdx = String(idx);
   const spec = detents[idx];
   if ('f' in spec) {
@@ -147,10 +222,56 @@ function applySheetDetent(
   } else {
     sheet.style.setProperty('--ae-sheet-height', 'auto');
   }
+  syncSheetModality(sheet, cfg, idx);
   if (writeState && cfg.k) {
     const state = (window as any).Aether?.state;
-    if (state) state[cfg.k] = idx;
+    if (state && Number(state[cfg.k]) !== idx) {
+      state[cfg.k] = idx;
+    }
   }
+}
+
+/**
+ * Syncs open `<dialog class="ae-sheet">` elements whose `detentKey` matches `changedKey`
+ * (or all open detent sheets when `changedKey` is omitted).
+ */
+export function syncSheetDetentFromState(
+  changedKey?: string,
+  nextVal?: unknown,
+): void {
+  if (typeof document === 'undefined') return;
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  document
+    .querySelectorAll<HTMLDialogElement>(`dialog.${AE.CLASS_SHEET}[open]`)
+    .forEach((sheet) => {
+      const cfg = parseSheetDetents(sheet);
+      if (!cfg?.d?.length || !cfg.k) return;
+      if (changedKey && cfg.k !== changedKey) return;
+      const raw =
+        changedKey && nextVal !== undefined
+          ? nextVal
+          : win?.Aether?.state?.[cfg.k];
+      const num = Number(raw);
+      if (!Number.isFinite(num)) return;
+      const clamped = Math.max(0, Math.min(Math.trunc(num), cfg.d.length - 1));
+      if (
+        sheet.dataset.aeDetentIdx === String(clamped) &&
+        sheet.style.getPropertyValue('--ae-sheet-height')
+      ) {
+        return;
+      }
+      applySheetDetent(sheet, cfg, clamped, false);
+    });
+}
+
+function bindSheetDetentWatcher(): void {
+  if (detentWatchBound || typeof window === 'undefined') return;
+  const win = window as any;
+  if (typeof win?.Aether?.watch !== 'function') return;
+  detentWatchBound = true;
+  win.Aether.watch('*', (val: unknown, changedKey: string) => {
+    syncSheetDetentFromState(changedKey, val);
+  });
 }
 
 /**
@@ -666,11 +787,23 @@ export function openSearchModal(modal?: HTMLDialogElement | null): void {
 
 export function notifyDialogState(dialog: HTMLDialogElement): void {
   if (!dialog || dialog.tagName !== 'DIALOG') return;
+  if (switchingModalityDialogs.has(dialog)) return;
   const isOpen = Boolean(dialog.open || dialog.hasAttribute('open'));
   const idx = openDialogStack.indexOf(dialog);
   if (isOpen) {
     if (idx === -1) {
       openDialogStack.push(dialog);
+    }
+    if (dialog.classList.contains(AE.CLASS_SHEET)) {
+      bindSheetDetentWatcher();
+      const cfg = parseSheetDetents(dialog);
+      if (cfg?.d?.length) {
+        const win = typeof window !== 'undefined' ? (window as any) : null;
+        const raw = cfg.k ? win?.Aether?.state?.[cfg.k] : undefined;
+        const num = Number(raw);
+        const initIdx = Number.isFinite(num) ? num : 0;
+        applySheetDetent(dialog, cfg, initIdx, false);
+      }
     }
     if (dialog.id === 'ae_search_modal') {
       queueMicrotask(() => {
@@ -700,6 +833,8 @@ export function notifyDialogState(dialog: HTMLDialogElement): void {
     clearAutoDismissTimer(dialog);
     dialog.style.transform = '';
     dialog.style.removeProperty('--ae-sheet-height');
+    delete dialog.dataset.aeModalMode;
+    delete dialog.dataset.aeBgInteractive;
   }
 }
 
@@ -753,6 +888,7 @@ export function closeTopDialog(presentation?: string): void {
 }
 
 export function initOverlayListeners(): void {
+  bindSheetDetentWatcher();
   if (listenersInitialized || typeof document === 'undefined') return;
   listenersInitialized = true;
 
@@ -806,7 +942,12 @@ export function initOverlayListeners(): void {
     'close',
     (e: Event) => {
       const dialog = e.target as HTMLDialogElement | null;
-      if (dialog && dialog.tagName === 'DIALOG') {
+      if (
+        dialog &&
+        dialog.tagName === 'DIALOG' &&
+        !dialog.open &&
+        !dialog.hasAttribute('open')
+      ) {
         notifyDialogState(dialog);
       }
     },
@@ -920,6 +1061,7 @@ export function initOverlayListeners(): void {
   document
     .querySelectorAll<HTMLDialogElement>('dialog[open]')
     .forEach(notifyDialogState);
+  bindSheetDetentWatcher();
 
   // 5. Auto-dismiss overlays upon navigation
   if (typeof window !== 'undefined') {
