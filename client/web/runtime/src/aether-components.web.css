@@ -233,6 +233,9 @@ dialog.ae-sheet:not([style*="--ae-sheet-peek"])[open] {
   height: var(--ae-sheet-height, auto);
 }
 
+dialog.ae-sheet.ae-sheet-no-handle[open]::before {
+  display: none;
+}
 dialog.ae-sheet[open]::before {
   content: "";
   display: block;

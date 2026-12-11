@@ -2140,3 +2140,40 @@ each in both platform families. The family is the client's spring family
 
    All of them lower to the same attributes.
 
+---
+
+## 32. Bottom-sheet detents
+
+A `NODE_TYPE_DIALOG` with `DIALOG_PRESENTATION_BOTTOM_SHEET` may declare resting
+heights (`dialog_sheet_detents`, field 229), a two-way active-detent index key
+(`dialog_sheet_detent_key`, field 230), an optional drag-indicator override
+(`dialog_sheet_drag_indicator`, field 231), and a non-modal background
+interaction ceiling (`dialog_sheet_background_interaction_up_to`, field 232).
+
+1. **Resolution.** Each `SheetDetent` resolves against the available viewport
+   height `vp` and measured content height `content`: `fraction` to
+   `clamp(f, 0, 1) * vp`, `height_dp` to `min(h, vp)`, and `fit_content` to
+   `min(content, vp)`. Non-positive entries are ignored. When
+   `dialog_sheet_detents` is empty, `dialog_sheet_peek_fraction` in `(0, 1)`
+   resolves to `[peek * vp, vp]`, else `[vp]`.
+2. **Release selection.** Releasing a vertical drag at `current_height` with
+   downward velocity `velocity_y` projects `current_height - fling_distance(velocity_y, family)`
+   using the platform family's fling decay (§31.3). If the sheet is dismissible
+   and the projected height is below half of the smallest detent, the sheet
+   dismisses; otherwise it settles on the nearest detent (ties go to the taller
+   detent) and writes its 0-based index to `dialog_sheet_detent_key`.
+3. **Two-way key.** An app write of an integer index to
+   `dialog_sheet_detent_key` clamps to `[0, detents.len() - 1]` and moves the
+   sheet to that detent.
+4. **Drag indicator.** An explicit `dialog_sheet_drag_indicator` wins. Unset
+   uses the platform default: shown on 2+ detents on Apple platforms, always
+   shown on Material platforms.
+5. **Background interaction.** Non-modal sheets always allow background
+   interaction. Modal sheets allow background interaction when
+   `dialog_sheet_background_interaction_up_to` is set and `active_index <= up_to`
+   (iOS 16.4+ maps this to `.presentationBackgroundInteraction(.enabled(upThrough:))`).
+6. **Reference.** `common/src/sheet_detents.rs` pinned by
+   `conformance/testdata/sheet_detent_vectors.json`, replayed by Rust, Android,
+   iOS, Flutter, and Web.
+
+

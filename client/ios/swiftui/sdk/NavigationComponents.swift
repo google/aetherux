@@ -839,6 +839,8 @@ internal struct DialogView: View {
   @State private var nodeTick: UInt = 0
   @State private var expanded: Bool = false
   @State private var dragOffset: CGFloat = 0
+  @State private var localDetentIndex: Int = 0
+  @State private var measuredContentHeight: CGFloat = 0
 
   var body: some View {
     let vp = context.vp
@@ -885,7 +887,34 @@ internal struct DialogView: View {
     let autoDismissMs = node.dialogAutoDismissMsVal(vp: vp)
     let scrimOpacity = node.dialogScrimOpacityVal(vp: vp)
     let peekFraction = node.dialogSheetPeekFractionVal(vp: vp)
+    let sheetDetents = node.dialogSheetDetentsVal(vp: vp)
+    let sheetDetentKey = node.dialogSheetDetentKeyVal(vp: vp)
+    let sheetDragIndicator = node.dialogSheetDragIndicatorVal(vp: vp)
+    let sheetBgUpTo = node.dialogSheetBackgroundInteractionUpToVal(vp: vp)
     let isBottomSheet = (presentation == 2)
+    let effectiveDetentSpecs: [SheetDetentSpec] = {
+      if !sheetDetents.isEmpty { return sheetDetents }
+      if let pf = peekFraction, pf > 0, pf < 1 { return [.fraction(Double(pf)), .fraction(1.0)] }
+      return [.fraction(1.0)]
+    }()
+    let activeDetentIndex: Int = {
+      if let key = sheetDetentKey, let raw = context.stateStore.observedState(key: key),
+        let idx = Int(raw)
+      {
+        return SheetDetentMath.clampDetentIndex(idx, count: effectiveDetentSpecs.count)
+      }
+      return SheetDetentMath.clampDetentIndex(localDetentIndex, count: effectiveDetentSpecs.count)
+    }()
+    let selectDetent: (Int) -> Void = { idx in
+      let clamped = SheetDetentMath.clampDetentIndex(idx, count: effectiveDetentSpecs.count)
+      localDetentIndex = clamped
+      if let key = sheetDetentKey {
+        writeControlState(key: key, value: String(clamped), context: context)
+        StateChangeDrain.drainAfterUserInteraction(on: context.stateStore)
+      }
+    }
+    let showDragIndicator = SheetDetentMath.showDragIndicator(
+      explicit: sheetDragIndicator, detentCount: effectiveDetentSpecs.count, apple: true)
 
     let requestClose: () -> Void = {
       if !nodeId.isEmpty {
@@ -1016,15 +1045,38 @@ internal struct DialogView: View {
             .frame(width: 0, height: 0)
             .sheet(isPresented: sheetBinding) {
               if #available(iOS 16.0, macOS 13.0, *) {
+                let presentationDetents = effectiveDetentSpecs.map {
+                  SheetDetentMath.presentationDetent(for: $0, contentHeight: measuredContentHeight)
+                }
+                let selectionBinding = Binding<PresentationDetent>(
+                  get: {
+                    let idx = SheetDetentMath.clampDetentIndex(
+                      activeDetentIndex, count: presentationDetents.count)
+                    return presentationDetents[idx]
+                  },
+                  set: { next in
+                    if let idx = presentationDetents.firstIndex(of: next) {
+                      selectDetent(idx)
+                    }
+                  }
+                )
                 childrenContent
+                  .background(
+                    GeometryReader { g in
+                      Color.clear.onAppear { measuredContentHeight = g.size.height }
+                        .onChange(of: g.size.height) { measuredContentHeight = $0 }
+                    }
+                  )
                   .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                   .background(Color(PlatformColor.aetherSystemBackground))
-                  .presentationDetents(
-                    peekFraction.flatMap {
-                      $0 > 0 && $0 < 1 ? [.fraction(CGFloat($0)), .large] : nil
-                    } ?? [.large]
+                  .modifier(
+                    AetherSheetDetentModifier(
+                      detents: presentationDetents,
+                      selection: selectionBinding,
+                      showIndicator: showDragIndicator,
+                      bgInteractionUpTo: sheetBgUpTo
+                    )
                   )
-                  .presentationDragIndicator(.visible)
                   .interactiveDismissDisabled(!isDismissible)
               } else {
                 childrenContent
@@ -1036,7 +1088,15 @@ internal struct DialogView: View {
         )
       } else if isOpen && isBottomSheet {
         let overlay = GeometryReader { geo in
+          let vpH = Double(max(geo.size.height, 1))
+          let heights = SheetDetentMath.resolveDetents(
+            sheetDetents, peekFraction: peekFraction.map(Double.init), viewportHeight: vpH,
+            contentHeight: measuredContentHeight > 0 ? Double(measuredContentHeight) : vpH * 0.5)
+          let targetH = heights[SheetDetentMath.clampDetentIndex(activeDetentIndex, count: heights.count)]
           let sheetMaxHeight: CGFloat? = {
+            if !sheetDetents.isEmpty {
+              return CGFloat(max(0, min(vpH, targetH - Double(dragOffset))))
+            }
             if !expanded, let pf = peekFraction, pf > 0, pf < 1 {
               return geo.size.height * CGFloat(pf)
             }
@@ -1045,10 +1105,12 @@ internal struct DialogView: View {
           ZStack(alignment: .bottom) {
             Color.clear
             VStack(spacing: 0) {
-              Capsule()
-                .fill(Color.secondary.opacity(0.4))
-                .frame(width: 36, height: 4)
-                .padding(.vertical, 8)
+              if showDragIndicator {
+                Capsule()
+                  .fill(Color.secondary.opacity(0.4))
+                  .frame(width: 36, height: 4)
+                  .padding(.vertical, 8)
+              }
               childrenContent
             }
             .frame(maxWidth: .infinity)
@@ -1058,19 +1120,33 @@ internal struct DialogView: View {
                 .fill(Color(PlatformColor.aetherSystemBackground))
                 .shadow(color: Color.black.opacity(0.16), radius: 10, x: 0, y: 4)
             )
-            .offset(y: max(0, dragOffset))
+            .offset(y: sheetDetents.isEmpty ? max(0, dragOffset) : 0)
             .gesture(
               DragGesture()
                 .onChanged { val in
                   dragOffset = val.translation.height
                 }
                 .onEnded { val in
-                  if val.translation.height < -48 {
-                    expanded = true
-                  } else if val.translation.height > 72 && isDismissible {
-                    requestClose()
+                  if !sheetDetents.isEmpty {
+                    let curH = max(0, min(vpH, targetH - Double(val.translation.height)))
+                    let velY = Double(val.predictedEndTranslation.height - val.translation.height) * 4.0
+                    let settled = SheetDetentMath.nearestDetent(
+                      heights: heights, currentHeight: curH, velocityY: velY, apple: true,
+                      dismissible: isDismissible)
+                    dragOffset = 0
+                    if let idx = settled {
+                      selectDetent(idx)
+                    } else if isDismissible {
+                      requestClose()
+                    }
+                  } else {
+                    if val.translation.height < -48 {
+                      expanded = true
+                    } else if val.translation.height > 72 && isDismissible {
+                      requestClose()
+                    }
+                    dragOffset = 0
                   }
-                  dragOffset = 0
                 }
             )
           }

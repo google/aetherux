@@ -786,6 +786,82 @@ void main() {
       }
     });
 
+    test('matches sheet_detent_vectors.json', () {
+      final file = _findRunfile(
+        'conformance/testdata/sheet_detent_vectors.json',
+      );
+      expect(file, isNotNull, reason: 'sheet_detent_vectors.json missing');
+      final v = jsonDecode(file!.readAsStringSync()) as Map<String, Object?>;
+      double d(Object? x) => (x! as num).toDouble();
+      for (final raw in v['resolve']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        final detents = <SheetDetentSpec>[
+          for (final item in c['detents']! as List<Object?>)
+            () {
+              final m = item! as Map<String, Object?>;
+              if (m.containsKey('fraction')) {
+                return SheetDetentFraction(d(m['fraction']));
+              }
+              if (m.containsKey('height_dp')) {
+                return SheetDetentHeightDp(d(m['height_dp']));
+              }
+              return const SheetDetentFitContent();
+            }(),
+        ];
+        final peek = c['peek_fraction'] == null ? null : d(c['peek_fraction']);
+        final got = SheetDetentMath.resolveDetents(
+          detents,
+          peekFraction: peek,
+          viewportHeight: d(c['viewport_height']),
+          contentHeight: d(c['content_height']),
+        );
+        final exp = [for (final x in c['expected']! as List<Object?>) d(x)];
+        expect(got.length, exp.length, reason: '$c');
+        for (var i = 0; i < got.length; i++) {
+          expect(got[i], closeTo(exp[i], 1e-4), reason: '$c [$i]');
+        }
+      }
+      for (final raw in v['nearest']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        final heights = [for (final x in c['heights']! as List<Object?>) d(x)];
+        expect(
+          SheetDetentMath.nearestDetent(
+            heights: heights,
+            currentHeight: d(c['current_height']),
+            velocityY: d(c['velocity_y']),
+            apple: c['family'] == 'apple',
+            dismissible: c['dismissible']! as bool,
+          ),
+          c['expected'] as int?,
+          reason: '$c',
+        );
+      }
+      for (final raw in v['drag_indicator']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        expect(
+          SheetDetentMath.showDragIndicator(
+            explicit: c['explicit'] as bool?,
+            detentCount: c['detent_count']! as int,
+            apple: c['family'] == 'apple',
+          ),
+          c['expected']! as bool,
+          reason: '$c',
+        );
+      }
+      for (final raw in v['background_interaction']! as List<Object?>) {
+        final c = raw! as Map<String, Object?>;
+        expect(
+          SheetDetentMath.allowsBackgroundInteraction(
+            modal: c['modal']! as bool,
+            activeIndex: c['active_index']! as int,
+            upTo: c['up_to'] as int?,
+          ),
+          c['expected']! as bool,
+          reason: '$c',
+        );
+      }
+    });
+
     test('matches gesture_vectors.json in both platform families', () {
       final file = _findRunfile('conformance/testdata/gesture_vectors.json');
       expect(file, isNotNull, reason: 'gesture_vectors.json missing');

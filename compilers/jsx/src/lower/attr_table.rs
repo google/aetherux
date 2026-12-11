@@ -1090,6 +1090,10 @@ pub(super) static ATTRS: &[(&str, Set)] = &[
     (PROP_AUTOFOCUS, Bool(|n, b| n.set_auto_focus(b))),
     ("autoplay", Bool(|n, b| n.set_media_auto_play(b))),
     ("backdropBlur", Int(|n, blur| n.set_dialog_backdrop_blur(blur))),
+    (
+        "backgroundInteractionUpTo",
+        Int(|n, idx| n.set_dialog_sheet_background_interaction_up_to(idx)),
+    ),
     ("blurDataURL", Text(|n, v| n.set_image_placeholder(v))),
     ("checked", Bool(|n, b| n.set_checked(b))),
     ("cite", Text(|n, v| n.set_cite_url(v))),
@@ -1112,6 +1116,7 @@ pub(super) static ATTRS: &[(&str, Set)] = &[
     ("data-ved", Text(|n, v| n.set_tracking_description(v))),
     ("datalistId", Text(|n, v| n.set_datalist_id(v))),
     ("dateTime", Text(|n, v| n.set_date_time(v))),
+    ("detentKey", Text(|n, v| n.set_dialog_sheet_detent_key(v))),
     ("dialogVisibleKey", Text(visible_key)),
     ("dir", Enum(&DIR)),
     ("direction", Custom(|cx, n, a| cx.drawer_edge(n, a))),
@@ -1122,6 +1127,7 @@ pub(super) static ATTRS: &[(&str, Set)] = &[
     // from an absent attribute -- and is what React renders for
     // `download={true}`.
     ("download", BareText { bare: "", set: |n, v| n.set_download_filename(v) }),
+    ("dragIndicator", Bool(|n, b| n.set_dialog_sheet_drag_indicator(b))),
     ("dragXKey", Text(|n, v| n.gesture_mut().set_drag_x_key(v))),
     ("dragYKey", Text(|n, v| n.gesture_mut().set_drag_y_key(v))),
     ("drag_x_key", Text(|n, v| n.gesture_mut().set_drag_x_key(v))),

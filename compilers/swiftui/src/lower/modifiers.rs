@@ -2401,6 +2401,16 @@ pub fn wrap_with_outer_layers(
                     if let Some(f) = sheet_detent_fraction(content) {
                         p_modi.attrs.push(("peekFraction".to_string(), format!("{{{f}}}")));
                     }
+                    let detents = sheet_detents(content);
+                    if !detents.is_empty() {
+                        p_modi.attrs.push((
+                            "detents".to_string(),
+                            format!("{{[{}]}}", detents.join(", ")),
+                        ));
+                    }
+                    if let Some(show) = sheet_drag_indicator(content) {
+                        p_modi.attrs.push(("dragIndicator".to_string(), format!("{{{show}}}")));
+                    }
                 }
                 // Swiping a sheet away or tapping a dialog's backdrop writes `false` back
                 // through the `isPresented:` binding, as SwiftUI does.
@@ -2613,6 +2623,76 @@ fn lower_swiftui_gesture_expr(
             _ => {}
         }
     }
+}
+
+/// All resting heights a sheet's `.presentationDetents([...])` asks for, formatted as JSX array
+/// elements (`0.5`, `1`, `"300dp"`, etc.). Empty without the modifier.
+fn sheet_detents(content: &ClosureExpr) -> Vec<String> {
+    fn detent(expr: &Expr) -> Option<String> {
+        match expr {
+            Expr::LeadingDot { name, .. } => match name.as_str() {
+                "medium" => Some("0.5".to_string()),
+                "large" => Some("1".to_string()),
+                _ => None,
+            },
+            Expr::Call { callee, args, .. } => match callee.as_ref() {
+                Expr::LeadingDot { name, .. } if name == "fraction" => {
+                    match args.first().map(|a| &a.value) {
+                        Some(Expr::FloatLit(n, _)) => Some(format!("{}", n.clamp(0.0, 1.0))),
+                        Some(Expr::IntLit(n, _)) => Some(format!("{}", (*n as f64).clamp(0.0, 1.0))),
+                        _ => None,
+                    }
+                }
+                Expr::LeadingDot { name, .. } if name == "height" => {
+                    match args.first().map(|a| &a.value) {
+                        Some(Expr::FloatLit(n, _)) if *n > 0.0 => Some(format!("\"{n}dp\"")),
+                        Some(Expr::IntLit(n, _)) if *n > 0 => Some(format!("\"{n}dp\"")),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    for stmt in &content.body {
+        let Stmt::Expr(expr) = stmt else { continue };
+        let (_, steps) = split_view_and_modifiers(expr);
+        for step in steps.iter().rev() {
+            if step.name != "presentationDetents" {
+                continue;
+            }
+            if let Some(Expr::ArrayLit(items, _)) = step.args.first().map(|a| &a.value) {
+                let parsed: Vec<String> = items.iter().filter_map(detent).collect();
+                if !parsed.is_empty() {
+                    return parsed;
+                }
+            }
+        }
+    }
+    Vec::new()
+}
+
+/// `.presentationDragIndicator(.visible | .hidden)` on a sheet's content.
+fn sheet_drag_indicator(content: &ClosureExpr) -> Option<bool> {
+    for stmt in &content.body {
+        let Stmt::Expr(expr) = stmt else { continue };
+        let (_, steps) = split_view_and_modifiers(expr);
+        for step in steps.iter().rev() {
+            if step.name != "presentationDragIndicator" {
+                continue;
+            }
+            if let Some(Expr::LeadingDot { name, .. }) = step.args.first().map(|a| &a.value) {
+                if name == "visible" {
+                    return Some(true);
+                }
+                if name == "hidden" {
+                    return Some(false);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// The initial height a sheet's `.presentationDetents([...])` asks for, as

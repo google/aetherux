@@ -31,6 +31,7 @@ import 'lazy_view_loading.dart';
 import 'node_renderer.dart';
 import 'node_style.dart';
 import 'runtime_controller.dart';
+import 'sheet_detents.dart';
 import 'transitions.dart';
 
 TextDirection _directionFromLocaleTag(String tag, TextDirection fallback) {
@@ -296,6 +297,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
   final Map<int, Timer> _autoDismissTimers = <int, Timer>{};
   final Map<int, GlobalKey> _popoverSurfaceKeys = <int, GlobalKey>{};
   final Set<int> _expandedSheetHandles = <int>{};
+  final Map<int, int> _sheetDetentIndices = <int, int>{};
   DialogRequest? _lastPromptRequest;
   double _sheetDragDy = 0.0;
 
@@ -425,6 +427,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
       for (final entry in openDeclarative) entry.node.handle,
     };
     _expandedSheetHandles.removeWhere((h) => !openHandles.contains(h));
+    _sheetDetentIndices.removeWhere((h, _) => !openHandles.contains(h));
     _popoverSurfaceKeys.removeWhere((h, _) => !openHandles.contains(h));
     final activeHandles = <int>{};
     for (final entry in openDeclarative) {
@@ -664,10 +667,62 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
         (isBottomSheet && node.hasDialogSheetPeekFraction(vp))
         ? node.dialogSheetPeekFraction(vp)
         : 0.0;
+    final sheetDetents = isBottomSheet
+        ? SheetDetentMath.readDetents(node, vp)
+        : const <SheetDetentSpec>[];
+    final sheetDetentKey = isBottomSheet ? node.dialogSheetDetentKey(vp) : '';
+    final sheetDragIndicator =
+        (isBottomSheet && node.hasDialogSheetDragIndicator(vp))
+        ? node.dialogSheetDragIndicator(vp)
+        : null;
+    final sheetBgUpTo =
+        (isBottomSheet && node.hasDialogSheetBackgroundInteractionUpTo(vp))
+        ? node.dialogSheetBackgroundInteractionUpTo(vp)
+        : null;
+    final effectiveDetentCount = sheetDetents.isNotEmpty
+        ? sheetDetents.length
+        : (rawPeekFraction > 0.0 && rawPeekFraction < 1.0 ? 2 : 1);
+    final detentKeyRaw = sheetDetentKey.isNotEmpty
+        ? widget.controller.stateStore.getString(sheetDetentKey)
+        : null;
+    final activeDetentIndex = SheetDetentMath.clampDetentIndex(
+      int.tryParse(detentKeyRaw ?? '') ??
+          (_sheetDetentIndices[node.handle] ?? 0),
+      effectiveDetentCount,
+    );
+    final showDragIndicator = SheetDetentMath.showDragIndicator(
+      explicit: sheetDragIndicator,
+      detentCount: effectiveDetentCount,
+      apple: isAetherCupertinoPlatform(context),
+    );
+    final allowBgInteraction = SheetDetentMath.allowsBackgroundInteraction(
+      modal: isModal,
+      activeIndex: activeDetentIndex,
+      upTo: sheetBgUpTo,
+    );
+    void selectDetent(int idx) {
+      final clamped = SheetDetentMath.clampDetentIndex(
+        idx,
+        effectiveDetentCount,
+      );
+      setState(() {
+        _sheetDetentIndices[node.handle] = clamped;
+      });
+      if (sheetDetentKey.isNotEmpty) {
+        widget.controller.stateStore.writeGated(
+          key: sheetDetentKey,
+          value: '$clamped',
+          source: StateWriteSource.layoutCommand,
+          isTrusted: widget.controller.stateStore.isRouteTrusted,
+        );
+      }
+    }
+
     final isSheetExpanded = _expandedSheetHandles.contains(node.handle);
     final peekFraction = isSheetExpanded ? 1.0 : rawPeekFraction;
     final canExpandSheet =
         isBottomSheet &&
+        sheetDetents.isEmpty &&
         !isSheetExpanded &&
         rawPeekFraction > 0.0 &&
         rawPeekFraction < 1.0;
@@ -823,28 +878,31 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
         final handleColor = isDark
             ? const Color(0x66FFFFFF)
             : const Color(0x4D000000);
+        final hasFixedHeight =
+            (sheetDetents.isNotEmpty &&
+                sheetDetents[activeDetentIndex] is! SheetDetentFitContent) ||
+            (sheetDetents.isEmpty && peekFraction > 0.0);
         surface = Column(
-          mainAxisSize: peekFraction > 0.0
-              ? MainAxisSize.max
-              : MainAxisSize.min,
+          mainAxisSize: hasFixedHeight ? MainAxisSize.max : MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 4),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: handleColor,
-                    borderRadius: const BorderRadius.all(Radius.circular(2)),
+            if (showDragIndicator)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 4),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: handleColor,
+                      borderRadius: const BorderRadius.all(Radius.circular(2)),
+                    ),
+                    child: const SizedBox(width: 36, height: 4),
                   ),
-                  child: const SizedBox(width: 36, height: 4),
                 ),
               ),
-            ),
-            if (peekFraction > 0.0) Expanded(child: surface) else surface,
+            if (hasFixedHeight) Expanded(child: surface) else surface,
           ],
         );
-        if (dismissible || canExpandSheet) {
+        if (dismissible || canExpandSheet || sheetDetents.length > 1) {
           surface = GestureDetector(
             behavior: HitTestBehavior.opaque,
             onVerticalDragStart: (_) {
@@ -855,7 +913,35 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
             },
             onVerticalDragEnd: (d) {
               final vel = d.primaryVelocity ?? 0.0;
-              if (canExpandSheet && (vel < -200.0 || _sheetDragDy < -48.0)) {
+              if (sheetDetents.isNotEmpty) {
+                final vpH = MediaQuery.maybeSizeOf(context)?.height ?? 800.0;
+                final heights = SheetDetentMath.resolveDetents(
+                  sheetDetents,
+                  peekFraction: rawPeekFraction > 0 ? rawPeekFraction : null,
+                  viewportHeight: vpH,
+                  contentHeight: vpH * 0.5,
+                );
+                final curH =
+                    (heights[SheetDetentMath.clampDetentIndex(
+                              activeDetentIndex,
+                              heights.length,
+                            )] -
+                            _sheetDragDy)
+                        .clamp(0.0, vpH);
+                final settled = SheetDetentMath.nearestDetent(
+                  heights: heights,
+                  currentHeight: curH,
+                  velocityY: vel,
+                  apple: isAetherCupertinoPlatform(context),
+                  dismissible: dismissible,
+                );
+                if (settled == null) {
+                  if (dismissible) dismissOverlay();
+                } else {
+                  selectDetent(settled);
+                }
+              } else if (canExpandSheet &&
+                  (vel < -200.0 || _sheetDragDy < -48.0)) {
                 setState(() {
                   _expandedSheetHandles.add(node.handle);
                 });
@@ -950,7 +1036,21 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
           child: decorated,
         );
       }
-      if (isBottomSheet && peekFraction > 0.0 && peekFraction <= 1.0) {
+      if (isBottomSheet && sheetDetents.isNotEmpty) {
+        final spec = sheetDetents[activeDetentIndex];
+        switch (spec) {
+          case SheetDetentFraction(:final value):
+            decorated = FractionallySizedBox(
+              heightFactor: value.clamp(0.1, 1.0),
+              alignment: Alignment.bottomCenter,
+              child: decorated,
+            );
+          case SheetDetentHeightDp(:final dp):
+            decorated = SizedBox(height: dp, child: decorated);
+          case SheetDetentFitContent():
+            break;
+        }
+      } else if (isBottomSheet && peekFraction > 0.0 && peekFraction <= 1.0) {
         decorated = FractionallySizedBox(
           heightFactor: peekFraction.clamp(0.1, 1.0),
           alignment: Alignment.bottomCenter,
@@ -963,7 +1063,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
       key: ValueKey<String>('overlay_${node.handle}'),
       fit: StackFit.expand,
       children: <Widget>[
-        if (isModal)
+        if (isModal && !allowBgInteraction)
           GestureDetector(
             key: ValueKey<String>('overlay_scrim_${node.handle}'),
             behavior: HitTestBehavior.opaque,

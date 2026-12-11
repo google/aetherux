@@ -18,17 +18,17 @@
     },
     "android_sdk_sources": {
       "min_files": 95,
-      "raw_bytes": 3926767,
+      "raw_bytes": 3936087,
       "tolerance_bytes": 32768
     },
     "ios_sdk_sources": {
       "min_files": 75,
-      "raw_bytes": 3813106,
+      "raw_bytes": 3822900,
       "tolerance_bytes": 32768
     },
     "flutter_sdk_sources": {
       "min_files": 40,
-      "raw_bytes": 1921882,
+      "raw_bytes": 1931658,
       "tolerance_bytes": 24576
     }
   },

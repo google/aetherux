@@ -1153,6 +1153,78 @@ class AetherHostCommandTest : AetherHostTestBase() {
     }
   }
 
+  @Test
+  fun sheetDetentsMatchTheSharedVectors() {
+    val suffix = "conformance/testdata/sheet_detent_vectors.json"
+    val file =
+      listOf(File(suffix), File("../../$suffix"), File("../../../$suffix")).firstOrNull {
+        it.isFile
+      }
+        ?: System.getenv("TEST_SRCDIR")?.let { srcDir ->
+          File(srcDir).walkTopDown().firstOrNull {
+            it.isFile && it.path.replace('\\', '/').endsWith(suffix)
+          }
+        }
+        ?: File(suffix)
+    val v = org.json.JSONObject(file.readText())
+    val m = com.google.aetherux.render.SheetDetentMath
+    val resolve = v.getJSONArray("resolve")
+    for (i in 0 until resolve.length()) {
+      val c = resolve.getJSONObject(i)
+      val arr = c.getJSONArray("detents")
+      val detents =
+        (0 until arr.length()).map { j ->
+          val d = arr.getJSONObject(j)
+          when {
+            d.has("fraction") -> com.google.aetherux.render.SheetDetentSpec.Fraction(d.getDouble("fraction"))
+            d.has("height_dp") -> com.google.aetherux.render.SheetDetentSpec.HeightDp(d.getDouble("height_dp"))
+            else -> com.google.aetherux.render.SheetDetentSpec.FitContent
+          }
+        }
+      val peek = if (c.has("peek_fraction")) c.getDouble("peek_fraction") else null
+      val got = m.resolveDetents(detents, peek, c.getDouble("viewport_height"), c.getDouble("content_height"))
+      val exp = c.getJSONArray("expected")
+      assertThat(got).hasSize(exp.length())
+      for (j in got.indices) {
+        assertWithMessage("resolve $c [$j]").that(got[j]).isWithin(1e-4).of(exp.getDouble(j))
+      }
+    }
+    val nearest = v.getJSONArray("nearest")
+    for (i in 0 until nearest.length()) {
+      val c = nearest.getJSONObject(i)
+      val hArr = c.getJSONArray("heights")
+      val heights = (0 until hArr.length()).map { hArr.getDouble(it) }
+      val expected = if (c.isNull("expected")) null else c.getInt("expected")
+      assertWithMessage("nearest $c")
+        .that(
+          m.nearestDetent(
+            heights,
+            c.getDouble("current_height"),
+            c.getDouble("velocity_y"),
+            c.getString("family") == "apple",
+            c.getBoolean("dismissible"),
+          )
+        )
+        .isEqualTo(expected)
+    }
+    val ind = v.getJSONArray("drag_indicator")
+    for (i in 0 until ind.length()) {
+      val c = ind.getJSONObject(i)
+      val explicit = if (c.has("explicit")) c.getBoolean("explicit") else null
+      assertWithMessage("indicator $c")
+        .that(m.showDragIndicator(explicit, c.getInt("detent_count"), c.getString("family") == "apple"))
+        .isEqualTo(c.getBoolean("expected"))
+    }
+    val bg = v.getJSONArray("background_interaction")
+    for (i in 0 until bg.length()) {
+      val c = bg.getJSONObject(i)
+      val upTo = if (c.has("up_to")) c.getInt("up_to") else null
+      assertWithMessage("bg $c")
+        .that(m.allowsBackgroundInteraction(c.getBoolean("modal"), c.getInt("active_index"), upTo))
+        .isEqualTo(c.getBoolean("expected"))
+    }
+  }
+
   /**
    * Gesture physics replays `conformance/testdata/gesture_vectors.json` (§31) in both families:
    * bounds (clamp / rubber band), fling projection, release targets and snap indices, and pinch
