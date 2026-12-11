@@ -1293,6 +1293,27 @@ Future<T?> showModalBottomSheet<T>({
   Color? barrierColor,
 }) async => null;
 
+class DraggableScrollableSheet extends Widget {
+  final double initialChildSize;
+  final double minChildSize;
+  final double maxChildSize;
+  final bool expand;
+  final bool snap;
+  final List<double>? snapSizes;
+  final Widget Function(BuildContext context, ScrollController scrollController)
+  builder;
+  const DraggableScrollableSheet({
+    super.key,
+    this.initialChildSize = 0.5,
+    this.minChildSize = 0.25,
+    this.maxChildSize = 1.0,
+    this.expand = true,
+    this.snap = false,
+    this.snapSizes,
+    required this.builder,
+  });
+}
+
 Future<T?> showDialog<T>({
   required BuildContext context,
   required Widget Function(BuildContext context) builder,

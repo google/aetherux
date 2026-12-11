@@ -222,6 +222,7 @@ pub fn desugar_idiomatic_flutter_file(
     f = fixpoint_file(f, |x| overlays::scaffold_drawer(x, &overlays::START_DRAWER));
     f = fixpoint_file(f, overlays::scanner_modals);
     f = fixpoint_file(f, overlays::bottom_sheets);
+    f = fixpoint_file(f, overlays::draggable_scrollable_sheets);
     f = fixpoint_file(f, overlays::tab_controllers);
     f = fixpoint_file(f, overlays::stock_video_players);
     f = fixpoint_file(f, overlays::media_controllers);
