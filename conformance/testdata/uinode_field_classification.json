@@ -163,6 +163,8 @@
     "scroll_virtualized": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "select_options": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "slider_haptic_feedback": "Read directly from UPB arena via zero-copy C/JNI accessors.",
+    "slider_min_distance": "Read directly from UPB arena via zero-copy C/JNI accessors.",
+    "slider_range_end_key": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "slider_show_value_label": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "slider_thumb_hollow_at_start": "Read directly from UPB arena via zero-copy C/JNI accessors.",
     "slider_tick_visibility": "Read directly from UPB arena via zero-copy C/JNI accessors.",

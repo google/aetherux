@@ -1,0 +1,109 @@
+{
+  "_doc": "Shared dual-thumb range slider conformance vectors (STATE_SEMANTICS.md §33), replayed by Rust, Android, iOS, Flutter, and Web.",
+  "clamp": [
+    {
+      "start": 20.0,
+      "end": 80.0,
+      "min": 0.0,
+      "max": 100.0,
+      "step": 0.0,
+      "min_distance": 0.0,
+      "moved_start": true,
+      "expected_start": 20.0,
+      "expected_end": 80.0
+    },
+    {
+      "start": 85.0,
+      "end": 80.0,
+      "min": 0.0,
+      "max": 100.0,
+      "step": 0.0,
+      "min_distance": 10.0,
+      "moved_start": true,
+      "expected_start": 70.0,
+      "expected_end": 80.0
+    },
+    {
+      "start": 30.0,
+      "end": 35.0,
+      "min": 0.0,
+      "max": 100.0,
+      "step": 0.0,
+      "min_distance": 10.0,
+      "moved_start": false,
+      "expected_start": 30.0,
+      "expected_end": 40.0
+    },
+    {
+      "start": 13.0,
+      "end": 77.0,
+      "min": 0.0,
+      "max": 100.0,
+      "step": 5.0,
+      "min_distance": 10.0,
+      "moved_start": true,
+      "expected_start": 15.0,
+      "expected_end": 75.0
+    },
+    {
+      "start": -10.0,
+      "end": 120.0,
+      "min": 0.0,
+      "max": 100.0,
+      "step": 0.0,
+      "min_distance": 0.0,
+      "moved_start": false,
+      "expected_start": 0.0,
+      "expected_end": 100.0
+    },
+    {
+      "start": 50.0,
+      "end": 50.0,
+      "min": 0.0,
+      "max": 100.0,
+      "step": 0.0,
+      "min_distance": 0.0,
+      "moved_start": true,
+      "expected_start": 50.0,
+      "expected_end": 50.0
+    }
+  ],
+  "step": [
+    {
+      "start": 20.0,
+      "end": 80.0,
+      "min": 0.0,
+      "max": 100.0,
+      "step": 5.0,
+      "min_distance": 10.0,
+      "thumb_start": true,
+      "delta_steps": 1,
+      "expected_start": 25.0,
+      "expected_end": 80.0
+    },
+    {
+      "start": 70.0,
+      "end": 80.0,
+      "min": 0.0,
+      "max": 100.0,
+      "step": 5.0,
+      "min_distance": 10.0,
+      "thumb_start": true,
+      "delta_steps": 1,
+      "expected_start": 70.0,
+      "expected_end": 80.0
+    },
+    {
+      "start": 20.0,
+      "end": 80.0,
+      "min": 0.0,
+      "max": 100.0,
+      "step": 0.0,
+      "min_distance": 0.0,
+      "thumb_start": false,
+      "delta_steps": -1,
+      "expected_start": 20.0,
+      "expected_end": 70.0
+    }
+  ]
+}

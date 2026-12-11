@@ -39,6 +39,7 @@ pub mod media;
 pub mod notifications;
 pub mod number_format;
 pub mod offline;
+pub mod range_slider;
 pub mod relative_list_format;
 pub mod route;
 pub mod route_url;

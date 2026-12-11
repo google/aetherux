@@ -437,3 +437,26 @@ dialog.ae-sheet[open]::before {
 }
 @keyframes ae-ch-show { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ae-ch-hide { from { opacity: 1; } to { opacity: 0; } }
+
+/* Dual-thumb range slider (STATE_SEMANTICS.md §33) */
+.ae-range-slider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  width: 100%;
+}
+.ae-range-slider > input[type="range"].ae-range-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  pointer-events: none;
+  background: transparent;
+}
+.ae-range-slider > input[type="range"].ae-range-thumb::-webkit-slider-thumb {
+  pointer-events: auto;
+}
+.ae-range-slider > input[type="range"].ae-range-thumb::-moz-range-thumb {
+  pointer-events: auto;
+}

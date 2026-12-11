@@ -599,6 +599,50 @@ impl<'a> SinglePassVisitor<'a> {
         } else {
             "".to_string()
         };
+        let range_end_key = node.slider_range_end_key().to_str().unwrap_or("");
+        if !range_end_key.is_empty() {
+            let min_dist = if node.has_slider_min_distance() {
+                node.slider_min_distance().max(0.0)
+            } else {
+                0.0
+            };
+            self.html_buf.push_str("<div");
+            self.html_buf.push_str(&id_attr);
+            self.html_buf.push_str(" class=\"ae-range-slider\"");
+            self.html_buf.push_str(&style_attr);
+            if min_dist > 0.0 {
+                self.html_buf.push_str(&format!(" data-ae-min-distance=\"{}\"", min_dist));
+            }
+            self.html_buf.push('>');
+            // Start thumb ("Minimum")
+            self.html_buf.push_str("<input type=\"range\" class=\"ae-range-thumb ae-range-start\" aria-label=\"Minimum\" min=\"");
+            self.html_buf.push_str(&crate::escape_html(&min_str));
+            self.html_buf.push_str("\" max=\"");
+            self.html_buf.push_str(&crate::escape_html(&max_str));
+            self.html_buf.push('"');
+            self.html_buf.push_str(&step_attr);
+            self.html_buf.push_str(&val_attr);
+            self.html_buf.push_str(disabled_attr);
+            self.html_buf.push_str(&bind_attr);
+            self.html_buf.push_str(&action_attr);
+            self.html_buf.push_str(" />");
+            // End thumb ("Maximum")
+            let end_bind = format!(" {}=\"value:{}\"", ATTR_BIND, crate::escape_html(range_end_key));
+            self.html_buf.push_str("<input type=\"range\" class=\"ae-range-thumb ae-range-end\" aria-label=\"Maximum\" min=\"");
+            self.html_buf.push_str(&crate::escape_html(&min_str));
+            self.html_buf.push_str("\" max=\"");
+            self.html_buf.push_str(&crate::escape_html(&max_str));
+            self.html_buf.push('"');
+            self.html_buf.push_str(&step_attr);
+            self.html_buf.push_str(" value=\"");
+            self.html_buf.push_str(&crate::escape_html(&max_str));
+            self.html_buf.push('"');
+            self.html_buf.push_str(disabled_attr);
+            self.html_buf.push_str(&end_bind);
+            self.html_buf.push_str(&action_attr);
+            self.html_buf.push_str(" /></div>");
+            return;
+        }
         self.html_buf.push_str("<input type=\"range\" min=\"");
         self.html_buf.push_str(&crate::escape_html(&min_str));
         self.html_buf.push_str("\" max=\"");

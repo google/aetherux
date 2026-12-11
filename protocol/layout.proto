@@ -2989,8 +2989,13 @@ message UINode {
   // this 0-based detent index (inclusive). Unset: background interaction is
   // controlled by `dialog_modal` alone.
   optional int32 dialog_sheet_background_interaction_up_to = 232;
-  // 233-234 are allocated to the dual-thumb range slider.
-  reserved 233, 234;
+  // Dual-thumb range slider (STATE_SEMANTICS.md §33): when non-empty on a
+  // NODE_TYPE_SLIDER, renders two thumbs where the existing value key is the
+  // start and this key is the end.
+  string slider_range_end_key = 233;
+  // Minimum separation between the start and end thumbs (`end - start >=
+  // slider_min_distance`). Unset or <= 0 allows thumbs to meet.
+  optional float slider_min_distance = 234;
   optional CollapsingHeader collapsing_header = 235;
   // A visual effect on a scroll view's descendant as it enters or leaves the
   // nearest enclosing scroll view's viewport (STATE_SEMANTICS.md §13, scroll

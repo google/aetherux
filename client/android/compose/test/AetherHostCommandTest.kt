@@ -1225,6 +1225,56 @@ class AetherHostCommandTest : AetherHostTestBase() {
     }
   }
 
+  @Test
+  fun rangeSliderMathMatchesTheSharedVectors() {
+    val suffix = "conformance/testdata/range_slider_vectors.json"
+    val file =
+      listOf(File(suffix), File("../../$suffix"), File("../../../$suffix")).firstOrNull {
+        it.isFile
+      }
+        ?: System.getenv("TEST_SRCDIR")?.let { srcDir ->
+          File(srcDir).walkTopDown().firstOrNull {
+            it.isFile && it.path.replace('\\', '/').endsWith(suffix)
+          }
+        }
+        ?: File(suffix)
+    val v = org.json.JSONObject(file.readText())
+    val m = com.google.aetherux.render.RangeSliderMath
+    val clamp = v.getJSONArray("clamp")
+    for (i in 0 until clamp.length()) {
+      val c = clamp.getJSONObject(i)
+      val (s, e) =
+        m.clampRange(
+          c.getDouble("start"),
+          c.getDouble("end"),
+          c.getDouble("min"),
+          c.getDouble("max"),
+          c.getDouble("step"),
+          c.getDouble("min_distance"),
+          c.getBoolean("moved_start"),
+        )
+      assertWithMessage("clamp $c start").that(s).isWithin(1e-4).of(c.getDouble("expected_start"))
+      assertWithMessage("clamp $c end").that(e).isWithin(1e-4).of(c.getDouble("expected_end"))
+    }
+    val step = v.getJSONArray("step")
+    for (i in 0 until step.length()) {
+      val c = step.getJSONObject(i)
+      val (s, e) =
+        m.stepRange(
+          c.getDouble("start"),
+          c.getDouble("end"),
+          c.getDouble("min"),
+          c.getDouble("max"),
+          c.getDouble("step"),
+          c.getDouble("min_distance"),
+          c.getBoolean("thumb_start"),
+          c.getInt("delta_steps"),
+        )
+      assertWithMessage("step $c start").that(s).isWithin(1e-4).of(c.getDouble("expected_start"))
+      assertWithMessage("step $c end").that(e).isWithin(1e-4).of(c.getDouble("expected_end"))
+    }
+  }
+
   /**
    * Gesture physics replays `conformance/testdata/gesture_vectors.json` (§31) in both families:
    * bounds (clamp / rubber band), fling projection, release targets and snap indices, and pinch

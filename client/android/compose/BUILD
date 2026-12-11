@@ -298,6 +298,7 @@ android_local_test(
         # and gesture physics (`gesturePhysicsMatchesTheSharedVectors`, §31).
         "//conformance:testdata/collapsing_header_vectors.json",
         "//conformance:testdata/sheet_detent_vectors.json",
+        "//conformance:testdata/range_slider_vectors.json",
         "//conformance:testdata/gesture_vectors.json",
         "//conformance:testdata/spring_vectors.json",
         "//conformance:testdata/transition_vectors.json",
@@ -423,6 +424,7 @@ android_local_test(
         # and gesture physics (`gesturePhysicsMatchesTheSharedVectors`, §31).
         "//conformance:testdata/collapsing_header_vectors.json",
         "//conformance:testdata/sheet_detent_vectors.json",
+        "//conformance:testdata/range_slider_vectors.json",
         "//conformance:testdata/gesture_vectors.json",
         "//conformance:testdata/spring_vectors.json",
         "//conformance:testdata/transition_vectors.json",

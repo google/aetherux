@@ -41,6 +41,7 @@ export 'src/widgets/sheet_detents.dart'
         SheetDetentHeightDp,
         SheetDetentMath,
         SheetDetentSpec;
+export 'src/widgets/range_slider_math.dart' show RangeSliderMath;
 export 'src/widgets/fonts.dart';
 export 'src/widgets/form_components.dart';
 export 'src/widgets/gesture_physics.dart';
