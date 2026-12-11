@@ -255,7 +255,11 @@ compila en las mismas pistas de transición:
     `AnimatedContainer` (`duration:`, `curve:`) en Flutter. La opacidad, la
     transformación, el color de fondo, el color del texto (`color`, que también
     llega a los textos que lo heredan), el ancho y la altura se animan por
-    propiedad; las demás propiedades usan la duración del nodo.
+    propiedad; las demás propiedades usan la duración del nodo. En SwiftUI,
+    `withAnimation(.snappy) { expanded.toggle() }` anima las vistas del mismo
+    `View` cuyo `.opacity`, `.scaleEffect`, `.rotationEffect`, `.offset`,
+    `.background` o `.foregroundColor` lee `expanded` (directamente o mediante
+    una propiedad calculada).
 *   **Entradas y salidas**: `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}`
     y `exitTo={{ opacity: 0 }}` en un elemento JSX que se renderiza con una
     condición, `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`
@@ -276,9 +280,7 @@ compila en las mismas pistas de transición:
     puede representar produce `AE1067`. Una especificación de animación, una
     transición o una curva sin equivalente declarativo (`keyframes`,
     `.repeatForever()`, un `Curve` personalizado) produce una advertencia
-    `AE2002`, y el valor salta a su destino. Los bloques `withAnimation` se
-    ejecutan sin animación; agrega `.animation(_:value:)` a las vistas que deban
-    animarse.
+    `AE2002`, y el valor salta a su destino.
 
 ## SVG y Canvas 2D {#svg-and-2d-canvas}
 

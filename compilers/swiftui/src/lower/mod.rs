@@ -380,6 +380,7 @@ fn lower_view_struct_tsx(
     let mut ctx = base_ctx.clone();
     ctx.self_type = Some(view.name.clone());
     ctx.code_scanner_sheets = code_scanner::collect_sheets(view, &ctx.data_scanner_wrappers);
+    ctx.with_animation_states = crate::lower::motion::with_animation_states(view, &ctx);
     let mut hooks = ExtractedHooks::default();
     extract_hooks_from_view_struct(view, is_entry_screen, &mut ctx, &mut hooks);
 
@@ -1088,8 +1089,12 @@ pub fn expr_references_ident(expr: &Expr, target: &str) -> bool {
         | Expr::IsType { expr: t, .. }
         | Expr::TypeCast { expr: t, .. }
         | Expr::Try { expr: t, .. }
-        | Expr::Await { expr: t, .. }
-        | Expr::Member { target: t, .. } => expr_references_ident(t, target),
+        | Expr::Await { expr: t, .. } => expr_references_ident(t, target),
+        // `self.name` reads the property `name`.
+        Expr::Member { target: t, name, .. } if matches!(t.as_ref(), Expr::SelfRef(_)) => {
+            name == target
+        }
+        Expr::Member { target: t, .. } => expr_references_ident(t, target),
         Expr::Subscript { target: t, args, .. } => {
             expr_references_ident(t, target)
                 || args.iter().any(|a| expr_references_ident(&a.value, target))

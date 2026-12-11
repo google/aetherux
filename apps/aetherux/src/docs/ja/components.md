@@ -258,8 +258,11 @@ const [query, setQuery] = useState("");
     `AnimatedScale`、`AnimatedRotation`、`AnimatedSlide`、`AnimatedSize`、
     `AnimatedContainer`（`duration:`、`curve:`）を使います。不透明度、変形、
     背景色、文字色（`color`）、幅、高さはプロパティごとにアニメーションし、
-    それ以外のプロパティは
-    ノードの再生時間を使います。
+    それ以外のプロパティはノードの再生時間を使います。SwiftUI では
+    `withAnimation(.snappy) { expanded.toggle() }` が、同じ `View` の中で
+    `.opacity`、`.scaleEffect`、`.rotationEffect`、`.offset`、`.background`、
+    `.foregroundColor` が `expanded` を（直接、または計算プロパティ経由で）
+    読むビューをアニメーションさせます。
 *   **表示と非表示**: 条件付きで描画する JSX 要素の
     `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}` と
     `exitTo={{ opacity: 0 }}`、Compose の
@@ -280,9 +283,7 @@ const [query, setQuery] = useState("");
 *   **診断**: どのトラックも保持できない `transition` や `enterFrom` の値は
     `AE1067` になります。宣言的な等価物がないアニメーション仕様、
     トランジション、曲線（`keyframes`、`.repeatForever()`、カスタムの `Curve`）
-    は `AE2002` の警告になり、値は目標値に即座に変わります。`withAnimation`
-    ブロックはアニメーションなしで実行されます。アニメーションさせるビューに
-    `.animation(_:value:)` を追加してください。
+    は `AE2002` の警告になり、値は目標値に即座に変わります。
 
 ## SVG と 2D Canvas {#svg-and-2d-canvas}
 

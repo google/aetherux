@@ -231,7 +231,9 @@ fn apply_motion_steps(
 ) {
     use crate::lower::motion::{self, ANIMATED_PROPERTIES};
     let mut animation: Option<motion::Motion> = None;
+    let mut explicit = false;
     for step in steps.iter().filter(|s| s.name == "animation") {
+        explicit = true;
         let Some(first) = step.args.first() else { continue };
         if matches!(first.value, Expr::NilLit(_)) {
             continue;
@@ -239,6 +241,11 @@ fn apply_motion_steps(
         if let Some(m) = motion::motion_of_animation(&first.value, ctx) {
             animation = Some(m);
         }
+    }
+    // Without an `.animation` of its own, a view whose modifiers read a state a `withAnimation`
+    // block writes animates with that block's animation.
+    if !explicit {
+        animation = motion::with_animation_motion(steps, ctx);
     }
     let push = |out: &mut LoweredModifier, entry: String| {
         if let Some((_, v)) = out.styles.iter_mut().find(|(k, _)| k == "transition") {

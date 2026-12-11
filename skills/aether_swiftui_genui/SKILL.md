@@ -87,7 +87,7 @@ from a functional prompt.
         `.transition(.opacity | .scale | .move(edge:) | .asymmetric(...))` on a
         view inside `if` lowers to mount/unmount tracks. Prefer `.smooth` /
         `.animation(.default, ...)` for platform-native motion. `withAnimation`
-        blocks warn with `AE2002`; use `.animation(_:value:)` instead.
+        animates the views whose modifiers read the states it writes.
     -   **Gestures**: `MagnifyGesture().onChanged { scale = min(max(
         $0.magnification, 0.5), 4) }`, `RotateGesture().onChanged { angle =
         $0.rotation.degrees }`, and `DragGesture().onChanged { offsetX =

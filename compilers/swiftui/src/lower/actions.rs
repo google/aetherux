@@ -942,7 +942,7 @@ const MUTATING_METHODS: &[&str] = &[
     "shuffle",
 ];
 
-fn count_state_writes(stmts: &[Stmt], counts: &mut HashMap<String, usize>) {
+pub(crate) fn count_state_writes(stmts: &[Stmt], counts: &mut HashMap<String, usize>) {
     for stmt in stmts {
         match stmt {
             Stmt::Assign { target, .. } => {
@@ -1049,7 +1049,13 @@ fn lower_action_expr_stmt(
             "print" | "debugPrint" | "NSLog" | "dump" => return,
             // `Task { ... }` starts an async context; handlers are already asynchronous.
             "withAnimation" | "Task" => {
-                if let Some(tc) = trailing_closure {
+                // The body is the trailing closure, or the last argument
+                // (`withAnimation(.snappy, { ... })`).
+                let body = trailing_closure.as_deref().or_else(|| match args.last() {
+                    Some(CallArg { value: Expr::Closure(c), .. }) => Some(c),
+                    _ => None,
+                });
+                if let Some(tc) = body {
                     out.extend(lower_action_stmt_block_with_mode(
                         &tc.body,
                         ctx,

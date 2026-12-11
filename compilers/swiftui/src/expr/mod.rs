@@ -131,6 +131,10 @@ pub struct ExprLowerContext {
     /// One-shot QR scanner sheets in the `View` being lowered, keyed by the state their
     /// `isPresented:` binding writes (`lower/code_scanner.rs`).
     pub code_scanner_sheets: BTreeMap<String, crate::lower::code_scanner::ScannerSheet>,
+    /// The `@State` variables `withAnimation { ... }` blocks in the `View` being lowered write,
+    /// with each block's animation (`lower/motion.rs`): views whose modifiers read one animate
+    /// with it, as SwiftUI animates every change the block makes.
+    pub with_animation_states: BTreeMap<String, crate::lower::motion::Motion>,
     /// `UIViewControllerRepresentable`s wrapping VisionKit's `DataScannerViewController`.
     pub data_scanner_wrappers: BTreeMap<String, crate::lower::code_scanner::DataScannerWrapper>,
 }

@@ -26,6 +26,7 @@
 use crate::ast::{CallArg, Expr};
 use crate::expr::const_fold::eval_const_float_with_ctx;
 use crate::expr::ExprLowerContext;
+use crate::lower::modifiers::ModifierStep;
 use crate::lower::styles::find_arg;
 
 /// A transition timing: `(css timing, duration ms, delay ms, is spring)`.
@@ -305,9 +306,125 @@ pub fn transition_endpoints(expr: &Expr, ctx: &ExprLowerContext) -> Option<(Endp
     })
 }
 
-/// The finding for an `.animation(_:value:)` or `.transition(_:)` with no declarative
-/// equivalent (STATE_SEMANTICS.md §17, §30), or a `withAnimation` block, which animates every
-/// change its body makes where Aether animates per view. Reported by the validator as a warning.
+/// The `@State` variables (properties of `view`) written inside `withAnimation(animation) { ... }`
+/// blocks anywhere in `view`, with the block's animation (`withAnimation { ... }` is `.default`).
+/// A view whose modifiers read one animates them with that animation (`apply_motion_steps`), as
+/// SwiftUI animates every change the block makes. A variable written by blocks with different
+/// animations keeps the first; a block whose animation has no declarative equivalent is skipped
+/// (an `AE2002` warning).
+pub fn with_animation_states(
+    view: &crate::ast::StructDecl,
+    ctx: &ExprLowerContext,
+) -> std::collections::BTreeMap<String, Motion> {
+    let mut out = std::collections::BTreeMap::new();
+    let props: std::collections::BTreeSet<&str> =
+        view.properties.iter().map(|p| p.name.as_str()).collect();
+    let mut visit = |expr: &Expr| {
+        let Expr::Call { callee, args, trailing_closure, .. } = expr else { return };
+        if !matches!(callee.as_ref(), Expr::Ident(n, _) if n == "withAnimation") {
+            return;
+        }
+        // The body is the trailing closure or the last argument (`withAnimation(.x, { ... })`).
+        let Some(tc) = trailing_closure.as_deref().or_else(|| match args.last() {
+            Some(CallArg { value: Expr::Closure(c), .. }) => Some(c),
+            _ => None,
+        }) else {
+            return;
+        };
+        let motion = match with_animation_arg(args) {
+            None => Some(Motion::spring("spring".to_string())),
+            // `withAnimation(nil)`: no animation.
+            Some(a) => non_nil_animation(a).and_then(|a| motion_of_animation(a, ctx)),
+        };
+        let Some(motion) = motion else { return };
+        let mut writes = std::collections::HashMap::new();
+        crate::lower::actions::count_state_writes(&tc.body, &mut writes);
+        for name in writes.into_keys() {
+            if props.contains(name.as_str()) {
+                out.entry(name).or_insert_with(|| motion.clone());
+            }
+        }
+    };
+    for p in &view.properties {
+        if let Some(g) = &p.getter {
+            crate::lower::code_scanner::walk_stmts(g, &mut visit);
+        }
+    }
+    for m in &view.methods {
+        crate::lower::code_scanner::walk_stmts(&m.body, &mut visit);
+    }
+    // A computed property that reads an animated state animates with it (to a fixed point).
+    loop {
+        let derived: Vec<(String, Motion)> = view
+            .properties
+            .iter()
+            .filter(|p| !out.contains_key(&p.name))
+            .filter_map(|p| {
+                let getter = p.getter.as_deref()?;
+                out.iter()
+                    .find(|(name, _)| crate::lower::stmts_reference_ident(getter, name))
+                    .map(|(_, m)| (p.name.clone(), m.clone()))
+            })
+            .collect();
+        if derived.is_empty() {
+            break;
+        }
+        out.extend(derived);
+    }
+    out
+}
+
+/// The animation argument of a `withAnimation(...)` call: its first argument unless that is the
+/// body closure (`withAnimation({ ... })`).
+fn with_animation_arg(args: &[CallArg]) -> Option<&Expr> {
+    args.first().map(|a| &a.value).filter(|v| !matches!(v, Expr::Closure(_)))
+}
+
+/// `animation` without a `nil` branch: `None` for `nil`, the other branch of `c ? nil : .x`.
+fn non_nil_animation(animation: &Expr) -> Option<&Expr> {
+    match animation {
+        Expr::NilLit(_) => None,
+        Expr::Ternary { then_expr, else_expr, .. } => match (then_expr.as_ref(), else_expr.as_ref()) {
+            (Expr::NilLit(_), e) | (e, Expr::NilLit(_)) => non_nil_animation(e),
+            _ => Some(animation),
+        },
+        _ => Some(animation),
+    }
+}
+
+/// The modifiers whose values transition tracks animate (§17.3): a `withAnimation` state read
+/// anywhere else (`.onChange(of:)`, `.sheet(isPresented:)`, `.frame`) animates nothing.
+const PAINT_MODIFIERS: &[&str] = &[
+    "opacity",
+    "scaleEffect",
+    "rotationEffect",
+    "offset",
+    "background",
+    "backgroundStyle",
+    "foregroundColor",
+    "foregroundStyle",
+];
+
+/// The animation of the `withAnimation` blocks that write a state `steps` read
+/// ([`with_animation_states`]), for a view without an `.animation(_:value:)` of its own.
+pub fn with_animation_motion(steps: &[ModifierStep<'_>], ctx: &ExprLowerContext) -> Option<Motion> {
+    if ctx.with_animation_states.is_empty() {
+        return None;
+    }
+    ctx.with_animation_states.iter().find_map(|(name, m)| {
+        steps
+            .iter()
+            .filter(|s| PAINT_MODIFIERS.contains(&s.name))
+            .any(|s| {
+                s.args.iter().any(|a| crate::lower::expr_references_ident(&a.value, name))
+            })
+            .then(|| m.clone())
+    })
+}
+
+/// The finding for an `.animation(_:value:)`, `.transition(_:)` or `withAnimation(_:_:)` with no
+/// declarative equivalent (STATE_SEMANTICS.md §17, §30). Reported by the validator as a
+/// warning.
 pub fn unsupported_animation(callee: &Expr, args: &[CallArg]) -> Option<String> {
     let ctx = ExprLowerContext::default();
     let name = match callee {
@@ -333,12 +450,20 @@ pub fn unsupported_animation(callee: &Expr, args: &[CallArg]) -> Option<String> 
              `.slide`, `.push(from:)`, `.asymmetric(...)` or `.combined(with:)`."
                 .to_string()
         }),
-        ("withAnimation", _) if matches!(callee, Expr::Ident(..)) => Some(
-            "`withAnimation` animates every change its body makes; Aether animates per view. Its \
-             body runs without animation: add `.animation(_:value:)` to the views that should \
-             animate."
-                .to_string(),
-        ),
+        ("withAnimation", _)
+            if matches!(callee, Expr::Ident(..))
+                && with_animation_arg(args)
+                    .and_then(non_nil_animation)
+                    .is_some_and(|a| motion_of_animation(a, &ctx).is_none()) =>
+        {
+            Some(
+                "`withAnimation` with an animation that has no declarative equivalent \
+                 (`.repeatForever()`, a value built at run time): its body runs without \
+                 animation. Use `.smooth`, `.snappy`, `.bouncy`, `.spring(...)`, or an \
+                 `.easeInOut(duration:)`-style curve."
+                    .to_string(),
+            )
+        }
         _ => None,
     }
 }
@@ -428,7 +553,7 @@ struct MotionScreen: View {
                 .opacity(on ? 1 : 0.4)
                 .animation(.easeInOut.repeatForever(), value: on)
             Button("Toggle") {
-                withAnimation(.bouncy) { on.toggle() }
+                withAnimation(.easeInOut.repeatForever()) { on.toggle() }
             }
         }
     }
@@ -472,5 +597,75 @@ struct TintScreen: View {
             .tsx_source;
         // The texts that inherit the stack's color animate it (§17.3).
         assert!(tsx.contains(", color 200ms ease-out"), "{tsx}");
+    }
+
+    /// The TSX line holding `needle` (panics when there is none).
+    fn line_with<'a>(tsx: &'a str, needle: &str) -> &'a str {
+        tsx.lines().find(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle}: {tsx}"))
+    }
+
+    #[test]
+    fn with_animation_animates_the_views_that_read_its_states() {
+        let src = r#"
+import SwiftUI
+
+struct Panel: View {
+    @State private var expanded = false
+    @State private var count = 0
+    @State private var shown = false
+    @State private var quiet = false
+
+    var dim: Double { expanded ? 1 : 0.3 }
+
+    var body: some View {
+        VStack {
+            Text("Card")
+                .opacity(expanded ? 1 : 0.4)
+                .scaleEffect(expanded ? 1.1 : 1)
+            Button("Toggle") {
+                withAnimation(.snappy) { expanded.toggle() }
+            }
+            Text("Static").opacity(0.5)
+            Text("Self").opacity(self.expanded ? 1 : 0)
+            Text("Derived").opacity(dim)
+            Text("Counter").offset(y: CGFloat(count) * 4)
+            Button("Add") { add() }
+            Text("Own").opacity(expanded ? 1 : 0).animation(.linear(duration: 0.2), value: expanded)
+            Text("Watcher").opacity(0.8).onChange(of: shown) { _ in }
+            Button("Show") { withAnimation(.bouncy, { shown.toggle() }) }
+            Text("Quiet").opacity(quiet ? 1 : 0)
+            Button("Hush") { withAnimation(nil) { quiet.toggle() } }
+        }
+    }
+
+    func add() {
+        do {
+            withAnimation { count += 1 }
+        }
+    }
+}
+"#;
+        let opts = crate::SwiftCompileOptions::default();
+        let mut sink = crate::SwiftDiagnosticSink::new();
+        let tsx = transpile_swift_str_to_tsx(src, Path::new("Panel.swift"), &opts, &mut sink)
+            .expect("transpiles")
+            .tsx_source;
+        // The views reading `expanded` (also as `self.expanded` and through the computed
+        // `dim`) animate with the block's `.snappy`.
+        for view in ["Card", "Self", "Derived"] {
+            assert!(line_with(&tsx, &format!(">{view}<")).contains("opacity spring(snappy)"), "{view}: {tsx}");
+        }
+        // `withAnimation { }` (in a method, inside `do`) is `.default`.
+        assert!(line_with(&tsx, ">Counter<").contains("transform spring"), "{tsx}");
+        // A view with its own `.animation` keeps it.
+        assert!(line_with(&tsx, ">Own<").contains("opacity 200ms linear"), "{tsx}");
+        // Reading no animated state, or one only in `.onChange`, animates nothing; nor does
+        // `withAnimation(nil)`.
+        for view in ["Static", "Watcher", "Quiet"] {
+            assert!(!line_with(&tsx, &format!(">{view}<")).contains("transition"), "{view}: {tsx}");
+        }
+        // The non-trailing body form still writes its state.
+        assert!(tsx.contains("setShown"), "{tsx}");
+        assert!(sink.diagnostics().iter().all(|d| d.code != "AE2002"), "{:?}", sink.diagnostics());
     }
 }

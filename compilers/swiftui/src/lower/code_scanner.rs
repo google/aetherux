@@ -164,7 +164,7 @@ pub fn sheet_scanner(
 }
 
 /// Visits every expression reachable from `stmts`, calling `f` on each call with modifiers.
-fn walk_stmts(stmts: &[Stmt], f: &mut dyn FnMut(&Expr)) {
+pub(crate) fn walk_stmts(stmts: &[Stmt], f: &mut dyn FnMut(&Expr)) {
     for s in stmts {
         match s {
             Stmt::Expr(e) | Stmt::Return { value: Some(e), .. } => walk_expr(e, f),
@@ -173,7 +173,19 @@ fn walk_stmts(stmts: &[Stmt], f: &mut dyn FnMut(&Expr)) {
                 walk_stmts(else_branch, f);
             }
             Stmt::Switch { cases, .. } => cases.iter().for_each(|c| walk_stmts(&c.body, f)),
-            Stmt::For { body, .. } => walk_stmts(body, f),
+            Stmt::For { body, .. }
+            | Stmt::While { body, .. }
+            | Stmt::RepeatWhile { body, .. }
+            | Stmt::Defer { body, .. } => walk_stmts(body, f),
+            Stmt::Guard { else_branch, .. } => walk_stmts(else_branch, f),
+            Stmt::DoCatch { do_body, catch_clauses, .. } => {
+                walk_stmts(do_body, f);
+                for (_, c) in catch_clauses {
+                    walk_stmts(c, f);
+                }
+            }
+            Stmt::LocalFunc(func) => walk_stmts(&func.body, f),
+            Stmt::Assign { value, .. } => walk_expr(value, f),
             Stmt::Prop(p) => {
                 if let Some(init) = &p.init {
                     walk_expr(init, f);
@@ -203,6 +215,7 @@ fn walk_expr(expr: &Expr, f: &mut dyn FnMut(&Expr)) {
             }
         }
         Expr::Member { target, .. } => walk_expr(target, f),
+        Expr::Try { expr, .. } | Expr::Await { expr, .. } => walk_expr(expr, f),
         Expr::Closure(c) => walk_stmts(&c.body, f),
         Expr::Ternary { then_expr, else_expr, .. } => {
             walk_expr(then_expr, f);

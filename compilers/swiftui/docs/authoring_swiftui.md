@@ -81,9 +81,17 @@ SwiftUI modifiers wrap views from the inside out:
     `.push(from:)`, `.asymmetric(insertion:removal:)`, `.combined(with:)`) on a
     view inside `if` animates its entrance and exit. `.move(edge:)` and `.slide`
     move 24 points. An entrance also plays on the screen's first paint.
--   `withAnimation { ... }` animates every change its body makes, which Aether
-    does not model: its body runs without animation (an `AE2002` warning). Put
-    `.animation(_:value:)` on the views that should animate.
+-   `withAnimation(.snappy) { expanded.toggle() }`: every view in the same
+    `View` whose `.opacity`, `.scaleEffect`, `.rotationEffect`, `.offset`,
+    `.background`, or `.foregroundColor` reads a state the block writes
+    (directly or through a computed property) animates those modifiers with the
+    block's animation (`withAnimation { }` is `.default`; `withAnimation(nil)`
+    does not animate), unless the view has an `.animation(_:value:)` of its
+    own. Other changes jump: `.frame` sizes, content
+    (`Text(expanded ? "Less" : "More")`), an `if` without a `.transition` (a
+    `.transition` runs with the platform spring), and views in another `View`
+    that receive the state as a `let` or `@Binding`. An animation without a
+    declarative equivalent (`.repeatForever()`) is an `AE2002` warning.
 
 ## Stock SwiftUI first, Aether views by name
 
