@@ -164,6 +164,7 @@ def main(argv):
           "virtual_list",
           "i18n",
           "notifications",
+          "overlays",
           "webmcp",
       ):
         _run(

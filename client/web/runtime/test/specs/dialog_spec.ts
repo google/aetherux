@@ -313,3 +313,91 @@ describe('sheet detent vectors (conformance/testdata/sheet_detent_vectors.json)'
     }
   });
 });
+
+describeDom('sheet detents live Aether.watch & dynamic modality', () => {
+  let page: BootedPage;
+
+  beforeEach(() => {
+    page = bootGoldenPage('aetherux/jsx/06_gestures_animations', {
+      plugins: ['overlays'],
+    });
+  });
+
+  afterEach(() => {
+    page.close();
+  });
+
+  it('updates detent height and modal/non-modal mode when detentKey changes', async () => {
+    const {Aether, document} = page;
+    const dialog = document.querySelector(
+      'dialog.ae-sheet[ae-sheet-detents]',
+    ) as HTMLDialogElement | null;
+    expect(dialog).not.toBeNull();
+    if (!dialog) return;
+
+    const calls: string[] = [];
+    let isOpen = false;
+    Object.defineProperty(dialog, 'open', {
+      get: () => isOpen,
+      configurable: true,
+    });
+    dialog.close = () => {
+      calls.push('close');
+      isOpen = false;
+      dialog.removeAttribute('open');
+    };
+    dialog.show = () => {
+      calls.push('show');
+      isOpen = true;
+      dialog.setAttribute('open', '');
+    };
+    dialog.showModal = () => {
+      calls.push('showModal');
+      isOpen = true;
+      dialog.setAttribute('open', '');
+    };
+
+    // Open the sheet at detent 0 (<= bg: 0 => non-modal show()).
+    Aether.state.sheetDetent = 0;
+    Aether.state.bottomSheetOpen = true;
+    dialog.scrollTop = 42;
+    await page.settle();
+
+    expect(dialog.dataset.aeDetentIdx).toBe('0');
+    expect(dialog.style.getPropertyValue('--ae-sheet-height')).toBe('35vh');
+    expect(dialog.dataset.aeBgInteractive).toBe('true');
+    expect(dialog.getAttribute('aria-modal')).toBe('false');
+    expect(dialog.scrollTop).toBe(42);
+    const opensBefore = calls.length;
+
+    // Programmatic write to detent 1 (> bg: 0) via Aether.state switches to modal showModal().
+    Aether.state.sheetDetent = 1;
+    await page.settle();
+    expect(dialog.dataset.aeDetentIdx).toBe('1');
+    expect(dialog.style.getPropertyValue('--ae-sheet-height')).toBe('70vh');
+    expect(dialog.dataset.aeBgInteractive).toBe('false');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(calls.slice(opensBefore)).toEqual(['close', 'showModal']);
+
+    // Out-of-range detent clamps to 2 (100vh) without unnecessary modality switch.
+    Aether.state.sheetDetent = 99;
+    await page.settle();
+    expect(dialog.dataset.aeDetentIdx).toBe('2');
+    expect(dialog.style.getPropertyValue('--ae-sheet-height')).toBe('100vh');
+    expect(calls.slice(opensBefore)).toEqual(['close', 'showModal']);
+
+    // Returning to detent 0 switches back to non-modal show().
+    Aether.state.sheetDetent = 0;
+    await page.settle();
+    expect(dialog.dataset.aeDetentIdx).toBe('0');
+    expect(dialog.style.getPropertyValue('--ae-sheet-height')).toBe('35vh');
+    expect(dialog.dataset.aeBgInteractive).toBe('true');
+    expect(dialog.getAttribute('aria-modal')).toBe('false');
+    expect(calls.slice(opensBefore)).toEqual([
+      'close',
+      'showModal',
+      'close',
+      'show',
+    ]);
+  });
+});
