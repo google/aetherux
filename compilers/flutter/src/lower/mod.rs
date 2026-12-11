@@ -348,6 +348,34 @@ fn emit_tsx_from_dart_ast_inner(
         }
     }
 
+    // Collect `ThemeExtension<T>` classes across the workspace and emit their default-field
+    // objects so `MyExt.of(context).field` and `Theme.of(context).extension<MyExt>() ?? const MyExt()`
+    // resolve to their default values in standalone previews.
+    let mut theme_extensions: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::new();
+    for cls in file.classes.iter().chain(ws.modules.values().flat_map(|f| f.classes.iter())) {
+        if cls.superclass.as_deref() == Some("ThemeExtension")
+            && theme_extensions.insert(cls.name.clone())
+        {
+            let props: Vec<String> = cls
+                .fields
+                .iter()
+                .filter(|f| !f.is_static_const)
+                .filter_map(|f| {
+                    let init = f.initial_value.as_ref()?;
+                    let lowered = crate::expr::lower_dart_code(init);
+                    Some(format!("{}: {lowered}", f.name))
+                })
+                .collect();
+            out.push_str(&format!(
+                "const __ae_theme_ext_{} = {{ {} }};\n\n",
+                cls.name,
+                props.join(", ")
+            ));
+        }
+    }
+    let _theme_ext_guard = crate::expr::methods::enter_theme_extensions(theme_extensions);
+
     let model = extract_state_class_model(file);
     let setter_ctx = SetterContext::from_model(&model, Some(file), Some(ws));
 
