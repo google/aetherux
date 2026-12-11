@@ -186,6 +186,7 @@ dart_library(
         "lib/src/widgets/node_style.dart",
         "lib/src/widgets/runtime_controller.dart",
         "lib/src/widgets/scroll_primitives.dart",
+        "lib/src/widgets/scroll_transition.dart",
         "lib/src/widgets/transitions.dart",
         "lib/src/widgets/visibility.dart",
     ],

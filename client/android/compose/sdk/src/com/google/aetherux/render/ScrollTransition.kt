@@ -47,6 +47,36 @@ internal fun Modifier.scrollTransitionViewport(viewport: ScrollTransitionViewpor
     viewport.bounds = Rect(p.x, p.y, p.x + c.size.width, p.y + c.size.height)
   }
 
+/**
+ * Whether any descendant of [scrollNode] (stopping at nested scroll views) carries a
+ * `scroll_transition`, or an unexpanded `EACH` repeater that could later materialize one. Used to
+ * keep scroll views without scroll transitions off the extra [CompositionLocalProvider] and
+ * `onGloballyPositioned` path.
+ */
+internal fun hasScrollTransitionDescendant(scrollNode: UpbNode, vp: Long): Boolean {
+  var found = false
+  fun visit(n: UpbNode) {
+    if (found) return
+    val count = n.childCount(vp)
+    if (count == 0 && n.type(vp) == NodeType.NODE_TYPE_EACH_VALUE) {
+      found = true
+      return
+    }
+    n.forEachChild(vp) { child ->
+      if (found) return@forEachChild
+      if (child.hasScrollTransition(vp)) {
+        found = true
+        return@forEachChild
+      }
+      if (child.type(vp) != NodeType.NODE_TYPE_SCROLL_VIEW_VALUE) {
+        visit(child)
+      }
+    }
+  }
+  visit(scrollNode)
+  return found
+}
+
 /** One edge of a node's scroll transition: opacity, scale, offset x / y (dp), rotation (deg). */
 internal class ScrollTransitionEdge(
   val opacity: Float?,
