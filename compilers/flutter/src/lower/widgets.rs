@@ -1565,6 +1565,7 @@ fn lower_widget_node_to_tsx_inner(
 
     let tag = resolve_jsx_tag_name(target, &mut folded);
     let mut extra_attrs = String::new();
+    let mut input_decoration = InputDecorationInfo::default();
 
     if tag == "Button" && !target.named_args.contains_key("variant") {
         match target.widget_type.as_str() {
@@ -1966,7 +1967,9 @@ fn lower_widget_node_to_tsx_inner(
             "decoration"
                 if matches!(target.widget_type.as_str(), "TextField" | "TextFormField") =>
             {
-                extra_attrs.push_str(&parse_input_decoration_attrs_code(v, &mut folded));
+                let info = parse_input_decoration_attrs_code(v, &mut folded);
+                extra_attrs.push_str(&info.attrs);
+                input_decoration = info;
             }
             "decoration" if v.expr().without_const().call_ident() == Some("BoxDecoration") => {
                 for (sk, sv) in parse_box_decoration_styles_code(v) {
@@ -2680,6 +2683,38 @@ fn lower_widget_node_to_tsx_inner(
         return format!("{pad}<p{base_attrs}>\n{pad}  <Trans{extra_attrs} />\n{pad}</p>");
     }
 
+    if input_decoration.error_text.is_some() || input_decoration.helper_text.is_some() {
+        let err_span = |expr: &str| {
+            format!("<span style={{{{ color: '#B3261E', fontSize: 12 }}}}>{{{expr}}}</span>")
+        };
+        let helper_span = |expr: &str| {
+            format!("<span style={{{{ color: '#64748B', fontSize: 12 }}}}>{{{expr}}}</span>")
+        };
+        let support_line = match (&input_decoration.error_text, &input_decoration.helper_text) {
+            (Some((err, true)), _) => err_span(err),
+            (Some((err, false)), Some((helper, true))) => {
+                format!("{{({err}) ? {} : {}}}", err_span(err), helper_span(helper))
+            }
+            (Some((err, false)), Some((helper, false))) => {
+                format!(
+                    "{{({err}) ? {} : ({helper}) ? {} : null}}",
+                    err_span(err),
+                    helper_span(helper)
+                )
+            }
+            (Some((err, false)), None) => format!("{{({err}) && {}}}", err_span(err)),
+            (None, Some((helper, true))) => helper_span(helper),
+            (None, Some((helper, false))) => format!("{{({helper}) && {}}}", helper_span(helper)),
+            (None, None) => unreachable!(),
+        };
+        return format!(
+            "{pad}<div style={{{{ display: 'flex', flexDirection: 'column', gap: 4 }}}}>\n\
+             {pad}  <{tag}{all_attrs} />\n\
+             {pad}  {support_line}\n\
+             {pad}</div>"
+        );
+    }
+
     format!("{pad}<{tag}{all_attrs} />")
 }
 
@@ -3342,25 +3377,63 @@ fn apply_shape_border_styles_node(node: &Node, file: &SourceFile, folded: &mut F
     }
 }
 
-fn parse_input_decoration_attrs_code(code: &DartCode, folded: &mut FoldedWrapperProps) -> String {
-    let mut attrs = String::new();
+#[derive(Default)]
+struct InputDecorationInfo {
+    attrs: String,
+    /// `(jsx_expr, is_static_literal)` for `errorText`.
+    error_text: Option<(String, bool)>,
+    /// `(jsx_expr, is_static_literal)` for `helperText`.
+    helper_text: Option<(String, bool)>,
+}
+
+fn parse_input_decoration_attrs_code(
+    code: &DartCode,
+    folded: &mut FoldedWrapperProps,
+) -> InputDecorationInfo {
+    let mut info = InputDecorationInfo::default();
     let file = code.source();
     let Some((callee, args)) = code.expr().without_const().call() else {
-        return attrs;
+        return info;
     };
     if callee.ident() != Some("InputDecoration") {
-        return attrs;
+        return info;
     }
-    let mut placeholder: Option<String> = None;
+    let mut label_text: Option<String> = None;
+    let mut hint_text: Option<String> = None;
     for arg in args {
         let Some((k, v)) = arg.named() else { continue };
         match k {
-            "hintText" => {
-                placeholder = Some(file.text(&v.range).trim().to_string());
-            }
             "labelText" => {
-                if placeholder.is_none() {
-                    placeholder = Some(file.text(&v.range).trim().to_string());
+                let raw = file.text(&v.range).trim();
+                if raw != "null" {
+                    label_text = Some(raw.to_string());
+                }
+            }
+            "hintText" => {
+                let raw = file.text(&v.range).trim();
+                if raw != "null" {
+                    hint_text = Some(raw.to_string());
+                }
+            }
+            "errorText" => {
+                let raw = file.text(&v.range).trim();
+                if raw != "null" {
+                    let is_lit = v.unquoted_str().is_some();
+                    let expr = lower_dart_node(v, file);
+                    if is_lit {
+                        folded.set_style("borderColor", "'#B3261E'");
+                    } else {
+                        folded.set_style("borderColor", format!("({expr}) ? '#B3261E' : undefined"));
+                    }
+                    info.error_text = Some((expr, is_lit));
+                }
+            }
+            "helperText" => {
+                let raw = file.text(&v.range).trim();
+                if raw != "null" {
+                    let is_lit = v.unquoted_str().is_some();
+                    let expr = lower_dart_node(v, file);
+                    info.helper_text = Some((expr, is_lit));
                 }
             }
             "contentPadding" => {
@@ -3378,10 +3451,12 @@ fn parse_input_decoration_attrs_code(code: &DartCode, folded: &mut FoldedWrapper
             _ => {}
         }
     }
-    if let Some(ph) = placeholder {
-        attrs.push_str(&format_jsx_attr_pair("placeholder", &ph));
+    // In Flutter's Material TextField, an empty unfocused field displays `labelText`
+    // and only reveals `hintText` once focused (or when `labelText` is absent).
+    if let Some(ph) = label_text.or(hint_text) {
+        info.attrs.push_str(&format_jsx_attr_pair("placeholder", &ph));
     }
-    attrs
+    info
 }
 
 fn resolve_jsx_tag_name(target: &WidgetNode, folded: &mut FoldedWrapperProps) -> String {
