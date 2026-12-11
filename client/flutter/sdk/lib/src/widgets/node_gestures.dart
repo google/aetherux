@@ -492,6 +492,10 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
     final plans = <(String, double, double, double, int)>[];
     var snapIndex = -1;
     final spring = spec.releaseParams(apple: apple);
+    // Fraction snap points resolve against the size measured at drag start
+    // (§31.3).
+    final snapX = spec.resolvedSnapX(_dragSize.width);
+    final snapY = spec.resolvedSnapY(_dragSize.height);
     void axis(
       String key,
       double from,
@@ -516,7 +520,7 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
         return;
       }
       final (to, index) = t;
-      if (index >= 0 && (snapIndex < 0 || isX || spec.snapX.isEmpty)) {
+      if (index >= 0 && (snapIndex < 0 || isX || snapX.isEmpty)) {
         snapIndex = index;
       }
       final travel = to - from;
@@ -524,24 +528,8 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
       plans.add((key, from, to, v0, SpringMath.settleMs(spring, v0)));
     }
 
-    axis(
-      widget.dragXKey,
-      _cumDx,
-      vx,
-      spec.snapX,
-      spec.minX,
-      spec.maxX,
-      isX: true,
-    );
-    axis(
-      widget.dragYKey,
-      _cumDy,
-      vy,
-      spec.snapY,
-      spec.minY,
-      spec.maxY,
-      isX: false,
-    );
+    axis(widget.dragXKey, _cumDx, vx, snapX, spec.minX, spec.maxX, isX: true);
+    axis(widget.dragYKey, _cumDy, vy, snapY, spec.minY, spec.maxY, isX: false);
     _snapIndex = snapIndex;
     if (snapIndex >= 0 && spec.snapIndexKey.isNotEmpty) {
       widget.stateStore.writeGated(

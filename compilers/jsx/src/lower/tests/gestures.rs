@@ -69,6 +69,27 @@ fn gesture_attributes_lower_to_gesture_config() {
         .all(|a| a.trigger() != "onPinch" && a.trigger() != "onRotate"));
 }
 
+/// Percentages snap to fractions of the node's measured size (`snap_fractions_x` / `_y`, §31.3).
+#[test]
+fn percentage_snap_points_lower_to_snap_fractions() {
+    let tsx = r#"
+        export default function Sheet() {
+            const [y, setY] = useState(0);
+            return (
+                <Box onDrag={(_dx, dy) => setY(dy)} snapPointsY={['0%', '-50%', '-100%']} snapIndexKey="stop">
+                    <Text>{y}</Text>
+                </Box>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).expect("compiles");
+    let screen = UIScreen::parse(&pb).expect("parses");
+    let g = screen.root().gesture();
+    assert!(g.snap_points_y().is_empty());
+    assert_eq!(g.snap_fractions_y().iter().collect::<Vec<f32>>(), vec![0.0, -0.5, -1.0]);
+    assert_eq!(g.snap_index_key(), "stop");
+}
+
 #[test]
 fn malformed_gesture_values_are_findings() {
     let tsx = r#"

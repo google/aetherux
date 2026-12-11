@@ -26,6 +26,8 @@
 //! `onDrag`, `minScale`, `maxScale`, `dragBounds`, `snapPointsX` / `snapPointsY`,
 //! `snapIndexKey`, `releaseSpring`), so every dialect reaches the same `GestureConfig`.
 
+use std::collections::BTreeMap;
+
 use crate::ast::{AssignOp, CallArg, Expr, LambdaExpr, LambdaParam, Stmt};
 use crate::expr::const_fold::eval_const_float_with_ctx;
 use crate::expr::ExprLowerContext;
@@ -362,6 +364,192 @@ pub struct AnchoredSpec {
     pub initial: usize,
     /// The `releaseSpring` timing of a spring `animationSpec`.
     pub spring: Option<String>,
+    /// Whether `values` are fractions of the node's size along the drag axis: anchors set with
+    /// `state.updateAnchors(DraggableAnchors { K at size.width * k })` in
+    /// `Modifier.onSizeChanged { size -> ... }` (§31.3, `snap_fractions_x` / `_y`).
+    pub fractions: bool,
+    /// With `fractions`: whether they are fractions of the height (else the width).
+    pub fraction_of_height: bool,
+}
+
+/// An anchor offset that is a constant multiple of the measured size along one axis:
+/// `size.width`, `size.width.toFloat()`, `-size.width * 0.5f`, `size.height / 2f`, `0f`. Returns
+/// the fraction and the axis (`Some(false)` width, `Some(true)` height, `None` for `0`).
+fn size_fraction(e: &Expr, ctx: &ExprLowerContext) -> Option<(f64, Option<bool>)> {
+    match e {
+        // `size.width` / `it.height`: a dimension of the `onSizeChanged` parameter.
+        Expr::Member { target, name, .. }
+            if matches!(target.as_ref(), Expr::Ident(..))
+                && (name == "width" || name == "height") =>
+        {
+            Some((1.0, Some(name == "height")))
+        }
+        Expr::TypeCast { expr, .. } => size_fraction(expr, ctx),
+        Expr::Call { callee, args, trailing_lambda: None, .. } if args.is_empty() => {
+            match callee.as_ref() {
+                Expr::Member { target, name, .. } if name == "toFloat" || name == "toDouble" => {
+                    size_fraction(target, ctx)
+                }
+                _ => None,
+            }
+        }
+        Expr::Unary { op: crate::ast::UnaryOp::Neg, expr, .. } => {
+            size_fraction(expr, ctx).map(|(f, a)| (-f, a))
+        }
+        Expr::Unary { op: crate::ast::UnaryOp::Pos, expr, .. } => size_fraction(expr, ctx),
+        Expr::Binary { op: crate::ast::BinOp::Mul, left, right, .. } => {
+            if let Some(c) = eval_const_float_with_ctx(left, ctx) {
+                size_fraction(right, ctx).map(|(f, a)| (f * c, a))
+            } else {
+                let c = eval_const_float_with_ctx(right, ctx)?;
+                size_fraction(left, ctx).map(|(f, a)| (f * c, a))
+            }
+        }
+        Expr::Binary { op: crate::ast::BinOp::Div, left, right, .. } => {
+            let c = eval_const_float_with_ctx(right, ctx).filter(|c| *c != 0.0)?;
+            size_fraction(left, ctx).map(|(f, a)| (f / c, a))
+        }
+        other => eval_const_float_with_ctx(other, ctx).filter(|v| *v == 0.0).map(|_| (0.0, None)),
+    }
+}
+
+/// The anchors of a `DraggableAnchors { K at <multiple of size>; ... }` lambda as `(keys,
+/// fractions, of_height)`, when every anchor is a multiple of the same axis of the measured size
+/// (or 0).
+pub fn size_anchors(
+    lam: &LambdaExpr,
+    ctx: &ExprLowerContext,
+) -> Option<(Vec<String>, Vec<f64>, bool)> {
+    let mut keys = Vec::new();
+    let mut values = Vec::new();
+    let mut axis: Option<bool> = None;
+    for stmt in &lam.body {
+        let Stmt::Expr(Expr::Call { callee, args, .. }) = stmt else { return None };
+        let Expr::Member { target, name, .. } = callee.as_ref() else { return None };
+        if name != "at" {
+            return None;
+        }
+        let key = path_text(target)?;
+        let (f, a) = size_fraction(&args.first()?.value, ctx)?;
+        if let Some(a) = a {
+            if axis.is_some_and(|prev| prev != a) {
+                return None;
+            }
+            axis = Some(a);
+        }
+        keys.push(key);
+        values.push(f);
+    }
+    let of_height = axis?;
+    (!keys.is_empty()).then_some((keys, values, of_height))
+}
+
+/// How a composable sets and uses its anchored-draggable states (§31.3).
+#[derive(Clone, Debug, Default)]
+pub struct AnchorUses {
+    /// `<state>.updateAnchors(DraggableAnchors { ... })` lambdas, by state name (the first).
+    pub anchors: BTreeMap<String, LambdaExpr>,
+    /// `Modifier.anchoredDraggable(<state>, orientation)`: whether the drag is vertical.
+    pub vertical: BTreeMap<String, bool>,
+}
+
+impl AnchorUses {
+    /// Whether the anchors of `state` are size fractions along the axis its drag moves on.
+    pub fn axis_matches(&self, state: &str, spec: &AnchoredSpec) -> bool {
+        !spec.fractions
+            || self.vertical.get(state).is_none_or(|v| *v == spec.fraction_of_height)
+    }
+}
+
+/// Every `<state>.updateAnchors(DraggableAnchors { ... })` in `stmts` (in lambdas too, such as
+/// `Modifier.onSizeChanged { size -> ... }`) and every `anchoredDraggable(<state>, orientation)`.
+pub fn collect_update_anchors(stmts: &[Stmt], out: &mut AnchorUses) {
+    fn expr(e: &Expr, out: &mut AnchorUses) {
+        match e {
+            Expr::Call { callee, args, trailing_lambda, .. } => {
+                if let Expr::Member { name, .. } = callee.as_ref() {
+                    if name == "anchoredDraggable" {
+                        if let Some(Expr::Ident(state, _)) = find_arg(args, "state", Some(0)) {
+                            let vertical = matches!(
+                                find_arg(args, "orientation", Some(1)),
+                                Some(Expr::Member { name, .. }) if name == "Vertical"
+                            );
+                            out.vertical.entry(state.clone()).or_insert(vertical);
+                        }
+                    }
+                }
+                if let Expr::Member { target, name, .. } = callee.as_ref() {
+                    if name == "updateAnchors" {
+                        if let (Expr::Ident(state, _), Some(arg)) = (target.as_ref(), args.first()) {
+                            if let Expr::Call { callee: c, trailing_lambda: Some(l), .. } = &arg.value {
+                                if matches!(c.as_ref(), Expr::Ident(n, _) if n == "DraggableAnchors") {
+                                    out.anchors
+                                        .entry(state.clone())
+                                        .or_insert_with(|| l.as_ref().clone());
+                                }
+                            }
+                        }
+                    }
+                }
+                expr(callee, out);
+                for a in args {
+                    expr(&a.value, out);
+                }
+                if let Some(l) = trailing_lambda {
+                    collect_update_anchors(&l.body, out);
+                }
+            }
+            Expr::Lambda(l) => collect_update_anchors(&l.body, out),
+            Expr::Member { target, .. } => expr(target, out),
+            Expr::Binary { left, right, .. } => {
+                expr(left, out);
+                expr(right, out);
+            }
+            Expr::Unary { expr: inner, .. } | Expr::TypeCast { expr: inner, .. } => {
+                expr(inner, out)
+            }
+            Expr::TryExpr { try_body, catch_body, .. } => {
+                collect_update_anchors(try_body, out);
+                collect_update_anchors(catch_body, out);
+            }
+            Expr::IfExpr { cond, then_branch, else_branch, .. } => {
+                expr(cond, out);
+                collect_update_anchors(then_branch, out);
+                collect_update_anchors(else_branch, out);
+            }
+            Expr::WhenExpr { branches, .. } => {
+                for b in branches {
+                    collect_update_anchors(&b.body, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    for stmt in stmts {
+        match stmt {
+            Stmt::Prop(p) => {
+                if let Some(init) = &p.init {
+                    expr(init, out);
+                }
+            }
+            Stmt::Assign { value, .. } => expr(value, out),
+            Stmt::If { cond, then_branch, else_branch, .. } => {
+                expr(cond, out);
+                collect_update_anchors(then_branch, out);
+                collect_update_anchors(else_branch, out);
+            }
+            Stmt::When { branches, .. } => {
+                for b in branches {
+                    collect_update_anchors(&b.body, out);
+                }
+            }
+            Stmt::For { body, .. } | Stmt::While { body, .. } => collect_update_anchors(body, out),
+            Stmt::Return { value: Some(v), .. } => expr(v, out),
+            Stmt::Expr(e) => expr(e, out),
+            Stmt::LocalFun(f) => collect_update_anchors(&f.body, out),
+            _ => {}
+        }
+    }
 }
 
 /// The source text of a name path (`Page.First`) or literal anchor key.
@@ -376,17 +564,34 @@ fn path_text(e: &Expr) -> Option<String> {
 }
 
 /// The [`AnchoredSpec`] of a `remember { AnchoredDraggableState(...) }` body, else `None`.
-pub fn anchored_state(body: &[Stmt], ctx: &ExprLowerContext) -> Option<AnchoredSpec> {
+/// Without inline `anchors`, `size_anchors` (the state's `updateAnchors(DraggableAnchors {
+/// ... })` lambda, see [`collect_update_anchors`]) supplies anchors that are multiples of the
+/// measured size.
+pub fn anchored_state(
+    body: &[Stmt],
+    ctx: &ExprLowerContext,
+    size_anchors_lambda: Option<&LambdaExpr>,
+) -> Option<AnchoredSpec> {
     let [Stmt::Expr(Expr::Call { callee, args, .. })] = body else { return None };
     if !matches!(callee.as_ref(), Expr::Ident(n, _) if n == "AnchoredDraggableState") {
         return None;
     }
-    let anchors = ctx.resolve_expr(find_arg(args, "anchors", None)?);
+    let mut spec = AnchoredSpec::default();
+    let Some(anchors) = find_arg(args, "anchors", None).map(|a| ctx.resolve_expr(a)) else {
+        let (keys, values, of_height) = size_anchors(size_anchors_lambda?, ctx)?;
+        spec.keys = keys;
+        spec.values = values;
+        spec.fractions = true;
+        spec.fraction_of_height = of_height;
+        let spec = finish_anchored_spec(spec, args, ctx);
+        // The drag key starts at 0, so the initial anchor must be at 0 (the usual `Start at
+        // 0f`); a size-dependent initial offset is not known at compile time.
+        return (spec.values.get(spec.initial).copied() == Some(0.0)).then_some(spec);
+    };
     let Expr::Call { callee, trailing_lambda: Some(lam), .. } = anchors else { return None };
     if !matches!(callee.as_ref(), Expr::Ident(n, _) if n == "DraggableAnchors") {
         return None;
     }
-    let mut spec = AnchoredSpec::default();
     for stmt in &lam.body {
         let Stmt::Expr(Expr::Call { callee, args, .. }) = stmt else { continue };
         let Expr::Member { target, name, .. } = callee.as_ref() else { continue };
@@ -405,6 +610,15 @@ pub fn anchored_state(body: &[Stmt], ctx: &ExprLowerContext) -> Option<AnchoredS
     if spec.keys.is_empty() {
         return None;
     }
+    Some(finish_anchored_spec(spec, args, ctx))
+}
+
+/// Sets the initial anchor and release spring of `spec` from the `AnchoredDraggableState` args.
+fn finish_anchored_spec(
+    mut spec: AnchoredSpec,
+    args: &[CallArg],
+    ctx: &ExprLowerContext,
+) -> AnchoredSpec {
     if let Some(initial) = find_arg(args, "initialValue", Some(0)).and_then(path_text) {
         spec.initial = spec.keys.iter().position(|k| *k == initial).unwrap_or(0);
     }
@@ -413,7 +627,7 @@ pub fn anchored_state(body: &[Stmt], ctx: &ExprLowerContext) -> Option<AnchoredS
         .and_then(|e| crate::lower::motion::motion_of_spec(e, ctx))
         .filter(|s| s.is_spring)
         .map(|s| s.timing);
-    Some(spec)
+    spec
 }
 
 /// The state keys an anchored-draggable state `name` lowers to: `(offset, index)`.
@@ -429,7 +643,9 @@ pub fn declare_anchored_state(
     hooks: &mut ExtractedHooks,
 ) {
     let (offset, index) = anchored_keys(name);
-    let start = spec.values.get(spec.initial).copied().unwrap_or(0.0);
+    // Fraction anchors start at their initial anchor, which `anchored_state` requires at 0.
+    let start =
+        if spec.fractions { 0.0 } else { spec.values.get(spec.initial).copied().unwrap_or(0.0) };
     for (key, init) in [(&offset, num(start)), (&index, spec.initial.to_string())] {
         let setter = format!("set{}{}", key[..1].to_uppercase(), &key[1..]);
         hooks.hook_lines.push(format!("  const [{key}, {setter}] = useState({init});"));
@@ -472,7 +688,24 @@ pub fn lower_anchored_draggable(
     } else {
         format!("{{(dx: number) => {setter}(dx)}}")
     };
+    if spec.fractions && spec.fraction_of_height != vertical {
+        // `size.width` anchors on a vertical drag (or the reverse) have no snap-point form.
+        return false;
+    }
     out.attrs.push(("onDrag".to_string(), handler));
+    if spec.fractions {
+        // Fractions of the measured size (`snap_fractions_x` / `_y`). `anchoredDraggable`'s stop
+        // at the outer anchors has no dp equivalent, so the drag is unbounded and a release
+        // springs back to the nearest anchor.
+        let points: Vec<String> =
+            spec.values.iter().map(|f| format!("'{}%'", num((f * 1e8).round() / 1e6))).collect();
+        out.attrs.push((format!("snapPoints{axis}"), format!("{{[{}]}}", points.join(", "))));
+        out.attrs.push(("snapIndexKey".to_string(), format!("\"{index}\"")));
+        if let Some(timing) = &spec.spring {
+            out.attrs.push(("releaseSpring".to_string(), format!("\"{timing}\"")));
+        }
+        return true;
+    }
     let points: Vec<String> = spec.values.iter().copied().map(num).collect();
     out.attrs.push((format!("snapPoints{axis}"), format!("{{[{}]}}", points.join(", "))));
     let min = spec.values.iter().copied().fold(f64::INFINITY, f64::min);
@@ -492,14 +725,21 @@ pub fn lower_anchored_draggable(
 /// `AnchoredDraggableState` without inline `anchors = DraggableAnchors { ... }` (anchors set
 /// later with `updateAnchors`, which the compiler cannot follow). The inline form lowers
 /// ([`anchored_state`]).
-pub fn unsupported_gesture(callee: &str, args: &[CallArg]) -> Option<String> {
+pub fn unsupported_gesture(
+    callee: &str,
+    args: &[CallArg],
+    has_size_anchors: bool,
+) -> Option<String> {
     let name = callee.rsplit('.').next().unwrap_or(callee);
-    (name == "AnchoredDraggableState" && find_arg(args, "anchors", None).is_none()).then(|| {
-        "`AnchoredDraggableState` is lowered only with inline anchors: \
-         `AnchoredDraggableState(initialValue = ..., anchors = DraggableAnchors { key at offset; ... })` \
-         with constant offsets. Anchors set later with `updateAnchors` are not followed; declare \
-         them inline, or bind the drag with `detectDragGestures` and \
-         `Modifier.snapPoints(x = listOf(...))`."
+    let missing_anchors = find_arg(args, "anchors", None).is_none() && !has_size_anchors;
+    (name == "AnchoredDraggableState" && missing_anchors).then(|| {
+        "`AnchoredDraggableState` is lowered with inline anchors \
+         (`anchors = DraggableAnchors { key at offset; ... }`, constant offsets), or with \
+         `Modifier.onSizeChanged { size -> state.updateAnchors(DraggableAnchors { key at \
+         -size.width * 0.5f; ... }) }` anchors that are multiples of one dimension of the \
+         measured size, start at 0 and match the drag's orientation. Other `updateAnchors` \
+         calls are not followed; declare the anchors inline, or bind the drag with \
+         `detectDragGestures` and `Modifier.snapPoints(x = listOf(...))`."
             .to_string()
     })
 }
@@ -552,9 +792,9 @@ fun Photo() {
 
     #[test]
     fn anchored_draggable_is_a_warning() {
-        assert!(super::unsupported_gesture("AnchoredDraggableState", &[]).is_some());
-        assert!(super::unsupported_gesture("Modifier.anchoredDraggable", &[]).is_none());
-        assert!(super::unsupported_gesture("Modifier.draggable", &[]).is_none());
+        assert!(super::unsupported_gesture("AnchoredDraggableState", &[], false).is_some());
+        assert!(super::unsupported_gesture("Modifier.anchoredDraggable", &[], false).is_none());
+        assert!(super::unsupported_gesture("Modifier.draggable", &[], false).is_none());
     }
 
     #[test]
@@ -658,5 +898,124 @@ fun Pager() {
                 || g.release_spring().preset() != SpringPreset::Unspecified
         );
         assert!(node.actions().iter().any(|a| a.trigger() == "onPinchEnd"));
+    }
+
+    const SIZE_ANCHORED: &str = r#"
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+
+enum class Reveal { Closed, Half, Open }
+
+@Composable
+fun SwipeRow() {
+    val reveal = remember {
+        AnchoredDraggableState(initialValue = Reveal.Closed, animationSpec = spring())
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { size ->
+                reveal.updateAnchors(
+                    DraggableAnchors {
+                        Reveal.Closed at 0f
+                        Reveal.Half at -size.width * 0.5f
+                        Reveal.Open at -size.width.toFloat()
+                    }
+                )
+            }
+            .anchoredDraggable(reveal, Orientation.Horizontal)
+    ) {
+        Text(if (reveal.currentValue == Reveal.Open) "Open" else "Swipe me")
+    }
+}
+"#;
+
+    #[test]
+    fn size_derived_anchors_lower_to_snap_fractions() {
+        let opts = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let tsx =
+            transpile_compose_str_to_tsx(SIZE_ANCHORED, Path::new("SwipeRow.kt"), &opts, &mut sink)
+                .expect("transpiles")
+                .tsx_source;
+        assert!(tsx.contains("snapPointsX={['0%', '-50%', '-100%']}"), "{tsx}");
+        assert!(tsx.contains("snapIndexKey=\"revealIndex\""), "{tsx}");
+        assert!(!tsx.contains("updateAnchors") && !tsx.contains("dragBounds"), "{tsx}");
+        assert!(!tsx.contains("onSizeChanged"), "{tsx}");
+        // `Reveal.Open` is the third anchor.
+        assert!(tsx.contains("revealIndex === 2"), "{tsx}");
+        let pb = compile_compose_str(SIZE_ANCHORED, Path::new("SwipeRow.kt"), &opts, &mut sink)
+            .unwrap_or_else(|e| panic!("compiles: {e:?} {:?}\n{tsx}", sink.diagnostics()));
+        assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&pb).expect("parses");
+        fn find<'a>(
+            n: layout_rust_proto::UINodeView<'a>,
+        ) -> Option<layout_rust_proto::UINodeView<'a>> {
+            if n.has_gesture() && !n.gesture().drag_x_key().is_empty() {
+                return Some(n);
+            }
+            n.children().iter().find_map(find)
+        }
+        let g = find(screen.root()).expect("a node with a drag key").gesture();
+        assert_eq!(g.drag_x_key(), "revealOffset");
+        assert!(g.snap_points_x().is_empty());
+        assert_eq!(g.snap_fractions_x().iter().collect::<Vec<f32>>(), vec![0.0, -0.5, -1.0]);
+        assert!(!g.has_bounds());
+    }
+
+    fn ae2002(src: &str) -> bool {
+        let opts = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let _ = transpile_compose_str_to_tsx(src, Path::new("SwipeRow.kt"), &opts, &mut sink);
+        sink.diagnostics().iter().any(|d| d.code == "AE2002")
+    }
+
+    #[test]
+    fn size_anchors_follow_the_drag_axis_and_start_at_zero() {
+        // A vertical drag with height anchors lowers to y fractions.
+        let vertical = SIZE_ANCHORED
+            .replace("size.width", "size.height")
+            .replace("Orientation.Horizontal", "Orientation.Vertical");
+        let opts = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let tsx = transpile_compose_str_to_tsx(&vertical, Path::new("S.kt"), &opts, &mut sink)
+            .expect("transpiles")
+            .tsx_source;
+        assert!(tsx.contains("snapPointsY={['0%', '-50%', '-100%']}"), "{tsx}");
+        assert!(!ae2002(&vertical));
+        // Width anchors on a vertical drag, or a non-zero initial anchor, do not lower and warn.
+        let mismatch = SIZE_ANCHORED.replace("Orientation.Horizontal", "Orientation.Vertical");
+        assert!(ae2002(&mismatch));
+        let opens = SIZE_ANCHORED.replace("initialValue = Reveal.Closed", "initialValue = Reveal.Open");
+        assert!(ae2002(&opens));
+        // Without size anchors the old warning stands.
+        let inline_missing = SIZE_ANCHORED.replace("reveal.updateAnchors(", "other.updateAnchors(");
+        assert!(ae2002(&inline_missing));
+    }
+
+    #[test]
+    fn size_anchors_reject_mixed_axes_and_nonzero_constants() {
+        use crate::ast::Expr;
+        use crate::expr::ExprLowerContext;
+        use crate::parser::parse_kotlin_expr;
+        let ctx = ExprLowerContext::new();
+        for (src, ok) in [
+            ("DraggableAnchors { A at 0f\n B at size.height / 2f }", true),
+            ("DraggableAnchors { A at size.width\n B at size.height }", false),
+            ("DraggableAnchors { A at 24f\n B at size.width }", false),
+            ("DraggableAnchors { A at 0f }", false),
+            ("DraggableAnchors { A at 0f\n B at (size.width as Float) * 0.3f }", true),
+            ("DraggableAnchors { A at 0f\n B at foo().width }", false),
+        ] {
+            let mut sink = ComposeDiagnosticSink::new();
+            let e = parse_kotlin_expr(src, "t.kt", crate::diag::Span::default(), &mut sink);
+            let Expr::Call { trailing_lambda: Some(l), .. } = &e else { panic!("{src}: {e:?}") };
+            assert_eq!(super::size_anchors(l, &ctx).is_some(), ok, "{src}");
+        }
     }
 }

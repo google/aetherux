@@ -157,6 +157,15 @@ pub fn nearest_snap(value: f64, snap_points: &[f64]) -> Option<usize> {
     best.map(|(i, _)| i)
 }
 
+/// The snap points of one axis (§31.3): the dp points, then each fraction times the node's size
+/// along the axis measured at drag start (a size that is not finite and positive counts as 0).
+/// `snap_index_key` counts in this order.
+pub fn resolve_snap_points(points: &[f64], fractions: &[f64], size: f64) -> Vec<f64> {
+    let dim = if size.is_finite() && size > 0.0 { size } else { 0.0 };
+    // `+ 0.0` turns `-0.5 * 0` into `0`, so every client agrees on the sign of zero.
+    points.iter().copied().chain(fractions.iter().map(|f| f * dim + 0.0)).collect()
+}
+
 /// Where a release comes to rest (§31.3): with snap points, the one nearest the projection
 /// (clamped to the bounds) and its index; else, past a limit, that limit; else `None` (the value
 /// stays where it was released).
@@ -335,6 +344,22 @@ mod tests {
                 let want = case["expected"][name].as_f64().unwrap();
                 assert!(close(got, want, tol), "{case} {name}: {got} != {want}");
             }
+        }
+    }
+
+    #[test]
+    fn snap_fraction_vectors() {
+        let v = vectors();
+        let nums = |c: &serde_json::Value, k: &str| -> Vec<f64> {
+            c[k].as_array().unwrap().iter().map(|s| s.as_f64().unwrap()).collect()
+        };
+        for case in v["snap_fractions"].as_array().unwrap() {
+            let got = resolve_snap_points(
+                &nums(case, "points"),
+                &nums(case, "fractions"),
+                case["size"].as_f64().unwrap(),
+            );
+            assert_eq!(got, nums(case, "expected"), "{case}");
         }
     }
 

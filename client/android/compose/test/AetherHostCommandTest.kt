@@ -1355,6 +1355,14 @@ class AetherHostCommandTest : AetherHostTestBase() {
       }
       if (c.getBoolean("same_index")) assertThat(indices.distinct().size).isAtMost(1)
     }
+    val fractions = v.getJSONArray("snap_fractions")
+    for (i in 0 until fractions.length()) {
+      val c = fractions.getJSONObject(i)
+      fun floats(k: String) = c.getJSONArray(k).let { a -> List(a.length()) { a.getDouble(it).toFloat() } }
+      assertWithMessage("snap_fractions $c")
+        .that(g.resolveSnapPoints(floats("points"), floats("fractions"), c.getDouble("size").toFloat()))
+        .isEqualTo(floats("expected"))
+    }
     val pinch = v.getJSONArray("pinch")
     for (i in 0 until pinch.length()) {
       val c = pinch.getJSONObject(i)

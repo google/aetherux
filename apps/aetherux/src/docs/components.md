@@ -103,7 +103,9 @@ Aether resolves icons statically so mobile bundles ship only referenced glyphs:
     (`onDrag={(dx) => setX(dx)}`) can take `dragBounds={{ minX: -600, maxX: 0 }}`
     (past a limit it rubber-bands on Apple platforms and clamps elsewhere, or
     set `behavior: 'clamp' | 'rubberBand'`), `snapPointsX={[0, -300, -600]}` /
-    `snapPointsY`, `snapIndexKey="page"`, and `releaseSpring="spring(snappy)"`.
+    `snapPointsY` (or percentages of the node's own size, measured when the
+    drag starts: `snapPointsX={['0%', '-50%', '-100%']}`),
+    `snapIndexKey="page"`, and `releaseSpring="spring(snappy)"`.
     On release the value flings with the platform's own decay and springs to
     the nearest snap point; `$event.snapIndex` reaches `onDragEnd`.
     `onPinch={(s) => setScale(s)}` (with `minScale` / `maxScale`) and

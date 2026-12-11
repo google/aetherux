@@ -24,6 +24,7 @@ import {
   pinchScale,
   transformSettleTarget,
   releaseTarget,
+  resolveSnapPoints,
   flingDistance,
 } from '../../src/gesture_physics';
 import type {PlatformStyle} from '../../src/platform_style';
@@ -45,6 +46,12 @@ interface Vectors {
     position: number;
     velocity: number;
     expected: Record<PlatformStyle, number>;
+  }>;
+  snap_fractions: Array<{
+    points: number[];
+    fractions: number[];
+    size: number;
+    expected: number[];
   }>;
   release: Array<{
     position: number;
@@ -110,6 +117,15 @@ describe('gesture vectors (conformance/testdata/gesture_vectors.json)', () => {
           .withContext(`${JSON.stringify(c)} ${f}`)
           .toBeLessThanOrEqual(v.tolerance.projection);
       }
+    }
+  });
+
+  it('snap_fractions', () => {
+    expect(v.snap_fractions.length).toBeGreaterThan(0);
+    for (const c of v.snap_fractions) {
+      expect(resolveSnapPoints(c.points, c.fractions, c.size) ?? [])
+        .withContext(JSON.stringify(c))
+        .toEqual(c.expected);
     }
   });
 

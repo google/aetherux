@@ -610,6 +610,9 @@ struct DragStateKeysModifier: ViewModifier {
     @State private var prevSampleTranslation: CGSize = .zero
     @State private var velocityX: Double = 0.0
     @State private var velocityY: Double = 0.0
+    // The node's laid-out size, for snap points given as fractions of it (§31.3).
+    @State private var nodeSize: CGSize = .zero
+    @State private var dragSize: CGSize = .zero
 
     private func buildDragEvent(
       startX: Double,
@@ -677,9 +680,12 @@ struct DragStateKeysModifier: ViewModifier {
       }
       var moves: [Move] = []
       var snapIndex = -1
+      // Fraction snap points resolve against the size measured at drag start (§31.3).
+      let snapX = spec.resolvedSnapX(width: Double(dragSize.width))
+      let snapY = spec.resolvedSnapY(height: Double(dragSize.height))
       let axes: [(String?, Double, Double, [Double], Double?, Double?, Bool)] = [
-        (parent.xKey, start.x + Double(translation.width), vx, spec.snapX, spec.minX, spec.maxX, true),
-        (parent.yKey, start.y + Double(translation.height), vy, spec.snapY, spec.minY, spec.maxY, false),
+        (parent.xKey, start.x + Double(translation.width), vx, snapX, spec.minX, spec.maxX, true),
+        (parent.yKey, start.y + Double(translation.height), vy, snapY, spec.minY, spec.maxY, false),
       ]
       for (key, raw, v, points, lo, hi, isX) in axes {
         guard let key, !key.isEmpty else { continue }
@@ -689,7 +695,7 @@ struct DragStateKeysModifier: ViewModifier {
             position: from, velocity: v, points: points, min: lo, max: hi)
         else { continue }
         let (to, index) = target
-        if index >= 0 && (snapIndex < 0 || isX || spec.snapX.isEmpty) { snapIndex = index }
+        if index >= 0 && (snapIndex < 0 || isX || snapX.isEmpty) { snapIndex = index }
         moves.append(Move(key: key, from: from, to: to, v: v))
       }
       if snapIndex >= 0, let indexKey = spec.snapIndexKey {
@@ -732,7 +738,17 @@ struct DragStateKeysModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-      content.gesture(
+      content
+        .background {
+          if parent.physics?.hasSnapFractions == true {
+            GeometryReader { geo in
+              Color.clear
+                .onAppear { nodeSize = geo.size }
+                .onChange(of: geo.size) { size in nodeSize = size }
+            }
+          }
+        }
+        .gesture(
         DragGesture(minimumDistance: 4)
           .onChanged { gesture in
             // A new drag is recognized by its start location rather than a sticky flag: SwiftUI
@@ -747,6 +763,7 @@ struct DragStateKeysModifier: ViewModifier {
               // A new touch catches a release spring in flight.
               releaseTask?.cancel()
               releaseTask = nil
+              dragSize = nodeSize
               physicsStart =
                 parent.physics?.settlesOnRelease == true
                 ? (parent.readNumber(parent.xKey, 0), parent.readNumber(parent.yKey, 0)) : nil

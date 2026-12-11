@@ -127,7 +127,9 @@ Aether はアイコンを静的に解決するため、モバイルバンドル�
     (`onDrag={(dx) => setX(dx)}`) には `dragBounds={{ minX: -600, maxX: 0 }}`
     (限界を超えると Apple プラットフォームではラバーバンド、それ以外では
     止まります。`behavior: 'clamp' | 'rubberBand'` で指定も可能)、
-    `snapPointsX={[0, -300, -600]}` / `snapPointsY`、`snapIndexKey="page"`、
+    `snapPointsX={[0, -300, -600]}` / `snapPointsY`（またはドラッグ開始時に
+    測定したノード自身のサイズに対する割合：
+    `snapPointsX={['0%', '-50%', '-100%']}`）、`snapIndexKey="page"`、
     `releaseSpring="spring(snappy)"` を指定できます。指を離すと値はプラット
     フォーム自身の減速でフリングし、最も近いスナップポイントへスプリングで
     移動します。`$event.snapIndex` は `onDragEnd` に渡されます。

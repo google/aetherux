@@ -115,7 +115,9 @@ layout: "default"
     (`onDrag={(dx) => setX(dx)}`) الخاصية `dragBounds={{ minX: -600, maxX: 0 }}`
     (بعد تجاوز الحد تتمدد القيمة كشريط مطاطي على منصات Apple وتتوقف عند الحد
     على غيرها، أو حدّد `behavior: 'clamp' | 'rubberBand'`)، و
-    `snapPointsX={[0, -300, -600]}` / `snapPointsY`، و`snapIndexKey="page"`، و
+    `snapPointsX={[0, -300, -600]}` / `snapPointsY` (أو نسبًا مئوية من حجم
+    العقدة نفسها، يُقاس عند بدء السحب: `snapPointsX={['0%', '-50%', '-100%']}`)،
+    و`snapIndexKey="page"`، و
     `releaseSpring="spring(snappy)"`. عند الإفلات تنزلق القيمة بتباطؤ المنصة
     نفسها ثم تعود بنابض إلى أقرب نقطة التقاط، ويصل `$event.snapIndex` إلى
     `onDragEnd`. يربط `onPinch={(s) => setScale(s)}` (مع `minScale` /

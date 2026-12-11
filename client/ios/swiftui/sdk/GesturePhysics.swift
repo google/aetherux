@@ -24,6 +24,9 @@ public struct GesturePhysicsSpec: Equatable, Sendable {
   public var coefficient: Double?
   public var snapX: [Double]
   public var snapY: [Double]
+  /// Snap points as fractions of the node's width / height (§31.3).
+  public var snapFractionsX: [Double]
+  public var snapFractionsY: [Double]
   public var releaseSpring: SpringFields?
   public var snapIndexKey: String?
   public var scaleKey: String?
@@ -39,8 +42,11 @@ public struct GesturePhysicsSpec: Equatable, Sendable {
     behavior: Int32 = 0, coefficient: Double? = nil, snapX: [Double] = [], snapY: [Double] = [],
     releaseSpring: SpringFields? = nil, snapIndexKey: String? = nil, scaleKey: String? = nil,
     rotationKey: String? = nil, minScale: Double? = nil, maxScale: Double? = nil,
-    minRotation: Double? = nil, maxRotation: Double? = nil, transformBehavior: Int32 = 0
+    minRotation: Double? = nil, maxRotation: Double? = nil, transformBehavior: Int32 = 0,
+    snapFractionsX: [Double] = [], snapFractionsY: [Double] = []
   ) {
+    self.snapFractionsX = snapFractionsX
+    self.snapFractionsY = snapFractionsY
     self.minX = minX
     self.maxX = maxX
     self.minY = minY
@@ -64,7 +70,23 @@ public struct GesturePhysicsSpec: Equatable, Sendable {
   public var hasBounds: Bool { minX != nil || maxX != nil || minY != nil || maxY != nil }
 
   /// Whether a release can move the drag keys (bounds or snap points).
-  public var settlesOnRelease: Bool { hasBounds || !snapX.isEmpty || !snapY.isEmpty }
+  public var settlesOnRelease: Bool {
+    hasBounds || !snapX.isEmpty || !snapY.isEmpty || !snapFractionsX.isEmpty
+      || !snapFractionsY.isEmpty
+  }
+
+  /// Whether a snap point depends on the node's measured size.
+  public var hasSnapFractions: Bool { !snapFractionsX.isEmpty || !snapFractionsY.isEmpty }
+
+  /// The x snap points for a node `width` points wide (§31.3): points, then fractions × width.
+  public func resolvedSnapX(width: Double) -> [Double] {
+    GesturePhysics.resolveSnapPoints(snapX, fractions: snapFractionsX, size: width)
+  }
+
+  /// The y snap points for a node `height` points tall.
+  public func resolvedSnapY(height: Double) -> [Double] {
+    GesturePhysics.resolveSnapPoints(snapY, fractions: snapFractionsY, size: height)
+  }
 
   /// Whether the node pinches or rotates.
   public var hasPinchOrRotation: Bool { scaleKey != nil || rotationKey != nil }
@@ -115,7 +137,13 @@ extension UpbNode {
       maxScale: hasGestureMaxScale(vp: vp) ? Double(gestureMaxScale(vp: vp)) : nil,
       minRotation: hasGestureMinRotation(vp: vp) ? Double(gestureMinRotation(vp: vp)) : nil,
       maxRotation: hasGestureMaxRotation(vp: vp) ? Double(gestureMaxRotation(vp: vp)) : nil,
-      transformBehavior: gestureTransformBehavior(vp: vp))
+      transformBehavior: gestureTransformBehavior(vp: vp),
+      snapFractionsX: (0..<max(0, gestureSnapFractionsXCount(vp: vp))).map {
+        Double(gestureSnapFractionsX(vp: vp, $0))
+      },
+      snapFractionsY: (0..<max(0, gestureSnapFractionsYCount(vp: vp))).map {
+        Double(gestureSnapFractionsY(vp: vp, $0))
+      })
     guard spec.settlesOnRelease || spec.hasPinchOrRotation || spec.snapIndexKey != nil else {
       return nil
     }
@@ -137,6 +165,16 @@ public enum GesturePhysics {
   public static let materialScrollFriction = 0.015
   static let materialInflexion = 0.35
   static let materialPhysicalCoeff = 9.80665 * 39.37 * 160.0 * 0.84
+
+  /// The snap points of one axis (§31.3): `points`, then each of `fractions` times `size`, the
+  /// node's size along the axis measured at drag start (0 when not finite and positive).
+  public static func resolveSnapPoints(_ points: [Double], fractions: [Double], size: Double)
+    -> [Double]
+  {
+    if fractions.isEmpty { return points }
+    let dim = size.isFinite && size > 0 ? size : 0
+    return points + fractions.map { $0 * dim + 0 }
+  }
 
   public static func isRubberBand(_ behavior: Int32, material: Bool = false) -> Bool {
     switch behavior {

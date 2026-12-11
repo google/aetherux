@@ -547,6 +547,9 @@ internal fun Modifier.applyNodeGesturesAndInert(
               if (!spec.settlesOnRelease) return@settle
               val moves = mutableListOf<ReleaseMove>()
               var snapIndex = -1
+              // Fraction snap points resolve against the size measured at drag start (§31.3).
+              val snapXs = spec.resolvedSnapX(dimXDp)
+              val snapYs = spec.resolvedSnapY(dimYDp)
               fun axis(key: String?, from: Float, v: Float, pts: List<Float>, lo: Float?, hi: Float?, x: Boolean) {
                 if (key.isNullOrEmpty()) return
                 val t =
@@ -557,13 +560,13 @@ internal fun Modifier.applyNodeGesturesAndInert(
                     lo?.toDouble(),
                     hi?.toDouble(),
                   ) ?: return
-                if (t.second >= 0 && (snapIndex < 0 || x || spec.snapX.isEmpty())) {
+                if (t.second >= 0 && (snapIndex < 0 || x || snapXs.isEmpty())) {
                   snapIndex = t.second
                 }
                 moves += ReleaseMove(key, from.toDouble(), t.first, v.toDouble())
               }
-              axis(dragXKey, accumulatedDragX, velocityXDp, spec.snapX, spec.minX, spec.maxX, true)
-              axis(dragYKey, accumulatedDragY, velocityYDp, spec.snapY, spec.minY, spec.maxY, false)
+              axis(dragXKey, accumulatedDragX, velocityXDp, snapXs, spec.minX, spec.maxX, true)
+              axis(dragYKey, accumulatedDragY, velocityYDp, snapYs, spec.minY, spec.maxY, false)
               releaseSnapIndex = snapIndex
               val trusted = viewportState.isTrusted
               val write: (String, Double) -> Unit = { key, value ->

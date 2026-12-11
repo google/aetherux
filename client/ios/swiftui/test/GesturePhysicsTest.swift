@@ -86,12 +86,20 @@ final class GesturePhysicsTest: XCTestCase {
     let expected: [String: TransformWant]
   }
 
+  private struct SnapFractionCase: Decodable {
+    let points: [Double]
+    let fractions: [Double]
+    let size: Double
+    let expected: [Double]
+  }
+
   private struct Vectors: Decodable {
     let platforms: [String: String]
     let tolerance: Tolerance
     let bounds: [BoundsCase]
     let projection: [ProjectionCase]
     let release: [ReleaseCase]
+    let snap_fractions: [SnapFractionCase]
     let pinch: [PinchCase]
     let transform: [TransformCase]
   }
@@ -147,6 +155,16 @@ final class GesturePhysicsTest: XCTestCase {
         XCTAssertEqual(
           got, c.expected[name] ?? .nan, accuracy: v.tolerance.projection, "\(c) \(name)")
       }
+    }
+  }
+
+  func testSnapFractions() throws {
+    let v = try loadVectors()
+    XCTAssertFalse(v.snap_fractions.isEmpty)
+    for c in v.snap_fractions {
+      XCTAssertEqual(
+        GesturePhysics.resolveSnapPoints(c.points, fractions: c.fractions, size: c.size),
+        c.expected, "\(c)")
     }
   }
 

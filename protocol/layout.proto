@@ -3932,6 +3932,13 @@ message GestureConfig {
   // Bounds for `rotation_key`, in degrees. Unset: no limit.
   optional float min_rotation = 15;
   optional float max_rotation = 16;
+  // Resting positions for `drag_x_key` / `drag_y_key` as fractions of the
+  // node's laid-out width / height, measured when the drag starts
+  // (`0.5` = half the width). They follow `snap_points_x` / `snap_points_y`:
+  // a release snaps among `snap_points_x` and then `snap_fractions_x[i] *
+  // width`, and `snap_index_key` counts in that order (§31.3).
+  repeated float snap_fractions_x = 17;
+  repeated float snap_fractions_y = 18;
 }
 
 // One resting height of a bottom sheet (STATE_SEMANTICS.md §32).
