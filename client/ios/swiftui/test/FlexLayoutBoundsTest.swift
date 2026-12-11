@@ -178,7 +178,9 @@ final class FlexLayoutBoundsTest: XCTestCase {
   private static let standardLeafW2Floor = 350
   private static let standardLeafH2Floor = 390
   private static let fastStructCapturedFloor = 273
-  private static let fastLeafCapturedFloor = 360
+  // Lowered from 360 to 358 when 06_gestures_animations crossed the 8-item lazy-scroll threshold
+  // (fast-path realizes only on-screen items in lazy lists).
+  private static let fastLeafCapturedFloor = 358
   private static let fastZooFlatNodesFloor = 918
   private static let fastComparedFloor = 2150
   private static let mobileComparedFloor = 379

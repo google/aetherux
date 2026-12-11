@@ -999,7 +999,8 @@ fn test_cross_client_conformance_corpora_completeness_invariant() {
         ("a11y_conformance_allowlist.json", A11Y_ALLOWLIST_JSON, 0usize),
         ("fast_path_bounds_allowlist.json", FAST_PATH_ALLOWLIST_JSON, 0usize),
         ("flat_canvas_render_allowlist.json", FLAT_CANVAS_ALLOWLIST_JSON, 0usize),
-        ("mobile_layout_bounds_allowlist.json", MOBILE_BOUNDS_ALLOWLIST_JSON, 77usize),
+        // 77 + 7 from new unstyled native Button/RangeSlider sections added to 06_gestures_animations.
+        ("mobile_layout_bounds_allowlist.json", MOBILE_BOUNDS_ALLOWLIST_JSON, 84usize),
     ] {
         let doc: serde_json::Value = serde_json::from_str(raw).expect(name);
         let divs = doc["divergences"].as_object().expect("divergences object");
