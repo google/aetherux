@@ -1699,6 +1699,12 @@ internal fun rememberDecoratedNodeModifiers(
             translationXDp = restingTransform?.translateXDp?.value ?: 0f,
             translationYDp = restingTransform?.translateYDp?.value ?: 0f,
             bgColor = if (baseBgColor != null) animatableBgColor else null,
+            textColor =
+              if (hasTextColorTransition(node, styleVp)) {
+                node.textColorVal(styleVp, viewportState, Theme.colorScheme)
+              } else {
+                null
+              },
             boundsXDp = restingBoundsXDp,
             boundsYDp = restingBoundsYDp,
             boundsWidthDp = restingBoundsWDp,

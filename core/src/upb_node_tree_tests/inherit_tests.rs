@@ -267,6 +267,77 @@ fn a_text_takes_its_color_from_the_nearest_ancestor_that_sets_one() {
     assert!(!takes("direct", "inner"), "not an ancestor");
 }
 
+/// A `color` transition track on the node a text inherits its color from animates the text's
+/// color too (§17.3), never one with its own color or a nearer ancestor's.
+#[test]
+fn a_text_takes_its_color_transition_from_the_ancestor_it_inherits_its_color_from() {
+    let color_track = || {
+        let mut anim = layout_proto::AnimationConfig::new();
+        let mut t = layout_proto::AnimationTrack::new();
+        t.set_property(layout_proto::AnimatedPropertyType::AnimatedPropertyTextColor);
+        t.set_transition_on_change(true);
+        t.set_duration_ms(200);
+        anim.tracks_mut().push(t);
+        anim
+    };
+    let mut card = styled_box("card", RED, 16.0, 400);
+    card.set_animation(color_track());
+    card.children_mut().push(leaf("direct", "Direct"));
+    let mut inner = node("inner", NodeType::Box);
+    inner.layout_style_mut().text_style_mut().color_mut().set_argb(BLUE);
+    inner.children_mut().push(leaf("nested", "Nested"));
+    card.children_mut().push(inner);
+    let mut own = leaf("own", "Own");
+    own.layout_style_mut().text_style_mut().color_mut().set_argb(BLUE);
+    card.children_mut().push(own);
+    let mut own_track = leaf("own_track", "Own track");
+    own_track.layout_style_mut().text_style_mut().color_mut().set_argb(BLUE);
+    own_track.set_animation(color_track());
+    card.children_mut().push(own_track);
+    let mut plain = node("plain", NodeType::Stack);
+    plain.children_mut().push(leaf("uncolored", "Uncolored"));
+    card.children_mut().push(plain);
+    // A track between the text and the color setter animates the color it passes on (CSS).
+    let mut mid = node("mid", NodeType::Box);
+    mid.set_animation(color_track());
+    mid.children_mut().push(leaf("via_mid", "Via mid"));
+    card.children_mut().push(mid);
+    // A mount-only track is no change transition (colors are change-only).
+    let mut mounts = node("mounts", NodeType::Box);
+    mounts.layout_style_mut().text_style_mut().color_mut().set_argb(BLUE);
+    let mut mount_only = color_track();
+    mount_only.tracks_mut().get_mut(0).unwrap().set_transition_on_change(false);
+    mount_only.tracks_mut().get_mut(0).unwrap().set_animate_on_mount(true);
+    mounts.set_animation(mount_only);
+    mounts.children_mut().push(leaf("mounted", "Mounted"));
+    card.children_mut().push(mounts);
+    // A variant button resets the color its label inherits.
+    let mut button = node("button", NodeType::Button);
+    button.set_variant(layout_proto::ComponentVariant::Primary);
+    button.children_mut().push(leaf("label", "Label"));
+    card.children_mut().push(button);
+    let tree = tree_of(card);
+    let source = |id: &str| tree.text_color_transition_source(tree.find_by_id(id));
+    assert_eq!(source("via_mid"), Some(tree.find_by_id("mid")));
+    assert_eq!(source("mounted"), None);
+    assert_eq!(source("label"), None, "a variant button resets the inherited color");
+    assert!(!tree.takes_text_color_from(tree.find_by_id("label"), tree.find_by_id("card")));
+    let card_handle = tree.find_by_id("card");
+    assert_eq!(source("direct"), Some(card_handle));
+    assert_eq!(source("uncolored"), Some(card_handle));
+    assert_eq!(source("card"), Some(card_handle), "the track's own node");
+    assert_eq!(source("nested"), None, "the nearer inner box sets the color, without a track");
+    assert_eq!(source("own"), None, "an own color is never animated by an ancestor");
+    assert_eq!(source("own_track"), Some(tree.find_by_id("own_track")));
+    assert_eq!(tree.text_color_transition_source(-1), None);
+
+    // A screen without any color track pays nothing and finds none.
+    let mut bare = styled_box("bare", RED, 16.0, 400);
+    bare.children_mut().push(leaf("t", "T"));
+    let bare = tree_of(bare);
+    assert_eq!(bare.text_color_transition_source(bare.find_by_id("t")), None);
+}
+
 /// An input inherits what the web's reset gives it (`font-family`, `font-size`, `line-height`,
 /// `color`), not `font-weight`; a sized one keeps its built-in font size.
 #[test]

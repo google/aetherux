@@ -115,6 +115,18 @@ external int c_upb_tree_child(int viewportPtr, int handle, int index);
 )
 external int c_upb_tree_parent(int viewportPtr, int handle);
 
+/// The node whose text-color transition (STATE_SEMANTICS.md §17.3) animates
+/// `handle`'s color: `handle`, an ancestor it inherits its color from, or `-1`
+/// when none (`UpbNodeTree::text_color_transition_source`).
+@ffi.Native<ffi.Int64 Function(ffi.Int64, ffi.Int64)>(
+  symbol: 'c_upb_tree_text_color_transition_source',
+  isLeaf: true,
+)
+external int c_upb_tree_text_color_transition_source(
+  int viewportPtr,
+  int handle,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Int64, ffi.Int64)>(
   symbol: 'c_upb_tree_index_in_parent',
   isLeaf: true,

@@ -220,21 +220,6 @@ pub fn lower_swiftui_modifiers(
     out
 }
 
-/// Drops the `color` entry `apply_motion_steps` adds to a view's `transition`: only a `Text`
-/// animates its color natively (STATE_SEMANTICS.md §17.3), so any other view keeps the web and
-/// native clients alike.
-pub fn drop_text_color_transition(modi: &mut LoweredModifier) {
-    let Some(idx) = modi.styles.iter().position(|(k, _)| k == "transition") else { return };
-    let inner = modi.styles[idx].1.trim_matches('\'').to_string();
-    let kept: Vec<&str> =
-        inner.split(", ").filter(|e| e.split_whitespace().next() != Some("color")).collect();
-    if kept.is_empty() {
-        modi.styles.remove(idx);
-    } else {
-        modi.styles[idx].1 = format!("'{}'", kept.join(", "));
-    }
-}
-
 /// `.animation(_:value:)` and `.transition(_:)` as declarative transitions (STATE_SEMANTICS.md
 /// §17, §30): the view's paint properties animate on change with the animation's timing, and a
 /// transition's insertion / removal become its `enterFrom` / `exitTo`, timed by the view's
@@ -269,8 +254,7 @@ fn apply_motion_steps(
         for p in ANIMATED_PROPERTIES {
             push(out, m.css_entry(p));
         }
-        // A view that sets its own text color animates it too (§17.3). Only a `Text` keeps the
-        // track (`drop_text_color_transition`): native clients animate a text's own color.
+        // A view that sets a text color animates it too, on the texts that inherit it (§17.3).
         if steps.iter().any(|s| matches!(s.name, "foregroundColor" | "foregroundStyle")) {
             push(out, m.css_entry("color"));
         }

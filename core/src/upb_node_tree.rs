@@ -434,6 +434,9 @@ pub struct UpbNodeTree {
     /// guaranteed to cancel the increment exactly, even if `estimated_bytes()`
     /// changes its formula or the tree is reshaped by `attach_sub_layout`.
     accounted_bytes: u64,
+    /// Whether any node has a `TEXT_COLOR` transition track (§17.3), computed on first use: gates
+    /// [`Self::text_color_transition_source`] so texts pay nothing on screens without one.
+    text_color_tracks: std::sync::OnceLock<bool>,
 }
 
 /// Global counter of rejected oversize layout payloads across FFI boundaries.
@@ -634,6 +637,7 @@ impl UpbNodeTree {
             aux_slots: 0,
             archetype_id: 0,
             accounted_bytes: 0,
+            text_color_tracks: std::sync::OnceLock::new(),
         };
         tree.reindex();
         tree
@@ -670,6 +674,7 @@ impl UpbNodeTree {
             aux_slots: self.aux_slots,
             archetype_id: self.archetype_id,
             accounted_bytes: 0,
+            text_color_tracks: std::sync::OnceLock::new(),
         }
     }
 

@@ -1551,6 +1551,13 @@ final class _NodeWidgetState extends State<NodeWidget> {
         restingTransform: boxStyle.transform,
         borderRadius: boxStyle.borderRadius,
         restingDecoration: handOffStaticDecToAnim ? boxStyle.decoration : null,
+        // The base color (not a hover / pressed one), as Android and iOS.
+        restingTextColor: _restingTextColor(
+          vp,
+          node,
+          dark: isDark,
+          highContrast: isHighContrast,
+        ),
         child: current,
       );
     }
@@ -2807,8 +2814,8 @@ final class _NodeWidgetState extends State<NodeWidget> {
         softWrap: typo.softWrap,
         locale: typo.style.locale,
       );
-      // A `color` transition track animates changes of the text's own color
-      // (§17.3).
+      // A `color` transition track (the text's, or that of the ancestor it
+      // inherits its color from) animates the color it draws (§17.3).
       final baseColor = typo.style.color;
       final colorTiming = baseColor == null
           ? null
@@ -11114,4 +11121,20 @@ final class _SvgHitRegionsOverlay extends StatelessWidget {
       },
     );
   }
+}
+
+/// The text color (CSS `color`) [node] sets, or `null` (§17.3).
+Color? _restingTextColor(
+  int vp,
+  UpbNode node, {
+  required bool dark,
+  required bool highContrast,
+}) {
+  if (node.hasLayoutStyleTextStyleColorArgb(vp)) {
+    return Color(node.layoutStyleTextStyleColorArgb(vp));
+  }
+  final token = node.layoutStyleTextStyleColorTokenKey(vp);
+  return token.isEmpty
+      ? null
+      : resolveAetherTokenColor(token, dark: dark, highContrast: highContrast);
 }

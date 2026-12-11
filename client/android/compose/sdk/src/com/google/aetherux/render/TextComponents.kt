@@ -912,11 +912,12 @@ internal inline fun RenderTextNode(
   // `ital` / `slnt` axes unless FastText draws the node (both RenderFastTextNode calls below; it
   // hit-tests and draws those). It skips the FastText and plain BasicText paths below.
   val richSpans = if (hasSpansOrCoalesced) node.packedTextSpans(vp) else null
-  // A `color` transition track (§17.3) animates the text's own color, so the text skips both
-  // FastText paths (they pack the color into the typography key, which would re-shape per frame)
-  // and draws with BasicText below.
-  val textColorAnimated =
-    (renderFlags and RENDER_FLAG_HAS_ANIMATION) != 0L && hasTextColorTransition(node, vp)
+  // A `color` transition track (§17.3) -- the text's own, or that of the ancestor it inherits its
+  // color from -- animates the color the text draws, so the text skips both FastText paths (they
+  // pack the color into the typography key, which would re-shape per frame) and draws with
+  // BasicText below.
+  val textColorSource = node.textColorTransitionSource(vp)
+  val textColorAnimated = textColorSource != null
   val fastTextDraws =
     !textColorAnimated && useBasicText && PerfFlags.fastText && effectiveLocaleList == null
   val isRichText =
@@ -1124,8 +1125,10 @@ internal inline fun RenderTextNode(
       })
       ?: inheritedInteractionColor
       ?: Color.Unspecified
-  // A `color` transition track animates changes of the text's own color (§17.3).
-  val colorVal = if (textColorAnimated) animatedTextColor(node, vp, colorValRaw) else colorValRaw
+  // A `color` transition track (the text's, or an ancestor's it inherits from) animates it (§17.3).
+  val colorVal =
+    if (textColorSource != null) animatedTextColor(node, textColorSource, vp, colorValRaw)
+    else colorValRaw
 
   val fontWeightVal =
     if (lean) {

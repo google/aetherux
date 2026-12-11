@@ -1075,11 +1075,15 @@ tracks, one track per scalar axis.
    in the units of the matching style: `OPACITY` (0..1), `TRANSLATION_X/Y`
    (dp), `SCALE`, `SCALE_X/Y` (factor), `ROTATION_DEG` (degrees),
    `BACKGROUND_COLOR` and `TEXT_COLOR` (color; change transitions only,
-   `enter_from` / `exit_to` do not apply; `TEXT_COLOR` animates the color a
-   text node draws, CSS `color`: its own, or a hovered / pressed one that
-   reaches it. Native clients animate it only on the text node that owns the
-   track; on the web CSS `color` inherits, so a track on a container also
-   animates its descendants' text, and authors put it on the text), and `BOUNDS_*` (dp,
+   `enter_from` / `exit_to` do not apply; `TEXT_COLOR` animates CSS `color`:
+   the color a text node draws, its own or a hovered / pressed one that
+   reaches it. As CSS `color` inheritance does, a track also animates the
+   text nodes below it that inherit their color through it: their own color
+   unset, and the track's node at or below the nearest ancestor setting a
+   color. A variant button resets the color its label inherits, so an outer
+   track stops there. Natively only `TEXT` nodes follow an ancestor's track
+   (an input's text, icons, list markers, and colors baked into inline runs
+   change at once)), and `BOUNDS_*` (dp,
    item 7). The **resting value** is what the node shows without the
    transition: its resolved `layout_style` (opacity, transform, background,
    text color) or, for `BOUNDS_*`, its
@@ -1123,9 +1127,9 @@ tracks, one track per scalar axis.
    change that arrives while a batch is running joins it: only the joined
    batch's end dispatches. `$event.phase` is `"mount"`, `"change"` or
    `"unmount"` (the phase that started the latest track of the batch).
-   `TEXT_COLOR` tracks are not part of the batch on native clients (a
-   color-only change dispatches nothing there), while the web counts their
-   `transitionend`; don't chain commands on a text-color transition.
+   A `BACKGROUND_COLOR` or `TEXT_COLOR` track joins a batch when the color
+   the node's style resolves to changes (its base color: a hover / pressed
+   color change animates but joins no batch natively).
 6. **Reduced motion.** Under the platform's reduced-motion setting durations
    are 0 (presented values jump to their targets), and completion still
    dispatches, on the next frame, so command chains never stall.

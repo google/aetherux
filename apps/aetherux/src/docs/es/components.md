@@ -253,9 +253,9 @@ compila en las mismas pistas de transición:
     en Compose, `.animation(_:value:)` en SwiftUI, o `AnimatedOpacity`,
     `AnimatedScale`, `AnimatedRotation`, `AnimatedSlide`, `AnimatedSize` y
     `AnimatedContainer` (`duration:`, `curve:`) en Flutter. La opacidad, la
-    transformación, el color de fondo, el color del texto (`color`, en el propio
-    texto), el ancho y la altura se animan por propiedad; las demás propiedades
-    usan la duración del nodo.
+    transformación, el color de fondo, el color del texto (`color`, que también
+    llega a los textos que lo heredan), el ancho y la altura se animan por
+    propiedad; las demás propiedades usan la duración del nodo.
 *   **Entradas y salidas**: `enterFrom={{ opacity: 0, transform: 'translateY(16px)' }}`
     y `exitTo={{ opacity: 0 }}` en un elemento JSX que se renderiza con una
     condición, `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`

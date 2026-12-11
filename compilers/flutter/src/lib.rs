@@ -3777,7 +3777,7 @@ class _LabelState extends State<Label> {
     }
 
     #[test]
-    fn animated_default_text_style_over_a_container_warns_and_keeps_no_track() {
+    fn animated_default_text_style_over_a_container_animates_its_texts() {
         let src = r#"
 import 'package:flutter/material.dart';
 
@@ -3800,31 +3800,9 @@ class _LabelState extends State<Label> {
   }
 }
 "#;
-        let mut sink = DartDiagnosticSink::new();
-        let tsx = transpile_dart_str_to_tsx(
-            src,
-            Path::new("Label.dart"),
-            &DartCompileOptions::default(),
-            &mut sink,
-        )
-        .expect("lowers")
-        .tsx_source;
-        // Native clients animate a text's own color only (§17.3).
-        assert!(!tsx.contains("color 200ms"), "{tsx}");
-        let mut sink = DartDiagnosticSink::new();
-        let _ = compile_dart_str(
-            src,
-            Path::new("Label.dart"),
-            &DartCompileOptions::default(),
-            &mut sink,
-        );
-        assert!(
-            sink.diagnostics()
-                .iter()
-                .any(|d| d.code == "AE2002" && d.message.contains("`Text` child only")),
-            "{:?}",
-            sink.diagnostics()
-        );
+        // The texts that inherit the row's color animate it (§17.3).
+        let tsx = tsx_of_clean(src);
+        assert!(tsx.contains("color 200ms"), "{tsx}");
     }
 
     #[test]

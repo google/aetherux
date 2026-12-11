@@ -943,7 +943,9 @@ extension NodeRenderer {
       width: txProps.contains(.translationX) ? 0.0 : activeTranslationFraction.width,
       height: txProps.contains(.translationY) ? 0.0 : activeTranslationFraction.height)
     let onTransitionComplete: ((String) -> Void)? = {
-      guard !transitionTracks.isEmpty || bgTransition != nil,
+      guard
+        !transitionTracks.isEmpty || bgTransition != nil
+          || allAnimTracks.contains(where: { $0.isTransition && $0.propertyCode == 13 }),
         (flags & RENDER_FLAG_HAS_ACTIONS) != 0,
         let act = node.protoAction(forTrigger: "onTransitionComplete", vp: vp)
           ?? node.protoAction(forTrigger: "onTransitionEnd", vp: vp)
@@ -974,6 +976,31 @@ extension NodeRenderer {
     let bgTransitionColor: Color? = {
       guard bgTransition != nil, case .color(let c) = background else { return nil }
       return c
+    }()
+    // Color change tracks join the completion batch (§17.5): `TransitionModifier` times their
+    // changes, while the colors themselves animate on the background and the text.
+    let completionColorTracks: [TransitionTrackSpec] =
+      onTransitionComplete == nil
+      ? []
+      : TransitionTrackSpec.colorTracks(
+        allAnimTracks,
+        animationDurationMs: node.animationDurationMsVal(vp: vp) ?? 0,
+        animationDelayMs: node.animationDelayMsVal(vp: vp) ?? 0,
+        animationCurve: node.animationCurveStr(vp: vp) ?? "",
+        transitionDurationMs: Int(node.transitionDurationMsVal(vp: vp)),
+        animationSpring: node.animationSpringFields(vp: vp))
+    let modifierTracks = transitionTracks + completionColorTracks
+    let modifierResting: TransitionValues = {
+      var r = transitionResting
+      for t in completionColorTracks {
+        if t.property == .bgColor {
+          r.bgColorKey = TransitionValues.colorKey(bgTransitionColor)
+        } else {
+          r.textColorKey = TransitionValues.colorKey(
+            node.textColorVal(vp: vp, viewportState: viewportState))
+        }
+      }
+      return r
     }()
     let usesTransform =
       hasAnimTracks || hasInteractionStyles || transitionAnimation != nil || renderedOpacity != 1.0
@@ -1104,10 +1131,10 @@ extension NodeRenderer {
         .concat(TransitionAnimationModifier(animation: transitionAnimation, value: activeScaleX))
       )
       .gated(
-        !transitionTracks.isEmpty,
+        !modifierTracks.isEmpty,
         TransitionModifier(
-          tracks: transitionTracks,
-          resting: transitionResting,
+          tracks: modifierTracks,
+          resting: modifierResting,
           anchor: activeTransformOrigin.unit,
           isExiting: isExiting,
           onUnmountFinished: onUnmountFinished,

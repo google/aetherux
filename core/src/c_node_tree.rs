@@ -302,6 +302,17 @@ pub unsafe extern "C" fn c_upb_tree_takes_text_color_from(
     with_tree(viewport_ptr, |t| u8::from(t.takes_text_color_from(handle, ancestor))).unwrap_or(0)
 }
 
+/// The node whose text-color transition animates `handle`'s color
+/// (`UpbNodeTree::text_color_transition_source`, §17.3): `handle`, an ancestor it inherits its
+/// color from, or `-1` when none.
+#[no_mangle]
+pub unsafe extern "C" fn c_upb_tree_text_color_transition_source(
+    viewport_ptr: i64,
+    handle: i64,
+) -> i64 {
+    with_tree(viewport_ptr, |t| t.text_color_transition_source(handle).unwrap_or(-1)).unwrap_or(-1)
+}
+
 /// `FLAT_REASON_*` bits of `handle`'s whole subtree (`UpbNodeTree::subtree_flat_reasons`), or 0
 /// when stale.
 #[no_mangle]
