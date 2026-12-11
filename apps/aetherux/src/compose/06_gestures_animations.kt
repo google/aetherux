@@ -55,8 +55,10 @@ fun GesturesAnimationsScreen() {
     var snapIdx by remember { mutableIntStateOf(0) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var zoomAngle by remember { mutableFloatStateOf(0f) }
-    var sheetOpen by remember { mutableStateOf(false) }
+    var bottomSheetOpen by remember { mutableStateOf(false) }
     var sheetDetent by remember { mutableIntStateOf(0) }
+    var minPrice by remember { mutableFloatStateOf(80f) }
+    var maxPrice by remember { mutableFloatStateOf(320f) }
 
     Column(modifier = Modifier.weight(1.0f).verticalScroll(rememberScrollState())) {
       Column(
@@ -304,7 +306,7 @@ fun GesturesAnimationsScreen() {
                 Modifier.id("snap_card")
                   .size(width = 96.dp, height = 52.dp)
                   .background(AetherTheme.colors.primary, RoundedCornerShape(26.dp))
-                  .offset(x = snapX.dp, y = 0.dp)
+                  .transform("translate(${snapX}px, 0px)")
                   .dragBounds(minX = 0f, maxX = 200f)
                   .snapPoints(x = listOf(0f, 100f, 200f), indexKey = "snapIdx")
                   .releaseSpring(spring())
@@ -323,7 +325,6 @@ fun GesturesAnimationsScreen() {
             color = AetherTheme.colors.primary,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
             modifier = Modifier.id("snap_stop_label"),
           )
         }
@@ -352,11 +353,7 @@ fun GesturesAnimationsScreen() {
                 .size(width = 140.dp, height = 90.dp)
                 .background(AetherTheme.colors.surfaceSubtle, RoundedCornerShape(12.dp))
                 .border(2.dp, AetherTheme.colors.primary, RoundedCornerShape(12.dp))
-                .graphicsLayer {
-                  scaleX = zoomScale
-                  scaleY = zoomScale
-                  rotationZ = zoomAngle
-                }
+                .scale(zoomScale)
                 .pointerInput(Unit) {
                   detectTransformGestures { _, _, zoom, rotation ->
                     zoomScale = (zoomScale * zoom).coerceIn(0.5f, 3f)
@@ -372,7 +369,7 @@ fun GesturesAnimationsScreen() {
             )
           }
           Text(
-            text = "Scale: ${(zoomScale * 100f).roundToInt()}% · Angle: ${zoomAngle.roundToInt()}°",
+            text = "Scale: $zoomScale",
             color = AetherTheme.colors.primary,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
@@ -403,11 +400,41 @@ fun GesturesAnimationsScreen() {
             fontSize = 12.sp,
             modifier = Modifier.paragraph(),
           )
-          Button(onClick = { sheetOpen = true }) { Text(text = "Open detent sheet") }
+          Row { Button(onClick = { bottomSheetOpen = true }) { Text(text = "Open detent sheet") } }
         }
 
-        if (sheetOpen) {
-          ModalBottomSheet(onDismissRequest = { sheetOpen = false }) {
+        // Section 7: Price-Range Filter
+        Column(
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier =
+            Modifier.padding(16.dp)
+              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+        ) {
+          Text(text = "Price-range filter", modifier = Modifier.a11yHeadingLevel(3))
+          Text(
+            text = "Drag both thumbs on one track with a minimum separation of $40.",
+            color = AetherTheme.colors.textMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
+          )
+          Slider(
+            value = minPrice,
+            onValueChange = { minPrice = it },
+            valueRange = 0f..500f,
+            modifier = Modifier.id("price_range"),
+          )
+          Text(
+            text = "Min: $$minPrice",
+            color = AetherTheme.colors.primary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.id("price_range_label"),
+          )
+        }
+
+        if (bottomSheetOpen) {
+          ModalBottomSheet(onDismissRequest = { bottomSheetOpen = false }) {
             Column(
               verticalArrangement = Arrangement.spacedBy(12.dp),
               modifier = Modifier.padding(16.dp),
@@ -424,7 +451,7 @@ fun GesturesAnimationsScreen() {
                 Button(onClick = { sheetDetent = 1 }) { Text(text = "Half") }
                 Button(onClick = { sheetDetent = 2 }) { Text(text = "Full") }
               }
-              Button(onClick = { sheetOpen = false }) { Text(text = "Close") }
+              Button(onClick = { bottomSheetOpen = false }) { Text(text = "Close") }
             }
           }
         }

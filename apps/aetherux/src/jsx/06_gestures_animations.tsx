@@ -36,8 +36,10 @@ export default function GesturesAnimations(props: any) {
   const [snapIdx, setSnapIdx] = useState(0);
   const [zoomScale, setZoomScale] = useState(1);
   const [zoomAngle, setZoomAngle] = useState(0);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [bottomSheetOpen, setBottomSheetOpen] = useState(false);
   const [sheetDetent, setSheetDetent] = useState(0);
+  const [minPrice, setMinPrice] = useState(80);
+  const [maxPrice, setMaxPrice] = useState(320);
 
   const handleCardDrop = (targetIdx: number) => {
     if (draggedIdx >= 0 && draggedIdx !== targetIdx) {
@@ -329,7 +331,7 @@ export default function GesturesAnimations(props: any) {
                       borderRadius: 26,
                       alignItems: 'center',
                       justifyContent: 'center',
-                      transform: `translate(${snapX || 0}px, 0px)`,
+                      transform: `translate(${snapX}px, 0px)`,
                       transition: 'transform spring',
                     }}
                     onDrag={(dx: number) => setSnapX(dx)}
@@ -352,7 +354,6 @@ export default function GesturesAnimations(props: any) {
                   style={{
                     fontSize: 'var(--text-xs)',
                     fontWeight: 'bold',
-                    textAlign: 'center',
                     color: 'var(--color-primary)',
                   }}>
                   {'Snap Stop: ' + snapIdx}
@@ -390,15 +391,14 @@ export default function GesturesAnimations(props: any) {
                     border: '2px solid var(--color-primary)',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    transform: `scale(${zoomScale || 1}) rotate(${zoomAngle || 0}deg)`,
+                    transform: `scale(${zoomScale})`,
                   }}
                   onPinch={(s: number) => setZoomScale(s)}
                   minScale={0.5}
                   maxScale={3}
                   onRotate={(deg: number) => setZoomAngle(deg)}
                   minRotation={-45}
-                  maxRotation={45}
-                  onPinchEnd={(e: any) => setZoomScale(e.scale)}>
+                  maxRotation={45}>
                   <span
                     style={{
                       fontSize: 'var(--text-sm)',
@@ -415,20 +415,16 @@ export default function GesturesAnimations(props: any) {
                     fontWeight: 'bold',
                     color: 'var(--color-primary)',
                   }}>
-                  {'Scale: ' +
-                    Math.round((zoomScale || 1) * 100) +
-                    '% · Angle: ' +
-                    Math.round(zoomAngle || 0) +
-                    '°'}
+                  {'Scale: ' + zoomScale}
                 </span>
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
                   onClick={() => {
                     setZoomScale(1);
                     setZoomAngle(0);
                   }}>
                   Reset transform
-                </button>
+                </Button>
               </VStack>
             </div>
 
@@ -451,15 +447,58 @@ export default function GesturesAnimations(props: any) {
                   Open a platform-native bottom sheet with peek, half, and full
                   detents.
                 </p>
-                <button type="button" onClick={() => setSheetOpen(true)}>
+                <Button
+                  variant="primary"
+                  style={{alignSelf: 'flex-start'}}
+                  onClick={() => setBottomSheetOpen(true)}>
                   Open detent sheet
-                </button>
+                </Button>
+              </VStack>
+            </div>
+
+            {/* Section 7: Price-Range Filter */}
+            <div
+              style={{
+                padding: 16,
+                backgroundColor: 'var(--color-surface)',
+                border: '1px solid var(--color-border)',
+                borderRadius: 12,
+              }}>
+              <VStack style={{gap: 12}}>
+                <h3>Price-range filter</h3>
+                <p
+                  style={{
+                    fontSize: 'var(--text-xs)',
+                    color: 'var(--color-text-muted)',
+                    margin: 0,
+                  }}>
+                  Drag both thumbs on one track with a minimum separation of
+                  $40.
+                </p>
+                <Slider
+                  id="price_range"
+                  value={minPrice}
+                  inputStateKey="minPrice"
+                  rangeEndKey="maxPrice"
+                  min={0}
+                  max={500}
+                  step={10}
+                  minDistance={40}
+                />
+                <span
+                  id="price_range_label"
+                  style={{
+                    fontSize: 'var(--text-xs)',
+                    fontWeight: 'bold',
+                    color: 'var(--color-primary)',
+                  }}>
+                  {'Min: $' + minPrice}
+                </span>
               </VStack>
             </div>
 
             <BottomSheet
-              open={sheetOpen}
-              onClose={() => setSheetOpen(false)}
+              open={bottomSheetOpen}
               detents={[0.35, 0.7, 1]}
               detentKey="sheetDetent"
               backgroundInteractionUpTo={0}>
@@ -474,19 +513,21 @@ export default function GesturesAnimations(props: any) {
                   {'Active detent index: ' + sheetDetent}
                 </p>
                 <HStack style={{gap: 8}}>
-                  <button type="button" onClick={() => setSheetDetent(0)}>
+                  <Button variant="primary" onClick={() => setSheetDetent(0)}>
                     Peek
-                  </button>
-                  <button type="button" onClick={() => setSheetDetent(1)}>
+                  </Button>
+                  <Button variant="primary" onClick={() => setSheetDetent(1)}>
                     Half
-                  </button>
-                  <button type="button" onClick={() => setSheetDetent(2)}>
+                  </Button>
+                  <Button variant="primary" onClick={() => setSheetDetent(2)}>
                     Full
-                  </button>
+                  </Button>
                 </HStack>
-                <button type="button" onClick={() => setSheetOpen(false)}>
+                <Button
+                  variant="primary"
+                  onClick={() => setBottomSheetOpen(false)}>
                   Close
-                </button>
+                </Button>
               </VStack>
             </BottomSheet>
           </VStack>

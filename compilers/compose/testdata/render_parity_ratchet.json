@@ -10,6 +10,7 @@
     "behavior.binding.extra_in_other": 1
   },
   "06_gestures_animations": {
+    "behavior.action.extra_in_other": 1,
     "behavior.action.mismatch": 1,
     "behavior.binding.mismatch": 2
   },

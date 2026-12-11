@@ -33,8 +33,10 @@ struct GesturesAnimationsScreen: View {
   @State private var snapIdx = 0
   @State private var zoomScale: Double = 1
   @State private var zoomAngle: Double = 0
-  @State private var sheetOpen = false
+  @State private var bottomSheetOpen = false
   @State private var sheetDetent = 0
+  @State private var minPrice: Double = 80
+  @State private var maxPrice: Double = 320
 
   func handleCardDrop(_ targetIdx: Int) {
     if draggedIdx >= 0 && draggedIdx != targetIdx {
@@ -231,8 +233,8 @@ struct GesturesAnimationsScreen: View {
                 .snapPoints(x: [0, 100, 200], indexKey: "snapIdx")
                 .releaseSpring(.smooth)
               }
-              .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 60, alignment: .leading)
               .padding(4)
+              .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 60, alignment: .leading)
               .background(AetherTheme.colors.surfaceSubtle)
               .clipShape(RoundedRectangle(cornerRadius: 30))
 
@@ -266,7 +268,6 @@ struct GesturesAnimationsScreen: View {
                   .stroke(AetherTheme.colors.primary, lineWidth: 2)
               )
               .scaleEffect(zoomScale)
-              .rotationEffect(.degrees(zoomAngle))
               .id("pinch_surface")
               .gesture(
                 MagnifyGesture().onChanged { value in
@@ -279,7 +280,7 @@ struct GesturesAnimationsScreen: View {
                 }
               )
 
-              Text("Scale: \(Int((zoomScale * 100).rounded()))% · Angle: \(Int(zoomAngle.rounded()))°")
+              Text("Scale: \(zoomScale)")
                 .font(.caption.bold())
                 .foregroundStyle(AetherTheme.colors.primary)
                 .id("pinch_label")
@@ -288,6 +289,7 @@ struct GesturesAnimationsScreen: View {
                 zoomScale = 1
                 zoomAngle = 0
               }
+              .buttonStyle(.borderedProminent)
             }
           }
 
@@ -302,11 +304,12 @@ struct GesturesAnimationsScreen: View {
                 .lineSpacing(AetherTheme.leading.normal)
 
               Button("Open detent sheet") {
-                sheetOpen = true
+                bottomSheetOpen = true
               }
+              .buttonStyle(.borderedProminent)
             }
           }
-          .sheet(isPresented: $sheetOpen) {
+          .sheet(isPresented: $bottomSheetOpen) {
             VStack(alignment: .leading, spacing: 12) {
               Text("Place details")
                 .accessibilityHeading(.h3)
@@ -314,14 +317,34 @@ struct GesturesAnimationsScreen: View {
                 .font(.subheadline)
                 .foregroundStyle(AetherTheme.colors.textMuted)
               HStack(spacing: 8) {
-                Button("Peek") { sheetDetent = 0 }
-                Button("Half") { sheetDetent = 1 }
-                Button("Full") { sheetDetent = 2 }
+                Button("Peek") { sheetDetent = 0 }.buttonStyle(.borderedProminent)
+                Button("Half") { sheetDetent = 1 }.buttonStyle(.borderedProminent)
+                Button("Full") { sheetDetent = 2 }.buttonStyle(.borderedProminent)
               }
-              Button("Close") { sheetOpen = false }
+              Button("Close") { bottomSheetOpen = false }.buttonStyle(.borderedProminent)
             }
             .padding(16)
             .presentationDetents([.fraction(0.35), .fraction(0.7), .large])
+          }
+
+          TutorialCard {
+            VStack(alignment: .leading, spacing: 12) {
+              Text("Price-range filter")
+                .accessibilityHeading(.h3)
+
+              Text("Drag both thumbs on one track with a minimum separation of $40.")
+                .font(.caption)
+                .foregroundStyle(AetherTheme.colors.textMuted)
+                .lineSpacing(AetherTheme.leading.normal)
+
+              Slider(value: $minPrice, in: 0...500, step: 10)
+                .id("price_range")
+
+              Text("Min: $\(minPrice)")
+                .font(.caption.bold())
+                .foregroundStyle(AetherTheme.colors.primary)
+                .id("price_range_label")
+            }
           }
         }
         .padding(16)

@@ -11,7 +11,7 @@ aetherux/jsx/02_interactive_states  trusted=true  trusted_elsewhere=false  plugi
 aetherux/jsx/03_design_tokens_theming  trusted=true  trusted_elsewhere=false  plugins=-  shell=5366  route_js=940  sandbox_js=0  css=1480  fragments=0  page=11967  page_hash=a873411305504952
 aetherux/jsx/04_navigation_routing  trusted=true  trusted_elsewhere=false  plugins=-  shell=3823  route_js=372  sandbox_js=0  css=1400  fragments=0  page=9633  page_hash=3c662264fd1804da
 aetherux/jsx/05_scroll_repeating_feeds  trusted=true  trusted_elsewhere=false  plugins=-  shell=4732  route_js=449  sandbox_js=0  css=1794  fragments=0  page=11136  page_hash=eccd19d4815768a3
-aetherux/jsx/06_gestures_animations  trusted=true  trusted_elsewhere=false  plugins=-  shell=5688  route_js=4259  sandbox_js=0  css=1812  fragments=0  page=16054  page_hash=5b934b0922a503bf
+aetherux/jsx/06_gestures_animations  trusted=true  trusted_elsewhere=false  plugins=overlays  shell=12321  route_js=5176  sandbox_js=0  css=2666  fragments=0  page=24858  page_hash=0f530596037fb420
 aetherux/jsx/07_vector_canvas  trusted=true  trusted_elsewhere=false  plugins=canvas2d  shell=5863  route_js=2881  sandbox_js=0  css=1212  fragments=0  page=14206  page_hash=00ce0f037cda67b1
 aetherux/jsx/08_rich_third_party_views  trusted=true  trusted_elsewhere=false  plugins=iframe,media  shell=4858  route_js=0  sandbox_js=0  css=1285  fragments=0  page=10247  page_hash=65c0c10b34a52f3c
 aetherux/jsx/09_todomvc  trusted=true  trusted_elsewhere=false  plugins=-  shell=7339  route_js=4964  sandbox_js=0  css=1509  fragments=0  page=18141  page_hash=0b2373fe66eda13a

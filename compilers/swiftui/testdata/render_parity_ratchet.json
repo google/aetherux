@@ -8,6 +8,7 @@
   "04_navigation_routing": {},
   "05_scroll_repeating_feeds": {},
   "06_gestures_animations": {
+    "behavior.action.extra_in_other": 1,
     "behavior.binding.equivalent": 2,
     "behavior.binding.mismatch": 2,
     "render.text.y": 2
