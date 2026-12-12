@@ -706,3 +706,41 @@ fn a4_gestures_transforms_and_spinners() {
         assert_eq!(reasons(&tree, "card"), reason, "case {index}");
     }
 }
+
+/// A list item whose text takes its color from an ancestor's `TEXT_COLOR` transition (§17.3)
+/// is `FLAT_COMPOSE`: the flat canvas would draw the text at one color and the transition snap.
+#[test]
+fn an_item_inheriting_a_color_transition_is_compose() {
+    let track = || {
+        let mut anim = layout_proto::AnimationConfig::new();
+        let mut t = layout_proto::AnimationTrack::new();
+        t.set_property(layout_proto::AnimatedPropertyType::AnimatedPropertyTextColor);
+        t.set_transition_on_change(true);
+        t.set_duration_ms(200);
+        anim.tracks_mut().push(t);
+        anim
+    };
+    let colored = |mut n: UINode, argb: u32| {
+        n.layout_style_mut().text_style_mut().color_mut().set_argb(argb);
+        n
+    };
+    let mut screen = colored(
+        node(
+            "screen",
+            NodeType::Box,
+            vec![pure_card("inherits"), colored(pure_card("own"), 0xFF00_00FF)],
+        ),
+        0xFFFF_0000,
+    );
+    screen.set_animation(track());
+    let tree = tree_of(screen);
+    assert_eq!(mode(&tree, "inherits"), FLAT_COMPOSE);
+    assert_ne!(reasons(&tree, "inherits") & FLAT_REASON_ANIMATION, 0);
+    // An item that sets its own color draws it without the ancestor's transition.
+    assert_ne!(mode(&tree, "own"), FLAT_COMPOSE);
+
+    // Without the track the same item stays flat.
+    let plain =
+        tree_of(colored(node("screen", NodeType::Box, vec![pure_card("inherits")]), 0xFFFF_0000));
+    assert_ne!(mode(&plain, "inherits"), FLAT_COMPOSE);
+}

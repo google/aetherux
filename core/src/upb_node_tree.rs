@@ -1706,13 +1706,29 @@ impl UpbNodeTree {
 
     /// Flat-canvas mode of `handle`'s whole subtree: `FLAT_PURE`, `FLAT_HYBRID`, or
     /// `FLAT_COMPOSE`. A handle that does not resolve reads as `FLAT_COMPOSE`, so a stale
-    /// handle can never select the flat path.
+    /// handle can never select the flat path. A subtree whose color comes from an ancestor's
+    /// `TEXT_COLOR` transition ([`Self::inherits_color_transition`]) is `FLAT_COMPOSE` too: the
+    /// flat canvas draws its text at one color, so the transition would snap.
     #[inline]
     pub fn subtree_flat_mode(&self, handle: NodeHandle) -> u8 {
         match self.index_of(handle) {
-            Some(index) => self.slot_flat[index].subtree & FLAT_MODE_MASK,
+            Some(index) => {
+                let mode = self.slot_flat[index].subtree & FLAT_MODE_MASK;
+                if mode != FLAT_COMPOSE && self.inherits_color_transition(handle) {
+                    FLAT_COMPOSE
+                } else {
+                    mode
+                }
+            }
             None => FLAT_COMPOSE,
         }
+    }
+
+    /// Whether the subtree at `handle` takes its text color from an ancestor's `TEXT_COLOR`
+    /// transition (STATE_SEMANTICS.md §17.3): its own color unset and that ancestor animating
+    /// it. Free on a screen without color transitions (the source walk's per-tree gate).
+    fn inherits_color_transition(&self, handle: NodeHandle) -> bool {
+        self.text_color_transition_source(handle).is_some_and(|source| source != handle)
     }
 
     /// `FLAT_REASON_*` bits of `handle`'s whole subtree (the OR over every live node in it),
@@ -1728,7 +1744,12 @@ impl UpbNodeTree {
                 } else {
                     0
                 };
-                flat.subtree_reasons | downgraded
+                let inherited = if self.inherits_color_transition(handle) {
+                    FLAT_REASON_ANIMATION
+                } else {
+                    0
+                };
+                flat.subtree_reasons | downgraded | inherited
             }
             None => 0,
         }
