@@ -29,12 +29,14 @@ tagging.
 
 *   **Breaking:** the SwiftUI client (and the React Native binding, which embeds
     it) requires iOS 18 / macOS 15, up from iOS 16 / macOS 13. The Flutter
-    client keeps its own floor. Removed with the iOS 16–17 fallbacks:
-    collapsing headers settle on the scroll phase instead of a 200 ms rest;
-    pinch and rotate attach through `UIGestureRecognizerRepresentable` only
-    (the window-level overlay, which accepted touches by bounds, is gone);
-    scroll transitions and snapping no longer draw the identity or skip
-    snapping; scroll start / end come from the scroll phase.
+    client keeps its own floor. The iOS 16–17 fallbacks are gone: collapsing
+    headers always settle on the scroll phase (no 200 ms rest), pinch and
+    rotate always attach through `UIGestureRecognizerRepresentable` (no
+    window-level overlay that accepted touches by bounds), and scroll
+    transitions, snapping and scroll start / end always use SwiftUI's own
+    APIs. Behavior on iOS 18 is unchanged. Apps that compile the SDK sources
+    (scaffolded Xcode projects, generated Swift packages, the React Native
+    example) now target iOS 18.
 
 ### Added
 

@@ -1858,7 +1858,7 @@ def stage_ios_xcodeproj(
 \t\t\t\t\t"$(inherited)",
 \t\t\t\t\t"$(SRCROOT)/SDK/aether_client_core_sharedFFI/include",
 \t\t\t\t);
-\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 16.0;
+\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 18.0;
 \t\t\t\tONLY_ACTIVE_ARCH = YES;
 \t\t\t\tSDKROOT = iphoneos;
 \t\t\t\tSWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -1881,7 +1881,7 @@ def stage_ios_xcodeproj(
 \t\t\t\t\t"$(inherited)",
 \t\t\t\t\t"$(SRCROOT)/SDK/aether_client_core_sharedFFI/include",
 \t\t\t\t);
-\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 16.0;
+\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 18.0;
 \t\t\t\tSDKROOT = iphoneos;
 \t\t\t\tSWIFT_COMPILATION_MODE = wholemodule;
 \t\t\t\tSWIFT_INCLUDE_PATHS = (

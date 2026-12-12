@@ -752,7 +752,7 @@ internal func renderAetherScrollViewNode(
         .container,
         edges: ignoreSafeAreaScrollInsets ? (isHorizontal ? .horizontal : .vertical) : []
       )
-      .onValueChange(of: "\(vp):\(context.viewportState.getRootNodeId())") { _ in
+      .onChange(of: "\(vp):\(context.viewportState.getRootNodeId())") { _ in
         proxy.scrollTo("__aether_scroll_top_sentinel__", anchor: isHorizontal ? .leading : .top)
         if !isHorizontal {
           ScrollProxyRegistry.shared.scrollFlatViewsTo(

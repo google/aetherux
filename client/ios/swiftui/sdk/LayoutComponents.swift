@@ -166,7 +166,7 @@ private struct DetailsView: View {
         }
       }
     }
-    .onValueChange(of: isOpenAttr) { newValue in
+    .onChange(of: isOpenAttr) { newValue in
       isOpen = newValue
     }
   }

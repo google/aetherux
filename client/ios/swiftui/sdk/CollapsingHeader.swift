@@ -474,7 +474,7 @@ struct CollapsingHeaderContainerView: View {
       #endif
     }
     .onAppear { configure() }
-    .onValueChange(of: key) { _ in configure() }
+    .onChange(of: key) { _ in configure() }
     .onReceive(StateChangeDrain.drain(for: context.stateStore).events) { event in
       guard !key.isEmpty, let change = event.changes.last(where: { $0.key == key }) else { return }
       model.applyExternalFraction(change.value, reduceMotion: reduceMotion)

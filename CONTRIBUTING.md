@@ -39,7 +39,7 @@ make setup
 
 `make doctor` checks for Python 3.9 or later, Rust and Cargo 1.75 or later,
 Node.js 18 or later (or `esbuild`), and optional mobile toolchains (Java 17
-JDK, Android SDK, Swift 5.9, and Flutter 3.32) needed only when compiling
+JDK, Android SDK, Xcode 16 (Swift 6 toolchain), and Flutter 3.32) needed only when compiling
 native host binaries.
 
 ## Run the tests

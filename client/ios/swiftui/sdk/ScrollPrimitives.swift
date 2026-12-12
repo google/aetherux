@@ -439,7 +439,7 @@ struct LogicalScrollRow: View {
   }
 
   /// The header follows the offset; the scroll phase returning to idle settles it.
-  private func headerOffsetChanged(_ geom: CollapsingHeaderGeometry?, proxy: ScrollViewProxy) {
+  private func headerOffsetChanged(_ geom: CollapsingHeaderGeometry?) {
     guard let link = collapsingHeader, let geom else { return }
     if viewport > 0 {
       link.model.extent = max(0, geom.contentHeight - Double(viewport))
@@ -636,7 +636,7 @@ struct LogicalScrollRow: View {
       }
       .coordinateSpace(name: space)
       .onPreferenceChange(CollapsingHeaderOffsetKey.self) { geom in
-        headerOffsetChanged(geom, proxy: proxy)
+        headerOffsetChanged(geom)
       }
       .onReceive(
         collapsingHeader?.model.$scrollRequestId.dropFirst().eraseToAnyPublisher()
@@ -660,7 +660,7 @@ struct LogicalScrollRow: View {
           let len = horizontal ? g.size.width : g.size.height
           Color.clear
             .onAppear { viewport = len }
-            .onValueChange(of: len) { viewport = $0 }
+            .onChange(of: len) { viewport = $0 }
         }
       )
       .onPreferenceChange(ScrollItemFramesKey.self) { value in

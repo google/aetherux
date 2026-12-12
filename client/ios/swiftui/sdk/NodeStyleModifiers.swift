@@ -2120,7 +2120,7 @@ struct InteractionTintModifier: ViewModifier {
   }
 }
 
-/// CSS `cursor` (`LayoutStyle.cursor`, a `CssCursor`) on iPadOS's pointer. SwiftUI (iOS 16) offers
+/// CSS `cursor` (`LayoutStyle.cursor`, a `CssCursor`) on iPadOS's pointer. SwiftUI on iOS offers
 /// no pointer shapes, only hover effects, so a cursor that says "this is interactive" -- the
 /// pointer, grab, move, copy, alias and zoom cursors -- highlights the element under the pointer,
 /// the iPadOS idiom for a clickable region; every other cursor (`auto`, `default`, `text`,

@@ -24,7 +24,7 @@ struct ScrollLinkSample: Equatable, Sendable {
 }
 
 /// The content's offset and length in the scroll view's coordinate space, reported by
-/// `ScrollLinkContentProbe` before iOS 18.
+/// `ScrollLinkContentProbe` for RTL horizontal scrolls.
 struct ScrollLinkContentKey: PreferenceKey {
   static let defaultValue: ScrollLinkSample? = nil
   static func reduce(value: inout ScrollLinkSample?, nextValue: () -> ScrollLinkSample?) {
@@ -75,9 +75,9 @@ struct ScrollLinkContentProbe: ViewModifier {
   }
 }
 
-/// Writes a scroll view's scroll-linked state (STATE_SEMANTICS.md §13): on iOS 18+ from
-/// `onScrollGeometryChange`, before that (and for RTL horizontal scrolls) from
-/// `ScrollLinkContentProbe` and the measured viewport. An RTL probe position is physical (from the
+/// Writes a scroll view's scroll-linked state (STATE_SEMANTICS.md §13): from
+/// `onScrollGeometryChange`, or for RTL horizontal scrolls from `ScrollLinkContentProbe` and the
+/// measured viewport. An RTL probe position is physical (from the
 /// left edge) and is flipped to the logical one. Values are clamped to the extent, so the bounce is
 /// never reported, and a frame that moves less than the rounding writes nothing. Never an action
 /// dispatch.
@@ -90,7 +90,7 @@ struct ScrollLinkModifier: ViewModifier {
   let physicalRtl: Bool
   let stateStore: StateStore
   let trust: RouteTrust
-  /// An RTL layout: horizontal scrolls then read the probe on every iOS version.
+  /// An RTL layout: horizontal scrolls then read the probe.
   @Environment(\.layoutDirection) private var layoutDirection
   private var rtl: Bool { layoutDirection == .rightToLeft }
   @State private var viewport: Double = 0
@@ -154,7 +154,7 @@ struct ScrollLinkModifier: ViewModifier {
                 viewport = Double(horizontal ? g.size.width : g.size.height)
                 flushProbe()
               }
-              .onValueChange(of: horizontal ? g.size.width : g.size.height) { v in
+              .onChange(of: horizontal ? g.size.width : g.size.height) { v in
                 viewport = Double(v)
                 flushProbe()
               }
@@ -164,7 +164,7 @@ struct ScrollLinkModifier: ViewModifier {
           probed = sample
           flushProbe()
         }
-        .onValueChange(of: physicalRtl) { _ in flushProbe() }
+        .onChange(of: physicalRtl) { _ in flushProbe() }
     }
   }
 }

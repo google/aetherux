@@ -841,8 +841,9 @@ no dependency array is AE1002.
   layout and the accessibility tree alone. With reduced motion
   only opacity applies. Outside a scroll view it does nothing. Android
   computes it from the node's and the scroll view's window positions in a
-  draw-phase layer; iOS uses SwiftUI's own `.scrollTransition` phase; Flutter computes it from the enclosing
-  `Scrollable`'s viewport each scroll frame; the web runs it as a CSS
+  draw-phase layer; iOS uses SwiftUI's own `.scrollTransition` phase;
+  Flutter computes it from the enclosing `Scrollable`'s viewport each scroll
+  frame; the web runs it as a CSS
   view-timeline animation (`animation-timeline: view()`, entry and exit
   ranges) where supported and draws the identity elsewhere.
   - **Sources.** SwiftUI: `.scrollTransition { content, phase in ... }` whose

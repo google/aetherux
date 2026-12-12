@@ -24,7 +24,7 @@ import Foundation
   /// The `CameraAdapter` `DeviceHardware` uses when the host installs none: `scan_qr` opens a
   /// full-screen system scanner and reports the first QR code it reads.
   ///
-  /// The scanner is VisionKit's `DataScannerViewController` where the device supports it (iOS 16+
+  /// The scanner is VisionKit's `DataScannerViewController` where the device supports it (devices
   /// with a Neural Engine), and an `AVCaptureMetadataOutput` preview everywhere else. Both share one
   /// screen with a system Cancel button, so the outcomes match the other platforms:
   /// - a decoded payload is `.success(payload)`;

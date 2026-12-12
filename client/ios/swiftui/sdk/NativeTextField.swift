@@ -433,9 +433,9 @@ struct NativeTextField: View {
 
     return Group {
       if props.isMultiline {
-        // `multiline` and `<textarea>` use a vertical-axis `TextField` so
-        // its placeholder and text share the exact 0pt internal inset and vertical centering of
-        // single-line `<input>` fields, while Return inserts a newline (`onSubmit` is omitted).
+        // `multiline` and `<textarea>` use a vertical-axis `TextField` so its placeholder and text
+        // share the exact 0pt internal inset and vertical centering of single-line `<input>`
+        // fields, while Return inserts a newline (`onSubmit` is omitted).
         let minLines = props.visibleLines > 0 ? props.visibleLines : 1
         let lineH = CGFloat(minLines) * 20.0
         let singleLineH: CGFloat = props.hasExplicitHeight ? 22 : 16

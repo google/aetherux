@@ -1011,18 +1011,18 @@ public struct SwiftUIAudioPlayer: View {
         isPlaying = true
       }
     }
-    .onValueChange(of: isMuted) { newMuted in
+    .onChange(of: isMuted) { newMuted in
       player?.isMuted = newMuted
       MediaSessions.shared.onMuted(nodeId, muted: newMuted)
     }
-    .onValueChange(of: sessionCaps) { caps in
+    .onChange(of: sessionCaps) { caps in
       if let sessionPlayer = participant {
         MediaSessions.shared.mount(
           nodeId: nodeId, caps: caps, info: sessionInfo, sharedTag: sharedTag,
           player: sessionPlayer)
       }
     }
-    .onValueChange(of: sessionInfo) { info in
+    .onChange(of: sessionInfo) { info in
       if let sessionPlayer = participant {
         MediaSessions.shared.mount(
           nodeId: nodeId, caps: sessionCaps, info: info, sharedTag: sharedTag,
@@ -1588,32 +1588,32 @@ public struct SwiftUIVideoPlayer: View {
               }
             }
           }
-          .onValueChange(of: isMuted) { newMuted in
+          .onChange(of: isMuted) { newMuted in
             player?.isMuted = newMuted
             MediaSessions.shared.onMuted(nodeId, muted: newMuted)
           }
-          .onValueChange(of: sessionCaps) { caps in
+          .onChange(of: sessionCaps) { caps in
             if let sessionPlayer = participant {
               MediaSessions.shared.mount(
                 nodeId: nodeId, caps: caps, info: sessionInfo, sharedTag: sharedTag,
                 player: sessionPlayer)
             }
           }
-          .onValueChange(of: sessionInfo) { info in
+          .onChange(of: sessionInfo) { info in
             if let sessionPlayer = participant {
               MediaSessions.shared.mount(
                 nodeId: nodeId, caps: sessionCaps, info: info, sharedTag: sharedTag,
                 player: sessionPlayer)
             }
           }
-          .onValueChange(of: playbackRate) { newRate in
+          .onChange(of: playbackRate) { newRate in
             let clamped = max(0.25, min(4.0, newRate))
             player?.defaultRate = clamped
             if let p = player, p.rate > 0 || p.timeControlStatus == .playing {
               p.rate = clamped
             }
           }
-          .onValueChange(of: urlString) { newUrlStr in
+          .onChange(of: urlString) { newUrlStr in
             guard let p = player, let newUrl = URL(string: newUrlStr) else { return }
             let wasPlaying = p.rate > 0 || p.timeControlStatus == .playing
             p.replaceCurrentItem(with: AVPlayerItem(url: newUrl))

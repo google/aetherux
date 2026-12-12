@@ -2402,7 +2402,7 @@ import PackageDescription
 
 let package = Package(
     name: "AetherApp",
-    platforms: [.iOS(.v16), .macOS(.v13)],
+    platforms: [.iOS("18.0"), .macOS("15.0")],
     products: [
         .{app_product_kind}(name: "AetherApp", targets: ["AetherApp"]){sdk_products}
     ],

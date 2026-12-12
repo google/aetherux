@@ -1011,6 +1011,8 @@ class VendorAndScaffoldTest(_TempDirTest):
     )
     swift = nvp.swift_package_manifest(pkgs)
     self.assertTrue(swift.startswith("// swift-tools-version:"))
+    # The generated app compiles the SDK sources, so it takes the SDK's floor.
+    self.assertIn('platforms: [.iOS("18.0"), .macOS("15.0")]', swift)
     self.assertIn(
         '.package(url: "https://github.com/airbnb/lottie-spm", from: "4.6.0")',
         swift,

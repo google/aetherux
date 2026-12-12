@@ -751,7 +751,7 @@ struct TransitionModifier: ViewModifier {
               parent: needsParent ? g.frame(in: .named(BoundsSpace.parent)).origin : .zero)
             Color.clear
               .onAppear { notePositionSample(sample, ancestry: ancestry) }
-              .onValueChange(of: sample) { s in notePositionSample(s, ancestry: ancestry) }
+              .onChange(of: sample) { s in notePositionSample(s, ancestry: ancestry) }
           }
         }
       }
@@ -789,17 +789,17 @@ struct TransitionModifier: ViewModifier {
         }
         // Non-mount tracks rest where they are; a pending mount starts on the first measurement.
       }
-      .onValueChange(of: resting) { _ in
+      .onChange(of: resting) { _ in
         guard mounted, !isExiting, !pendingMount else { return }
         run(tracks, phase: "change", isChange: true)
       }
-      .onValueChange(of: ancestry.carry) { _ in
+      .onChange(of: ancestry.carry) { _ in
         // An enclosing node started a move: re-evaluate even if this node's measurement did not
         // change (§17.7).
         guard positionTracked, position != nil else { return }
         BoundsMath.afterHops(boundsBox.depth + 1) { notePosition() }
       }
-      .onValueChange(of: isExiting) { exiting in
+      .onChange(of: isExiting) { exiting in
         if exiting {
           mounted = true
           pendingMount = false
