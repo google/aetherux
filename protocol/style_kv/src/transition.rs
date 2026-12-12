@@ -283,6 +283,9 @@ pub fn property_tracks(property: &str) -> Option<&'static [P]> {
     })
 }
 
+/// The track `all` with a curve writes besides the node-level duration.
+const TEXT_COLOR_TRACK: &[P] = &[P::AnimatedPropertyTextColor];
+
 /// The index of `anim`'s track for `prop`, appending an empty one when it has none.
 fn upsert_track(anim: &mut AnimationConfigMut<'_>, prop: P) -> usize {
     let mut tracks = anim.tracks_mut();
@@ -325,7 +328,14 @@ pub fn apply_transition(
         let curve_all = e.property == "all" && !matches!(e.timing, Some(Timing::Spring(_)));
         let tracks = match property_tracks(&e.property) {
             Some(t) if !curve_all => t,
-            _ => {
+            // `all` with a curve: the node-level duration, plus a text color track so a text's
+            // color (and its inheriting texts', §17.3) animates natively as CSS `all` animates
+            // `color` on the web.
+            Some(_) => {
+                node_duration = Some(e.duration_ms.max(0) as u32);
+                TEXT_COLOR_TRACK
+            }
+            None => {
                 node_duration = Some(e.duration_ms.max(0) as u32);
                 continue;
             }
@@ -534,6 +544,21 @@ mod tests {
         assert_eq!(t.duration_ms(), 200);
         // `all` with a spring animates the text color too, as CSS `all` does.
         assert!(property_tracks("all").unwrap().contains(&P::AnimatedPropertyTextColor));
+        // `all` with a curve keeps the node-level duration and adds a text color track.
+        let mut anim = layout_rust_proto::AnimationConfig::new();
+        let entries = parse_transition("all 300ms ease-out 50ms").unwrap();
+        let (_, node_duration) = apply_transition(&mut anim.as_mut(), &entries);
+        assert_eq!(node_duration, Some(300));
+        let t = anim.tracks().get(0).expect("a color track");
+        assert_eq!(t.property(), P::AnimatedPropertyTextColor);
+        assert_eq!((t.duration_ms(), t.delay_ms()), (300, 50));
+        assert_eq!(t.curve(), "ease-out");
+        // A later `color` entry wins, as in CSS.
+        let mut anim = layout_rust_proto::AnimationConfig::new();
+        let entries = parse_transition("all 300ms, color 150ms linear").unwrap();
+        apply_transition(&mut anim.as_mut(), &entries);
+        assert_eq!(anim.tracks().len(), 1);
+        assert_eq!(anim.tracks().get(0).unwrap().duration_ms(), 150);
     }
 
     #[test]

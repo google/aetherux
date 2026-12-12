@@ -341,6 +341,14 @@ root {
         target_context: TARGET_CONTEXT_NEW
         link_relations: "noreferrer"
         a11y_role: "link"
+        animation {
+          tracks {
+            property: ANIMATED_PROPERTY_TEXT_COLOR
+            duration_ms: 150
+            curve: "ease"
+            transition_on_change: true
+          }
+        }
         layout_style {
           gap {
             dp: 6.0
@@ -642,7 +650,7 @@ root {
         align_items: CSS_ALIGN_CENTER
       }
     }
-    lfh: "lfh_coXFbln5pF"
+    lfh: "lfh_iqY37o4qGKh"
     layout_style {
       width {
         percentage: 1.0
