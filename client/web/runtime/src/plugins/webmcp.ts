@@ -883,6 +883,9 @@ export class WebMcpController {
     // name: wait for it to leave.
     if (this.registered.has(e.wireName)) return;
     const {spec} = e;
+    const untrusted = Boolean(
+      spec.untrusted || this.deps.isUntrusted?.(e.table),
+    );
     const controller = this.deps.createAbort();
     const tool: Record<string, unknown> = {
       name: e.wireName,
@@ -896,7 +899,7 @@ export class WebMcpController {
       annotations: {
         readOnlyHint: Boolean(spec.readOnlyHint),
         consequentialHint: Boolean(spec.consequentialHint),
-        untrustedContentHint: Boolean(spec.untrustedContentHint),
+        untrustedContentHint: Boolean(spec.untrustedContentHint || untrusted),
       },
     };
     if (spec.title) tool.title = spec.title;
