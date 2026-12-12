@@ -878,8 +878,9 @@ func onMainActor(_ body: @escaping @MainActor () -> Void) {
 extension View {
   /// `onChange(of:)` with the new value only, through the two-parameter form (the single
   /// parameter form is deprecated).
-  func onValueChange<V: Equatable>(of value: V, perform action: @escaping (V) -> Void) -> some View
-  {
+  nonisolated func onValueChange<V: Equatable>(
+    of value: V, perform action: @escaping (V) -> Void
+  ) -> some View {
     self.onChange(of: value) { _, newValue in action(newValue) }
   }
 }
