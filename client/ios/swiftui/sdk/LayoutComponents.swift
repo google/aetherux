@@ -48,8 +48,6 @@ extension ComponentRegistry {
       let high = node.meterHighVal(vp: vp)
       let optimum = node.meterOptimumVal(vp: vp)
 
-      let frac = (val - minVal) / (maxVal - minVal)
-
       // The native `Gauge`, tinted with the theme's success / warning / error for the optimum /
       // suboptimum / even-less-good regions (web's `<meter>` colors).
       let colors = aetherThemeColors()
@@ -64,19 +62,12 @@ extension ComponentRegistry {
         }
       }
 
-      if #available(iOS 16.0, macOS 13.0, *) {
-        return AnyView(
-          Gauge(value: val, in: minVal...maxVal) {
-            EmptyView()
-          }
-          .tint(tintColor)
-        )
-      } else {
-        return AnyView(
-          ProgressView(value: frac)
-            .progressViewStyle(LinearProgressViewStyle(tint: tintColor))
-        )
-      }
+      return AnyView(
+        Gauge(value: val, in: minVal...maxVal) {
+          EmptyView()
+        }
+        .tint(tintColor)
+      )
     }
     register(type: semanticMeterBuilderKey, builder: gaugeBuilder)
 
@@ -175,7 +166,7 @@ private struct DetailsView: View {
         }
       }
     }
-    .onChange(of: isOpenAttr) { newValue in
+    .onValueChange(of: isOpenAttr) { newValue in
       isOpen = newValue
     }
   }

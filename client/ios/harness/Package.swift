@@ -18,7 +18,7 @@ import PackageDescription
 
 let package = Package(
   name: "AetherApp",
-  platforms: [.iOS(.v16), .macOS(.v13)],
+  platforms: [.iOS(.v18), .macOS(.v15)],
   products: [
     .library(name: "AetherApp", targets: ["AetherApp"])
   ],

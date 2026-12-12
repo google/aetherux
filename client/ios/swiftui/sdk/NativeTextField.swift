@@ -433,51 +433,26 @@ struct NativeTextField: View {
 
     return Group {
       if props.isMultiline {
-        // `multiline` and `<textarea>` use a vertical-axis `TextField` (iOS 16+ / macOS 13+) so
+        // `multiline` and `<textarea>` use a vertical-axis `TextField` so
         // its placeholder and text share the exact 0pt internal inset and vertical centering of
         // single-line `<input>` fields, while Return inserts a newline (`onSubmit` is omitted).
-        if #available(iOS 16.0, macOS 13.0, *) {
-          let minLines = props.visibleLines > 0 ? props.visibleLines : 1
-          let lineH = CGFloat(minLines) * 20.0
-          let singleLineH: CGFloat = props.hasExplicitHeight ? 22 : 16
-          if props.hasOwnBoxDecoration {
-            TextField(placeholder, text: $localText, axis: .vertical)
-              .textFieldStyle(.plain)
-              .lineLimit(minLines...)
-              .frame(
-                minHeight: minLines > 1 ? lineH : singleLineH,
-                idealHeight: minLines > 1 ? lineH : singleLineH,
-                maxHeight: props.hasExplicitHeight ? nil : (minLines > 1 ? lineH : nil),
-                alignment: minLines > 1 ? .topLeading : .center
-              )
-          } else {
-            TextField(placeholder, text: $localText, axis: .vertical)
-              .textFieldStyle(.roundedBorder)
-              .lineLimit(minLines...)
-          }
-        } else {
-          let lineCount = props.visibleLines > 0 ? CGFloat(props.visibleLines) : 1.0
-          let lineH = lineCount * 20.0
-          #if canImport(UIKit)
-            let placeholderColor = Color(UIColor.placeholderText)
-          #else
-            let placeholderColor = Color.secondary.opacity(0.6)
-          #endif
-          TextEditor(text: $localText)
-            .padding(.horizontal, -5)
-            .padding(.vertical, -8)
+        let minLines = props.visibleLines > 0 ? props.visibleLines : 1
+        let lineH = CGFloat(minLines) * 20.0
+        let singleLineH: CGFloat = props.hasExplicitHeight ? 22 : 16
+        if props.hasOwnBoxDecoration {
+          TextField(placeholder, text: $localText, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(minLines...)
             .frame(
-              minHeight: lineH, idealHeight: lineH,
-              maxHeight: props.hasExplicitHeight ? nil : lineH
+              minHeight: minLines > 1 ? lineH : singleLineH,
+              idealHeight: minLines > 1 ? lineH : singleLineH,
+              maxHeight: props.hasExplicitHeight ? nil : (minLines > 1 ? lineH : nil),
+              alignment: minLines > 1 ? .topLeading : .center
             )
-            .overlay(alignment: props.visibleLines > 0 ? .topLeading : .leading) {
-              if localText.isEmpty && !placeholder.isEmpty {
-                Text(verbatim: placeholder)
-                  .modifier(FormFieldTypographyModifier(typography: props.typography))
-                  .foregroundColor(placeholderColor)
-                  .allowsHitTesting(false)
-              }
-            }
+        } else {
+          TextField(placeholder, text: $localText, axis: .vertical)
+            .textFieldStyle(.roundedBorder)
+            .lineLimit(minLines...)
         }
       } else if props.isPassword {
         // A `<textarea type=password>` is not expressible on web either, so this arm is

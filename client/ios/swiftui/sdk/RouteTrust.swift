@@ -876,15 +876,10 @@ func onMainActor(_ body: @escaping @MainActor () -> Void) {
 }
 
 extension View {
-  /// `onChange(of:)` that uses the two-parameter form on iOS 17 and the deprecated single
-  /// parameter form on iOS 16 (the SDK minimum).
-  @ViewBuilder
+  /// `onChange(of:)` with the new value only, through the two-parameter form (the single
+  /// parameter form is deprecated).
   func onValueChange<V: Equatable>(of value: V, perform action: @escaping (V) -> Void) -> some View
   {
-    if #available(iOS 17.0, macOS 14.0, *) {
-      self.onChange(of: value) { _, newValue in action(newValue) }
-    } else {
-      self.onChange(of: value, perform: action)
-    }
+    self.onChange(of: value) { _, newValue in action(newValue) }
   }
 }

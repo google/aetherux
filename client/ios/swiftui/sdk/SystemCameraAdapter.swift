@@ -168,7 +168,7 @@ import Foundation
         primaryAction: UIAction { [weak self] _ in self?.finish(.failure(CameraResult.cancelled)) }
       )
       #if canImport(VisionKit)
-        if #available(iOS 16.0, *), DataScannerViewController.isSupported,
+        if DataScannerViewController.isSupported,
           DataScannerViewController.isAvailable
         {
           embedDataScanner()
@@ -255,7 +255,6 @@ import Foundation
   }
 
   #if canImport(VisionKit)
-    @available(iOS 16.0, *)
     extension SystemScannerViewController: DataScannerViewControllerDelegate {
       fileprivate func embedDataScanner() {
         let scanner = DataScannerViewController(

@@ -30,7 +30,7 @@ and [Embed in iOS](ios), taking a route URL instead of native state objects.
 
 *   **React Native**: 0.76 or higher with the New Architecture enabled.
 *   **Android**: API 26 (Android 8.0) or higher.
-*   **iOS**: iOS 16.0 or higher.
+*   **iOS**: iOS 18.0 or higher.
 
 Expo Go can't load custom native code. In an Expo app, use a
 [development build](https://docs.expo.dev/develop/development-builds/introduction/).

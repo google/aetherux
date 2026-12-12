@@ -653,7 +653,7 @@ internal final class OpenDialogStack: @unchecked Sendable {
     loggedScrimOpacityUnsupported = true
     lock.unlock()
     if shouldLog {
-      NSLog("[Aether] dialog_scrim_opacity is best-effort on iOS 16 system sheets")
+      NSLog("[Aether] dialog_scrim_opacity is best-effort on system sheets")
     }
   }
 }
@@ -1044,46 +1044,39 @@ internal struct DialogView: View {
           Color.clear
             .frame(width: 0, height: 0)
             .sheet(isPresented: sheetBinding) {
-              if #available(iOS 16.0, macOS 13.0, *) {
-                let presentationDetents = effectiveDetentSpecs.map {
-                  SheetDetentMath.presentationDetent(for: $0, contentHeight: measuredContentHeight)
+              let presentationDetents = effectiveDetentSpecs.map {
+                SheetDetentMath.presentationDetent(for: $0, contentHeight: measuredContentHeight)
+              }
+              let selectionBinding = Binding<PresentationDetent>(
+                get: {
+                  let idx = SheetDetentMath.clampDetentIndex(
+                    activeDetentIndex, count: presentationDetents.count)
+                  return presentationDetents[idx]
+                },
+                set: { next in
+                  if let idx = presentationDetents.firstIndex(of: next) {
+                    selectDetent(idx)
+                  }
                 }
-                let selectionBinding = Binding<PresentationDetent>(
-                  get: {
-                    let idx = SheetDetentMath.clampDetentIndex(
-                      activeDetentIndex, count: presentationDetents.count)
-                    return presentationDetents[idx]
-                  },
-                  set: { next in
-                    if let idx = presentationDetents.firstIndex(of: next) {
-                      selectDetent(idx)
-                    }
+              )
+              childrenContent
+                .background(
+                  GeometryReader { g in
+                    Color.clear.onAppear { measuredContentHeight = g.size.height }
+                      .onValueChange(of: g.size.height) { measuredContentHeight = $0 }
                   }
                 )
-                childrenContent
-                  .background(
-                    GeometryReader { g in
-                      Color.clear.onAppear { measuredContentHeight = g.size.height }
-                        .onChange(of: g.size.height) { measuredContentHeight = $0 }
-                    }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(Color(PlatformColor.aetherSystemBackground))
+                .modifier(
+                  AetherSheetDetentModifier(
+                    detents: presentationDetents,
+                    selection: selectionBinding,
+                    showIndicator: showDragIndicator,
+                    bgInteractionUpTo: sheetBgUpTo
                   )
-                  .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                  .background(Color(PlatformColor.aetherSystemBackground))
-                  .modifier(
-                    AetherSheetDetentModifier(
-                      detents: presentationDetents,
-                      selection: selectionBinding,
-                      showIndicator: showDragIndicator,
-                      bgInteractionUpTo: sheetBgUpTo
-                    )
-                  )
-                  .interactiveDismissDisabled(!isDismissible)
-              } else {
-                childrenContent
-                  .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                  .background(Color(PlatformColor.aetherSystemBackground))
-                  .interactiveDismissDisabled(!isDismissible)
-              }
+                )
+                .interactiveDismissDisabled(!isDismissible)
             }
         )
       } else if isOpen && isBottomSheet {
@@ -1218,7 +1211,7 @@ internal struct DialogView: View {
           OpenDialogStack.shared.onClose(nodeId: nodeId)
         }
       }
-      .onChange(of: isOpen) { nextOpen in
+      .onValueChange(of: isOpen) { nextOpen in
         if nextOpen {
           expanded = false
           OpenDialogStack.shared.onOpen(
@@ -1434,7 +1427,7 @@ internal struct DrawerView: View {
     .animation(reduceMotion ? nil : .easeOut(duration: DrawerView.animationDuration), value: isOpen)
     // Keep the overlay full-size until the panel has slid out; collapsing it the moment `isOpen`
     // turns false would cut the exit transition short.
-    .onChange(of: isOpen) { open in
+    .onValueChange(of: isOpen) { open in
       if open || reduceMotion {
         isAnimatingOut = false
       } else {
@@ -1683,19 +1676,6 @@ internal func performPopoverTargetAction(node: UpbNode, vp: Int64, stateStore: S
   return true
 }
 
-#if canImport(UIKit)
-  /// Clears the full-screen cover's opaque backdrop before iOS 16.4's `presentationBackground`.
-  private struct ClearPresentationBackground: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView {
-      let view = UIView()
-      DispatchQueue.main.async { view.superview?.superview?.backgroundColor = .clear }
-      return view
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) {}
-  }
-#endif
-
 /// A node with `popover_mode`: nothing while closed; while `popoverOpenStateKey` is "true",
 /// `content` (the node itself) centered above the page, the UA popover style (`inset: 0; margin:
 /// auto`), in a transparent full-screen cover. An `auto` / `hint` popover is light-dismissed by a
@@ -1772,11 +1752,7 @@ internal struct PopoverContainer<Content: View>: View {
   /// A transparent backdrop for the popover's full-screen cover.
   private struct ClearCoverBackground: ViewModifier {
     func body(content: Content) -> some View {
-      if #available(iOS 16.4, *) {
-        content.presentationBackground(.clear)
-      } else {
-        content.background(ClearPresentationBackground())
-      }
+      content.presentationBackground(.clear)
     }
   }
 #endif

@@ -43,10 +43,9 @@ extension UpbNode {
   }
 }
 
-/// iOS 16-17, and RTL horizontal scrolls on every version: a zero-size probe at the content's
-/// origin that reports the content's physical offset (`-minX` / `-minY`) and length in the scroll
-/// view's named coordinate space. iOS 18+ reads `ScrollGeometry` for other scrolls, so the probe is
-/// inert there.
+/// RTL horizontal scrolls: a zero-size probe at the content's origin that reports the content's
+/// physical offset (`-minX` / `-minY`) and length in the scroll view's named coordinate space.
+/// Other scrolls read `ScrollGeometry`, so the probe is inert there.
 struct ScrollLinkContentProbe: ViewModifier {
   let active: Bool
   let space: String
@@ -57,7 +56,7 @@ struct ScrollLinkContentProbe: ViewModifier {
   @ViewBuilder
   func body(content: Content) -> some View {
     if active {
-      if #available(iOS 18.0, macOS 15.0, *), !(horizontal && rtl) {
+      if !(horizontal && rtl) {
         content
       } else {
         content.background(
@@ -133,7 +132,7 @@ struct ScrollLinkModifier: ViewModifier {
   func body(content: Content) -> some View {
     if offsetKey == nil && progressKey == nil {
       content
-    } else if #available(iOS 18.0, macOS 15.0, *), !(horizontal && rtl) {
+    } else if !(horizontal && rtl) {
       content.onScrollGeometryChange(for: ScrollLinkSample.self) { g in
         horizontal
           ? ScrollLinkSample(
@@ -155,7 +154,7 @@ struct ScrollLinkModifier: ViewModifier {
                 viewport = Double(horizontal ? g.size.width : g.size.height)
                 flushProbe()
               }
-              .onChange(of: horizontal ? g.size.width : g.size.height) { v in
+              .onValueChange(of: horizontal ? g.size.width : g.size.height) { v in
                 viewport = Double(v)
                 flushProbe()
               }
@@ -165,7 +164,7 @@ struct ScrollLinkModifier: ViewModifier {
           probed = sample
           flushProbe()
         }
-        .onChange(of: physicalRtl) { _ in flushProbe() }
+        .onValueChange(of: physicalRtl) { _ in flushProbe() }
     }
   }
 }
@@ -185,7 +184,7 @@ extension View {
         trust: context.resolvedTrust))
   }
 
-  /// The content half of `aetherScrollLink`: the probe (iOS 16-17, and RTL horizontal scrolls).
+  /// The content half of `aetherScrollLink`: the probe (RTL horizontal scrolls).
   func aetherScrollLinkContent(node: UpbNode, vp: Int64, horizontal: Bool, space: String)
     -> some View
   {

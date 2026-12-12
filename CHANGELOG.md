@@ -25,6 +25,17 @@ tagging.
 
 ## [Unreleased]
 
+### Changed
+
+*   **Breaking:** the SwiftUI client (and the React Native binding, which embeds
+    it) requires iOS 18 / macOS 15, up from iOS 16 / macOS 13. The Flutter
+    client keeps its own floor. Removed with the iOS 16–17 fallbacks:
+    collapsing headers settle on the scroll phase instead of a 200 ms rest;
+    pinch and rotate attach through `UIGestureRecognizerRepresentable` only
+    (the window-level overlay, which accepted touches by bounds, is gone);
+    scroll transitions and snapping no longer draw the identity or skip
+    snapping; scroll start / end come from the scroll phase.
+
 ### Added
 
 *   The Compose compiler lowers `slideIn { IntOffset(x, y) }` / `slideOut { ... }`

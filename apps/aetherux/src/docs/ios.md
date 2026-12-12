@@ -25,8 +25,8 @@ and server-driven surfaces inside any SwiftUI `View`, `.sheet`, or
 
 ## Before you begin
 
-*   **Deployment target**: iOS 16.0 or higher.
-*   **Swift toolchain**: Swift 5.9 or higher (Swift 6 strict concurrency ready).
+*   **Deployment target**: iOS 18.0 or higher.
+*   **Swift toolchain**: Xcode 16 or higher (Swift 6 strict concurrency ready).
 
 ## Install the SDK
 

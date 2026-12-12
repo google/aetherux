@@ -35,7 +35,7 @@ import {AetherHost} from '@aetherux/react-native';
 ```
 
 The package requires React Native 0.76 or later with the New Architecture,
-Android 8.0 (API 26), and iOS 16. It adds `5.0 MB` (`6.6 MB` with JS) on
+Android 8.0 (API 26), and iOS 18. It adds `5.0 MB` (`6.6 MB` with JS) on
 Android and `3.3 MB` (`4.8 MB` with JS) on iOS (see
 [runtime cost benchmarks](https://aetherux.dev/docs/why#runtime-cost)). For
 setup, props, trust, state, host calls, and navigation, see

@@ -71,7 +71,6 @@ internal struct FlexItemSpec: Equatable {
   var paddingAndBorderV: CGFloat = 0.0
 }
 
-@available(iOS 16.0, macOS 13.0, *)
 internal struct FlexItemLayoutKey: LayoutValueKey {
   static let defaultValue = FlexItemSpec()
 }
@@ -519,7 +518,6 @@ final class ScrollViewportBox: @unchecked Sendable {
 
 /// Passes its one subview (a `ScrollView`) through unchanged, recording the viewport's main size
 /// in `box` on the way.
-@available(iOS 16.0, macOS 13.0, *)
 internal struct ScrollViewportProbe: SwiftUI.Layout {
   let box: ScrollViewportBox
   let horizontal: Bool
@@ -554,7 +552,6 @@ internal struct ScrollViewportProbeModifier: ViewModifier {
   }
 }
 
-@available(iOS 16.0, macOS 13.0, *)
 internal struct FlexStackLayout: SwiftUI.Layout {
   let isRow: Bool
   let isWrap: Bool
