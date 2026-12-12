@@ -111,8 +111,13 @@ import.
     `AnimatedVisibility(enter = fadeIn() + slideInVertically(), exit = fadeOut())`
     animates entrances and exits (an entrance also plays on the screen's first
     paint). `Crossfade` and `AnimatedContent` (`transitionSpec = { enter
-    togetherWith exit }`) fade in the new branch when their content is a
-    single `if` / `else if` / `when`; the outgoing branch is removed at once. Specs without a declarative equivalent (`keyframes`,
+    togetherWith exit }`) crossfade their branches when their content is a
+    single `if` / `else if` / `when`: the branches overlap in a stacking `Box`,
+    the new one enters and the old one exits. An exit that animates the same
+    property as the enter uses the enter's timing, a direction-dependent
+    `transitionSpec` always uses its first branch, and the branch later in
+    source order draws on top (Compose draws the incoming content on top).
+    Specs without a declarative equivalent (`keyframes`,
     `infiniteRepeatable`) are `AE2002` warnings.
 -   **Video, audio & sandboxed webviews**: Use stock Media3 `ExoPlayer` with
     `PlayerSurface(player = exoPlayer)` (chromeless) or

@@ -65,8 +65,12 @@ tagging.
     `.foregroundColor` + `.animation`, Flutter `AnimatedDefaultTextStyle`.
     Background and text color changes join the `onTransitionComplete` batch
     on every client.
-*   Compose `Crossfade` / `AnimatedContent` and Flutter `AnimatedCrossFade`
-    animate between content branches with enter and exit transitions.
+*   Compose `Crossfade` / `AnimatedContent` with branched content animate
+    between branches: the branches overlap in a stacking `Box`, the new one
+    enters and the old one exits (an exit animating the same property as the
+    enter uses the enter's timing; the branch later in source order draws on
+    top). Flutter `AnimatedCrossFade` fades the new child in; the outgoing
+    child is removed at once.
 *   Physics springs for declarative transitions (`SpringSpec` on
     `AnimationTrack.spring` and `AnimationConfig.spring`, STATE_SEMANTICS.md
     §30). Presets resolve per platform: Material 3 motion scheme springs on
