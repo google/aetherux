@@ -442,7 +442,7 @@ pub(crate) fn tool_table_html(
         for (key, on) in [
             ("readOnlyHint", tool.read_only_hint()),
             ("consequentialHint", tool.consequential_hint()),
-            ("untrustedContentHint", tool.untrusted_content_hint()),
+            ("untrustedContentHint", tool.untrusted_content_hint() || !is_trusted),
             ("untrusted", !is_trusted),
         ] {
             if on {

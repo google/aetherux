@@ -369,3 +369,14 @@ fn untrusted_consequential_tool_never_stamps_or_serializes_auto_submit() {
     assert!(trusted_table[0].get("untrusted").is_none(), "{trusted_table}");
     assert_eq!(trusted_table[0]["autoSubmit"], true, "{trusted_table}");
 }
+
+#[test]
+fn untrusted_route_forces_untrusted_content_hint() {
+    let screen = screen_with(vec![flight_form()], vec![search_tool()]);
+    let untrusted_table = tool_table(&render(&screen, false).shell_root_html);
+    assert_eq!(untrusted_table[0]["untrusted"], true, "{untrusted_table}");
+    assert_eq!(untrusted_table[0]["untrustedContentHint"], true, "{untrusted_table}");
+
+    let trusted_table = tool_table(&render(&screen, true).shell_root_html);
+    assert!(trusted_table[0].get("untrustedContentHint").is_none(), "{trusted_table}");
+}

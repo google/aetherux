@@ -127,7 +127,7 @@ interface Harness {
   flush(): Promise<void>;
 }
 
-function makeHarness(tools: unknown[]): Harness {
+function makeHarness(tools: unknown[], extraDeps?: Partial<WebMcpDeps>): Harness {
   const h = {
     mc: new FakeModelContext(),
     hasMc: true,
@@ -175,6 +175,7 @@ function makeHarness(tools: unknown[]): Harness {
       h.timers.push(t);
       return () => (t.cancelled = true);
     },
+    ...extraDeps,
   };
   h.ctl = new WebMcpController(deps);
   h.flush = async () => {
@@ -917,6 +918,26 @@ describe('webmcp: untrusted routes', () => {
     expect(h.elements.origin_in.value).toBe('SFO');
     h.submit(h.elements.f);
     expect(JSON.parse(await call)).toEqual({args: {origin: 'SFO'}});
+  });
+
+  it('forces untrustedContentHint on untrusted tools even when omitted', () => {
+    const bySpec = makeHarness([
+      {...SEARCH, untrusted: true, untrustedContentHint: false},
+    ]);
+    bySpec.ctl.addTable(bySpec.table);
+    bySpec.ctl.sync();
+    expect(
+      bySpec.mc.live().get('search_flights')!.tool.annotations
+        .untrustedContentHint,
+    ).toBeTrue();
+
+    const byHost = makeHarness([{...SEARCH}], {isUntrusted: () => true});
+    byHost.ctl.addTable(byHost.table);
+    byHost.ctl.sync();
+    expect(
+      byHost.mc.live().get('search_flights')!.tool.annotations
+        .untrustedContentHint,
+    ).toBeTrue();
   });
 
   it('hooks afterUpdate so remove-only tree patches schedule a sync', async () => {
