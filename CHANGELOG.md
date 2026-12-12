@@ -27,6 +27,9 @@ tagging.
 
 ### Added
 
+*   SwiftUI: an `if` on a state a `withAnimation` block writes fades its views
+    in and out (SwiftUI's default `.opacity`), or runs their own `.transition`,
+    with the block's animation.
 *   `transition: all 300ms` also writes a text color track, so text color (and
     the texts that inherit it) animates on Android, iOS and Flutter as on the
     web.

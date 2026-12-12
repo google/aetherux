@@ -245,7 +245,14 @@ fn apply_motion_steps(
     // Without an `.animation` of its own, a view whose modifiers read a state a `withAnimation`
     // block writes animates with that block's animation.
     if !explicit {
-        animation = motion::with_animation_motion(steps, ctx);
+        animation = motion::with_animation_motion(steps, ctx).or_else(|| {
+            // A `.transition` in a `withAnimation`-driven `if` runs with the block's animation.
+            steps
+                .iter()
+                .any(|s| s.name == "transition")
+                .then(|| ctx.with_animation_branch.clone())
+                .flatten()
+        });
     }
     let push = |out: &mut LoweredModifier, entry: String| {
         if let Some((_, v)) = out.styles.iter_mut().find(|(k, _)| k == "transition") {

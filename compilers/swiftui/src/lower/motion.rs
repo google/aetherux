@@ -375,6 +375,67 @@ pub fn with_animation_states(
     out
 }
 
+/// The animation of the `withAnimation` blocks that write a state `conditions` read, for an `if`
+/// whose branches SwiftUI then inserts and removes with that animation.
+pub fn with_animation_condition(
+    conditions: &[crate::ast::ConditionItem],
+    ctx: &ExprLowerContext,
+) -> Option<Motion> {
+    use crate::ast::ConditionItem;
+    if ctx.with_animation_states.is_empty() {
+        return None;
+    }
+    ctx.with_animation_states.iter().find_map(|(name, m)| {
+        conditions
+            .iter()
+            .any(|c| match c {
+                ConditionItem::Bool(e)
+                | ConditionItem::Let { value: Some(e), .. }
+                | ConditionItem::Case { value: e, .. } => {
+                    crate::lower::expr_references_ident(e, name)
+                }
+                _ => false,
+            })
+            .then(|| m.clone())
+    })
+}
+
+/// `stmts` with `.transition(.opacity)` (SwiftUI's default) on every view that sets no
+/// `.transition` of its own.
+pub fn with_default_fade(stmts: &[crate::ast::Stmt]) -> Vec<crate::ast::Stmt> {
+    use crate::ast::Stmt;
+    stmts
+        .iter()
+        .map(|s| match s {
+            Stmt::Expr(e) => {
+                let (_, steps) = crate::lower::modifiers::split_view_and_modifiers(e);
+                if steps.iter().any(|st| st.name == "transition") {
+                    return s.clone();
+                }
+                let span = e.span();
+                Stmt::Expr(Expr::Call {
+                    callee: Box::new(Expr::Member {
+                        target: Box::new(e.clone()),
+                        optional_chain: false,
+                        name: "transition".to_string(),
+                        span,
+                    }),
+                    type_args: Vec::new(),
+                    args: vec![CallArg {
+                        label: None,
+                        value: Expr::LeadingDot { name: "opacity".to_string(), span },
+                        span,
+                    }],
+                    trailing_closure: None,
+                    additional_trailing_closures: Vec::new(),
+                    span,
+                })
+            }
+            _ => s.clone(),
+        })
+        .collect()
+}
+
 /// The animation argument of a `withAnimation(...)` call: its first argument unless that is the
 /// body closure (`withAnimation({ ... })`).
 fn with_animation_arg(args: &[CallArg]) -> Option<&Expr> {
@@ -668,5 +729,48 @@ struct Panel: View {
         // The non-trailing body form still writes its state.
         assert!(tsx.contains("setShown"), "{tsx}");
         assert!(sink.diagnostics().iter().all(|d| d.code != "AE2002"), "{:?}", sink.diagnostics());
+    }
+
+    #[test]
+    fn with_animation_ifs_fade_and_time_their_transitions() {
+        let src = r#"
+import SwiftUI
+
+struct Drawer: View {
+    @State private var open = false
+    @State private var plain = false
+
+    var body: some View {
+        VStack {
+            Button("Toggle") { withAnimation(.snappy) { open.toggle() } }
+            if open {
+                Text("Faded")
+            }
+            if open {
+                Text("Moved").transition(.move(edge: .bottom))
+            }
+            if plain {
+                Text("Instant")
+            }
+            Button("Plain") { plain.toggle() }
+        }
+    }
+}
+"#;
+        let opts = crate::SwiftCompileOptions::default();
+        let mut sink = crate::SwiftDiagnosticSink::new();
+        let tsx = transpile_swift_str_to_tsx(src, Path::new("Drawer.swift"), &opts, &mut sink)
+            .expect("transpiles")
+            .tsx_source;
+        // SwiftUI's default `.opacity`, timed by the block's `.snappy`.
+        let faded = line_with(&tsx, ">Faded<");
+        assert!(faded.contains("enterFrom={{ opacity: 0 }}"), "{tsx}");
+        assert!(faded.contains("opacity spring(snappy)"), "{tsx}");
+        // An own `.transition` keeps its endpoints and takes the block's timing.
+        let moved = line_with(&tsx, ">Moved<");
+        assert!(moved.contains("translateY(100%)"), "{tsx}");
+        assert!(moved.contains("spring(snappy)"), "{tsx}");
+        // A plain state change inserts at once.
+        assert!(!line_with(&tsx, ">Instant<").contains("enterFrom"), "{tsx}");
     }
 }
