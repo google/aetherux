@@ -27,6 +27,11 @@ tagging.
 
 ### Added
 
+*   The Compose compiler lowers `slideIn { IntOffset(x, y) }` / `slideOut { ... }`
+    per axis (constants in px, multiples of the size's `width` / `height` as
+    fractions) and accepts `it.div(k)` / `it.times(k)` slide offsets. A slide
+    offset that mentions the size but isn't a constant multiple of it (such as
+    `{ it + 8 }`) now warns (`AE2002`) instead of quietly sliding by 24 px.
 *   A stylesheet class's `transition: none` (or a transition naming only
     untracked properties) overrides a lower class's transition on Android, iOS
     and Flutter, as in CSS.

@@ -1378,7 +1378,7 @@ fn validate_call(
 
     // Animation specs and visibility transitions without a declarative equivalent (`AE2002`).
     if let Some(name) = callee_name.as_deref() {
-        if let Some(message) = crate::lower::motion::unsupported_animation(name, args) {
+        if let Some(message) = crate::lower::motion::unsupported_animation(name, args, trailing_lambda) {
             sink.warning("AE2002", file, span, message);
         }
         let has_size_anchors = IN_SIZE_ANCHORED_PROP.with(|c| c.get());
