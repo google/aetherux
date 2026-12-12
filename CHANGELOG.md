@@ -162,6 +162,14 @@ tagging.
     Flutter (`RangeSlider`), and Web (paired `<input type="range">` on one track);
     TSX `rangeEndKey` and `minDistance` attributes.
 
+### Fixed
+
+*   Flutter `AnimatedContainer`, `AnimatedPadding`, `AnimatedAlign` and
+    `AnimatedFractionallySizedBox` name the properties they animate instead of
+    `all`, so the color of descendant texts no longer animates (Flutter's widgets
+    don't animate it). An elastic or bounce curve on a property with no track
+    keeps its duration with an overshooting ease-out.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added
