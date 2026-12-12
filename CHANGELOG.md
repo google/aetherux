@@ -27,6 +27,9 @@ tagging.
 
 ### Added
 
+*   Stylesheet class `transition`s (`.card { transition: background-color
+    200ms, color 150ms }`) animate per property on Android, iOS and Flutter,
+    including text color, through `StyleClass.animation` tracks.
 *   SwiftUI: an `if` on a state a `withAnimation` block writes fades its views
     in and out (SwiftUI's default `.opacity`), or runs their own `.transition`,
     with the block's animation.

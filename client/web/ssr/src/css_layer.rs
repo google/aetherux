@@ -1063,6 +1063,26 @@ pub(super) fn parse_css_to_layer_in_media(
             style_cls.set_animation(config);
         }
 
+        // `transition: opacity 200ms, color 150ms` as per-property transition tracks for mobile
+        // (STATE_SEMANTICS.md §17.3), the same tracks an inline `transition` writes; the node-level
+        // duration stays in the base style. Web takes the declaration as written.
+        if let Some(entries) = class_map
+            .get(&selector)
+            .or_else(|| class_map.get(cls))
+            .and_then(|p| p.get("transition"))
+            .and_then(|t| aether_style_kv::transition::parse_transition(t).ok())
+        {
+            let mut config = if style_cls.has_animation() {
+                style_cls.animation().to_owned()
+            } else {
+                layout_rust_proto::AnimationConfig::new()
+            };
+            aether_style_kv::transition::apply_transition(&mut config.as_mut(), &entries);
+            if !config.tracks().is_empty() {
+                style_cls.set_animation(config);
+            }
+        }
+
         // Typed styles for the mobile resolver. The CSS text above is what web
         // renders; these are what Android/iOS merge at mount.
         if let Some(props) = class_map.get(&selector).or_else(|| class_map.get(cls)) {
