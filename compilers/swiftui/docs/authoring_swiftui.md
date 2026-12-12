@@ -88,10 +88,11 @@ SwiftUI modifiers wrap views from the inside out:
     block's animation (`withAnimation { }` is `.default`; `withAnimation(nil)`
     does not animate), unless the view has an `.animation(_:value:)` of its
     own. Other changes jump: `.frame` sizes, content
-    (`Text(expanded ? "Less" : "More")`), an `if` without a `.transition` (a
-    `.transition` runs with the platform spring), and views in another `View`
+    (`Text(expanded ? "Less" : "More")`), and views in another `View`
     that receive the state as a `let` or `@Binding`. An animation without a
-    declarative equivalent (`.repeatForever()`) is an `AE2002` warning.
+    declarative equivalent (`.repeatForever()`) is an `AE2002` warning. An `if`
+    on such a state fades its views in and out (SwiftUI's default `.opacity`),
+    or runs their own `.transition`, with the block's animation.
 
 ## Stock SwiftUI first, Aether views by name
 

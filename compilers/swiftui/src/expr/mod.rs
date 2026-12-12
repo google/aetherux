@@ -135,6 +135,9 @@ pub struct ExprLowerContext {
     /// with each block's animation (`lower/motion.rs`): views whose modifiers read one animate
     /// with it, as SwiftUI animates every change the block makes.
     pub with_animation_states: BTreeMap<String, crate::lower::motion::Motion>,
+    /// Inside an `if` whose condition reads a `with_animation_states` state: that block's
+    /// animation, which times the branch's `.transition` (SwiftUI's default `.opacity`).
+    pub with_animation_branch: Option<crate::lower::motion::Motion>,
     /// `UIViewControllerRepresentable`s wrapping VisionKit's `DataScannerViewController`.
     pub data_scanner_wrappers: BTreeMap<String, crate::lower::code_scanner::DataScannerWrapper>,
 }

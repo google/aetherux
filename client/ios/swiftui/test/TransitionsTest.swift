@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import Foundation
+import SwiftUI
 import XCTest
 
 @testable import AetherUXSdk
@@ -249,5 +250,53 @@ final class TransitionsTest: XCTestCase {
       BoundsMath.position(
         rootRaw: 40, parentRaw: 0, origin: .root, inset: 0,
         ancestorsOffset: node.ancestorsOffset.height), 100)
+  }
+
+  /// A size-relative slide (§17.3) splits a translation track into its dp change track and a
+  /// fraction channel that runs the mount / unmount; a slide-only track keeps no dp spec.
+  func testPaintTracksSplitFractionSlides() {
+    let tracks = [
+      TypedAnimationTrack(
+        propertyCode: 4, propertyName: "", stops: [], durationMs: 200, transitionOnChange: true,
+        animateOnMount: true, enterFrom: 1, animateOnUnmount: true, exitTo: -0.5,
+        enterFromFraction: true, exitToFraction: true),
+      TypedAnimationTrack(
+        propertyCode: 3, propertyName: "", stops: [], durationMs: 200, animateOnMount: true,
+        enterFrom: 1, enterFromFraction: true),
+    ]
+    let specs = TransitionTrackSpec.paintTracks(
+      tracks, animationDurationMs: 0, animationDelayMs: 0, animationCurve: "",
+      transitionDurationMs: 0)
+    XCTAssertEqual(specs.map { $0.property }, [.translationY, .translationYFraction, .translationXFraction])
+    XCTAssertTrue(specs[0].change)
+    XCTAssertFalse(specs[0].mount || specs[0].unmount)
+    XCTAssertTrue(specs[1].mount && specs[1].unmount && !specs[1].change)
+    XCTAssertEqual(specs[1].enterFrom, 1, accuracy: 1e-6)
+    XCTAssertEqual(specs[1].exitTo, -0.5, accuracy: 1e-6)
+    XCTAssertTrue(specs[2].mount)
+  }
+
+  /// Background (2) and text (13) color change tracks join the completion batch (§17.5) as
+  /// change-only pseudo tracks keyed by the resting colors.
+  func testColorTracksAreChangeOnlyBatchEntries() {
+    let tracks = [
+      TypedAnimationTrack(
+        propertyCode: 13, propertyName: "", stops: [], durationMs: 150, transitionOnChange: true),
+      TypedAnimationTrack(
+        propertyCode: 2, propertyName: "", stops: [], durationMs: 300, transitionOnChange: true),
+      TypedAnimationTrack(
+        propertyCode: 13, propertyName: "", stops: [], durationMs: 150, animateOnMount: true),
+      TypedAnimationTrack(propertyCode: 1, propertyName: "", stops: [], transitionOnChange: true),
+    ]
+    let specs = TransitionTrackSpec.colorTracks(
+      tracks, animationDurationMs: 0, animationDelayMs: 0, animationCurve: "",
+      transitionDurationMs: 0)
+    XCTAssertEqual(specs.map { $0.property }, [.textColor, .bgColor])
+    XCTAssertEqual(specs[0].timing.durationMs, 150)
+    XCTAssertTrue(specs.allSatisfy { $0.change && !$0.mount && !$0.unmount })
+    XCTAssertEqual(TransitionValues.colorKey(nil), 0)
+    XCTAssertNotEqual(TransitionValues.colorKey(.red), 0)
+    XCTAssertNotEqual(TransitionValues.colorKey(.red), TransitionValues.colorKey(.blue))
+    XCTAssertEqual(TransitionValues.colorKey(.red), TransitionValues.colorKey(.red))
   }
 }

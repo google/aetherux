@@ -313,6 +313,23 @@ fn lower_if_stmt_to_jsx(
     let mut then_ctx = ctx.clone();
     ctx.bind_let_conditions(conditions, &mut then_ctx);
 
+    // An `if` on a state a `withAnimation` block writes: SwiftUI inserts and removes the
+    // branch's views with that animation, fading them (`.opacity`) unless they set a
+    // `.transition` of their own.
+    let animated = crate::lower::motion::with_animation_condition(conditions, ctx);
+    let (then_owned, else_owned);
+    let (then_branch, else_branch, else_ctx) = match &animated {
+        Some(m) => {
+            then_ctx.with_animation_branch = Some(m.clone());
+            let mut ec = ctx.clone();
+            ec.with_animation_branch = Some(m.clone());
+            then_owned = crate::lower::motion::with_default_fade(then_branch);
+            else_owned = crate::lower::motion::with_default_fade(else_branch);
+            (&then_owned[..], &else_owned[..], std::borrow::Cow::Owned(ec))
+        }
+        None => (then_branch, else_branch, std::borrow::Cow::Borrowed(ctx)),
+    };
+
     let then_lines = wrap_branch_jsx(then_branch, parent_is_hstack, &then_ctx, hooks, indent + 2);
 
     if else_branch.is_empty() {
@@ -323,7 +340,7 @@ fn lower_if_stmt_to_jsx(
         return out;
     }
 
-    let else_lines = wrap_branch_jsx(else_branch, parent_is_hstack, ctx, hooks, indent + 2);
+    let else_lines = wrap_branch_jsx(else_branch, parent_is_hstack, &else_ctx, hooks, indent + 2);
     let mut out = Vec::new();
     out.push(format!("{pad}{{({cond_js}) ? ("));
     out.extend(then_lines);

@@ -115,6 +115,82 @@ void _loadScreenFixture(
 }
 
 void main() {
+  group('Text color transitions (STATE_SEMANTICS.md §17.3)', () {
+    test('recolorTextSpan recolors base and inherited runs only', () {
+      const base = Color(0xFF000000);
+      const own = Color(0xFF00FF00);
+      const to = Color(0xFFFF0000);
+      final span = recolorTextSpan(
+        const TextSpan(
+          style: TextStyle(color: base),
+          children: [
+            TextSpan(
+              text: 'a',
+              style: TextStyle(color: base),
+            ),
+            TextSpan(text: 'b', style: TextStyle(fontSize: 12)),
+            TextSpan(
+              text: 'c',
+              style: TextStyle(color: own),
+            ),
+          ],
+        ),
+        base,
+        to,
+      ) as TextSpan;
+      expect(span.style!.color, to);
+      final kids = span.children!.cast<TextSpan>();
+      expect(kids[0].style!.color, to);
+      expect(kids[1].style!.color, to);
+      expect(kids[2].style!.color, own);
+    });
+
+    Widget host(Color target, {bool Function()? reduceMotion}) =>
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: TextColorTransition(
+            target: target,
+            timing: TextColorTiming(
+              durationMs: 200,
+              delayMs: 0,
+              curvePoints: TransitionMath.parseCurve('linear'),
+            ),
+            reduceMotion: reduceMotion,
+            builder: (c) => Text('x', style: TextStyle(color: c)),
+          ),
+        );
+    Color shown(WidgetTester t) => t.widget<Text>(find.text('x')).style!.color!;
+
+    testWidgets('animates a change and settles at the target', (t) async {
+      const a = Color(0xFF000000);
+      const b = Color(0xFFFFFFFF);
+      await t.pumpWidget(host(a));
+      expect(shown(t), a);
+      await t.pumpWidget(host(b));
+      await t.pump(const Duration(milliseconds: 100));
+      final mid = shown(t);
+      expect(mid, isNot(a));
+      expect(mid, isNot(b));
+      await t.pump(const Duration(milliseconds: 250));
+      expect(shown(t), b);
+    });
+
+    testWidgets('sys.reduce_motion jumps to the target', (t) async {
+      const a = Color(0xFF000000);
+      const b = Color(0xFFFFFFFF);
+      await t.pumpWidget(host(a, reduceMotion: () => true));
+      await t.pumpWidget(host(b, reduceMotion: () => true));
+      await t.pump();
+      expect(shown(t), b);
+    });
+
+    testWidgets('unmounting without a change disposes cleanly', (t) async {
+      await t.pumpWidget(host(const Color(0xFF000000)));
+      await t.pumpWidget(const SizedBox());
+      expect(t.takeException(), isNull);
+    });
+  });
+
   group('M1 RenderFlexLayout Flexbox layout parity', () {
     testWidgets(
       'positions row children with padding, gap, flexGrow, and percentage',
