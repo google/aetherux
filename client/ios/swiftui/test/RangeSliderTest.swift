@@ -18,6 +18,18 @@ import XCTest
 @testable import AetherUXSdk
 
 final class RangeSliderTest: XCTestCase {
+  /// Any runfiles path ending in `suffix`; covers repositories that place the data under a prefix.
+  private static func runfilesMatches(_ suffix: String) -> [URL] {
+    guard let srcDir = ProcessInfo.processInfo.environment["TEST_SRCDIR"] else { return [] }
+    let enumerator = FileManager.default.enumerator(atPath: srcDir)
+    while let element = enumerator?.nextObject() as? String {
+      if element.hasSuffix(suffix) {
+        return [URL(fileURLWithPath: srcDir).appendingPathComponent(element)]
+      }
+    }
+    return []
+  }
+
   private func vectors() throws -> [String: Any] {
     let suffix = "conformance/testdata/range_slider_vectors.json"
     let candidates = [
@@ -26,7 +38,8 @@ final class RangeSliderTest: XCTestCase {
         URL(fileURLWithPath: $0).appendingPathComponent("_main").appendingPathComponent(suffix)
       },
       Bundle(for: Self.self).resourceURL?.appendingPathComponent(suffix),
-    ].compactMap { $0 }
+      Bundle(for: Self.self).url(forResource: "range_slider_vectors", withExtension: "json"),
+    ].compactMap { $0 } + Self.runfilesMatches(suffix)
     let url = try XCTUnwrap(
       candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }),
       "range_slider_vectors.json missing from \(candidates.map(\.path))")
