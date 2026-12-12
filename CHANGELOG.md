@@ -32,6 +32,9 @@ tagging.
     fractions) and accepts `it.div(k)` / `it.times(k)` slide offsets. A slide
     offset that mentions the size but isn't a constant multiple of it (such as
     `{ it + 8 }`) now warns (`AE2002`) instead of quietly sliding by 24 px.
+*   Compose `Crossfade` and `AnimatedContent` with branched content now fade the
+    outgoing branch out instead of removing it at once. The branches stack in a
+    `Box`, as in Compose, so the old branch exits on top of the new one.
 *   A stylesheet class's `transition: none` (or a transition naming only
     untracked properties) overrides a lower class's transition on Android, iOS
     and Flutter, as in CSS.
