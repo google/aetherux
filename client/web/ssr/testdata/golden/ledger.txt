@@ -31,4 +31,4 @@ blank/debug  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=7002
 blank/error  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=4201  route_js=4481  sandbox_js=0  css=1921  fragments=0  page=14405  page_hash=f435b78e37a20550
 blank/index  trusted=true  trusted_elsewhere=false  plugins=-  shell=2824  route_js=281  sandbox_js=0  css=282  fragments=0  page=7062  page_hash=1c9db89e5a2bfa51
 blank/login  trusted=true  trusted_elsewhere=false  plugins=-  shell=1134  route_js=1371  sandbox_js=0  css=171  fragments=0  page=6325  page_hash=834d0fe5295cba56
-studio/index  trusted=true  trusted_elsewhere=false  plugins=iframe,overlays  shell=48896  route_js=67505  sandbox_js=0  css=8629  fragments=0  page=131554  page_hash=2d4134efa1e5332d
+studio/index  trusted=true  trusted_elsewhere=false  plugins=iframe,overlays  shell=49019  route_js=67505  sandbox_js=0  css=8629  fragments=0  page=131768  page_hash=5c7de4d6e215b48e
