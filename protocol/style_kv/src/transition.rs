@@ -377,6 +377,25 @@ pub fn apply_transition(
 /// of the node's own size (a `%` translate, `AnimationTrack.enter_from_fraction`).
 pub type Endpoint = (P, f32, bool);
 
+/// The `property_name` of the marker track a stylesheet class's `animation` carries when the
+/// class declares `transition` (`none` or untracked properties included): it makes the class's
+/// transition win the cascade and override a lower class's tracks, as CSS `transition` does.
+/// Compile-time only: the style linker drops it ([`merge_transition_tracks`]).
+pub const TRANSITION_DECLARED_MARKER: &str = "transition";
+
+/// A [`TRANSITION_DECLARED_MARKER`] track.
+pub fn transition_declared_marker() -> layout_rust_proto::AnimationTrack {
+    let mut t = layout_rust_proto::AnimationTrack::new();
+    t.set_property_name(TRANSITION_DECLARED_MARKER);
+    t.set_transition_on_change(true);
+    t
+}
+
+fn is_marker(t: layout_rust_proto::AnimationTrackView<'_>) -> bool {
+    t.property() == P::AnimatedPropertyUnspecified
+        && t.property_name().to_str().ok() == Some(TRANSITION_DECLARED_MARKER)
+}
+
 /// Whether `t` is a declarative transition track (§17.4), not a keyframe track.
 pub fn is_transition_track(t: layout_rust_proto::AnimationTrackView<'_>) -> bool {
     t.transition_on_change() || t.animate_on_mount() || t.animate_on_unmount()
@@ -399,7 +418,7 @@ pub fn merge_transition_tracks(
         .filter(|t| !is_transition_track(*t))
         .map(|t| t.property())
         .collect();
-    for t in transitions.tracks().iter().filter(|t| is_transition_track(*t)) {
+    for t in transitions.tracks().iter().filter(|t| is_transition_track(*t) && !is_marker(*t)) {
         if !animated.contains(&t.property()) {
             keyframes.tracks_mut().push(t.to_owned());
         }

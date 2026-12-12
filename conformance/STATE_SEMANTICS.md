@@ -1089,7 +1089,9 @@ tracks, one track per scalar axis.
    keyframe `animation` and their `transition` cascade separately and run
    side by side: a property the keyframes animate stays theirs, and a delayed
    keyframe animation takes no transition tracks (they would inherit its
-   delay). A `0s` transition writes no track. Natively only `TEXT` nodes
+   delay). A `0s` transition writes no track. A class's `transition` overrides
+   a lower class's whole transition, as in CSS: `transition: none`, or one
+   naming only untracked properties, leaves no transition tracks. Natively only `TEXT` nodes
    follow an ancestor's track
    (an input's text, icons, list markers, and colors baked into inline runs
    change at once)), and `BOUNDS_*` (dp,

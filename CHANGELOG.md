@@ -27,6 +27,9 @@ tagging.
 
 ### Added
 
+*   A stylesheet class's `transition: none` (or a transition naming only
+    untracked properties) overrides a lower class's transition on Android, iOS
+    and Flutter, as in CSS.
 *   Stylesheet class `transition`s (`.card { transition: background-color
     200ms, color 150ms }`) animate per property on Android, iOS and Flutter,
     including text color, through `StyleClass.animation` tracks.

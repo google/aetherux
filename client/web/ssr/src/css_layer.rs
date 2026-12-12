@@ -1081,18 +1081,19 @@ pub(super) fn parse_css_to_layer_in_media(
             let (_, node_duration) =
                 aether_style_kv::transition::apply_transition(&mut tracks.as_mut(), &entries);
             class_node_duration = Some(node_duration);
-            if !tracks.tracks().is_empty() {
-                let mut config = if style_cls.has_animation() {
-                    style_cls.animation().to_owned()
-                } else {
-                    layout_rust_proto::AnimationConfig::new()
-                };
-                aether_style_kv::transition::merge_transition_tracks(
-                    &mut config.as_mut(),
-                    tracks.as_view(),
-                );
-                style_cls.set_animation(config);
-            }
+            let mut config = if style_cls.has_animation() {
+                style_cls.animation().to_owned()
+            } else {
+                layout_rust_proto::AnimationConfig::new()
+            };
+            aether_style_kv::transition::merge_transition_tracks(
+                &mut config.as_mut(),
+                tracks.as_view(),
+            );
+            // Marks the declaration (`transition: none` included) so it overrides a lower
+            // class's transition in the cascade; the linker drops the marker.
+            config.tracks_mut().push(aether_style_kv::transition::transition_declared_marker());
+            style_cls.set_animation(config);
         }
 
         // Typed styles for the mobile resolver. The CSS text above is what web
