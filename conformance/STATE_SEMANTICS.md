@@ -1085,7 +1085,11 @@ tracks, one track per scalar axis.
    `transition_duration_ms` plus a `TEXT_COLOR` track with its timing, so
    `color` animates natively as it does on the web. A stylesheet class's
    `transition` writes the same tracks into the class's `animation`, which a
-   node without an `animation` of its own takes. Natively only `TEXT` nodes
+   node without an `animation` of its own takes. As in CSS, the classes'
+   keyframe `animation` and their `transition` cascade separately and run
+   side by side: a property the keyframes animate stays theirs, and a delayed
+   keyframe animation takes no transition tracks (they would inherit its
+   delay). A `0s` transition writes no track. Natively only `TEXT` nodes
    follow an ancestor's track
    (an input's text, icons, list markers, and colors baked into inline runs
    change at once)), and `BOUNDS_*` (dp,

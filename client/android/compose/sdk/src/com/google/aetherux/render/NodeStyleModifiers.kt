@@ -2026,11 +2026,10 @@ internal fun rememberDecoratedNodeModifiers(
             (keyframeStates?.translationY?.value ?: 0f) +
             effTyDp
         // The style's percentage translate (a fraction of the layer's own size) holds while no
-        // drag or transition presents another translation.
-        val txFraction =
-          if (canUseLiveX || transitionStates?.translationXDp != null) 0f else layerTxFraction
-        val tyFraction =
-          if (canUseLiveY || transitionStates?.translationYDp != null) 0f else layerTyFraction
+        // drag presents another translation. A translation transition animates the dp part
+        // only, so the percentage (`translate(-50%, -50%)` centering) stays under it.
+        val txFraction = if (canUseLiveX) 0f else layerTxFraction
+        val tyFraction = if (canUseLiveY) 0f else layerTyFraction
         // A size-relative mount / unmount slide (§17.3) adds its fraction of the layer's size.
         val txSlide = transitionStates?.translationXFraction?.value ?: 0f
         val tySlide = transitionStates?.translationYFraction?.value ?: 0f

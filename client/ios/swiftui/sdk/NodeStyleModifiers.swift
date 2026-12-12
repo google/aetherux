@@ -939,9 +939,9 @@ extension NodeRenderer {
     let staticRotationDeg = txProps.contains(.rotation) ? 0.0 : activeRotationDeg
     let staticTranslationX = txProps.contains(.translationX) ? 0.0 : activeTranslationX
     let staticTranslationY = txProps.contains(.translationY) ? 0.0 : activeTranslationY
-    let staticTranslationFraction = CGSize(
-      width: txProps.contains(.translationX) ? 0.0 : activeTranslationFraction.width,
-      height: txProps.contains(.translationY) ? 0.0 : activeTranslationFraction.height)
+    // A translation transition animates the dp part only: the percentage (`translate(-50%,
+    // -50%)` centering) stays under it.
+    let staticTranslationFraction = activeTranslationFraction
     let onTransitionComplete: ((String) -> Void)? = {
       guard
         !transitionTracks.isEmpty || bgTransition != nil

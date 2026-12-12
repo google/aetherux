@@ -494,6 +494,7 @@ pub fn resolve(intent: &StyleIntent, index: &RuleIndex, opts: &LinkOptions) -> R
     let matches = index.matching(intent, opts);
     let mut contributions: Vec<Contribution<'_>> = Vec::new();
     let mut animation_key: Option<(Key, AnimationConfig)> = None;
+    let mut transition_key: Option<(Key, AnimationConfig)> = None;
     for m in &matches {
         let cls = &m.rule.class;
         let rank = layer_rank(m.rule.layer);
@@ -531,10 +532,23 @@ pub fn resolve(intent: &StyleIntent, index: &RuleIndex, opts: &LinkOptions) -> R
         }
         push(Source::State(InteractionState::Hover), cls.has_hover_style(), cls.hover_style());
         push(Source::State(InteractionState::Pressed), cls.has_active_style(), cls.active_style());
+        // `animation` and `transition` are separate CSS properties: each cascades on its own
+        // (a class's transition tracks never displace another class's keyframe animation), and
+        // they combine below.
         if cls.has_animation() {
             let k = key(opts, false, rank, specificity, order, Source::Base);
-            if animation_key.as_ref().map_or(true, |(best, _)| k >= *best) {
-                animation_key = Some((k, cls.animation().to_owned()));
+            if let Some(keyframes) = aether_style_kv::transition::keyframe_part(cls.animation()) {
+                if animation_key.as_ref().map_or(true, |(best, _)| k >= *best) {
+                    animation_key = Some((k, keyframes));
+                }
+            }
+            let has_transitions = cls
+                .animation()
+                .tracks()
+                .iter()
+                .any(aether_style_kv::transition::is_transition_track);
+            if has_transitions && transition_key.as_ref().map_or(true, |(best, _)| k >= *best) {
+                transition_key = Some((k, cls.animation().to_owned()));
             }
         }
     }
@@ -605,7 +619,18 @@ pub fn resolve(intent: &StyleIntent, index: &RuleIndex, opts: &LinkOptions) -> R
         base: combos[0].clone(),
         states,
         combos,
-        animation: intent.animation.clone().or(animation_key.map(|(_, a)| a)),
+        animation: intent.animation.clone().or_else(|| {
+            let transitions = transition_key.map(|(_, a)| a);
+            let mut out = animation_key.map(|(_, a)| a);
+            if let Some(tr) = &transitions {
+                let base = out.get_or_insert_with(AnimationConfig::new);
+                aether_style_kv::transition::merge_transition_tracks(&mut base.as_mut(), tr.as_view());
+                if base.tracks().is_empty() && base.name().is_empty() {
+                    out = None;
+                }
+            }
+            out
+        }),
         matched,
         unmatched_classes,
         notes,
@@ -726,6 +751,49 @@ mod tests {
 
     fn base_bg(intent: &StyleIntent, index: &RuleIndex, opts: &LinkOptions) -> u32 {
         resolve(intent, index, opts).base.background_color().argb()
+    }
+
+    /// `animation` and `transition` cascade separately (CSS): a later class's transition tracks
+    /// join an earlier class's keyframe animation rather than replacing it, and never take a
+    /// property the keyframes animate.
+    #[test]
+    fn keyframe_animations_and_transitions_cascade_separately() {
+        use layout_rust_proto::{AnimatedPropertyType as P, AnimationTrack};
+        let track = |p: P, transition: bool| {
+            let mut t = AnimationTrack::new();
+            t.set_property(p);
+            t.set_transition_on_change(transition);
+            t.set_duration_ms(200);
+            t
+        };
+        let index = index(vec![
+            class("spinner", Layer::App, |c| {
+                let mut a = AnimationConfig::new();
+                a.set_name("spin");
+                a.tracks_mut().push(track(P::AnimatedPropertyRotationDeg, false));
+                c.set_animation(a);
+            }),
+            class("card", Layer::App, |c| {
+                let mut a = AnimationConfig::new();
+                a.tracks_mut().push(track(P::AnimatedPropertyBackgroundColor, true));
+                a.tracks_mut().push(track(P::AnimatedPropertyRotationDeg, true));
+                c.set_animation(a);
+            }),
+        ]);
+        let anim = resolve(&intent(&["spinner", "card"]), &index, &LinkOptions::CSS)
+            .animation
+            .expect("an animation");
+        assert_eq!(anim.name(), "spin");
+        let props: Vec<_> =
+            anim.tracks().iter().map(|t| (t.property(), t.transition_on_change())).collect();
+        assert_eq!(
+            props,
+            [(P::AnimatedPropertyRotationDeg, false), (P::AnimatedPropertyBackgroundColor, true)]
+        );
+        // Transitions alone resolve to a config of their tracks.
+        let only = resolve(&intent(&["card"]), &index, &LinkOptions::CSS).animation.unwrap();
+        assert!(only.name().is_empty());
+        assert_eq!(only.tracks().len(), 2);
     }
 
     #[test]

@@ -30,9 +30,9 @@ blank/debug.pb  compiled=8871  linked=9345  linked_brotli=3570  native=6199  nat
 blank/error.pb  compiled=6004  linked=7960  linked_brotli=1926  native=5673  native_brotli=1431  route_table=736
 blank/index.pb  compiled=2106  linked=2212  linked_brotli=994  native=2155  native_brotli=967  route_table=84
 blank/login.pb  compiled=1828  linked=1845  linked_brotli=871  native=1829  native_brotli=860  route_table=0
-studio/index.pb  compiled=86962  linked=108452  linked_brotli=25777  native=81772  native_brotli=22292  route_table=12491
-TOTAL screens  compiled=244638  linked=292724  linked_brotli=70125  native=212137  native_brotli=61571
+studio/index.pb  compiled=86962  linked=108433  linked_brotli=25742  native=81753  native_brotli=22325  route_table=12472
+TOTAL screens  compiled=244638  linked=292705  linked_brotli=70161  native=212118  native_brotli=61505
 TOTAL app_table  bytes=8560  brotli=2551  sets=114  layout=76  text=48  paint=86
-TOTAL route_tables  routes=28  bytes=30762  brotli=7585  sets=550
-TOTAL unpartitioned_table  bytes=38475  brotli=9090  sets=664  layout=406  text=132  paint=309
-TOTAL paint_split  paints=309  paint_bytes=10745  surfaces=243  inks=59  split_bytes=9379
+TOTAL route_tables  routes=28  bytes=30743  brotli=7539  sets=550
+TOTAL unpartitioned_table  bytes=38457  brotli=9115  sets=664  layout=406  text=132  paint=308
+TOTAL paint_split  paints=308  paint_bytes=10729  surfaces=242  inks=59  split_bytes=9363

@@ -1563,6 +1563,8 @@ fn class_transitions_lower_to_per_property_tracks() {
             .card { transition: background-color 200ms ease-out, color 150ms linear; }
             .lift { transition: box-shadow 150ms; }
             .fade { transition: all 300ms ease; }
+            @keyframes pulse { from { opacity: 1; } to { opacity: 0.5; } }
+            .pulse { animation: pulse 1s infinite; transition: opacity 200ms, transform 200ms; }
         "#;
     let (layer, _, drops) =
         parse_css_to_layer_with_profile(Layer::App, "app", css, CompilerProfile::Parity);
@@ -1578,4 +1580,20 @@ fn class_transitions_lower_to_per_property_tracks() {
     let fade = class("fade");
     assert_eq!(fade.base_style().transition_duration_ms(), 300);
     assert_eq!(fade.animation().tracks().get(0).unwrap().property(), P::AnimatedPropertyTextColor);
+    // A property-specific transition leaves no node-level duration (as inline).
+    assert_eq!(card.base_style().transition_duration_ms(), 0);
+    // The keyframe animation keeps the property it animates; the transition takes the rest.
+    let pulse = class("pulse").animation();
+    assert_eq!(pulse.name(), "pulse");
+    let opacity: Vec<_> = pulse
+        .tracks()
+        .iter()
+        .filter(|t| t.property() == P::AnimatedPropertyOpacity)
+        .map(|t| t.transition_on_change())
+        .collect();
+    assert_eq!(opacity, [false]);
+    assert!(pulse
+        .tracks()
+        .iter()
+        .any(|t| t.property() == P::AnimatedPropertyScale && t.transition_on_change()));
 }
