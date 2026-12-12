@@ -340,6 +340,12 @@ pub fn apply_transition(
                 continue;
             }
         };
+        // `transition: opacity 0s` animates nothing (CSS); with a delay it changes after the
+        // delay, which a 1 ms track approximates. A 0 ms track would fall back to other durations.
+        let instant = e.duration_ms <= 0 && !matches!(e.timing, Some(Timing::Spring(_)));
+        if instant && e.delay_ms <= 0 {
+            continue;
+        }
         for &prop in tracks {
             let i = upsert_track(anim, prop);
             let mut list = anim.tracks_mut();
@@ -353,12 +359,12 @@ pub fn apply_transition(
                     set_spring(t.spring_mut(), s);
                 }
                 Some(Timing::Curve(c)) => {
-                    t.set_duration_ms(e.duration_ms);
+                    t.set_duration_ms(e.duration_ms.max(i32::from(instant)));
                     t.set_curve(c.as_str());
                 }
                 // CSS's initial easing.
                 None => {
-                    t.set_duration_ms(e.duration_ms);
+                    t.set_duration_ms(e.duration_ms.max(i32::from(instant)));
                     t.set_curve("ease");
                 }
             }
@@ -370,6 +376,53 @@ pub fn apply_transition(
 /// One `enterFrom` / `exitTo` endpoint: the track, its value, and whether the value is a fraction
 /// of the node's own size (a `%` translate, `AnimationTrack.enter_from_fraction`).
 pub type Endpoint = (P, f32, bool);
+
+/// Whether `t` is a declarative transition track (§17.4), not a keyframe track.
+pub fn is_transition_track(t: layout_rust_proto::AnimationTrackView<'_>) -> bool {
+    t.transition_on_change() || t.animate_on_mount() || t.animate_on_unmount()
+}
+
+/// Adds the transition tracks of `transitions` to `keyframes` (a keyframe `animation`, or an empty
+/// config), as CSS runs `animation` and `transition` side by side: a property the keyframes
+/// animate stays theirs (the animation wins), and a config with a delay of its own takes none
+/// (its tracks would inherit that delay, §17.1).
+pub fn merge_transition_tracks(
+    keyframes: &mut AnimationConfigMut<'_>,
+    transitions: layout_rust_proto::AnimationConfigView<'_>,
+) {
+    if keyframes.delay_ms() > 0 {
+        return;
+    }
+    let animated: Vec<P> = keyframes
+        .tracks()
+        .iter()
+        .filter(|t| !is_transition_track(*t))
+        .map(|t| t.property())
+        .collect();
+    for t in transitions.tracks().iter().filter(|t| is_transition_track(*t)) {
+        if !animated.contains(&t.property()) {
+            keyframes.tracks_mut().push(t.to_owned());
+        }
+    }
+}
+
+/// `anim` without its transition tracks: its keyframe animation, or `None` when it has none.
+pub fn keyframe_part(
+    anim: layout_rust_proto::AnimationConfigView<'_>,
+) -> Option<layout_rust_proto::AnimationConfig> {
+    let keyframes = !anim.name().is_empty() || anim.tracks().iter().any(|t| !is_transition_track(t));
+    if !keyframes {
+        return None;
+    }
+    let mut out = anim.to_owned();
+    let kept: Vec<_> =
+        anim.tracks().iter().filter(|t| !is_transition_track(*t)).map(|t| t.to_owned()).collect();
+    out.tracks_mut().clear();
+    for t in kept {
+        out.tracks_mut().push(t);
+    }
+    Some(out)
+}
 
 /// The scalar endpoints of an `enterFrom` / `exitTo` style object, or `Err` when a key or value is
 /// not one a track can carry.
@@ -559,6 +612,42 @@ mod tests {
         apply_transition(&mut anim.as_mut(), &entries);
         assert_eq!(anim.tracks().len(), 1);
         assert_eq!(anim.tracks().get(0).unwrap().duration_ms(), 150);
+    }
+
+    #[test]
+    fn zero_duration_transitions_write_no_track() {
+        let mut anim = layout_rust_proto::AnimationConfig::new();
+        apply_transition(&mut anim.as_mut(), &parse_transition("opacity 0s").unwrap());
+        assert!(anim.tracks().is_empty(), "a 0 ms track would fall back to 1000 ms");
+        // With a delay, the change lands after it: a 1 ms track.
+        apply_transition(&mut anim.as_mut(), &parse_transition("opacity 0s 100ms").unwrap());
+        let t = anim.tracks().get(0).unwrap();
+        assert_eq!((t.duration_ms(), t.delay_ms()), (1, 100));
+    }
+
+    #[test]
+    fn transitions_merge_beside_keyframes_without_taking_their_properties() {
+        let mut keyframes = layout_rust_proto::AnimationConfig::new();
+        keyframes.set_name("pulse");
+        let mut kt = layout_rust_proto::AnimationTrack::new();
+        kt.set_property(P::AnimatedPropertyOpacity);
+        keyframes.tracks_mut().push(kt);
+        let mut tr = layout_rust_proto::AnimationConfig::new();
+        apply_transition(
+            &mut tr.as_mut(),
+            &parse_transition("opacity 200ms, background-color 300ms").unwrap(),
+        );
+        merge_transition_tracks(&mut keyframes.as_mut(), tr.as_view());
+        let props: Vec<_> = keyframes.tracks().iter().map(|t| t.property()).collect();
+        assert_eq!(props, [P::AnimatedPropertyOpacity, P::AnimatedPropertyBackgroundColor]);
+        assert!(!keyframes.tracks().get(0).unwrap().transition_on_change());
+        assert_eq!(keyframe_part(keyframes.as_view()).unwrap().tracks().len(), 1);
+        // A delayed animation takes none: its delay would apply to them.
+        let mut delayed = layout_rust_proto::AnimationConfig::new();
+        delayed.set_name("spin");
+        delayed.set_delay_ms(500);
+        merge_transition_tracks(&mut delayed.as_mut(), tr.as_view());
+        assert!(delayed.tracks().is_empty());
     }
 
     #[test]

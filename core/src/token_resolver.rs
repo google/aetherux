@@ -1507,6 +1507,13 @@ impl CoreStyleTable {
             return (false, None);
         };
         let animation = set.has_animation().then(|| set.animation().to_owned());
+        // The animation the node took from the set it had before (a class switch), which the new
+        // set's replaces: never one of the node's own.
+        let previous_set_animation = (node.style() != id)
+            .then(|| self.set(node.style()))
+            .flatten()
+            .filter(|s| s.has_animation())
+            .map(|s| s.animation().to_owned());
         let base_style = self.materialize(id, 0);
         let list_style_type = base_style
             .as_ref()
@@ -1540,10 +1547,15 @@ impl CoreStyleTable {
             // CSS `list-style-type` beats the `<ol type>` / `<ul type>` attribute.
             node.list_marker_mut().set_style(marker);
         }
-        if let Some(anim) = animation {
-            if !node.has_animation() {
-                node.set_animation(anim);
-            }
+        let from_previous_set = node.has_animation()
+            && previous_set_animation.is_some_and(|prev| {
+                use protobuf::Serialize as _;
+                prev.serialize().ok() == node.animation().to_owned().serialize().ok()
+            });
+        match animation {
+            Some(anim) if !node.has_animation() || from_previous_set => node.set_animation(anim),
+            None if from_previous_set => node.clear_animation(),
+            _ => {}
         }
         (true, base_style)
     }

@@ -1063,10 +1063,45 @@ pub(super) fn parse_css_to_layer_in_media(
             style_cls.set_animation(config);
         }
 
+        // `transition: opacity 200ms, color 150ms` as per-property transition tracks for mobile
+        // (STATE_SEMANTICS.md §17.3), the same tracks an inline `transition` writes; the node-level
+        // duration stays in the base style. Web takes the declaration as written.
+        // A keyframe `animation` on the same class keeps the properties it animates
+        // (`merge_transition_tracks`). The node-level duration becomes what an inline
+        // `transition` leaves (`all` with a curve, or untracked properties), so a property
+        // without a track animates natively only when the web animates it too.
+        let mut class_node_duration: Option<Option<u32>> = None;
+        if let Some(entries) = class_map
+            .get(&selector)
+            .or_else(|| class_map.get(cls))
+            .and_then(|p| p.get("transition"))
+            .and_then(|t| aether_style_kv::transition::parse_transition(t).ok())
+        {
+            let mut tracks = layout_rust_proto::AnimationConfig::new();
+            let (_, node_duration) =
+                aether_style_kv::transition::apply_transition(&mut tracks.as_mut(), &entries);
+            class_node_duration = Some(node_duration);
+            if !tracks.tracks().is_empty() {
+                let mut config = if style_cls.has_animation() {
+                    style_cls.animation().to_owned()
+                } else {
+                    layout_rust_proto::AnimationConfig::new()
+                };
+                aether_style_kv::transition::merge_transition_tracks(
+                    &mut config.as_mut(),
+                    tracks.as_view(),
+                );
+                style_cls.set_animation(config);
+            }
+        }
+
         // Typed styles for the mobile resolver. The CSS text above is what web
         // renders; these are what Android/iOS merge at mount.
         if let Some(props) = class_map.get(&selector).or_else(|| class_map.get(cls)) {
-            if let Some(ls) = lower_css_props_to_layout_style(props) {
+            if let Some(mut ls) = lower_css_props_to_layout_style(props) {
+                if let Some(node_duration) = class_node_duration {
+                    ls.set_transition_duration_ms(node_duration.unwrap_or(0));
+                }
                 style_cls.set_base_style(ls);
             }
         }

@@ -1552,3 +1552,48 @@ fn material_type_scale_classes_size_headings_and_yield_to_app_stylesheet_rules()
         assert_eq!(class_h1.base.text_style().font_size().dp(), 42.0, "{cls}");
     }
 }
+
+/// A class `transition` writes per-property transition tracks for mobile (§17.3), the same ones
+/// an inline `transition` writes, and keeps the node-level duration; one naming only untracked
+/// properties writes none.
+#[test]
+fn class_transitions_lower_to_per_property_tracks() {
+    use layout_rust_proto::AnimatedPropertyType as P;
+    let css = r#"
+            .card { transition: background-color 200ms ease-out, color 150ms linear; }
+            .lift { transition: box-shadow 150ms; }
+            .fade { transition: all 300ms ease; }
+            @keyframes pulse { from { opacity: 1; } to { opacity: 0.5; } }
+            .pulse { animation: pulse 1s infinite; transition: opacity 200ms, transform 200ms; }
+        "#;
+    let (layer, _, drops) =
+        parse_css_to_layer_with_profile(Layer::App, "app", css, CompilerProfile::Parity);
+    assert!(drops.is_empty());
+    let class = |name: &str| layer.classes().iter().find(|c| c.class_name() == name).unwrap();
+    let card = class("card");
+    assert!(card.has_animation());
+    let tracks: Vec<_> = card.animation().tracks().iter().map(|t| (t.property(), t.duration_ms())).collect();
+    assert_eq!(tracks, [(P::AnimatedPropertyBackgroundColor, 200), (P::AnimatedPropertyTextColor, 150)]);
+    assert!(card.animation().tracks().iter().all(|t| t.transition_on_change()));
+    assert!(!class("lift").has_animation());
+    assert_eq!(class("lift").base_style().transition_duration_ms(), 150);
+    let fade = class("fade");
+    assert_eq!(fade.base_style().transition_duration_ms(), 300);
+    assert_eq!(fade.animation().tracks().get(0).unwrap().property(), P::AnimatedPropertyTextColor);
+    // A property-specific transition leaves no node-level duration (as inline).
+    assert_eq!(card.base_style().transition_duration_ms(), 0);
+    // The keyframe animation keeps the property it animates; the transition takes the rest.
+    let pulse = class("pulse").animation();
+    assert_eq!(pulse.name(), "pulse");
+    let opacity: Vec<_> = pulse
+        .tracks()
+        .iter()
+        .filter(|t| t.property() == P::AnimatedPropertyOpacity)
+        .map(|t| t.transition_on_change())
+        .collect();
+    assert_eq!(opacity, [false]);
+    assert!(pulse
+        .tracks()
+        .iter()
+        .any(|t| t.property() == P::AnimatedPropertyScale && t.transition_on_change()));
+}

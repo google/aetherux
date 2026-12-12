@@ -1083,9 +1083,14 @@ tracks, one track per scalar axis.
    color. A variant button resets the color its label inherits, so an outer
    track stops there. CSS `transition: all 300ms` lowers to the node-level
    `transition_duration_ms` plus a `TEXT_COLOR` track with its timing, so
-   `color` animates natively as it does on the web (a stylesheet class's
-   `transition` sets only the node-level duration, which does not animate
-   `color` natively). Natively only `TEXT` nodes follow an ancestor's track
+   `color` animates natively as it does on the web. A stylesheet class's
+   `transition` writes the same tracks into the class's `animation`, which a
+   node without an `animation` of its own takes. As in CSS, the classes'
+   keyframe `animation` and their `transition` cascade separately and run
+   side by side: a property the keyframes animate stays theirs, and a delayed
+   keyframe animation takes no transition tracks (they would inherit its
+   delay). A `0s` transition writes no track. Natively only `TEXT` nodes
+   follow an ancestor's track
    (an input's text, icons, list markers, and colors baked into inline runs
    change at once)), and `BOUNDS_*` (dp,
    item 7). The **resting value** is what the node shows without the
