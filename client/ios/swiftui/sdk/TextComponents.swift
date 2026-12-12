@@ -214,6 +214,10 @@ private func renderAetherTextNodeContent(
   parent: UpbNode?,
   makeContext: (() -> SwiftUIComponentContext)?
 ) -> some View {
+  // The text-color transition (§17.3) that animates this text, looked up once per render: it
+  // decides the renderer (FastText and the GreedyTextKit canvas draw one color) and the
+  // `.animation` the SwiftUI `Text` gets.
+  let colorTiming = node.textColorTransitionTiming(vp: vp, flags: flags)
   if isContentEditableValue(node.contentEditable(vp: vp)) {
     // `contenteditable`: editable in place, like an input (FormComponents.swift; Android
     // `RenderContentEditableText`).
@@ -225,13 +229,15 @@ private func renderAetherTextNodeContent(
       layoutDirection: layoutDirection,
       context: makeContext?()
     )
-  } else if canRenderWithFastText(
-    node: node,
-    vp: vp,
-    flags: flags,
-    stateStore: stateStore,
-    parent: parent
-  ) {
+  } else if colorTiming == nil
+    && canRenderWithFastText(
+      node: node,
+      vp: vp,
+      flags: flags,
+      stateStore: stateStore,
+      parent: parent
+    )
+  {
     renderFastTextNodeBranch(
       node: node,
       vp: vp,
@@ -250,7 +256,8 @@ private func renderAetherTextNodeContent(
       viewportState: viewportState,
       stateStore: stateStore,
       layoutDirection: layoutDirection,
-      parent: parent
+      parent: parent,
+      colorTiming: colorTiming
     )
   }
 }
@@ -266,6 +273,8 @@ private struct LegacySwiftUITextNode: View {
   let stateStore: StateStore
   let layoutDirection: LayoutDirection
   var parent: UpbNode? = nil
+  /// The text-color transition that animates the text (§17.3), or nil.
+  var colorTiming: TransitionMath.Timing? = nil
   @Environment(\.aetherInteractionText) private var interaction
   @Environment(\.aetherSpeechLanguage) private var speechLanguage
 
@@ -281,12 +290,13 @@ private struct LegacySwiftUITextNode: View {
       layoutDirection: layoutDirection,
       parent: parent,
       interaction: interaction,
-      speechLanguage: speechLanguage
+      speechLanguage: speechLanguage,
+      colorAnimated: colorTiming != nil
     )
     // A `color` transition track animates changes of the color the text draws (its own, or a
     // hovered / pressed one that reaches it), §17.3. Without a track no `.animation` is attached,
     // so an animated ancestor's transaction still reaches the text.
-    if let timing = node.textColorTransitionTiming(vp: vp, flags: flags) {
+    if let timing = colorTiming {
       text.animation(
         TransitionMath.animation(timing),
         value: resolvedAetherInteractionText(
@@ -350,8 +360,6 @@ private func canRenderWithFastText(
   parent: UpbNode? = nil
 ) -> Bool {
   guard PerfFlags.fastText && PerfFlags.precomputedTreeAndAbi else { return false }
-  // FastText draws a fixed color: a text-color transition (§17.3) needs SwiftUI's `Text`.
-  if node.textColorTransitionTiming(vp: vp, flags: flags) != nil { return false }
   if let parent = parent,
     parent.isValid,
     (flags & RENDER_FLAG_TEXT_HAS_COLOR) == 0,
@@ -518,7 +526,8 @@ internal func renderLegacySwiftUITextNode(
   parent: UpbNode? = nil,
   colorOverride: Color? = nil,
   interaction: InteractionText? = nil,
-  speechLanguage: String? = nil
+  speechLanguage: String? = nil,
+  colorAnimated: Bool = false
 ) -> some View {
   let userSelectable =
     (flags & RENDER_FLAG_TEXT_HAS_EXTRAS) != 0 && node.userSelectableVal(vp: vp) == true
@@ -537,7 +546,7 @@ internal func renderLegacySwiftUITextNode(
   // GreedyTextKit1 draws into a `Canvas`, which `.animation` can't interpolate: a text-color
   // transition (§17.3) draws with SwiftUI's `Text`.
   if PerfFlags.precomputedTreeAndAbi
-    && node.textColorTransitionTiming(vp: vp, flags: flags) == nil
+    && !colorAnimated
     && !isParentButton
     && !userSelectable
     && !hasLocale
