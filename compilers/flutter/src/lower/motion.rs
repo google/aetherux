@@ -151,8 +151,12 @@ pub fn apply_wrapper_motion(w: &WidgetNode, out: &mut FoldedWrapperProps) {
         "AnimatedSize" => &["width", "height"],
         // The texts that inherit the color animate it (§17.3).
         "AnimatedDefaultTextStyle" => &["color"],
-        // Padding and alignment have no track: the node-level duration animates them.
-        "AnimatedPadding" | "AnimatedAlign" | "AnimatedFractionallySizedBox" => &["all"],
+        // Padding and alignment have no track: the node-level duration animates them. They name
+        // their properties rather than `all`, which would also animate the descendant texts'
+        // inherited color (§17.3); Flutter's widgets don't.
+        "AnimatedPadding" => &["padding"],
+        "AnimatedAlign" => &["justify-content", "align-items"],
+        "AnimatedFractionallySizedBox" => &["width", "height"],
         "AnimatedContainer" => {
             apply_container_motion(w, out);
             return;
@@ -161,8 +165,7 @@ pub fn apply_wrapper_motion(w: &WidgetNode, out: &mut FoldedWrapperProps) {
             let Some(d) = w.named_args.get("duration").and_then(duration_ms) else { return };
             out.enter_from = Some("{{ opacity: 0 }}".to_string());
             // `reverseDuration: Duration.zero` removes the outgoing child at once.
-            let instant_exit =
-                w.named_args.get("reverseDuration").and_then(duration_ms) == Some(0);
+            let instant_exit = w.named_args.get("reverseDuration").and_then(duration_ms) == Some(0);
             if !instant_exit {
                 out.exit_to = Some("{{ opacity: 0 }}".to_string());
             }
@@ -173,19 +176,50 @@ pub fn apply_wrapper_motion(w: &WidgetNode, out: &mut FoldedWrapperProps) {
     };
     let Some(t) = widget_timing(w) else { return };
     for p in properties {
-        push(out, entry(p, &t));
+        push(out, entry_or_node(p, &t));
+    }
+}
+
+/// [`entry`] for a property with no track (`padding`, `margin`, ...): the node-level duration
+/// animates it, which a spring can't set, so a spring timing (an elastic / bounce curve) becomes
+/// its duration with an overshooting ease-out there.
+fn entry_or_node(property: &str, timing: &(i64, String, bool)) -> String {
+    let has_track = matches!(
+        property,
+        "opacity" | "transform" | "width" | "height" | "color" | "background-color"
+    );
+    if timing.2 && !has_track {
+        format!("{property} {}ms cubic-bezier(0.175, 0.885, 0.32, 1.275)", timing.0)
+    } else {
+        entry(property, timing)
     }
 }
 
 /// `AnimatedContainer(duration:, curve:)`: its color, size and transform animate as tracks, and
-/// everything else it animates (padding, decoration) with the node-level duration.
+/// the other properties it sets (padding, margin, decoration, alignment) with the node-level
+/// duration. It names them rather than `all`, which would also animate the descendant texts'
+/// inherited color (§17.3); Flutter's `AnimatedContainer` doesn't.
 pub fn apply_container_motion(w: &WidgetNode, out: &mut FoldedWrapperProps) {
     let Some(t) = widget_timing(w) else { return };
     for p in ["background-color", "width", "height", "transform"] {
         push(out, entry(p, &t));
     }
-    if !t.2 {
-        push(out, entry("all", &t));
+    let set = |k: &str| w.named_args.contains_key(k);
+    let mut node: Vec<&str> = Vec::new();
+    if set("padding") {
+        node.push("padding");
+    }
+    if set("margin") {
+        node.push("margin");
+    }
+    if set("decoration") || set("foregroundDecoration") {
+        node.extend(["border-radius", "border-color", "border-width", "box-shadow"]);
+    }
+    if set("alignment") {
+        node.extend(["justify-content", "align-items"]);
+    }
+    for p in node {
+        push(out, entry_or_node(p, &t));
     }
 }
 
@@ -274,6 +308,7 @@ class _MotionScreenState extends State<MotionScreen> {
           width: on ? 200 : 100,
           height: 40,
           color: on ? Colors.blue : Colors.grey,
+          padding: EdgeInsets.all(on ? 8 : 4),
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeInOut,
           child: const Text('Box'),
@@ -300,7 +335,7 @@ class _MotionScreenState extends State<MotionScreen> {
         assert!(
             tsx.contains(
                 "transition: 'background-color 250ms ease-in-out, width 250ms ease-in-out, \
-                 height 250ms ease-in-out, transform 250ms ease-in-out, all 250ms ease-in-out'"
+                 height 250ms ease-in-out, transform 250ms ease-in-out, padding 250ms ease-in-out'"
             ),
             "{tsx}"
         );
@@ -328,5 +363,72 @@ class _MotionScreenState extends State<MotionScreen> {
         // Only the elastic curve (reported by both the transpile and the compile above).
         assert!(!warnings.is_empty(), "{warnings:?}");
         assert!(warnings.iter().all(|w| w.contains("Curves.elasticOut")), "{warnings:?}");
+    }
+
+    #[test]
+    fn padding_and_align_animate_without_the_text_color() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class Pad extends StatefulWidget {
+  const Pad({super.key});
+  @override
+  State<Pad> createState() => _PadState();
+}
+
+class _PadState extends State<Pad> {
+  bool on = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        AnimatedPadding(
+          padding: EdgeInsets.all(on ? 16 : 4),
+          duration: const Duration(milliseconds: 200),
+          child: const Text('Padded'),
+        ),
+        AnimatedPadding(
+          padding: EdgeInsets.all(on ? 16 : 4),
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.bounceOut,
+          child: const Text('Bouncy'),
+        ),
+        ElevatedButton(
+          onPressed: () => setState(() => on = !on),
+          child: const Text('Toggle'),
+        ),
+      ],
+    );
+  }
+}
+"#;
+        let opts = crate::DartCompileOptions::default();
+        let mut sink = crate::diag::DartDiagnosticSink::new();
+        let tsx = transpile_dart_str_to_tsx(src, Path::new("pad.dart"), &opts, &mut sink)
+            .expect("transpiles")
+            .tsx_source;
+        assert!(tsx.contains("transition: 'padding 200ms linear'"), "{tsx}");
+        // A spring curve can't set the node-level duration: its duration with an overshoot.
+        assert!(
+            tsx.contains("transition: 'padding 400ms cubic-bezier(0.175, 0.885, 0.32, 1.275)'"),
+            "{tsx}"
+        );
+        assert!(!tsx.contains("all "), "{tsx}");
+        let bytes =
+            compile_dart_str(src, Path::new("pad.dart"), &opts, &mut sink).expect("compiles");
+        let screen = UIScreen::parse(&bytes).expect("parses");
+        for i in 0..2 {
+            let padded = screen.root().children().get(i).expect("padded");
+            assert!(padded.layout_style().transition_duration_ms() > 0);
+            assert!(
+                padded
+                    .animation()
+                    .tracks()
+                    .iter()
+                    .all(|t| t.property() != P::AnimatedPropertyTextColor),
+                "no text color track"
+            );
+        }
     }
 }
