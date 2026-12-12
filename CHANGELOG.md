@@ -32,9 +32,6 @@ tagging.
     fractions) and accepts `it.div(k)` / `it.times(k)` slide offsets. A slide
     offset that mentions the size but isn't a constant multiple of it (such as
     `{ it + 8 }`) now warns (`AE2002`) instead of quietly sliding by 24 px.
-*   Compose `Crossfade` and `AnimatedContent` with branched content now fade the
-    outgoing branch out instead of removing it at once. The branches stack in a
-    `Box`, as in Compose, so the old branch exits on top of the new one.
 *   A stylesheet class's `transition: none` (or a transition naming only
     untracked properties) overrides a lower class's transition on Android, iOS
     and Flutter, as in CSS.
@@ -68,8 +65,12 @@ tagging.
     `.foregroundColor` + `.animation`, Flutter `AnimatedDefaultTextStyle`.
     Background and text color changes join the `onTransitionComplete` batch
     on every client.
-*   Compose `Crossfade` / `AnimatedContent` and Flutter `AnimatedCrossFade`
-    animate between content branches with enter and exit transitions.
+*   Compose `Crossfade` / `AnimatedContent` with branched content animate
+    between branches: the branches overlap in a stacking `Box`, the new one
+    enters and the old one exits (an exit animating the same property as the
+    enter uses the enter's timing; the branch later in source order draws on
+    top). Flutter `AnimatedCrossFade` fades the new child in; the outgoing
+    child is removed at once.
 *   Physics springs for declarative transitions (`SpringSpec` on
     `AnimationTrack.spring` and `AnimationConfig.spring`, STATE_SEMANTICS.md
     §30). Presets resolve per platform: Material 3 motion scheme springs on

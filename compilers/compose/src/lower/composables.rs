@@ -2828,8 +2828,8 @@ fn lower_basic_text_field_call(
 /// container's enter transition and unmounts with its exit (STATE_SEMANTICS.md §17.4):
 /// `Crossfade` fades in and out with its `animationSpec` (default `tween(300)`),
 /// `AnimatedContent` uses `transitionSpec`'s two sides (default: Compose's fade + scale in, fade
-/// out). The branches sit in a stacking `Box`, as in Compose, so the outgoing branch fades out
-/// on top of the incoming one and the box keeps the larger size until it's gone. A property has
+/// out). The branches overlap in a stacking `Box`, as in Compose; the branch later in source
+/// order draws on top (Compose draws the incoming content on top). A property has
 /// one transition, so an exit that animates a property the enter also animates (the default
 /// `fadeOut(tween(90))` against `fadeIn(tween(220, 90))`) runs with the enter's timing: the
 /// branches cross-dissolve rather than fade out, then in. Content that

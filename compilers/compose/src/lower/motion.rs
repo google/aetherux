@@ -670,22 +670,32 @@ pub fn unsupported_animation(
             let Some(Expr::Lambda(l)) = find_arg(args, "transitionSpec", None) else {
                 return None;
             };
-            let Some((enter, _exit)) = split_together_with(&l.body) else {
+            let Some((enter, exit)) = split_together_with(&l.body) else {
                 return Some(
                     "`AnimatedContent` transitionSpec is not `enter togetherWith exit`; branches \
                      switch without a transition."
                         .to_string(),
                 );
             };
-            let mut unknown = Vec::new();
-            collect_unknown_visibility(&enter, false, &mut unknown);
-            (!unknown.is_empty()).then(|| {
-                format!(
-                    "`AnimatedContent` enter transition `{}` has no declarative equivalent and is \
-                     skipped. Use fade, scale, slide and expand transitions.",
-                    unknown.join("`, `")
-                )
-            })
+            if is_keep_until_finished(&exit) {
+                return Some(
+                    "`AnimatedContent` exit `ExitTransition.KeepUntilTransitionsFinished` has no \
+                     declarative equivalent; the outgoing branch is removed at once."
+                        .to_string(),
+                );
+            }
+            for (side, e, is_exit) in [("enter", &enter, false), ("exit", &exit, true)] {
+                let mut unknown = Vec::new();
+                collect_unknown_visibility(e, is_exit, &mut unknown);
+                if !unknown.is_empty() {
+                    return Some(format!(
+                        "`AnimatedContent` {side} transition `{}` has no declarative equivalent \
+                         and is skipped. Use fade, scale, slide, expand and shrink transitions.",
+                        unknown.join("`, `")
+                    ));
+                }
+            }
+            None
         }
         "slideInVertically"
         | "slideOutVertically"
@@ -722,7 +732,7 @@ pub fn unsupported_animation(
             }
             Some(format!(
                 "`Crossfade` animationSpec `{}` has no declarative equivalent; branches fade in \
-                 with the platform default spring. Use `spring(...)`, `tween(...)` or `snap()`.",
+                 and out with the platform default spring. Use `spring(...)`, `tween(...)` or `snap()`.",
                 callee_name(spec).unwrap_or("?")
             ))
         }
@@ -762,6 +772,14 @@ pub fn split_together_with(stmts: &[Stmt]) -> Option<(Expr, Expr)> {
         Stmt::If { then_branch, .. } => split_together_with(then_branch),
         Stmt::When { branches, .. } => branches.iter().find_map(|b| split_together_with(&b.body)),
         _ => None,
+    }
+}
+
+/// `ExitTransition.KeepUntilTransitionsFinished` (or the bare name).
+fn is_keep_until_finished(e: &Expr) -> bool {
+    match e {
+        Expr::Member { name, .. } | Expr::Ident(name, _) => name == "KeepUntilTransitionsFinished",
+        _ => false,
     }
 }
 

@@ -440,7 +440,7 @@ fun RouteScreen() {
         assert!(!tsx.contains("current"), "lambda param must be bound to the state: {tsx}");
         // Crossfade branches fade in and out with the default `tween(300)`.
         assert_eq!(tsx.matches("enterFrom={{ opacity: 0 }}").count(), 2, "{tsx}");
-        // The outgoing branch fades out on top of the incoming one, in a stacking `Box`.
+        // The outgoing branch fades out while the incoming one fades in, overlapping in a `Box`.
         assert_eq!(tsx.matches("exitTo={{ opacity: 0 }}").count(), 2, "{tsx}");
         assert!(tsx.contains("opacity 300ms"), "{tsx}");
         // One stacking `Box` around the branches plus one per branch; AnimatedContent with
@@ -587,6 +587,14 @@ fun WarnScreen() {
             targetState = tab,
             transitionSpec = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Left) togetherWith fadeOut() },
         ) { t -> if (t == 0) Text("A") else Text("B") }
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = { fadeIn() togetherWith slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Left) },
+        ) { t -> if (t == 0) Text("E") else Text("F") }
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = { fadeIn() togetherWith ExitTransition.KeepUntilTransitionsFinished },
+        ) { t -> if (t == 0) Text("G") else Text("H") }
         Crossfade(targetState = tab, animationSpec = keyframes { durationMillis = 300 }) { t ->
             if (t == 0) Text("C") else Text("D")
         }
@@ -603,6 +611,11 @@ fun WarnScreen() {
             .map(|d| d.message.clone())
             .collect();
         assert!(warnings.iter().any(|m| m.contains("slideIntoContainer")), "{warnings:?}");
+        assert!(
+            warnings.iter().any(|m| m.contains("exit transition `slideOutOfContainer`")),
+            "{warnings:?}"
+        );
+        assert!(warnings.iter().any(|m| m.contains("KeepUntilTransitionsFinished")), "{warnings:?}");
         assert!(warnings.iter().any(|m| m.contains("Crossfade") && m.contains("keyframes")), "{warnings:?}");
     }
 
