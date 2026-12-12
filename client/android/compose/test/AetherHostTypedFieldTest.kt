@@ -49,6 +49,7 @@ import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.a11yIsContainerVal
 import com.google.aetherux.render.animationTracksList
 import com.google.aetherux.render.applySerializedLayout
+import com.google.aetherux.render.textColorTransitionSource
 import com.google.aetherux.render.backgroundGradientVal
 import com.google.aetherux.render.borderSidesVal
 import com.google.aetherux.render.boxShadowsList
@@ -284,6 +285,82 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
     // CSS keyword curves, not Material ones (D1).
     val easeInOut = com.google.aetherux.render.resolveComposeEasing("ease-in-out")
     assertThat(easeInOut.transform(0.25f).toDouble()).isWithin(1e-4).of(0.129162)
+  }
+
+  /**
+   * A `color` change track on a node that sets a text color also animates the texts that inherit
+   * it (§17.3): [textColorTransitionSource] finds the node; a text with its own color, or below a
+   * nearer color setter without a track, finds none. Fraction slide endpoints decode (§17.3).
+   */
+  @Test
+  fun testTextColorTransitionSourceAndFractionEndpointsDecode() {
+    fun colored(argb: Int) =
+      com.google.aetherux.protocol.LayoutStyle.newBuilder()
+        .setTextStyle(
+          com.google.aetherux.protocol.TextStyle.newBuilder()
+            .setColor(com.google.aetherux.protocol.ColorValue.newBuilder().setArgb(argb))
+        )
+    fun text(id: String, style: com.google.aetherux.protocol.LayoutStyle.Builder? = null) =
+      uiNode(id, com.google.aetherux.protocol.NodeType.NODE_TYPE_TEXT) {
+        it.setTextValue(id)
+        if (style != null) it.setLayoutStyle(style)
+      }
+    val colorTrack =
+      com.google.aetherux.protocol.AnimationConfig.newBuilder()
+        .addTracks(
+          com.google.aetherux.protocol.AnimationTrack.newBuilder()
+            .setProperty(
+              com.google.aetherux.protocol.AnimatedPropertyType.ANIMATED_PROPERTY_TEXT_COLOR
+            )
+            .setDurationMs(200)
+            .setTransitionOnChange(true)
+        )
+    val root =
+      uiNode("card", com.google.aetherux.protocol.NodeType.NODE_TYPE_BOX) { card ->
+        card.setLayoutStyle(colored(0xFFFF0000.toInt()))
+        card.setAnimation(colorTrack)
+        card.addChildren(text("inherits"))
+        card.addChildren(text("own", colored(0xFF0000FF.toInt())))
+        card.addChildren(
+          uiNode("inner", com.google.aetherux.protocol.NodeType.NODE_TYPE_BOX) { inner ->
+            inner.setLayoutStyle(colored(0xFF00FF00.toInt()))
+            inner.addChildren(text("nested"))
+          }
+        )
+        card.addChildren(
+          uiNode("sheet", com.google.aetherux.protocol.NodeType.NODE_TYPE_BOX) { sheet ->
+            sheet.setAnimation(
+              com.google.aetherux.protocol.AnimationConfig.newBuilder()
+                .setAnimateOnMount(true)
+                .addTracks(
+                  com.google.aetherux.protocol.AnimationTrack.newBuilder()
+                    .setProperty(
+                      com.google.aetherux.protocol.AnimatedPropertyType
+                        .ANIMATED_PROPERTY_TRANSLATION_Y
+                    )
+                    .setAnimateOnMount(true)
+                    .setEnterFrom(1f)
+                    .setEnterFromFraction(true)
+                    .setAnimateOnUnmount(true)
+                    .setExitTo(-0.5f)
+                    .setExitToFraction(true)
+                )
+            )
+          }
+        )
+      }
+    val (vp, card) = arenaNode(root, "card")
+    fun source(id: String) =
+      com.google.aetherux.render.upbFindById(vp, id).textColorTransitionSource(vp)?.handle
+    assertThat(source("inherits")).isEqualTo(card.handle)
+    assertThat(source("card")).isEqualTo(card.handle)
+    assertThat(source("own")).isNull()
+    assertThat(source("nested")).isNull()
+    val slide = com.google.aetherux.render.upbFindById(vp, "sheet").animationTracksList(vp)[0]
+    assertThat(slide.enterFromFraction).isTrue()
+    assertThat(slide.exitToFraction).isTrue()
+    assertThat(slide.enterFrom).isEqualTo(1f)
+    assertThat(slide.exitTo).isEqualTo(-0.5f)
   }
 
   /**

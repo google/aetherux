@@ -67,6 +67,10 @@ python3 tools/check_dart_format.py
 bazel build --config=ci //...
 bazel test --config=ci -- $(grep -v '^#' .github/bazel_targets.txt | xargs)
 
+# Before pushing a pull request: the tests CI runs for your diff (the targets
+# reverse-dependent on it), so golden and ledger failures show up locally.
+tools/local_ci.sh
+
 # Android SDK.
 ./gradlew :client_android_sdk:assembleRelease
 ```
