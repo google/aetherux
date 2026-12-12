@@ -343,66 +343,184 @@ pub fn visibility_motion(expr: &Expr, ctx: &ExprLowerContext, exit: bool) -> Vis
     m
 }
 
-/// The slide offset of `slideInVertically { ... }` (and the other slides) as a CSS translate
-/// length: a literal lambda (`{ 40 }`) in px, one linear in the lambda's size parameter (`{ it }`,
-/// `{ -it / 2 }`, `{ fullHeight * 3 / 4 }`) as a percentage of the node's own size (§17.3), and
-/// no lambda as Compose's default, half the size toward the start (`-50%`).
+/// The lambda of a slide transition: the named `name` argument, the second positional one
+/// (`slideInVertically(animationSpec, initialOffsetY)`), or the trailing lambda.
+fn slide_lambda<'a>(
+    args: &'a [CallArg],
+    trailing: Option<&'a LambdaExpr>,
+    name: &str,
+) -> Option<&'a LambdaExpr> {
+    find_arg(args, name, Some(1))
+        .and_then(|e| if let Expr::Lambda(l) = e { Some(l) } else { None })
+        .or(trailing)
+}
+
+/// The lambda's size parameter (`it` when unnamed) and its result expression.
+fn lambda_result(l: &LambdaExpr) -> (&str, Option<&Expr>) {
+    let param = match l.params.first() {
+        Some(LambdaParam::Single(p)) => p.as_str(),
+        _ => "it",
+    };
+    let body = match l.body.last() {
+        Some(Stmt::Expr(e)) | Some(Stmt::Return { value: Some(e), .. }) => Some(e),
+        _ => None,
+    };
+    (param, body)
+}
+
+/// A slide offset as a CSS translate length: linear in the size (`is_unit`) as a percentage of
+/// the node's own size (§17.3), a constant in px, `None` otherwise.
+fn offset_length(
+    e: &Expr,
+    is_unit: &dyn Fn(&Expr) -> bool,
+    ctx: &ExprLowerContext,
+) -> Option<String> {
+    if let Some(f) = size_fraction(e, is_unit, ctx) {
+        return Some(format!("{}%", num(f * 100.0)));
+    }
+    eval_const_float_with_ctx(e, ctx).map(|v| format!("{}px", num(v)))
+}
+
+/// The slide offset of `slideInVertically { ... }` (and the other one-axis slides) as a CSS
+/// translate length: a literal lambda (`{ 40 }`) in px, one linear in the lambda's size parameter
+/// (`{ it }`, `{ -it / 2 }`, `{ fullHeight * 3 / 4 }`) as a percentage of the node's own size
+/// (§17.3), and no lambda as Compose's default, half the size toward the start (`-50%`). Any
+/// other form slides by 24 px; the validator warns about it (`AE2002`).
 fn lambda_offset(
     args: &[CallArg],
     trailing: Option<&LambdaExpr>,
     name: &str,
     ctx: &ExprLowerContext,
 ) -> String {
-    // `slideInVertically(animationSpec, initialOffsetY)`: the offset lambda is second.
-    let lambda = find_arg(args, name, Some(1))
-        .and_then(|e| if let Expr::Lambda(l) = e { Some(l) } else { None })
-        .or(trailing);
-    let Some(l) = lambda else { return "-50%".to_string() };
-    let param = match l.params.first() {
-        Some(LambdaParam::Single(p)) => p.as_str(),
-        _ => "it",
-    };
-    match l.body.last() {
-        Some(Stmt::Expr(e)) => {
-            if let Some(f) = size_fraction(e, param, ctx) {
-                format!("{}%", num(f * 100.0))
-            } else {
-                format!("{}px", num(eval_const_float_with_ctx(e, ctx).unwrap_or(24.0)))
-            }
-        }
-        _ => "24px".to_string(),
-    }
+    let Some(l) = slide_lambda(args, trailing, name) else { return "-50%".to_string() };
+    let (param, body) = lambda_result(l);
+    body.and_then(|e| offset_length(e, &|x| is_ident(x, param), ctx))
+        .unwrap_or_else(|| "24px".to_string())
 }
 
-/// `expr` as `k * param` (`it`, `-it`, `it / 2`, `fullHeight * 3 / 4`): `Some(k)`, or `None` when
-/// it isn't linear in `param` with constant factors.
-fn size_fraction(expr: &Expr, param: &str, ctx: &ExprLowerContext) -> Option<f64> {
-    // `(it * 0.75f).toInt()`, `(it / 2).roundToInt()`: the conversion keeps the fraction.
+/// `slideIn { IntOffset(x, y) }` / `slideOut { ... }`: the two offset expressions, each relative
+/// to the size parameter's `width` / `height`.
+fn int_offset_parts(l: &LambdaExpr) -> Option<(&str, &Expr, &Expr)> {
+    let (param, body) = lambda_result(l);
+    let body = body?;
+    if callee_name(body) != Some("IntOffset") {
+        return None;
+    }
+    let args = call_args(body);
+    let x = find_arg(args, "x", Some(0))?;
+    let y = find_arg(args, "y", Some(1))?;
+    Some((param, x, y))
+}
+
+fn is_ident(e: &Expr, param: &str) -> bool {
+    matches!(e, Expr::Ident(n, _) if n == param)
+}
+
+fn is_size_member(e: &Expr, param: &str, member: &str) -> bool {
+    matches!(e, Expr::Member { target, name, .. } if name == member && is_ident(target, param))
+}
+
+/// `expr` as `k * unit` (`it`, `-it`, `it / 2`, `it.div(2)`, `fullHeight * 3 / 4`): `Some(k)`, or
+/// `None` when it isn't linear in the unit with constant factors.
+fn size_fraction(
+    expr: &Expr,
+    is_unit: &dyn Fn(&Expr) -> bool,
+    ctx: &ExprLowerContext,
+) -> Option<f64> {
     if let Expr::Call { callee, args, .. } = expr {
-        if args.is_empty() {
-            if let Expr::Member { target, name, .. } = callee.as_ref() {
-                if matches!(name.as_str(), "toInt" | "roundToInt" | "toFloat") {
-                    return size_fraction(target, param, ctx);
+        if let Expr::Member { target, name, .. } = callee.as_ref() {
+            match (name.as_str(), args.len()) {
+                // `(it * 0.75f).toInt()`, `(it / 2).roundToInt()`: the conversion keeps the fraction.
+                ("toInt" | "roundToInt" | "toFloat", 0) => {
+                    return size_fraction(target, is_unit, ctx);
                 }
+                ("times", 1) => {
+                    let k = eval_const_float_with_ctx(&args[0].value, ctx)?;
+                    return size_fraction(target, is_unit, ctx).map(|f| f * k);
+                }
+                ("div", 1) => {
+                    let k = eval_const_float_with_ctx(&args[0].value, ctx).filter(|k| *k != 0.0)?;
+                    return size_fraction(target, is_unit, ctx).map(|f| f / k);
+                }
+                ("unaryMinus", 0) => return size_fraction(target, is_unit, ctx).map(|f| -f),
+                _ => {}
             }
         }
     }
+    if is_unit(expr) {
+        return Some(1.0);
+    }
     match expr {
-        Expr::Ident(n, _) if n == param => Some(1.0),
-        Expr::Unary { op: UnaryOp::Neg, expr, .. } => size_fraction(expr, param, ctx).map(|f| -f),
-        Expr::Unary { op: UnaryOp::Pos, expr, .. } => size_fraction(expr, param, ctx),
-        Expr::Binary { op: BinOp::Mul, left, right, .. } => size_fraction(left, param, ctx)
+        Expr::Unary { op: UnaryOp::Neg, expr, .. } => size_fraction(expr, is_unit, ctx).map(|f| -f),
+        Expr::Unary { op: UnaryOp::Pos, expr, .. } => size_fraction(expr, is_unit, ctx),
+        Expr::Binary { op: BinOp::Mul, left, right, .. } => size_fraction(left, is_unit, ctx)
             .zip(eval_const_float_with_ctx(right, ctx))
             .or_else(|| {
-                size_fraction(right, param, ctx).zip(eval_const_float_with_ctx(left, ctx))
+                size_fraction(right, is_unit, ctx).zip(eval_const_float_with_ctx(left, ctx))
             })
             .map(|(f, k)| f * k),
         Expr::Binary { op: BinOp::Div, left, right, .. } => {
             let k = eval_const_float_with_ctx(right, ctx).filter(|k| *k != 0.0)?;
-            size_fraction(left, param, ctx).map(|f| f / k)
+            size_fraction(left, is_unit, ctx).map(|f| f / k)
         }
         _ => None,
     }
+}
+
+/// Whether `e` mentions the size (`is_unit`) anywhere.
+fn mentions_unit(e: &Expr, is_unit: &dyn Fn(&Expr) -> bool) -> bool {
+    if is_unit(e) {
+        return true;
+    }
+    match e {
+        Expr::Unary { expr, .. } => mentions_unit(expr, is_unit),
+        Expr::Binary { left, right, .. } => {
+            mentions_unit(left, is_unit) || mentions_unit(right, is_unit)
+        }
+        Expr::Member { target, .. } => mentions_unit(target, is_unit),
+        Expr::Call { callee, args, .. } => {
+            mentions_unit(callee, is_unit) || args.iter().any(|a| mentions_unit(&a.value, is_unit))
+        }
+        _ => false,
+    }
+}
+
+/// Whether `e` has the shape `size_fraction` lowers, judged without constant values: the unit
+/// scaled by factors that don't mention it.
+fn linear_shape(e: &Expr, is_unit: &dyn Fn(&Expr) -> bool) -> bool {
+    if is_unit(e) {
+        return true;
+    }
+    match e {
+        Expr::Unary { op: UnaryOp::Neg | UnaryOp::Pos, expr, .. } => linear_shape(expr, is_unit),
+        Expr::Binary { op: BinOp::Mul, left, right, .. } => {
+            (linear_shape(left, is_unit) && !mentions_unit(right, is_unit))
+                || (linear_shape(right, is_unit) && !mentions_unit(left, is_unit))
+        }
+        Expr::Binary { op: BinOp::Div, left, right, .. } => {
+            linear_shape(left, is_unit) && !mentions_unit(right, is_unit)
+        }
+        Expr::Call { callee, args, .. } => match callee.as_ref() {
+            Expr::Member { target, name, .. } => match (name.as_str(), args.len()) {
+                ("toInt" | "roundToInt" | "toFloat" | "unaryMinus", 0) => {
+                    linear_shape(target, is_unit)
+                }
+                ("times" | "div", 1) => {
+                    linear_shape(target, is_unit) && !mentions_unit(&args[0].value, is_unit)
+                }
+                _ => false,
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Whether a slide offset falls back to 24 px: it mentions the size but isn't linear in it.
+/// Offsets that don't mention the size are constants the lowering folds (or named values it
+/// resolves), so they aren't flagged here.
+fn offset_falls_back(e: &Expr, is_unit: &dyn Fn(&Expr) -> bool) -> bool {
+    mentions_unit(e, is_unit) && !linear_shape(e, is_unit)
 }
 
 fn add_visibility(expr: &Expr, ctx: &ExprLowerContext, exit: bool, m: &mut VisibilityMotion) {
@@ -450,6 +568,26 @@ fn add_visibility(expr: &Expr, ctx: &ExprLowerContext, exit: bool, m: &mut Visib
             m.transforms.push(format!("translateX({})", lambda_offset(args, trailing, key, ctx)));
             "transform"
         }
+        ("slideIn", false) | ("slideOut", true) => {
+            let key = if exit { "targetOffset" } else { "initialOffset" };
+            let Some((param, x, y)) = slide_lambda(args, trailing, key).and_then(int_offset_parts)
+            else {
+                return;
+            };
+            let x = offset_length(x, &|e| is_size_member(e, param, "width"), ctx);
+            let y = offset_length(y, &|e| is_size_member(e, param, "height"), ctx);
+            let before = m.transforms.len();
+            for (axis, len) in [("X", x), ("Y", y)] {
+                let len = len.unwrap_or_else(|| "24px".to_string());
+                if len != "0px" && len != "0%" {
+                    m.transforms.push(format!("translate{axis}({len})"));
+                }
+            }
+            if m.transforms.len() == before {
+                return;
+            }
+            "transform"
+        }
         ("expandVertically", false) | ("shrinkVertically", true) => {
             m.height = Some(0.0);
             "height"
@@ -487,7 +625,11 @@ pub fn visibility_transition(enter: &VisibilityMotion, exit: &VisibilityMotion) 
 /// The finding for an animation construct with no declarative equivalent (STATE_SEMANTICS.md
 /// §17, §30), reported by the validator as a warning: the value still lowers to its target, so
 /// the screen renders, but it does not animate.
-pub fn unsupported_animation(callee: &str, args: &[CallArg]) -> Option<String> {
+pub fn unsupported_animation(
+    callee: &str,
+    args: &[CallArg],
+    trailing: Option<&LambdaExpr>,
+) -> Option<String> {
     let ctx = ExprLowerContext::new();
     let name = callee.rsplit('.').next().unwrap_or(callee);
     match name {
@@ -545,6 +687,34 @@ pub fn unsupported_animation(callee: &str, args: &[CallArg]) -> Option<String> {
                 )
             })
         }
+        "slideInVertically"
+        | "slideOutVertically"
+        | "slideInHorizontally"
+        | "slideOutHorizontally" => {
+            let key = match name {
+                "slideInVertically" => "initialOffsetY",
+                "slideOutVertically" => "targetOffsetY",
+                "slideInHorizontally" => "initialOffsetX",
+                _ => "targetOffsetX",
+            };
+            let l = slide_lambda(args, trailing, key)?;
+            let (param, body) = lambda_result(l);
+            let falls_back = body.map_or(true, |e| offset_falls_back(e, &|x| is_ident(x, param)));
+            falls_back.then(|| slide_fallback_message(name))
+        }
+        "slideIn" | "slideOut" => {
+            let key = if name == "slideIn" { "initialOffset" } else { "targetOffset" };
+            let l = slide_lambda(args, trailing, key)?;
+            let Some((param, x, y)) = int_offset_parts(l) else {
+                return Some(format!(
+                    "`{name}` offset isn't `IntOffset(x, y)`; the transition is skipped. Return \
+                     `IntOffset(x, y)` with constants or multiples of the size's width / height."
+                ));
+            };
+            (offset_falls_back(x, &|e| is_size_member(e, param, "width"))
+                || offset_falls_back(y, &|e| is_size_member(e, param, "height")))
+            .then(|| slide_fallback_message(name))
+        }
         "Crossfade" => {
             let spec = find_arg(args, "animationSpec", None)?;
             if motion_of_spec(spec, &ctx).is_some() || !matches!(spec, Expr::Call { .. }) {
@@ -558,6 +728,13 @@ pub fn unsupported_animation(callee: &str, args: &[CallArg]) -> Option<String> {
         }
         _ => None,
     }
+}
+
+fn slide_fallback_message(name: &str) -> String {
+    format!(
+        "`{name}` offset isn't a constant or a constant multiple of the content size; it slides \
+         by 24 px. Use a constant (`{{ 40 }}`) or a fraction of the size (`{{ it / 2 }}`)."
+    )
 }
 
 /// `enter togetherWith exit` from an `AnimatedContent` `transitionSpec` body: its last
@@ -600,6 +777,7 @@ fn collect_unknown_visibility(e: &Expr, exit: bool, out: &mut Vec<String>) {
             name,
             "fadeOut"
                 | "scaleOut"
+                | "slideOut"
                 | "slideOutVertically"
                 | "slideOutHorizontally"
                 | "shrinkVertically"
@@ -611,6 +789,7 @@ fn collect_unknown_visibility(e: &Expr, exit: bool, out: &mut Vec<String>) {
             name,
             "fadeIn"
                 | "scaleIn"
+                | "slideIn"
                 | "slideInVertically"
                 | "slideInHorizontally"
                 | "expandVertically"
@@ -728,7 +907,9 @@ fun MotionScreen() {
   )
   Column {
     Box(modifier = Modifier.alpha(fade)) { Text("Card") }
-    AnimatedVisibility(visible = on, enter = slideIn { IntOffset(0, 0) }) { Text("Shown") }
+    AnimatedVisibility(visible = on, enter = slideIn { IntOffset(it.width + 8, 0) }) { Text("Shown") }
+    AnimatedVisibility(visible = on, enter = slideInVertically { it + 8 }) { Text("Plus") }
+    AnimatedVisibility(visible = on, enter = slideInHorizontally { size -> size.div(2) }) { Text("Div") }
   }
 }
 "#;
@@ -742,7 +923,42 @@ fun MotionScreen() {
             .map(|d| d.message.clone())
             .collect();
         assert!(warnings.iter().any(|m| m.contains("keyframes")), "{warnings:?}");
-        assert!(warnings.iter().any(|m| m.contains("slideIn")), "{warnings:?}");
+        assert!(warnings.iter().any(|m| m.contains("`slideIn` offset")), "{warnings:?}");
+        assert!(warnings.iter().any(|m| m.contains("`slideInVertically` offset")), "{warnings:?}");
+        // `size.div(2)` is a fraction of the size: it lowers, so it isn't flagged.
+        assert!(!warnings.iter().any(|m| m.contains("slideInHorizontally")), "{warnings:?}");
+    }
+
+    #[test]
+    fn slide_in_int_offsets_lower_per_axis() {
+        let src = r#"
+import androidx.compose.ui.unit.IntOffset
+
+@Composable
+fun Sheet() {
+  var on by remember { mutableStateOf(false) }
+  val gap = 12
+  Column {
+    AnimatedVisibility(visible = on, enter = slideIn { IntOffset(-it.width / 2, 40) }, exit = slideOut { size -> IntOffset(0, size.height) }) {
+      Text("Diagonal")
+    }
+    AnimatedVisibility(visible = on, enter = slideInVertically { gap }) { Text("Named") }
+    AnimatedVisibility(visible = on, enter = slideIn { IntOffset(0, 0) }) { Text("Still") }
+    Button(onClick = { on = !on }) { Text("Toggle") }
+  }
+}
+"#;
+        let opts = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let tsx = transpile_compose_str_to_tsx(src, Path::new("Sheet.kt"), &opts, &mut sink)
+            .expect("transpiles")
+            .tsx_source;
+        assert!(
+            tsx.contains("enterFrom={{ transform: 'translateX(-50%) translateY(40px)' }}"),
+            "{tsx}"
+        );
+        assert!(tsx.contains("exitTo={{ transform: 'translateY(100%)' }}"), "{tsx}");
+        assert!(sink.diagnostics().iter().all(|d| d.code != "AE2002"), "{:?}", sink.diagnostics());
     }
 
     #[test]
@@ -775,8 +991,8 @@ fun Sheet() {
         assert!(tsx.contains("exitTo={{ transform: 'translateY(-50%)' }}"), "{tsx}");
         assert!(tsx.contains("enterFrom={{ transform: 'translateX(-25%)' }}"), "{tsx}");
         assert!(tsx.contains("enterFrom={{ transform: 'translateY(75%)' }}"), "{tsx}");
-        let bytes = compile_compose_str(src, Path::new("Sheet.kt"), &opts, &mut sink)
-            .expect("compiles");
+        let bytes =
+            compile_compose_str(src, Path::new("Sheet.kt"), &opts, &mut sink).expect("compiles");
         let screen = UIScreen::parse(&bytes).expect("parses");
         let full = screen.root().children().get(0).expect("full");
         let ty = full.animation().tracks().get(0).expect("translate y");
