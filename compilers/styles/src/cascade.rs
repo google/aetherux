@@ -796,6 +796,44 @@ mod tests {
         assert_eq!(only.tracks().len(), 2);
     }
 
+    /// A later class's `transition: none` (or one naming only untracked properties) overrides an
+    /// earlier class's transition tracks, as CSS `transition` does, and leaves a keyframe
+    /// animation alone.
+    #[test]
+    fn a_later_transition_none_overrides_earlier_tracks() {
+        use layout_rust_proto::{AnimatedPropertyType as P, AnimationTrack};
+        let mut fade = AnimationTrack::new();
+        fade.set_property(P::AnimatedPropertyOpacity);
+        fade.set_transition_on_change(true);
+        fade.set_duration_ms(200);
+        let index = index(vec![
+            class("fades", Layer::App, |c| {
+                let mut a = AnimationConfig::new();
+                a.tracks_mut().push(fade.clone());
+                c.set_animation(a);
+            }),
+            class("spins", Layer::App, |c| {
+                let mut a = AnimationConfig::new();
+                a.set_name("spin");
+                c.set_animation(a);
+            }),
+            class("still", Layer::App, |c| {
+                let mut a = AnimationConfig::new();
+                a.tracks_mut().push(aether_style_kv::transition::transition_declared_marker());
+                c.set_animation(a);
+            }),
+        ]);
+        assert!(resolve(&intent(&["fades", "still"]), &index, &LinkOptions::CSS).animation.is_none());
+        let spin = resolve(&intent(&["fades", "spins", "still"]), &index, &LinkOptions::CSS)
+            .animation
+            .expect("the keyframes");
+        assert_eq!(spin.name(), "spin");
+        assert!(spin.tracks().is_empty(), "no marker, no overridden track");
+        // Without the override the tracks apply, and the marker never reaches the output.
+        let fades = resolve(&intent(&["fades"]), &index, &LinkOptions::CSS).animation.unwrap();
+        assert_eq!(fades.tracks().len(), 1);
+    }
+
     #[test]
     fn specificity_beats_source_order() {
         let index = index(vec![

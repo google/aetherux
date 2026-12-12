@@ -1572,10 +1572,23 @@ fn class_transitions_lower_to_per_property_tracks() {
     let class = |name: &str| layer.classes().iter().find(|c| c.class_name() == name).unwrap();
     let card = class("card");
     assert!(card.has_animation());
-    let tracks: Vec<_> = card.animation().tracks().iter().map(|t| (t.property(), t.duration_ms())).collect();
+    // The class's tracks, then the declaration marker the style linker drops.
+    let tracks: Vec<_> = card
+        .animation()
+        .tracks()
+        .iter()
+        .filter(|t| t.property() != P::AnimatedPropertyUnspecified)
+        .map(|t| (t.property(), t.duration_ms()))
+        .collect();
     assert_eq!(tracks, [(P::AnimatedPropertyBackgroundColor, 200), (P::AnimatedPropertyTextColor, 150)]);
     assert!(card.animation().tracks().iter().all(|t| t.transition_on_change()));
-    assert!(!class("lift").has_animation());
+    // Only the declaration marker: no track, but it overrides a lower class's transition.
+    let lift = class("lift").animation();
+    assert_eq!(lift.tracks().len(), 1);
+    assert_eq!(
+        lift.tracks().get(0).unwrap().property_name(),
+        aether_style_kv::transition::TRANSITION_DECLARED_MARKER
+    );
     assert_eq!(class("lift").base_style().transition_duration_ms(), 150);
     let fade = class("fade");
     assert_eq!(fade.base_style().transition_duration_ms(), 300);
