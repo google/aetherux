@@ -32,3 +32,5 @@ Aether's developer documentation lives in
     notes for prompt-to-UI, design-to-code, and A2UI streaming workflows.
 *   **[Package script benchmarks](package_script_benchmarks.md)**: Benchmarks
     for running native-view package JavaScript inside Aether's Boa runtime.
+*   **[Known limitations](known_limitations.md)**: Known gaps in Aether where
+    fixes are deferred until there's a real need.
