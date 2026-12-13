@@ -32,6 +32,5 @@ Aether's developer documentation lives in
     notes for prompt-to-UI, design-to-code, and A2UI streaming workflows.
 *   **[Package script benchmarks](package_script_benchmarks.md)**: Benchmarks
     for running native-view package JavaScript inside Aether's Boa runtime.
-*   **[Known limitations](known_limitations.md)**: Behavior Aether knowingly
-    leaves open, why, and the workaround. Add an entry when a PR leaves a gap;
-    delete it when a PR fixes one.
+*   **[Known limitations](known_limitations.md)**: Gaps we know about and
+    haven't fixed yet, with workarounds.

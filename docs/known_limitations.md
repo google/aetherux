@@ -18,132 +18,75 @@
 
 # Known limitations
 
-Behavior Aether knowingly leaves open: the fix costs more than the cases seem
-to need, or it waits on a platform API. Each entry says what happens, why, and
-what to do instead.
+These are gaps we know about and chose not to fix yet. Usually the fix costs
+more than the gap seems to matter. We track them here, not as GitHub issues.
+If a user files an issue with a real need, we fix it then.
 
-These are tracked here rather than as GitHub issues. When an Aether user hits
-one and files an issue with a real use case, that's the signal to fix it.
+When a PR leaves a gap, add it here. When a PR fixes one, delete it.
 
-**Maintaining this page:** a PR that knowingly leaves a gap adds an entry
-here; a PR that fixes one deletes its entry. Keep each entry to what happens,
-why, and the workaround.
+## Motion
 
-## Motion and transitions
+**Hover and pressed colors don't finish a transition batch.**
+Android, iOS and Flutter animate these color changes, but they don't count
+toward `onTransitionComplete`. Workaround: don't wait on
+`onTransitionComplete` for a hover or pressed color. Change the color from
+state instead.
 
-### Hover and pressed color changes don't join the completion batch
+**Some text doesn't animate its color.**
+On Flutter: rich text inside `WidgetSpan`s, and editable rich text. On iOS,
+animating text works but uses a slower renderer while it animates.
 
-**Clients:** Android, iOS, Flutter.
+**Crossfade and AnimatedContent differ slightly from Compose.**
+These come from Compose `Crossfade` and `AnimatedContent`:
 
-A color change from a hover or pressed state animates, but it doesn't count
-toward the node's `onTransitionComplete` batch. A text with its own hover
-color animates with its ancestor's color timing. Base color changes (from
-state or a class change) join the batch normally.
+*   The branch that comes later in the source is drawn on top. Compose always
+    draws the new content on top. You only see this when new content slides
+    over old content that isn't transparent.
+*   If the exit and the enter animate the same property, the exit uses the
+    enter's timing.
+*   A `transitionSpec` that changes with direction always uses its first
+    choice.
+*   On Flutter, the box jumps to the new content's size.
 
-**Instead:** don't chain an `onTransitionComplete` action on a hover or
-pressed color change. Drive the change from state if something must run
-after it.
+**On the web, an interrupted CSS spring restarts from zero speed.**
+CSS transitions can't start with a speed. The JavaScript spring path and the
+native clients keep the speed.
 
-### Some text paths don't animate color
+**`@starting-style` is ignored.** Use `enterFrom` and `exitTo` instead.
 
-**Clients:** Flutter, iOS.
+## Gestures and scrolling
 
-On Flutter, text color doesn't animate in rich text's measuring path, inside
-`WidgetSpan`s, or in editable rich text. On iOS, a text whose color is
-animating leaves the fast text renderer for the length of the animation;
-it looks the same but costs more.
+**Flutter's collapsing header is drawn by Aether, not `SliverAppBar`.**
+It follows Material 3, but it isn't Flutter's widget. Aether's scroll view
+needs its own `ScrollController`, and `CustomScrollView` can't share it.
 
-**Instead:** for animated color, prefer plain text.
+**iOS can't use the native large title for every header behavior.**
+`ENTER_ALWAYS` and `PINNED` headers are drawn by Aether, because
+`UINavigationBar` doesn't support them.
 
-### Crossfade and AnimatedContent draw order and timing
+**iOS and Flutter use Aether's formula to predict where a fling stops.**
+It's within 0.08% of the platform's own result.
 
-**Source:** Compose `Crossfade` / `AnimatedContent` with branched content.
-
-The outgoing and incoming branches overlap in a stacking box, but:
-
-*   The branch later in source order draws on top. Compose draws the incoming
-    content on top. This shows only when the new content slides over opaque
-    old content.
-*   An exit that animates the same property as the enter uses the enter's
-    timing, so the default `AnimatedContent` spec cross-dissolves instead of
-    fading out, then in.
-*   A `transitionSpec` that picks animations by direction always uses its
-    first branch.
-*   On Flutter the box takes the new branch's size at once.
-
-**Instead:** for slide-over transitions, give the branches transparent
-backgrounds, or order the branches so the one that should end on top comes
-later.
-
-### Interrupted CSS transitions restart at zero velocity
-
-**Clients:** web.
-
-A spring that runs as a CSS transition and is interrupted mid-flight starts
-again from rest. The JavaScript spring path, and every native client, keep
-the velocity. CSS transitions can't express an initial velocity.
-
-### `@starting-style` isn't supported
-
-**Clients:** all, from CSS sources.
-
-`@starting-style` rules are ignored. Entry animations come from `enterFrom`
-(JSX) or the compiled source's enter transition.
-
-**Instead:** use `enterFrom` and `exitTo`.
-
-## Gestures and scroll views
-
-### Flutter collapsing headers are drawn, not `SliverAppBar`
-
-**Clients:** Flutter.
-
-The collapsing header is drawn by Aether and follows Material 3 sizes and
-behaviors, but it isn't Flutter's own `SliverAppBar`. Aether's scroll view
-owns its `ScrollController` (for index scrolling, scroll-linked state and
-triggers), which a `CustomScrollView` can't share.
-
-### iOS large titles for enter-always and pinned headers
-
-**Clients:** iOS.
-
-A collapsing header uses the native navigation bar with a large title where
-UIKit supports the behavior. The `ENTER_ALWAYS` and `PINNED` large-title
-behaviors fall back to a drawn header, because `UINavigationBar` has neither.
-
-### Fling projection uses one shared formula on iOS and Flutter
-
-**Clients:** iOS, Flutter.
-
-Where a fling ends is predicted with Aether's shared formula, not the
-platform's own helper. It measures within 0.08% of native.
-
-### Scroll views with scroll-linked state skip the iOS flat renderer
-
-**Clients:** iOS.
-
-A scroll view that writes scroll-linked state keys renders through the
-regular SwiftUI path instead of the faster flat renderer. Behavior is the
-same; only rendering cost differs.
+**On iOS, scroll views that write scroll-linked state render more slowly.**
+They can't use the fast flat renderer. They look and behave the same.
 
 ## Compiler coverage
 
-These constructs compile, but not to the motion or gesture you wrote: the
-screen renders and the value jumps instead of animating. Where the compiler
-can tell, it reports an `AE2002` warning.
+These compile, but the value jumps instead of animating. Where the compiler
+can tell, it shows an `AE2002` warning.
 
-| Source | Not lowered | Use instead |
+| Source | Not supported | Use instead |
 | :--- | :--- | :--- |
-| Flutter | `AnimationController` driven from event handlers, `SpringSimulation` (a repeating controller that drives a painter does lower) | Implicit animations (`AnimatedContainer`, `AnimatedOpacity`, ...) |
+| Flutter | `AnimationController` started from event handlers; `SpringSimulation` | Implicit animations like `AnimatedContainer` |
 | Compose | `updateTransition` | `animate*AsState`, `AnimatedVisibility`, `AnimatedContent` |
-| Compose, Flutter | Scroll transitions (no standard idiom to lower from) | Author in JSX (`scrollTransition`) or SwiftUI (`.scrollTransition`) |
-| SwiftUI, Flutter | Snap points as a fraction of the node's size | JSX or Compose fraction anchors |
-| Compose | Drags anchored to fractions of the node's size have no drag bounds | dp anchors, which bound the drag |
-| SwiftUI | `withAnimation` reaching a child view through `let` / `@Binding`; nested `withAnimation` blocks; blocks that change no view property | `.animation(_:value:)` on the child, or keep the animated state in the view that renders it |
+| Compose, Flutter | Scroll transitions | Write them in JSX or SwiftUI |
+| SwiftUI, Flutter | Snap points as a fraction of the size | dp snap points |
+| Compose | Drags anchored to a fraction of the size have no bounds | dp anchors |
+| SwiftUI | `withAnimation` that reaches a child view through `let` or `@Binding`, or is nested | `.animation(_:value:)` on the child |
 
 ## See also
 
-*   [Dialect differences and lean mode](../apps/aetherux/src/docs/compatibility.md):
-    which constructs each source language supports.
-*   [`conformance/STATE_SEMANTICS.md`](../conformance/STATE_SEMANTICS.md): the
-    normative motion, gesture and scroll semantics.
+*   [Dialect differences](../apps/aetherux/src/docs/compatibility.md): what
+    each source language supports.
+*   [`STATE_SEMANTICS.md`](../conformance/STATE_SEMANTICS.md): how motion,
+    gestures and scrolling are supposed to work.
