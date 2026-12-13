@@ -158,6 +158,7 @@
           "key": "docs.nav.reference",
           "items": [
             "compatibility.md",
+            "known_limitations.md",
             "components.md",
             "state.md",
             "theming.md",
