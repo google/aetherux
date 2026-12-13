@@ -16,7 +16,9 @@
 
 package demo.compose
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -25,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
@@ -32,6 +35,7 @@ import com.google.aetherux.*
 import com.google.aetherux.styles.*
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Screen(
   title = "Lesson 6: Gestures and micro-animations",
   description =
@@ -310,7 +314,7 @@ fun GesturesAnimationsScreen() {
                   .dragBounds(minX = 0f, maxX = 200f)
                   .snapPoints(x = listOf(0f, 100f, 200f), indexKey = "snapIdx")
                   .releaseSpring(spring())
-                  .onDrag { dx -> snapX = dx },
+                  .gestureDragXKey("snapX"),
             ) {
               Text(
                 text = "Snap ↔",
