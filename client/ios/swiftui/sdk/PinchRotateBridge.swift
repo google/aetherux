@@ -210,27 +210,14 @@ final class PinchRotateSession: @unchecked Sendable {
   }
 
   /// Lets the pinch and rotation recognizers run alongside every other recognizer (the node's drag,
-  /// taps, an enclosing scroll view), and, for the overlay path, receive only the touches that
-  /// land inside the node.
+  /// taps, an enclosing scroll view). SwiftUI scopes their touches to the node.
   @MainActor
   final class PinchRotateRecognizerGate: NSObject, UIGestureRecognizerDelegate {
-    /// The overlay whose bounds a touch must land in; nil accepts every touch the recognizer's
-    /// view delivers (the iOS 18 path, where SwiftUI already scopes it to the node).
-    weak var overlay: UIView?
-
     func gestureRecognizer(
       _ gestureRecognizer: UIGestureRecognizer,
       shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
       true
-    }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch)
-      -> Bool
-    {
-      guard let overlay else { return true }
-      return overlay.window != nil && !overlay.isHidden
-        && overlay.bounds.contains(touch.location(in: overlay))
     }
   }
 
@@ -245,8 +232,7 @@ final class PinchRotateSession: @unchecked Sendable {
     recognizer.delegate = gate
   }
 
-  /// iOS 18+: the pinch recognizer attached to the node through SwiftUI.
-  @available(iOS 18.0, *)
+  /// The pinch recognizer attached to the node through SwiftUI.
   struct PinchRecognizerRepresentable: UIGestureRecognizerRepresentable {
     let session: PinchRotateSession
 
@@ -267,8 +253,7 @@ final class PinchRotateSession: @unchecked Sendable {
     }
   }
 
-  /// iOS 18+: the rotation recognizer attached to the node through SwiftUI.
-  @available(iOS 18.0, *)
+  /// The rotation recognizer attached to the node through SwiftUI.
   struct RotationRecognizerRepresentable: UIGestureRecognizerRepresentable {
     let session: PinchRotateSession
 
@@ -286,77 +271,6 @@ final class PinchRotateSession: @unchecked Sendable {
       _ recognizer: UIRotationGestureRecognizer, context: Context
     ) {
       session.handle(rotation: recognizer, focal: context.converter.localLocation)
-    }
-  }
-
-  /// iOS 16–17: a transparent overlay the size of the node. It never takes a touch itself
-  /// (`hitTest` returns nil, so the node's children keep theirs); its recognizers sit on the
-  /// window and accept only touches inside the overlay's bounds.
-  struct PinchRotateOverlay: UIViewRepresentable {
-    let session: PinchRotateSession
-
-    func makeUIView(context: Context) -> PinchRotateOverlayView {
-      PinchRotateOverlayView(session: session)
-    }
-
-    func updateUIView(_ uiView: PinchRotateOverlayView, context: Context) {
-      uiView.session = session
-    }
-
-    static func dismantleUIView(_ uiView: PinchRotateOverlayView, coordinator: ()) {
-      uiView.detach()
-    }
-  }
-
-  final class PinchRotateOverlayView: UIView {
-    var session: PinchRotateSession
-    let pinch = UIPinchGestureRecognizer()
-    let rotation = UIRotationGestureRecognizer()
-    let gate = PinchRotateRecognizerGate()
-
-    init(session: PinchRotateSession) {
-      self.session = session
-      super.init(frame: .zero)
-      backgroundColor = .clear
-      gate.overlay = self
-      configurePinchRotateRecognizer(pinch, gate: gate)
-      configurePinchRotateRecognizer(rotation, gate: gate)
-      pinch.addTarget(self, action: #selector(onPinch(_:)))
-      rotation.addTarget(self, action: #selector(onRotate(_:)))
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-      fatalError("init(coder:) is not supported")
-    }
-
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
-
-    override func didMoveToWindow() {
-      super.didMoveToWindow()
-      attach(to: window)
-    }
-
-    /// Moves the recognizers to `view` (the window), or removes them when it is nil.
-    func attach(to view: UIView?) {
-      if let view, pinch.view === view, rotation.view === view { return }
-      detach()
-      guard let view else { return }
-      view.addGestureRecognizer(pinch)
-      view.addGestureRecognizer(rotation)
-    }
-
-    func detach() {
-      pinch.view?.removeGestureRecognizer(pinch)
-      rotation.view?.removeGestureRecognizer(rotation)
-    }
-
-    @objc private func onPinch(_ recognizer: UIPinchGestureRecognizer) {
-      session.handle(pinch: recognizer, focal: recognizer.location(in: self))
-    }
-
-    @objc private func onRotate(_ recognizer: UIRotationGestureRecognizer) {
-      session.handle(rotation: recognizer, focal: recognizer.location(in: self))
     }
   }
 #endif

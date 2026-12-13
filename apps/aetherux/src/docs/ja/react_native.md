@@ -32,7 +32,7 @@ layout: "default"
 
 *   **React Native**: New Architecture を有効にした 0.76 以上。
 *   **Android**: API 26（Android 8.0）以上。
-*   **iOS**: iOS 16.0 以上。
+*   **iOS**: iOS 18.0 以上。
 
 Expo Go はカスタムネイティブコードを読み込めません。Expo アプリでは
 [開発ビルド](https://docs.expo.dev/develop/development-builds/introduction/)

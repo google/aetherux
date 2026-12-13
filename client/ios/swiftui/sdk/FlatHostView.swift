@@ -348,9 +348,7 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
       model.useDirectNodeRender = useDirectNodeRender
       model.contentProvider = contentProvider
       let controller = UIHostingController(rootView: FlatHybridHostRootView(model: model))
-      if #available(iOS 16.4, *) {
-        controller.safeAreaRegions = []
-      }
+      controller.safeAreaRegions = []
       controller.view.backgroundColor = .clear
       controller.view.isOpaque = false
       return Entry(controller: controller, model: model)

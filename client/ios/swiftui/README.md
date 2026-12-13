@@ -15,7 +15,7 @@ map before they edit it. For the product as a whole, see the project README
 ## At a glance
 
 *   **Language and toolchain:** Swift 6 with strict concurrency
-    (`swift.enable_v6`). The minimum deployment target is iOS 16.
+    (`swift.enable_v6`). The minimum deployment target is iOS 18 (macOS 15).
 *   **Entry point:** [`AetherHost`](sdk/AetherHost.swift), a SwiftUI `View`.
 *   **Layout owner:** the Rust core in `core/`, exposed to Swift two ways:
     *   UniFFI (`aether_client_core_shared`) for coarse-grained calls such as

@@ -94,7 +94,6 @@ public enum SheetDetentMath {
     return activeIndex <= upTo
   }
 
-  @available(iOS 16.0, macOS 13.0, *)
   public static func presentationDetent(
     for spec: SheetDetentSpec, contentHeight: CGFloat
   ) -> PresentationDetent {
@@ -149,7 +148,6 @@ extension UpbNode {
   }
 }
 
-@available(iOS 16.0, macOS 13.0, *)
 struct AetherSheetDetentModifier: ViewModifier {
   let detents: [PresentationDetent]
   @Binding var selection: PresentationDetent
@@ -161,7 +159,7 @@ struct AetherSheetDetentModifier: ViewModifier {
       content
       .presentationDetents(Set(detents), selection: $selection)
       .presentationDragIndicator(showIndicator ? .visible : .hidden)
-    if #available(iOS 16.4, macOS 13.3, *), let upTo = bgInteractionUpTo, upTo >= 0,
+    if let upTo = bgInteractionUpTo, upTo >= 0,
       upTo < detents.count
     {
       base.presentationBackgroundInteraction(.enabled(upThrough: detents[upTo]))

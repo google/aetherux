@@ -554,9 +554,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
 
     init() {
       let controller = UIHostingController(rootView: RootView(model: model))
-      if #available(iOS 16.4, *) {
-        controller.safeAreaRegions = []
-      }
+      controller.safeAreaRegions = []
       controller.view.backgroundColor = .clear
       controller.view.isOpaque = false
       controller.view.clipsToBounds = false

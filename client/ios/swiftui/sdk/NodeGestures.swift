@@ -120,12 +120,12 @@ struct TapActionModifier: ViewModifier {
                   }
                 }
             )
-            // A spatial tap (iOS 16+) reports where the node was tapped (`$event.x` / `y`).
+            // A spatial tap reports where the node was tapped (`$event.x` / `y`).
             .gesture(SpatialTapGesture(coordinateSpace: .local).onEnded { onTap($0.location) })
             .modifier(TapAccessibilityModifier(traits: accessibility, onTap: onTap))
         } else {
           shaped
-            // A spatial tap (iOS 16+) reports where the node was tapped (`$event.x` / `y`).
+            // A spatial tap reports where the node was tapped (`$event.x` / `y`).
             .gesture(SpatialTapGesture(coordinateSpace: .local).onEnded { onTap($0.location) })
             .modifier(TapAccessibilityModifier(traits: accessibility, onTap: onTap))
         }
@@ -526,10 +526,9 @@ struct DragStateKeysModifier: ViewModifier {
   /// Pinch and rotate (§31.4), run by a `PinchRotateSession`. On iOS the gestures are UIKit's
   /// `UIPinchGestureRecognizer` and `UIRotationGestureRecognizer`, so the focal point is the live
   /// centroid of the touches on every version and the session finishes once, when the last finger
-  /// lifts: iOS 18+ attaches them through `UIGestureRecognizerRepresentable`, iOS 16-17 through a
-  /// transparent overlay that never takes a touch itself. Both recognize simultaneously with the
-  /// drag, taps and scrolling, so two-finger pan and zoom compose. Elsewhere (macOS) SwiftUI's
-  /// magnify / rotate gestures drive the same session.
+  /// lifts, attached through `UIGestureRecognizerRepresentable`. They recognize simultaneously
+  /// with the drag, taps and scrolling, so two-finger pan and zoom compose. Elsewhere (macOS)
+  /// SwiftUI's magnify / rotate gestures drive the same session.
   private struct PinchRotateModifier: ViewModifier {
     let parent: DragStateKeysModifier
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -553,44 +552,26 @@ struct DragStateKeysModifier: ViewModifier {
       if spec.hasPinchOrRotation || parent.hasTransformEnd {
         let session = configured()
         #if os(iOS)
-          if #available(iOS 18.0, *) {
-            content
-              .gesture(PinchRecognizerRepresentable(session: session))
-              .gesture(RotationRecognizerRepresentable(session: session))
-          } else {
-            content.overlay { PinchRotateOverlay(session: session).allowsHitTesting(false) }
-          }
+          content
+            .gesture(PinchRecognizerRepresentable(session: session))
+            .gesture(RotationRecognizerRepresentable(session: session))
         #else
-          if #available(macOS 14.0, *) {
-            content
-              .simultaneousGesture(
-                MagnifyGesture()
-                  .onChanged { value in
-                    session.changed(
-                      .pinch, value: Double(value.magnification), focal: value.startLocation)
-                  }
-                  .onEnded { _ in session.ended(.pinch) }
-              )
-              .simultaneousGesture(
-                RotateGesture()
-                  .onChanged { value in
-                    session.changed(.rotate, value: value.rotation.degrees, focal: nil)
-                  }
-                  .onEnded { _ in session.ended(.rotate) }
-              )
-          } else {
-            content
-              .simultaneousGesture(
-                MagnificationGesture()
-                  .onChanged { value in session.changed(.pinch, value: Double(value), focal: nil) }
-                  .onEnded { _ in session.ended(.pinch) }
-              )
-              .simultaneousGesture(
-                RotationGesture()
-                  .onChanged { angle in session.changed(.rotate, value: angle.degrees, focal: nil) }
-                  .onEnded { _ in session.ended(.rotate) }
-              )
-          }
+          content
+            .simultaneousGesture(
+              MagnifyGesture()
+                .onChanged { value in
+                  session.changed(
+                    .pinch, value: Double(value.magnification), focal: value.startLocation)
+                }
+                .onEnded { _ in session.ended(.pinch) }
+            )
+            .simultaneousGesture(
+              RotateGesture()
+                .onChanged { value in
+                  session.changed(.rotate, value: value.rotation.degrees, focal: nil)
+                }
+                .onEnded { _ in session.ended(.rotate) }
+            )
         #endif
       } else {
         content

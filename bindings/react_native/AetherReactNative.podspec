@@ -33,7 +33,7 @@ Pod::Spec.new do |s|
   s.homepage     = package["homepage"]
   s.license      = package["license"]
   s.authors      = "The Aether Authors"
-  s.platforms    = { :ios => "16.0" }
+  s.platforms    = { :ios => "18.0" }
   s.source       = { :git => "https://github.com/google/aetherux.git", :tag => "react-native-v#{s.version}" }
   s.swift_version = "5.9"
 

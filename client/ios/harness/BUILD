@@ -147,7 +147,7 @@ ios_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "16.0",
+    minimum_os_version = "18.0",
     runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [":aetherux_harness_test_lib"],
@@ -158,7 +158,7 @@ macos_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "14.0",
+    minimum_os_version = "15.0",
     deps = [":aetherux_harness_test_lib"],
 )
 

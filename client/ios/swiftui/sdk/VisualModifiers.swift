@@ -196,7 +196,6 @@ internal struct PhysicalShape: Shape {
   let base: AnyShape
   init<S: Shape>(_ base: S) { self.base = AnyShape(base) }
   func path(in rect: CGRect) -> Path { base.path(in: rect) }
-  @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
   var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
 }
 
@@ -211,8 +210,7 @@ internal struct RoundedRectShape: Shape {
 
   /// The corners are physical (logical `start` / `end` corners were already resolved against the
   /// node's direction), so the shape must not be mirrored again in a right-to-left layout, which
-  /// SwiftUI does to a `Shape` by default from iOS 17 / macOS 14.
-  @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
+  /// SwiftUI does to a `Shape` by default.
   var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
 
   func path(in rect: CGRect) -> Path {

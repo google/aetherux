@@ -18,7 +18,7 @@ import PackageDescription
 
 let package = Package(
   name: "AetherSwiftUI",
-  platforms: [.iOS(.v16), .macOS(.v13)],
+  platforms: [.iOS("18.0"), .macOS("15.0")],
   products: [
     .library(name: "AetherSwiftUI", targets: ["AetherUXSdk"]),
     .library(name: "AetherUXSdk", targets: ["AetherUXSdk"]),

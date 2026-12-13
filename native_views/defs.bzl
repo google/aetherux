@@ -113,7 +113,7 @@ def aether_native_view(
         )
         ios_build_test(
             name = name + "_ios_build_test",
-            minimum_os_version = "16.0",
+            minimum_os_version = "18.0",
             tags = tags,
             targets = [":" + name + "_ios"],
         )

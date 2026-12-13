@@ -154,8 +154,8 @@ public enum SpringMath {
   }
 
   /// The SwiftUI animation of a spring (§30.3). `.spring(response:dampingFraction:)` is the
-  /// spring `.smooth`, `.snappy` and `.bouncy` are built from, available back to the iOS 16
-  /// floor, and like them it carries the in-flight velocity into a re-targeted animation.
+  /// spring `.smooth`, `.snappy` and `.bouncy` are built from, and like them it carries the
+  /// in-flight velocity into a re-targeted animation.
   static func animation(_ p: Params) -> Animation {
     .spring(response: p.response, dampingFraction: p.dampingRatio, blendDuration: 0)
   }

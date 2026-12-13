@@ -321,7 +321,6 @@ struct SuspenseView: View {
 /// Whether a stack child is a pending `SUSPENSE`'s hidden content (README §7 rule 4d):
 /// `FlexStackLayout` neither sizes it nor gives it a box, so it stays mounted (its loads
 /// continue) without taking space or showing.
-@available(iOS 16.0, macOS 13.0, *)
 struct SuspenseHiddenLayoutKey: LayoutValueKey {
   static let defaultValue = false
 }
@@ -331,7 +330,6 @@ extension View {
   /// invisible, out of the accessibility tree, not hit-testable, and given no box by its stack.
   /// Applied to every child of a stack that flattens a `SUSPENSE`, so revealing it only flips
   /// `hidden` and keeps its identity and state.
-  @available(iOS 16.0, macOS 13.0, *)
   func aetherSuspenseContent(hidden: Bool) -> some View {
     self
       .opacity(hidden ? 0 : 1)
@@ -343,7 +341,6 @@ extension View {
 
 /// `aetherSuspenseContent(hidden:)` on the children of a stack that flattens a `SUSPENSE`
 /// (`isEnabled`); nothing on any other stack's children.
-@available(iOS 16.0, macOS 13.0, *)
 struct SuspenseContentModifier: ViewModifier {
   let isEnabled: Bool
   let hidden: Bool

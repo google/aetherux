@@ -992,7 +992,6 @@ struct TypedOffsetModifier: ViewModifier {
 /// Single-pass `SwiftUI.Layout` fusing inner `padding`, explicit/fractional/match `width`/`height`,
 /// `[minW, maxW]` / `[minH, maxH]` constraints, relative `offset`, and (when `usesPaint == false`
 /// and `usesTransform == false`) outer `margin` into one `AttributeGraph` layout node.
-@available(iOS 16.0, macOS 13.0, *)
 struct BoxModelLayout: SwiftUI.Layout {
   let padding: EdgeInsets
   let outerMargin: EdgeInsets

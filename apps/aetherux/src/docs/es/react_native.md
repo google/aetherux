@@ -32,7 +32,7 @@ ruta en lugar de objetos de estado nativos.
 
 *   **React Native**: 0.76 o superior con New Architecture habilitada.
 *   **Android**: API 26 (Android 8.0) o superior.
-*   **iOS**: iOS 16.0 o superior.
+*   **iOS**: iOS 18.0 o superior.
 
 Expo Go no puede cargar código nativo personalizado. En una app de Expo,
 usa una

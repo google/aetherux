@@ -395,7 +395,7 @@ ios_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "16.0",
+    minimum_os_version = "18.0",
     # Renders SwiftUI hierarchies in a key UIWindow (`makeKeyAndVisible`) and queries LaunchServices
     # (`UTType(filenameExtension:)`); standalone (`simctl spawn -s`) mode lacks backboardd and lsd.
     requires_booted_simulator = True,
@@ -442,7 +442,7 @@ ios_unit_test(
         "AETHER_FLAT_CANVAS_LISTS": "1",
         "AETHER_FAST_TEXT": "1",
     },
-    minimum_os_version = "16.0",
+    minimum_os_version = "18.0",
     # Renders SwiftUI hierarchies in a key UIWindow (`makeKeyAndVisible`) and queries LaunchServices
     # (`UTType(filenameExtension:)`); standalone (`simctl spawn -s`) mode lacks backboardd and lsd.
     requires_booted_simulator = True,
@@ -566,7 +566,7 @@ macos_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "14.0",
+    minimum_os_version = "15.0",
     deps = [
         ":aether_client_macos_test_lib",
     ],
@@ -623,7 +623,7 @@ ios_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "16.0",
+    minimum_os_version = "18.0",
     runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
@@ -640,7 +640,7 @@ macos_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "14.0",
+    minimum_os_version = "15.0",
     deps = [
         ":aether_upb_bridge_link_test_lib",
     ],
@@ -696,7 +696,7 @@ ios_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "16.0",
+    minimum_os_version = "18.0",
     # Hosts the SwiftUI vertical slice in a key UIWindow (`makeKeyAndVisible`), which needs
     # backboardd: standalone (`simctl spawn -s`) mode crashes in BackBoardServices.
     requires_booted_simulator = True,
@@ -716,7 +716,7 @@ macos_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "14.0",
+    minimum_os_version = "15.0",
     deps = [
         ":aether_upb_slice_test_lib",
     ],
@@ -767,7 +767,7 @@ ios_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "16.0",
+    minimum_os_version = "18.0",
     # GoldenRouteHarness hosts each render in a key window (`makeKeyAndVisible`), which needs
     # backboardd: in standalone (`simctl spawn -s`) mode the test crashes in BackBoardServices.
     requires_booted_simulator = True,
@@ -831,7 +831,7 @@ ios_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "16.0",
+    minimum_os_version = "18.0",
     # GoldenRouteHarness hosts each render in a key window (`makeKeyAndVisible`), which needs
     # backboardd: in standalone (`simctl spawn -s`) mode the test crashes in BackBoardServices.
     requires_booted_simulator = True,
@@ -883,7 +883,7 @@ ios_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "16.0",
+    minimum_os_version = "18.0",
     # GoldenRouteHarness hosts each render in a key window (`makeKeyAndVisible`), which needs
     # backboardd: in standalone (`simctl spawn -s`) mode the test crashes in BackBoardServices.
     requires_booted_simulator = True,
@@ -940,7 +940,7 @@ ios_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "16.0",
+    minimum_os_version = "18.0",
     # Its error-boundary and doc-shell cases mount the routes in a key window, which needs
     # backboardd: in standalone (`simctl spawn -s`) mode the test crashes in BackBoardServices.
     requires_booted_simulator = True,
@@ -993,7 +993,7 @@ ios_unit_test(
     env = {
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
-    minimum_os_version = "16.0",
+    minimum_os_version = "18.0",
     # LessonInteractionTest hosts each lesson in a key window (`makeKeyAndVisible`), which needs
     # backboardd: in standalone (`simctl spawn -s`) mode the test crashes in BackBoardServices.
     requires_booted_simulator = True,

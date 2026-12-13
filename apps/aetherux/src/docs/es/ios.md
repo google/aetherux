@@ -26,8 +26,8 @@ rutas declarativas.
 
 ## Antes de comenzar
 
-*   **Destino de implementación**: iOS 16.0 o superior.
-*   **Cadena de herramientas de Swift**: Swift 5.9 o superior (compatible
+*   **Destino de implementación**: iOS 18.0 o superior.
+*   **Cadena de herramientas de Swift**: Xcode 16 o superior (compatible
     con concurrencia estricta de Swift 6).
 
 ## Instala el SDK

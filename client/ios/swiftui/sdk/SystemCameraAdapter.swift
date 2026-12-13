@@ -24,7 +24,7 @@ import Foundation
   /// The `CameraAdapter` `DeviceHardware` uses when the host installs none: `scan_qr` opens a
   /// full-screen system scanner and reports the first QR code it reads.
   ///
-  /// The scanner is VisionKit's `DataScannerViewController` where the device supports it (iOS 16+
+  /// The scanner is VisionKit's `DataScannerViewController` where the device supports it (devices
   /// with a Neural Engine), and an `AVCaptureMetadataOutput` preview everywhere else. Both share one
   /// screen with a system Cancel button, so the outcomes match the other platforms:
   /// - a decoded payload is `.success(payload)`;
@@ -168,7 +168,7 @@ import Foundation
         primaryAction: UIAction { [weak self] _ in self?.finish(.failure(CameraResult.cancelled)) }
       )
       #if canImport(VisionKit)
-        if #available(iOS 16.0, *), DataScannerViewController.isSupported,
+        if DataScannerViewController.isSupported,
           DataScannerViewController.isAvailable
         {
           embedDataScanner()
@@ -255,7 +255,6 @@ import Foundation
   }
 
   #if canImport(VisionKit)
-    @available(iOS 16.0, *)
     extension SystemScannerViewController: DataScannerViewControllerDelegate {
       fileprivate func embedDataScanner() {
         let scanner = DataScannerViewController(

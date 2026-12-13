@@ -23,7 +23,7 @@ import XCTest
 
 /// `PinchRotateSession` (STATE_SEMANTICS.md §31.4): the writes a pinch / rotate makes, the spring
 /// back, and the end events, which fire once each, `onPinchEnd` then `onRotateEnd`, only when the
-/// last recognizer tracking fingers ends. On iOS also the UIKit overlay the iOS 16-17 path uses.
+/// last recognizer tracking fingers ends. On iOS also how the UIKit recognizers are configured.
 final class PinchRotateSessionTest: XCTestCase {
 
   /// A state store and an action log behind a session's host.
@@ -172,28 +172,21 @@ final class PinchRotateSessionTest: XCTestCase {
     }
 
     @MainActor
-    func testOverlayNeverTakesATouchAndRecognizesFromTheWindow() {
-      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
-      let overlay = PinchRotateOverlayView(session: PinchRotateSession())
-      overlay.frame = CGRect(x: 20, y: 40, width: 200, height: 100)
-      XCTAssertNil(overlay.hitTest(CGPoint(x: 10, y: 10), with: nil), "children keep their touches")
-
-      window.addSubview(overlay)
-      XCTAssertTrue(overlay.pinch.view === window)
-      XCTAssertTrue(overlay.rotation.view === window)
-      for recognizer in [overlay.pinch, overlay.rotation] as [UIGestureRecognizer] {
+    func testRecognizersNeverBlockOtherGestures() {
+      let gate = PinchRotateRecognizerGate()
+      for recognizer in [UIPinchGestureRecognizer(), UIRotationGestureRecognizer()]
+        as [UIGestureRecognizer]
+      {
+        configurePinchRotateRecognizer(recognizer, gate: gate)
         XCTAssertFalse(recognizer.cancelsTouchesInView, "taps and scrolling still see the touches")
         XCTAssertFalse(recognizer.delaysTouchesBegan)
-        XCTAssertTrue(recognizer.delegate === overlay.gate)
+        XCTAssertFalse(recognizer.delaysTouchesEnded)
+        XCTAssertTrue(recognizer.delegate === gate)
         XCTAssertTrue(
-          overlay.gate.gestureRecognizer(
+          gate.gestureRecognizer(
             recognizer, shouldRecognizeSimultaneouslyWith: UIPanGestureRecognizer()),
           "simultaneous with the drag and every other recognizer")
       }
-
-      overlay.removeFromSuperview()
-      XCTAssertNil(overlay.pinch.view, "leaving the window removes the recognizers")
-      XCTAssertNil(overlay.rotation.view)
     }
   #endif
 }

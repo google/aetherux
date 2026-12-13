@@ -702,9 +702,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
 
     let window = UIWindow(frame: Self.viewportBounds)
     let hostingController = UIHostingController(rootView: AnyView(EmptyView()))
-    if #available(iOS 16.0, *) {
-      hostingController.sizingOptions = []
-    }
+    hostingController.sizingOptions = []
     hostingController.view.frame = Self.viewportBounds
     window.rootViewController = hostingController
     window.makeKeyAndVisible()
@@ -992,9 +990,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
     )
     let window = UIWindow(frame: Self.viewportBounds)
     let hosting = UIHostingController(rootView: AnyView(EmptyView()))
-    if #available(iOS 16.0, *) {
-      hosting.sizingOptions = []
-    }
+    hosting.sizingOptions = []
     hosting.view.frame = Self.viewportBounds
     window.rootViewController = hosting
     window.makeKeyAndVisible()
@@ -1115,9 +1111,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
         .ignoresSafeArea()
       )
     )
-    if #available(iOS 16.0, *) {
-      hosting.sizingOptions = []
-    }
+    hosting.sizingOptions = []
     hosting.view.frame = Self.viewportBounds
     window.rootViewController = hosting
     window.makeKeyAndVisible()

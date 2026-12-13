@@ -77,7 +77,7 @@ EOF
 # The core library is built for arm64-v8a.
 edit 's/^reactNativeArchitectures=.*/reactNativeArchitectures=arm64-v8a/' android/gradle.properties
 
-# iOS: the SDK's minimum is iOS 16.
-edit "s/^platform :ios, .*/platform :ios, '16.0'/" ios/Podfile
+# iOS: the SDK's minimum is iOS 18.
+edit "s/^platform :ios, .*/platform :ios, '18.0'/" ios/Podfile
 
 echo "Created $app"

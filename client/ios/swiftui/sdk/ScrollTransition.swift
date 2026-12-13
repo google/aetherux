@@ -99,27 +99,23 @@ extension UpbNode {
 
 /// A node's scroll transition (STATE_SEMANTICS.md §13) through SwiftUI's own
 /// `.scrollTransition(.interactive)`, whose phase runs from -1 (past the leading edge) through 0
-/// (fully visible) to 1 (past the trailing edge) against the enclosing `ScrollView`. iOS 16 and
-/// macOS 13 draw the identity. With reduced motion only opacity applies.
+/// (fully visible) to 1 (past the trailing edge) against the enclosing `ScrollView`. With reduced
+/// motion only opacity applies.
 struct ScrollTransitionModifier: ViewModifier {
   let spec: ScrollTransitionSpec
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func body(content: Content) -> some View {
-    if #available(iOS 17.0, macOS 14.0, *) {
-      let spec = spec
-      let motion = !reduceMotion
-      content.scrollTransition(.interactive) { effect, phase in
-        let v = phase.value
-        return
-          effect
-          .opacity(spec.opacity(v))
-          .scaleEffect(motion ? spec.scale(v) : 1)
-          .rotationEffect(.degrees(motion ? spec.rotation(v) : 0))
-          .offset(x: motion ? spec.offsetX(v) : 0, y: motion ? spec.offsetY(v) : 0)
-      }
-    } else {
-      content
+    let spec = spec
+    let motion = !reduceMotion
+    content.scrollTransition(.interactive) { effect, phase in
+      let v = phase.value
+      return
+        effect
+        .opacity(spec.opacity(v))
+        .scaleEffect(motion ? spec.scale(v) : 1)
+        .rotationEffect(.degrees(motion ? spec.rotation(v) : 0))
+        .offset(x: motion ? spec.offsetX(v) : 0, y: motion ? spec.offsetY(v) : 0)
     }
   }
 }

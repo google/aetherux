@@ -693,8 +693,7 @@ no dependency array is AE1002.
 - **Snap.** When a fling or drag ends, the item whose start, centre or end
   (`scroll_snap_mode`) is nearest the viewport's matching edge or centre is
   aligned to it. With `SCROLL_SNAP_DECELERATION_UNSPECIFIED`, a fling moves at
-  most one item. With `NORMAL`, the fling decays freely, then snaps. iOS 16
-  does not snap.
+  most one item. With `NORMAL`, the fling decays freely, then snaps.
 - **Fade.** The content is masked by a gradient along the scroll axis, from
   transparent to opaque over `scroll_fade_start_dp` at the leading edge and
   `scroll_fade_end_dp` at the trailing edge. Logical edges flip in RTL on a
@@ -842,9 +841,9 @@ no dependency array is AE1002.
   layout and the accessibility tree alone. With reduced motion
   only opacity applies. Outside a scroll view it does nothing. Android
   computes it from the node's and the scroll view's window positions in a
-  draw-phase layer; iOS 17+ uses SwiftUI's own `.scrollTransition` phase (iOS
-  16 draws the identity); Flutter computes it from the enclosing
-  `Scrollable`'s viewport each scroll frame; the web runs it as a CSS
+  draw-phase layer; iOS uses SwiftUI's own `.scrollTransition` phase;
+  Flutter computes it from the enclosing `Scrollable`'s viewport each scroll
+  frame; the web runs it as a CSS
   view-timeline animation (`animation-timeline: view()`, entry and exit
   ranges) where supported and draws the identity elsewhere.
   - **Sources.** SwiftUI: `.scrollTransition { content, phase in ... }` whose
@@ -2250,7 +2249,7 @@ interaction ceiling (`dialog_sheet_background_interaction_up_to`, field 232).
 5. **Background interaction.** Non-modal sheets always allow background
    interaction. Modal sheets allow background interaction when
    `dialog_sheet_background_interaction_up_to` is set and `active_index <= up_to`
-   (iOS 16.4+ maps this to `.presentationBackgroundInteraction(.enabled(upThrough:))`).
+   (iOS maps this to `.presentationBackgroundInteraction(.enabled(upThrough:))`).
 6. **Reference.** `common/src/sheet_detents.rs` pinned by
    `conformance/testdata/sheet_detent_vectors.json`, replayed by Rust, Android,
    iOS, Flutter, and Web.

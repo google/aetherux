@@ -319,10 +319,9 @@ struct ScrollItemFramesKey: PreferenceKey {
   }
 }
 
-/// Snap (§13) on iOS 17+: the item whose start, centre or end is nearest the proposed target's
-/// matching edge or centre is aligned to it. Without NORMAL deceleration, a fling moves at most
-/// one item from the current one. iOS 16 does not snap.
-@available(iOS 17.0, macOS 14.0, *)
+/// Snap (§13): the item whose start, centre or end is nearest the proposed target's matching edge
+/// or centre is aligned to it. Without NORMAL deceleration, a fling moves at most one item from
+/// the current one.
 struct SnapBehavior: ScrollTargetBehavior {
   /// Item spans in content coordinates, in logical order.
   let spans: [(Double, Double)]
@@ -377,29 +376,24 @@ struct SnapBehavior: ScrollTargetBehavior {
   }
 }
 
-/// iOS 18+ / macOS 15+ scroll phases: `onChange(interacting, idle)` on each phase change.
+/// Scroll phases: `onChange(interacting, idle)` on each phase change.
 private struct ScrollPhaseModifier: ViewModifier {
   let onChange: (Bool, Bool) -> Void
 
-  @ViewBuilder
   func body(content: Content) -> some View {
-    if #available(iOS 18.0, macOS 15.0, *) {
-      content.onScrollPhaseChange { _, phase in
-        onChange(phase == .interacting, phase == .idle)
-      }
-    } else {
-      content
+    content.onScrollPhaseChange { _, phase in
+      onChange(phase == .interacting, phase == .idle)
     }
   }
 }
 
 private struct SnapModifier: ViewModifier {
-  let behavior: Any?
+  let behavior: SnapBehavior?
 
   @ViewBuilder
   func body(content: Content) -> some View {
-    if #available(iOS 17.0, macOS 14.0, *), let b = behavior as? SnapBehavior {
-      content.scrollTargetBehavior(b)
+    if let behavior {
+      content.scrollTargetBehavior(behavior)
     } else {
       content
     }
@@ -430,13 +424,10 @@ struct LogicalScrollRow: View {
   @State private var lastActive: Int?
   @State private var lastOffset: Double?
   @State private var scrolling = false
-  @State private var settleGeneration = 0
-  @State private var programmaticUntil = Date.distantPast
   @State private var controller: ScrollItemController?
   /// The collapsing header the enclosing container draws (§13), when this is its scroll view.
   @Environment(\.aetherCollapsingHeader) private var collapsingHeaderEnv
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var headerSettle = 0
 
   private var space: String { "aetherScroll:\(scroll.handle)" }
 
@@ -447,21 +438,13 @@ struct LogicalScrollRow: View {
     return link
   }
 
-  /// The header follows the offset; before iOS 18 (no scroll phase), a rest of 200 ms settles it.
-  private func headerOffsetChanged(_ geom: CollapsingHeaderGeometry?, proxy: ScrollViewProxy) {
+  /// The header follows the offset; the scroll phase returning to idle settles it.
+  private func headerOffsetChanged(_ geom: CollapsingHeaderGeometry?) {
     guard let link = collapsingHeader, let geom else { return }
     if viewport > 0 {
       link.model.extent = max(0, geom.contentHeight - Double(viewport))
     }
     link.model.update(offset: geom.offset)
-    if link.nativeNavBar || phaseDriven { return }
-    headerSettle &+= 1
-    let generation = headerSettle
-    Task { @MainActor in
-      try? await Task.sleep(nanoseconds: 200_000_000)
-      guard generation == headerSettle else { return }
-      snapHeader(proxy: proxy)
-    }
   }
 
   /// A header left part-way settles to the nearer end (§13): the content scrolls to its top or
@@ -586,38 +569,11 @@ struct LogicalScrollRow: View {
     let off = offset(sp)
     defer { lastOffset = off }
     guard let last = lastOffset, abs(last - off) > 0.5 else { return }
-    // iOS 18+ reports scroll phases (`onScrollPhaseChange`): start and end come from there.
-    if phaseDriven {
-      dispatch(ScrollPrimitives.triggerScroll, event("onScroll", count: count))
-      return
-    }
-    if !scrolling {
-      scrolling = true
-      // SwiftUI (before iOS 18) has no scroll phase: a move that no index scroll started is the
-      // user's.
-      if Date() > programmaticUntil {
-        controller?.onUserDrag()
-        dispatch(ScrollPrimitives.triggerScrollStart, event("onScrollStart", count: count))
-      }
-    }
+    // Start and end come from the scroll phase (`onScrollPhaseChange`).
     dispatch(ScrollPrimitives.triggerScroll, event("onScroll", count: count))
-    // Settled once the offset rests for 150 ms (after any snap).
-    settleGeneration &+= 1
-    let generation = settleGeneration
-    Task { @MainActor in
-      try? await Task.sleep(nanoseconds: 150_000_000)
-      guard generation == settleGeneration, scrolling else { return }
-      scrolling = false
-      dispatch(ScrollPrimitives.triggerScrollEnd, event("onScrollEnd", count: count))
-    }
   }
 
-  private var phaseDriven: Bool {
-    if #available(iOS 18.0, macOS 15.0, *) { return true }
-    return false
-  }
-
-  /// iOS 18+: a user drag starts the scroll, and it ends when the phase returns to idle.
+  /// A user drag starts the scroll, and it ends when the phase returns to idle.
   fileprivate func phaseChanged(interacting: Bool, idle: Bool, count: Int) {
     if interacting && !scrolling {
       scrolling = true
@@ -629,19 +585,16 @@ struct LogicalScrollRow: View {
     }
   }
 
-  private func snapBehavior(count: Int) -> Any? {
+  private func snapBehavior(count: Int) -> SnapBehavior? {
     guard snapMode != ScrollPrimitives.snapNone else { return nil }
-    if #available(iOS 17.0, macOS 14.0, *) {
-      let sp = spans(count: count)
-      let off = offset(sp)
-      var content: [(Double, Double)] = []
-      for i in 0..<count { content.append((sp[2 * i] + off, sp[2 * i + 1] + off)) }
-      return SnapBehavior(
-        spans: content, currentOffset: off, snapMode: snapMode,
-        oneItem: deceleration != ScrollPrimitives.decelerationNormal,
-        horizontal: horizontal)
-    }
-    return nil
+    let sp = spans(count: count)
+    let off = offset(sp)
+    var content: [(Double, Double)] = []
+    for i in 0..<count { content.append((sp[2 * i] + off, sp[2 * i + 1] + off)) }
+    return SnapBehavior(
+      spans: content, currentOffset: off, snapMode: snapMode,
+      oneItem: deceleration != ScrollPrimitives.decelerationNormal,
+      horizontal: horizontal)
   }
 
   var body: some View {
@@ -683,7 +636,7 @@ struct LogicalScrollRow: View {
       }
       .coordinateSpace(name: space)
       .onPreferenceChange(CollapsingHeaderOffsetKey.self) { geom in
-        headerOffsetChanged(geom, proxy: proxy)
+        headerOffsetChanged(geom)
       }
       .onReceive(
         collapsingHeader?.model.$scrollRequestId.dropFirst().eraseToAnyPublisher()
@@ -726,7 +679,6 @@ struct LogicalScrollRow: View {
             #else
               let shouldAnimate = animated
             #endif
-            programmaticUntil = Date().addingTimeInterval(shouldAnimate ? 0.6 : 0.1)
             var anchor = ScrollPrimitives.anchor(align)
             if align == "nearest" {
               let sp = spans(count: aetherScrollLogicalItems(scroll, vp: vp).count)
@@ -748,7 +700,6 @@ struct LogicalScrollRow: View {
           c, stateStore: context.stateStore, nodeId: nodeId)
       }
       .onDisappear {
-        settleGeneration &+= 1
         if let c = controller {
           ScrollItemControllers.shared.unregister(
             c, stateStore: context.stateStore, nodeId: nodeId)
