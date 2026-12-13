@@ -40,8 +40,6 @@ tagging.
 
 ### Added
 
-*   A **Known limitations** docs page (all four languages) lists the behavior
-    Aether deliberately doesn't match yet, why, and what to do instead.
 *   The Compose compiler lowers `slideIn { IntOffset(x, y) }` / `slideOut { ... }`
     per axis (constants in px, multiples of the size's `width` / `height` as
     fractions) and accepts `it.div(k)` / `it.times(k)` slide offsets. A slide

@@ -1,31 +1,33 @@
----
-# Copyright 2026 Google LLC
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-title: "Known limitations"
-sidebar_title: "Known limitations"
-description: "Behavior Aether deliberately doesn't match yet, why, and what to do instead: motion, gestures, scroll views, and compiler coverage."
-layout: "default"
----
+<!--
+  Copyright 2026 Google LLC
 
-Aether aims for platform-native behavior on every client, but a few cases
-are knowingly left open: the fix costs more than the cases seem to need, or
-it waits on a platform API. Each entry says what happens, why, and what to do
-instead.
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
 
-If one of these affects your app, [file an issue](https://github.com/google/aetherux/issues)
-and say what you're building. A real use case is what moves an entry up.
-When a limitation is fixed, its entry is removed from this page.
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+
+<!-- disableFinding(LINK_RELATIVE_G3DOC) -->
+
+# Known limitations
+
+Behavior Aether knowingly leaves open: the fix costs more than the cases seem
+to need, or it waits on a platform API. Each entry says what happens, why, and
+what to do instead.
+
+These are tracked here rather than as GitHub issues. When an Aether user hits
+one and files an issue with a real use case, that's the signal to fix it.
+
+**Maintaining this page:** a PR that knowingly leaves a gap adds an entry
+here; a PR that fixes one deletes its entry. Keep each entry to what happens,
+why, and the workaround.
 
 ## Motion and transitions
 
@@ -139,8 +141,9 @@ can tell, it reports an `AE2002` warning.
 | Compose | Drags anchored to fractions of the node's size have no drag bounds | dp anchors, which bound the drag |
 | SwiftUI | `withAnimation` reaching a child view through `let` / `@Binding`; nested `withAnimation` blocks; blocks that change no view property | `.animation(_:value:)` on the child, or keep the animated state in the view that renders it |
 
-## What's next
+## See also
 
-*   See which constructs each source language supports in
-    [Dialect differences and lean mode](compatibility).
-*   Review animations and transitions in [Design tokens and themes](theming).
+*   [Dialect differences and lean mode](../apps/aetherux/src/docs/compatibility.md):
+    which constructs each source language supports.
+*   [`conformance/STATE_SEMANTICS.md`](../conformance/STATE_SEMANTICS.md): the
+    normative motion, gesture and scroll semantics.
