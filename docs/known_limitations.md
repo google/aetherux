@@ -18,75 +18,93 @@
 
 # Known limitations
 
-These are gaps we know about and chose not to fix yet. Usually the fix costs
-more than the gap seems to matter. We track them here, not as GitHub issues.
-If a user files an issue with a real need, we fix it then.
-
-When a PR leaves a gap, add it here. When a PR fixes one, delete it.
+This document lists known gaps in Aether. Fixes for these gaps are deferred
+until there's a real need.
 
 ## Motion
 
-**Hover and pressed colors don't finish a transition batch.**
-Android, iOS and Flutter animate these color changes, but they don't count
-toward `onTransitionComplete`. Workaround: don't wait on
-`onTransitionComplete` for a hover or pressed color. Change the color from
-state instead.
+### Hover and pressed color changes
 
-**Some text doesn't animate its color.**
-On Flutter: rich text inside `WidgetSpan`s, and editable rich text. On iOS,
-animating text works but uses a slower renderer while it animates.
+On Android, iOS, and Flutter, hover and pressed color changes animate, but they
+don't count toward the node's `onTransitionComplete` batch. If an action needs
+to run after a color transition completes, drive the color change from state
+instead.
 
-**Crossfade and AnimatedContent differ slightly from Compose.**
-These come from Compose `Crossfade` and `AnimatedContent`:
+### Text color animation paths
 
-*   The branch that comes later in the source is drawn on top. Compose always
-    draws the new content on top. You only see this when new content slides
-    over old content that isn't transparent.
-*   If the exit and the enter animate the same property, the exit uses the
-    enter's timing.
-*   A `transitionSpec` that changes with direction always uses its first
-    choice.
-*   On Flutter, the box jumps to the new content's size.
+On Flutter, text color doesn't animate inside `WidgetSpan` elements or editable
+rich text. On iOS, animating text color falls back from the fast text renderer
+for the duration of the animation, which looks the same but costs more to
+render.
 
-**On the web, an interrupted CSS spring restarts from zero speed.**
-CSS transitions can't start with a speed. The JavaScript spring path and the
-native clients keep the speed.
+### `Crossfade` and `AnimatedContent` differences
 
-**`@starting-style` is ignored.** Use `enterFrom` and `exitTo` instead.
+Compose `Crossfade` and `AnimatedContent` with branched content differ from
+Compose in four ways:
 
-## Gestures and scrolling
+*   The branch that appears later in source order renders on top, whereas
+    Compose always renders incoming content on top. This is visible only when
+    incoming content slides over opaque outgoing content.
+*   When an exit transition animates the same property as the enter transition,
+    the exit uses the enter transition's timing.
+*   A `transitionSpec` that selects different animations by direction always
+    uses its first branch.
+*   On Flutter, the container resizes to the incoming branch immediately.
 
-**Flutter's collapsing header is drawn by Aether, not `SliverAppBar`.**
-It follows Material 3, but it isn't Flutter's widget. Aether's scroll view
-needs its own `ScrollController`, and `CustomScrollView` can't share it.
+### Interrupted CSS springs on the web
 
-**iOS can't use the native large title for every header behavior.**
-`ENTER_ALWAYS` and `PINNED` headers are drawn by Aether, because
-`UINavigationBar` doesn't support them.
+When a spring running as a CSS transition is interrupted mid-flight, it restarts
+from zero velocity because CSS transitions can't express an initial velocity.
+The JavaScript spring path and all native clients preserve velocity.
 
-**iOS and Flutter use Aether's formula to predict where a fling stops.**
-It's within 0.08% of the platform's own result.
+### `@starting-style`
 
-**On iOS, scroll views that write scroll-linked state render more slowly.**
-They can't use the fast flat renderer. They look and behave the same.
+CSS `@starting-style` rules are ignored. Use `enterFrom` and `exitTo` for entry
+and exit animations.
+
+## Gestures and scroll views
+
+### Flutter collapsing headers
+
+Aether draws Flutter collapsing headers directly using Material 3 dimensions and
+behaviors rather than Flutter's `SliverAppBar`. Aether's scroll view manages its
+own `ScrollController` for index scrolling, scroll-linked state, and scroll
+triggers, which `CustomScrollView` can't share.
+
+### iOS large titles for enter-always and pinned headers
+
+Aether uses the native iOS navigation bar with a large title where UIKit
+supports the behavior. The `ENTER_ALWAYS` and `PINNED` large-title modes fall
+back to a drawn header because `UINavigationBar` doesn't support them.
+
+### Fling projection on iOS and Flutter
+
+Fling end positions on iOS and Flutter use Aether's shared projection formula
+rather than platform helpers. The shared formula is within 0.08% of native
+platform results.
+
+### iOS scroll-linked state performance
+
+Scroll views that write scroll-linked state keys render through the standard
+SwiftUI path instead of the flat renderer. Behavior is identical, but rendering
+cost is higher.
 
 ## Compiler coverage
 
-These compile, but the value jumps instead of animating. Where the compiler
-can tell, it shows an `AE2002` warning.
+The following table lists animation and gesture constructs that compile without
+animating as written. Values jump to their target state instead, and the
+compiler emits an `AE2002` warning where it can detect the unsupported form.
 
-| Source | Not supported | Use instead |
+| Source | Unsupported construct | Alternative |
 | :--- | :--- | :--- |
-| Flutter | `AnimationController` started from event handlers; `SpringSimulation` | Implicit animations like `AnimatedContainer` |
-| Compose | `updateTransition` | `animate*AsState`, `AnimatedVisibility`, `AnimatedContent` |
-| Compose, Flutter | Scroll transitions | Write them in JSX or SwiftUI |
-| SwiftUI, Flutter | Snap points as a fraction of the size | dp snap points |
-| Compose | Drags anchored to a fraction of the size have no bounds | dp anchors |
-| SwiftUI | `withAnimation` that reaches a child view through `let` or `@Binding`, or is nested | `.animation(_:value:)` on the child |
+| Flutter | `AnimationController` driven from event handlers and `SpringSimulation` | Implicit animations such as `AnimatedContainer` and `AnimatedOpacity` |
+| Compose | `updateTransition` | `animate*AsState`, `AnimatedVisibility`, and `AnimatedContent` |
+| Compose, Flutter | Scroll transitions | Author in JSX (`scrollTransition`) or SwiftUI (`.scrollTransition`) |
+| SwiftUI, Flutter | Snap points as a fraction of node size | Explicit dp snap points |
+| Compose | Drag bounds on fraction-of-size anchors | Explicit dp anchors |
+| SwiftUI | `withAnimation` reaching a child view through `let` or `@Binding`, or nested `withAnimation` blocks | Apply `.animation(_:value:)` directly on the child view |
 
 ## See also
 
-*   [Dialect differences](../apps/aetherux/src/docs/compatibility.md): what
-    each source language supports.
-*   [`STATE_SEMANTICS.md`](../conformance/STATE_SEMANTICS.md): how motion,
-    gestures and scrolling are supposed to work.
+*   [Dialect differences and lean mode](../apps/aetherux/src/docs/compatibility.md)
+*   [Aether state and motion semantics](../conformance/STATE_SEMANTICS.md)
