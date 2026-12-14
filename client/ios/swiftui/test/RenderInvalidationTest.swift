@@ -718,22 +718,41 @@ final class RenderInvalidationTests: XCTestCase {
     }
   }
 
-  /// A binding the core marked `reads_row_scope` always shows the core's value with the fallback
-  /// on, even when the store holds a key with the loop variable's name (`item`).
-  func testRowScopedBindingUsesTheCoreValueEvenWhenTheStoreHoldsTheName() {
-    var text = Aetherux_Protocol_UINode()
-    text.id = "row_label"
-    text.type = .text
-    var b = binding("text", call("_+_", [stringConst("#"), select(ident("item"), "title")]))
-    b.readsRowScope = true
-    text.stateBindings = [b]
-    withArenaScreen(box("root", children: [text]), "row_label") { node, _, store in
-      store.setState(key: "item", value: #"{"title":"global"}"#)
-      XCTAssertEqual(node.bindingPlans["text"]?.readsRowScope, true)
-      XCTAssertNil(
-        renderedBindingValue(
-          firstOf: ["value", "text"], of: node, stateStore: store, coreValueFallback: true))
-    }
+  /// A binding the core marked `reads_row_scope` (a list row's text over its loop variable) always
+  /// shows the core's value with the fallback on, even when the store holds a key with the loop
+  /// variable's name (`item`).
+  func testRowScopedBindingUsesTheCoreValueEvenWhenTheStoreHoldsTheName() throws {
+    var label = Aetherux_Protocol_UINode()
+    label.id = "row_label"
+    label.type = .text
+    label.stateBindings = [
+      binding("text", call("_+_", [stringConst("#"), select(ident("item"), "title")]))
+    ]
+    var info = Aetherux_Protocol_RepeaterInfo()
+    info.itemsStateKey = "items"
+    info.itemVariableName = "item"
+    var each = Aetherux_Protocol_UINode()
+    each.id = "list"
+    each.type = .each
+    each.repeater = info
+    each.children = [label]
+    var screen = Aetherux_Protocol_UIScreen()
+    screen.root = box("root", children: [each])
+
+    let viewportState = AetherHostState()
+    let store = StateStore()
+    store.setState(key: "items", value: #"[{"title":"row"}]"#)
+    store.setState(key: "item", value: #"{"title":"global"}"#)
+    try applySerializedLayout(
+      bytes: TestLinker.link(screen), viewportState: viewportState, stateStore: store)
+    let node = try XCTUnwrap(viewportState.findNodeById("list:0:row_label"))
+    XCTAssertEqual(node.bindingPlans["text"]?.readsRowScope, true)
+    XCTAssertNil(
+      renderedBindingValue(
+        firstOf: ["value", "text"], of: node, stateStore: store, coreValueFallback: true))
+    let vp = viewportState.getRawPointerOrZero()
+    XCTAssertEqual(node.textValueStr(vp: vp), "#row", "the core applied the row's value")
+    withExtendedLifetime(viewportState) {}
   }
 
   /// A core-evaluated visibility string (a row dialog's `visible` expression) is open unless it's
