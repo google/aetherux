@@ -1968,7 +1968,11 @@ fn mount_node_in_place(
 
     let row_locals = || (!local_variables.is_empty()).then(|| Arc::clone(local_variables));
     let mut has_outer_deps = false;
-    if has_state_bindings && !local_variables.is_empty() {
+    // Outside a row this clears a flag a payload or an earlier mount left set.
+    if has_state_bindings
+        && (!local_variables.is_empty()
+            || owned_node.state_bindings().iter().any(|b| b.reads_row_scope()))
+    {
         mark_row_scoped_bindings(&mut owned_node, local_variables);
     }
     if has_state_bindings || has_style_overrides {

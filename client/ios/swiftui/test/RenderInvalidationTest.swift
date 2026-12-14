@@ -736,6 +736,18 @@ final class RenderInvalidationTests: XCTestCase {
     }
   }
 
+  /// A core-evaluated visibility string (a row dialog's `visible` expression) is open unless it's
+  /// empty, `false`, `0` or `null`.
+  func testCoreEvaluatedVisibilityTruthiness() {
+    XCTAssertTrue(isTruthyVisibility("true"))
+    XCTAssertTrue(isTruthyVisibility("1"))
+    XCTAssertTrue(isTruthyVisibility("3"))
+    XCTAssertFalse(isTruthyVisibility("false"))
+    XCTAssertFalse(isTruthyVisibility("0"))
+    XCTAssertFalse(isTruthyVisibility(""))
+    XCTAssertFalse(isTruthyVisibility(nil))
+  }
+
   /// A flat dotted key (`form.email` set, `form` never set) is a held root: a non-row expression
   /// over it still evaluates on the client with the fallback on.
   func testFlatDottedKeyIsAHeldRootForTheCoreValueFallback() {

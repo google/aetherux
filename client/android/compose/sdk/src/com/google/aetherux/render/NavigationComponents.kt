@@ -367,12 +367,19 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     val vp = env?.vp ?: LocalViewportHandle.current
     val aetherColorScheme = env?.colorScheme ?: Theme.colorScheme
     val visibleAst = node.typedStateBindings["visibleKey"] ?: node.typedStateBindings["visible"]
+    // A row's `visible` expression: the core evaluated it into the visible key (STATE_SEMANTICS.md
+    // §7); the key isn't a state key here.
+    val rowScoped = node.visibilityReadsRowScope(vp)
     val stateKey: String? =
-      (if (visibleAst != null && visibleAst.hasStateKey()) visibleAst.stateKey else null)
-        ?: node.visibleKeyStr(vp)
+      if (rowScoped) null
+      else
+        (if (visibleAst != null && visibleAst.hasStateKey()) visibleAst.stateKey else null)
+          ?: node.visibleKeyStr(vp)
 
     val visibleStr =
-      if (!stateKey.isNullOrEmpty()) {
+      if (rowScoped) {
+        if (isTruthyVisibility(node.visibleKeyStr(vp))) "true" else "false"
+      } else if (!stateKey.isNullOrEmpty()) {
         context.observeControlState(stateKey).value ?: "false"
       } else {
         context.stateStore.observeState("dialog.${node.id}.open").value
@@ -818,12 +825,17 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     val vp = env?.vp ?: LocalViewportHandle.current
     val aetherColorScheme = env?.colorScheme ?: Theme.colorScheme
     val visibleAst = node.typedStateBindings["visibleKey"] ?: node.typedStateBindings["visible"]
+    val rowScoped = node.visibilityReadsRowScope(vp)
     val stateKey: String? =
-      (if (visibleAst != null && visibleAst.hasStateKey()) visibleAst.stateKey else null)
-        ?: node.visibleKeyStr(vp)
+      if (rowScoped) null
+      else
+        (if (visibleAst != null && visibleAst.hasStateKey()) visibleAst.stateKey else null)
+          ?: node.visibleKeyStr(vp)
 
     val visibleStr =
-      if (stateKey != null) {
+      if (rowScoped) {
+        if (isTruthyVisibility(node.visibleKeyStr(vp))) "true" else "false"
+      } else if (stateKey != null) {
         context.observeControlState(stateKey).value ?: "false"
       } else {
         "false"
@@ -1486,3 +1498,28 @@ private fun RenderAndroidDialogSemanticActions(
     }
   }
 }
+
+/**
+ * Whether this node's `visible` / `visibleKey` binding reads a list row's variables
+ * (`StateBinding.reads_row_scope`, set by the core): the core then evaluated it into the node's
+ * visible key, which is a value, not a state key.
+ */
+internal fun UpbNode.visibilityReadsRowScope(vp: Long): Boolean {
+  val n = stateBindingsCount(vp)
+  for (i in 0 until n) {
+    val key = stateBindingsKey(vp, i)
+    val isVisibility =
+      key == "visibleKey" ||
+        key == "visible" ||
+        stateBindingsField(vp, i) == BINDING_FIELD_DIALOG_VISIBLE_KEY
+    if (isVisibility && stateBindingsReadsRowScope(vp, i)) return true
+  }
+  return false
+}
+
+/** `StateBinding.field` for `BINDING_FIELD_DIALOG_VISIBLE_KEY` (layout.proto). */
+private const val BINDING_FIELD_DIALOG_VISIBLE_KEY = 48
+
+/** A core-evaluated visibility string: anything but empty, `"false"`, `"0"` or `"null"` is open. */
+internal fun isTruthyVisibility(value: String?): Boolean =
+  !value.isNullOrEmpty() && value.lowercase() !in setOf("false", "0", "null")

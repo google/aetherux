@@ -863,7 +863,9 @@ pub(crate) fn compile_template_node(
             }
         })
         .collect();
-    let any_binding_reads_row_scope = binding_reads_row_scope.iter().any(|r| *r);
+    // Also stamp when the template carries a flag (from a payload) that must be cleared.
+    let any_binding_reads_row_scope = binding_reads_row_scope.iter().any(|r| *r)
+        || node.state_bindings().iter().any(|b| b.reads_row_scope());
     let state_bindings: Vec<CompiledStateBinding> = node
         .state_bindings()
         .iter()
@@ -1301,9 +1303,9 @@ pub(crate) fn mount_node_compiled_in_place(
     if compiled.any_binding_reads_row_scope {
         let mut bindings = owned_node.state_bindings_mut();
         for (i, reads_row) in compiled.binding_reads_row_scope.iter().enumerate() {
-            if *reads_row {
-                if let Some(mut b) = bindings.get_mut(i) {
-                    b.set_reads_row_scope(true);
+            if let Some(mut b) = bindings.get_mut(i) {
+                if b.reads_row_scope() != *reads_row {
+                    b.set_reads_row_scope(*reads_row);
                 }
             }
         }
