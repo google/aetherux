@@ -186,6 +186,10 @@ tagging.
 
 ### Fixed
 
+*   iOS: a text or background expression over a list row's variables
+    (`thread.a ? thread.a : thread.b`) renders the row's value instead of
+    `null`. The client can't resolve loop variables, so it keeps the value the
+    core evaluated for the row.
 *   Flutter `AnimatedContainer`, `AnimatedPadding`, `AnimatedAlign` and
     `AnimatedFractionallySizedBox` name the properties they animate instead of
     `all`, so the color of descendant texts no longer animates (Flutter's widgets
