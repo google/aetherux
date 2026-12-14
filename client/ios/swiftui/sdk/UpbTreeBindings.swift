@@ -290,12 +290,14 @@ extension UpbNode {
   /// Binding key -\> the bound state key, for bindings that are a bare state read.
   ///
   /// Built from the typed `state_bindings` accessors plus
-  /// ``stateBindingAst(vp:index:)``, so nothing here parses a whole `UINode`.
+  /// ``stateBindingAst(vp:index:)``, so nothing here parses a whole `UINode`. A read of a list
+  /// row's variable (`checked={item.done}`, `StateBinding.reads_row_scope`) names no state key:
+  /// it's left out, and the control renders the value the core applied to the node.
   public var stateBindings: [String: String] {
     return withResolvedViewport([:]) { vp in
       guard (renderFlags(vp: vp) & RENDER_FLAG_HAS_REACTIVE_BINDINGS) != 0 else { return [:] }
       var dict: [String: String] = [:]
-      forEachStateBinding(vp: vp) { key, expr in
+      forEachStateBinding(vp: vp, skippingRowScoped: true) { key, expr in
         if expr.hasStateKey() {
           dict[key] = expr.stateKey
         }
@@ -305,7 +307,8 @@ extension UpbNode {
   }
 
   /// The bound state key for `key`, or nil when the binding is not a bare
-  /// state read. For callers that already hold the viewport pointer.
+  /// state read, or reads a list row's variable (see ``stateBindings``). For callers that already
+  /// hold the viewport pointer.
   public func stateBinding(key: String, vp: Int64) -> String? {
     guard vp != 0, (renderFlags(vp: vp) & RENDER_FLAG_HAS_REACTIVE_BINDINGS) != 0 else {
       return nil
@@ -313,7 +316,9 @@ extension UpbNode {
     let count = stateBindingsCount(vp: vp)
     guard count > 0 else { return nil }
     for i in 0..<count where effectiveStateBindingKey(vp: vp, index: i) == key {
-      guard let expr = stateBindingAst(vp: vp, index: i), expr.hasStateKey() else { return nil }
+      guard !stateBindingsReadsRowScope(vp: vp, i),
+        let expr = stateBindingAst(vp: vp, index: i), expr.hasStateKey()
+      else { return nil }
       return expr.stateKey
     }
     return nil
@@ -425,13 +430,15 @@ extension UpbNode {
     return try? ClientExpr(serializedBytes: bytes)
   }
 
-  /// Visits every `(key, ast)` pair, skipping entries missing either half.
+  /// Visits every `(key, ast)` pair, skipping entries missing either half, and with
+  /// `skippingRowScoped` the bindings that read a list row's variables.
   private func forEachStateBinding(
-    vp: Int64, _ body: (String, ClientExpr) -> Void
+    vp: Int64, skippingRowScoped: Bool = false, _ body: (String, ClientExpr) -> Void
   ) {
     let count = stateBindingsCount(vp: vp)
     guard count > 0 else { return }
     for i in 0..<count {
+      if skippingRowScoped, stateBindingsReadsRowScope(vp: vp, i) { continue }
       let key = effectiveStateBindingKey(vp: vp, index: i)
       guard !key.isEmpty, let expr = stateBindingAst(vp: vp, index: i) else { continue }
       body(key, expr)

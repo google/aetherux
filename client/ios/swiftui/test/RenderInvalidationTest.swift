@@ -755,6 +755,45 @@ final class RenderInvalidationTests: XCTestCase {
     withExtendedLifetime(viewportState) {}
   }
 
+  /// A list row's bare read of its loop variable (`checked={item.done}`) names no state key, so
+  /// the control renders the core-applied value instead of reading a store key `item.done`; the
+  /// same read outside a row still binds the state key.
+  func testRowScopedBareReadIsNotAStateKeyBinding() throws {
+    var check = Aetherux_Protocol_UINode()
+    check.id = "done"
+    check.type = .checkbox
+    check.stateBindings = [binding("checked", ident("item.done"))]
+    var info = Aetherux_Protocol_RepeaterInfo()
+    info.itemsStateKey = "items"
+    info.itemVariableName = "item"
+    var each = Aetherux_Protocol_UINode()
+    each.id = "list"
+    each.type = .each
+    each.repeater = info
+    each.children = [check]
+    var screen = Aetherux_Protocol_UIScreen()
+    screen.root = box("root", children: [each])
+
+    let viewportState = AetherHostState()
+    let store = StateStore()
+    store.setState(key: "items", value: #"[{"done":true}]"#)
+    try applySerializedLayout(
+      bytes: TestLinker.link(screen), viewportState: viewportState, stateStore: store)
+    let vp = viewportState.getRawPointerOrZero()
+    let row = try XCTUnwrap(viewportState.findNodeById("list:0:done"))
+    XCTAssertNil(row.stateBinding(key: "checked", vp: vp))
+    XCTAssertNil(row.stateBindings["checked"])
+    withExtendedLifetime(viewportState) {}
+
+    var plain = Aetherux_Protocol_UINode()
+    plain.id = "plain"
+    plain.type = .checkbox
+    plain.stateBindings = [binding("checked", ident("agree"))]
+    withArenaScreen(box("root", children: [plain]), "plain") { node, vp, _ in
+      XCTAssertEqual(node.stateBinding(key: "checked", vp: vp), "agree")
+    }
+  }
+
   /// A core-evaluated visibility string (a row dialog's `visible` expression) is open unless it's
   /// empty, `false`, `0` or `null`.
   func testCoreEvaluatedVisibilityTruthiness() {
