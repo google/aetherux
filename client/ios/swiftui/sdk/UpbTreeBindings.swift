@@ -332,7 +332,8 @@ extension UpbNode {
       return UpbStateBindingsCache.getOrCompute(handle: handle, stamp: editStamp(vp: vp)) {
         guard stateBindingsCount(vp: vp) > 0 else { return [:] }
         var dict: [String: ClientExpr] = [:]
-        forEachStateBinding(vp: vp) { key, expr in
+        // Row-scoped bindings carry the core's value, as on Android.
+        forEachStateBinding(vp: vp, skippingRowScoped: true) { key, expr in
           dict[key] = expr
         }
         return dict
