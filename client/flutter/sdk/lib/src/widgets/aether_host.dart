@@ -311,6 +311,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
     );
     return true;
   }
+
   final Map<int, GlobalKey> _popoverSurfaceKeys = <int, GlobalKey>{};
   final Set<int> _expandedSheetHandles = <int>{};
   final Map<int, int> _sheetDetentIndices = <int, int>{};

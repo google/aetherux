@@ -1429,6 +1429,23 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
     assertThat(stateStore.getState("dialog.sheet_b.open")).isEqualTo("false")
     assertThat(stateStore.getState("dialog.sheet_a.open")).isEqualTo("true")
 
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) {
+          it.setDialogParams(
+            com.google.aetherux.protocol.DialogParams.newBuilder()
+              .setOpen(false)
+              .setPresentation(
+                com.google.aetherux.protocol.DialogPresentation.DIALOG_PRESENTATION_BOTTOM_SHEET
+              )
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+    )
+    assertThat(stateStore.getState("dialog.sheet_a.open")).isEqualTo("false")
+    OpenDialogStack.clear()
+
     // Programmatic close commands invoke the dismiss hook for value-driven dialogs.
     OpenDialogStack.clear()
     var dismissedModal = false
@@ -1476,22 +1493,6 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
     assertThat(dismissedModal).isTrue()
     OpenDialogStack.clear()
 
-    handleProtoCommand(
-      cmd =
-        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) {
-          it.setDialogParams(
-            com.google.aetherux.protocol.DialogParams.newBuilder()
-              .setOpen(false)
-              .setPresentation(
-                com.google.aetherux.protocol.DialogPresentation.DIALOG_PRESENTATION_BOTTOM_SHEET
-              )
-          )
-        },
-      stateStore = stateStore,
-      scope = scope,
-    )
-    assertThat(stateStore.getState("dialog.sheet_a.open")).isEqualTo("false")
-    OpenDialogStack.clear()
   }
 
   @Test

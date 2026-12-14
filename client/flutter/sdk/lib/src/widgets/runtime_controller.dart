@@ -918,6 +918,7 @@ final class RuntimeController extends ChangeNotifier {
   void retainValueOverlayLatches(Set<String> liveLatches) {
     _dismissedValueOverlays.retainAll(liveLatches);
   }
+
   bool _hasMountedLayout = false;
   bool _settlingLifecycleScopes = false;
 
