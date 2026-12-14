@@ -2199,4 +2199,122 @@ export default function TableBench() {
         assert_eq!(parsed["csInitial"], "dark");
         assert_eq!(parsed["themeAfterWrite"], "light");
     }
+
+    /// A script in a list row reads its row's variables and `$event`
+    /// (`Action.row_scope`, bound by `evaluate_script_sandboxed_in_row_scope`),
+    /// as the web runtime reads them from the row's props.
+    #[test]
+    fn row_scope_variables_are_bound_for_a_row_script() {
+        let _worker = script_worker_guard();
+        use crate::layout_rust_proto as layout_proto;
+        use crate::layout_rust_proto::ScriptExecutionResponse;
+        use protobuf::{Parse as _, Serialize as _};
+
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        let engine = crate::AotEngine::new(store.clone(), None);
+
+        let mut thread = layout_proto::LiteralStruct::new();
+        let mut id = layout_proto::LiteralValue::new();
+        id.set_string_value("t-42");
+        thread.fields_mut().insert("id", id);
+        let mut thread_value = layout_proto::LiteralValue::new();
+        thread_value.set_struct_value(thread);
+        let mut scope = layout_proto::LiteralStruct::new();
+        scope.fields_mut().insert("thread", thread_value);
+        let mut idx = layout_proto::LiteralValue::new();
+        idx.set_double_value(3.0);
+        scope.fields_mut().insert("idx", idx);
+        let mut event = layout_proto::LiteralStruct::new();
+        let mut direction = layout_proto::LiteralValue::new();
+        direction.set_string_value("left");
+        event.fields_mut().insert("direction", direction);
+        let mut event_value = layout_proto::LiteralValue::new();
+        event_value.set_struct_value(event);
+        scope.fields_mut().insert("$event", event_value);
+        // A name that would shadow the wrapper's `event` is skipped, not a SyntaxError.
+        let mut shadow = layout_proto::LiteralValue::new();
+        shadow.set_string_value("ignored");
+        scope.fields_mut().insert("event", shadow);
+        let scope_bytes = scope.serialize().expect("serializes");
+
+        let script = "Aether.write('selected', thread.id); Aether.write('row', String(idx)); \
+                      Aether.write('dir', $event.direction);";
+        let bytes = engine.evaluate_script_sandboxed_in_row_scope(
+            script.to_string(),
+            "route".to_string(),
+            true,
+            Vec::new(),
+            scope_bytes,
+        );
+        let response = ScriptExecutionResponse::parse(&bytes).expect("a response");
+        let result = response.result().to_str().unwrap_or("").to_owned();
+        assert!(!result.starts_with("Boa Exception"), "script failed: {result}");
+        assert_eq!(store.get_state("selected".to_string()).as_deref(), Some("t-42"));
+        assert_eq!(store.get_state("row".to_string()).as_deref(), Some("3"));
+        assert_eq!(store.get_state("dir".to_string()).as_deref(), Some("left"));
+
+        // The compiled arrow form (`() => select(thread.id)`) runs through the
+        // expression branch, which calls the arrow with `Aether`.
+        let run = |script: &str, scope: Vec<u8>| {
+            let bytes = engine.evaluate_script_sandboxed_in_row_scope(
+                script.to_string(),
+                "route".to_string(),
+                true,
+                Vec::new(),
+                scope,
+            );
+            let response = ScriptExecutionResponse::parse(&bytes).expect("a response");
+            let result = response.result().to_str().unwrap_or("").to_owned();
+            assert!(!result.starts_with("Boa Exception"), "script failed: {result}\n{script}");
+        };
+        run("() => Aether.write('arrow', thread.id + ':' + idx)", scope.serialize().unwrap());
+        assert_eq!(store.get_state("arrow".to_string()).as_deref(), Some("t-42:3"));
+
+        // A script that declares one of the row's names shadows it rather than
+        // failing as a redeclaration.
+        run(
+            "const thread = { id: 'own' }; var idx = 9; Aether.write('shadow', thread.id + idx);",
+            scope.serialize().unwrap(),
+        );
+        assert_eq!(store.get_state("shadow".to_string()).as_deref(), Some("own9"));
+
+        // Empty or garbage scope bytes bind nothing and don't stop the script.
+        run("Aether.write('empty', typeof thread);", Vec::new());
+        assert_eq!(store.get_state("empty".to_string()).as_deref(), Some("undefined"));
+        run("Aether.write('garbage', typeof thread);", vec![0xFF, 0xFF, 0xFF]);
+        assert_eq!(store.get_state("garbage".to_string()).as_deref(), Some("undefined"));
+
+        // Without a row scope the same script can't see `thread`.
+        let bytes = engine.evaluate_script_sandboxed(
+            "Aether.write('missing', typeof thread);".to_string(),
+            "route".to_string(),
+            true,
+            Vec::new(),
+        );
+        ScriptExecutionResponse::parse(&bytes).expect("a response");
+        assert_eq!(store.get_state("missing".to_string()).as_deref(), Some("undefined"));
+    }
+
+    /// `row_scope_prelude` binds plain identifiers as parsed JSON and skips
+    /// names that would break or shadow the wrapper.
+    #[test]
+    fn row_scope_prelude_skips_unbindable_names() {
+        use crate::layout_rust_proto as layout_proto;
+        use protobuf::Serialize as _;
+        let mut scope = layout_proto::LiteralStruct::new();
+        for name in ["thread", "$event", "event", "Aether", "class", "__ae_res", "bad-name", "9x"] {
+            let mut v = layout_proto::LiteralValue::new();
+            v.set_string_value("v");
+            scope.fields_mut().insert(name, v);
+        }
+        let prelude = crate::row_scope_prelude(&scope.serialize().unwrap());
+        assert!(prelude.contains("const thread = JSON.parse("), "{prelude}");
+        assert!(prelude.contains("const $event = JSON.parse("), "{prelude}");
+        for skipped in ["event", "Aether", "class", "__ae_res", "bad-name", "9x"] {
+            assert!(!prelude.contains(&format!("const {skipped} ")), "{skipped}: {prelude}");
+        }
+        assert_eq!(crate::row_scope_prelude(&[]), "");
+        assert_eq!(crate::row_scope_prelude(&[0xFF, 0xFF]), "");
+    }
 }

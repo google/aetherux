@@ -937,6 +937,7 @@ impl BoaRuntime {
     ) -> Result<(String, Vec<PluginCall>), String> {
         Self::execute_internal(
             script,
+            "",
             state_store,
             layout_cache,
             namespace,
@@ -959,6 +960,45 @@ impl BoaRuntime {
         Err("Scripting disabled in lean build".to_string())
     }
 
+    /// Like `execute_sandboxed_collect`, with `prelude` (JavaScript
+    /// declarations such as the dispatching action's row variables) run inside
+    /// the wrapper before `script`.
+    #[cfg(feature = "boa_scripting")]
+    pub fn execute_sandboxed_collect_with_prelude(
+        script: &str,
+        prelude: &str,
+        state_store: Arc<StateStore>,
+        layout_cache: Option<Arc<LayoutCache>>,
+        namespace: String,
+        is_trusted: bool,
+        allowed_rpc: &[String],
+    ) -> Result<(String, Vec<PluginCall>), String> {
+        Self::execute_internal(
+            script,
+            prelude,
+            state_store,
+            layout_cache,
+            namespace,
+            true,
+            is_trusted,
+            allowed_rpc,
+        )
+        .map(|(value, calls, _)| (value, calls))
+    }
+
+    #[cfg(not(feature = "boa_scripting"))]
+    pub fn execute_sandboxed_collect_with_prelude(
+        _script: &str,
+        _prelude: &str,
+        _state_store: Arc<StateStore>,
+        _layout_cache: Option<Arc<LayoutCache>>,
+        _namespace: String,
+        _is_trusted: bool,
+        _allowed_rpc: &[String],
+    ) -> Result<(String, Vec<PluginCall>), String> {
+        Err("Scripting disabled in lean build".to_string())
+    }
+
     /// Like `execute_sandboxed_collect`, and also reports whether the script
     /// read or wrote any state, entity, or storage key during execution.
     #[cfg(feature = "boa_scripting")]
@@ -972,6 +1012,7 @@ impl BoaRuntime {
     ) -> Result<(String, Vec<PluginCall>, bool), String> {
         Self::execute_internal(
             script,
+            "",
             state_store,
             layout_cache,
             namespace,
@@ -1099,6 +1140,7 @@ impl BoaRuntime {
     ) -> Result<String, String> {
         let (value, calls, _) = Self::execute_internal(
             script,
+            "",
             state_store,
             layout_cache,
             namespace,
@@ -1113,8 +1155,10 @@ impl BoaRuntime {
     }
 
     #[cfg(feature = "boa_scripting")]
+    #[allow(clippy::too_many_arguments)]
     fn execute_internal(
         script: &str,
+        prelude: &str,
         state_store: Arc<StateStore>,
         layout_cache: Option<Arc<LayoutCache>>,
         namespace: String,
@@ -1151,6 +1195,7 @@ impl BoaRuntime {
             wrap,
             is_trusted,
             allowed_rpc: allowed_rpc.to_vec(),
+            prelude: prelude.to_string(),
         };
         let rx = post(move |tx| Job::Run(req, tx))?;
         wait(rx, Some(&namespace))

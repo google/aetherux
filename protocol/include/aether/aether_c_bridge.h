@@ -220,8 +220,8 @@ void c_aether_aot_run_state_derivation(int64_t engine_ptr,
 ssize_t c_aether_aot_evaluate_script_sandboxed(
     int64_t engine_ptr, const uint8_t* script_ptr, size_t script_len,
     const uint8_t* ns_ptr, size_t ns_len, uint8_t is_trusted,
-    const uint8_t* rpc_nul_ptr, size_t rpc_nul_len, uint8_t* out_buf,
-    size_t buf_cap);
+    const uint8_t* rpc_nul_ptr, size_t rpc_nul_len, const uint8_t* scope_ptr,
+    size_t scope_len, uint8_t* out_buf, size_t buf_cap);
 ssize_t c_aether_aot_mcp_app_resolve_guest_reply(
     int64_t engine_ptr, const uint8_t* cb_ptr, size_t cb_len,
     const uint8_t* reply_ptr, size_t reply_len, uint8_t* out_buf,

@@ -70,7 +70,9 @@ pub unsafe extern "system" fn nativeEngineUpdateEnvironment<'local>(
 
 /// Runs arbitrary script through the Boa interpreter with the route's trust
 /// level and RPC allowlist, so an untrusted route's script is confined to the
-/// sandbox exactly as its typed commands are.
+/// sandbox exactly as its typed commands are. `row_scope` is the dispatching
+/// action's serialized `Action.row_scope` (empty binds nothing); see
+/// `AotEngine::evaluate_script_sandboxed_in_row_scope`.
 ///
 /// Unbounded by construction -- the script is attacker-influenced input -- so
 /// this is a plain native.
@@ -83,13 +85,21 @@ pub unsafe extern "system" fn nativeEngineEvaluateScript<'local>(
     namespace_id: JString<'local>,
     is_trusted: jboolean,
     allowed_rpc: JObjectArray<'local>,
+    row_scope: jni::objects::JByteArray<'local>,
 ) -> jbyteArray {
     let script_str = jstring_to_rust_string(&mut env, script);
     let ns_str = jstring_to_rust_string(&mut env, namespace_id);
     let allowed = jarray_to_strings(&mut env, &allowed_rpc);
+    let scope = jbytearray_to_vec(&mut env, &row_scope);
     let res = ENGINE_HANDLES
         .with(handle, |engine| {
-            engine.evaluate_script_sandboxed(script_str, ns_str, is_trusted != 0, allowed)
+            engine.evaluate_script_sandboxed_in_row_scope(
+                script_str,
+                ns_str,
+                is_trusted != 0,
+                allowed,
+                scope,
+            )
         })
         .unwrap_or_default();
     bytes_to_jbytearray(&mut env, &res)

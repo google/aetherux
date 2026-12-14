@@ -715,6 +715,7 @@ final class ActionDispatcher {
         action.scriptPayload,
         isTrusted: isTrusted,
         context: context,
+        rowScope: scope,
       );
     }
   }
@@ -783,7 +784,11 @@ final class ActionDispatcher {
     }
     if (action.scriptPayload.isNotEmpty && aotEnginePtr != 0) {
       unawaited(
-        _evaluateSandboxedScript(action.scriptPayload, isTrusted: isTrusted),
+        _evaluateSandboxedScript(
+          action.scriptPayload,
+          isTrusted: isTrusted,
+          rowScope: scope,
+        ),
       );
     }
   }
@@ -3423,11 +3428,15 @@ final class ActionDispatcher {
     await _runNested(p.commands, nextScope, isTrusted, depth, context);
   }
 
+  /// Runs [scriptPayload] in the sandbox. [rowScope] is the dispatching
+  /// action's `Action.row_scope` (with `$event` merged in): its variables, a
+  /// list row's item and index, are in scope for the script.
   Future<void> _evaluateSandboxedScript(
     String scriptPayload, {
     required bool isTrusted,
     String namespace = 'sandbox',
     BuildContext? context,
+    Uint8List? rowScope,
   }) async {
     final rpcJoined = allowedRpcs.map((r) => r.pattern).join('\x00');
     final effectiveNamespace = isMcpAppGuest && guestNamespace.isNotEmpty
@@ -3439,20 +3448,25 @@ final class ActionDispatcher {
         effectiveNamespace,
         (nsPtr, nsLen) => withUtf8Bytes(
           rpcJoined,
-          (rpcPtr, rpcLen) => cBridgeReadOptionalBytes(
-            (ob, bc) => core.c_aether_aot_evaluate_script_sandboxed(
-              aotEnginePtr,
-              scriptPtr,
-              scriptLen,
-              nsPtr,
-              nsLen,
-              isTrusted ? 1 : 0,
-              rpcPtr,
-              rpcLen,
-              ob,
-              bc,
+          (rpcPtr, rpcLen) => withNativeBytes(
+            rowScope ?? Uint8List(0),
+            (scopePtr, scopeLen) => cBridgeReadOptionalBytes(
+              (ob, bc) => core.c_aether_aot_evaluate_script_sandboxed(
+                aotEnginePtr,
+                scriptPtr,
+                scriptLen,
+                nsPtr,
+                nsLen,
+                isTrusted ? 1 : 0,
+                rpcPtr,
+                rpcLen,
+                scopePtr,
+                scopeLen,
+                ob,
+                bc,
+              ),
+              core.c_aether_read_result_bytes,
             ),
-            core.c_aether_read_result_bytes,
           ),
         ),
       ),

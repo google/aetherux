@@ -1027,6 +1027,7 @@ internal fun runActionScript(
   viewportState: AetherHostState? = null,
   navigationListener: NavigationListener? = null,
   layoutCache: LayoutCache? = null,
+  rowScope: ClientRowScope = ClientRowScope.NONE,
 ) {
   scope.launch(jsDispatcher) {
     val tempEngine = if (engine == null && viewportState == null) AotEngine(stateStore) else null
@@ -1040,6 +1041,7 @@ internal fun runActionScript(
           namespaceId = namespace,
           isTrusted = viewportState?.isTrusted ?: false,
           allowedRpc = viewportState?.allowedRpc ?: emptyList(),
+          rowScope = rowScope,
         )
       McpAppGuestRegistry.notify(stateStore)
       withContext(Dispatchers.Main) { onStateChanged?.invoke() }
@@ -1081,6 +1083,7 @@ internal fun runActionScriptInline(
   viewportState: AetherHostState? = null,
   navigationListener: NavigationListener? = null,
   layoutCache: LayoutCache? = null,
+  rowScope: ClientRowScope = ClientRowScope.NONE,
 ) {
   val tempEngine = if (engine == null && viewportState == null) AotEngine(stateStore) else null
   try {
@@ -1092,6 +1095,7 @@ internal fun runActionScriptInline(
         namespaceId = namespace,
         isTrusted = viewportState?.isTrusted ?: false,
         allowedRpc = viewportState?.allowedRpc ?: emptyList(),
+        rowScope = rowScope,
       )
     McpAppGuestRegistry.notify(stateStore)
     for (call in response.pluginCallsList) {
@@ -2212,6 +2216,7 @@ internal fun handleProtoAction(
             viewportState = viewportState,
             navigationListener = navigationListener,
             layoutCache = layoutCache,
+            rowScope = evalScope,
           )
         } else if (!action.hasCommandsRef() && action.scriptPayload.isNotEmpty()) {
           runActionScript(
@@ -2225,6 +2230,7 @@ internal fun handleProtoAction(
             viewportState = viewportState,
             navigationListener = navigationListener,
             layoutCache = layoutCache,
+            rowScope = evalScope,
           )
         }
       }

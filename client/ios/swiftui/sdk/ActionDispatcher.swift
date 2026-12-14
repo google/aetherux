@@ -253,6 +253,9 @@ func wakeCanvasDrain() {
 /// the caller's `trust` and `namespace`. Plugin calls the script queues are dispatched through
 /// `dispatchNativePluginCall` under the same trust.
 ///
+/// `rowScope` is the dispatching action's `Action.row_scope`, with `$event` merged in: its
+/// variables (a list row's item and index) are in scope for the script.
+///
 /// The legacy JSON action form -- a `[`- or `{`-prefixed command list that the deleted string
 /// interpreter used to walk -- is no longer supported on iOS. Such a payload is dropped with one
 /// error log and never reaches the engine. Every typed command arrives as `Action.commands` and is
@@ -271,7 +274,8 @@ func runScriptPayload(
   layoutCache: LayoutCache? = nil,
   namespace: String = "default",
   trust: RouteTrust,
-  scheduler: ActionScheduler? = nil
+  scheduler: ActionScheduler? = nil,
+  rowScope: Data = Data()
 ) {
   let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
   guard !trimmed.isEmpty else { return }
@@ -289,11 +293,12 @@ func runScriptPayload(
     let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
     RuntimeEnv.shared.logger.debug(
       "[Aether Interaction] Executing script action: \(payload, privacy: .private)")
-    let resData = engine.evaluateScriptSandboxed(
+    let resData = engine.evaluateScriptSandboxedInRowScope(
       script: payload,
       namespaceId: namespace,
       isTrusted: trust.isTrusted,
-      allowedRpc: trust.allowedRpc)
+      allowedRpc: trust.allowedRpc,
+      rowScope: rowScope)
     // Android wakes its drain right after the script returns (AetherHost.kt).
     wakeCanvasDrain()
     McpAppGuestRegistry.shared.notifyOutbox(for: stateStore)
@@ -332,7 +337,8 @@ func runScriptPayloadInline(
   layoutCache: LayoutCache? = nil,
   namespace: String = "default",
   trust: RouteTrust,
-  scheduler: ActionScheduler? = nil
+  scheduler: ActionScheduler? = nil,
+  rowScope: Data = Data()
 ) {
   let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
   guard !trimmed.isEmpty else { return }
@@ -344,11 +350,12 @@ func runScriptPayloadInline(
   }
   let scheduler = scheduler ?? .shared
   let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
-  let resData = engine.evaluateScriptSandboxed(
+  let resData = engine.evaluateScriptSandboxedInRowScope(
     script: payload,
     namespaceId: namespace,
     isTrusted: trust.isTrusted,
-    allowedRpc: trust.allowedRpc)
+    allowedRpc: trust.allowedRpc,
+    rowScope: rowScope)
   // A router command the script queued (`navigate()`) moves no state: wake the canvas so it is
   // drained.
   wakeCanvasDrain()
@@ -476,7 +483,8 @@ public func handleProtoAction(
         layoutCache: layoutCache,
         namespace: namespace,
         trust: trust,
-        scheduler: scheduler
+        scheduler: scheduler,
+        rowScope: evalScope
       )
     } else if !action.hasCommandsRef, !action.scriptPayload.isEmpty {
       runScriptPayload(
@@ -487,7 +495,8 @@ public func handleProtoAction(
         layoutCache: layoutCache,
         namespace: namespace,
         trust: trust,
-        scheduler: scheduler
+        scheduler: scheduler,
+        rowScope: evalScope
       )
     }
   }

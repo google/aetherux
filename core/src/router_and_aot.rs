@@ -540,7 +540,7 @@ impl AotEngine {
     /// RPC allowlist reach the engine; this entry point exists for host code that is
     /// itself the trust root (bootstrap, tests, system namespaces).
     pub fn evaluate_script(&self, script: String, namespace_id: String) -> Vec<u8> {
-        self.evaluate_script_with_trust(script, namespace_id, true, Vec::new())
+        self.evaluate_script_with_trust(script, namespace_id, true, Vec::new(), String::new())
     }
 
     /// Evaluates a script with an explicit trust level and RPC allowlist.
@@ -555,7 +555,31 @@ impl AotEngine {
         is_trusted: bool,
         allowed_rpc: Vec<String>,
     ) -> Vec<u8> {
-        self.evaluate_script_with_trust(script, namespace_id, is_trusted, allowed_rpc)
+        self.evaluate_script_with_trust(
+            script,
+            namespace_id,
+            is_trusted,
+            allowed_rpc,
+            String::new(),
+        )
+    }
+
+    /// `evaluate_script_sandboxed` with the dispatching action's row variables
+    /// in scope. `row_scope` is a serialized `Action.row_scope` (a
+    /// `LiteralStruct`, carrying `$event` when the client merged it in): each
+    /// variable is a `const` inside the script's wrapper, so a handler in a
+    /// list row (`select(thread.id)`) reads its row's `thread`. Empty bytes
+    /// bind nothing.
+    pub fn evaluate_script_sandboxed_in_row_scope(
+        &self,
+        script: String,
+        namespace_id: String,
+        is_trusted: bool,
+        allowed_rpc: Vec<String>,
+        row_scope: Vec<u8>,
+    ) -> Vec<u8> {
+        let prelude = row_scope_prelude(&row_scope);
+        self.evaluate_script_with_trust(script, namespace_id, is_trusted, allowed_rpc, prelude)
     }
 
     /// Evaluates a screen's `script_module` or JS bundle at top level (`wrap = false`)
@@ -615,6 +639,7 @@ impl AotEngine {
         namespace_id: String,
         is_trusted: bool,
         allowed_rpc: Vec<String>,
+        prelude: String,
     ) -> Vec<u8> {
         #[cfg(feature = "boa_scripting")]
         {
@@ -628,17 +653,19 @@ impl AotEngine {
                 };
             // Run the script; the plugin calls it queued come back with the
             // result rather than through a thread-local.
-            let (script_res, plugin_calls) = match BoaRuntime::execute_sandboxed_collect(
-                &script,
-                self.state_store.clone(),
-                self.layout_cache.clone(),
-                namespace_id.clone(),
-                is_trusted,
-                &allowed_rpc,
-            ) {
-                Ok((res, calls)) => (res, calls),
-                Err(e) => (format!("Boa Exception: {}", e), Vec::new()),
-            };
+            let (script_res, plugin_calls) =
+                match BoaRuntime::execute_sandboxed_collect_with_prelude(
+                    &script,
+                    &prelude,
+                    self.state_store.clone(),
+                    self.layout_cache.clone(),
+                    namespace_id.clone(),
+                    is_trusted,
+                    &allowed_rpc,
+                ) {
+                    Ok((res, calls)) => (res, calls),
+                    Err(e) => (format!("Boa Exception: {}", e), Vec::new()),
+                };
 
             let mut resp = ScriptExecutionResponse::new();
             resp.set_result(script_res);
@@ -648,7 +675,7 @@ impl AotEngine {
         }
         #[cfg(not(feature = "boa_scripting"))]
         {
-            let _ = (script, namespace_id, is_trusted, allowed_rpc);
+            let _ = (script, namespace_id, is_trusted, allowed_rpc, prelude);
             let mut resp = ScriptExecutionResponse::new();
             resp.set_result("Unsupported syntax (scripting is disabled)".to_string());
             resp.serialize().unwrap_or_default()
@@ -822,6 +849,44 @@ pub(crate) fn escape_js_string(s: &str) -> String {
     }
     escaped.push('"');
     escaped
+}
+
+/// JavaScript `const` declarations for the variables of a serialized
+/// `Action.row_scope`, run before an action's script (see
+/// [`AotEngine::evaluate_script_sandboxed_in_row_scope`]). Each value is
+/// parsed from JSON (`JSON.parse`), so the script sees exactly the row's
+/// data. A name that isn't a plain ASCII JavaScript identifier, is a reserved
+/// word, or would shadow the wrapper's own bindings (`event`, `Aether`,
+/// `__ae_*`) is skipped. A row variable may shadow a global such as `String`
+/// or `state`, as a prop of the same name does on the web.
+pub fn row_scope_prelude(row_scope: &[u8]) -> String {
+    #[rustfmt::skip]
+    const RESERVED: &[&str] = &[
+        "event", "Aether", "arguments", "eval", "await", "break", "case", "catch", "class",
+        "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export",
+        "extends", "false", "finally", "for", "function", "if", "implements", "import", "in",
+        "instanceof", "interface", "let", "new", "null", "package", "private", "protected",
+        "public", "return", "static", "super", "switch", "this", "throw", "true", "try",
+        "typeof", "undefined", "var", "void", "while", "with", "yield",
+    ];
+    fn is_identifier(name: &str) -> bool {
+        let mut chars = name.chars();
+        matches!(chars.next(), Some(c) if c == '_' || c == '$' || c.is_ascii_alphabetic())
+            && chars.all(|c| c == '_' || c == '$' || c.is_ascii_alphanumeric())
+    }
+    let mut out = String::new();
+    for (name, value) in row_scope_locals(row_scope) {
+        if !is_identifier(&name) || RESERVED.contains(&name.as_str()) || name.starts_with("__ae_") {
+            aether_debug!("row_scope: {name:?} is not bound for scripts");
+            continue;
+        }
+        let json = value.to_json_value().to_string();
+        out.push_str(&format!(
+            "  const {name} = JSON.parse({});\n",
+            serde_json::Value::String(json)
+        ));
+    }
+    out
 }
 
 /// The variables of a serialized `Action.row_scope` (a `LiteralStruct`), as
