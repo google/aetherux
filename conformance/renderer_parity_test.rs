@@ -2085,10 +2085,13 @@ fn test_three_platform_renderer_field_and_enum_parity() {
         // Native style-linker precomputation fields (`style_switch.cases*`,
         // `state_bindings.phases`, `style_overrides.enumerated`) are consumed by `core/src`
         // for native clients while Web SSR evaluates `state_bindings`, `style_overrides`,
-        // and `aether_styles::switch_cases` directly.
+        // and `aether_styles::switch_cases` directly. `state_bindings.reads_row_scope` is
+        // core-set metadata for native renderers; Web SSR evaluates row bindings with the
+        // row's props itself.
         let is_native_linker_meta = in_shared_submessage
             && (entry.path[0] == "style_switch"
                 || dot_path == "state_bindings.phases"
+                || dot_path == "state_bindings.reads_row_scope"
                 || dot_path == "style_overrides.enumerated");
         let on_web = (web_reads_proto_field(&web_cleaned_src, &entry.path[0])
             && web_reads_proto_field(&web_cleaned_src, leaf))

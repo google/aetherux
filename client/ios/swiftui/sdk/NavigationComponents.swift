@@ -397,6 +397,12 @@ extension ComponentRegistry {
 }
 
 /// How a DIALOG / DRAWER decides whether it is open, and which key its dismiss gesture writes.
+/// A core-evaluated visibility string: anything but empty, `"false"`, `"0"` or `"null"` is open.
+func isTruthyVisibility(_ value: String?) -> Bool {
+  guard let value, !value.isEmpty else { return false }
+  return !["false", "0", "null"].contains(value.lowercased())
+}
+
 struct VisibilityBinding {
   /// The key a dismiss writes `"false"` to: the bound state key or the typed `visible_key`. Nil
   /// when visibility is expression-driven or unbound.
@@ -419,6 +425,10 @@ func resolveVisibilityBinding(
 ) -> VisibilityBinding {
   let plans = node.bindingPlans(vp: vp)
   let plan = plans["visibleKey"] ?? plans["visible"]
+  if plan?.readsRowScope == true {
+    // The core evaluated the row's expression into the node's visible key (its string form).
+    return VisibilityBinding(stateKey: nil, isOpen: isTruthyVisibility(node.visibleKeyStr(vp: vp)))
+  }
   let boundKey: String? = {
     if case .stateKey(let key)? = plan?.kind { return key }
     return nil

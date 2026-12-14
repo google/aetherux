@@ -365,7 +365,8 @@ extension UpbNode {
       for i in 0..<count {
         let key = effectiveStateBindingKey(vp: vp, index: i)
         guard !key.isEmpty, let bytes = stateBindingAstBytes(vp: vp, index: i) else { continue }
-        plans[key] = UpbBindingPlan(astBytes: bytes)
+        plans[key] = UpbBindingPlan(
+          astBytes: bytes, readsRowScope: stateBindingsReadsRowScope(vp: vp, i))
       }
       return plans
     }
@@ -848,12 +849,17 @@ public struct UpbBindingPlan {
   /// cannot be attributed to store keys -- an undecodable AST or a volatile
   /// call such as `now()` -- in which case the binding is evaluated on every render.
   public let dependencies: [String]?
+  /// The core marked the binding as reading a repeater row's loop variable
+  /// (`StateBinding.reads_row_scope`): only the core can evaluate it, and the node carries the
+  /// value it applied.
+  public let readsRowScope: Bool
 
   /// Functions whose result can change between two evaluations with identical inputs.
   static let volatileFunctions: Set<String> = ["now"]
 
-  init(astBytes: Data) {
+  init(astBytes: Data, readsRowScope: Bool = false) {
     self.astBytes = astBytes
+    self.readsRowScope = readsRowScope
     guard let exprReads = aetherExprReads(bytes: astBytes) else {
       self.kind = .expression
       self.dependencies = nil

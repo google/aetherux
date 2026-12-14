@@ -3347,6 +3347,12 @@ message StateBinding {
   // Typed built-in `UINode` destination field. Preferred over `key` for all
   // closed-set built-in `UINode` attributes.
   BindingField field = 5;
+  // Set by the core, never by a compiler: the binding reads a variable only the
+  // core holds (an `Each` row's item or index, or an enclosing row's). Only the
+  // core can evaluate it,
+  // and it applies the value to the node; a renderer must render that value
+  // rather than evaluate the binding itself.
+  bool reads_row_scope = 6;
 }
 
 // The closed set of style properties a `StyleOverride` can bind. Each value is

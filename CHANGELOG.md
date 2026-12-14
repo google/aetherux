@@ -186,6 +186,11 @@ tagging.
 
 ### Fixed
 
+*   The core marks each binding that reads a list row's variables
+    (`StateBinding.reads_row_scope`). iOS renders the core's value for those
+    instead of evaluating them without the row, so a loop variable that shares
+    a name with a state key, and a row dialog's `visible` expression, render the
+    row's value.
 *   A script handler in a list row (`onClick={() => select(thread.id)}`) can
     read its row's variables and `$event` on Android, iOS and Flutter. The
     clients now pass the action's row scope to the script engine, which binds

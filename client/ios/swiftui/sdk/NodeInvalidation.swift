@@ -920,6 +920,9 @@ private func renderedBindingValue(
   stateStore: StateStore,
   coreValueFallback: Bool
 ) -> String? {
+  // A binding over a row's loop variable: the client has no row scope, and the core applied the
+  // value to the node (even when the variable shares a name with a store key).
+  if coreValueFallback, plan.readsRowScope { return nil }
   let result: String?
   switch plan.kind {
   case .stateKey(let key):

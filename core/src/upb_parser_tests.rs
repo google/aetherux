@@ -2087,6 +2087,86 @@ mod tests {
         assert_eq!(tree_after.node(txt1_h).unwrap().text_value().to_str().unwrap(), "Row One !!!");
     }
 
+    /// A binding that reads the row's loop variable is marked `reads_row_scope`
+    /// (renderers then show the core's value), even when a store key shares the
+    /// variable's name; a binding that only reads state is not.
+    #[test]
+    fn test_bindings_reading_a_loop_variable_are_marked_row_scoped() {
+        fn ident(name: &str) -> crate::ProtoExpr {
+            let mut i = crate::ProtoIdent::new();
+            i.set_name(name);
+            let mut e = crate::ProtoExpr::new();
+            e.set_ident_expr(i);
+            e
+        }
+        fn binding(key: &str, ast: crate::ProtoExpr) -> layout_proto::StateBinding {
+            let mut b = layout_proto::StateBinding::new();
+            b.set_key(key);
+            b.set_ast(ast);
+            b
+        }
+        let mut screen = layout_proto::UIScreen::new();
+        screen.set_screen_id("row_scoped_bindings");
+        let mut root = layout_proto::UINode::new();
+        root.set_id("root");
+        root.set_type(layout_proto::NodeType::Box);
+        let mut each = layout_proto::UINode::new();
+        each.set_id("list");
+        each.set_type(layout_proto::NodeType::Each);
+        each.repeater_mut().set_items_state_key("tracks");
+        each.repeater_mut().set_item_variable_name("track");
+
+        let mut label = layout_proto::UINode::new();
+        label.set_id("label");
+        label.set_type(layout_proto::NodeType::Text);
+        let mut tern = crate::ProtoCall::new();
+        tern.set_function("_?_:_");
+        tern.args_mut().push(ident("track.title"));
+        tern.args_mut().push(ident("track.title"));
+        tern.args_mut().push(ident("fallback"));
+        let mut tern_expr = crate::ProtoExpr::new();
+        tern_expr.set_call_expr(tern);
+        label.state_bindings_mut().push(binding("text", tern_expr));
+        label.state_bindings_mut().push(binding("data-mode", ident("mode")));
+        each.children_mut().push(label);
+        root.children_mut().push(each);
+        screen.set_root(root);
+
+        let mut tracks = layout_proto::LiteralList::new();
+        tracks.items_mut().push(make_item_struct(1, "Song A"));
+        let mut tracks_lv = layout_proto::LiteralValue::new();
+        tracks_lv.set_list_value(tracks);
+        screen.initial_state_mut().insert("tracks", tracks_lv);
+
+        let store = Arc::new(StateStore::new());
+        // A store key with the loop variable's name must not hide the row read.
+        store.set_state("track".to_string(), "{\"title\":\"global\"}".to_string());
+        store.set_state("mode".to_string(), "dark".to_string());
+        let vp = AetherHostState::new();
+        apply_serialized_layout(
+            &screen.serialize().unwrap_or_default(),
+            &vp,
+            Arc::clone(&store),
+            None,
+        )
+        .unwrap();
+
+        let tree = vp.render_tree.load_full().unwrap();
+        let each_h = tree.find_by_id("list");
+        assert_eq!(tree.child_count(each_h), 1);
+        let row = tree.node(tree.child(each_h, 0)).unwrap();
+        let bindings = row.state_bindings();
+        let flag = |key: &str| {
+            bindings
+                .iter()
+                .find(|b| b.key().to_str().unwrap_or("") == key)
+                .map(|b| b.reads_row_scope())
+        };
+        assert_eq!(flag("text"), Some(true), "reads `track`");
+        assert_eq!(flag("data-mode"), Some(false), "reads only state");
+        assert_eq!(row.text_value().to_str().unwrap(), "Song A", "the core applied the row value");
+    }
+
     #[test]
     fn test_script_payload_action_inside_repeater_stamps_row_scope() {
         let mut screen = layout_proto::UIScreen::new();

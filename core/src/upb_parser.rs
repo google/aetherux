@@ -1820,6 +1820,38 @@ fn command_invokes_host_function(cmd: layout_proto::CommandView<'_>) -> bool {
         || cmd.has_let_params()
 }
 
+/// Sets `StateBinding.reads_row_scope` on each of the node's bindings whose
+/// expression reads one of the repeater row's `local_variables`, and clears it
+/// on the rest. Only the core can evaluate such a binding, so a renderer shows
+/// the value the core applied instead of evaluating it without the row.
+fn mark_row_scoped_bindings(
+    owned_node: &mut layout_proto::UINodeMut<'_>,
+    local_variables: &HashMap<String, ast_evaluator::EvaluatedValue>,
+) {
+    let flags: Vec<bool> = owned_node
+        .state_bindings()
+        .iter()
+        .map(|b| {
+            if !b.has_ast() {
+                return false;
+            }
+            let mut deps = Vec::new();
+            extract_dependencies(b.ast(), &mut deps);
+            deps.iter().any(|dep| {
+                local_variables.contains_key(dep.split('.').next().unwrap_or(dep.as_str()))
+            })
+        })
+        .collect();
+    let mut bindings = owned_node.state_bindings_mut();
+    for (i, reads_row) in flags.into_iter().enumerate() {
+        if let Some(mut binding) = bindings.get_mut(i) {
+            if binding.reads_row_scope() != reads_row {
+                binding.set_reads_row_scope(reads_row);
+            }
+        }
+    }
+}
+
 /// Writes `Action.row_scope` on each of the node's actions that evaluates
 /// expressions at dispatch (`commands_ref`, `INVOKE_HOST_FUNCTION` args) and
 /// was mounted inside a repeater instance, so a native client can evaluate
@@ -1936,6 +1968,13 @@ fn mount_node_in_place(
 
     let row_locals = || (!local_variables.is_empty()).then(|| Arc::clone(local_variables));
     let mut has_outer_deps = false;
+    // Outside a row this clears a flag a payload or an earlier mount left set.
+    if has_state_bindings
+        && (!local_variables.is_empty()
+            || owned_node.state_bindings().iter().any(|b| b.reads_row_scope()))
+    {
+        mark_row_scoped_bindings(&mut owned_node, local_variables);
+    }
     if has_state_bindings || has_style_overrides {
         let node_view = owned_node.as_view();
         let iter = node_view
