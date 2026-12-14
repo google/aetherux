@@ -401,3 +401,78 @@ describeDom('sheet detents live Aether.watch & dynamic modality', () => {
     ]);
   });
 });
+
+describeDom('declarative Dialog and Drawer onOpenChange / onClose', () => {
+  let page: BootedPage;
+
+  beforeEach(() => {
+    page = bootGoldenPage('blank/index');
+  });
+
+  afterEach(() => {
+    page.close();
+  });
+
+  it('controlled value-driven dialog runs onOpenChange($event.value=false) and onClose without force-closing', async () => {
+    const {Aether, document, window} = page;
+    const calls: Array<{which: string; value: unknown; open: unknown}> = [];
+    const origExec = Aether.executeAction.bind(Aether);
+    Aether.executeAction = (expr: any, el?: any, evt?: any) => {
+      if (expr === 'h_open_change' || expr === 'h_close') {
+        calls.push({which: expr, value: evt?.value, open: evt?.open});
+        return true;
+      }
+      return origExec(expr, el, evt);
+    };
+
+    const dialog = document.createElement('dialog') as HTMLDialogElement;
+    dialog.setAttribute('ae-dismiss', 'true');
+    dialog.setAttribute('ae-show', 'true');
+    dialog.setAttribute('ae-on-open-change', 'h_open_change');
+    dialog.setAttribute('ae-on-close', 'h_close');
+    dialog.setAttribute('open', '');
+    document.body.appendChild(dialog);
+
+    // Backdrop click runs both handlers and leaves the controlled dialog open.
+    dialog.dispatchEvent(new window.MouseEvent('click', {bubbles: true}));
+    expect(calls).toEqual([
+      {which: 'h_open_change', value: false, open: false},
+      {which: 'h_close', value: false, open: false},
+    ]);
+    expect(dialog.hasAttribute('open')).toBe(true);
+
+    // Esc (`cancel` event) is preventDefault'd and runs handlers without closing.
+    calls.length = 0;
+    const cancelEvt = new window.Event('cancel', {cancelable: true, bubbles: false});
+    dialog.dispatchEvent(cancelEvt);
+    expect(cancelEvt.defaultPrevented).toBe(true);
+    expect(calls.length).toBe(2);
+    expect(dialog.hasAttribute('open')).toBe(true);
+  });
+
+  it('keyed dialog writes state=false and runs onClose on backdrop click', async () => {
+    const {Aether, document, window} = page;
+    Aether.state.modalOpen = true;
+    const calls: string[] = [];
+    const origExec = Aether.executeAction.bind(Aether);
+    Aether.executeAction = (expr: any, el?: any, evt?: any) => {
+      if (expr === 'h_close') {
+        calls.push(String(evt?.value));
+        return true;
+      }
+      return origExec(expr, el, evt);
+    };
+
+    const dialog = document.createElement('dialog') as HTMLDialogElement;
+    dialog.setAttribute('ae-dismiss', 'true');
+    dialog.setAttribute('ae-show', 'modalOpen');
+    dialog.setAttribute('ae-on-close', 'h_close');
+    dialog.setAttribute('open', '');
+    document.body.appendChild(dialog);
+
+    dialog.dispatchEvent(new window.MouseEvent('click', {bubbles: true}));
+    expect(calls).toEqual(['false']);
+    expect(Aether.state.modalOpen).toBe(false);
+    expect(dialog.hasAttribute('open')).toBe(false);
+  });
+});

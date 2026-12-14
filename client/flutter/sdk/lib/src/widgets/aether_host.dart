@@ -296,6 +296,53 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
   final FocusNode _promptFocusNode = FocusNode();
   final Map<int, Timer> _autoDismissTimers = <int, Timer>{};
 
+  /// Dispatches a dialog or drawer's `onOpenChange` and `onClose` handlers with
+  /// `$event = { value: false, open: false }`. Returns `true` when at least one
+  /// dismiss handler is declared on [node].
+  bool _fireOverlayDismissActions(
+    UpbNode node,
+    int vp,
+    BuildContext? context, {
+    bool userGesture = true,
+  }) {
+    final tree = widget.controller.tree;
+    if (vp == 0 || !tree.isValid(node)) {
+      return false;
+    }
+    final count = node.actionsCount(vp);
+    if (count <= 0) {
+      return false;
+    }
+    final id = node.id(vp);
+    const event = <String, Object?>{'value': false, 'open': false};
+    var fired = false;
+    for (final wanted in const <String>['onOpenChange', 'onClose']) {
+      for (var i = 0; i < count; i++) {
+        if (node.actionsTrigger(vp, i) != wanted) {
+          continue;
+        }
+        final bytes = tree.actionBytes(node, i);
+        if (bytes == null || bytes.isEmpty) {
+          continue;
+        }
+        final action = ClientAction.fromProtoBytes(bytes);
+        if (action != null) {
+          fired = true;
+          unawaited(
+            widget.controller.actionDispatcher.dispatchAction(
+              action,
+              nodeKey: id,
+              context: context,
+              event: event,
+              userGesture: userGesture,
+            ),
+          );
+        }
+      }
+    }
+    return fired;
+  }
+
   /// Marks an open value-driven overlay dismissed; returns false for a keyed
   /// or currently-false one (so a command-opened `open={false}` dialog is not
   /// latched closed for its next `false -> true` transition).
@@ -484,6 +531,16 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
           if (!mounted || widget.controller.isDisposed) {
             return;
           }
+          final liveTree = widget.controller.tree;
+          final liveVp = liveTree.viewportPtr;
+          final handled =
+              liveTree.isValid(entry.node) &&
+              _fireOverlayDismissActions(
+                entry.node,
+                liveVp,
+                mounted ? context : null,
+                userGesture: false,
+              );
           if (visKey.isNotEmpty) {
             widget.controller.stateStore.writeGated(
               key: visKey,
@@ -491,16 +548,10 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
               source: StateWriteSource.layoutCommand,
               isTrusted: widget.controller.stateStore.isRouteTrusted,
             );
-          } else {
-            final liveTree = widget.controller.tree;
-            if (liveTree.isValid(entry.node) &&
-                _dismissValueOverlay(
-                  entry.node,
-                  entry.type,
-                  liveTree.viewportPtr,
-                )) {
-              setState(() {});
-            }
+          } else if (!handled &&
+              liveTree.isValid(entry.node) &&
+              _dismissValueOverlay(entry.node, entry.type, liveVp)) {
+            setState(() {});
           }
           if (id.isNotEmpty) {
             widget.controller.stateStore
@@ -786,6 +837,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
       if (!dismissible) {
         return;
       }
+      final handled = _fireOverlayDismissActions(node, vp, context);
       if (entry.visKey.isNotEmpty) {
         widget.controller.stateStore.writeGated(
           key: entry.visKey,
@@ -793,7 +845,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
           source: StateWriteSource.layoutCommand,
           isTrusted: widget.controller.stateStore.isRouteTrusted,
         );
-      } else if (_dismissValueOverlay(node, entry.type, vp)) {
+      } else if (!handled && _dismissValueOverlay(node, entry.type, vp)) {
         setState(() {});
       }
       if (id.isNotEmpty) {

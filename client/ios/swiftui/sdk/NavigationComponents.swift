@@ -1000,10 +1000,16 @@ internal struct DialogView: View {
       explicit: sheetDragIndicator, detentCount: effectiveDetentSpecs.count, apple: true)
 
     let requestClose: () -> Void = {
-      if !nodeId.isEmpty {
-        OpenDialogStack.shared.onClose(nodeId: nodeId)
+      let handled = dispatchOverlayDismissActions(node: node, vp: vp, context: context)
+      let hasStateKey = stateKey.map { !$0.isEmpty } ?? false
+      if !handled || hasStateKey || visibility.valueOpen != true {
+        if !nodeId.isEmpty {
+          OpenDialogStack.shared.onClose(nodeId: nodeId)
+        }
       }
-      if visibility.valueOpen == true {
+      // On a value-driven dialog with `onOpenChange`/`onClose`, let the handler's state
+      // update drive closing (controlled semantics); without one, close locally.
+      if !handled && visibility.valueOpen == true {
         dismissedValueOpen = true
       }
       if let key = stateKey, !key.isEmpty {
@@ -1481,12 +1487,15 @@ internal struct DrawerView: View {
             .edgesIgnoringSafeArea(.all)
             .transition(.opacity)
             .onTapGesture {
+              let handled = dispatchOverlayDismissActions(node: node, vp: vp, context: context)
               if let key = stateKey, !key.isEmpty {
                 // The binding is layout-authored: gated like a typed `SET_STATE`.
                 writeControlState(key: key, value: "false", context: context)
                 StateChangeDrain.drainAfterUserInteraction(on: context.stateStore)
-              } else if visibility.valueOpen == true {
+              } else if !handled && visibility.valueOpen == true {
                 dismissedValueOpen = true
+              } else if handled {
+                StateChangeDrain.drainAfterUserInteraction(on: context.stateStore)
               }
             }
         }
@@ -1580,6 +1589,49 @@ private func isPrimaryDialogButton(_ node: UpbNode, vp: Int64) -> Bool {
   return node.classSelectorsList(vp: vp).contains {
     $0.contains("primary") || $0.contains("confirm")
   }
+}
+
+/// Dispatches a dialog or drawer's `onOpenChange` and `onClose` handlers with `$event = { value: false, open: false }`.
+/// Returns `true` when at least one dismiss handler is declared on `node`.
+@discardableResult
+func dispatchOverlayDismissActions(
+  node: UpbNode,
+  vp: Int64,
+  context: SwiftUIComponentContext
+) -> Bool {
+  let nodeId = node.id(vp: vp)
+  let event = InteractionEvent(fields: [("value", .bool(false)), ("open", .bool(false))])
+  var fired = false
+  for trig in ["onOpenChange", "onClose"] {
+    if let protoAct = node.protoAction(forTrigger: trig, vp: vp) {
+      fired = true
+      handleProtoAction(
+        protoAct,
+        stateStore: context.stateStore,
+        navigationListener: context.navigationListener,
+        layoutCache: context.layoutCache,
+        namespace: context.activeNamespace,
+        trust: context.resolvedTrust,
+        actionKey: "\(nodeId):\(trig)",
+        scheduler: context.scheduler,
+        event: event
+      )
+    } else if let payload = node.actionScriptPayload(forTrigger: trig, vp: vp) {
+      fired = true
+      runScriptPayload(
+        payload,
+        actionKey: "\(nodeId):\(trig)",
+        stateStore: context.stateStore,
+        navigationListener: context.navigationListener,
+        layoutCache: context.layoutCache,
+        namespace: context.activeNamespace,
+        trust: context.resolvedTrust,
+        scheduler: context.scheduler,
+        rowScope: event.encodeScope()
+      )
+    }
+  }
+  return fired
 }
 
 private func dispatchNamedTriggers(

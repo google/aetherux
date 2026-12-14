@@ -311,6 +311,10 @@ pub mod constants {
     /// On a root screen element that defines an app-level `onNotification` action
     /// (STATE_SEMANTICS.md §25): the manifest handler id.
     pub const ATTR_ON_NOTIFICATION: &str = "ae-on-notification";
+    /// On a `<dialog>` or drawer that defines an `onClose` action: the manifest handler id.
+    pub const ATTR_ON_CLOSE: &str = "ae-on-close";
+    /// On a `<dialog>` or drawer that defines an `onOpenChange` action: the manifest handler id.
+    pub const ATTR_ON_OPEN_CHANGE: &str = "ae-on-open-change";
 
     // 2. Structural CSS Class Names
     pub const CLASS_SCREEN: &str = "ae-screen";
@@ -648,6 +652,10 @@ pub mod constants {
     /// App-level foreground push notification handler on the root screen node
     /// (STATE_SEMANTICS.md §25).
     pub const TRIGGER_NOTIFICATION: &str = "onNotification";
+    /// Declarative dialog / drawer dismiss handler (`onClose`).
+    pub const TRIGGER_CLOSE: &str = "onClose";
+    /// Declarative dialog / drawer open-state change handler (`onOpenChange`), passed `$event.value = false` on dismiss.
+    pub const TRIGGER_OPEN_CHANGE: &str = "onOpenChange";
 
     /// The visibility triggers: a node with any of them is tracked against
     /// the viewport.

@@ -628,6 +628,115 @@ void main() {
     );
 
     testWidgets(
+      'controlled DIALOG with onOpenChange/onClose runs handlers and only closes when state updates',
+      (tester) async {
+        final controller = RuntimeController();
+        addTearDown(controller.dispose);
+
+        _loadScreenFixture(controller, <String, Object?>{
+          'screen_id': 'controlled_dialog_screen',
+          'initial_state': <String, Object?>{
+            'selected': 'item1',
+            'allowClose': 'false',
+            'seenOpen': '',
+          },
+          'root': <String, Object?>{
+            'id': 'root_col',
+            'type': 'STACK',
+            'children': <Object?>[
+              <String, Object?>{
+                'id': 'ctrl_dialog',
+                'type': 'DIALOG',
+                'bindings': <Object?>[
+                  <String, Object?>{
+                    'key': 'open',
+                    'ast': <String, Object?>{
+                      'call': <String, Object?>{
+                        'fn': '_!=_',
+                        'args': <Object?>[
+                          <String, Object?>{'ident': 'selected'},
+                          <String, Object?>{'string': ''},
+                        ],
+                      },
+                    },
+                  },
+                ],
+                'actions': <Object?>[
+                  <String, Object?>{
+                    'trigger': 'onOpenChange',
+                    'commands': <Object?>[
+                      <String, Object?>{
+                        'type': 'SET_STATE',
+                        'key': 'seenOpen',
+                        'value_expr': <String, Object?>{
+                          'ident': r'$event.value',
+                        },
+                      },
+                    ],
+                  },
+                  <String, Object?>{
+                    'trigger': 'onClose',
+                    'commands': <Object?>[
+                      <String, Object?>{
+                        'type': 'CONDITIONAL',
+                        'condition': <String, Object?>{
+                          'call': <String, Object?>{
+                            'fn': '_==_',
+                            'args': <Object?>[
+                              <String, Object?>{'ident': 'allowClose'},
+                              <String, Object?>{'string': 'true'},
+                            ],
+                          },
+                        },
+                        'then': <Object?>[
+                          <String, Object?>{
+                            'type': 'SET_STATE',
+                            'key': 'selected',
+                            'value': '',
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+                'children': <Object?>[
+                  <String, Object?>{
+                    'id': 'ctrl_dlg_text',
+                    'type': 'TEXT',
+                    'text_value': 'Controlled Dialog',
+                  },
+                ],
+              },
+            ],
+          },
+        });
+
+        await tester.pumpWidget(
+          _wrapViewport(AetherHost(controller: controller)),
+        );
+        await tester.pump();
+        final dialogText = find.text('Controlled Dialog', findRichText: true);
+        expect(dialogText, findsOneWidget);
+
+        // When the handler declines to clear `selected`, the dialog stays open,
+        // and `onOpenChange` still received `$event.value == false`.
+        final viewportTopLeft = tester.getTopLeft(find.byType(AetherHost));
+        await tester.tapAt(viewportTopLeft + const Offset(8, 8));
+        await tester.pump();
+        expect(controller.stateStore.getString('seenOpen'), 'false');
+        expect(dialogText, findsOneWidget);
+
+        // When the handler clears `selected`, the dialog closes via the expression.
+        controller.stateStore.setString('allowClose', 'true');
+        await tester.pump();
+        await tester.tapAt(viewportTopLeft + const Offset(8, 8));
+        await tester.pump();
+        expect(controller.stateStore.getString('selected'), '');
+        expect(dialogText, findsNothing);
+      },
+    );
+
+    testWidgets(
       'untrusted route isolates INPUT writes to sandbox.* and gates navigation',
       (tester) async {
         final transport = _RecordingTransportDelegate();

@@ -1493,6 +1493,64 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
     assertThat(dismissedModal).isTrue()
     OpenDialogStack.clear()
 
+    // `dispatchAndroidOverlayDismissActions` fires `onOpenChange` (`$event.value = false`) and
+    // `onClose`, returning true iff a handler is declared.
+    val dismissDlg =
+      com.google.aetherux.protocol.UINode.newBuilder()
+        .setId("dlg_cb")
+        .setType(com.google.aetherux.protocol.NodeType.NODE_TYPE_DIALOG)
+        .setDialogVisibleKey("true")
+        .addActions(
+          com.google.aetherux.protocol.Action.newBuilder()
+            .setTrigger("onOpenChange")
+            .addCommands(
+              cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+                it.setSetStateParams(
+                  com.google.aetherux.protocol.SetStateParams.newBuilder()
+                    .setKey("seenOpen")
+                    .setValueExpr(
+                      com.google.api.expr.v1alpha1.Expr.newBuilder()
+                        .setIdentExpr(
+                          com.google.api.expr.v1alpha1.Expr.Ident.newBuilder()
+                            .setName("\$event.value")
+                        )
+                    )
+                )
+              }
+            )
+        )
+        .addActions(
+          com.google.aetherux.protocol.Action.newBuilder()
+            .setTrigger("onClose")
+            .addCommands(
+              cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+                it.setSetStateParams(
+                  com.google.aetherux.protocol.SetStateParams.newBuilder()
+                    .setKey("closed")
+                    .setValue("yes")
+                )
+              }
+            )
+        )
+        .build()
+    val (dlgVp, dlgNode) = arenaNode(dismissDlg, "dlg_cb")
+    val dlgCtx =
+      com.google.aetherux.render.ComposeComponentContext(
+        stateStore = stateStore,
+        viewportState = null,
+      )
+    assertThat(
+        com.google.aetherux.render.dispatchAndroidOverlayDismissActions(
+          node = dlgNode,
+          vp = dlgVp,
+          context = dlgCtx,
+          coroutineScope = scope,
+        )
+      )
+      .isTrue()
+    assertThat(stateStore.getState("seenOpen")).isEqualTo("false")
+    assertThat(stateStore.getState("closed")).isEqualTo("yes")
+
   }
 
   @Test

@@ -297,6 +297,8 @@ export const enum AE {
   ATTR_DRAW_FN = 'ae-draw-fn',
   ATTR_WATCH = 'ae-watch',
   ATTR_ON_NOTIFICATION = 'ae-on-notification',
+  ATTR_ON_CLOSE = 'ae-on-close',
+  ATTR_ON_OPEN_CHANGE = 'ae-on-open-change',
   CANVAS_SCRATCH_BYTES = 16384,
   // Mirrors of core/src/constants.rs (canvas2d_spec.ts fails if they drift).
   SECURITY_CANVAS_EXECUTION_CEILING_MS = 4,

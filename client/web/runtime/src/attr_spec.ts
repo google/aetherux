@@ -260,7 +260,11 @@ export function applyAttrSpec(
     }
   }
 
-  if (attrName === AE.SPEC_VISIBLE_KEY) {
+  if (
+    attrName === AE.SPEC_VISIBLE_KEY ||
+    (attrName === 'open' &&
+      (el.tagName === 'DIALOG' || el.getAttribute(AE.ATTR_DRAWER) === 'true'))
+  ) {
     applyVisibility(el, value);
     return;
   }
