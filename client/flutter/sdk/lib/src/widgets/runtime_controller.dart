@@ -897,6 +897,27 @@ final class RuntimeController extends ChangeNotifier {
   final Map<String, GlobalKey> _nodeGlobalKeys = <String, GlobalKey>{};
   final Set<int> _exitingNodeHandles = <int>{};
   final Map<String, int> _popoverLightDismissedAtMs = <String, int>{};
+
+  /// Value-driven dialogs and drawers (a literal, expression, or unbound `open`)
+  /// the user or a close command dismissed. One stays closed until its value
+  /// turns false (or unmounts/hides) and then true again.
+  final Set<String> _dismissedValueOverlays = <String>{};
+
+  static String valueOverlayLatchKey(UpbNode node, int vp) {
+    final id = node.id(vp);
+    return id.isNotEmpty ? id : 'h:${node.handle}';
+  }
+
+  bool isValueOverlayDismissed(String latch) =>
+      _dismissedValueOverlays.contains(latch);
+
+  void dismissValueOverlay(String latch) {
+    _dismissedValueOverlays.add(latch);
+  }
+
+  void retainValueOverlayLatches(Set<String> liveLatches) {
+    _dismissedValueOverlays.retainAll(liveLatches);
+  }
   bool _hasMountedLayout = false;
   bool _settlingLifecycleScopes = false;
 
@@ -1452,6 +1473,7 @@ final class RuntimeController extends ChangeNotifier {
     dropZoneRegistry.clear();
     scrollAutoAdvance.clear();
     _popoverLightDismissedAtMs.clear();
+    _dismissedValueOverlays.clear();
     _formFieldDrafts.clear();
     _activeDialogRequest = null;
     _titleOverride = null;
@@ -3100,7 +3122,10 @@ final class RuntimeController extends ChangeNotifier {
     if (!target.isValid) {
       return;
     }
-    final visKey = target.dialogVisibleKey(_viewportPtr);
+    final type = NodeType.fromValue(target.type(_viewportPtr));
+    final visKey = type == NodeType.drawer
+        ? target.drawerVisibleKey(_viewportPtr)
+        : target.dialogVisibleKey(_viewportPtr);
     // A `"true"`/`"false"` key is a value, not a state key to write.
     if (visKey.isNotEmpty && visKey != 'true' && visKey != 'false') {
       stateStore.writeGated(
@@ -3109,6 +3134,9 @@ final class RuntimeController extends ChangeNotifier {
         source: StateWriteSource.layoutCommand,
         isTrusted: stateStore.isRouteTrusted,
       );
+    } else if (!open && (visKey == 'true' || visKey.isEmpty)) {
+      _dismissedValueOverlays.add(valueOverlayLatchKey(target, _viewportPtr));
+      notifyListeners();
     }
   }
 
@@ -3136,6 +3164,7 @@ final class RuntimeController extends ChangeNotifier {
     _scrollRootKeys.clear();
     _scrollItemControllers.clear();
     _popoverLightDismissedAtMs.clear();
+    _dismissedValueOverlays.clear();
     agentTools.dispose();
     stateStore.removeKeyListener(_onStateKeyChanged);
     actionDispatcher.dispose();

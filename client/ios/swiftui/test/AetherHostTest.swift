@@ -1252,6 +1252,23 @@ class AetherHostTests: XCTestCase {
       XCTAssertEqual(vis.valueOpen, true)
       XCTAssertFalse(vis.effectiveOpen(dismissed: true))
     }
+
+    // Programmatic close commands (`dismiss` and `closeTopMost`) run the registered dismiss hook.
+    OpenDialogStack.shared.clear()
+    let store = StateStore()
+    final class Flag: @unchecked Sendable { var value = false }
+    let dismissedA = Flag()
+    let dismissedB = Flag()
+    OpenDialogStack.shared.onOpen(
+      nodeId: "dlg_a", presentation: 1, stateKey: nil, onDismiss: { dismissedA.value = true })
+    OpenDialogStack.shared.onOpen(
+      nodeId: "dlg_b", presentation: 1, stateKey: nil, onDismiss: { dismissedB.value = true })
+    XCTAssertTrue(OpenDialogStack.shared.closeTopMost(stateStore: store, presentation: 1))
+    XCTAssertTrue(dismissedB.value, "closeTopMost closes the top value-driven dialog")
+    XCTAssertFalse(dismissedA.value)
+    OpenDialogStack.shared.dismiss(nodeId: "dlg_a")
+    XCTAssertTrue(dismissedA.value, "targeted close closes the value-driven dialog")
+    OpenDialogStack.shared.clear()
   }
 
   /// A dialog's `open` as a literal or an expression is a value on the visible key; a bare

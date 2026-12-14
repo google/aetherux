@@ -601,6 +601,29 @@ void main() {
         controller.stateStore.setString('show', 'true');
         await tester.pump();
         expect(dialogText, findsOneWidget);
+
+        // Dismissing a command-opened dialog while `show` is false must NOT
+        // latch it closed when `show` later flips true.
+        controller.stateStore.setString('show', 'false');
+        await tester.pump();
+        expect(dialogText, findsNothing);
+        controller.stateStore.setString('dialog.value_dialog.open', 'true');
+        await tester.pump();
+        expect(dialogText, findsOneWidget);
+        await tester.tapAt(viewportTopLeft + const Offset(8, 8));
+        await tester.pump();
+        expect(dialogText, findsNothing);
+        controller.stateStore.setString('show', 'true');
+        await tester.pump();
+        expect(dialogText, findsOneWidget);
+
+        // A targeted close command also closes the value-driven dialog.
+        controller.actionDispatcher.onCloseNodeDialog?.call(
+          'value_dialog',
+          open: false,
+        );
+        await tester.pump();
+        expect(dialogText, findsNothing);
       },
     );
 

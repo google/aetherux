@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -382,8 +383,8 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     // dismiss: a dismiss closes it until its value turns false and then true again, as a
     // browser's `<dialog>` does.
     val valueOpen = keyIsValue && isTruthyVisibility(node.visibleKeyStr(vp))
-    val dismissedValueOpen = remember(node.handle) { mutableStateOf(false) }
-    LaunchedEffect(valueOpen) { if (!valueOpen) dismissedValueOpen.value = false }
+    val dismissedValueOpen = remember(node.id.ifEmpty { node.handle }) { mutableStateOf(false) }
+    SideEffect { if (!valueOpen && dismissedValueOpen.value) dismissedValueOpen.value = false }
     val visibleStr =
       if (literalVisible) {
         // A targeted open command still opens it.
@@ -461,7 +462,7 @@ internal fun ComponentRegistry.registerNavigationComponents() {
       if (node.id.isNotEmpty()) {
         OpenDialogStack.onClose(node.id)
       }
-      if (keyIsValue) {
+      if (valueOpen) {
         dismissedValueOpen.value = true
       }
       if (!stateKey.isNullOrEmpty()) {
@@ -473,10 +474,15 @@ internal fun ComponentRegistry.registerNavigationComponents() {
       }
     }
 
-    DisposableEffect(node.id, isOpen, presentation, stateKey) {
+    DisposableEffect(node.id, isOpen, presentation, stateKey, valueOpen) {
       if (node.id.isNotEmpty()) {
         if (isOpen) {
-          OpenDialogStack.onOpen(node.id, if (presentation != 0) presentation else 1, stateKey)
+          OpenDialogStack.onOpen(
+            node.id,
+            if (presentation != 0) presentation else 1,
+            stateKey,
+            onDismiss = { if (valueOpen) dismissedValueOpen.value = true },
+          )
         } else {
           OpenDialogStack.onClose(node.id)
         }
@@ -849,8 +855,8 @@ internal fun ComponentRegistry.registerNavigationComponents() {
 
     // A value-driven drawer closes on dismiss until its value turns false and then true again.
     val valueOpen = keyIsValue && isTruthyVisibility(node.visibleKeyStr(vp))
-    val dismissedValueOpen = remember(node.handle) { mutableStateOf(false) }
-    LaunchedEffect(valueOpen) { if (!valueOpen) dismissedValueOpen.value = false }
+    val dismissedValueOpen = remember(node.id.ifEmpty { node.handle }) { mutableStateOf(false) }
+    SideEffect { if (!valueOpen && dismissedValueOpen.value) dismissedValueOpen.value = false }
     val visibleStr =
       if (keyIsValue) {
         if (valueOpen && !dismissedValueOpen.value) "true" else "false"
@@ -862,7 +868,7 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     val dismissDrawer: () -> Unit = {
       if (stateKey != null) {
         context.writeControlState(stateKey, "false")
-      } else if (keyIsValue) {
+      } else if (valueOpen) {
         dismissedValueOpen.value = true
       }
     }

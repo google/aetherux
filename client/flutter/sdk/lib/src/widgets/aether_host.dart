@@ -296,25 +296,19 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
   final FocusNode _promptFocusNode = FocusNode();
   final Map<int, Timer> _autoDismissTimers = <int, Timer>{};
 
-  /// Value-driven dialogs and drawers (a literal or expression `open`) the
-  /// user dismissed. One stays closed until its value turns false and then true
-  /// again, as a browser's `<dialog>` does.
-  final Set<String> _dismissedValueOverlays = <String>{};
-
-  static String _overlayLatchKey(UpbNode node, int vp) {
-    final id = node.id(vp);
-    return id.isNotEmpty ? id : 'h:${node.handle}';
-  }
-
-  /// Marks a value-driven overlay dismissed; returns false for a keyed one.
+  /// Marks an open value-driven overlay dismissed; returns false for a keyed
+  /// or currently-false one (so a command-opened `open={false}` dialog is not
+  /// latched closed for its next `false -> true` transition).
   bool _dismissValueOverlay(UpbNode node, NodeType type, int vp) {
     final rawKey = type == NodeType.dialog
         ? node.dialogVisibleKey(vp)
         : node.drawerVisibleKey(vp);
-    if (rawKey != 'true' && rawKey != 'false') {
+    if (rawKey != 'true' && rawKey.isNotEmpty) {
       return false;
     }
-    _dismissedValueOverlays.add(_overlayLatchKey(node, vp));
+    widget.controller.dismissValueOverlay(
+      RuntimeController.valueOverlayLatchKey(node, vp),
+    );
     return true;
   }
   final Map<int, GlobalKey> _popoverSurfaceKeys = <int, GlobalKey>{};
@@ -381,6 +375,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
       ({UpbNode node, NodeType type, String visKey, PopoverMode? popoverMode})
     >
     out,
+    Set<String> liveTrueLatches,
   ) {
     final vp = tree.viewportPtr;
     if (!tree.isValid(node)) {
@@ -412,13 +407,15 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
       final literal = rawKey == 'true' || rawKey == 'false';
       final visKey = literal ? '' : rawKey;
       if (rawKey.isEmpty) {
-        isOpen = true;
+        final latch = RuntimeController.valueOverlayLatchKey(node, vp);
+        liveTrueLatches.add(latch);
+        isOpen = !widget.controller.isValueOverlayDismissed(latch);
       } else if (literal) {
-        final latch = _overlayLatchKey(node, vp);
-        if (rawKey == 'false') {
-          _dismissedValueOverlays.remove(latch);
+        if (rawKey == 'true') {
+          final latch = RuntimeController.valueOverlayLatchKey(node, vp);
+          liveTrueLatches.add(latch);
+          isOpen = !widget.controller.isValueOverlayDismissed(latch);
         }
-        isOpen = rawKey == 'true' && !_dismissedValueOverlays.contains(latch);
       } else {
         final effKey = StateWriteGate.controlReadKey(
           key: rawKey,
@@ -445,7 +442,12 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
     }
     final childCount = tree.childCount(node);
     for (var i = 0; i < childCount; i++) {
-      _collectOpenOverlayNodes(tree, tree.childAt(node, i), out);
+      _collectOpenOverlayNodes(
+        tree,
+        tree.childAt(node, i),
+        out,
+        liveTrueLatches,
+      );
     }
   }
 
@@ -528,18 +530,23 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
             PopoverMode? popoverMode,
           })
         >[];
+    final liveTrueLatches = <String>{};
     if (vp != 0) {
       final tree = widget.controller.tree;
       final root = tree.root;
       if (root.isValid) {
-        _collectOpenOverlayNodes(tree, root, openDeclarative);
+        _collectOpenOverlayNodes(tree, root, openDeclarative, liveTrueLatches);
       }
+      widget.controller.retainValueOverlayLatches(liveTrueLatches);
       _syncAutoDismissTimers(vp, openDeclarative);
-    } else if (_autoDismissTimers.isNotEmpty) {
-      for (final t in _autoDismissTimers.values) {
-        t.cancel();
+    } else {
+      widget.controller.retainValueOverlayLatches(liveTrueLatches);
+      if (_autoDismissTimers.isNotEmpty) {
+        for (final t in _autoDismissTimers.values) {
+          t.cancel();
+        }
+        _autoDismissTimers.clear();
       }
-      _autoDismissTimers.clear();
     }
 
     final imperativeReq = widget.controller.activeDialogRequest;

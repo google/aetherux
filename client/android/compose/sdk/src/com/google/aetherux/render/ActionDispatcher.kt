@@ -96,6 +96,7 @@ internal object OpenDialogStack {
     val presentation: Int,
     val stateKey: String? = null,
     val bindingKey: String? = null,
+    val onDismiss: (() -> Unit)? = null,
   )
 
   private val entries = LinkedHashMap<String, Entry>()
@@ -106,19 +107,31 @@ internal object OpenDialogStack {
     presentation: Int,
     stateKey: String? = null,
     bindingKey: String? = null,
+    onDismiss: (() -> Unit)? = null,
   ) {
     if (nodeId.isEmpty()) return
     val existing = entries.remove(nodeId)
     val resolvedPres = if (presentation != 0) presentation else (existing?.presentation ?: 1)
     val resolvedKey = if (!stateKey.isNullOrEmpty()) stateKey else existing?.stateKey
     val resolvedBinding = if (!bindingKey.isNullOrEmpty()) bindingKey else existing?.bindingKey
-    entries[nodeId] = Entry(nodeId, resolvedPres, resolvedKey, resolvedBinding)
+    val resolvedDismiss = onDismiss ?: existing?.onDismiss
+    entries[nodeId] = Entry(nodeId, resolvedPres, resolvedKey, resolvedBinding, resolvedDismiss)
   }
 
   @Synchronized
   fun onClose(nodeId: String) {
     if (nodeId.isEmpty()) return
     entries.remove(nodeId)
+  }
+
+  /**
+   * Removes [nodeId] from the open stack and runs its dismiss hook (for value-driven dialogs
+   * closed by a targeted `DIALOG { open = false }` command).
+   */
+  fun dismiss(nodeId: String) {
+    if (nodeId.isEmpty()) return
+    val hook = synchronized(this) { entries.remove(nodeId)?.onDismiss }
+    hook?.invoke()
   }
 
   @Synchronized
@@ -151,6 +164,7 @@ internal object OpenDialogStack {
     stateStore.setState("modal.${target.nodeId}.open", "false")
     stateStore.setState("dialog.${target.nodeId}.open", "false")
     stateStore.setState("${target.nodeId}_visible", "false")
+    target.onDismiss?.invoke()
     onStateChanged?.invoke()
     return true
   }
@@ -3513,7 +3527,7 @@ private fun dispatchProtoCommand(
         if (isOpen) {
           OpenDialogStack.onOpen(targetId, dp.presentation, dp.targetStateKey, dp.targetBinding)
         } else {
-          OpenDialogStack.onClose(targetId)
+          OpenDialogStack.dismiss(targetId)
         }
         stateStore.setState("modal.$targetId.open", isOpen.toString())
         stateStore.setState("dialog.$targetId.open", isOpen.toString())
