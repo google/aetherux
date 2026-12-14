@@ -463,9 +463,11 @@ final class _NodeWidgetState extends State<NodeWidget> {
           : (nodeType != NodeType.input ? node.formFieldName(vp) : '');
       final rawDialog = node.dialogVisibleKey(vp);
       final rawDrawer = node.drawerVisibleKey(vp);
+      final rawVisible = rawDialog.isNotEmpty ? rawDialog : rawDrawer;
+      // A `"true"`/`"false"` visible key is a value, not a state key to observe.
       final raw = rawInput.isNotEmpty
           ? rawInput
-          : (rawDialog.isNotEmpty ? rawDialog : rawDrawer);
+          : (rawVisible == 'true' || rawVisible == 'false' ? '' : rawVisible);
       if (raw.isNotEmpty) {
         desiredKey = StateWriteGate.controlReadKey(
           key: raw,

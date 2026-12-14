@@ -1424,10 +1424,14 @@ pub(crate) fn mount_node_compiled_in_place(
                 }
             }
             if let Ok(val) = eval_res {
-                let should_apply = sb.is_condition || val != ast_evaluator::EvaluatedValue::Null;
+                // A null `open` (`open={item.open}` with the field unset) closes.
+                let is_open_attr = sb.attr_name.as_str() == "open";
+                let should_apply =
+                    sb.is_condition || is_open_attr || val != ast_evaluator::EvaluatedValue::Null;
                 if should_apply {
                     let val_str = match val {
                         ast_evaluator::EvaluatedValue::Null if sb.is_condition => String::new(),
+                        ast_evaluator::EvaluatedValue::Null => "false".to_string(),
                         ast_evaluator::EvaluatedValue::Array(_)
                         | ast_evaluator::EvaluatedValue::Object(_) => val.to_state_string(),
                         other => other.coerce_to_string(),
