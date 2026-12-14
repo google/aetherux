@@ -2239,9 +2239,11 @@ pub unsafe extern "C" fn c_aether_aot_run_state_derivation(engine_ptr: i64, view
     });
 }
 
-/// Runs sandboxed JavaScript (`evaluate_script_sandboxed`), encoding the
-/// resulting `ScriptExecutionResponse` into UPB cursor bytes. `allowed_rpc` is
-/// NUL-delimited UTF-8. Returns `-1` on error, or `>= 0` cursor byte length.
+/// Runs sandboxed JavaScript (`evaluate_script_sandboxed_in_row_scope`),
+/// encoding the resulting `ScriptExecutionResponse` into UPB cursor bytes.
+/// `allowed_rpc` is NUL-delimited UTF-8. `scope` is the dispatching action's
+/// serialized `Action.row_scope` (empty binds nothing). Returns `-1` on error,
+/// or `>= 0` cursor byte length.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn c_aether_aot_evaluate_script_sandboxed(
@@ -2253,6 +2255,8 @@ pub unsafe extern "C" fn c_aether_aot_evaluate_script_sandboxed(
     is_trusted: u8,
     rpc_nul_ptr: *const u8,
     rpc_nul_len: usize,
+    scope_ptr: *const u8,
+    scope_len: usize,
     out_buf: *mut u8,
     buf_cap: usize,
 ) -> isize {
@@ -2261,13 +2265,20 @@ pub unsafe extern "C" fn c_aether_aot_evaluate_script_sandboxed(
             return -1;
         };
         let script = str_from_raw(script_ptr, script_len).to_owned();
+        let scope = slice_from_raw(scope_ptr, scope_len).to_vec();
         let ns = str_from_raw(ns_ptr, ns_len).to_owned();
         let allowed: Vec<String> = str_from_raw(rpc_nul_ptr, rpc_nul_len)
             .split('\0')
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .collect();
-        let proto_bytes = engine.evaluate_script_sandboxed(script, ns, is_trusted != 0, allowed);
+        let proto_bytes = engine.evaluate_script_sandboxed_in_row_scope(
+            script,
+            ns,
+            is_trusted != 0,
+            allowed,
+            scope,
+        );
         let Some(cursor) =
             aether_proto_to_cursor(ProtoCursorKind::ScriptExecutionResponse, proto_bytes)
         else {

@@ -186,6 +186,10 @@ tagging.
 
 ### Fixed
 
+*   A script handler in a list row (`onClick={() => select(thread.id)}`) can
+    read its row's variables and `$event` on Android, iOS and Flutter. The
+    clients now pass the action's row scope to the script engine, which binds
+    each variable before the script runs; before, the variables were undefined.
 *   iOS: a text or background expression over a list row's variables
     (`thread.a ? thread.a : thread.b`) renders the row's value instead of
     `null`. The client can't resolve loop variables, so it keeps the value the

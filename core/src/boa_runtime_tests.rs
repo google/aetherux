@@ -2199,4 +2199,69 @@ export default function TableBench() {
         assert_eq!(parsed["csInitial"], "dark");
         assert_eq!(parsed["themeAfterWrite"], "light");
     }
+
+    /// A script in a list row reads its row's variables and `$event`
+    /// (`Action.row_scope`, bound by `evaluate_script_sandboxed_in_row_scope`),
+    /// as the web runtime reads them from the row's props.
+    #[test]
+    fn row_scope_variables_are_bound_for_a_row_script() {
+        let _worker = script_worker_guard();
+        use crate::layout_rust_proto as layout_proto;
+        use crate::layout_rust_proto::ScriptExecutionResponse;
+        use protobuf::{Parse as _, Serialize as _};
+
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        let engine = crate::AotEngine::new(store.clone(), None);
+
+        let mut thread = layout_proto::LiteralStruct::new();
+        let mut id = layout_proto::LiteralValue::new();
+        id.set_string_value("t-42");
+        thread.fields_mut().insert("id", id);
+        let mut thread_value = layout_proto::LiteralValue::new();
+        thread_value.set_struct_value(thread);
+        let mut scope = layout_proto::LiteralStruct::new();
+        scope.fields_mut().insert("thread", thread_value);
+        let mut idx = layout_proto::LiteralValue::new();
+        idx.set_double_value(3.0);
+        scope.fields_mut().insert("idx", idx);
+        let mut event = layout_proto::LiteralStruct::new();
+        let mut direction = layout_proto::LiteralValue::new();
+        direction.set_string_value("left");
+        event.fields_mut().insert("direction", direction);
+        let mut event_value = layout_proto::LiteralValue::new();
+        event_value.set_struct_value(event);
+        scope.fields_mut().insert("$event", event_value);
+        // A name that would shadow the wrapper's `event` is skipped, not a SyntaxError.
+        let mut shadow = layout_proto::LiteralValue::new();
+        shadow.set_string_value("ignored");
+        scope.fields_mut().insert("event", shadow);
+        let scope_bytes = scope.serialize().expect("serializes");
+
+        let script = "Aether.write('selected', thread.id); Aether.write('row', String(idx)); \
+                      Aether.write('dir', $event.direction);";
+        let bytes = engine.evaluate_script_sandboxed_in_row_scope(
+            script.to_string(),
+            "route".to_string(),
+            true,
+            Vec::new(),
+            scope_bytes,
+        );
+        let response = ScriptExecutionResponse::parse(&bytes).expect("a response");
+        let result = response.result().to_str().unwrap_or("").to_owned();
+        assert!(!result.starts_with("Boa Exception"), "script failed: {result}");
+        assert_eq!(store.get_state("selected".to_string()).as_deref(), Some("t-42"));
+        assert_eq!(store.get_state("row".to_string()).as_deref(), Some("3"));
+        assert_eq!(store.get_state("dir".to_string()).as_deref(), Some("left"));
+
+        // Without a row scope the same script can't see `thread`.
+        let bytes = engine.evaluate_script_sandboxed(
+            "Aether.write('missing', typeof thread);".to_string(),
+            "route".to_string(),
+            true,
+            Vec::new(),
+        );
+        ScriptExecutionResponse::parse(&bytes).expect("a response");
+        assert_eq!(store.get_state("missing".to_string()).as_deref(), Some("undefined"));
+    }
 }

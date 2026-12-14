@@ -569,7 +569,7 @@ pub(crate) fn register_engine_class(
         },
         NativeMethod {
             name: "nativeEvaluateScript".into(),
-            sig: "(JLjava/lang/String;Ljava/lang/String;Z[Ljava/lang/String;)[B".into(),
+            sig: "(JLjava/lang/String;Ljava/lang/String;Z[Ljava/lang/String;[B)[B".into(),
             fn_ptr: nativeEngineEvaluateScript as *mut std::ffi::c_void,
         },
         NativeMethod {

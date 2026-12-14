@@ -958,6 +958,8 @@ external void c_aether_aot_run_state_derivation(int enginePtr, int viewportPtr);
     ffi.Size,
     ffi.Pointer<ffi.Uint8>,
     ffi.Size,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
   )
 >(symbol: 'c_aether_aot_evaluate_script_sandboxed')
 external int c_aether_aot_evaluate_script_sandboxed(
@@ -969,6 +971,8 @@ external int c_aether_aot_evaluate_script_sandboxed(
   int isTrusted,
   ffi.Pointer<ffi.Uint8> rpcNulPtr,
   int rpcNulLen,
+  ffi.Pointer<ffi.Uint8> scopePtr,
+  int scopeLen,
   ffi.Pointer<ffi.Uint8> outBuf,
   int bufCap,
 );

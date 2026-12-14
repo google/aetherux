@@ -35,6 +35,9 @@ pub(crate) struct RunRequest {
     pub(crate) wrap: bool,
     pub(crate) is_trusted: bool,
     pub(crate) allowed_rpc: Vec<String>,
+    /// JavaScript declarations run inside the wrapper before `script` (the dispatching action's
+    /// row variables, `const track = {...};`). Empty for most runs.
+    pub(crate) prelude: String,
 }
 
 #[cfg(feature = "boa_scripting")]
@@ -938,7 +941,7 @@ impl ScriptWorker {
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let context = self.context()?;
             let previous = context.enter_realm(realm);
-            let outcome = evaluate_in_current_realm(context, &req.script, req.wrap);
+            let outcome = evaluate_in_current_realm(context, &req.script, req.wrap, &req.prelude);
             let _ = context.run_jobs();
             context.enter_realm(previous);
 
@@ -1012,6 +1015,7 @@ impl ScriptWorker {
             wrap: false,
             is_trusted: req.is_trusted,
             allowed_rpc: Vec::new(),
+            prelude: String::new(),
         };
         Self::install_state(&run_req, deadline, InvocationMode::CanvasDraw);
         CURRENT_STATE.with(|cell| {
@@ -1141,6 +1145,7 @@ impl ScriptWorker {
                 wrap: false,
                 is_trusted,
                 allowed_rpc,
+                prelude: String::new(),
             };
             let deadline =
                 std::time::Instant::now() + std::time::Duration::from_millis(script_ceiling_ms());
@@ -1341,16 +1346,17 @@ pub(crate) fn evaluate_in_current_realm(
     context: &mut Context,
     script: &str,
     wrap: bool,
+    prelude: &str,
 ) -> Result<String, String> {
     const DEFAULT_EVENT_BINDING: &str = "var event = { type: 'click', value: '', target: { value: '' }, currentTarget: { value: '' }, preventDefault: function() {}, stopPropagation: function() {} };";
     let trimmed = script.trim();
     let code_to_run = if wrap {
         if parses_as_expression(context, trimmed) {
             format!(
-                "(function(){{\n  {DEFAULT_EVENT_BINDING}\n  const res = (\n{trimmed}\n);\n  if (typeof res === 'function') {{\n    return res(Aether);\n  }}\n  return res;\n}})()"
+                "(function(){{\n  {DEFAULT_EVENT_BINDING}\n{prelude}\n  const __ae_res = (\n{trimmed}\n);\n  if (typeof __ae_res === 'function') {{\n    return __ae_res(Aether);\n  }}\n  return __ae_res;\n}})()"
             )
         } else {
-            format!("(function(){{\n  {DEFAULT_EVENT_BINDING}\n{trimmed}\n}})()")
+            format!("(function(){{\n  {DEFAULT_EVENT_BINDING}\n{prelude}\n{trimmed}\n}})()")
         }
     } else {
         trimmed.to_string()

@@ -83,18 +83,28 @@ class AotEngine(
    *
    * [isTrusted] and [allowedRpc] are the route's trust level and RPC allowlist: an untrusted script
    * has its state writes confined to the sandbox prefix and its plugin calls filtered through the
-   * allowlist, the same enforcement its typed commands receive.
+   * allowlist, the same enforcement its typed commands receive. [rowScope] is the dispatching
+   * action's `Action.row_scope`: its variables (a list row's item and index, `$event`) are in
+   * scope for the script.
    */
   fun evaluateScript(
     script: String,
     namespaceId: String,
     isTrusted: Boolean = true,
     allowedRpc: List<String> = emptyList(),
+    rowScope: ClientRowScope = ClientRowScope.NONE,
   ): ClientScriptExecutionResponse {
     val handle = getRawHandle()
     try {
       val bytes =
-        nativeEvaluateScript(handle, script, namespaceId, isTrusted, allowedRpc.toTypedArray())
+        nativeEvaluateScript(
+          handle,
+          script,
+          namespaceId,
+          isTrusted,
+          allowedRpc.toTypedArray(),
+          rowScope.bytes,
+        )
       return ClientScriptExecutionResponse.parseFrom(bytes)
     } finally {
       JniSafe.reachabilityFence(this)
@@ -392,6 +402,7 @@ class AotEngine(
       namespaceId: String,
       isTrusted: Boolean,
       allowedRpc: Array<String>,
+      rowScope: ByteArray,
     ): ByteArray
 
     // Plain native: unbounded AST evaluation. `locals` is flattened
