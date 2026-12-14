@@ -3101,7 +3101,8 @@ final class RuntimeController extends ChangeNotifier {
       return;
     }
     final visKey = target.dialogVisibleKey(_viewportPtr);
-    if (visKey.isNotEmpty) {
+    // A `"true"`/`"false"` key is a value, not a state key to write.
+    if (visKey.isNotEmpty && visKey != 'true' && visKey != 'false') {
       stateStore.writeGated(
         key: visKey,
         value: open ? 'true' : 'false',

@@ -2167,6 +2167,90 @@ mod tests {
         assert_eq!(row.text_value().to_str().unwrap(), "Song A", "the core applied the row value");
     }
 
+    /// A dialog or drawer whose `open` is an expression carries the evaluated
+    /// value on its visible key as a `"true"`/`"false"` literal, and follows the
+    /// state it reads. A two-way `open={isOpen}` keeps its state-key name.
+    #[test]
+    fn test_dialog_open_expression_sets_literal_visible_key() {
+        fn ident(name: &str) -> crate::ProtoExpr {
+            let mut i = crate::ProtoIdent::new();
+            i.set_name(name);
+            let mut e = crate::ProtoExpr::new();
+            e.set_ident_expr(i);
+            e
+        }
+        fn open_binding(ast: crate::ProtoExpr) -> layout_proto::StateBinding {
+            let mut b = layout_proto::StateBinding::new();
+            b.set_key("open");
+            b.set_ast(ast);
+            b
+        }
+        let mut and = crate::ProtoCall::new();
+        and.set_function("_&&_");
+        and.args_mut().push(ident("a"));
+        and.args_mut().push(ident("b"));
+        let mut and_expr = crate::ProtoExpr::new();
+        and_expr.set_call_expr(and);
+
+        let mut screen = layout_proto::UIScreen::new();
+        screen.set_screen_id("dialog_open_expr");
+        let mut root = layout_proto::UINode::new();
+        root.set_id("root");
+        root.set_type(layout_proto::NodeType::Box);
+        let mut dialog = layout_proto::UINode::new();
+        dialog.set_id("expr_dialog");
+        dialog.set_type(layout_proto::NodeType::Dialog);
+        dialog.state_bindings_mut().push(open_binding(and_expr.clone()));
+        let mut drawer = layout_proto::UINode::new();
+        drawer.set_id("expr_drawer");
+        drawer.set_type(layout_proto::NodeType::Drawer);
+        drawer.state_bindings_mut().push(open_binding(and_expr));
+        let mut keyed = layout_proto::UINode::new();
+        keyed.set_id("keyed_dialog");
+        keyed.set_type(layout_proto::NodeType::Dialog);
+        keyed.set_dialog_visible_key("isOpen");
+        keyed.state_bindings_mut().push(open_binding(ident("isOpen")));
+        root.children_mut().push(dialog);
+        root.children_mut().push(drawer);
+        root.children_mut().push(keyed);
+        screen.set_root(root);
+
+        let store = Arc::new(StateStore::new());
+        store.set_state("a".to_string(), "true".to_string());
+        store.set_state("b".to_string(), "false".to_string());
+        store.set_state("isOpen".to_string(), "true".to_string());
+        let vp = AetherHostState::new();
+        apply_serialized_layout(
+            &screen.serialize().unwrap_or_default(),
+            &vp,
+            Arc::clone(&store),
+            None,
+        )
+        .unwrap();
+        let _ = store.poll_state_changes();
+
+        let keys = |vp: &AetherHostState| {
+            let tree = vp.render_tree.load_full().unwrap();
+            let get = |id: &str| tree.node(tree.find_by_id(id)).unwrap();
+            (
+                get("expr_dialog").dialog_visible_key().to_str().unwrap().to_string(),
+                get("expr_drawer").drawer_visible_key().to_str().unwrap().to_string(),
+                get("keyed_dialog").dialog_visible_key().to_str().unwrap().to_string(),
+            )
+        };
+        assert_eq!(keys(&vp), ("false".into(), "false".into(), "isOpen".into()));
+
+        store.set_state("b".to_string(), "true".to_string());
+        let changed: Vec<String> = store.poll_state_changes().into_iter().map(|c| c.key).collect();
+        vp.apply_changed_keys_outcome(changed).unwrap();
+        assert_eq!(keys(&vp), ("true".into(), "true".into(), "isOpen".into()));
+
+        store.set_state("isOpen".to_string(), "false".to_string());
+        let changed: Vec<String> = store.poll_state_changes().into_iter().map(|c| c.key).collect();
+        vp.apply_changed_keys_outcome(changed).unwrap();
+        assert_eq!(keys(&vp).2, "isOpen", "a two-way key is never replaced by a value");
+    }
+
     #[test]
     fn test_script_payload_action_inside_repeater_stamps_row_scope() {
         let mut screen = layout_proto::UIScreen::new();

@@ -369,15 +369,16 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     val visibleAst = node.typedStateBindings["visibleKey"] ?: node.typedStateBindings["visible"]
     // A row's `visible` expression: the core evaluated it into the visible key (STATE_SEMANTICS.md
     // §7); the key isn't a state key here.
-    val rowScoped = node.visibilityReadsRowScope(vp)
-    val stateKey: String? =
-      if (rowScoped) null
-      else
-        (if (visibleAst != null && visibleAst.hasStateKey()) visibleAst.stateKey else null)
-          ?: node.visibleKeyStr(vp)
+    val boundKey =
+      if (visibleAst != null && visibleAst.hasStateKey()) visibleAst.stateKey else null
+    // A literal `open`, or one the core evaluated from an expression (`open={a && b}`), puts the
+    // value on the visible key instead of a state key's name.
+    val literalVisible = boundKey == null && node.visibleKeyIsLiteral(vp)
+    val keyIsValue = literalVisible || node.visibilityReadsRowScope(vp)
+    val stateKey: String? = if (keyIsValue) null else boundKey ?: node.visibleKeyStr(vp)
 
     val visibleStr =
-      if (rowScoped) {
+      if (keyIsValue) {
         if (isTruthyVisibility(node.visibleKeyStr(vp))) "true" else "false"
       } else if (!stateKey.isNullOrEmpty()) {
         context.observeControlState(stateKey).value ?: "false"
@@ -825,15 +826,16 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     val vp = env?.vp ?: LocalViewportHandle.current
     val aetherColorScheme = env?.colorScheme ?: Theme.colorScheme
     val visibleAst = node.typedStateBindings["visibleKey"] ?: node.typedStateBindings["visible"]
-    val rowScoped = node.visibilityReadsRowScope(vp)
-    val stateKey: String? =
-      if (rowScoped) null
-      else
-        (if (visibleAst != null && visibleAst.hasStateKey()) visibleAst.stateKey else null)
-          ?: node.visibleKeyStr(vp)
+    val boundKey =
+      if (visibleAst != null && visibleAst.hasStateKey()) visibleAst.stateKey else null
+    // A literal `open`, or one the core evaluated from an expression (`open={a && b}`), puts the
+    // value on the visible key instead of a state key's name.
+    val literalVisible = boundKey == null && node.visibleKeyIsLiteral(vp)
+    val keyIsValue = literalVisible || node.visibilityReadsRowScope(vp)
+    val stateKey: String? = if (keyIsValue) null else boundKey ?: node.visibleKeyStr(vp)
 
     val visibleStr =
-      if (rowScoped) {
+      if (keyIsValue) {
         if (isTruthyVisibility(node.visibleKeyStr(vp))) "true" else "false"
       } else if (stateKey != null) {
         context.observeControlState(stateKey).value ?: "false"
@@ -1515,6 +1517,12 @@ internal fun UpbNode.visibilityReadsRowScope(vp: Long): Boolean {
     if (isVisibility && stateBindingsReadsRowScope(vp, i)) return true
   }
   return false
+}
+
+/** Whether the visible key holds a `"true"`/`"false"` value rather than a state key's name. */
+internal fun UpbNode.visibleKeyIsLiteral(vp: Long): Boolean {
+  val key = visibleKeyStr(vp)
+  return key == "true" || key == "false"
 }
 
 /** `StateBinding.field` for `BINDING_FIELD_DIALOG_VISIBLE_KEY` (layout.proto). */

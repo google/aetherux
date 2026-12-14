@@ -433,7 +433,13 @@ func resolveVisibilityBinding(
     if case .stateKey(let key)? = plan?.kind { return key }
     return nil
   }()
-  let stateKey = boundKey ?? node.visibleKeyStr(vp: vp)
+  let typedKey = node.visibleKeyStr(vp: vp)
+  if boundKey == nil, typedKey == "true" || typedKey == "false" {
+    // A literal `open` or one the core evaluated from an expression (`open={a && b}`): the
+    // key holds the value, not a state key's name.
+    return VisibilityBinding(stateKey: nil, isOpen: typedKey == "true")
+  }
+  let stateKey = boundKey ?? typedKey
 
   let visible: String?
   if let key = stateKey, !key.isEmpty {

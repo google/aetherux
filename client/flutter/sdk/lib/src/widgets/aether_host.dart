@@ -384,8 +384,15 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
           ? node.dialogVisibleKey(vp)
           : node.drawerVisibleKey(vp);
       var isOpen = false;
+      // A literal `open`, or one the core evaluated from an expression
+      // (`open={a && b}`), puts the value on the key instead of a state key's
+      // name; such an overlay has no key to write on dismiss.
+      final literal = rawKey == 'true' || rawKey == 'false';
+      final visKey = literal ? '' : rawKey;
       if (rawKey.isEmpty) {
         isOpen = true;
+      } else if (literal) {
+        isOpen = rawKey == 'true';
       } else {
         final effKey = StateWriteGate.controlReadKey(
           key: rawKey,
@@ -406,7 +413,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
         }
       }
       if (isOpen) {
-        out.add((node: node, type: type, visKey: rawKey, popoverMode: null));
+        out.add((node: node, type: type, visKey: visKey, popoverMode: null));
       }
       return;
     }

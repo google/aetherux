@@ -1230,6 +1230,86 @@ class AetherHostTests: XCTestCase {
   /// Like ``withArenaScreen(_:_:_:)``, but also hands back the `SwiftUIComponentContext` a
   /// registry builder receives, so a test can drive a widget's real change handler with the same
   /// inputs the gesture gives it.
+  /// A dialog's `open` as a literal or an expression is a value on the visible key; a bare
+  /// state key (`open={isOpen}`) stays a two-way key.
+  func testDialogOpenLiteralAndExpressionAreValues() {
+    func dialogRoot(_ configure: (inout Aetherux_Protocol_UINode) -> Void)
+      -> Aetherux_Protocol_UINode
+    {
+      var d = Aetherux_Protocol_UINode()
+      d.id = "dlg"
+      d.type = .dialog
+      configure(&d)
+      var root = Aetherux_Protocol_UINode()
+      root.id = "root"
+      root.type = .box
+      root.children = [d]
+      return root
+    }
+    func ident(_ name: String) -> Google_Api_Expr_V1alpha1_Expr {
+      var e = Google_Api_Expr_V1alpha1_Expr()
+      e.identExpr.name = name
+      return e
+    }
+    func openBinding(_ ast: Google_Api_Expr_V1alpha1_Expr) -> Aetherux_Protocol_StateBinding {
+      var b = Aetherux_Protocol_StateBinding()
+      b.key = "open"
+      b.ast = ast
+      return b
+    }
+
+    for literal in ["true", "false"] {
+      withArenaControl(dialogRoot { $0.dialogVisibleKey = literal }, "dlg") { node, vp, _, ctx in
+        let vis = resolveVisibilityBinding(node: node, context: ctx, vp: vp) { nil }
+        XCTAssertEqual(vis.isOpen, literal == "true", "open={\(literal)}")
+        XCTAssertNil(vis.stateKey, "a literal isn't a state key")
+      }
+    }
+
+    withArenaControl(
+      dialogRoot {
+        $0.dialogVisibleKey = "isOpen"
+        $0.stateBindings = [openBinding(ident("isOpen"))]
+      }, "dlg"
+    ) { node, vp, store, ctx in
+      store.setState(key: "isOpen", value: "true")
+      let vis = resolveVisibilityBinding(node: node, context: ctx, vp: vp) { nil }
+      XCTAssertTrue(vis.isOpen)
+      XCTAssertEqual(vis.stateKey, "isOpen", "a dismiss still writes the state key")
+    }
+
+    for (b, expected) in [(true, true), (false, false)] {
+      var and = Google_Api_Expr_V1alpha1_Expr()
+      and.callExpr.function = "_&&_"
+      and.callExpr.args = [ident("a"), ident("b")]
+      var screen = Aetherux_Protocol_UIScreen()
+      screen.root = dialogRoot { $0.stateBindings = [openBinding(and)] }
+      var aLit = Aetherux_Protocol_LiteralValue()
+      aLit.boolValue = true
+      var bLit = Aetherux_Protocol_LiteralValue()
+      bLit.boolValue = b
+      screen.initialState["a"] = aLit
+      screen.initialState["b"] = bLit
+      let viewportState = AetherHostState()
+      let stateStore = StateStore()
+      XCTAssertNoThrow(
+        try applySerializedLayout(
+          bytes: TestLinker.link(screen), viewportState: viewportState, stateStore: stateStore))
+      let vp = viewportState.getRawPointerOrZero()
+      guard let node = viewportState.findNodeById("dlg") else {
+        XCTFail("no dialog node")
+        return
+      }
+      let ctx = SwiftUIComponentContext(
+        stateStore: stateStore, navigationListener: nil, layoutCache: nil,
+        activeNamespace: "global", viewportState: viewportState, parent: nil)
+      let vis = resolveVisibilityBinding(node: node, context: ctx, vp: vp) { nil }
+      XCTAssertEqual(vis.isOpen, expected, "open={a && b} with b=\(b)")
+      XCTAssertNil(vis.stateKey)
+      withExtendedLifetime(viewportState) {}
+    }
+  }
+
   func withArenaControl(
     _ root: Aetherux_Protocol_UINode,
     _ nodeId: String,

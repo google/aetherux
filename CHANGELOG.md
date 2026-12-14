@@ -190,6 +190,13 @@ tagging.
     (`checked={item.done}`, `value={item.name}`, `src={item.url}`) renders the
     row's value. The bare read was treated as a state key named `item.done`;
     the clients now leave row-scoped bindings to the core.
+*   A dialog or drawer whose `open` is a literal (`open={true}`) or an
+    expression (`open={a && b}`) opens on iOS, Android and Flutter. The clients
+    read the visible key as a state key's name, so they looked up a key named
+    `"true"`, and an expression had no key at all. The core now writes the
+    evaluated `open` value onto the visible key as `"true"`/`"false"`, and the
+    clients read that as the value. `open={isOpen}` still writes `isOpen` on
+    dismiss.
 *   The core marks each binding that reads a list row's variables
     (`StateBinding.reads_row_scope`). iOS renders the core's value for those
     instead of evaluating them without the row, so a loop variable that shares
