@@ -408,6 +408,18 @@ struct VisibilityBinding {
   /// when visibility is expression-driven or unbound.
   let stateKey: String?
   let isOpen: Bool
+  /// The value of a literal or expression `open` (no state key to write on dismiss); nil when a
+  /// state key drives visibility.
+  var valueOpen: Bool? = nil
+  /// Whether a targeted open command (`dialog.<id>.open`) opened a value-driven overlay.
+  var commandOpen: Bool = false
+
+  /// Whether the overlay shows. A dismissed value-driven overlay stays closed until its value
+  /// turns false and then true again, as a browser's `<dialog>` does.
+  func effectiveOpen(dismissed: Bool) -> Bool {
+    guard let valueOpen else { return isOpen }
+    return (valueOpen && !dismissed) || commandOpen
+  }
 }
 
 /// Resolves a DIALOG / DRAWER's visibility.
@@ -427,7 +439,8 @@ func resolveVisibilityBinding(
   let plan = plans["visibleKey"] ?? plans["visible"]
   if plan?.readsRowScope == true {
     // The core evaluated the row's expression into the node's visible key (its string form).
-    return VisibilityBinding(stateKey: nil, isOpen: isTruthyVisibility(node.visibleKeyStr(vp: vp)))
+    let value = isTruthyVisibility(node.visibleKeyStr(vp: vp))
+    return VisibilityBinding(stateKey: nil, isOpen: value, valueOpen: value)
   }
   let boundKey: String? = {
     if case .stateKey(let key)? = plan?.kind { return key }
@@ -437,7 +450,10 @@ func resolveVisibilityBinding(
   if boundKey == nil, typedKey == "true" || typedKey == "false" {
     // A literal `open` or one the core evaluated from an expression (`open={a && b}`): the
     // key holds the value, not a state key's name. A targeted open command still opens it.
-    return VisibilityBinding(stateKey: nil, isOpen: typedKey == "true" || fallback() == "true")
+    let value = typedKey == "true"
+    let command = fallback() == "true"
+    return VisibilityBinding(
+      stateKey: nil, isOpen: value || command, valueOpen: value, commandOpen: command)
   }
   let stateKey = boundKey ?? typedKey
 
@@ -448,6 +464,8 @@ func resolveVisibilityBinding(
   } else if plan != nil {
     visible = renderedBindingValue(
       firstOf: ["visibleKey", "visible"], of: node, stateStore: context.stateStore)
+    return VisibilityBinding(
+      stateKey: stateKey, isOpen: visible == "true", valueOpen: visible == "true")
   } else {
     visible = fallback()
   }
@@ -857,6 +875,8 @@ internal struct DialogView: View {
   @State private var dragOffset: CGFloat = 0
   @State private var localDetentIndex: Int = 0
   @State private var measuredContentHeight: CGFloat = 0
+  /// A value-driven dialog the user dismissed; cleared when its value turns false.
+  @State private var dismissedValueOpen = false
 
   var body: some View {
     let vp = context.vp
@@ -890,7 +910,9 @@ internal struct DialogView: View {
         ?? node.componentProp("visible", vp: vp)
     }
     let stateKey = visibility.stateKey
-    let isOpen = !AetherHostState.isInHiddenSubtree(node, vp: vp) && visibility.isOpen
+    let isOpen =
+      !AetherHostState.isInHiddenSubtree(node, vp: vp)
+      && visibility.effectiveOpen(dismissed: dismissedValueOpen)
     let modalOverride = context.stateStore.observedState(key: "dialog.\(nodeId).modal")
     let isModal: Bool = {
       if modalOverride == "true" { return true }
@@ -935,6 +957,9 @@ internal struct DialogView: View {
     let requestClose: () -> Void = {
       if !nodeId.isEmpty {
         OpenDialogStack.shared.onClose(nodeId: nodeId)
+      }
+      if visibility.valueOpen != nil {
+        dismissedValueOpen = true
       }
       if let key = stateKey, !key.isEmpty {
         writeControlState(key: key, value: "false", context: context)
@@ -1227,6 +1252,9 @@ internal struct DialogView: View {
           OpenDialogStack.shared.onClose(nodeId: nodeId)
         }
       }
+      .onChange(of: visibility.valueOpen ?? false) { valueOpen in
+        if !valueOpen { dismissedValueOpen = false }
+      }
       .onChange(of: isOpen) { nextOpen in
         if nextOpen {
           expanded = false
@@ -1261,6 +1289,8 @@ internal struct DrawerView: View {
   @Environment(\.aetherReduceMotion) private var reduceMotionOverride
   @State private var nodeTick: UInt = 0
   @State private var isAnimatingOut = false
+  /// A value-driven drawer the user dismissed; cleared when its value turns false.
+  @State private var dismissedValueOpen = false
 
   private var reduceMotion: Bool {
     reduceMotionOverride ?? systemReduceMotion
@@ -1294,7 +1324,9 @@ internal struct DrawerView: View {
   private func drawerContent(vp: Int64) -> some View {
     let visibility = resolveVisibilityBinding(node: node, context: context, vp: vp) { nil }
     let stateKey = visibility.stateKey
-    let isOpen = !AetherHostState.isInHiddenSubtree(node, vp: vp) && visibility.isOpen
+    let isOpen =
+      !AetherHostState.isInHiddenSubtree(node, vp: vp)
+      && visibility.effectiveOpen(dismissed: dismissedValueOpen)
     let direction =
       node.drawerDirectionStr(vp: vp)?
       .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1401,6 +1433,8 @@ internal struct DrawerView: View {
                 // The binding is layout-authored: gated like a typed `SET_STATE`.
                 writeControlState(key: key, value: "false", context: context)
                 StateChangeDrain.drainAfterUserInteraction(on: context.stateStore)
+              } else if visibility.valueOpen != nil {
+                dismissedValueOpen = true
               }
             }
         }
@@ -1443,6 +1477,9 @@ internal struct DrawerView: View {
     .animation(reduceMotion ? nil : .easeOut(duration: DrawerView.animationDuration), value: isOpen)
     // Keep the overlay full-size until the panel has slid out; collapsing it the moment `isOpen`
     // turns false would cut the exit transition short.
+    .onChange(of: visibility.valueOpen ?? false) { valueOpen in
+      if !valueOpen { dismissedValueOpen = false }
+    }
     .onChange(of: isOpen) { open in
       if open || reduceMotion {
         isAnimatingOut = false

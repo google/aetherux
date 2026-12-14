@@ -1227,6 +1227,33 @@ class AetherHostTests: XCTestCase {
     withExtendedLifetime(viewportState) {}
   }
 
+  /// A dismissed value-driven overlay stays closed until its value turns false; a targeted open
+  /// command still opens it. A keyed overlay ignores the latch.
+  func testValueDrivenVisibilityHonoursDismissal() {
+    let value = VisibilityBinding(stateKey: nil, isOpen: true, valueOpen: true)
+    XCTAssertTrue(value.effectiveOpen(dismissed: false))
+    XCTAssertFalse(value.effectiveOpen(dismissed: true), "a dismiss closes it")
+    let command = VisibilityBinding(
+      stateKey: nil, isOpen: true, valueOpen: true, commandOpen: true)
+    XCTAssertTrue(command.effectiveOpen(dismissed: true), "an open command wins")
+    let keyed = VisibilityBinding(stateKey: "isOpen", isOpen: true)
+    XCTAssertTrue(keyed.effectiveOpen(dismissed: true), "a keyed overlay closes via its key")
+
+    var root = Aetherux_Protocol_UINode()
+    root.id = "root"
+    root.type = .box
+    var d = Aetherux_Protocol_UINode()
+    d.id = "dlg"
+    d.type = .dialog
+    d.dialogVisibleKey = "true"
+    root.children = [d]
+    withArenaControl(root, "dlg") { node, vp, _, ctx in
+      let vis = resolveVisibilityBinding(node: node, context: ctx, vp: vp) { nil }
+      XCTAssertEqual(vis.valueOpen, true)
+      XCTAssertFalse(vis.effectiveOpen(dismissed: true))
+    }
+  }
+
   /// A dialog's `open` as a literal or an expression is a value on the visible key; a bare
   /// state key (`open={isOpen}`) stays a two-way key.
   func testDialogOpenLiteralAndExpressionAreValues() {

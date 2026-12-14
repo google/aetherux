@@ -547,6 +547,64 @@ void main() {
     );
 
     testWidgets(
+      'a dismissed value-driven DIALOG stays closed until its value turns false then true',
+      (tester) async {
+        final controller = RuntimeController();
+        addTearDown(controller.dispose);
+
+        _loadScreenFixture(controller, <String, Object?>{
+          'screen_id': 'value_dialog_screen',
+          'initial_state': <String, Object?>{'show': 'true'},
+          'root': <String, Object?>{
+            'id': 'root_col',
+            'type': 'STACK',
+            'children': <Object?>[
+              <String, Object?>{
+                'id': 'value_dialog',
+                'type': 'DIALOG',
+                'bindings': <Object?>[
+                  <String, Object?>{
+                    'key': 'open',
+                    'ast': <String, Object?>{'ident': 'show'},
+                  },
+                ],
+                'children': <Object?>[
+                  <String, Object?>{
+                    'id': 'value_dlg_text',
+                    'type': 'TEXT',
+                    'text_value': 'Value Dialog',
+                  },
+                ],
+              },
+            ],
+          },
+        });
+
+        await tester.pumpWidget(
+          _wrapViewport(AetherHost(controller: controller)),
+        );
+        await tester.pump();
+        final dialogText = find.text('Value Dialog', findRichText: true);
+        expect(dialogText, findsOneWidget);
+
+        // A scrim tap closes it; `show` is unchanged.
+        final viewportTopLeft = tester.getTopLeft(find.byType(AetherHost));
+        await tester.tapAt(viewportTopLeft + const Offset(8, 8));
+        await tester.pump();
+        expect(dialogText, findsNothing);
+        expect(controller.stateStore.getString('show'), 'true');
+
+        // It reopens when its value turns false and then true again.
+        controller.stateStore.setString('show', 'false');
+        await tester.pump();
+        expect(dialogText, findsNothing);
+        controller.stateStore.setString('show', 'true');
+        await tester.pump();
+        expect(dialogText, findsOneWidget);
+      },
+    );
+
+    testWidgets(
       'untrusted route isolates INPUT writes to sandbox.* and gates navigation',
       (tester) async {
         final transport = _RecordingTransportDelegate();
