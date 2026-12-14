@@ -89,6 +89,16 @@ Scroll views that write scroll-linked state keys render through the standard
 SwiftUI path instead of the flat renderer. Behavior is identical, but rendering
 cost is higher.
 
+## Bindings
+
+### Row-scoped bindings in other iOS slots
+
+On iOS, a binding that reads a list row's variables renders the value the core
+evaluated for the row in text, background, and dialog or drawer visibility.
+Other bound slots, such as `checked`, `src`, input `value`, and `disabled`, are
+still evaluated on the client without the row's variables. In a list row, bind
+those slots to state keys, or render the row-dependent value as text.
+
 ## Compiler coverage
 
 The following table lists animation and gesture constructs that compile without
