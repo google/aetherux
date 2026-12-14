@@ -937,6 +937,17 @@ private func renderedBindingValue(
   return result
 }
 
+/// Whether `dependencies` (with their observed `inputs`) name a root the store holds nothing
+/// under: neither the root key itself nor any `root.`-prefixed key. A flat dotted key
+/// (`form.email` set, `form` not) counts as held, and `sys` is always store-backed.
+private func readsUnheldRoot(_ dependencies: [String], _ inputs: [String?]) -> Bool {
+  var held: Set<Substring> = ["sys"]
+  for (key, value) in zip(dependencies, inputs) where value != nil {
+    held.insert(key.split(separator: ".", maxSplits: 1).first ?? Substring(key))
+  }
+  return dependencies.contains { !$0.contains(".") && !held.contains(Substring($0)) }
+}
+
 private func evaluateExpressionBinding(
   _ plan: UpbBindingPlan,
   key bindingKey: String,
@@ -951,9 +962,7 @@ private func evaluateExpressionBinding(
   }
   // Every read is recorded first, so the body still re-renders once a missing key is written.
   let inputs = dependencies.map { stateStore.observedState(key: $0) }
-  if coreValueFallback,
-    zip(dependencies, inputs).contains(where: { !$0.0.contains(".") && $0.1 == nil })
-  {
+  if coreValueFallback, readsUnheldRoot(dependencies, inputs) {
     // A root name the store doesn't hold, such as a loop variable: the core's value stands.
     return ""
   }

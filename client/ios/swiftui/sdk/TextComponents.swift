@@ -779,7 +779,8 @@ private func renderSwiftUITextFallbackNode(
     let label =
       (flags & RENDER_FLAG_HAS_REACTIVE_BINDINGS) != 0
       ? (renderedBindingValue(
-        firstOf: ["value", "text"], of: node, stateStore: stateStore, coreValueFallback: true) ?? defaultTextVal)
+        firstOf: ["value", "text"], of: node, stateStore: stateStore,
+        coreValueFallback: true) ?? defaultTextVal)
       : defaultTextVal
     let txCode = Int32((typoHi >> TYPO_HI_TEXT_TRANSFORM_SHIFT) & TYPO_HI_TEXT_TRANSFORM_MASK)
     let transformedLabel: String = {
@@ -959,7 +960,8 @@ private func renderSwiftUITextFallbackNode(
     let label =
       (flags & RENDER_FLAG_HAS_REACTIVE_BINDINGS) != 0
       ? (renderedBindingValue(
-        firstOf: ["value", "text"], of: node, stateStore: stateStore, coreValueFallback: true) ?? defaultTextVal)
+        firstOf: ["value", "text"], of: node, stateStore: stateStore,
+        coreValueFallback: true) ?? defaultTextVal)
       : defaultTextVal
     let txCode: Int32 =
       resolvedInteraction?.textTransformCode

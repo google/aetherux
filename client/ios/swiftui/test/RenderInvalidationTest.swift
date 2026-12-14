@@ -692,13 +692,15 @@ final class RenderInvalidationTests: XCTestCase {
     var text = Aetherux_Protocol_UINode()
     text.id = "sender"
     text.type = .text
+    // The compiled form: field selections on the loop variable.
+    let thread = ident("thread")
     text.stateBindings = [
       binding(
         "text",
         call(
           "_?_:_",
-          [ident("thread.participantsDisplay"), ident("thread.participantsDisplay"),
-            ident("thread.senderName")]))
+          [select(thread, "participantsDisplay"), select(thread, "participantsDisplay"),
+            select(thread, "senderName")]))
     ]
     withArenaScreen(box("root", children: [text]), "sender") { node, _, store in
       XCTAssertEqual(node.bindingPlans["text"]?.dependencies?.contains("thread"), true)
@@ -713,6 +715,24 @@ final class RenderInvalidationTests: XCTestCase {
         renderedBindingValue(
           firstOf: ["value", "text"], of: node, stateStore: store, coreValueFallback: true),
         "Ada")
+    }
+  }
+
+  /// A flat dotted key (`form.email` set, `form` never set) is a held root: a non-row expression
+  /// over it still evaluates on the client with the fallback on.
+  func testFlatDottedKeyIsAHeldRootForTheCoreValueFallback() {
+    var text = Aetherux_Protocol_UINode()
+    text.id = "email"
+    text.type = .text
+    text.stateBindings = [
+      binding("text", call("_+_", [stringConst("to: "), ident("form.email")]))
+    ]
+    withArenaScreen(box("root", children: [text]), "email") { node, _, store in
+      store.setState(key: "form.email", value: "ada@example.com")
+      XCTAssertEqual(
+        renderedBindingValue(
+          firstOf: ["value", "text"], of: node, stateStore: store, coreValueFallback: true),
+        "to: ada@example.com")
     }
   }
 
