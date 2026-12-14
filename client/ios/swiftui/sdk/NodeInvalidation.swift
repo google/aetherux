@@ -884,22 +884,30 @@ func renderedBindingValue(
 ) -> String? {
   guard let plan = node.bindingPlans[bindingKey] else { return nil }
   return renderedBindingValue(
-    plan: plan, key: bindingKey, of: node, stateStore: stateStore)
+    plan: plan, key: bindingKey, of: node, stateStore: stateStore, coreValueFallback: false)
 }
 
 /// `renderedBindingValue(_:of:stateStore:)` for the first of `bindingKeys` that the
 /// node binds, in order. Builders accept both a canonical and a legacy key for the same slot.
+///
+/// `coreValueFallback` is for slots whose value the core already applied to the node (text,
+/// background): an expression that reads a name the store doesn't hold returns nil, so the caller
+/// renders the core's value. That name is usually a repeater's loop variable (`thread` in
+/// `thread.a ? thread.a : thread.b`), which only the core can resolve: the client evaluates
+/// without the row's variables. A bare read of such a name already returns nil the same way.
 func renderedBindingValue(
   firstOf bindingKeys: [String],
   of node: UpbNode,
-  stateStore: StateStore
+  stateStore: StateStore,
+  coreValueFallback: Bool = false
 ) -> String? {
   let plans = node.bindingPlans
   guard !plans.isEmpty else { return nil }
   for key in bindingKeys {
     if let plan = plans[key] {
       return renderedBindingValue(
-        plan: plan, key: key, of: node, stateStore: stateStore)
+        plan: plan, key: key, of: node, stateStore: stateStore,
+        coreValueFallback: coreValueFallback)
     }
   }
   return nil
@@ -909,7 +917,8 @@ private func renderedBindingValue(
   plan: UpbBindingPlan,
   key bindingKey: String,
   of node: UpbNode,
-  stateStore: StateStore
+  stateStore: StateStore,
+  coreValueFallback: Bool
 ) -> String? {
   let result: String?
   switch plan.kind {
@@ -921,7 +930,8 @@ private func renderedBindingValue(
     return value
   case .expression:
     result = evaluateExpressionBinding(
-      plan, key: bindingKey, of: node, stateStore: stateStore)
+      plan, key: bindingKey, of: node, stateStore: stateStore,
+      coreValueFallback: coreValueFallback)
   }
   guard let result = result, !result.isEmpty else { return nil }
   return result
@@ -931,14 +941,22 @@ private func evaluateExpressionBinding(
   _ plan: UpbBindingPlan,
   key bindingKey: String,
   of node: UpbNode,
-  stateStore: StateStore
+  stateStore: StateStore,
+  coreValueFallback: Bool
 ) -> String {
   guard let dependencies = plan.dependencies else {
     // Unattributable reads: no fingerprint can prove the cached result current.
     return getOrCreateAotEngine(for: stateStore)
       .evaluateAst(astBytes: plan.astBytes, rowScope: Data())
   }
+  // Every read is recorded first, so the body still re-renders once a missing key is written.
   let inputs = dependencies.map { stateStore.observedState(key: $0) }
+  if coreValueFallback,
+    zip(dependencies, inputs).contains(where: { !$0.0.contains(".") && $0.1 == nil })
+  {
+    // A root name the store doesn't hold, such as a loop variable: the core's value stands.
+    return ""
+  }
   let handle = node.handle
   // A node rewritten in place (same handle, new edit stamp) may bind a different expression.
   let stamp = node.editStamp

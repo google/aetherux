@@ -684,6 +684,38 @@ final class RenderInvalidationTests: XCTestCase {
     }
   }
 
+  /// A text expression over a repeater's loop variable (`thread.a ? thread.a : thread.b`) can't be
+  /// evaluated on the client, which has no row scope: with `coreValueFallback` it returns nil, so
+  /// the renderer shows the value the core applied to the node, as a bare `thread.subject` read
+  /// already does.
+  func testTextExpressionOverAnUnknownRootFallsBackToTheCoreValue() {
+    var text = Aetherux_Protocol_UINode()
+    text.id = "sender"
+    text.type = .text
+    text.stateBindings = [
+      binding(
+        "text",
+        call(
+          "_?_:_",
+          [ident("thread.participantsDisplay"), ident("thread.participantsDisplay"),
+            ident("thread.senderName")]))
+    ]
+    withArenaScreen(box("root", children: [text]), "sender") { node, _, store in
+      XCTAssertEqual(node.bindingPlans["text"]?.dependencies?.contains("thread"), true)
+      XCTAssertNil(
+        renderedBindingValue(
+          firstOf: ["value", "text"], of: node, stateStore: store, coreValueFallback: true),
+        "a loop variable the store doesn't hold leaves the core's value in place")
+
+      // A store that does hold the root evaluates on the client, as before.
+      store.setState(key: "thread", value: #"{"participantsDisplay":"","senderName":"Ada"}"#)
+      XCTAssertEqual(
+        renderedBindingValue(
+          firstOf: ["value", "text"], of: node, stateStore: store, coreValueFallback: true),
+        "Ada")
+    }
+  }
+
   /// Cheap plans never touch the engine; an expression is evaluated once per distinct set of
   /// inputs, and its attributable reads are dependencies of the body that rendered it.
   func testRenderedBindingValueServesPlansWithoutTheEngineAndMemoisesExpressions() {

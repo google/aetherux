@@ -303,7 +303,7 @@ extension NodeRenderer {
     let boundBgString: String? =
       (hasBgFlag && hasReactiveBindings)
       ? renderedBindingValue(
-        firstOf: ["background", "backgroundColor"], of: node, stateStore: stateStore)
+        firstOf: ["background", "backgroundColor"], of: node, stateStore: stateStore, coreValueFallback: true)
       : nil
     let boundGradient = boundBgString.flatMap { parseGradientColorStrings(bg: $0) }
 
