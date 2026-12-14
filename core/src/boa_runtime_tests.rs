@@ -2254,6 +2254,37 @@ export default function TableBench() {
         assert_eq!(store.get_state("row".to_string()).as_deref(), Some("3"));
         assert_eq!(store.get_state("dir".to_string()).as_deref(), Some("left"));
 
+        // The compiled arrow form (`() => select(thread.id)`) runs through the
+        // expression branch, which calls the arrow with `Aether`.
+        let run = |script: &str, scope: Vec<u8>| {
+            let bytes = engine.evaluate_script_sandboxed_in_row_scope(
+                script.to_string(),
+                "route".to_string(),
+                true,
+                Vec::new(),
+                scope,
+            );
+            let response = ScriptExecutionResponse::parse(&bytes).expect("a response");
+            let result = response.result().to_str().unwrap_or("").to_owned();
+            assert!(!result.starts_with("Boa Exception"), "script failed: {result}\n{script}");
+        };
+        run("() => Aether.write('arrow', thread.id + ':' + idx)", scope.serialize().unwrap());
+        assert_eq!(store.get_state("arrow".to_string()).as_deref(), Some("t-42:3"));
+
+        // A script that declares one of the row's names shadows it rather than
+        // failing as a redeclaration.
+        run(
+            "const thread = { id: 'own' }; var idx = 9; Aether.write('shadow', thread.id + idx);",
+            scope.serialize().unwrap(),
+        );
+        assert_eq!(store.get_state("shadow".to_string()).as_deref(), Some("own9"));
+
+        // Empty or garbage scope bytes bind nothing and don't stop the script.
+        run("Aether.write('empty', typeof thread);", Vec::new());
+        assert_eq!(store.get_state("empty".to_string()).as_deref(), Some("undefined"));
+        run("Aether.write('garbage', typeof thread);", vec![0xFF, 0xFF, 0xFF]);
+        assert_eq!(store.get_state("garbage".to_string()).as_deref(), Some("undefined"));
+
         // Without a row scope the same script can't see `thread`.
         let bytes = engine.evaluate_script_sandboxed(
             "Aether.write('missing', typeof thread);".to_string(),
@@ -2263,5 +2294,27 @@ export default function TableBench() {
         );
         ScriptExecutionResponse::parse(&bytes).expect("a response");
         assert_eq!(store.get_state("missing".to_string()).as_deref(), Some("undefined"));
+    }
+
+    /// `row_scope_prelude` binds plain identifiers as parsed JSON and skips
+    /// names that would break or shadow the wrapper.
+    #[test]
+    fn row_scope_prelude_skips_unbindable_names() {
+        use crate::layout_rust_proto as layout_proto;
+        use protobuf::Serialize as _;
+        let mut scope = layout_proto::LiteralStruct::new();
+        for name in ["thread", "$event", "event", "Aether", "class", "__ae_res", "bad-name", "9x"] {
+            let mut v = layout_proto::LiteralValue::new();
+            v.set_string_value("v");
+            scope.fields_mut().insert(name, v);
+        }
+        let prelude = crate::row_scope_prelude(&scope.serialize().unwrap());
+        assert!(prelude.contains("const thread = JSON.parse("), "{prelude}");
+        assert!(prelude.contains("const $event = JSON.parse("), "{prelude}");
+        for skipped in ["event", "Aether", "class", "__ae_res", "bad-name", "9x"] {
+            assert!(!prelude.contains(&format!("const {skipped} ")), "{skipped}: {prelude}");
+        }
+        assert_eq!(crate::row_scope_prelude(&[]), "");
+        assert_eq!(crate::row_scope_prelude(&[0xFF, 0xFF]), "");
     }
 }

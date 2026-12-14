@@ -1356,7 +1356,16 @@ pub(crate) fn evaluate_in_current_realm(
                 "(function(){{\n  {DEFAULT_EVENT_BINDING}\n{prelude}\n  const __ae_res = (\n{trimmed}\n);\n  if (typeof __ae_res === 'function') {{\n    return __ae_res(Aether);\n  }}\n  return __ae_res;\n}})()"
             )
         } else {
-            format!("(function(){{\n  {DEFAULT_EVENT_BINDING}\n{prelude}\n{trimmed}\n}})()")
+            if prelude.is_empty() {
+                format!("(function(){{\n  {DEFAULT_EVENT_BINDING}\n{trimmed}\n}})()")
+            } else {
+                // The script runs in a function of its own under the row variables, so a script
+                // that declares one of their names (`const thread = ...`) shadows it instead of
+                // redeclaring it.
+                format!(
+                    "(function(){{\n  {DEFAULT_EVENT_BINDING}\n{prelude}\n  return (function(){{\n{trimmed}\n}}).call(this);\n}})()"
+                )
+            }
         }
     } else {
         trimmed.to_string()

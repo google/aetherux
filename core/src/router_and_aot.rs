@@ -854,9 +854,11 @@ pub(crate) fn escape_js_string(s: &str) -> String {
 /// JavaScript `const` declarations for the variables of a serialized
 /// `Action.row_scope`, run before an action's script (see
 /// [`AotEngine::evaluate_script_sandboxed_in_row_scope`]). Each value is
-/// written as JSON. A name that isn't a plain JavaScript identifier, is a
-/// reserved word, or would shadow the wrapper's own bindings (`event`,
-/// `Aether`) is skipped.
+/// parsed from JSON (`JSON.parse`), so the script sees exactly the row's
+/// data. A name that isn't a plain ASCII JavaScript identifier, is a reserved
+/// word, or would shadow the wrapper's own bindings (`event`, `Aether`,
+/// `__ae_*`) is skipped. A row variable may shadow a global such as `String`
+/// or `state`, as a prop of the same name does on the web.
 pub fn row_scope_prelude(row_scope: &[u8]) -> String {
     #[rustfmt::skip]
     const RESERVED: &[&str] = &[
@@ -874,10 +876,12 @@ pub fn row_scope_prelude(row_scope: &[u8]) -> String {
     }
     let mut out = String::new();
     for (name, value) in row_scope_locals(row_scope) {
-        if !is_identifier(&name) || RESERVED.contains(&name.as_str()) {
+        if !is_identifier(&name) || RESERVED.contains(&name.as_str()) || name.starts_with("__ae_") {
+            aether_debug!("row_scope: {name:?} is not bound for scripts");
             continue;
         }
-        out.push_str(&format!("  const {name} = {};\n", value.to_json_value()));
+        let json = value.to_json_value().to_string();
+        out.push_str(&format!("  const {name} = JSON.parse({});\n", escape_js_string(&json)));
     }
     out
 }
