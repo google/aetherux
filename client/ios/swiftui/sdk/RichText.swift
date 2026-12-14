@@ -445,7 +445,8 @@ final class RichTextModel: @unchecked Sendable {
       hasSpansOrCoalesced ? (node.coalescedText(vp: vp) ?? rawTextVal) : rawTextVal
     let boundVal: String? =
       if let stateStore, (resolvedFlags & RENDER_FLAG_HAS_REACTIVE_BINDINGS) != 0 {
-        renderedBindingValue(firstOf: ["value", "text"], of: node, stateStore: stateStore)
+        renderedBindingValue(
+          firstOf: ["value", "text"], of: node, stateStore: stateStore, coreValueFallback: true)
       } else {
         nil
       }
