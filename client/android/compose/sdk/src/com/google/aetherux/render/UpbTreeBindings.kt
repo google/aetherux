@@ -453,8 +453,15 @@ val UpbNode.typedStateBindings: Map<String, ClientExpr>
         UpbTreeBridge.nativeNodeStateBindingsBuffer(vp, handle)
       )
     // Every binding with an expression. `StateBinding.tier` is retired (no compiler wrote anything
-    // but the TRANSIENT default), so it no longer splits bindings into a second map.
-    val map = bindings.filter { it.hasAst() }.associate { it.key to it.ast }
+    // but the TRANSIENT default), so it no longer splits bindings into a second map. A binding that
+    // reads a list row's variables (`StateBinding.reads_row_scope`, set by the core; the buffer is
+    // in `state_bindings` order) is left out: only the core can evaluate it, and the node carries
+    // the value it applied, so `checked={item.done}` is not read as a state key named `item.done`.
+    val map =
+      bindings
+        .withIndex()
+        .filter { (i, b) -> b.hasAst() && !stateBindingsReadsRowScope(vp, i) }
+        .associate { (_, b) -> b.key to b.ast }
     synchronized(cachedStateBindingsMap) { cachedStateBindingsMap.put(key, map) }
     return map
   }

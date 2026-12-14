@@ -186,6 +186,10 @@ tagging.
 
 ### Fixed
 
+*   iOS and Android: a list row's control bound to its loop variable
+    (`checked={item.done}`, `value={item.name}`, `src={item.url}`) renders the
+    row's value. The bare read was treated as a state key named `item.done`;
+    the clients now leave row-scoped bindings to the core.
 *   The core marks each binding that reads a list row's variables
     (`StateBinding.reads_row_scope`). iOS renders the core's value for those
     instead of evaluating them without the row, so a loop variable that shares
