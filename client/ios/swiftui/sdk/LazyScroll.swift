@@ -799,7 +799,8 @@ struct LazyScrollContent: View {
       scroll: scroll, vp: context.vp, viewportState: context.viewportState
     ) {
       fireScrollEndReached(
-        onEnd: onEnd, isLoadingKey: isLoadingKey, nodeId: scrollNodeId, context: context)
+        scroll: scroll, onEnd: onEnd, isLoadingKey: isLoadingKey, nodeId: scrollNodeId,
+        context: context)
     }
   }
 

@@ -1210,6 +1210,32 @@ final class LazyScrollTests: XCTestCase {
     XCTAssertTrue(waitForEnd(eagerStore, eager.host, seconds: 3), "flag off fires at mount")
   }
 
+  /// The typed `onEndReached` action, which is what the compilers and the core emit (the
+  /// `scroll_on_end_reached` string is deprecated and no longer written), fires at the end too.
+  func testTypedEndReachedActionFiresAtTheEnd() throws {
+    ScrollProxyRegistry.shared.clear()
+    defer { ScrollProxyRegistry.shared.clear() }
+    var root = scroll([wrapper(boxes(60, height: 100))])
+    var action = Aetherux_Protocol_Action()
+    action.trigger = "onEndReached"
+    action.scriptPayload = "Aether.write('ended', 'yes');"
+    root.actions = [action]
+    let stateStore = StateStore()
+    let page = try mount(root, stateStore: stateStore)
+    defer { page.tearDown() }
+    let early = Date().addingTimeInterval(1)
+    while Date() < early, stateStore.getState(key: "ended") != "yes" {
+      page.host.settle(0.05)
+    }
+    XCTAssertNil(stateStore.getState(key: "ended"), "fired before the end")
+    XCTAssertTrue(ScrollProxyRegistry.shared.scroll(for: "page", to: "item_59", anchor: .bottom))
+    let deadline = Date().addingTimeInterval(3)
+    while Date() < deadline, stateStore.getState(key: "ended") != "yes" {
+      page.host.settle(0.05)
+    }
+    XCTAssertEqual(stateStore.getState(key: "ended"), "yes", "the typed action did not fire")
+  }
+
   /// Scroll-linked state of an RTL horizontal scroll view (STATE_SEMANTICS.md §13): 0 at rest on
   /// the leading edge, the extent at the far end and half of it halfway, however SwiftUI orients
   /// the underlying scroll view's `contentOffset`.

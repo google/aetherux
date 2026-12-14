@@ -546,7 +546,7 @@ internal func renderAetherScrollViewNode(
   let spacingVal = node.gapCgFloat(vp: vp, viewportState: context.viewportState) ?? 0.0
 
   let isVirtualized = node.scrollVirtualized(vp: vp)
-  let onEnd = node.scrollOnEndReachedStr(vp: vp)
+  let onEnd = scrollEndHandler(node, vp: vp)
   let threshold = node.scrollEndReachedThresholdVal(vp: vp) ?? 0.8
   let isLoadingKey = node.scrollIsLoadingKeyStr(vp: vp)
 
@@ -592,7 +592,7 @@ internal func renderAetherScrollViewNode(
   let triggerScrollEnd = {
     ScrollEndGate.shared.reachedEnd(scroll: node, vp: vp, viewportState: context.viewportState) {
       fireScrollEndReached(
-        onEnd: onEnd, isLoadingKey: isLoadingKey, nodeId: nodeId, context: context)
+        scroll: node, onEnd: onEnd, isLoadingKey: isLoadingKey, nodeId: nodeId, context: context)
     }
   }
 
@@ -870,15 +870,42 @@ private struct ScrollTargetRegistration: View {
   }
 }
 
-/// Runs a scroll view's `scroll_on_end_reached` action unless it has none or its
-/// `scroll_is_loading_key` state reads `"true"`.
+/// What `scrollEndHandler` returns for a typed `onEndReached` action.
+let scrollEndActionMarker = "\u{1}onEndReached"
+
+/// Non-nil when the scroll view has an end-reached handler: `scrollEndActionMarker` for the
+/// typed `onEndReached` action the compilers emit (as Android and Flutter read it), else the
+/// deprecated `scroll_on_end_reached` script.
+func scrollEndHandler(_ node: UpbNode, vp: Int64) -> String? {
+  if node.protoAction(forTrigger: "onEndReached", vp: vp) != nil { return scrollEndActionMarker }
+  return node.scrollOnEndReachedStr(vp: vp)
+}
+
+/// Runs a scroll view's end-reached handler unless it has none or its `scroll_is_loading_key`
+/// state reads `"true"`: the typed `onEndReached` action through `handleProtoAction` (its row
+/// scope, debounce and `once` apply), or the deprecated `scroll_on_end_reached` script.
 internal func fireScrollEndReached(
-  onEnd: String?, isLoadingKey: String?, nodeId: String, context: SwiftUIComponentContext
+  scroll: UpbNode, onEnd: String?, isLoadingKey: String?, nodeId: String,
+  context: SwiftUIComponentContext
 ) {
   guard let onEndAction = onEnd, !onEndAction.isEmpty else { return }
   let isLoading =
     isLoadingKey.flatMap { context.stateStore.getState(key: $0) == "true" } ?? false
   if !isLoading {
+    if let action = scroll.protoAction(forTrigger: "onEndReached", vp: context.vp) {
+      handleProtoAction(
+        action,
+        stateStore: context.stateStore,
+        navigationListener: context.navigationListener,
+        layoutCache: context.layoutCache,
+        namespace: context.activeNamespace,
+        trust: context.resolvedTrust,
+        actionKey: "\(nodeId):onEndReached",
+        scheduler: context.scheduler
+      )
+      return
+    }
+    guard onEndAction != scrollEndActionMarker else { return }
     RuntimeEnv.shared.logger.debug(
       "Scroll threshold reached; triggering end action \(onEndAction, privacy: .private)")
     runScriptPayload(
