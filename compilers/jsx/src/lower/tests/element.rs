@@ -753,3 +753,63 @@ fn test_adaptive_control_placement_slots_lowering() {
     assert_eq!(first_btn.id().to_str().unwrap(), "btn_cancel");
     assert_eq!(second_btn.id().to_str().unwrap(), "btn_confirm");
 }
+
+#[test]
+fn dialog_on_open_change_and_on_close_lower_as_actions() {
+    let tsx = r#"
+        export default function App() {
+            const [selected, setSelected] = useState("a");
+            const [closed, setClosed] = useState(false);
+            const [drawerOpen, setDrawerOpen] = useState(true);
+            return (
+                <Box id="root">
+                    <Dialog
+                        id="dlg"
+                        open={selected !== ""}
+                        onOpenChange={(open) => { if (!open) setSelected(""); }}
+                        onClose={() => setClosed(true)}
+                    >
+                        <Text>Hi</Text>
+                    </Dialog>
+                    <Drawer id="drw" open={drawerOpen} onOpenChange={setDrawerOpen}>
+                        <Text>Nav</Text>
+                    </Drawer>
+                </Box>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).expect("compiles");
+    let screen = UIScreen::parse(&pb).expect("parse");
+    let root = screen.root();
+    let dlg = root.children().get(0).unwrap();
+    let on_open = dlg
+        .actions()
+        .iter()
+        .find(|a| a.trigger().to_str() == Ok("onOpenChange"))
+        .expect("onOpenChange action");
+    assert_eq!(on_open.commands().len(), 1);
+    let open_cmd = on_open.commands().get(0).unwrap();
+    assert_eq!(open_cmd.r#type(), CommandType::SetState);
+    assert_eq!(open_cmd.set_state_params().key().to_str(), Ok("selected"));
+    // `if (!open) setSelected("")` folds to a conditional SetState reading `$event.value`.
+    let val_expr = open_cmd.set_state_params().value_expr();
+    assert!(format!("{val_expr:?}").contains("$event.value"), "got {val_expr:?}");
+
+    let on_close = dlg
+        .actions()
+        .iter()
+        .find(|a| a.trigger().to_str() == Ok("onClose"))
+        .expect("onClose action");
+    assert_eq!(on_close.commands().len(), 1);
+    assert_eq!(on_close.commands().get(0).unwrap().r#type(), CommandType::SetState);
+
+    let drw = root.children().get(1).unwrap();
+    let drw_open = drw
+        .actions()
+        .iter()
+        .find(|a| a.trigger().to_str() == Ok("onOpenChange"))
+        .expect("drawer onOpenChange action");
+    let cmd = drw_open.commands().get(0).unwrap();
+    assert_eq!(cmd.r#type(), CommandType::SetState);
+    assert_eq!(cmd.set_state_params().key().to_str(), Ok("drawerOpen"));
+}

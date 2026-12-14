@@ -1534,20 +1534,25 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
         )
         .build()
     val (dlgVp, dlgNode) = arenaNode(dismissDlg, "dlg_cb")
-    val dlgCtx =
-      com.google.aetherux.render.ComposeComponentContext(
-        stateStore = stateStore,
-        viewportState = null,
-      )
-    assertThat(
-        com.google.aetherux.render.dispatchAndroidOverlayDismissActions(
-          node = dlgNode,
-          vp = dlgVp,
-          context = dlgCtx,
-          coroutineScope = scope,
+    com.google.aetherux.render.AetherHostState().use { dlgVpState ->
+      val dlgCtx =
+        com.google.aetherux.render.ComposeComponentContext(
+          viewportState = dlgVpState,
+          stateStore = stateStore,
+          scope = scope,
+          layoutCache = null,
+          navigationListener = null,
         )
-      )
-      .isTrue()
+      assertThat(
+          com.google.aetherux.render.dispatchAndroidOverlayDismissActions(
+            node = dlgNode,
+            vp = dlgVp,
+            context = dlgCtx,
+            coroutineScope = scope,
+          )
+        )
+        .isTrue()
+    }
     assertThat(stateStore.getState("seenOpen")).isEqualTo("false")
     assertThat(stateStore.getState("closed")).isEqualTo("yes")
 

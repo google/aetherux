@@ -823,9 +823,8 @@ impl<'a> Lowerer<'a> {
             // A collapsing top app bar over the scroll view that follows it (§13): a box whose
             // config the attributes fill (`lower_collapsing_header_attribute`).
             "CollapsingHeader" => {
-                node.collapsing_header_mut().set_variant(
-                    layout_rust_proto::CollapsingHeaderVariant::Unspecified,
-                );
+                node.collapsing_header_mut()
+                    .set_variant(layout_rust_proto::CollapsingHeaderVariant::Unspecified);
                 NodeType::Box
             }
             "Svg" | "svg" => NodeType::Svg,

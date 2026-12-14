@@ -146,11 +146,7 @@ fn test_ternary_of_filters_over_spread_copies_is_one_predicate() {
         CompilerProfile::Parity,
     )
     .unwrap_or_else(|e| panic!("{e:?}: {:?}", sink.diagnostics()));
-    assert!(
-        !sink.diagnostics().iter().any(|d| d.code == "AE1044"),
-        "{:?}",
-        sink.diagnostics()
-    );
+    assert!(!sink.diagnostics().iter().any(|d| d.code == "AE1044"), "{:?}", sink.diagnostics());
     let screen = UIScreen::parse(&bytes).expect("Protobuf parse failed");
     let each = screen.root().children().get(0).unwrap();
     assert_eq!(each.repeater().items_state_key().to_str().unwrap(), "flights");
@@ -193,14 +189,13 @@ fn test_repeater_over_state_filtered_constant_is_computed_whole() {
 /// A constant list concatenated with state renders through a repeater over the computed list.
 #[test]
 fn test_unrollable_constant_lists_with_inline_callbacks_render_computed() {
-    for tsx in [
-        r#"
+    for tsx in [r#"
         const ITEMS = ['a', 'b'];
         export default function D() {
             const [more] = useState(['c']);
             return (<VStack>{ITEMS.concat(more).map(x => <Text key={x}>{x}</Text>)}</VStack>);
-        }"#,
-    ] {
+        }"#]
+    {
         let pb_bytes = compile_str(tsx).unwrap_or_else(|e| panic!("{e:?}"));
         let screen = UIScreen::parse(&pb_bytes).expect("Protobuf parse failed");
         let each = screen.root().children().get(0).unwrap();

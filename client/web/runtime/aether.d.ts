@@ -430,6 +430,7 @@ declare module 'aether' {
     dismissible?: boolean;
     size?: ComponentSize;
     onClose?: any;
+    onOpenChange?: (open: boolean) => void;
     style?: any;
     className?: string;
     children?: any;
@@ -3104,12 +3105,14 @@ declare namespace JSX {
       [attr: string]: any;
     };
     Dialog: {
+      open?: boolean;
       visibleKey?: string;
       modal?: boolean;
       backdropBlur?: number | boolean;
       dismissible?: boolean;
       size?: ComponentSize;
       onClose?: any;
+      onOpenChange?: (open: boolean) => void;
       style?: any;
       className?: string;
       children?: any;

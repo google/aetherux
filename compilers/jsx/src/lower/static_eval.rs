@@ -199,8 +199,7 @@ impl<'a> Lowerer<'a> {
     ) -> Option<Vec<Bound<'a>>> {
         const MAX_LEN: isize = 1000;
         let mem = call.callee.as_member_expression()?;
-        let is_array_ident =
-            |e: &Expression<'_>| matches!(e.get_inner_expression(), Expression::Identifier(id) if id.name == "Array");
+        let is_array_ident = |e: &Expression<'_>| matches!(e.get_inner_expression(), Expression::Identifier(id) if id.name == "Array");
         let bound = |n: f64| Bound { value: BoundValue::Number(n), view };
         match mem.static_property_name()? {
             "from" if is_array_ident(mem.object()) && (1..=2).contains(&call.arguments.len()) => {
@@ -222,7 +221,9 @@ impl<'a> Lowerer<'a> {
                     return None;
                 }
                 let Some(mapper) = call.arguments.get(1) else {
-                    return Some((0..len).map(|_| Bound { value: BoundValue::Null, view }).collect());
+                    return Some(
+                        (0..len).map(|_| Bound { value: BoundValue::Null, view }).collect(),
+                    );
                 };
                 let Expression::ArrowFunctionExpression(arrow) =
                     mapper.as_expression()?.get_inner_expression()
@@ -239,7 +240,9 @@ impl<'a> Lowerer<'a> {
                     return None;
                 }
                 (0..len)
-                    .map(|i| self.fold_index_expr(body, index_name, i, view).map(|v| bound(v as f64)))
+                    .map(|i| {
+                        self.fold_index_expr(body, index_name, i, view).map(|v| bound(v as f64))
+                    })
                     .collect()
             }
             "keys" if call.arguments.is_empty() => {
@@ -249,7 +252,8 @@ impl<'a> Lowerer<'a> {
                 if !is_array_ident(&inner.callee) || inner.arguments.len() != 1 {
                     return None;
                 }
-                let len = self.extract_static_int_in(inner.arguments[0].as_expression()?, view)?.max(0);
+                let len =
+                    self.extract_static_int_in(inner.arguments[0].as_expression()?, view)?.max(0);
                 (len <= MAX_LEN).then(|| (0..len).map(|i| bound(i as f64)).collect())
             }
             _ => None,

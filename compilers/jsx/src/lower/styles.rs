@@ -1386,7 +1386,9 @@ impl<'a> Lowerer<'a> {
         // A branch that is itself a condition (`a ? x : b ? y : z`, which a multi-case `switch`
         // in a style helper folds to) is a tree: each key binds a nested ternary over its leaves.
         let is_nested = |e: Option<&'a Expression<'a>>| {
-            e.is_some_and(|e| matches!(e.get_inner_expression(), Expression::ConditionalExpression(_)))
+            e.is_some_and(|e| {
+                matches!(e.get_inner_expression(), Expression::ConditionalExpression(_))
+            })
         };
         if is_nested(then) || is_nested(otherwise) {
             let mut keys: Vec<&'a str> = Vec::new();
@@ -1399,7 +1401,8 @@ impl<'a> Lowerer<'a> {
             let test_ast = self.to_proto_cel(test);
             for key in keys {
                 let then_ast = self.conditional_style_key_cel(node.as_view(), key, then, scope);
-                let else_ast = self.conditional_style_key_cel(node.as_view(), key, otherwise, scope);
+                let else_ast =
+                    self.conditional_style_key_cel(node.as_view(), key, otherwise, scope);
                 let ast = cel_ternary(test_ast.clone(), then_ast, else_ast);
                 self.bind_style(node, key, ast, operand.span(), scope);
             }
@@ -1469,10 +1472,15 @@ impl<'a> Lowerer<'a> {
         branch: Option<&'a Expression<'a>>,
         scope: &StyleScope<'a>,
     ) -> ProtoExpr {
-        if let Some(Expression::ConditionalExpression(c)) = branch.map(|b| b.get_inner_expression()) {
+        if let Some(Expression::ConditionalExpression(c)) = branch.map(|b| b.get_inner_expression())
+        {
             match self.static_truthiness(&c.test) {
-                Some(true) => return self.conditional_style_key_cel(node, key, Some(&c.consequent), scope),
-                Some(false) => return self.conditional_style_key_cel(node, key, Some(&c.alternate), scope),
+                Some(true) => {
+                    return self.conditional_style_key_cel(node, key, Some(&c.consequent), scope)
+                }
+                Some(false) => {
+                    return self.conditional_style_key_cel(node, key, Some(&c.alternate), scope)
+                }
                 None => {
                     let test = self.to_proto_cel(&c.test);
                     let t = self.conditional_style_key_cel(node, key, Some(&c.consequent), scope);
@@ -2301,7 +2309,10 @@ impl<'a> Lowerer<'a> {
     /// React, `style={style}` / `...style` with no `style` prop contributes no style.
     fn is_unpassed_prop_in(&self, expr: &Expression<'a>, view: View) -> bool {
         let Expression::Identifier(ident) = expr.get_inner_expression() else { return false };
-        matches!(self.bound_in(ident.name.as_str(), view), Some(Bound { value: BoundValue::Null, .. }))
+        matches!(
+            self.bound_in(ident.name.as_str(), view),
+            Some(Bound { value: BoundValue::Null, .. })
+        )
     }
 
     /// Records a style operand the compiler cannot take apart -- neither an

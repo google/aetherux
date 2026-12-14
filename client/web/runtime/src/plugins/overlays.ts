@@ -296,7 +296,7 @@ export function dismissAllOverlays(): void {
 
       const visKey = el.getAttribute(AE.ATTR_SHOW);
       const win = typeof window !== 'undefined' ? (window as any) : null;
-      if (visKey) {
+      if (isVisibilityStateKey(visKey)) {
         if (win?.Aether?.state) {
           win.Aether.state[visKey] = false;
         } else if (win?.Aether?.applyStateUpdate) {
@@ -686,18 +686,26 @@ function fireDismissHandlers(el: HTMLElement): boolean {
  */
 function requestDismissDialog(dialog: HTMLDialogElement): void {
   const visKey = dialog.getAttribute(AE.ATTR_SHOW);
-  const handled = fireDismissHandlers(dialog);
-  if (handled && !isVisibilityStateKey(visKey)) {
+  const keyed = isVisibilityStateKey(visKey);
+  const handled = hasDismissHandlers(dialog);
+  if (handled && !keyed) {
+    fireDismissHandlers(dialog);
     return;
   }
+  // Close and write the default key before running handlers so a handler's own
+  // state write (e.g. vetoing close) wins.
   closeDialogElement(dialog);
+  if (handled) {
+    fireDismissHandlers(dialog);
+  }
 }
 
 function requestDismissDrawer(drawer: HTMLElement): void {
   const win = typeof window !== 'undefined' ? (window as any) : null;
   const visKey = drawer.getAttribute(AE.ATTR_SHOW);
-  const handled = fireDismissHandlers(drawer);
-  if (isVisibilityStateKey(visKey)) {
+  const keyed = isVisibilityStateKey(visKey);
+  const handled = hasDismissHandlers(drawer);
+  if (keyed) {
     if (win?.Aether?.state) {
       win.Aether.state[visKey] = false;
     } else if (win?.Aether?.applyStateUpdate) {
@@ -705,6 +713,9 @@ function requestDismissDrawer(drawer: HTMLElement): void {
     }
   } else if (!handled) {
     drawer.style.display = 'none';
+  }
+  if (handled) {
+    fireDismissHandlers(drawer);
   }
 }
 
@@ -979,18 +990,10 @@ export function initOverlayListeners(): void {
         e.preventDefault();
         return;
       }
-      const visKey = dialog.getAttribute(AE.ATTR_SHOW);
-      const keyed = isVisibilityStateKey(visKey);
-      if (!keyed && hasDismissHandlers(dialog)) {
-        e.preventDefault();
-        fireDismissHandlers(dialog);
-        return;
-      }
-      if (keyed && win.Aether?.state) {
-        win.Aether.state[visKey] = false;
-      }
-      fireDismissHandlers(dialog);
-      notifyDialogState(dialog);
+      // Prevent the browser's unconditional close so controlled overlays (and
+      // keyed overlays whose handler vetoes close) stay in sync with state.
+      e.preventDefault();
+      requestDismissDialog(dialog);
     }
   };
   document.addEventListener('cancel', handleDialogCancel, {capture: true});

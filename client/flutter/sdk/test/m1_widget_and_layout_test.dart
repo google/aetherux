@@ -637,7 +637,7 @@ void main() {
           'screen_id': 'controlled_dialog_screen',
           'initial_state': <String, Object?>{
             'selected': 'item1',
-            'allowClose': 'false',
+            'allowClose': 'no',
             'seenOpen': '',
           },
           'root': <String, Object?>{
@@ -652,10 +652,10 @@ void main() {
                     'key': 'open',
                     'ast': <String, Object?>{
                       'call': <String, Object?>{
-                        'fn': '_!=_',
+                        'function': '_!=_',
                         'args': <Object?>[
                           <String, Object?>{'ident': 'selected'},
-                          <String, Object?>{'string': ''},
+                          <String, Object?>{'const': ''},
                         ],
                       },
                     },
@@ -666,7 +666,7 @@ void main() {
                     'trigger': 'onOpenChange',
                     'commands': <Object?>[
                       <String, Object?>{
-                        'type': 'SET_STATE',
+                        'kind': 'set_state',
                         'key': 'seenOpen',
                         'value_expr': <String, Object?>{
                           'ident': r'$event.value',
@@ -678,23 +678,26 @@ void main() {
                     'trigger': 'onClose',
                     'commands': <Object?>[
                       <String, Object?>{
-                        'type': 'CONDITIONAL',
-                        'condition': <String, Object?>{
+                        'kind': 'set_state',
+                        'key': 'selected',
+                        'value_expr': <String, Object?>{
                           'call': <String, Object?>{
-                            'fn': '_==_',
+                            'function': '_?_:_',
                             'args': <Object?>[
-                              <String, Object?>{'ident': 'allowClose'},
-                              <String, Object?>{'string': 'true'},
+                              <String, Object?>{
+                                'call': <String, Object?>{
+                                  'function': '_==_',
+                                  'args': <Object?>[
+                                    <String, Object?>{'ident': 'allowClose'},
+                                    <String, Object?>{'const': 'yes'},
+                                  ],
+                                },
+                              },
+                              <String, Object?>{'const': ''},
+                              <String, Object?>{'ident': 'selected'},
                             ],
                           },
                         },
-                        'then': <Object?>[
-                          <String, Object?>{
-                            'type': 'SET_STATE',
-                            'key': 'selected',
-                            'value': '',
-                          },
-                        ],
                       },
                     ],
                   },
@@ -727,7 +730,7 @@ void main() {
         expect(dialogText, findsOneWidget);
 
         // When the handler clears `selected`, the dialog closes via the expression.
-        controller.stateStore.setString('allowClose', 'true');
+        controller.stateStore.setString('allowClose', 'yes');
         await tester.pump();
         await tester.tapAt(viewportTopLeft + const Offset(8, 8));
         await tester.pump();

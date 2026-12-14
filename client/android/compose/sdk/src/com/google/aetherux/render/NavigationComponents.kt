@@ -467,8 +467,26 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     val dismissEngine = if (env != null) env.engine else LocalEngine.current
     val dismissActivePath = env?.activePath ?: LocalActivePath.current
 
+    val hasDismissHandlers = hasAndroidOverlayDismissActions(node, vp, context)
+    val isControlledValueDialog = hasDismissHandlers && stateKey.isNullOrEmpty() && valueOpen
     val requestClose: () -> Unit = {
-      val handled =
+      if (!isControlledValueDialog) {
+        if (node.id.isNotEmpty()) {
+          OpenDialogStack.onClose(node.id)
+        }
+        if (valueOpen) {
+          dismissedValueOpen.value = true
+        }
+        // Write default close state before handlers run so a handler's own state write wins.
+        if (!stateKey.isNullOrEmpty()) {
+          context.writeControlState(stateKey, "false")
+        } else if (node.id.isNotEmpty()) {
+          context.stateStore.setState("modal.${node.id}.open", "false")
+          context.stateStore.setState("dialog.${node.id}.open", "false")
+          context.stateStore.setState("${node.id}_visible", "false")
+        }
+      }
+      if (hasDismissHandlers) {
         dispatchAndroidOverlayDismissActions(
           node = node,
           vp = vp,
@@ -480,22 +498,6 @@ internal fun ComponentRegistry.registerNavigationComponents() {
           engine = dismissEngine,
           activePath = dismissActivePath,
         )
-      if (!handled || !stateKey.isNullOrEmpty() || !valueOpen) {
-        if (node.id.isNotEmpty()) {
-          OpenDialogStack.onClose(node.id)
-        }
-      }
-      // On a value-driven dialog with `onOpenChange`/`onClose`, let the handler's state
-      // update drive closing (controlled semantics); without one, close locally.
-      if (!handled && valueOpen) {
-        dismissedValueOpen.value = true
-      }
-      if (!stateKey.isNullOrEmpty()) {
-        context.writeControlState(stateKey, "false")
-      } else if (node.id.isNotEmpty()) {
-        context.stateStore.setState("modal.${node.id}.open", "false")
-        context.stateStore.setState("dialog.${node.id}.open", "false")
-        context.stateStore.setState("${node.id}_visible", "false")
       }
     }
 
@@ -536,7 +538,20 @@ internal fun ComponentRegistry.registerNavigationComponents() {
           androidx.compose.material3.rememberModalBottomSheetState(
             skipPartiallyExpanded = skipPartiallyExpanded,
             confirmValueChange = { targetValue ->
-              isDismissible || targetValue != androidx.compose.material3.SheetValue.Hidden
+              if (targetValue == androidx.compose.material3.SheetValue.Hidden) {
+                if (!isDismissible) {
+                  false
+                } else if (isControlledValueDialog) {
+                  // Controlled sheet: run the handler and let state drive hiding, so the sheet
+                  // stays visible if the handler declines to close.
+                  requestClose()
+                  false
+                } else {
+                  true
+                }
+              } else {
+                true
+              }
             },
           )
         val resolvedScrimColor =
@@ -899,8 +914,14 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     val dismissEngine = if (env != null) env.engine else LocalEngine.current
     val dismissActivePath = env?.activePath ?: LocalActivePath.current
 
+    val hasDrawerDismissHandlers = hasAndroidOverlayDismissActions(node, vp, context)
     val dismissDrawer: () -> Unit = {
-      val handled =
+      if (!stateKey.isNullOrEmpty()) {
+        context.writeControlState(stateKey, "false")
+      } else if (!hasDrawerDismissHandlers && valueOpen) {
+        dismissedValueOpen.value = true
+      }
+      if (hasDrawerDismissHandlers) {
         dispatchAndroidOverlayDismissActions(
           node = node,
           vp = vp,
@@ -912,10 +933,6 @@ internal fun ComponentRegistry.registerNavigationComponents() {
           engine = dismissEngine,
           activePath = dismissActivePath,
         )
-      if (!stateKey.isNullOrEmpty()) {
-        context.writeControlState(stateKey, "false")
-      } else if (!handled && valueOpen) {
-        dismissedValueOpen.value = true
       }
     }
 
@@ -1250,6 +1267,15 @@ private fun isAndroidPrimaryDialogButton(node: UpbNode, vp: Long): Boolean {
  * `$event = { value: false, open: false }`. Returns `true` when at least one dismiss handler is
  * declared on [node].
  */
+/** Whether [node] declares an `onOpenChange` or `onClose` dismiss handler. */
+internal fun hasAndroidOverlayDismissActions(
+  node: UpbNode,
+  vp: Long,
+  context: ComposeComponentContext,
+): Boolean =
+  node.hasActionTrigger(vp, "onOpenChange", viewportState = context.viewportState) ||
+    node.hasActionTrigger(vp, "onClose", viewportState = context.viewportState)
+
 internal fun dispatchAndroidOverlayDismissActions(
   node: UpbNode,
   vp: Long,

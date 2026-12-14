@@ -568,6 +568,25 @@ impl<'a> Lowerer<'a> {
         })
     }
 
+    /// A bare state setter on `onOpenChange={setIsOpen}` lowers directly to
+    /// `SetState(key, $event.value)` so lean routes do not need scripting.
+    pub(super) fn open_change_bare_setter_commands(&self, name: &str) -> Option<Vec<Command>> {
+        if !self.walk.open_change_trigger {
+            return None;
+        }
+        let key = self.setter_key_named(name)?;
+        if self.state.repeater_scoped.contains_key(key) {
+            return None;
+        }
+        let mut cmd = Command::new();
+        cmd.set_type(CommandType::SetState);
+        let mut sp = SetStateParams::new();
+        sp.set_key(key);
+        sp.set_value_expr(crate::expr::lower::ident_expr("$event.value"));
+        cmd.set_set_state_params(sp);
+        Some(vec![cmd])
+    }
+
     /// The payload of a handler: its typed commands when the whole handler
     /// lowers (the lowering is all-or-nothing per handler), otherwise its
     /// script when scripting is on. `None`, with the diagnostic, for a
@@ -590,6 +609,10 @@ impl<'a> Lowerer<'a> {
         let cmds = if typed_tier {
             let outer_enter =
                 std::mem::replace(&mut self.walk.enter_key_trigger, canonical_name == "onKeyDown");
+            let outer_open_change = std::mem::replace(
+                &mut self.walk.open_change_trigger,
+                canonical_name == "onOpenChange",
+            );
             let outer_root = std::mem::replace(
                 &mut self.walk.event_root,
                 event_root_for_trigger(canonical_name),
@@ -598,6 +621,7 @@ impl<'a> Lowerer<'a> {
             let outer_tail = std::mem::replace(&mut self.walk.handler_tail, true);
             let cmds = self.within_view(view, |this| this.jsx_expr_to_typed_commands(expr));
             self.walk.handler_tail = outer_tail;
+            self.walk.open_change_trigger = outer_open_change;
             self.walk.enter_key_trigger = outer_enter;
             self.walk.event_root = outer_root;
             cmds

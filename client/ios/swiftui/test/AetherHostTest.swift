@@ -1297,7 +1297,7 @@ class AetherHostTests: XCTestCase {
     var setClosedCmd = Aetherux_Protocol_Command()
     setClosedCmd.type = .setState
     setClosedCmd.setStateParams.key = "closed"
-    setClosedCmd.setStateParams.value = "yes"
+    setClosedCmd.setStateParams.value.stringValue = "yes"
     onClose.commands = [setClosedCmd]
 
     dlg.actions = [onOpenChange, onClose]
