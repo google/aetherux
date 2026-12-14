@@ -862,8 +862,8 @@ pub(crate) fn escape_js_string(s: &str) -> String {
 pub fn row_scope_prelude(row_scope: &[u8]) -> String {
     #[rustfmt::skip]
     const RESERVED: &[&str] = &[
-        "event", "Aether", "arguments", "eval", "await", "break", "case", "catch", "class",
-        "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export",
+        "event", "Aether", "globalThis", "arguments", "eval", "await", "break", "case", "catch",
+        "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export",
         "extends", "false", "finally", "for", "function", "if", "implements", "import", "in",
         "instanceof", "interface", "let", "new", "null", "package", "private", "protected",
         "public", "return", "static", "super", "switch", "this", "throw", "true", "try",
@@ -896,12 +896,26 @@ pub fn row_scope_prelude(row_scope: &[u8]) -> String {
     out
 }
 
-/// Copies `$event` onto the wrapper's DOM-shaped `event` stub.
-const EVENT_FROM_PAYLOAD: &str = "  if ($event && typeof $event === 'object') {
-    Object.assign(event, $event);
+/// Puts `$event` where handlers read it: onto the wrapper's DOM-shaped `event`
+/// stub (fields copied, `value` / `checked` also on `target` and
+/// `currentTarget`, the stub's own `target`, `currentTarget` and no-op methods
+/// kept) and on `Aether.$event`, which value callbacks read
+/// (`(text) => ...` lowers to `Aether?.$event?.value`). The realm's `Aether` is
+/// frozen, so the script sees a wrapper-local `Aether` whose prototype is the
+/// real one: the payload exists only for that script. Uses no globals besides
+/// `globalThis`, so a row variable named `Object` doesn't break it.
+const EVENT_FROM_PAYLOAD: &str = "  const Aether = { __proto__: globalThis.Aether, $event: $event };
+  if ($event && typeof $event === 'object') {
+    for (const k in $event) {
+      if (k !== 'target' && k !== 'currentTarget' && k !== 'preventDefault' && k !== 'stopPropagation') {
+        event[k] = $event[k];
+      }
+    }
     for (const t of [event.target, event.currentTarget]) {
-      if ('value' in $event) t.value = $event.value;
-      if ('checked' in $event) t.checked = $event.checked;
+      if (t && typeof t === 'object') {
+        if ('value' in $event) t.value = $event.value;
+        if ('checked' in $event) t.checked = $event.checked;
+      }
     }
   }
 ";
