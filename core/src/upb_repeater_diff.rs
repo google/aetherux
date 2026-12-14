@@ -203,9 +203,11 @@ pub(crate) fn try_update_repeater_node_in_place(
                     }
                 }
             }
-            if val != ast_evaluator::EvaluatedValue::Null {
+            // A null `open` closes rather than keeping the previous value.
+            if val != ast_evaluator::EvaluatedValue::Null || sb.attr_name.as_str() == "open" {
                 binding_phase_list.push((sb.attr_name.as_str(), sb.phases));
                 let val_str = match val {
+                    ast_evaluator::EvaluatedValue::Null => "false".to_string(),
                     ast_evaluator::EvaluatedValue::Array(_)
                     | ast_evaluator::EvaluatedValue::Object(_) => val.to_state_string(),
                     other => other.coerce_to_string(),

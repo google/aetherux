@@ -1227,9 +1227,6 @@ class AetherHostTests: XCTestCase {
     withExtendedLifetime(viewportState) {}
   }
 
-  /// Like ``withArenaScreen(_:_:_:)``, but also hands back the `SwiftUIComponentContext` a
-  /// registry builder receives, so a test can drive a widget's real change handler with the same
-  /// inputs the gesture gives it.
   /// A dialog's `open` as a literal or an expression is a value on the visible key; a bare
   /// state key (`open={isOpen}`) stays a two-way key.
   func testDialogOpenLiteralAndExpressionAreValues() {
@@ -1278,6 +1275,27 @@ class AetherHostTests: XCTestCase {
       XCTAssertEqual(vis.stateKey, "isOpen", "a dismiss still writes the state key")
     }
 
+    // A two-way drawer: the core leaves its dialog key empty, so the drawer key is read.
+    withArenaControl(
+      {
+        var d = Aetherux_Protocol_UINode()
+        d.id = "drw"
+        d.type = .drawer
+        d.drawerVisibleKey = "isOpen"
+        d.stateBindings = [openBinding(ident("isOpen"))]
+        var root = Aetherux_Protocol_UINode()
+        root.id = "root"
+        root.type = .box
+        root.children = [d]
+        return root
+      }(), "drw"
+    ) { node, vp, store, ctx in
+      store.setState(key: "isOpen", value: "true")
+      let vis = resolveVisibilityBinding(node: node, context: ctx, vp: vp) { nil }
+      XCTAssertTrue(vis.isOpen)
+      XCTAssertEqual(vis.stateKey, "isOpen", "a dismiss writes the drawer's state key")
+    }
+
     for (b, expected) in [(true, true), (false, false)] {
       var and = Google_Api_Expr_V1alpha1_Expr()
       and.callExpr.function = "_&&_"
@@ -1310,6 +1328,9 @@ class AetherHostTests: XCTestCase {
     }
   }
 
+  /// Like ``withArenaScreen(_:_:_:)``, but also hands back the `SwiftUIComponentContext` a
+  /// registry builder receives, so a test can drive a widget's real change handler with the same
+  /// inputs the gesture gives it.
   func withArenaControl(
     _ root: Aetherux_Protocol_UINode,
     _ nodeId: String,

@@ -2210,15 +2210,33 @@ mod tests {
         keyed.set_type(layout_proto::NodeType::Dialog);
         keyed.set_dialog_visible_key("isOpen");
         keyed.state_bindings_mut().push(open_binding(ident("isOpen")));
+        let mut keyed_drawer = layout_proto::UINode::new();
+        keyed_drawer.set_id("keyed_drawer");
+        keyed_drawer.set_type(layout_proto::NodeType::Drawer);
+        keyed_drawer.set_drawer_visible_key("isOpen");
+        keyed_drawer.state_bindings_mut().push(open_binding(ident("isOpen")));
+        let mut empty_dialog = layout_proto::UINode::new();
+        empty_dialog.set_id("empty_dialog");
+        empty_dialog.set_type(layout_proto::NodeType::Dialog);
+        let mut and_label = crate::ProtoCall::new();
+        and_label.set_function("_&&_");
+        and_label.args_mut().push(ident("a"));
+        and_label.args_mut().push(ident("label"));
+        let mut and_label_expr = crate::ProtoExpr::new();
+        and_label_expr.set_call_expr(and_label);
+        empty_dialog.state_bindings_mut().push(open_binding(and_label_expr));
         root.children_mut().push(dialog);
         root.children_mut().push(drawer);
         root.children_mut().push(keyed);
+        root.children_mut().push(keyed_drawer);
+        root.children_mut().push(empty_dialog);
         screen.set_root(root);
 
         let store = Arc::new(StateStore::new());
         store.set_state("a".to_string(), "true".to_string());
         store.set_state("b".to_string(), "false".to_string());
         store.set_state("isOpen".to_string(), "true".to_string());
+        store.set_state("label".to_string(), "".to_string());
         let vp = AetherHostState::new();
         apply_serialized_layout(
             &screen.serialize().unwrap_or_default(),
@@ -2239,6 +2257,21 @@ mod tests {
             )
         };
         assert_eq!(keys(&vp), ("false".into(), "false".into(), "isOpen".into()));
+        {
+            let tree = vp.render_tree.load_full().unwrap();
+            let get = |id: &str| tree.node(tree.find_by_id(id)).unwrap();
+            let drawer = get("keyed_drawer");
+            assert_eq!(drawer.drawer_visible_key().to_str().unwrap(), "isOpen");
+            assert_eq!(
+                drawer.dialog_visible_key().to_str().unwrap(),
+                "",
+                "a drawer's dialog key stays empty, so clients read the drawer key"
+            );
+            assert_eq!(get("keyed_dialog").drawer_visible_key().to_str().unwrap(), "");
+            assert_eq!(get("expr_drawer").dialog_visible_key().to_str().unwrap(), "");
+            // `a && label` is "" (falsy), so the dialog is closed, not a bare `open`.
+            assert_eq!(get("empty_dialog").dialog_visible_key().to_str().unwrap(), "false");
+        }
 
         store.set_state("b".to_string(), "true".to_string());
         let changed: Vec<String> = store.poll_state_changes().into_iter().map(|c| c.key).collect();

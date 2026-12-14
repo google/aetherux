@@ -195,8 +195,9 @@ tagging.
     read the visible key as a state key's name, so they looked up a key named
     `"true"`, and an expression had no key at all. The core now writes the
     evaluated `open` value onto the visible key as `"true"`/`"false"`, and the
-    clients read that as the value. `open={isOpen}` still writes `isOpen` on
-    dismiss.
+    clients read that as the value. An empty or null result closes it, and a
+    targeted open command still opens it. `open={isOpen}` still writes `isOpen`
+    on dismiss.
 *   The core marks each binding that reads a list row's variables
     (`StateBinding.reads_row_scope`). iOS renders the core's value for those
     instead of evaluating them without the row, so a loop variable that shares

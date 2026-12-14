@@ -1145,24 +1145,35 @@ pub fn apply_attributes_to_proto_node(
     if let Some(opn) = attributes.get("open").or_else(|| attributes.get("detailsOpen")) {
         proto_node.set_details_open(opn == "true" || opn.is_empty());
         // A dialog or drawer whose `open` is an expression (`open={a && b}`) or a literal
-        // has no state key to read, so its visibility rides on the visible key as a
+        // has no state key to read, so its visibility rides on its own visible key as a
         // `"true"`/`"false"` literal. A two-way `open={isOpen}` keeps its key name.
-        if matches!(
-            proto_node.r#type(),
-            crate::layout_proto::NodeType::Dialog | crate::layout_proto::NodeType::Drawer
-        ) {
-            // JS truthiness, except that an empty value is the bare `open` attribute.
-            let closed = matches!(opn.as_str(), "false" | "0" | "null" | "undefined" | "NaN");
+        let node_type = proto_node.r#type();
+        let is_dialog = node_type == crate::layout_proto::NodeType::Dialog;
+        if is_dialog || node_type == crate::layout_proto::NodeType::Drawer {
+            let open_binding = proto_node
+                .state_bindings()
+                .iter()
+                .find(|b| aether_style_kv::effective_binding_key(*b) == "open")
+                .map(|b| b.reads_row_scope());
+            // JS truthiness. An empty value is falsy when it's an evaluated binding, and is
+            // the bare `open` attribute otherwise.
+            let closed = matches!(opn.as_str(), "false" | "0" | "null" | "undefined" | "NaN")
+                || opn.eq_ignore_ascii_case("false")
+                || (opn.is_empty() && open_binding.is_some());
             let literal = if closed { "false" } else { "true" };
-            if is_visibility_literal_or_empty(
-                proto_node.dialog_visible_key().to_str().unwrap_or(""),
-            ) {
-                proto_node.set_dialog_visible_key(literal);
-            }
-            if is_visibility_literal_or_empty(
-                proto_node.drawer_visible_key().to_str().unwrap_or(""),
-            ) {
-                proto_node.set_drawer_visible_key(literal);
+            // A row-local identifier (`({open}) => <Dialog open={open}/>`) lowers to a key
+            // named after the variable, which isn't a state key: replace it too.
+            let reads_row = open_binding == Some(true);
+            if is_dialog {
+                let key = proto_node.dialog_visible_key();
+                if reads_row || is_visibility_literal_or_empty(key.to_str().unwrap_or("")) {
+                    proto_node.set_dialog_visible_key(literal);
+                }
+            } else {
+                let key = proto_node.drawer_visible_key();
+                if reads_row || is_visibility_literal_or_empty(key.to_str().unwrap_or("")) {
+                    proto_node.set_drawer_visible_key(literal);
+                }
             }
         }
     }

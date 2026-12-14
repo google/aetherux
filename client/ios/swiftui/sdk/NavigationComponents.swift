@@ -436,8 +436,8 @@ func resolveVisibilityBinding(
   let typedKey = node.visibleKeyStr(vp: vp)
   if boundKey == nil, typedKey == "true" || typedKey == "false" {
     // A literal `open` or one the core evaluated from an expression (`open={a && b}`): the
-    // key holds the value, not a state key's name.
-    return VisibilityBinding(stateKey: nil, isOpen: typedKey == "true")
+    // key holds the value, not a state key's name. A targeted open command still opens it.
+    return VisibilityBinding(stateKey: nil, isOpen: typedKey == "true" || fallback() == "true")
   }
   let stateKey = boundKey ?? typedKey
 

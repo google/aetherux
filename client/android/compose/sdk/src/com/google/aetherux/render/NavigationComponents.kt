@@ -377,13 +377,17 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     val keyIsValue = literalVisible || node.visibilityReadsRowScope(vp)
     val stateKey: String? = if (keyIsValue) null else boundKey ?: node.visibleKeyStr(vp)
 
+    val commandOpen = context.stateStore.observeState("dialog.${node.id}.open").value
     val visibleStr =
-      if (keyIsValue) {
+      if (literalVisible) {
+        // A literal or core-evaluated `open`; a targeted open command still opens it.
+        if (node.visibleKeyStr(vp) == "true" || commandOpen == "true") "true" else "false"
+      } else if (keyIsValue) {
         if (isTruthyVisibility(node.visibleKeyStr(vp))) "true" else "false"
       } else if (!stateKey.isNullOrEmpty()) {
         context.observeControlState(stateKey).value ?: "false"
       } else {
-        context.stateStore.observeState("dialog.${node.id}.open").value
+        commandOpen
           ?: node.visibleStr(vp)
           ?: "false"
       }
