@@ -881,7 +881,10 @@ pub fn row_scope_prelude(row_scope: &[u8]) -> String {
             continue;
         }
         let json = value.to_json_value().to_string();
-        out.push_str(&format!("  const {name} = JSON.parse({});\n", escape_js_string(&json)));
+        out.push_str(&format!(
+            "  const {name} = JSON.parse({});\n",
+            serde_json::Value::String(json)
+        ));
     }
     out
 }
