@@ -190,6 +190,9 @@ tagging.
     read its row's variables and `$event` on Android, iOS and Flutter. The
     clients now pass the action's row scope to the script engine, which binds
     each variable before the script runs; before, the variables were undefined.
+*   On native clients a script handler's `event` carries the interaction's
+    payload (`event.target.value`, `event.target.checked`, and the `$event`
+    fields), as on the web; it was a stub with empty values.
 *   iOS: a text or background expression over a list row's variables
     (`thread.a ? thread.a : thread.b`) renders the row's value instead of
     `null`. The client can't resolve loop variables, so it keeps the value the

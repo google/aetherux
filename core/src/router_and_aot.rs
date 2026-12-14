@@ -875,6 +875,7 @@ pub fn row_scope_prelude(row_scope: &[u8]) -> String {
             && chars.all(|c| c == '_' || c == '$' || c.is_ascii_alphanumeric())
     }
     let mut out = String::new();
+    let mut has_event = false;
     for (name, value) in row_scope_locals(row_scope) {
         if !is_identifier(&name) || RESERVED.contains(&name.as_str()) || name.starts_with("__ae_") {
             aether_debug!("row_scope: {name:?} is not bound for scripts");
@@ -885,9 +886,25 @@ pub fn row_scope_prelude(row_scope: &[u8]) -> String {
             "  const {name} = JSON.parse({});\n",
             serde_json::Value::String(json)
         ));
+        has_event |= name == "$event";
+    }
+    if has_event {
+        // The wrapper's `event` (what `(e) => ...` handlers read) carries the payload too, with
+        // `value` / `checked` on `target` and `currentTarget` as on the web.
+        out.push_str(EVENT_FROM_PAYLOAD);
     }
     out
 }
+
+/// Copies `$event` onto the wrapper's DOM-shaped `event` stub.
+const EVENT_FROM_PAYLOAD: &str = "  if ($event && typeof $event === 'object') {
+    Object.assign(event, $event);
+    for (const t of [event.target, event.currentTarget]) {
+      if ('value' in $event) t.value = $event.value;
+      if ('checked' in $event) t.checked = $event.checked;
+    }
+  }
+";
 
 /// The variables of a serialized `Action.row_scope` (a `LiteralStruct`), as
 /// evaluator locals. Empty or unparseable bytes bind nothing.

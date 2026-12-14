@@ -2285,6 +2285,21 @@ export default function TableBench() {
         run("Aether.write('garbage', typeof thread);", vec![0xFF, 0xFF, 0xFF]);
         assert_eq!(store.get_state("garbage".to_string()).as_deref(), Some("undefined"));
 
+        // `event` carries the payload as a DOM-shaped object (`event.target.value`).
+        let mut ev = layout_proto::LiteralStruct::new();
+        let mut v = layout_proto::LiteralValue::new();
+        v.set_string_value("typed");
+        ev.fields_mut().insert("value", v);
+        let mut ev_value = layout_proto::LiteralValue::new();
+        ev_value.set_struct_value(ev);
+        let mut ev_scope = layout_proto::LiteralStruct::new();
+        ev_scope.fields_mut().insert("$event", ev_value);
+        run(
+            "Aether.write('typed', event.target.value + '|' + event.value);",
+            ev_scope.serialize().unwrap(),
+        );
+        assert_eq!(store.get_state("typed".to_string()).as_deref(), Some("typed|typed"));
+
         // Without a row scope the same script can't see `thread`.
         let bytes = engine.evaluate_script_sandboxed(
             "Aether.write('missing', typeof thread);".to_string(),
