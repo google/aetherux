@@ -2285,6 +2285,85 @@ export default function TableBench() {
         run("Aether.write('garbage', typeof thread);", vec![0xFF, 0xFF, 0xFF]);
         assert_eq!(store.get_state("garbage".to_string()).as_deref(), Some("undefined"));
 
+        // `event` carries the payload as a DOM-shaped object (`event.target.value`).
+        let mut ev = layout_proto::LiteralStruct::new();
+        let mut v = layout_proto::LiteralValue::new();
+        v.set_string_value("typed");
+        ev.fields_mut().insert("value", v);
+        let mut ev_value = layout_proto::LiteralValue::new();
+        ev_value.set_struct_value(ev);
+        let mut ev_scope = layout_proto::LiteralStruct::new();
+        ev_scope.fields_mut().insert("$event", ev_value);
+        run(
+            "Aether.write('typed', event.target.value + '|' + event.value);",
+            ev_scope.serialize().unwrap(),
+        );
+        assert_eq!(store.get_state("typed".to_string()).as_deref(), Some("typed|typed"));
+
+        // A payload struct from `(name, value)` pairs.
+        let event_scope = |fields: Vec<(&str, layout_proto::LiteralValue)>| {
+            let mut ev = layout_proto::LiteralStruct::new();
+            for (k, v) in fields {
+                ev.fields_mut().insert(k, v);
+            }
+            let mut ev_value = layout_proto::LiteralValue::new();
+            ev_value.set_struct_value(ev);
+            let mut scope = layout_proto::LiteralStruct::new();
+            scope.fields_mut().insert("$event", ev_value);
+            scope.serialize().unwrap()
+        };
+        let string = |v: &str| {
+            let mut lv = layout_proto::LiteralValue::new();
+            lv.set_string_value(v);
+            lv
+        };
+        let boolean = |v: bool| {
+            let mut lv = layout_proto::LiteralValue::new();
+            lv.set_bool_value(v);
+            lv
+        };
+
+        // Value callbacks read `Aether.$event` (`(text) => ...` lowers to
+        // `Aether?.$event?.value`); it exists only inside that script.
+        run(
+            "Aether.write('q', Aether?.$event?.value);",
+            event_scope(vec![("value", string("hi"))]),
+        );
+        assert_eq!(store.get_state("q".to_string()).as_deref(), Some("hi"));
+        run("Aether.write('after', typeof Aether.$event);", Vec::new());
+        assert_eq!(store.get_state("after".to_string()).as_deref(), Some("undefined"));
+
+        // `checked` lands on `target` and `currentTarget`.
+        run(
+            "Aether.write('checked', String(event.target.checked && event.currentTarget.checked));",
+            event_scope(vec![("checked", boolean(true))]),
+        );
+        assert_eq!(store.get_state("checked".to_string()).as_deref(), Some("true"));
+
+        // Payload fields named like the stub's own members don't replace them.
+        // An unset `LiteralValue` is null.
+        let null_target = layout_proto::LiteralValue::new();
+        run(
+            "event.preventDefault(); event.stopPropagation(); \
+             Aether.write('kept', event.target.value);",
+            event_scope(vec![
+                ("value", string("v")),
+                ("target", null_target),
+                ("preventDefault", string("x")),
+            ]),
+        );
+        assert_eq!(store.get_state("kept".to_string()).as_deref(), Some("v"));
+
+        // A row variable named `Object` doesn't break the copy.
+        let mut object_scope = layout_proto::LiteralStruct::parse(&event_scope(vec![(
+            "value",
+            string("o"),
+        )]))
+        .unwrap();
+        object_scope.fields_mut().insert("Object", string("shadowed"));
+        run("Aether.write('object', event.value);", object_scope.serialize().unwrap());
+        assert_eq!(store.get_state("object".to_string()).as_deref(), Some("o"));
+
         // Without a row scope the same script can't see `thread`.
         let bytes = engine.evaluate_script_sandboxed(
             "Aether.write('missing', typeof thread);".to_string(),
@@ -2312,7 +2391,7 @@ export default function TableBench() {
         assert!(prelude.contains("const thread = JSON.parse("), "{prelude}");
         assert!(prelude.contains("const $event = JSON.parse("), "{prelude}");
         for skipped in ["event", "Aether", "class", "__ae_res", "bad-name", "9x"] {
-            assert!(!prelude.contains(&format!("const {skipped} ")), "{skipped}: {prelude}");
+            assert!(!prelude.contains(&format!("const {skipped} = JSON")), "{skipped}: {prelude}");
         }
         assert_eq!(crate::row_scope_prelude(&[]), "");
         assert_eq!(crate::row_scope_prelude(&[0xFF, 0xFF]), "");

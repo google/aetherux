@@ -862,8 +862,8 @@ pub(crate) fn escape_js_string(s: &str) -> String {
 pub fn row_scope_prelude(row_scope: &[u8]) -> String {
     #[rustfmt::skip]
     const RESERVED: &[&str] = &[
-        "event", "Aether", "arguments", "eval", "await", "break", "case", "catch", "class",
-        "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export",
+        "event", "Aether", "globalThis", "arguments", "eval", "await", "break", "case", "catch",
+        "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export",
         "extends", "false", "finally", "for", "function", "if", "implements", "import", "in",
         "instanceof", "interface", "let", "new", "null", "package", "private", "protected",
         "public", "return", "static", "super", "switch", "this", "throw", "true", "try",
@@ -875,6 +875,7 @@ pub fn row_scope_prelude(row_scope: &[u8]) -> String {
             && chars.all(|c| c == '_' || c == '$' || c.is_ascii_alphanumeric())
     }
     let mut out = String::new();
+    let mut has_event = false;
     for (name, value) in row_scope_locals(row_scope) {
         if !is_identifier(&name) || RESERVED.contains(&name.as_str()) || name.starts_with("__ae_") {
             aether_debug!("row_scope: {name:?} is not bound for scripts");
@@ -885,9 +886,39 @@ pub fn row_scope_prelude(row_scope: &[u8]) -> String {
             "  const {name} = JSON.parse({});\n",
             serde_json::Value::String(json)
         ));
+        has_event |= name == "$event";
+    }
+    if has_event {
+        // The wrapper's `event` (what `(e) => ...` handlers read) carries the payload too, with
+        // `value` / `checked` on `target` and `currentTarget` as on the web.
+        out.push_str(EVENT_FROM_PAYLOAD);
     }
     out
 }
+
+/// Puts `$event` where handlers read it: onto the wrapper's DOM-shaped `event`
+/// stub (fields copied, `value` / `checked` also on `target` and
+/// `currentTarget`, the stub's own `target`, `currentTarget` and no-op methods
+/// kept) and on `Aether.$event`, which value callbacks read
+/// (`(text) => ...` lowers to `Aether?.$event?.value`). The realm's `Aether` is
+/// frozen, so the script sees a wrapper-local `Aether` whose prototype is the
+/// real one: the payload exists only for that script. Uses no globals besides
+/// `globalThis`, so a row variable named `Object` doesn't break it.
+const EVENT_FROM_PAYLOAD: &str = "  const Aether = { __proto__: globalThis.Aether, $event: $event };
+  if ($event && typeof $event === 'object') {
+    for (const k in $event) {
+      if (k !== 'target' && k !== 'currentTarget' && k !== 'preventDefault' && k !== 'stopPropagation') {
+        event[k] = $event[k];
+      }
+    }
+    for (const t of [event.target, event.currentTarget]) {
+      if (t && typeof t === 'object') {
+        if ('value' in $event) t.value = $event.value;
+        if ('checked' in $event) t.checked = $event.checked;
+      }
+    }
+  }
+";
 
 /// The variables of a serialized `Action.row_scope` (a `LiteralStruct`), as
 /// evaluator locals. Empty or unparseable bytes bind nothing.
