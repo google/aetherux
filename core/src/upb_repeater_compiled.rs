@@ -52,6 +52,10 @@ pub(crate) struct CompiledTemplateNode {
     pub(crate) outer_bindings_only_read_key_field: bool,
     pub(crate) template_style: Option<crate::NodeTemplateStyle>,
     pub(crate) state_bindings: Vec<CompiledStateBinding>,
+    /// Per entry of the node's `state_bindings` (all of them, not only those with an AST):
+    /// whether it reads a row variable, stamped as `StateBinding.reads_row_scope` on each row.
+    pub(crate) binding_reads_row_scope: Vec<bool>,
+    pub(crate) any_binding_reads_row_scope: bool,
     pub(crate) style_overrides: Vec<CompiledStyleOverride>,
     pub(crate) class_expr: Option<CompiledBindingExpr>,
     pub(crate) single_local_text_binding: bool,
@@ -846,6 +850,20 @@ pub(crate) fn compile_template_node(
         false
     };
 
+    let binding_reads_row_scope: Vec<bool> = node
+        .state_bindings()
+        .iter()
+        .map(|b| {
+            b.has_ast() && {
+                let mut deps = Vec::new();
+                extract_dependencies(b.ast(), &mut deps);
+                deps.iter().any(|dep| {
+                    is_repeater_local_root(dep.split('.').next().unwrap_or(dep.as_str()), binding)
+                })
+            }
+        })
+        .collect();
+    let any_binding_reads_row_scope = binding_reads_row_scope.iter().any(|r| *r);
     let state_bindings: Vec<CompiledStateBinding> = node
         .state_bindings()
         .iter()
@@ -1004,6 +1022,8 @@ pub(crate) fn compile_template_node(
         outer_bindings_only_read_key_field,
         template_style,
         state_bindings,
+        binding_reads_row_scope,
+        any_binding_reads_row_scope,
         style_overrides,
         class_expr,
         single_local_text_binding,
@@ -1278,6 +1298,16 @@ pub(crate) fn mount_node_compiled_in_place(
     }
 
     stamp_action_row_scopes_compiled(&mut owned_node, compiled, &mut row.row_scope);
+    if compiled.any_binding_reads_row_scope {
+        let mut bindings = owned_node.state_bindings_mut();
+        for (i, reads_row) in compiled.binding_reads_row_scope.iter().enumerate() {
+            if *reads_row {
+                if let Some(mut b) = bindings.get_mut(i) {
+                    b.set_reads_row_scope(true);
+                }
+            }
+        }
+    }
 
     if compiled.had_unlinked_styles {
         if owned_node.has_layout_style() {

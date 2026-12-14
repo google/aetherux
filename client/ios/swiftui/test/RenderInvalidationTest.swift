@@ -718,6 +718,24 @@ final class RenderInvalidationTests: XCTestCase {
     }
   }
 
+  /// A binding the core marked `reads_row_scope` always shows the core's value with the fallback
+  /// on, even when the store holds a key with the loop variable's name (`item`).
+  func testRowScopedBindingUsesTheCoreValueEvenWhenTheStoreHoldsTheName() {
+    var text = Aetherux_Protocol_UINode()
+    text.id = "row_label"
+    text.type = .text
+    var b = binding("text", call("_+_", [stringConst("#"), select(ident("item"), "title")]))
+    b.readsRowScope = true
+    text.stateBindings = [b]
+    withArenaScreen(box("root", children: [text]), "row_label") { node, _, store in
+      store.setState(key: "item", value: #"{"title":"global"}"#)
+      XCTAssertEqual(node.bindingPlans["text"]?.readsRowScope, true)
+      XCTAssertNil(
+        renderedBindingValue(
+          firstOf: ["value", "text"], of: node, stateStore: store, coreValueFallback: true))
+    }
+  }
+
   /// A flat dotted key (`form.email` set, `form` never set) is a held root: a non-row expression
   /// over it still evaluates on the client with the fallback on.
   func testFlatDottedKeyIsAHeldRootForTheCoreValueFallback() {

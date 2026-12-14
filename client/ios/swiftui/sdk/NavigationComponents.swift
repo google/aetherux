@@ -419,6 +419,10 @@ func resolveVisibilityBinding(
 ) -> VisibilityBinding {
   let plans = node.bindingPlans(vp: vp)
   let plan = plans["visibleKey"] ?? plans["visible"]
+  if plan?.readsRowScope == true {
+    // The core evaluated the row's expression into the node's visible key (`"true"` / `"false"`).
+    return VisibilityBinding(stateKey: nil, isOpen: node.visibleKeyStr(vp: vp) == "true")
+  }
   let boundKey: String? = {
     if case .stateKey(let key)? = plan?.kind { return key }
     return nil
