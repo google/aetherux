@@ -823,7 +823,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
         || (!PerfFlags.lazyScrollByDefault && !self.isVirtualized)
       self.isEagerNonVirtualized = explicitlyEager
       self.endThreshold = node.scrollEndReachedThresholdVal(vp: vp) ?? 0.8
-      let onEnd = node.scrollOnEndReachedStr(vp: vp)
+      let onEnd = scrollEndHandler(node, vp: vp)
       let isLoadingKey = node.scrollIsLoadingKeyStr(vp: vp)
 
       let env = FlatActionEnv(
@@ -849,7 +849,8 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
             scroll: node, vp: vp, viewportState: viewportState
           ) {
             fireScrollEndReached(
-              onEnd: onEnd, isLoadingKey: isLoadingKey, nodeId: resolvedNodeId, context: ctx)
+              scroll: node, onEnd: onEnd, isLoadingKey: isLoadingKey, nodeId: resolvedNodeId,
+              context: ctx)
           }
         } : nil
 

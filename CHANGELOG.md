@@ -193,6 +193,10 @@ tagging.
 *   On native clients a script handler's `event` carries the interaction's
     payload (`event.target.value`, `event.target.checked`, and the `$event`
     fields), as on the web; it was a stub with empty values.
+*   iOS: a scroll view's `onEndReached` (infinite scroll) fires. iOS read only
+    the deprecated `scroll_on_end_reached` string, which compiled screens no
+    longer carry; it now runs the typed `onEndReached` action, with its row
+    scope, debounce and `once`, as Android and Flutter do.
 *   iOS: a text or background expression over a list row's variables
     (`thread.a ? thread.a : thread.b`) renders the row's value instead of
     `null`. The client can't resolve loop variables, so it keeps the value the
