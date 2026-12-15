@@ -53,11 +53,21 @@ internal final class FlatScenePrefetcher: @unchecked Sendable {
   /// Items per native call; a newer `request` takes over between calls.
   static let CHUNK: Int = 4
   static let defaultPrefetchWindow: Int = 8
+  static let maxUrlsPerWindow: Int = 64
   private static let maxCacheEntries: Int = 256
+  private static let initialUrlBufferBytes: Int = 4096
+  private static let maxUrlBufferBytes: Int = 65536
 
   /// Whether flat lists prefetch scenes off the UI thread.
   nonisolated(unsafe) static var enabled: Bool = {
     let env = ProcessInfo.processInfo.environment["AETHER_FLAT_SCENE_PREFETCH"]
+    return env != "false" && env != "0"
+  }()
+
+  /// Whether flat lists prefetch `OP_DRAW_IMAGE_SLOT` images ahead of the viewport via
+  /// `ImageCache.prefetch(urls:)`. Set `AETHER_FLAT_IMAGE_PREFETCH=false` (or `0`) to disable.
+  nonisolated(unsafe) static var imagePrefetchEnabled: Bool = {
+    let env = ProcessInfo.processInfo.environment["AETHER_FLAT_IMAGE_PREFETCH"]
     return env != "false" && env != "0"
   }()
 
@@ -80,9 +90,18 @@ internal final class FlatScenePrefetcher: @unchecked Sendable {
   private(set) var calls: Int = 0
 
   /// Replaces any pending work with building `items` (in order) into the viewport's native scene
-  /// cache via `c_upb_prefetch_flat_scenes`.
-  func request(_ items: [FlatSceneParams]) {
-    guard Self.enabled, !items.isEmpty else { return }
+  /// cache via `c_upb_prefetch_flat_scenes` (or `c_upb_prefetch_flat_scenes_with_urls` when
+  /// `prefetchImages` and `imagePrefetchEnabled` are both true).
+  func request(
+    _ items: [FlatSceneParams],
+    prefetchImages: Bool = false,
+    seedImageUrls: [String] = []
+  ) {
+    let shouldPrefetchImages = prefetchImages && Self.imagePrefetchEnabled
+    guard Self.enabled, !items.isEmpty || (shouldPrefetchImages && !seedImageUrls.isEmpty) else {
+      return
+    }
+    let skipRemote = shouldPrefetchImages ? (PlatformAdapters.shared.imageLoader != nil) : true
     lock.lock()
     if released {
       lock.unlock()
@@ -91,14 +110,23 @@ internal final class FlatScenePrefetcher: @unchecked Sendable {
     generation &+= 1
     let gen = generation
     let prev = activeWorkItem
-    let env = items[0]
+    let env = items.first
     let handles = items.map { $0.item }
-    let treeRef = upbTreeRef(forVp: env.vp)
+    let treeRef = env.flatMap { upbTreeRef(forVp: $0.vp) }
     var workItem: DispatchWorkItem!
     workItem = DispatchWorkItem { [weak self] in
       guard let self else { return }
       // Hold `treeRef` alive for the duration of the native prefetch calls.
       let _ = treeRef
+      if shouldPrefetchImages && !seedImageUrls.isEmpty {
+        if workItem.isCancelled { return }
+        self.lock.lock()
+        let stop = self.released || self.generation != gen
+        self.lock.unlock()
+        if stop { return }
+        Self.dispatchImageUrls(seedImageUrls, skipRemote: skipRemote)
+      }
+      guard let env, !handles.isEmpty else { return }
       FastTextFontRegistry.ensureInitialized()
       var from = 0
       while from < handles.count {
@@ -108,25 +136,41 @@ internal final class FlatScenePrefetcher: @unchecked Sendable {
         self.lock.unlock()
         if stop { return }
         let to = min(from + Self.CHUNK, handles.count)
-        let built = handles.withUnsafeBufferPointer { buf -> Int32 in
-          c_upb_prefetch_flat_scenes(
-            env.vp,
-            buf.baseAddress?.advanced(by: from),
-            Int32(to - from),
-            env.widthPx,
-            env.density,
-            env.fontScale,
-            env.isRtl ? 1 : 0,
-            env.dark ? 1 : 0,
-            PerfFlags.androidNativeTextParity ? 1 : 0
+        let built: Int32
+        let chunkUrls: [String]
+        if shouldPrefetchImages {
+          (built, chunkUrls) = Self.prefetchChunkWithUrls(
+            env: env,
+            handles: handles,
+            from: from,
+            to: to
           )
+        } else {
+          built = handles.withUnsafeBufferPointer { buf -> Int32 in
+            c_upb_prefetch_flat_scenes(
+              env.vp,
+              buf.baseAddress?.advanced(by: from),
+              Int32(to - from),
+              env.widthPx,
+              env.density,
+              env.fontScale,
+              env.isRtl ? 1 : 0,
+              env.dark ? 1 : 0,
+              PerfFlags.androidNativeTextParity ? 1 : 0
+            )
+          }
+          chunkUrls = []
         }
         self.lock.lock()
         self.calls += 1
         if built > 0 {
           self.builds += Int(built)
         }
+        let stillCurrent = !self.released && self.generation == gen
         self.lock.unlock()
+        if shouldPrefetchImages && stillCurrent && !chunkUrls.isEmpty && !workItem.isCancelled {
+          Self.dispatchImageUrls(chunkUrls, skipRemote: skipRemote)
+        }
         from = to
       }
     }
@@ -134,6 +178,130 @@ internal final class FlatScenePrefetcher: @unchecked Sendable {
     lock.unlock()
     prev?.cancel()
     Self.sharedQueue.async(execute: workItem)
+  }
+
+  /// Decodes a NUL-separated UTF-8 URL buffer returned by `c_upb_prefetch_flat_scenes_with_urls`,
+  /// ignoring empty entries and invalid UTF-8 slices.
+  static func decodeNulUrls(_ bytes: UnsafeBufferPointer<UInt8>) -> [String] {
+    guard let base = bytes.baseAddress, !bytes.isEmpty else { return [] }
+    var out: [String] = []
+    var start = 0
+    for i in 0...bytes.count {
+      if i == bytes.count || base[i] == 0 {
+        if i > start {
+          let slice = UnsafeBufferPointer(start: base.advanced(by: start), count: i - start)
+          if let decoded = String(bytes: slice, encoding: .utf8), !decoded.isEmpty {
+            out.append(decoded)
+          }
+        }
+        start = i + 1
+      }
+    }
+    return out
+  }
+
+  /// Cancels any pending or in-flight prefetch batch without clearing cached scenes or marking the
+  /// prefetcher released (e.g. when a fast fling pauses image prefetching).
+  func clearPending() {
+    lock.lock()
+    generation &+= 1
+    let prev = activeWorkItem
+    activeWorkItem = nil
+    lock.unlock()
+    prev?.cancel()
+  }
+
+  /// Returns whether `url` is a remote or server-relative URL eligible for `ImageCache.prefetch`.
+  static func isPrefetchableRemoteUrl(_ url: String) -> Bool {
+    guard !url.isEmpty, !url.contains("\0") else { return false }
+    return url.hasPrefix("https://")
+      || url.hasPrefix("http://")
+      || (url.hasPrefix("/") && !url.hasPrefix("//"))
+  }
+
+  private static func prefetchChunkWithUrls(
+    env: FlatSceneParams,
+    handles: [Int64],
+    from: Int,
+    to: Int
+  ) -> (built: Int32, urls: [String]) {
+    let count = Int32(to - from)
+    let isRtl: UInt8 = env.isRtl ? 1 : 0
+    let dark: UInt8 = env.dark ? 1 : 0
+    let parity: UInt8 = PerfFlags.androidNativeTextParity ? 1 : 0
+    var buf = [UInt8](repeating: 0, count: initialUrlBufferBytes)
+    var neededLen: Int32 = 0
+    let built = handles.withUnsafeBufferPointer { hBuf -> Int32 in
+      buf.withUnsafeMutableBufferPointer { uBuf -> Int32 in
+        c_upb_prefetch_flat_scenes_with_urls(
+          env.vp,
+          hBuf.baseAddress?.advanced(by: from),
+          count,
+          env.widthPx,
+          env.density,
+          env.fontScale,
+          isRtl,
+          dark,
+          parity,
+          uBuf.baseAddress,
+          Int32(uBuf.count),
+          &neededLen
+        )
+      }
+    }
+    let needed = Int(neededLen)
+    if needed <= 0 || needed > maxUrlBufferBytes {
+      return (built, [])
+    }
+    if needed <= buf.count {
+      let urls = buf.withUnsafeBufferPointer { ptr in
+        decodeNulUrls(UnsafeBufferPointer(start: ptr.baseAddress, count: needed))
+      }
+      return (built, urls)
+    }
+    var retryBuf = [UInt8](repeating: 0, count: needed)
+    var retryLen: Int32 = 0
+    _ = handles.withUnsafeBufferPointer { hBuf -> Int32 in
+      retryBuf.withUnsafeMutableBufferPointer { uBuf -> Int32 in
+        c_upb_prefetch_flat_scenes_with_urls(
+          env.vp,
+          hBuf.baseAddress?.advanced(by: from),
+          count,
+          env.widthPx,
+          env.density,
+          env.fontScale,
+          isRtl,
+          dark,
+          parity,
+          uBuf.baseAddress,
+          Int32(uBuf.count),
+          &retryLen
+        )
+      }
+    }
+    let finalLen = Int(retryLen)
+    guard finalLen > 0 && finalLen <= retryBuf.count else {
+      return (built, [])
+    }
+    let urls = retryBuf.withUnsafeBufferPointer { ptr in
+      decodeNulUrls(UnsafeBufferPointer(start: ptr.baseAddress, count: finalLen))
+    }
+    return (built, urls)
+  }
+
+  private static func dispatchImageUrls(_ urls: [String], skipRemote: Bool) {
+    guard !urls.isEmpty else { return }
+    var remote: [String] = []
+    for url in urls {
+      if url.hasPrefix("asset://") {
+        _ = prewarmLocalAssetImage(url)
+      } else if !skipRemote && isPrefetchableRemoteUrl(url) {
+        remote.append(url)
+      }
+    }
+    if !remote.isEmpty {
+      ImageCache.prefetch(urls: remote)
+    }
   }
 
   /// Runs `block` on the prefetch thread after the work queued so far, for tests.

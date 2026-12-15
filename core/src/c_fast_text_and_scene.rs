@@ -557,11 +557,8 @@ pub unsafe extern "C" fn c_upb_release_flat_scenes(ptrs: *const i64, count: i32)
     }
 }
 
-/// Builds and caches the scenes of `item_handles[..count]` on the calling thread. Returns how many
-/// items have a scene (built or already cached).
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn c_upb_prefetch_flat_scenes(
+unsafe fn prefetch_flat_scenes_inner(
     viewport_ptr: i64,
     item_handles: *const i64,
     count: i32,
@@ -571,6 +568,7 @@ pub unsafe extern "C" fn c_upb_prefetch_flat_scenes(
     is_rtl: u8,
     dark: u8,
     native_text_parity: u8,
+    mut urls_out: Option<&mut Vec<std::sync::Arc<str>>>,
 ) -> i32 {
     if viewport_ptr == 0 || item_handles.is_null() || count <= 0 {
         return 0;
@@ -595,10 +593,91 @@ pub unsafe extern "C" fn c_upb_prefetch_flat_scenes(
                 native_text_parity != 0,
                 INVALID_NODE_HANDLE,
             )
-            .is_ok()
+            .ok()
         });
-        if std::panic::catch_unwind(run).unwrap_or(false) {
+        if let Ok(Some(scene)) = std::panic::catch_unwind(run) {
             built += 1;
+            if let Some(out) = urls_out.as_deref_mut() {
+                scene.collect_image_urls(out, crate::flat_scene::MAX_PREFETCH_IMAGE_URLS);
+            }
+        }
+    }
+    built
+}
+
+/// Builds and caches the scenes of `item_handles[..count]` on the calling thread. Returns how many
+/// items have a scene (built or already cached).
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn c_upb_prefetch_flat_scenes(
+    viewport_ptr: i64,
+    item_handles: *const i64,
+    count: i32,
+    width_px: i32,
+    density: f32,
+    font_scale: f32,
+    is_rtl: u8,
+    dark: u8,
+    native_text_parity: u8,
+) -> i32 {
+    prefetch_flat_scenes_inner(
+        viewport_ptr,
+        item_handles,
+        count,
+        width_px,
+        density,
+        font_scale,
+        is_rtl,
+        dark,
+        native_text_parity,
+        None,
+    )
+}
+
+/// Like [`c_upb_prefetch_flat_scenes`], also encoding distinct `OP_DRAW_IMAGE_SLOT` URLs across the
+/// prefetched scenes as NUL-separated UTF-8 bytes into `out_urls[..out_urls_cap]`. Writes the
+/// required byte length to `*out_urls_len` (when non-null). When `out_urls` is null or
+/// `out_urls_cap` is smaller than the required length, no bytes are copied and the caller may retry
+/// with a larger buffer (hitting the populated scene cache).
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn c_upb_prefetch_flat_scenes_with_urls(
+    viewport_ptr: i64,
+    item_handles: *const i64,
+    count: i32,
+    width_px: i32,
+    density: f32,
+    font_scale: f32,
+    is_rtl: u8,
+    dark: u8,
+    native_text_parity: u8,
+    out_urls: *mut u8,
+    out_urls_cap: i32,
+    out_urls_len: *mut i32,
+) -> i32 {
+    if !out_urls_len.is_null() {
+        *out_urls_len = 0;
+    }
+    let mut urls = Vec::new();
+    let built = prefetch_flat_scenes_inner(
+        viewport_ptr,
+        item_handles,
+        count,
+        width_px,
+        density,
+        font_scale,
+        is_rtl,
+        dark,
+        native_text_parity,
+        Some(&mut urls),
+    );
+    let encoded = crate::flat_scene::encode_nul_urls(&urls);
+    if let Ok(len) = i32::try_from(encoded.len()) {
+        if !out_urls_len.is_null() {
+            *out_urls_len = len;
+        }
+        if len > 0 && !out_urls.is_null() && out_urls_cap >= len {
+            std::ptr::copy_nonoverlapping(encoded.as_ptr(), out_urls, encoded.len());
         }
     }
     built

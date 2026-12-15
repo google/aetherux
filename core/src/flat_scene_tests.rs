@@ -3325,4 +3325,64 @@ a11y [32,100,792,140] role1 label="Own color" desc=- tag=- h0 flags0 card_own
         assert_eq!(title_slot.text_line_count, 1);
         assert!(title_slot.text_truncated);
     }
+
+    #[test]
+    fn collect_image_urls_dedups_respects_paint_order_cap_and_no_image_fast_path() {
+        let img = |id: &str, url: &str| {
+            let mut n = node(id, NodeType::Image);
+            n.layout_style_mut().width_mut().set_dp(24.0);
+            n.layout_style_mut().height_mut().set_dp(24.0);
+            n.set_url(url);
+            n
+        };
+        let row = stack(
+            "imgs",
+            "row",
+            4.0,
+            vec![
+                img("a", "https://example.com/a.png"),
+                img("empty", ""),
+                img("data", "data:image/png;base64,iVBORw0KGgo="),
+                img("proto_rel", "//cdn.example.com/x.png"),
+                img("b", "https://example.com/b.png"),
+                img("a_dup", "https://example.com/a.png"),
+                img("c", "asset://logo.png"),
+            ],
+        );
+        let build_scene = |root: UINode, key: i64| {
+            let mut screen = UIScreen::new();
+            screen.set_root(root);
+            let tree = UpbNodeTree::from_screen(screen);
+            let env = ft_env(key);
+            let req = request(&tree, tree.root(), &env, None, false);
+            build_headless_flat_scene(&req, WIDTH_PX, None).expect("headless scene builds")
+        };
+        let scene = build_scene(row, 9602);
+        let mut urls = Vec::new();
+        scene.collect_image_urls(&mut urls, MAX_PREFETCH_IMAGE_URLS);
+        let as_strs: Vec<&str> = urls.iter().map(|s| s.as_ref()).collect();
+        assert_eq!(
+            as_strs,
+            vec!["https://example.com/a.png", "https://example.com/b.png", "asset://logo.png"]
+        );
+
+        let mut capped = Vec::new();
+        scene.collect_image_urls(&mut capped, 2);
+        let capped_strs: Vec<&str> = capped.iter().map(|s| s.as_ref()).collect();
+        assert_eq!(capped_strs, vec!["https://example.com/a.png", "https://example.com/b.png"]);
+
+        let text_only = build_scene(pure_card(), 9603);
+        let mut none = Vec::new();
+        text_only.collect_image_urls(&mut none, MAX_PREFETCH_IMAGE_URLS);
+        assert!(none.is_empty());
+
+        let encoded = encode_nul_urls(&[
+            Arc::from(""),
+            Arc::from("https://example.com/a.png"),
+            Arc::from("https://example.com/bad\0url.png"),
+            Arc::from("asset://logo.png"),
+        ]);
+        assert_eq!(encoded, b"https://example.com/a.png\0asset://logo.png");
+        assert!(encode_nul_urls(&[Arc::from(""), Arc::from("a\0b")]).is_empty());
+    }
 }

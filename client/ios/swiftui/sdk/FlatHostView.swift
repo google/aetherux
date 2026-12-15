@@ -244,6 +244,30 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
       }
       return cached
     }
+
+    /// Appends distinct, non-empty `OP_DRAW_IMAGE_SLOT` URLs from `scene` into `out` in paint
+    /// order, stopping once `out` reaches `limit` entries.
+    static func collectSceneImageUrls(
+      scene: FlatScene,
+      into out: inout [String],
+      limit: Int = Int.max
+    ) {
+      guard out.count < limit, scene.stringsSize > 0 else { return }
+      let ops = scene.paintOps
+      let opsSize = scene.paintOpsSize
+      var i = 0
+      while i < opsSize && out.count < limit {
+        let header = ops[i]
+        let words = Int(FlatOps.wordCount(header))
+        if words <= 0 || i + words > opsSize { break }
+        if FlatOps.opcode(header) == FlatOps.OP_DRAW_IMAGE_SLOT && words > 9 && i + 9 < opsSize {
+          if let url = scene.string(ops[i + 9]), !url.isEmpty, !out.contains(url) {
+            out.append(url)
+          }
+        }
+        i += words
+      }
+    }
   }
 
   /// Observable binding model driving a pooled `UIHostingController` hybrid mount without recreating

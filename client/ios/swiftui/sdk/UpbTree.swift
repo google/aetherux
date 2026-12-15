@@ -439,6 +439,22 @@ internal func c_upb_prefetch_flat_scenes(
   _ nativeTextParity: UInt8
 ) -> Int32
 
+@_silgen_name("c_upb_prefetch_flat_scenes_with_urls")
+internal func c_upb_prefetch_flat_scenes_with_urls(
+  _ viewportPtr: Int64,
+  _ itemHandles: UnsafePointer<Int64>?,
+  _ count: Int32,
+  _ widthPx: Int32,
+  _ density: Float,
+  _ fontScale: Float,
+  _ isRtl: UInt8,
+  _ dark: UInt8,
+  _ nativeTextParity: UInt8,
+  _ outUrls: UnsafeMutablePointer<UInt8>?,
+  _ outUrlsCap: Int32,
+  _ outUrlsLen: UnsafeMutablePointer<Int32>?
+) -> Int32
+
 @_silgen_name("c_upb_measure_eager_row_heights")
 internal func c_upb_measure_eager_row_heights(
   _ viewportPtr: Int64,

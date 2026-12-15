@@ -467,19 +467,11 @@ pub unsafe extern "system" fn upb_diff_and_swap_flat_scene<'local>(
     diff_mask
 }
 
-/// Builds and caches the scenes of `item_handles[from..to)` on the calling
-/// thread (one dedicated prefetch thread per list: FastText's caches are
-/// thread-local). Returns how many items have a scene (built or already
-/// cached). Stops early when the viewport closes. The scenes are kept in the
-/// viewport's cache, so a later `nativeBuildFlatScene` with the same
-/// arguments returns them without building.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "system" fn upb_prefetch_flat_scenes<'local>(
-    env: JNIEnv<'local>,
-    _class: jni::objects::JClass<'local>,
+fn prefetch_flat_scenes_impl<'local>(
+    env: &mut JNIEnv<'local>,
     viewport_handle: jlong,
-    item_handles: jni::objects::JLongArray<'local>,
+    item_handles: &jni::objects::JLongArray<'local>,
     from: jint,
     to: jint,
     width_px: jint,
@@ -488,15 +480,16 @@ pub unsafe extern "system" fn upb_prefetch_flat_scenes<'local>(
     is_rtl: jboolean,
     dark: jboolean,
     native_text_parity: jboolean,
+    mut urls_out: Option<&mut Vec<std::sync::Arc<str>>>,
 ) -> jint {
-    let len = env.get_array_length(&item_handles).unwrap_or(0).max(0);
+    let len = env.get_array_length(item_handles).unwrap_or(0).max(0);
     let from = from.clamp(0, len);
     let to = to.clamp(from, len);
     if from == to {
         return 0;
     }
     let mut items = vec![0 as jlong; (to - from) as usize];
-    if env.get_long_array_region(&item_handles, from, &mut items).is_err() {
+    if env.get_long_array_region(item_handles, from, &mut items).is_err() {
         let _ = env.exception_clear();
         return 0;
     }
@@ -516,17 +509,120 @@ pub unsafe extern "system" fn upb_prefetch_flat_scenes<'local>(
                     native_text_parity != 0,
                     crate::upb_node_tree::INVALID_NODE_HANDLE,
                 )
-                .is_ok()
+                .ok()
             })
         });
         match std::panic::catch_unwind(run) {
-            Ok(Some(true)) => built += 1,
-            Ok(Some(false)) | Err(_) => {}
+            Ok(Some(Some(scene))) => {
+                built += 1;
+                if let Some(out) = urls_out.as_deref_mut() {
+                    scene.collect_image_urls(out, crate::flat_scene::MAX_PREFETCH_IMAGE_URLS);
+                }
+            }
+            Ok(Some(None)) | Err(_) => {}
             // The viewport closed.
             Ok(None) => break,
         }
     }
     built
+}
+
+/// Builds and caches the scenes of `item_handles[from..to)` on the calling
+/// thread (one dedicated prefetch thread per list: FastText's caches are
+/// thread-local). Returns how many items have a scene (built or already
+/// cached). Stops early when the viewport closes. The scenes are kept in the
+/// viewport's cache, so a later `nativeBuildFlatScene` with the same
+/// arguments returns them without building.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn upb_prefetch_flat_scenes<'local>(
+    mut env: JNIEnv<'local>,
+    _class: jni::objects::JClass<'local>,
+    viewport_handle: jlong,
+    item_handles: jni::objects::JLongArray<'local>,
+    from: jint,
+    to: jint,
+    width_px: jint,
+    density: jni::sys::jfloat,
+    font_scale: jni::sys::jfloat,
+    is_rtl: jboolean,
+    dark: jboolean,
+    native_text_parity: jboolean,
+) -> jint {
+    prefetch_flat_scenes_impl(
+        &mut env,
+        viewport_handle,
+        &item_handles,
+        from,
+        to,
+        width_px,
+        density,
+        font_scale,
+        is_rtl,
+        dark,
+        native_text_parity,
+        None,
+    )
+}
+
+/// Like [`upb_prefetch_flat_scenes`], storing the built/cached scene count in `out_built[0]` (when
+/// non-null and length >= 1) and returning a NUL-separated UTF-8 byte array of distinct
+/// `OP_DRAW_IMAGE_SLOT` URLs across those scenes (or null when none).
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn upb_prefetch_flat_scenes_with_urls<'local>(
+    mut env: JNIEnv<'local>,
+    _class: jni::objects::JClass<'local>,
+    viewport_handle: jlong,
+    item_handles: jni::objects::JLongArray<'local>,
+    from: jint,
+    to: jint,
+    width_px: jint,
+    density: jni::sys::jfloat,
+    font_scale: jni::sys::jfloat,
+    is_rtl: jboolean,
+    dark: jboolean,
+    native_text_parity: jboolean,
+    out_built: jni::objects::JIntArray<'local>,
+) -> jni::sys::jbyteArray {
+    let mut urls = Vec::new();
+    let built = prefetch_flat_scenes_impl(
+        &mut env,
+        viewport_handle,
+        &item_handles,
+        from,
+        to,
+        width_px,
+        density,
+        font_scale,
+        is_rtl,
+        dark,
+        native_text_parity,
+        Some(&mut urls),
+    );
+    if !out_built.as_raw().is_null() {
+        let len = match env.get_array_length(&out_built) {
+            Ok(n) => n,
+            Err(_) => {
+                let _ = env.exception_clear();
+                0
+            }
+        };
+        if len >= 1 && env.set_int_array_region(&out_built, 0, &[built]).is_err() {
+            let _ = env.exception_clear();
+        }
+    }
+    let encoded = crate::flat_scene::encode_nul_urls(&urls);
+    if encoded.is_empty() {
+        return std::ptr::null_mut();
+    }
+    match env.byte_array_from_slice(&encoded) {
+        Ok(arr) => arr.into_raw(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            std::ptr::null_mut()
+        }
+    }
 }
 
 /// Measures the height in device pixels of `item_handles[from..to)` laid out at `width_px`,
@@ -784,6 +880,11 @@ pub fn flat_scene_methods() -> Vec<(&'static str, &'static str, *mut std::ffi::c
             "nativePrefetchFlatScenes",
             "(J[JIIIFFZZZ)I",
             upb_prefetch_flat_scenes as *mut std::ffi::c_void,
+        ),
+        (
+            "nativePrefetchFlatScenesWithUrls",
+            "(J[JIIIFFZZZ[I)[B",
+            upb_prefetch_flat_scenes_with_urls as *mut std::ffi::c_void,
         ),
         (
             "nativeMeasureEagerRowHeights",

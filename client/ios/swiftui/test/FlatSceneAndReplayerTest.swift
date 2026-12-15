@@ -2329,4 +2329,72 @@ final class FlatSceneAndReplayerTest: XCTestCase {
     XCTAssertEqual(scene.mountWidth(3), 120, accuracy: 0.5)
     XCTAssertEqual(scene.mountHeight(3), 34, accuracy: 0.5)
   }
+
+  func testFlatScenePrefetcherDecodesNulUrlsAndFiltersRemoteSchemes() throws {
+    let raw = Array("\0https://example.com/a.png\0\0asset://logo.png\0/rel/b.png\0".utf8)
+    let decoded = raw.withUnsafeBufferPointer { FlatScenePrefetcher.decodeNulUrls($0) }
+    XCTAssertEqual(decoded, ["https://example.com/a.png", "asset://logo.png", "/rel/b.png"])
+    let empty = [UInt8]().withUnsafeBufferPointer { FlatScenePrefetcher.decodeNulUrls($0) }
+    XCTAssertTrue(empty.isEmpty)
+
+    XCTAssertTrue(FlatScenePrefetcher.isPrefetchableRemoteUrl("https://example.com/a.png"))
+    XCTAssertTrue(FlatScenePrefetcher.isPrefetchableRemoteUrl("http://example.com/a.png"))
+    XCTAssertTrue(FlatScenePrefetcher.isPrefetchableRemoteUrl("/images/a.png"))
+    XCTAssertFalse(FlatScenePrefetcher.isPrefetchableRemoteUrl("//cdn.example.com/a.png"))
+    XCTAssertFalse(FlatScenePrefetcher.isPrefetchableRemoteUrl("asset://logo.png"))
+    XCTAssertFalse(FlatScenePrefetcher.isPrefetchableRemoteUrl("data:image/png;base64,AA"))
+    XCTAssertFalse(FlatScenePrefetcher.isPrefetchableRemoteUrl(""))
+    XCTAssertFalse(FlatScenePrefetcher.isPrefetchableRemoteUrl("https://example.com/a\0b.png"))
+
+    #if canImport(UIKit)
+      var imgA = Aetherux_Protocol_UINode()
+      imgA.id = "img_a"
+      imgA.type = .image
+      imgA.url = "https://example.com/a.png"
+      imgA.layoutStyle.width.dp = 24
+      imgA.layoutStyle.height.dp = 24
+
+      var imgB = Aetherux_Protocol_UINode()
+      imgB.id = "img_b"
+      imgB.type = .image
+      imgB.url = "https://example.com/b.png"
+      imgB.layoutStyle.width.dp = 24
+      imgB.layoutStyle.height.dp = 24
+
+      var imgDup = Aetherux_Protocol_UINode()
+      imgDup.id = "img_dup"
+      imgDup.type = .image
+      imgDup.url = "https://example.com/a.png"
+      imgDup.layoutStyle.width.dp = 24
+      imgDup.layoutStyle.height.dp = 24
+
+      var row = Aetherux_Protocol_UINode()
+      row.id = "img_row"
+      row.type = .stack
+      row.layoutStyle.direction = .horizontal
+      row.children = [imgA, imgDup, imgB]
+
+      var screen = Aetherux_Protocol_UIScreen()
+      screen.screenID = "img_prefetch_screen"
+      screen.root = row
+
+      let stateStore = StateStore()
+      let viewport = AetherHostState()
+      defer { withExtendedLifetime(viewport) {} }
+      try applySerializedLayout(
+        bytes: TestLinker.link(screen),
+        viewportState: viewport,
+        stateStore: stateStore
+      )
+      let vp = viewport.getRawPointerOrZero()
+      let rowNode = upbFindById(vp: vp, id: "img_row")
+      let scene = try XCTUnwrap(FlatSceneParams(vp: vp, item: rowNode.handle, widthPx: 200).build().scene)
+      var urls: [String] = []
+      FlatImageLoader.collectSceneImageUrls(scene: scene, into: &urls)
+      XCTAssertEqual(urls, ["https://example.com/a.png", "https://example.com/b.png"])
+      var capped: [String] = []
+      FlatImageLoader.collectSceneImageUrls(scene: scene, into: &capped, limit: 1)
+      XCTAssertEqual(capped, ["https://example.com/a.png"])
+    #endif
+  }
 }
