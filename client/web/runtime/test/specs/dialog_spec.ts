@@ -406,7 +406,7 @@ describeDom('declarative Dialog and Drawer onOpenChange / onClose', () => {
   let page: BootedPage;
 
   beforeEach(() => {
-    page = bootGoldenPage('blank/index');
+    page = bootGoldenPage('blank/index', {plugins: ['overlays']});
   });
 
   afterEach(() => {
