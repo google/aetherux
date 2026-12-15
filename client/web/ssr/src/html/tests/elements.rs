@@ -2127,22 +2127,22 @@ fn expression_driven_dialog_and_drawer_emit_open_attr_comments() {
     )
     .unwrap();
     assert!(
-        art.shell_root_html.contains("<!--ae-attr:expr_dlg:a:open:"),
+        art.shell_root_html.contains("<!--ae-attr:expr_dlg:a:visibleKey:"),
         "{}",
         art.shell_root_html
     );
     assert!(
-        art.shell_root_html.contains("<!--ae-attr:expr_dlg:b:open:"),
+        art.shell_root_html.contains("<!--ae-attr:expr_dlg:b:visibleKey:"),
         "{}",
         art.shell_root_html
     );
     assert!(
-        art.shell_root_html.contains("<!--ae-attr:expr_drw:a:open:"),
+        art.shell_root_html.contains("<!--ae-attr:expr_drw:a:visibleKey:"),
         "{}",
         art.shell_root_html
     );
     assert!(
-        art.shell_root_html.contains("<!--ae-attr:expr_drw:b:open:"),
+        art.shell_root_html.contains("<!--ae-attr:expr_drw:b:visibleKey:"),
         "{}",
         art.shell_root_html
     );

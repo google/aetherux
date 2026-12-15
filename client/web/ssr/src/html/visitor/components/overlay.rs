@@ -221,7 +221,7 @@ impl<'a> SinglePassVisitor<'a> {
         self.html_buf.push_str("</div>");
     }
 
-    /// Emits `<!--ae-attr:{node_id}:{dep}:open:{hash}-->` comments for an
+    /// Emits `<!--ae-attr:{node_id}:{dep}:visibleKey:{hash}-->` comments for an
     /// expression-driven `<Dialog open={a && b}>` or `<Drawer open={a && b}>`
     /// (where the compiler leaves `dialog_visible_key`/`drawer_visible_key` empty
     /// and stores a `BindingField::DetailsOpen` / `"open"` state binding).
@@ -272,7 +272,7 @@ impl<'a> SinglePassVisitor<'a> {
             }
             for dep in dep_keys {
                 comments.push_str(&html_comment(&format!(
-                    "{}:{}:{}:open{}",
+                    "{}:{}:{}:visibleKey{}",
                     ATTR_ATTR, node_id, dep, hash_suffix
                 )));
             }
