@@ -439,7 +439,70 @@ pub(crate) fn rect_words(r: RectPx) -> [i32; 4] {
     r.map(|v| v.to_bits() as i32)
 }
 
+/// Maximum distinct `OP_DRAW_IMAGE_SLOT` URLs collected per prefetch call.
+pub(crate) const MAX_PREFETCH_IMAGE_URLS: usize = 64;
+
+/// Returns whether `url` is eligible for lookahead image prefetch (skips empty strings, embedded
+/// NULs, `data:` URIs, and scheme-relative `//...` URLs).
+pub(crate) fn is_prefetchable_image_url(url: &str) -> bool {
+    !url.is_empty()
+        && !url.as_bytes().contains(&0)
+        && (url.starts_with("https://")
+            || url.starts_with("http://")
+            || url.starts_with("asset://")
+            || (url.starts_with('/') && !url.starts_with("//")))
+}
+
+/// Encodes `urls` as a single NUL-separated UTF-8 byte buffer, skipping empty entries and any URL
+/// containing an embedded NUL byte.
+pub(crate) fn encode_nul_urls(urls: &[Arc<str>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for url in urls {
+        let bytes = url.as_bytes();
+        if bytes.is_empty() || bytes.contains(&0) {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(0);
+        }
+        out.extend_from_slice(bytes);
+    }
+    out
+}
+
 impl FlatSceneSnapshot {
+    /// Appends distinct, prefetchable `OP_DRAW_IMAGE_SLOT` URLs from `self` into `out` in paint
+    /// order, stopping once `out.len()` reaches `max_urls`.
+    pub fn collect_image_urls(&self, out: &mut Vec<Arc<str>>, max_urls: usize) {
+        if out.len() >= max_urls || self.strings.is_empty() {
+            return;
+        }
+        if self.paint_meta.as_ref().is_some_and(|m| !m.has_image_slots) {
+            return;
+        }
+        let ops = &self.paint_ops;
+        let mut i = 0;
+        while i < ops.len() && out.len() < max_urls {
+            let header = ops[i] as u32;
+            let words = (header >> 16) as usize;
+            if words == 0 || i + words > ops.len() {
+                break;
+            }
+            if (header & 0xFFFF) as u16 == crate::flat_ops::OP_DRAW_IMAGE_SLOT && words > 9 {
+                if let Ok(idx) = usize::try_from(ops[i + 9]) {
+                    if let Some(url) = self.strings.get(idx) {
+                        if is_prefetchable_image_url(url)
+                            && !out.iter().any(|existing| &**existing == &**url)
+                        {
+                            out.push(Arc::clone(url));
+                        }
+                    }
+                }
+            }
+            i += words;
+        }
+    }
+
     /// Clones this snapshot and rebinds its generation and all embedded
     /// [`NodeHandle`]s to `new_gen`.
     pub(crate) fn rebind_generation(&self, new_gen: u32) -> Self {

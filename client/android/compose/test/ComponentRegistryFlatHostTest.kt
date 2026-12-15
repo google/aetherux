@@ -1659,4 +1659,176 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
   fun reusedEagerScrollViewStartsAtTopForNewScreen() {
     assertReusedScrollViewStartsAtTop(lazy = false)
   }
+
+  @Test
+  @Suppress("EXPERIMENTAL_API_USAGE")
+  fun flatImagePrefetcherEnforcesConcurrencyDedupCacheHysteresisBackoffAndRelease() {
+    var nowMs = 1_000L
+    val cached = HashSet<String>(listOf("https://example.com/cached.png"))
+    val started = ArrayList<String>()
+    val cancelled = ArrayList<String>()
+    val gates = HashMap<String, kotlinx.coroutines.CompletableDeferred<Boolean>>()
+    val scope =
+      kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined
+      )
+    val prefetcher =
+      com.google.aetherux.render.FlatImagePrefetcher(
+        isCached = { cached.contains(it) },
+        loader = { url ->
+          started.add(url)
+          val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+          gates[url] = gate
+          try {
+            gate.await()
+          } catch (e: kotlinx.coroutines.CancellationException) {
+            cancelled.add(url)
+            throw e
+          }
+        },
+        maxConcurrent = 2,
+        hysteresisWindows = 2,
+        failedTtlMs = 60_000L,
+        clockMs = { nowMs },
+        scope = scope,
+      )
+
+    // URL filtering & NUL decoding helpers.
+    assertThat(com.google.aetherux.render.FlatImagePrefetcher.isPrefetchableImageUrl("https://a/1"))
+      .isTrue()
+    assertThat(com.google.aetherux.render.FlatImagePrefetcher.isPrefetchableImageUrl("http://a/1"))
+      .isTrue()
+    assertThat(com.google.aetherux.render.FlatImagePrefetcher.isPrefetchableImageUrl("/rel/1.png"))
+      .isTrue()
+    assertThat(
+        com.google.aetherux.render.FlatImagePrefetcher.isPrefetchableImageUrl("//cdn.example/1.png")
+      )
+      .isFalse()
+    assertThat(com.google.aetherux.render.FlatImagePrefetcher.isPrefetchableImageUrl("asset://a"))
+      .isTrue()
+    assertThat(
+        com.google.aetherux.render.FlatImagePrefetcher.isPrefetchableImageUrl(
+          "data:image/png;base64,AA"
+        )
+      )
+      .isFalse()
+    assertThat(com.google.aetherux.render.FlatImagePrefetcher.isPrefetchableImageUrl("")).isFalse()
+    assertThat(
+        com.google.aetherux.render.FlatImagePrefetcher.decodeNulUrls(
+          "\u0000https://a/1\u0000\u0000asset://b\u0000".toByteArray()
+        )
+      )
+      .containsExactly("https://a/1", "asset://b")
+      .inOrder()
+    assertThat(com.google.aetherux.render.FlatImagePrefetcher.decodeNulUrls(null)).isEmpty()
+
+    // Window 1: skips cached, dedups duplicates, skips data:, caps concurrency at 2.
+    prefetcher.beginWindow(1)
+    prefetcher.enqueue(
+      1,
+      listOf(
+        "https://example.com/cached.png",
+        "data:image/png;base64,AA",
+        "https://example.com/1.png",
+        "https://example.com/1.png",
+        "https://example.com/2.png",
+        "https://example.com/3.png",
+      ),
+    )
+    assertThat(started)
+      .containsExactly("https://example.com/1.png", "https://example.com/2.png")
+      .inOrder()
+    // Stale generation is ignored.
+    prefetcher.enqueue(0, listOf("https://example.com/stale.png"))
+    prefetcher.finishWindow(1)
+
+    // Window 2 omits 1.png (miss 1 -> stays alive) and 3.png (queued -> dropped immediately).
+    prefetcher.beginWindow(2)
+    prefetcher.enqueue(2, listOf("https://example.com/2.png"))
+    prefetcher.finishWindow(2)
+    assertThat(cancelled).isEmpty()
+
+    // Window 3 omits 1.png again (miss 2 -> cancelled, NOT recorded as failed) and queues 4.png,
+    // which drains into the freed slot immediately.
+    prefetcher.beginWindow(3)
+    prefetcher.enqueue(3, listOf("https://example.com/2.png", "https://example.com/4.png"))
+    prefetcher.finishWindow(3)
+    assertThat(cancelled).containsExactly("https://example.com/1.png")
+    // 3.png was dropped when window 2 started, so freeing a slot launches 4.png instead.
+    assertThat(started).doesNotContain("https://example.com/3.png")
+    assertThat(started).contains("https://example.com/4.png")
+
+    // Window 4 confirms cancelled 1.png is eligible again (starts as soon as 4.png completes).
+    prefetcher.beginWindow(4)
+    prefetcher.enqueue(4, listOf("https://example.com/1.png"))
+    gates.getValue("https://example.com/4.png").complete(true)
+    assertThat(started.count { it == "https://example.com/1.png" }).isEqualTo(2)
+
+    // Failure backoff: 2.png fails at t=1_000, skipped at t=60_999, retried at t=61_000.
+    gates.getValue("https://example.com/2.png").complete(false)
+    nowMs = 60_999L
+    prefetcher.beginWindow(5)
+    prefetcher.enqueue(5, listOf("https://example.com/2.png"))
+    assertThat(started.count { it == "https://example.com/2.png" }).isEqualTo(1)
+    nowMs = 61_000L
+    prefetcher.beginWindow(6)
+    prefetcher.enqueue(6, listOf("https://example.com/2.png"))
+    assertThat(started.count { it == "https://example.com/2.png" }).isEqualTo(2)
+
+    // allowRemote=false allows only asset:// URLs.
+    prefetcher.beginWindow(7)
+    prefetcher.enqueue(
+      7,
+      listOf("https://example.com/blocked.png", "asset://local.png"),
+      allowRemote = false,
+    )
+    gates.getValue("https://example.com/1.png").complete(true)
+    assertThat(started).contains("asset://local.png")
+    assertThat(started).doesNotContain("https://example.com/blocked.png")
+
+    // release() cancels all remaining active jobs.
+    prefetcher.release()
+    assertThat(cancelled).contains("https://example.com/2.png")
+    assertThat(cancelled).contains("asset://local.png")
+  }
+
+  @Test
+  fun flatImagePrefetcherDrainsPendingWhenCancelledBeforeCoroutineStarts() {
+    val queued = ArrayDeque<Runnable>()
+    val manualDispatcher =
+      object : kotlinx.coroutines.CoroutineDispatcher() {
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+          queued.addLast(block)
+        }
+      }
+    val started = ArrayList<String>()
+    val prefetcher =
+      com.google.aetherux.render.FlatImagePrefetcher(
+        isCached = { false },
+        loader = { url ->
+          started.add(url)
+          true
+        },
+        maxConcurrent = 1,
+        hysteresisWindows = 1,
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + manualDispatcher),
+      )
+
+    // Enqueue 1.png (dispatched but NOT yet started) and 2.png (queued in pending).
+    prefetcher.beginWindow(1)
+    prefetcher.enqueue(1, listOf("https://example.com/1.png", "https://example.com/2.png"))
+    assertThat(queued).hasSize(1)
+
+    // Window 2 keeps only 2.png; 1.png is cancelled before its coroutine body ever runs.
+    // finishWindow must immediately drain 2.png without waiting for 1.png's finally block.
+    prefetcher.beginWindow(2)
+    prefetcher.enqueue(2, listOf("https://example.com/2.png"))
+    prefetcher.finishWindow(2)
+
+    while (queued.isNotEmpty()) {
+      queued.removeFirst().run()
+    }
+    assertThat(started).containsExactly("https://example.com/2.png")
+    prefetcher.release()
+  }
 }

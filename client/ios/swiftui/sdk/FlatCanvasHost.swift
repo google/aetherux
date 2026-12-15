@@ -699,6 +699,8 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
     private var scrollDirection: Int = 1
     private var hasScrolled: Bool = false
     private var lastScrollOffsetY: CGFloat = 0
+    private var lastScrollDy: CGFloat = 0
+    private var imagePrefetchDeferred: Bool = false
     private var lastPrefetchFirst: Int = -1
     private var lastPrefetchLast: Int = -1
     private var lastPrefetchDir: Int = 0
@@ -2657,8 +2659,13 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
       let revision = treeRevision()
       guard revision >= 0 else { return }
 
+      let isFastFling = isDecelerating && bounds.height > 0 && abs(lastScrollDy) > bounds.height
+      let shouldPrefetchImages = FlatScenePrefetcher.imagePrefetchEnabled && !isFastFling
+      imagePrefetchDeferred = isFastFling && FlatScenePrefetcher.imagePrefetchEnabled
+
       let ahead = hasScrolled ? FlatScenePrefetcher.AHEAD : FlatScenePrefetcher.INITIAL_AHEAD
       var work: [FlatSceneParams] = []
+      var memoUrls: [String] = []
       var i = scrollDirection >= 0 ? (lastVisible + 1) : (firstVisible - 1)
       var inspected = 0
       while inspected < ahead && i >= 0 && i < p.size {
@@ -2672,11 +2679,28 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
             && !isDowngraded(params.item)
           if needsPrefetch {
             work.append(params)
+          } else if shouldPrefetchImages,
+            let m,
+            m.params == params,
+            m.revision == revision,
+            let scene = m.scene,
+            scene.stringsSize > 0
+          {
+            FlatImageLoader.collectSceneImageUrls(
+              scene: scene,
+              into: &memoUrls,
+              limit: FlatScenePrefetcher.maxUrlsPerWindow
+            )
           }
         }
         i += (scrollDirection >= 0) ? 1 : -1
       }
-      guard !work.isEmpty else { return }
+      guard !work.isEmpty || (shouldPrefetchImages && !memoUrls.isEmpty) else {
+        if !shouldPrefetchImages {
+          prefetcher?.clearPending()
+        }
+        return
+      }
       let pf =
         prefetcher
         ?? {
@@ -2684,7 +2708,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
           prefetcher = created
           return created
         }()
-      pf.request(work)
+      pf.request(work, prefetchImages: shouldPrefetchImages, seedImageUrls: memoUrls)
     }
 
     // MARK: - UIScrollViewDelegate & Programmatic Scrolling
@@ -2692,6 +2716,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
       let dy = scrollView.contentOffset.y - lastScrollOffsetY
       lastScrollOffsetY = scrollView.contentOffset.y
+      lastScrollDy = dy
       if abs(dy) > 0.5 {
         let newDir = dy > 0 ? 1 : -1
         if newDir != scrollDirection {
@@ -2702,6 +2727,24 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
           invalidatePrefetchWindow()
         }
       }
+      updateVisibleCells()
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+      resumeDeferredImagePrefetch()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+      if !decelerate {
+        resumeDeferredImagePrefetch()
+      }
+    }
+
+    private func resumeDeferredImagePrefetch() {
+      lastScrollDy = 0
+      guard imagePrefetchDeferred else { return }
+      imagePrefetchDeferred = false
+      invalidatePrefetchWindow()
       updateVisibleCells()
     }
 
@@ -2798,6 +2841,8 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
       trackerInvalidationToken = nil
       tracker = nil
       unregisterScrollTargets()
+      lastScrollDy = 0
+      imagePrefetchDeferred = false
       invalidatePrefetchWindow()
       prefetcher?.release()
       prefetcher = nil

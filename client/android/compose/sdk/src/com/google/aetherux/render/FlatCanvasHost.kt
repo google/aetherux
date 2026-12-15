@@ -454,6 +454,7 @@ constructor(context: Context, val state: FlatListState = FlatListState()) : Recy
           } else {
             state.markDirty()
           }
+          (recyclerView.adapter as? FlatPlanAdapter)?.onScrollStateChanged(newState)
         }
       }
     )
@@ -890,6 +891,8 @@ internal class FlatPlanAdapter(
   internal val hybridPool = FlatHybridViewPool()
   private var prefetcher: FlatScenePrefetcher? = null
   private var scrollDirection = 1
+  private var lastScrollDy = 0
+  private var imagePrefetchDeferred = false
   /**
    * Whether the list has scrolled since it was created; until then [schedulePrefetch] looks only
    * [FlatScenePrefetcher.INITIAL_AHEAD] items ahead.
@@ -926,6 +929,7 @@ internal class FlatPlanAdapter(
   }
 
   internal fun onScrolled(dy: Int) {
+    lastScrollDy = dy
     val newDir = if (dy > 0) 1 else if (dy < 0) -1 else scrollDirection
     val dirChanged = newDir != scrollDirection
     scrollDirection = newDir
@@ -936,6 +940,17 @@ internal class FlatPlanAdapter(
     }
     if (!childSetChanged && !dirChanged) return
     schedulePrefetch()
+  }
+
+  internal fun onScrollStateChanged(newState: Int) {
+    if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+      lastScrollDy = 0
+      if (imagePrefetchDeferred) {
+        imagePrefetchDeferred = false
+        invalidatePrefetchWindow()
+        schedulePrefetch()
+      }
+    }
   }
 
   /**
@@ -1035,6 +1050,8 @@ internal class FlatPlanAdapter(
 
   /** Stops prefetching and update observation (the list left composition). Idempotent. */
   fun release() {
+    lastScrollDy = 0
+    imagePrefetchDeferred = false
     invalidatePrefetchWindow()
     prefetcher?.release()
     prefetcher = null
@@ -1485,7 +1502,14 @@ internal class FlatPlanAdapter(
     lastPrefetchWidth = width
     val revision = treeRevision()
     if (revision < 0) return
+    val isFastFling =
+      rv.scrollState == RecyclerView.SCROLL_STATE_SETTLING &&
+        rv.height > 0 &&
+        kotlin.math.abs(lastScrollDy) > rv.height
+    val shouldPrefetchImages = FlatScenePrefetcher.imagePrefetchEnabled && !isFastFling
+    imagePrefetchDeferred = isFastFling && FlatScenePrefetcher.imagePrefetchEnabled
     var work: ArrayList<FlatSceneParams>? = null
+    var memoUrls: ArrayList<String>? = null
     val baseAhead =
       if (hasScrolled) FlatScenePrefetcher.AHEAD else FlatScenePrefetcher.INITIAL_AHEAD
     val ahead = maxOf(baseAhead, overscanRows)
@@ -1503,13 +1527,39 @@ internal class FlatPlanAdapter(
         if (needsPrefetch) {
           val list = work ?: ArrayList<FlatSceneParams>(ahead).also { work = it }
           list.add(params)
+        } else if (shouldPrefetchImages && m != null && m.params == params && m.revision == revision) {
+          val scene = m.scene
+          if (scene != null && scene.stringsSize > 0) {
+            val urls = memoUrls ?: ArrayList<String>().also { memoUrls = it }
+            FlatImageLoader.collectSceneImageUrls(
+              scene,
+              urls,
+              limit = FlatImagePrefetcher.MAX_URLS_PER_WINDOW,
+            )
+          }
         }
       }
       i += if (scrollDirection >= 0) 1 else -1
     }
-    val toRequest = work ?: return
+    val toRequest = work
+    val seedUrls = memoUrls ?: emptyList()
+    if (toRequest == null && (!shouldPrefetchImages || seedUrls.isEmpty())) {
+      if (shouldPrefetchImages) {
+        prefetcher?.advanceEmptyImageWindow()
+      } else {
+        prefetcher?.clearPendingImages()
+      }
+      return
+    }
     val pf = prefetcher ?: FlatScenePrefetcher().also { prefetcher = it }
-    pf.request(toRequest)
+    if (shouldPrefetchImages) {
+      pf.configureImagePrefetch(rv.context, layoutCache)
+    }
+    pf.request(
+      toRequest ?: emptyList(),
+      prefetchImages = shouldPrefetchImages,
+      seedImageUrls = seedUrls,
+    )
   }
 
   /** The prefetcher, once one was started, for tests. */
@@ -2016,6 +2066,25 @@ internal object FlatSceneBridge {
     dark: Boolean,
     nativeTextParity: Boolean,
   ): Int
+
+  /**
+   * Like [nativePrefetchFlatScenes], storing the built/cached count in `outBuilt[0]` and returning
+   * NUL-separated UTF-8 `OP_DRAW_IMAGE_SLOT` URLs across those scenes (or null when none).
+   */
+  @JvmStatic
+  external fun nativePrefetchFlatScenesWithUrls(
+    viewportHandle: Long,
+    itemHandles: LongArray,
+    from: Int,
+    to: Int,
+    widthPx: Int,
+    density: Float,
+    fontScale: Float,
+    isRtl: Boolean,
+    dark: Boolean,
+    nativeTextParity: Boolean,
+    outBuilt: IntArray,
+  ): ByteArray?
 
   /**
    * Measures the height in device pixels of `itemHandles[from, to)` laid out at [widthPx], writing

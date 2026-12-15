@@ -467,6 +467,113 @@ fn fast_text_and_flat_scene_c_abi_round_trip() {
 }
 
 #[test]
+fn c_upb_prefetch_flat_scenes_with_urls_reports_length_and_copies_on_retry() {
+    crate::fast_text::ensure_headless_fonts();
+    let viewport = Arc::new(AetherHostState::new());
+    let state_store = Arc::new(StateStore::new());
+    viewport.set_state_store(state_store);
+    viewport.apply_patch_instruction(
+        0,
+        String::new(),
+        "root".to_string(),
+        1,
+        HashMap::new(),
+        HashMap::new(),
+        HashMap::new(),
+    );
+    let url_entries = [
+        ("img_0", "https://example.com/one.png"),
+        ("img_1", "https://example.com/two.png"),
+        ("img_2", "https://example.com/one.png"),
+    ];
+    for (id, url) in url_entries {
+        viewport.apply_patch_instruction(
+            0,
+            "root".to_string(),
+            id.to_string(),
+            4, // NODE_TYPE_IMAGE
+            HashMap::from([("url".to_string(), url.to_string())]),
+            HashMap::new(),
+            HashMap::new(),
+        );
+    }
+    let vp = vp_ptr(&viewport);
+    let handles: Vec<i64> = {
+        let guard = viewport.render_tree.load();
+        let tree = guard.as_ref().unwrap();
+        url_entries.iter().map(|(id, _)| tree.find_by_id(id)).collect()
+    };
+    let expected = b"https://example.com/one.png\0https://example.com/two.png";
+
+    // Null buffer probes required byte length.
+    let mut probe_len: i32 = -1;
+    let built_probe = unsafe {
+        c_upb_prefetch_flat_scenes_with_urls(
+            vp,
+            handles.as_ptr(),
+            handles.len() as i32,
+            720,
+            2.0,
+            1.0,
+            0,
+            0,
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut probe_len,
+        )
+    };
+    assert_eq!(built_probe, 3);
+    assert_eq!(probe_len as usize, expected.len());
+
+    // Undersized buffer is left untouched while reporting the full required length.
+    let mut tiny = [0xAAu8; 4];
+    let mut tiny_len: i32 = -1;
+    let built_tiny = unsafe {
+        c_upb_prefetch_flat_scenes_with_urls(
+            vp,
+            handles.as_ptr(),
+            handles.len() as i32,
+            720,
+            2.0,
+            1.0,
+            0,
+            0,
+            0,
+            tiny.as_mut_ptr(),
+            tiny.len() as i32,
+            &mut tiny_len,
+        )
+    };
+    assert_eq!(built_tiny, 3);
+    assert_eq!(tiny_len as usize, expected.len());
+    assert_eq!(tiny, [0xAAu8; 4]);
+
+    // Retry with an exact-size buffer copies the NUL-separated URLs.
+    let mut full = vec![0u8; probe_len as usize];
+    let mut full_len: i32 = -1;
+    let built_full = unsafe {
+        c_upb_prefetch_flat_scenes_with_urls(
+            vp,
+            handles.as_ptr(),
+            handles.len() as i32,
+            720,
+            2.0,
+            1.0,
+            0,
+            0,
+            0,
+            full.as_mut_ptr(),
+            full.len() as i32,
+            &mut full_len,
+        )
+    };
+    assert_eq!(built_full, 3);
+    assert_eq!(full_len as usize, expected.len());
+    assert_eq!(full.as_slice(), expected);
+}
+
+#[test]
 fn mcp_apps_c_abi_vectors_match_mcp_apps_tests() {
     use crate::c_bridge::*;
     use protobuf::Serialize as _;

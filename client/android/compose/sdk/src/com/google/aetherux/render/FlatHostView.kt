@@ -202,6 +202,31 @@ internal class FlatImageLoader(
       }
       return cached
     }
+
+    /**
+     * Appends distinct, non-empty `OP_DRAW_IMAGE_SLOT` URLs from [scene] into [out] in paint order,
+     * stopping once [out] reaches [limit] entries.
+     */
+    internal fun collectSceneImageUrls(
+      scene: FlatScene,
+      out: MutableList<String>,
+      limit: Int = Int.MAX_VALUE,
+    ) {
+      if (out.size >= limit || scene.stringsSize == 0) return
+      val ops = scene.paintOps
+      val opsSize = scene.paintOpsSize
+      var i = 0
+      while (i < opsSize && out.size < limit) {
+        val header = ops[i]
+        val words = FlatOps.wordCount(header)
+        if (words <= 0 || i + words > opsSize) break
+        if (FlatOps.opcode(header) == FlatOps.OP_DRAW_IMAGE_SLOT && words > 9 && i + 9 < opsSize) {
+          val url = scene.string(ops[i + 9])
+          if (!url.isNullOrEmpty() && !out.contains(url)) out.add(url)
+        }
+        i += words
+      }
+    }
   }
 }
 
