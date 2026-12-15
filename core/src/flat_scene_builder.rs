@@ -419,23 +419,14 @@ pub(crate) fn try_patch_flat_scene_in_place(
 
     // A BUTTON merges its content's semantics into its own a11y node (`Flattener::button_text`),
     // which this patch does not recompute: an edit inside a button's subtree rebuilds. Edits
-    // elsewhere in a scene with buttons patch as usual.
-    let mut in_button = vec![false; meta.nodes.len()];
-    if meta.has_buttons {
-        let mut button_end = 0usize;
-        for (i, n) in meta.nodes.iter().enumerate() {
-            if n.node_type == NodeType::Button {
-                button_end = button_end.max(n.end as usize);
-            }
-            if i < button_end {
-                in_button[i] = true;
-            }
-        }
-    }
+    // elsewhere in a scene with buttons patch as usual. `meta.nodes` is in pre-order with `end`
+    // giving each node's exclusive subtree end, so a running cursor tracks containment without
+    // allocating a per-node vector.
+    let mut button_end = 0usize;
     // Cloned on the first node that actually needs a write, so a patch that declines (or finds
-    // nothing to change) does not copy the whole scene first.
+    // nothing to change) does not copy the whole scene or its node metadata first.
     let mut scene_slot: Option<FlatSceneSnapshot> = None;
-    let mut new_nodes = meta.nodes.clone();
+    let mut new_nodes_slot: Option<Vec<FlatNodePaintSlot>> = None;
     let mut diff_mask: i32 = 0;
     let mut strings_mask: i64 = 0;
     let paint_env = PaintEnv { density: req.density, dark: req.dark, colors: req.colors };
@@ -446,24 +437,24 @@ pub(crate) fn try_patch_flat_scene_in_place(
     };
     let mut tmp = FlatOpWriter::new();
 
-    for i in 0..new_nodes.len() {
+    for i in 0..meta.nodes.len() {
+        let cur = &new_nodes_slot.as_deref().unwrap_or(&meta.nodes)[i];
+        if meta.has_buttons && cur.node_type == NodeType::Button {
+            button_end = button_end.max(cur.end as usize);
+        }
+        let in_button = meta.has_buttons && i < button_end;
         let (new_rect, new_insets, new_border_box, new_content_box) =
             if let Some((laid, _)) = laid_opt {
                 let n = &laid[i];
-                if n.handle != new_nodes[i].handle
-                    || n.node_type != new_nodes[i].node_type
-                    || n.rtl != new_nodes[i].rtl
-                    || n.end != new_nodes[i].end as usize
+                if n.handle != cur.handle
+                    || n.node_type != cur.node_type
+                    || n.rtl != cur.rtl
+                    || n.end != cur.end as usize
                 {
                     return None;
                 }
-                if n.rect == new_nodes[i].rect && n.insets == new_nodes[i].insets {
-                    (
-                        new_nodes[i].rect,
-                        new_nodes[i].insets,
-                        new_nodes[i].border_box,
-                        new_nodes[i].content_box,
-                    )
+                if n.rect == cur.rect && n.insets == cur.insets {
+                    (cur.rect, cur.insets, cur.border_box, cur.content_box)
                 } else {
                     let bb = snap(n.rect);
                     let [l, t, r, b] = n.insets;
@@ -476,34 +467,30 @@ pub(crate) fn try_patch_flat_scene_in_place(
                     (n.rect, n.insets, bb, cb)
                 }
             } else {
-                (
-                    new_nodes[i].rect,
-                    new_nodes[i].insets,
-                    new_nodes[i].border_box,
-                    new_nodes[i].content_box,
-                )
+                (cur.rect, cur.insets, cur.border_box, cur.content_box)
             };
 
-        let handle = new_nodes[i].handle;
+        let handle = cur.handle;
         let cur_ptrs = tree.slot_raw_ptrs(handle);
         if cur_ptrs == (0, 0) {
             return None;
         }
         let cur_coal_rev = tree.coalesced_text_rev(handle);
-        let node_edited =
-            cur_ptrs != new_nodes[i].slot_ptrs || cur_coal_rev != new_nodes[i].coalesced_text_rev;
-        if node_edited && in_button[i] {
+        let node_edited = cur_ptrs != cur.slot_ptrs || cur_coal_rev != cur.coalesced_text_rev;
+        if node_edited && in_button {
             return None;
         }
-        let rect_changed = new_border_box != new_nodes[i].border_box
-            || new_content_box != new_nodes[i].content_box;
+        let rect_changed = new_border_box != cur.border_box || new_content_box != cur.content_box;
         if !node_edited && !rect_changed {
-            new_nodes[i].rect = new_rect;
-            new_nodes[i].insets = new_insets;
+            if new_rect != cur.rect || new_insets != cur.insets {
+                let new_nodes = new_nodes_slot.get_or_insert_with(|| meta.nodes.clone());
+                new_nodes[i].rect = new_rect;
+                new_nodes[i].insets = new_insets;
+            }
             continue;
         }
 
-        let node_type = new_nodes[i].node_type;
+        let node_type = cur.node_type;
         if !matches!(
             node_type,
             NodeType::Box | NodeType::Stack | NodeType::Text | NodeType::Progress
@@ -558,9 +545,7 @@ pub(crate) fn try_patch_flat_scene_in_place(
                 | aether_render_flags::RENDER_FLAG_TEXT_HAS_COLOR
                 | aether_render_flags::RENDER_FLAG_TEXT_HAS_FONT_WEIGHT
                 | aether_render_flags::RENDER_FLAG_TEXT_HAS_LINE_HEIGHT_OR_ALIGN;
-            if (cur_flags & !MUTABLE_PAINT_FLAGS)
-                != (new_nodes[i].render_flags & !MUTABLE_PAINT_FLAGS)
-            {
+            if (cur_flags & !MUTABLE_PAINT_FLAGS) != (cur.render_flags & !MUTABLE_PAINT_FLAGS) {
                 return None;
             }
             if cur_flags & (RENDER_FLAG_HAS_LOGGING | RENDER_FLAG_HAS_A11Y_PROPS) != 0 {
@@ -584,14 +569,14 @@ pub(crate) fn try_patch_flat_scene_in_place(
                     .actions()
                     .into_iter()
                     .any(|a| a.trigger().to_str().unwrap_or("") == "onLongPress");
-                let hit_long_press = new_nodes[i]
+                let hit_long_press = cur
                     .hit_idx
                     .and_then(|h| base.hit_regions.get(h as usize))
                     .map(|r| r.flags & HIT_FLAG_LONG_PRESS != 0);
                 if hit_long_press != Some(long_press) {
                     return None;
                 }
-                if let Some(a11y_idx) = new_nodes[i].a11y_idx {
+                if let Some(a11y_idx) = cur.a11y_idx {
                     let flags = base.a11y_nodes.get(a11y_idx as usize)?.flags;
                     if (flags & A11Y_FLAG_SELECTED != 0) != node.a11y_selected()
                         || (flags & A11Y_FLAG_CHECKED != 0) != node.a11y_checked()
@@ -601,7 +586,20 @@ pub(crate) fn try_patch_flat_scene_in_place(
                 }
             }
         }
+        // Resolve paint and check scope/strings before cloning `prev` or `meta.nodes`.
+        let direction = if cur.rtl { PaintDirection::Rtl } else { PaintDirection::Ltr };
+        let paint =
+            resolve_node_paint_pressed(tree, handle, &paint_env, Some(direction), false).ok()?;
+        tmp.ops.clear();
+        tmp.strings.clear();
+        let scope = paint.emit_before_children(&mut tmp, new_border_box);
+        paint.emit_content(&mut tmp, tree, handle, new_content_box);
+        let before_range = cur.before_ops.start as usize..cur.before_ops.end as usize;
+        if scope != cur.scope || !tmp.strings.is_empty() {
+            return None;
+        }
         let scene = scene_slot.get_or_insert_with(|| (**prev).clone());
+        let new_nodes = new_nodes_slot.get_or_insert_with(|| meta.nodes.clone());
         if rect_changed {
             if let Some(hit_idx) = new_nodes[i].hit_idx {
                 scene.hit_regions.get_mut(hit_idx as usize)?.rect = new_border_box;
@@ -611,19 +609,6 @@ pub(crate) fn try_patch_flat_scene_in_place(
                 scene.a11y_nodes.get_mut(a11y_idx as usize)?.rect = new_border_box;
                 diff_mask |= DIFF_A11Y;
             }
-        }
-
-        let direction = if new_nodes[i].rtl { PaintDirection::Rtl } else { PaintDirection::Ltr };
-        let paint =
-            resolve_node_paint_pressed(tree, handle, &paint_env, Some(direction), false).ok()?;
-        tmp.ops.clear();
-        tmp.strings.clear();
-        let scope = paint.emit_before_children(&mut tmp, new_border_box);
-        paint.emit_content(&mut tmp, tree, handle, new_content_box);
-        let before_range =
-            new_nodes[i].before_ops.start as usize..new_nodes[i].before_ops.end as usize;
-        if scope != new_nodes[i].scope || !tmp.strings.is_empty() {
-            return None;
         }
         if tmp.ops.len() == before_range.len() {
             if scene.paint_ops[before_range.clone()] != tmp.ops[..] {
@@ -912,7 +897,9 @@ pub(crate) fn try_patch_flat_scene_in_place(
 
     let mut scene = scene_slot.unwrap_or_else(|| (**prev).clone());
     scene.tree_revision = tree.revision();
-    scene.paint_meta = Some(Arc::new(FlatScenePaintMeta { nodes: new_nodes, ..**meta }));
+    if let Some(new_nodes) = new_nodes_slot {
+        scene.paint_meta = Some(Arc::new(FlatScenePaintMeta { nodes: new_nodes, ..**meta }));
+    }
     scene.patched_from_ptr = Arc::as_ptr(prev) as usize;
     scene.patched_diff_mask = diff_mask;
     scene.patched_strings_mask = if scene.strings.len() > 64 { -1 } else { strings_mask };

@@ -2897,6 +2897,83 @@ a11y [32,100,792,140] role1 label="Own color" desc=- tag=- h0 flags0 card_own
         assert_eq!(*rebuilt, *fresh2);
     }
 
+    #[test]
+    fn unchanged_in_place_patch_reuses_paint_meta_arc_and_subpixel_shift_clones_it() {
+        let mut before = stack("before", "row", 0.0, vec![text("before_lbl", "Before", 12.0)]);
+        before.layout_style_mut().background_color_mut().set_argb(0xFFFF_FFFF);
+        let mut button = on_click(node("mid_btn", NodeType::Button));
+        button.children_mut().push(text("mid_btn_lbl", "Go", 14.0));
+        let item = stack("wrap", "column", 4.0, vec![before, button]);
+        let (tree, h) = list_of(item);
+        let env = ft_env(9519);
+        let req = request(&tree, h, &env, None, false);
+        let scene0 = build_flat_scene(&req).unwrap();
+        let meta0 = scene0.paint_meta.as_ref().unwrap();
+
+        // No edits and no geometry shifts: shares the previous `FlatScenePaintMeta` allocation.
+        let unchanged =
+            try_patch_flat_scene_in_place(&req, &scene0, None, INVALID_NODE_HANDLE).unwrap();
+        assert_eq!(unchanged.patched_diff_mask, 0);
+        assert!(
+            Arc::ptr_eq(meta0, unchanged.paint_meta.as_ref().unwrap()),
+            "unchanged patch should reuse previous paint_meta Arc"
+        );
+
+        // Sub-pixel change that snaps to the same border_box still clones and records `rect`.
+        let mut laid: Vec<LaidOut> = meta0
+            .nodes
+            .iter()
+            .map(|n| LaidOut {
+                handle: n.handle,
+                node_type: n.node_type,
+                rect: n.rect,
+                insets: n.insets,
+                rtl: n.rtl,
+                end: n.end as usize,
+            })
+            .collect();
+        let orig_x = laid[1].rect[0];
+        let shifted_x = orig_x + 0.01;
+        laid[1].rect[0] = shifted_x;
+        let solved_size =
+            Size::new(scene0.width_px as f32 / req.density, scene0.height_px as f32 / req.density);
+        let subpixel = try_patch_flat_scene_in_place(
+            &req,
+            &scene0,
+            Some((&laid, solved_size)),
+            INVALID_NODE_HANDLE,
+        )
+        .unwrap();
+        assert_eq!(subpixel.patched_diff_mask, 0);
+        let meta_sub = subpixel.paint_meta.as_ref().unwrap();
+        assert!(!Arc::ptr_eq(meta0, meta_sub), "subpixel rect update must clone paint_meta");
+        assert_eq!(meta_sub.nodes[1].rect[0], shifted_x);
+        assert_eq!(meta0.nodes[1].rect[0], orig_x);
+
+        // Node before a button still patches in place; button itself declines and rebuilds.
+        let before_h = tree.find_by_id("before");
+        let mut next_before = copy_node_shallow(tree.node(before_h).unwrap());
+        next_before.layout_style_mut().background_color_mut().set_argb(0xFFEE_F2FF);
+        let (t_before, _) =
+            tree.with_edits(vec![TreeEdit::ReplaceNode { handle: before_h, node: next_before }]);
+        let req_before = request(&t_before, h, &env, None, false);
+        let patched_before =
+            try_patch_flat_scene_in_place(&req_before, &scene0, None, INVALID_NODE_HANDLE).unwrap();
+        assert_ne!(patched_before.patched_diff_mask & DIFF_PAINT_OPS, 0);
+        assert!(!Arc::ptr_eq(meta0, patched_before.paint_meta.as_ref().unwrap()));
+
+        let btn_h = tree.find_by_id("mid_btn");
+        let mut next_btn = copy_node_shallow(tree.node(btn_h).unwrap());
+        next_btn.layout_style_mut().background_color_mut().set_argb(0xFF00_00FF);
+        let (t_btn, _) =
+            tree.with_edits(vec![TreeEdit::ReplaceNode { handle: btn_h, node: next_btn }]);
+        let req_btn = request(&t_btn, h, &env, None, false);
+        assert!(
+            try_patch_flat_scene_in_place(&req_btn, &scene0, None, INVALID_NODE_HANDLE).is_none(),
+            "editing the button itself must decline in-place patching"
+        );
+    }
+
     /// TableBench `selectRow`: a row's background override toggles between transparent and a
     /// highlight. The linker compiles such a conditional override into a generated variant class
     /// (`__ae_v0`) the row gains and loses with it. Both directions patch the scene in place and
