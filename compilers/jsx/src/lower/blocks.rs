@@ -482,7 +482,8 @@ impl<'a> Lowerer<'a> {
                 {
                     vec![Self::camera_permission_request_command(target_state_key.as_deref())]
                 } else {
-                    self.body_const_ident_commands(ident.name.as_str())
+                    self.open_change_bare_setter_commands(ident.name.as_str())
+                        .or_else(|| self.body_const_ident_commands(ident.name.as_str()))
                         .or_else(|| self.helper_ident_commands(ident.name.as_str(), &[]))
                         .unwrap_or_default()
                 }

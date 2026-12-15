@@ -1271,6 +1271,52 @@ class AetherHostTests: XCTestCase {
     OpenDialogStack.shared.clear()
   }
 
+  /// `dispatchOverlayDismissActions` fires `onOpenChange` (with `$event.value = false`) and
+  /// `onClose`, returning `true` iff at least one handler is declared.
+  func testOverlayDismissActionsFireWithFalseEvent() {
+    var root = Aetherux_Protocol_UINode()
+    root.id = "root"
+    root.type = .box
+    var dlg = Aetherux_Protocol_UINode()
+    dlg.id = "dlg"
+    dlg.type = .dialog
+    dlg.dialogVisibleKey = "true"
+
+    var onOpenChange = Aetherux_Protocol_Action()
+    onOpenChange.trigger = "onOpenChange"
+    var setOpenCmd = Aetherux_Protocol_Command()
+    setOpenCmd.type = .setState
+    setOpenCmd.setStateParams.key = "seenOpen"
+    var evtVal = Google_Api_Expr_V1alpha1_Expr()
+    evtVal.identExpr.name = "$event.value"
+    setOpenCmd.setStateParams.valueExpr = evtVal
+    onOpenChange.commands = [setOpenCmd]
+
+    var onClose = Aetherux_Protocol_Action()
+    onClose.trigger = "onClose"
+    var setClosedCmd = Aetherux_Protocol_Command()
+    setClosedCmd.type = .setState
+    setClosedCmd.setStateParams.key = "closed"
+    setClosedCmd.setStateParams.value.stringValue = "yes"
+    onClose.commands = [setClosedCmd]
+
+    dlg.actions = [onOpenChange, onClose]
+    var plain = Aetherux_Protocol_UINode()
+    plain.id = "plain_dlg"
+    plain.type = .dialog
+    plain.dialogVisibleKey = "true"
+    root.children = [dlg, plain]
+
+    withArenaControl(root, "dlg") { node, vp, store, ctx in
+      XCTAssertTrue(dispatchOverlayDismissActions(node: node, vp: vp, context: ctx))
+      XCTAssertEqual(store.getState(key: "seenOpen"), "false")
+      XCTAssertEqual(store.getState(key: "closed"), "yes")
+    }
+    withArenaControl(root, "plain_dlg") { node, vp, _, ctx in
+      XCTAssertFalse(dispatchOverlayDismissActions(node: node, vp: vp, context: ctx))
+    }
+  }
+
   /// A dialog's `open` as a literal or an expression is a value on the visible key; a bare
   /// state key (`open={isOpen}`) stays a two-way key.
   func testDialogOpenLiteralAndExpressionAreValues() {

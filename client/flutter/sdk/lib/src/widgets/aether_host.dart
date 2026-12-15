@@ -23,6 +23,7 @@ import 'package:flutter/scheduler.dart';
 import '../ffi/upb_node.g.dart';
 import '../ffi/upb_tree.dart';
 import '../layout/flex_layout.dart';
+import '../protocol/client_protocol.dart';
 import '../protocol/locale_tags.dart';
 import '../state/state_write_gate.dart';
 import 'action_dispatcher.dart';
@@ -295,6 +296,76 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
   final TextEditingController _promptController = TextEditingController();
   final FocusNode _promptFocusNode = FocusNode();
   final Map<int, Timer> _autoDismissTimers = <int, Timer>{};
+  final Set<int> _autoDismissFired = <int>{};
+
+  /// Dispatches a dialog or drawer's `onOpenChange` and `onClose` handlers with
+  /// `$event = { value: false, open: false }`. Returns `true` when at least one
+  /// dismiss handler is declared on [node].
+  bool _hasOverlayDismissActions(UpbNode node, int vp) {
+    final tree = widget.controller.tree;
+    if (vp == 0 || !tree.isValid(node)) {
+      return false;
+    }
+    final count = node.actionsCount(vp);
+    for (var i = 0; i < count; i++) {
+      final trig = node.actionsTrigger(vp, i);
+      if (trig == 'onOpenChange' || trig == 'onClose') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _isOpenValueOverlay(UpbNode node, NodeType type, int vp) {
+    final rawKey = type == NodeType.dialog
+        ? node.dialogVisibleKey(vp)
+        : node.drawerVisibleKey(vp);
+    return rawKey == 'true' || rawKey.isEmpty;
+  }
+
+  bool _fireOverlayDismissActions(
+    UpbNode node,
+    int vp,
+    BuildContext? context, {
+    bool userGesture = true,
+  }) {
+    final tree = widget.controller.tree;
+    if (vp == 0 || !tree.isValid(node)) {
+      return false;
+    }
+    final count = node.actionsCount(vp);
+    if (count <= 0) {
+      return false;
+    }
+    final id = node.id(vp);
+    const event = <String, Object?>{'value': false, 'open': false};
+    var fired = false;
+    for (final wanted in const <String>['onOpenChange', 'onClose']) {
+      for (var i = 0; i < count; i++) {
+        if (node.actionsTrigger(vp, i) != wanted) {
+          continue;
+        }
+        final bytes = tree.actionBytes(node, i);
+        if (bytes == null || bytes.isEmpty) {
+          continue;
+        }
+        final action = ClientAction.fromProtoBytes(bytes);
+        if (action != null) {
+          fired = true;
+          unawaited(
+            widget.controller.actionDispatcher.dispatchAction(
+              action,
+              nodeKey: id,
+              context: context,
+              event: event,
+              userGesture: userGesture,
+            ),
+          );
+        }
+      }
+    }
+    return fired;
+  }
 
   /// Marks an open value-driven overlay dismissed; returns false for a keyed
   /// or currently-false one (so a command-opened `open={false}` dialog is not
@@ -360,6 +431,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
       timer.cancel();
     }
     _autoDismissTimers.clear();
+    _autoDismissFired.clear();
     widget.controller.removeListener(_onChanged);
     if (!widget.controller.stateStore.isDisposed) {
       widget.controller.stateStore.removeKeyListener(_onStateKey);
@@ -465,6 +537,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
     _expandedSheetHandles.removeWhere((h) => !openHandles.contains(h));
     _sheetDetentIndices.removeWhere((h, _) => !openHandles.contains(h));
     _popoverSurfaceKeys.removeWhere((h, _) => !openHandles.contains(h));
+    _autoDismissFired.removeWhere((h) => !openHandles.contains(h));
     final activeHandles = <int>{};
     for (final entry in openDeclarative) {
       if (entry.popoverMode != null || entry.type != NodeType.dialog) {
@@ -476,37 +549,51 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
       }
       final h = entry.node.handle;
       activeHandles.add(h);
-      if (!_autoDismissTimers.containsKey(h)) {
+      if (!_autoDismissTimers.containsKey(h) &&
+          !_autoDismissFired.contains(h)) {
         final id = entry.node.id(vp);
         final visKey = entry.visKey;
         _autoDismissTimers[h] = Timer(Duration(milliseconds: autoMs), () {
           _autoDismissTimers.remove(h);
+          _autoDismissFired.add(h);
           if (!mounted || widget.controller.isDisposed) {
             return;
           }
-          if (visKey.isNotEmpty) {
-            widget.controller.stateStore.writeGated(
-              key: visKey,
-              value: 'false',
-              source: StateWriteSource.layoutCommand,
-              isTrusted: widget.controller.stateStore.isRouteTrusted,
-            );
-          } else {
-            final liveTree = widget.controller.tree;
-            if (liveTree.isValid(entry.node) &&
-                _dismissValueOverlay(
-                  entry.node,
-                  entry.type,
-                  liveTree.viewportPtr,
-                )) {
+          final liveTree = widget.controller.tree;
+          final liveVp = liveTree.viewportPtr;
+          final validNode = liveTree.isValid(entry.node);
+          final hasHandlers =
+              validNode && _hasOverlayDismissActions(entry.node, liveVp);
+          final isControlledValue =
+              hasHandlers &&
+              visKey.isEmpty &&
+              _isOpenValueOverlay(entry.node, entry.type, liveVp);
+          if (!isControlledValue) {
+            if (visKey.isNotEmpty) {
+              widget.controller.stateStore.writeGated(
+                key: visKey,
+                value: 'false',
+                source: StateWriteSource.layoutCommand,
+                isTrusted: widget.controller.stateStore.isRouteTrusted,
+              );
+            } else if (validNode &&
+                _dismissValueOverlay(entry.node, entry.type, liveVp)) {
               setState(() {});
             }
+            if (id.isNotEmpty) {
+              widget.controller.stateStore
+                ..setString('dialog.$id.open', 'false')
+                ..setString('modal.$id.open', 'false')
+                ..setString('${id}_visible', 'false');
+            }
           }
-          if (id.isNotEmpty) {
-            widget.controller.stateStore
-              ..setString('dialog.$id.open', 'false')
-              ..setString('modal.$id.open', 'false')
-              ..setString('${id}_visible', 'false');
+          if (hasHandlers) {
+            _fireOverlayDismissActions(
+              entry.node,
+              liveVp,
+              mounted ? context : null,
+              userGesture: false,
+            );
           }
         });
       }
@@ -547,6 +634,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
           t.cancel();
         }
         _autoDismissTimers.clear();
+        _autoDismissFired.clear();
       }
     }
 
@@ -786,21 +874,31 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
       if (!dismissible) {
         return;
       }
-      if (entry.visKey.isNotEmpty) {
-        widget.controller.stateStore.writeGated(
-          key: entry.visKey,
-          value: 'false',
-          source: StateWriteSource.layoutCommand,
-          isTrusted: widget.controller.stateStore.isRouteTrusted,
-        );
-      } else if (_dismissValueOverlay(node, entry.type, vp)) {
-        setState(() {});
+      final hasHandlers = _hasOverlayDismissActions(node, vp);
+      final isControlledValue =
+          hasHandlers &&
+          entry.visKey.isEmpty &&
+          _isOpenValueOverlay(node, entry.type, vp);
+      if (!isControlledValue) {
+        if (entry.visKey.isNotEmpty) {
+          widget.controller.stateStore.writeGated(
+            key: entry.visKey,
+            value: 'false',
+            source: StateWriteSource.layoutCommand,
+            isTrusted: widget.controller.stateStore.isRouteTrusted,
+          );
+        } else if (_dismissValueOverlay(node, entry.type, vp)) {
+          setState(() {});
+        }
+        if (id.isNotEmpty) {
+          widget.controller.stateStore
+            ..setString('dialog.$id.open', 'false')
+            ..setString('modal.$id.open', 'false')
+            ..setString('${id}_visible', 'false');
+        }
       }
-      if (id.isNotEmpty) {
-        widget.controller.stateStore
-          ..setString('dialog.$id.open', 'false')
-          ..setString('modal.$id.open', 'false')
-          ..setString('${id}_visible', 'false');
+      if (hasHandlers) {
+        _fireOverlayDismissActions(node, vp, context);
       }
     }
 

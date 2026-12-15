@@ -59,6 +59,9 @@ impl<'a> SinglePassVisitor<'a> {
                 slot_comment =
                     html_comment(&format!("{}:{}:{}:visibleKey", ATTR_ATTR, node_id, vis_key));
             }
+        } else if !node_id.is_empty() {
+            let (comments, _) = self.emit_overlay_open_binding_comments(node, node_id);
+            slot_comment = comments;
         }
         let is_modal = if node.has_dialog_modal() { node.dialog_modal() } else { true };
         if is_modal {
@@ -110,10 +113,7 @@ impl<'a> SinglePassVisitor<'a> {
                 parts.push(format!("\"i\":{}", node.dialog_sheet_drag_indicator()));
             }
             if node.has_dialog_sheet_background_interaction_up_to() {
-                parts.push(format!(
-                    "\"bg\":{}",
-                    node.dialog_sheet_background_interaction_up_to()
-                ));
+                parts.push(format!("\"bg\":{}", node.dialog_sheet_background_interaction_up_to()));
             }
             let cfg_json = format!("{{{}}}", parts.join(","));
             vis_attr.push_str(&format!(
@@ -125,15 +125,11 @@ impl<'a> SinglePassVisitor<'a> {
             if !node.has_dialog_sheet_peek_fraction() {
                 if let Some(first) = node.dialog_sheet_detents().iter().next() {
                     if first.has_fraction() {
-                        inline_styles.push(format!(
-                            "--ae-sheet-peek: {}",
-                            first.fraction().clamp(0.0, 1.0)
-                        ));
+                        inline_styles
+                            .push(format!("--ae-sheet-peek: {}", first.fraction().clamp(0.0, 1.0)));
                     } else if first.has_height_dp() {
-                        inline_styles.push(format!(
-                            "--ae-sheet-height: {}px",
-                            first.height_dp().max(0.0)
-                        ));
+                        inline_styles
+                            .push(format!("--ae-sheet-height: {}px", first.height_dp().max(0.0)));
                     }
                 }
             }
@@ -177,10 +173,19 @@ impl<'a> SinglePassVisitor<'a> {
         let node_id = node.id().to_str().unwrap_or("");
         let vis_key = node.drawer_visible_key().to_str().unwrap_or("");
         let mut slot_comment = String::new();
+        let mut has_open_binding = false;
+        let mut open_binding_initially_visible = false;
         if !vis_key.is_empty() {
             if !node_id.is_empty() {
                 slot_comment =
                     html_comment(&format!("{}:{}:{}:visibleKey", ATTR_ATTR, node_id, vis_key));
+            }
+        } else if !node_id.is_empty() {
+            let (comments, init_vis) = self.emit_overlay_open_binding_comments(node, node_id);
+            if !comments.is_empty() {
+                slot_comment = comments;
+                has_open_binding = true;
+                open_binding_initially_visible = init_vis;
             }
         }
         if !classes.iter().any(|c| c == CLASS_DRAWER) {
@@ -198,6 +203,8 @@ impl<'a> SinglePassVisitor<'a> {
         if !vis_key.is_empty() {
             vis_attr = format!(" {}=\"{}\"", ATTR_SHOW, crate::escape_html(vis_key));
             inline_styles.push("display: none".to_string());
+        } else if has_open_binding && !open_binding_initially_visible {
+            inline_styles.push("display: none".to_string());
         }
         let is_drawer_modal = if node.has_drawer_modal() { node.drawer_modal() } else { true };
         if is_drawer_modal {
@@ -212,6 +219,66 @@ impl<'a> SinglePassVisitor<'a> {
             self.visit_node_inplace(&child);
         }
         self.html_buf.push_str("</div>");
+    }
+
+    /// Emits `<!--ae-attr:{node_id}:{dep}:visibleKey:{hash}-->` comments for an
+    /// expression-driven `<Dialog open={a && b}>` or `<Drawer open={a && b}>`
+    /// (where the compiler leaves `dialog_visible_key`/`drawer_visible_key` empty
+    /// and stores a `BindingField::DetailsOpen` / `"open"` state binding).
+    fn emit_overlay_open_binding_comments(
+        &mut self,
+        node: &layout_rust_proto::UINodeView<'a>,
+        node_id: &str,
+    ) -> (String, bool) {
+        let mut comments = String::new();
+        let mut init_visible = false;
+        for b in node.state_bindings().iter() {
+            let is_open = b.field() == layout_rust_proto::BindingField::DetailsOpen
+                || aether_style_kv::effective_binding_key(b) == "open";
+            if !is_open || !b.has_ast() {
+                continue;
+            }
+            let ast_view = b.ast();
+            let (hash_suffix, dep_keys) = if crate::expr::is_proto_ast_reactive(&ast_view) {
+                let expr_str = crate::expr::proto_ast_to_expr_string(&ast_view);
+                let hash_key = crate::expr::compute_expression_hash(&expr_str);
+                self.ensure_manifest_entry(&hash_key, &ast_view);
+                let mut deps: Vec<String> =
+                    crate::expr::find_all_proto_input_binding_keys(&ast_view)
+                        .into_iter()
+                        .map(|k| {
+                            k.trim_start_matches("state.").trim_start_matches("props.").to_string()
+                        })
+                        .collect();
+                if deps.is_empty() {
+                    if let Some(raw) = crate::expr::find_proto_input_binding_key(&ast_view) {
+                        deps.push(
+                            raw.trim_start_matches("state.")
+                                .trim_start_matches("props.")
+                                .to_string(),
+                        );
+                    }
+                }
+                (format!(":{}", hash_key), deps)
+            } else {
+                let raw = crate::expr::proto_ast_to_expr_string(&ast_view);
+                let clean =
+                    raw.trim_start_matches("state.").trim_start_matches("props.").to_string();
+                (String::new(), if clean.is_empty() { Vec::new() } else { vec![clean] })
+            };
+            if let Some(s) = self.eval_expr(&ast_view) {
+                init_visible =
+                    !s.is_empty() && s != "false" && s != "0" && s != "null" && s != "undefined";
+            }
+            for dep in dep_keys {
+                comments.push_str(&html_comment(&format!(
+                    "{}:{}:{}:visibleKey{}",
+                    ATTR_ATTR, node_id, dep, hash_suffix
+                )));
+            }
+            break;
+        }
+        (comments, init_visible)
     }
 
     pub(in crate::html) fn is_primary_dialog_button(

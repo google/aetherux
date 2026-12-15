@@ -296,7 +296,7 @@ export function dismissAllOverlays(): void {
 
       const visKey = el.getAttribute(AE.ATTR_SHOW);
       const win = typeof window !== 'undefined' ? (window as any) : null;
-      if (visKey) {
+      if (isVisibilityStateKey(visKey)) {
         if (win?.Aether?.state) {
           win.Aether.state[visKey] = false;
         } else if (win?.Aether?.applyStateUpdate) {
@@ -654,6 +654,71 @@ function clearAutoDismissTimer(dialog: HTMLDialogElement): void {
   }
 }
 
+function isVisibilityStateKey(visKey: string | null): visKey is string {
+  return Boolean(visKey) && visKey !== 'true' && visKey !== 'false';
+}
+
+function hasDismissHandlers(el: HTMLElement): boolean {
+  return (
+    el.hasAttribute(AE.ATTR_ON_OPEN_CHANGE) || el.hasAttribute(AE.ATTR_ON_CLOSE)
+  );
+}
+
+function fireDismissHandlers(el: HTMLElement): boolean {
+  const onOpenChange = el.getAttribute(AE.ATTR_ON_OPEN_CHANGE);
+  const onClose = el.getAttribute(AE.ATTR_ON_CLOSE);
+  if (!onOpenChange && !onClose) return false;
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const run = win?.Aether?.executeAction;
+  if (typeof run === 'function') {
+    const evt = {type: 'close', value: false, open: false};
+    if (onOpenChange) run(onOpenChange, el, evt);
+    if (onClose) run(onClose, el, evt);
+  }
+  return true;
+}
+
+/**
+ * Handles a user-initiated dismiss (backdrop click, sheet drag, auto-dismiss)
+ * on a `<dialog>`: runs `onOpenChange` / `onClose` if present; closes locally
+ * unless it is a controlled value-driven dialog (no state key, handler present),
+ * in which case the handler's state update drives closing.
+ */
+function requestDismissDialog(dialog: HTMLDialogElement): void {
+  const visKey = dialog.getAttribute(AE.ATTR_SHOW);
+  const keyed = isVisibilityStateKey(visKey);
+  const handled = hasDismissHandlers(dialog);
+  if (handled && !keyed) {
+    fireDismissHandlers(dialog);
+    return;
+  }
+  // Close and write the default key before running handlers so a handler's own
+  // state write (e.g. vetoing close) wins.
+  closeDialogElement(dialog);
+  if (handled) {
+    fireDismissHandlers(dialog);
+  }
+}
+
+function requestDismissDrawer(drawer: HTMLElement): void {
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const visKey = drawer.getAttribute(AE.ATTR_SHOW);
+  const keyed = isVisibilityStateKey(visKey);
+  const handled = hasDismissHandlers(drawer);
+  if (keyed) {
+    if (win?.Aether?.state) {
+      win.Aether.state[visKey] = false;
+    } else if (win?.Aether?.applyStateUpdate) {
+      win.Aether.applyStateUpdate({[visKey]: false});
+    }
+  } else if (!handled) {
+    drawer.style.display = 'none';
+  }
+  if (handled) {
+    fireDismissHandlers(drawer);
+  }
+}
+
 export function closeDialogElement(dialog: HTMLDialogElement): void {
   clearAutoDismissTimer(dialog);
   const idx = openDialogStack.indexOf(dialog);
@@ -662,7 +727,7 @@ export function closeDialogElement(dialog: HTMLDialogElement): void {
   dialog.style.removeProperty('--ae-sheet-height');
   const visKey = dialog.getAttribute(AE.ATTR_SHOW);
   const win = typeof window !== 'undefined' ? (window as any) : null;
-  if (visKey) {
+  if (isVisibilityStateKey(visKey)) {
     if (win?.Aether?.state) {
       win.Aether.state[visKey] = false;
     } else if (win?.Aether?.applyStateUpdate) {
@@ -819,7 +884,7 @@ export function notifyDialogState(dialog: HTMLDialogElement): void {
         const timer = setTimeout(() => {
           autoDismissTimers.delete(dialog);
           if (dialog.open || dialog.hasAttribute('open')) {
-            closeDialogElement(dialog);
+            requestDismissDialog(dialog);
           }
         }, ms);
         autoDismissTimers.set(dialog, timer);
@@ -903,7 +968,7 @@ export function initOverlayListeners(): void {
       target.getAttribute(AE.ATTR_DISMISS) === 'true'
     ) {
       if (e.target === target) {
-        closeDialogElement(target as HTMLDialogElement);
+        requestDismissDialog(target as HTMLDialogElement);
       }
     } else if (
       target &&
@@ -911,12 +976,7 @@ export function initOverlayListeners(): void {
       target.getAttribute(AE.ATTR_MODAL) === 'true'
     ) {
       if (e.target === target) {
-        const visKey = target.getAttribute(AE.ATTR_SHOW);
-        if (visKey && win.Aether?.state) {
-          win.Aether.state[visKey] = false;
-        } else {
-          target.style.display = 'none';
-        }
+        requestDismissDrawer(target);
       }
     }
   };
@@ -930,11 +990,10 @@ export function initOverlayListeners(): void {
         e.preventDefault();
         return;
       }
-      const visKey = dialog.getAttribute(AE.ATTR_SHOW);
-      if (visKey && win.Aether?.state) {
-        win.Aether.state[visKey] = false;
-      }
-      notifyDialogState(dialog);
+      // Prevent the browser's unconditional close so controlled overlays (and
+      // keyed overlays whose handler vetoes close) stay in sync with state.
+      e.preventDefault();
+      requestDismissDialog(dialog);
     }
   };
   document.addEventListener('cancel', handleDialogCancel, {capture: true});
@@ -1003,14 +1062,15 @@ export function initOverlayListeners(): void {
       const settled = nearestSheetDetent(heights, curH, 0, apple, dismissible);
       sheet.style.transform = '';
       if (settled === null) {
-        if (dismissible) closeDialogElement(sheet);
+        if (dismissible) requestDismissDialog(sheet);
       } else {
         applySheetDetent(sheet, cfg, settled, true);
       }
       return;
     }
     if (dy > 72 && dismissible) {
-      closeDialogElement(sheet);
+      sheet.style.transform = '';
+      requestDismissDialog(sheet);
     } else if (dy < -48) {
       sheet.style.setProperty('--ae-sheet-height', '100vh');
       sheet.style.transform = '';

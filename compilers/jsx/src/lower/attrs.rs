@@ -761,6 +761,8 @@ impl<'a> Lowerer<'a> {
             "onnexttrack" => "onNextTrack",
             "onprevioustrack" => "onPreviousTrack",
             "onnotification" => "onNotification",
+            "onclose" => "onClose",
+            "onopenchange" => "onOpenChange",
             _ => name,
         };
 

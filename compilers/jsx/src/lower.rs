@@ -476,6 +476,9 @@ struct Walk<'a> {
     /// While an `onKeyDown` handler is being lowered: its typed commands
     /// run on Enter only, so it must be guarded by exactly that.
     enter_key_trigger: bool,
+    /// While an `onOpenChange` handler is being lowered: a bare state setter
+    /// (`onOpenChange={setIsOpen}`) lowers directly to `SetState(key, $event.value)`.
+    open_change_trigger: bool,
     /// The `$event` path the trigger being lowered hands its handler as
     /// the first argument ([`event_root_for_trigger`]).
     event_root: &'static str,
@@ -711,6 +714,7 @@ impl<'a> Lowerer<'a> {
                 control_value: None,
                 form_has_native_action: false,
                 enter_key_trigger: false,
+                open_change_trigger: false,
                 event_root: "$event",
                 handler_cel_locals: Vec::new(),
                 updater_return_target: None,
@@ -2666,6 +2670,8 @@ mod command_args;
 
 /// Agent tools (`useTool`) and MCP App embeds (`<McpApp>`), in `lower/agents.rs`.
 mod agents;
+/// Scroll-linked state hooks and their paint-only check (`lower/scroll_link.rs`).
+mod collapsing_header;
 /// Declarative CEL `DerivedBinding` materialization (`lower/derived_cel.rs`).
 mod derived_cel;
 /// Normalized entity mutations (`lower/entities.rs`).
@@ -2674,8 +2680,6 @@ mod entities;
 mod media;
 /// Native views drawn at build time by their package's compiler (`lower/native_view_aot.rs`).
 mod native_view_aot;
-/// Scroll-linked state hooks and their paint-only check (`lower/scroll_link.rs`).
-mod collapsing_header;
 mod scroll_link;
 pub(crate) mod scroll_transition;
 

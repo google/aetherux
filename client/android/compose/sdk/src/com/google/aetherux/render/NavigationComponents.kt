@@ -458,19 +458,46 @@ internal fun ComponentRegistry.registerNavigationComponents() {
     val allowBackgroundInteraction =
       SheetDetentMath.allowsBackgroundInteraction(isModal, activeDetentIndex, sheetBgUpTo)
 
+    val dismissCoroutineScope =
+      env?.coroutineScope ?: LocalViewportCoroutineScope.current ?: rememberCoroutineScope()
+    val dismissNamespace = env?.activeNamespace ?: LocalActiveNamespace.current
+    val dismissOnStateChanged =
+      if (env != null) env.onStateChanged else LocalOnStateStoreChanged.current
+    val dismissAndroidContext = env?.androidContext ?: LocalContext.current
+    val dismissEngine = if (env != null) env.engine else LocalEngine.current
+    val dismissActivePath = env?.activePath ?: LocalActivePath.current
+
+    val hasDismissHandlers = hasAndroidOverlayDismissActions(node, vp, context)
+    val isControlledValueDialog = hasDismissHandlers && stateKey.isNullOrEmpty() && valueOpen
     val requestClose: () -> Unit = {
-      if (node.id.isNotEmpty()) {
-        OpenDialogStack.onClose(node.id)
+      if (!isControlledValueDialog) {
+        if (node.id.isNotEmpty()) {
+          OpenDialogStack.onClose(node.id)
+        }
+        if (valueOpen) {
+          dismissedValueOpen.value = true
+        }
+        // Write default close state before handlers run so a handler's own state write wins.
+        if (!stateKey.isNullOrEmpty()) {
+          context.writeControlState(stateKey, "false")
+        } else if (node.id.isNotEmpty()) {
+          context.stateStore.setState("modal.${node.id}.open", "false")
+          context.stateStore.setState("dialog.${node.id}.open", "false")
+          context.stateStore.setState("${node.id}_visible", "false")
+        }
       }
-      if (valueOpen) {
-        dismissedValueOpen.value = true
-      }
-      if (!stateKey.isNullOrEmpty()) {
-        context.writeControlState(stateKey, "false")
-      } else if (node.id.isNotEmpty()) {
-        context.stateStore.setState("modal.${node.id}.open", "false")
-        context.stateStore.setState("dialog.${node.id}.open", "false")
-        context.stateStore.setState("${node.id}_visible", "false")
+      if (hasDismissHandlers) {
+        dispatchAndroidOverlayDismissActions(
+          node = node,
+          vp = vp,
+          context = context,
+          coroutineScope = dismissCoroutineScope,
+          activeNamespace = dismissNamespace,
+          androidContext = dismissAndroidContext,
+          onStateChanged = dismissOnStateChanged,
+          engine = dismissEngine,
+          activePath = dismissActivePath,
+        )
       }
     }
 
@@ -511,7 +538,20 @@ internal fun ComponentRegistry.registerNavigationComponents() {
           androidx.compose.material3.rememberModalBottomSheetState(
             skipPartiallyExpanded = skipPartiallyExpanded,
             confirmValueChange = { targetValue ->
-              isDismissible || targetValue != androidx.compose.material3.SheetValue.Hidden
+              if (targetValue == androidx.compose.material3.SheetValue.Hidden) {
+                if (!isDismissible) {
+                  false
+                } else if (isControlledValueDialog) {
+                  // Controlled sheet: run the handler and let state drive hiding, so the sheet
+                  // stays visible if the handler declines to close.
+                  requestClose()
+                  false
+                } else {
+                  true
+                }
+              } else {
+                true
+              }
             },
           )
         val resolvedScrimColor =
@@ -865,11 +905,34 @@ internal fun ComponentRegistry.registerNavigationComponents() {
       } else {
         "false"
       }
+    val dismissCoroutineScope =
+      env?.coroutineScope ?: LocalViewportCoroutineScope.current ?: rememberCoroutineScope()
+    val dismissNamespace = env?.activeNamespace ?: LocalActiveNamespace.current
+    val dismissOnStateChanged =
+      if (env != null) env.onStateChanged else LocalOnStateStoreChanged.current
+    val dismissAndroidContext = env?.androidContext ?: LocalContext.current
+    val dismissEngine = if (env != null) env.engine else LocalEngine.current
+    val dismissActivePath = env?.activePath ?: LocalActivePath.current
+
+    val hasDrawerDismissHandlers = hasAndroidOverlayDismissActions(node, vp, context)
     val dismissDrawer: () -> Unit = {
-      if (stateKey != null) {
+      if (!stateKey.isNullOrEmpty()) {
         context.writeControlState(stateKey, "false")
-      } else if (valueOpen) {
+      } else if (!hasDrawerDismissHandlers && valueOpen) {
         dismissedValueOpen.value = true
+      }
+      if (hasDrawerDismissHandlers) {
+        dispatchAndroidOverlayDismissActions(
+          node = node,
+          vp = vp,
+          context = context,
+          coroutineScope = dismissCoroutineScope,
+          activeNamespace = dismissNamespace,
+          androidContext = dismissAndroidContext,
+          onStateChanged = dismissOnStateChanged,
+          engine = dismissEngine,
+          activePath = dismissActivePath,
+        )
       }
     }
 
@@ -1197,6 +1260,57 @@ private fun isAndroidPrimaryDialogButton(node: UpbNode, vp: Long): Boolean {
     return true
   }
   return node.classSelectors.any { it.contains("primary") || it.contains("confirm") }
+}
+
+/**
+ * Dispatches a dialog or drawer's `onOpenChange` and `onClose` handlers with
+ * `$event = { value: false, open: false }`. Returns `true` when at least one dismiss handler is
+ * declared on [node].
+ */
+/** Whether [node] declares an `onOpenChange` or `onClose` dismiss handler. */
+internal fun hasAndroidOverlayDismissActions(
+  node: UpbNode,
+  vp: Long,
+  context: ComposeComponentContext,
+): Boolean =
+  node.hasActionTrigger(vp, "onOpenChange", viewportState = context.viewportState) ||
+    node.hasActionTrigger(vp, "onClose", viewportState = context.viewportState)
+
+internal fun dispatchAndroidOverlayDismissActions(
+  node: UpbNode,
+  vp: Long,
+  context: ComposeComponentContext,
+  coroutineScope: CoroutineScope,
+  activeNamespace: String = "",
+  androidContext: android.content.Context? = null,
+  onStateChanged: (() -> Unit)? = null,
+  engine: AotEngine? = null,
+  activePath: String = "",
+): Boolean {
+  val event = InteractionEvent(mapOf("value" to false, "open" to false))
+  var fired = false
+  for (trig in listOf("onOpenChange", "onClose")) {
+    val protoAction = node.findProtoAction(vp, trig, viewportState = context.viewportState)
+    if (protoAction != null) {
+      fired = true
+      handleProtoAction(
+        action = protoAction,
+        stateStore = context.stateStore,
+        scope = coroutineScope,
+        navigationListener = context.navigationListener,
+        layoutCache = context.layoutCache,
+        namespace = activeNamespace,
+        context = androidContext,
+        onStateChanged = onStateChanged,
+        engine = engine,
+        viewportState = context.viewportState,
+        currentPath = activePath,
+        actionKey = "${node.id(vp)}:$trig",
+        event = event,
+      )
+    }
+  }
+  return fired
 }
 
 private fun dispatchAndroidNamedTriggers(

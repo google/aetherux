@@ -1333,6 +1333,12 @@ impl<'a> SinglePassVisitor<'a> {
                     TRIGGER_NOTIFICATION => {
                         action_attr.push_str(&format!(" {}=\"{}\"", ATTR_ON_NOTIFICATION, hash));
                     }
+                    TRIGGER_CLOSE => {
+                        action_attr.push_str(&format!(" {}=\"{}\"", ATTR_ON_CLOSE, hash));
+                    }
+                    TRIGGER_OPEN_CHANGE => {
+                        action_attr.push_str(&format!(" {}=\"{}\"", ATTR_ON_OPEN_CHANGE, hash));
+                    }
                     "onPrimaryAction" | "onConfirm" | "onCancel" | "onDismiss" => {
                         // Attached directly to the synthesized primary-action or
                         // dialog-action button below; still registered in the manifest.

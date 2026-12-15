@@ -289,11 +289,7 @@ impl<'a> Lowerer<'a> {
                 break;
             }
         }
-        let findings = find_scroll_linked_violations(
-            root,
-            self.screen.command_table(),
-            &tainted,
-        );
+        let findings = find_scroll_linked_violations(root, self.screen.command_table(), &tainted);
         for (node_id, field, key) in findings {
             self.sink.push(
                 AetherDiagnostic::error_code(

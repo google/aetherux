@@ -324,5 +324,9 @@ fn scroll_transition_lowers_to_both_edges_or_each() {
             return <ScrollView><Box scrollTransition={{ blur: 4 }}><Text>A</Text></Box></ScrollView>;
         }
     "#;
-    assert!(codes(bad).iter().any(|(c, m)| c == "AE1109" && m.contains("blur")), "{:?}", codes(bad));
+    assert!(
+        codes(bad).iter().any(|(c, m)| c == "AE1109" && m.contains("blur")),
+        "{:?}",
+        codes(bad)
+    );
 }

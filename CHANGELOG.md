@@ -40,6 +40,13 @@ tagging.
 
 ### Added
 
+*   `<Dialog>` and `<Drawer>` now support `onOpenChange` and `onClose` handlers
+    across Web, iOS, Android and Flutter. On dismiss, `onOpenChange` receives
+    `false` (`$event.value`) and `onClose` runs. On a value-driven overlay
+    (`open={a && b}`), declaring either handler makes it controlled (it closes
+    when the handler updates state); without a handler, dismiss closes it
+    locally.
+
 *   The Compose compiler lowers `slideIn { IntOffset(x, y) }` / `slideOut { ... }`
     per axis (constants in px, multiples of the size's `width` / `height` as
     fractions) and accepts `it.div(k)` / `it.times(k)` slide offsets. A slide

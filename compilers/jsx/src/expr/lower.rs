@@ -1988,7 +1988,7 @@ pub fn event_member_path(path: &str, prop: &str) -> String {
 /// callbacks).
 pub fn event_root_for_trigger(trigger: &str) -> &'static str {
     match trigger {
-        "onChangeText" | "onValueChange" => "$event.value",
+        "onChangeText" | "onValueChange" | "onOpenChange" => "$event.value",
         "onExecute" => "$event.args",
         _ => "$event",
     }

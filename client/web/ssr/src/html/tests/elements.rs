@@ -1661,6 +1661,54 @@ fn test_phase10_interactive_widgets_emission() {
     dialog.set_dialog_backdrop_blur(20);
     dialog.set_dialog_dismissible(true);
     dialog.set_dialog_visible_key("is_open");
+    {
+        let mut a = layout_rust_proto::Action::new();
+        a.set_trigger("onClose");
+        let mut c = layout_rust_proto::Command::new();
+        c.set_type(layout_rust_proto::CommandType::SetState);
+        c.set_state_params_mut().set_key("closed");
+        let mut v = layout_rust_proto::LiteralValue::new();
+        v.set_string_value("true");
+        c.set_state_params_mut().set_value(v);
+        a.commands_mut().push(c);
+        dialog.actions_mut().push(a);
+    }
+    {
+        let mut a = layout_rust_proto::Action::new();
+        a.set_trigger("onOpenChange");
+        let mut c = layout_rust_proto::Command::new();
+        c.set_type(layout_rust_proto::CommandType::SetState);
+        c.set_state_params_mut().set_key("is_open");
+        let mut v = layout_rust_proto::LiteralValue::new();
+        v.set_string_value("false");
+        c.set_state_params_mut().set_value(v);
+        a.commands_mut().push(c);
+        dialog.actions_mut().push(a);
+    }
+    {
+        let mut a = layout_rust_proto::Action::new();
+        a.set_trigger("onClose");
+        let mut c = layout_rust_proto::Command::new();
+        c.set_type(layout_rust_proto::CommandType::SetState);
+        c.set_state_params_mut().set_key("closed");
+        let mut v = layout_rust_proto::LiteralValue::new();
+        v.set_string_value("true");
+        c.set_state_params_mut().set_value(v);
+        a.commands_mut().push(c);
+        dialog.actions_mut().push(a);
+    }
+    {
+        let mut a = layout_rust_proto::Action::new();
+        a.set_trigger("onOpenChange");
+        let mut c = layout_rust_proto::Command::new();
+        c.set_type(layout_rust_proto::CommandType::SetState);
+        c.set_state_params_mut().set_key("is_open");
+        let mut v = layout_rust_proto::LiteralValue::new();
+        v.set_string_value("false");
+        c.set_state_params_mut().set_value(v);
+        a.commands_mut().push(c);
+        dialog.actions_mut().push(a);
+    }
     let mut dialog_content = layout_rust_proto::UINode::new();
     dialog_content.set_id("dialog_body");
     dialog_content.set_type(layout_rust_proto::NodeType::Text);
@@ -1738,6 +1786,10 @@ fn test_phase10_interactive_widgets_emission() {
     assert!(art.shell_root_html.contains("--aether-backdrop-blur: 20px"));
     assert!(art.shell_root_html.contains("ae-dismiss=\"true\""));
     assert!(art.shell_root_html.contains("ae-show=\"is_open\""));
+    assert!(art.shell_root_html.contains("ae-on-close=\""));
+    assert!(art.shell_root_html.contains("ae-on-open-change=\""));
+    assert!(art.shell_root_html.contains("ae-on-close=\""));
+    assert!(art.shell_root_html.contains("ae-on-open-change=\""));
     assert!(art.shell_root_html.contains("Dialog body text"));
 
     assert!(art.shell_root_html.contains("<!--ae-attr:drawer_1:sys.drawer_open:visibleKey-->"));
@@ -2000,10 +2052,18 @@ fn test_collapsing_header_renders_the_first_child_as_an_app_bar() {
     .shell_root_html;
     let lead_pos = lead_html.find("<div class=\"ae-ch-leading\">").expect(&lead_html);
     let back_pos = lead_html.find("Back").expect(&lead_html);
-    let inline_pos = lead_html.find("<span class=\"ae-ch-inline\" aria-hidden=\"true\">Inbox</span>").expect(&lead_html);
+    let inline_pos = lead_html
+        .find("<span class=\"ae-ch-inline\" aria-hidden=\"true\">Inbox</span>")
+        .expect(&lead_html);
     let actions_pos = lead_html.find("<div class=\"ae-ch-actions\">").expect(&lead_html);
     let more_pos = lead_html.find("More").expect(&lead_html);
-    assert!(lead_pos < back_pos && back_pos < inline_pos && inline_pos < actions_pos && actions_pos < more_pos, "{lead_html}");
+    assert!(
+        lead_pos < back_pos
+            && back_pos < inline_pos
+            && inline_pos < actions_pos
+            && actions_pos < more_pos,
+        "{lead_html}"
+    );
     assert!(small.contains("&quot;s&quot;:false"), "{small}");
     // A small header keeps its title in the bar and has no copy.
     assert!(!small.contains("ae-ch-inline"), "{small}");
@@ -2013,4 +2073,83 @@ fn test_collapsing_header_renders_the_first_child_as_an_app_bar() {
     );
     let pinned = render(CollapsingHeaderVariant::Medium, CollapseBehavior::Pinned, None);
     assert!(pinned.contains("class=\"ae-ch ae-ch-medium ae-ch-pinned\""), "{pinned}");
+}
+
+#[test]
+fn expression_driven_dialog_and_drawer_emit_open_attr_comments() {
+    let registry = crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development);
+    let frozen = registry.freeze();
+    let mut screen = layout_rust_proto::UIScreen::new();
+    screen.set_screen_id("expr_overlay_ssr");
+    let mut root = layout_rust_proto::UINode::new();
+    root.set_id("root");
+    root.set_type(layout_rust_proto::NodeType::Box);
+
+    fn make_and_expr() -> expr_rust_proto::Expr {
+        let mut a = expr_rust_proto::Expr::new();
+        a.ident_expr_mut().set_name("a");
+        let mut b = expr_rust_proto::Expr::new();
+        b.ident_expr_mut().set_name("b");
+        let mut call = expr_rust_proto::Expr::new();
+        call.call_expr_mut().set_function("_&&_");
+        call.call_expr_mut().args_mut().push(a);
+        call.call_expr_mut().args_mut().push(b);
+        call
+    }
+
+    let mut dlg = layout_rust_proto::UINode::new();
+    dlg.set_id("expr_dlg");
+    dlg.set_type(layout_rust_proto::NodeType::Dialog);
+    let mut dlg_bind = layout_rust_proto::StateBinding::new();
+    dlg_bind.set_field(layout_rust_proto::BindingField::DetailsOpen);
+    dlg_bind.set_ast(make_and_expr());
+    dlg.state_bindings_mut().push(dlg_bind);
+    root.children_mut().push(dlg);
+
+    let mut drw = layout_rust_proto::UINode::new();
+    drw.set_id("expr_drw");
+    drw.set_type(layout_rust_proto::NodeType::Drawer);
+    let mut drw_bind = layout_rust_proto::StateBinding::new();
+    drw_bind.set_field(layout_rust_proto::BindingField::DetailsOpen);
+    drw_bind.set_ast(make_and_expr());
+    drw.state_bindings_mut().push(drw_bind);
+    root.children_mut().push(drw);
+
+    screen.set_root(root);
+    let art = transcode_upb_screen_direct(
+        &screen,
+        "/expr_overlay_ssr",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        true,
+        &frozen,
+    )
+    .unwrap();
+    assert!(
+        art.shell_root_html.contains("<!--ae-attr:expr_dlg:a:visibleKey:"),
+        "{}",
+        art.shell_root_html
+    );
+    assert!(
+        art.shell_root_html.contains("<!--ae-attr:expr_dlg:b:visibleKey:"),
+        "{}",
+        art.shell_root_html
+    );
+    assert!(
+        art.shell_root_html.contains("<!--ae-attr:expr_drw:a:visibleKey:"),
+        "{}",
+        art.shell_root_html
+    );
+    assert!(
+        art.shell_root_html.contains("<!--ae-attr:expr_drw:b:visibleKey:"),
+        "{}",
+        art.shell_root_html
+    );
+    assert!(
+        art.shell_root_html.contains("id=\"expr_drw\"")
+            && art.shell_root_html.contains("style=\"display: none\""),
+        "{}",
+        art.shell_root_html
+    );
 }

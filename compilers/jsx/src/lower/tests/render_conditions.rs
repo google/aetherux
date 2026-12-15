@@ -616,11 +616,8 @@ fn test_function_prop_in_logical_and_renders_element() {
     let pb = compile_str(tsx).expect("Compilation failed");
     let screen = UIScreen::parse(&pb).expect("Protobuf parse failed");
     let root = screen.root();
-    let texts: Vec<String> = root
-        .children()
-        .iter()
-        .map(|c| c.text_value().to_str().unwrap().to_string())
-        .collect();
+    let texts: Vec<String> =
+        root.children().iter().map(|c| c.text_value().to_str().unwrap().to_string()).collect();
     assert_eq!(texts, vec!["inline arrow", "named arrow", "function decl", "0"]);
     for i in 0..3 {
         let child = root.children().get(i).unwrap();
