@@ -186,6 +186,11 @@ tagging.
 
 ### Fixed
 
+*   iOS, Android and Flutter: dismissing a dialog or drawer whose `open` is a
+    literal or an expression (back, scrim tap, swipe, auto-dismiss) closes it,
+    as a browser's `<dialog>` does. It stays closed until its value turns false
+    and then true again. Before, a dismiss had no state key to write, so the
+    overlay stayed open.
 *   iOS and Android: a list row's control bound to its loop variable
     (`checked={item.done}`, `value={item.name}`, `src={item.url}`) renders the
     row's value. The bare read was treated as a state key named `item.done`;

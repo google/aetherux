@@ -295,6 +295,23 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
   final TextEditingController _promptController = TextEditingController();
   final FocusNode _promptFocusNode = FocusNode();
   final Map<int, Timer> _autoDismissTimers = <int, Timer>{};
+
+  /// Marks an open value-driven overlay dismissed; returns false for a keyed
+  /// or currently-false one (so a command-opened `open={false}` dialog is not
+  /// latched closed for its next `false -> true` transition).
+  bool _dismissValueOverlay(UpbNode node, NodeType type, int vp) {
+    final rawKey = type == NodeType.dialog
+        ? node.dialogVisibleKey(vp)
+        : node.drawerVisibleKey(vp);
+    if (rawKey != 'true' && rawKey.isNotEmpty) {
+      return false;
+    }
+    widget.controller.dismissValueOverlay(
+      RuntimeController.valueOverlayLatchKey(node, vp),
+    );
+    return true;
+  }
+
   final Map<int, GlobalKey> _popoverSurfaceKeys = <int, GlobalKey>{};
   final Set<int> _expandedSheetHandles = <int>{};
   final Map<int, int> _sheetDetentIndices = <int, int>{};
@@ -359,6 +376,7 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
       ({UpbNode node, NodeType type, String visKey, PopoverMode? popoverMode})
     >
     out,
+    Set<String> liveTrueLatches,
   ) {
     final vp = tree.viewportPtr;
     if (!tree.isValid(node)) {
@@ -390,9 +408,15 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
       final literal = rawKey == 'true' || rawKey == 'false';
       final visKey = literal ? '' : rawKey;
       if (rawKey.isEmpty) {
-        isOpen = true;
+        final latch = RuntimeController.valueOverlayLatchKey(node, vp);
+        liveTrueLatches.add(latch);
+        isOpen = !widget.controller.isValueOverlayDismissed(latch);
       } else if (literal) {
-        isOpen = rawKey == 'true';
+        if (rawKey == 'true') {
+          final latch = RuntimeController.valueOverlayLatchKey(node, vp);
+          liveTrueLatches.add(latch);
+          isOpen = !widget.controller.isValueOverlayDismissed(latch);
+        }
       } else {
         final effKey = StateWriteGate.controlReadKey(
           key: rawKey,
@@ -419,7 +443,12 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
     }
     final childCount = tree.childCount(node);
     for (var i = 0; i < childCount; i++) {
-      _collectOpenOverlayNodes(tree, tree.childAt(node, i), out);
+      _collectOpenOverlayNodes(
+        tree,
+        tree.childAt(node, i),
+        out,
+        liveTrueLatches,
+      );
     }
   }
 
@@ -462,6 +491,16 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
               source: StateWriteSource.layoutCommand,
               isTrusted: widget.controller.stateStore.isRouteTrusted,
             );
+          } else {
+            final liveTree = widget.controller.tree;
+            if (liveTree.isValid(entry.node) &&
+                _dismissValueOverlay(
+                  entry.node,
+                  entry.type,
+                  liveTree.viewportPtr,
+                )) {
+              setState(() {});
+            }
           }
           if (id.isNotEmpty) {
             widget.controller.stateStore
@@ -492,18 +531,23 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
             PopoverMode? popoverMode,
           })
         >[];
+    final liveTrueLatches = <String>{};
     if (vp != 0) {
       final tree = widget.controller.tree;
       final root = tree.root;
       if (root.isValid) {
-        _collectOpenOverlayNodes(tree, root, openDeclarative);
+        _collectOpenOverlayNodes(tree, root, openDeclarative, liveTrueLatches);
       }
+      widget.controller.retainValueOverlayLatches(liveTrueLatches);
       _syncAutoDismissTimers(vp, openDeclarative);
-    } else if (_autoDismissTimers.isNotEmpty) {
-      for (final t in _autoDismissTimers.values) {
-        t.cancel();
+    } else {
+      widget.controller.retainValueOverlayLatches(liveTrueLatches);
+      if (_autoDismissTimers.isNotEmpty) {
+        for (final t in _autoDismissTimers.values) {
+          t.cancel();
+        }
+        _autoDismissTimers.clear();
       }
-      _autoDismissTimers.clear();
     }
 
     final imperativeReq = widget.controller.activeDialogRequest;
@@ -749,6 +793,8 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
           source: StateWriteSource.layoutCommand,
           isTrusted: widget.controller.stateStore.isRouteTrusted,
         );
+      } else if (_dismissValueOverlay(node, entry.type, vp)) {
+        setState(() {});
       }
       if (id.isNotEmpty) {
         widget.controller.stateStore

@@ -1672,7 +1672,7 @@ public func handleProtoCommand(
               bindingKey: targetBinding
             )
           } else {
-            OpenDialogStack.shared.onClose(nodeId: targetNodeId)
+            OpenDialogStack.shared.dismiss(nodeId: targetNodeId)
           }
           let openStr = isOpen ? "true" : "false"
           let modalStr = isModal ? "true" : "false"
