@@ -1527,32 +1527,36 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
                 it.setSetStateParams(
                   com.google.aetherux.protocol.SetStateParams.newBuilder()
                     .setKey("closed")
-                    .setValue("yes")
+                    .setValue(
+                      com.google.aetherux.protocol.LiteralValue.newBuilder().setStringValue("yes")
+                    )
                 )
               }
             )
         )
         .build()
-    val (dlgVp, dlgNode) = arenaNode(dismissDlg, "dlg_cb")
-    com.google.aetherux.render.AetherHostState().use { dlgVpState ->
-      val dlgCtx =
-        com.google.aetherux.render.ComposeComponentContext(
-          viewportState = dlgVpState,
-          stateStore = stateStore,
-          scope = scope,
-          layoutCache = null,
-          navigationListener = null,
+    val dlgVpState = trustedViewportState()
+    applyTestScreen(dlgVpState, stateStore, dismissDlg)
+    val dlgVp = dlgVpState.getRawHandle()
+    val dlgNode = com.google.aetherux.render.upbFindById(dlgVp, "dlg_cb")
+    assertThat(dlgNode.isValid).isTrue()
+    val dlgCtx =
+      com.google.aetherux.render.ComposeComponentContext(
+        viewportState = dlgVpState,
+        stateStore = stateStore,
+        scope = scope,
+        layoutCache = null,
+        navigationListener = null,
+      )
+    assertThat(
+        com.google.aetherux.render.dispatchAndroidOverlayDismissActions(
+          node = dlgNode,
+          vp = dlgVp,
+          context = dlgCtx,
+          coroutineScope = scope,
         )
-      assertThat(
-          com.google.aetherux.render.dispatchAndroidOverlayDismissActions(
-            node = dlgNode,
-            vp = dlgVp,
-            context = dlgCtx,
-            coroutineScope = scope,
-          )
-        )
-        .isTrue()
-    }
+      )
+      .isTrue()
     assertThat(stateStore.getState("seenOpen")).isEqualTo("false")
     assertThat(stateStore.getState("closed")).isEqualTo("yes")
 
