@@ -82,6 +82,11 @@ class SseClient(
   // stamps a protobuf `Accept` and the LFH headers onto every connection,
   // which have no business on a `text/event-stream` request.
   private val connectionFactory: (URL) -> HttpURLConnection = defaultConnectionFactory,
+  /**
+   * Schedules a coalesced state flush on the main thread (one flush per display frame by default).
+   * Injected by tests for deterministic frame-boundary control.
+   */
+  private val frameScheduler: (() -> Unit) -> Unit = defaultFrameScheduler,
 ) : AutoCloseable {
 
   companion object {
@@ -92,6 +97,30 @@ class SseClient(
     @Volatile
     var defaultConnectionFactory: (URL) -> HttpURLConnection = {
       it.openConnection() as HttpURLConnection
+    }
+
+    /**
+     * Schedules [flush] on the next display frame via `Choreographer` on the main looper (falling
+     * back to `Handler.post` under Robolectric or when `Choreographer` is unavailable).
+     */
+    internal val defaultFrameScheduler: (() -> Unit) -> Unit = { flush ->
+      val mainLooper = android.os.Looper.getMainLooper()
+      if (mainLooper != null) {
+        val useChoreographer = !android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+        if (useChoreographer) {
+          android.os.Handler(mainLooper).post {
+            try {
+              android.view.Choreographer.getInstance().postFrameCallback { flush() }
+            } catch (_: Throwable) {
+              flush()
+            }
+          }
+        } else {
+          android.os.Handler(mainLooper).post { flush() }
+        }
+      } else {
+        flush()
+      }
     }
 
     /**
@@ -135,6 +164,9 @@ class SseClient(
   private var singleChannel: String? = null
   private var connectionJob: Job? = null
   @Volatile private var closed = false
+  private val pendingLock = Any()
+  private val pendingStatePayloads = ArrayList<String>()
+  private var stateFlushScheduled = false
 
   /**
    * Connects to the SSE endpoint and subscribes to the provided channels.
@@ -198,6 +230,10 @@ class SseClient(
    * Caller must hold [lock]. Leaves no stream running when nothing is subscribed.
    */
   private fun restartStreamLocked() {
+    synchronized(pendingLock) {
+      pendingStatePayloads.clear()
+      stateFlushScheduled = false
+    }
     connectionJob?.cancel()
     connectionJob = null
     activeConnection.getAndSet(null)?.disconnect()
@@ -373,31 +409,68 @@ class SseClient(
   }
 
   /**
-   * Parses [data] on the stream thread with the shared Rust mapping and applies the writes (and any
-   * `tree_patches_proto`) on the main thread, where [isTrusted] is answered, as one batch through
-   * the server-response gate.
+   * Buffers [data] and schedules at most one frame-coalesced flush on the main thread, where
+   * [isTrusted] is answered and the Rust core coalesces consecutive `replace` / `append_text`
+   * operations per key inside a single batch transaction.
    */
   private fun applyStatePayload(event: String, data: String) {
-    val store = stateStore ?: return
-    val changes = StateStore.jsonStateUpdates(data, StateStore.JsonStateEnvelope.PUSH_MESSAGE)
-    if (changes == null) {
+    if (stateStore == null || closed) return
+    val trimmed = data.trimStart()
+    if (!trimmed.startsWith("{")) {
       Log.w("SSE '$event' payload is not a JSON object; ignored")
       return
     }
-    val hasTreePatches = data.contains("tree_patches_proto") || data.contains("treePatchesProto")
-    if (changes.isEmpty() && !hasTreePatches) return
-    runOnMain {
-      if (hasTreePatches) {
-        store.applyPushMessageJson(data, isTrusted())
-      } else {
-        store.applyGatedStateChanges(changes, StateWriteSource.SERVER_RESPONSE, isTrusted())
+    if (
+      !trimmed.contains("state_delta") &&
+        !trimmed.contains("stateDelta") &&
+        !trimmed.contains("patch") &&
+        !trimmed.contains("operations") &&
+        !trimmed.contains("dynamic_state") &&
+        !trimmed.contains("tree_patches_proto") &&
+        !trimmed.contains("treePatchesProto")
+    ) {
+      return
+    }
+    val shouldSchedule: Boolean
+    synchronized(pendingLock) {
+      if (closed) return
+      pendingStatePayloads.add(data)
+      shouldSchedule = !stateFlushScheduled
+      if (shouldSchedule) stateFlushScheduled = true
+    }
+    if (shouldSchedule) {
+      try {
+        frameScheduler(::flushPendingStateOnMain)
+      } catch (t: Throwable) {
+        synchronized(pendingLock) { stateFlushScheduled = false }
+        throw t
       }
+    }
+  }
+
+  private fun flushPendingStateOnMain() {
+    val batch: Array<String>
+    synchronized(pendingLock) {
+      stateFlushScheduled = false
+      if (closed || pendingStatePayloads.isEmpty()) {
+        pendingStatePayloads.clear()
+        return
+      }
+      batch = pendingStatePayloads.toTypedArray()
+      pendingStatePayloads.clear()
+    }
+    val store = stateStore ?: return
+    if (!closed) {
+      store.applyPushMessagesJson(batch, isTrusted())
     }
   }
 
   private fun requestReload() {
     val callback = onReloadRequested ?: return
-    runOnMain { callback.invoke() }
+    runOnMain {
+      flushPendingStateOnMain()
+      callback.invoke()
+    }
   }
 
   private fun runOnMain(block: () -> Unit) {
@@ -415,6 +488,10 @@ class SseClient(
     synchronized(lock) {
       if (closed) return
       closed = true
+      synchronized(pendingLock) {
+        pendingStatePayloads.clear()
+        stateFlushScheduled = false
+      }
       connectionJob?.cancel()
       connectionJob = null
       activeConnection.getAndSet(null)?.disconnect()

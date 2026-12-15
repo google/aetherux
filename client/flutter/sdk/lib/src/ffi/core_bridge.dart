@@ -302,6 +302,23 @@ external void c_aether_state_store_set(
   int valLen,
 );
 
+@ffi.Native<
+  ffi.Void Function(
+    ffi.Int64,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+  )
+>(symbol: 'c_aether_state_store_append_state_string')
+external void c_aether_state_store_append_state_string(
+  int storePtr,
+  ffi.Pointer<ffi.Uint8> keyPtr,
+  int keyLen,
+  ffi.Pointer<ffi.Uint8> chunkPtr,
+  int chunkLen,
+);
+
 @ffi.Native<ffi.Void Function(ffi.Int64, ffi.Pointer<ffi.Uint8>, ffi.Size)>(
   symbol: 'c_aether_state_store_remove',
 )
@@ -441,6 +458,16 @@ external int c_aether_state_store_apply_push_json(
   int storePtr,
   ffi.Pointer<ffi.Uint8> jsonPtr,
   int jsonLen,
+  int isTrusted,
+);
+
+@ffi.Native<
+  ffi.Uint8 Function(ffi.Int64, ffi.Pointer<ffi.Uint8>, ffi.Size, ffi.Uint8)
+>(symbol: 'c_aether_state_store_apply_push_json_batch')
+external int c_aether_state_store_apply_push_json_batch(
+  int storePtr,
+  ffi.Pointer<ffi.Uint8> bufPtr,
+  int bufLen,
   int isTrusted,
 );
 

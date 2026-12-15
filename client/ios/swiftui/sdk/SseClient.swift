@@ -381,6 +381,10 @@ public final class SseClient: NSObject, @unchecked Sendable {
   private var isClosed = false
   private var reconnectAttempt = 0
   private var reconnectWorkItem: DispatchWorkItem?
+  private var pendingStatePayloads: [String] = []
+  private var pendingStateFlushItem: DispatchWorkItem?
+  /// Guarded by `hookLock` (read from the main queue and written by `close()`).
+  private var isClosedFlag = false
   private var hadConnectionError = false
   private var wasPathSatisfied: Bool? = nil
   private var pathMonitor: NWPathMonitor?
@@ -403,9 +407,21 @@ public final class SseClient: NSObject, @unchecked Sendable {
   private var streamOpenedAt: TimeInterval?
   private var eventsOnCurrentStream = 0
 
+  /// Default frame-coalescing window for consecutive SSE state payloads (~1 VSync at 60 Hz).
+  internal static let defaultCoalesceInterval: TimeInterval = 1.0 / 60.0
+
+  /// State-payload keys recognized by Rust `apply_push_messages_json`.
+  private static let statePayloadKeys = [
+    "state_delta", "stateDelta", "patch", "operations", "dynamic_state",
+    "tree_patches_proto", "treePatchesProto",
+  ]
+
   /// Base of the backoff ladder. Production uses `minBackoff`; tests inject a small value so the
   /// whole ladder runs in milliseconds.
   private let backoffBase: TimeInterval
+
+  /// Coalescing window before dispatching buffered SSE state payloads to the main queue.
+  private let coalesceInterval: TimeInterval
 
   /// Base configuration for the stream's `URLSession`. Timeouts are applied on top of it when a
   /// stream is opened. Injected by tests to install a `URLProtocol` stub.
@@ -427,13 +443,15 @@ public final class SseClient: NSObject, @unchecked Sendable {
     stateStore: ObservableStateStore,
     onLayoutUpdate: ((Data) -> Void)?,
     sessionConfiguration: URLSessionConfiguration,
-    backoffBase: TimeInterval
+    backoffBase: TimeInterval,
+    coalesceInterval: TimeInterval = SseClient.defaultCoalesceInterval
   ) {
     self.baseUrl = baseUrl
     self.stateStore = stateStore
     self.onLayoutUpdate = onLayoutUpdate
     self.sessionConfiguration = sessionConfiguration
     self.backoffBase = max(0.001, backoffBase)
+    self.coalesceInterval = max(0, coalesceInterval)
     let dq = OperationQueue()
     dq.maxConcurrentOperationCount = 1
     dq.underlyingQueue = queue
@@ -551,10 +569,22 @@ public final class SseClient: NSObject, @unchecked Sendable {
     }
   }
 
+  private var isClosedThreadSafe: Bool {
+    hookLock.lock()
+    defer { hookLock.unlock() }
+    return isClosedFlag
+  }
+
   public func close() {
+    hookLock.lock()
+    isClosedFlag = true
+    hookLock.unlock()
     queue.async { [weak self] in
       guard let self = self else { return }
       self.isClosed = true
+      self.pendingStateFlushItem?.cancel()
+      self.pendingStateFlushItem = nil
+      self.pendingStatePayloads.removeAll()
       self.pathMonitor?.cancel()
       self.pathMonitor = nil
       if let obs = self.foregroundObserver {
@@ -577,6 +607,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
       NotificationCenter.default.removeObserver(obs)
     }
     reconnectWorkItem?.cancel()
+    pendingStateFlushItem?.cancel()
     task?.cancel()
     session?.invalidateAndCancel()
   }
@@ -861,12 +892,49 @@ public final class SseClient: NSObject, @unchecked Sendable {
 
   private func dispatch(_ event: SseEvent) {
     // Reload requests are meaningful without a body, so they are dispatched before the
-    // data-bearing path, which needs at least one `data:` line.
+    // data-bearing path, which needs at least one `data:` line. Flush any previously buffered
+    // state payloads first so they land strictly before the reload callback.
     if Self.reloadEventNames.contains(event.name), let hook = onReloadRequested {
+      flushPendingStateLocked()
       DispatchQueue.main.async { hook() }
     }
     guard let payload = event.data else { return }
     handleEvent(event: event.name, dataString: payload)
+  }
+
+  private func enqueueStatePayloadLocked(_ dataString: String) {
+    guard !isClosed else { return }
+    pendingStatePayloads.append(dataString)
+    if coalesceInterval <= 0 {
+      flushPendingStateLocked()
+      return
+    }
+    guard pendingStateFlushItem == nil else { return }
+    let item = DispatchWorkItem { [weak self] in
+      self?.flushPendingStateLocked()
+    }
+    pendingStateFlushItem = item
+    queue.asyncAfter(deadline: .now() + coalesceInterval, execute: item)
+  }
+
+  private func flushPendingStateLocked() {
+    pendingStateFlushItem?.cancel()
+    pendingStateFlushItem = nil
+    guard !isClosed, !pendingStatePayloads.isEmpty else {
+      pendingStatePayloads.removeAll()
+      return
+    }
+    let batch = pendingStatePayloads
+    pendingStatePayloads.removeAll(keepingCapacity: true)
+    let core = stateStore.core
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.isClosedThreadSafe else { return }
+      // Trust is the canvas' registration for this store and fails closed to an untrusted
+      // route, so a stream that outlives its screen, or one opened before the canvas
+      // appeared, can only write inside the sandbox.
+      let trust = RouteTrustRegistry.shared.trust(for: core)
+      _ = try? core.applyPushMessagesJson(bodies: batch, isTrusted: trust.isTrusted)
+    }
   }
 
   private func handleEvent(event: String, dataString: String) {
@@ -889,39 +957,9 @@ public final class SseClient: NSObject, @unchecked Sendable {
     }
 
     if Self.stateEventNames.contains(event) {
-      // One mapping for both mobile clients (`entity_arena::push_message_state_updates`): the
-      // Rust core names the writes, this client only decides whether each may land. A payload
-      // that is not a JSON object cannot reach here (parsed above), so a throw is a core bug and
-      // is logged rather than swallowed.
-      var updates: [StateChange] = []
-      do {
-        updates = try aetherJsonStateUpdates(body: dataString, envelope: .pushMessage)
-      } catch {
-        logger.error(
-          "SseClient could not read state from \(event, privacy: .public) event: \(error.localizedDescription, privacy: .public)"
-        )
-      }
-      let hasTreePatches =
-        dataString.contains("tree_patches_proto") || dataString.contains("treePatchesProto")
-      if !updates.isEmpty || hasTreePatches {
-        let core = stateStore.core
-        DispatchQueue.main.async {
-          // Trust is the canvas' registration for this store and fails closed to an untrusted
-          // route, so a stream that outlives its screen, or one opened before the canvas
-          // appeared, can only write inside the sandbox.
-          let trust = RouteTrustRegistry.shared.trust(for: core)
-          if hasTreePatches {
-            _ = try? core.applyPushMessageJson(body: dataString, isTrusted: trust.isTrusted)
-          } else {
-            core.beginBatch()
-            for change in updates {
-              writeGatedState(
-                key: change.key, value: change.value, source: .serverResponse, stateStore: core,
-                trust: trust)
-            }
-            core.commitBatch()
-          }
-        }
+      let hasStatePayload = Self.statePayloadKeys.contains { json[$0] != nil }
+      if hasStatePayload {
+        enqueueStatePayloadLocked(dataString)
       }
     }
 
@@ -932,6 +970,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
         Data(base64Encoded: visualTree, options: [.ignoreUnknownCharacters])
         ?? visualTree.data(using: .utf8)
       if let treeData = treeData, let onLayoutUpdate = onLayoutUpdate {
+        flushPendingStateLocked()
         DispatchQueue.main.async {
           onLayoutUpdate(treeData)
         }

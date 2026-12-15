@@ -362,6 +362,22 @@ final class StateStore {
     _drainChangedKeys();
   }
 
+  /// Appends [chunk] onto [key] in place inside the native store (trusted host
+  /// write). Empty chunks and read-only keys are no-ops.
+  void appendString(String key, String chunk) {
+    _checkAlive();
+    if (chunk.isEmpty) {
+      return;
+    }
+    withUtf8Bytes(key, (kp, kl) {
+      withUtf8Bytes(chunk, (cp, cl) {
+        c_aether_state_store_append_state_string(_storePtr, kp, kl, cp, cl);
+      });
+    });
+    _deliverAuthoritativeKey(key);
+    _drainChangedKeys();
+  }
+
   /// Writes a scalar string [value] to [key] in the native store and records it
   /// as already delivered so async `ReceivePort` echoes do not re-fire
   /// synchronous key listeners (safe during widget `build` / `LayoutBuilder`).
@@ -533,6 +549,48 @@ final class StateStore {
     final ok = withUtf8Bytes(
       jsonText,
       (ptr, len) => c_aether_state_store_apply_push_json(
+        _storePtr,
+        ptr,
+        len,
+        trusted ? 1 : 0,
+      ),
+    );
+    _refreshTrackedCells();
+    return ok != 0;
+  }
+
+  /// Applies a batch of JSON SSE push frames in FIFO order, coalescing
+  /// consecutive `replace` / `append_text` operations per key inside one Rust
+  /// transaction.
+  bool applyPushJsonBatch(List<String> payloads, {bool? isTrusted}) {
+    _checkAlive();
+    if (payloads.isEmpty) {
+      return true;
+    }
+    if (payloads.length == 1) {
+      return applyPushJson(payloads[0], isTrusted: isTrusted);
+    }
+    final encoded = <List<int>>[];
+    var totalLen = 0;
+    for (final text in payloads) {
+      final bytes = utf8.encode(text);
+      RangeError.checkValueInInterval(bytes.length, 0, 0xFFFFFFFF, 'payload');
+      encoded.add(bytes);
+      totalLen += 4 + bytes.length;
+    }
+    final framed = Uint8List(totalLen);
+    final header = ByteData.sublistView(framed);
+    var offset = 0;
+    for (final bytes in encoded) {
+      header.setUint32(offset, bytes.length, Endian.little);
+      offset += 4;
+      framed.setRange(offset, offset + bytes.length, bytes);
+      offset += bytes.length;
+    }
+    final trusted = isTrusted ?? isRouteTrusted;
+    final ok = withNativeBytes(
+      framed,
+      (ptr, len) => c_aether_state_store_apply_push_json_batch(
         _storePtr,
         ptr,
         len,

@@ -184,6 +184,21 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
     }
   }
 
+  /**
+   * Appends [chunk] onto [key] in place inside the native store (amortized O(1) growth, skipping
+   * JSON parsing). Empty chunks and read-only keys are no-ops.
+   */
+  fun appendStateString(key: String, chunk: String) {
+    if (chunk.isEmpty()) return
+    val handle = getRawHandle()
+    try {
+      nativeAppendStateString(handle, key, chunk)
+      _keyStates?.get(key)?.let { it.value = getState(key) }
+    } finally {
+      JniSafe.reachabilityFence(this)
+    }
+  }
+
   /** Deletes [key] from the native store, notifying listeners and clearing any cached value. */
   fun removeState(key: String) {
     val handle = getRawHandle()
@@ -644,6 +659,21 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
   }
 
   /**
+   * Decodes and applies a batch of SSE JSON push payloads in FIFO order, coalescing consecutive
+   * `replace` / `append_text` operations per key inside a single transaction.
+   */
+  fun applyPushMessagesJson(bodies: Array<String>, isTrusted: Boolean): Boolean {
+    if (bodies.isEmpty()) return true
+    val handle = getRawHandle()
+    try {
+      ensureMultiplexerRegistered()
+      return nativeApplyPushMessagesJson(handle, bodies, isTrusted)
+    } finally {
+      JniSafe.reachabilityFence(this)
+    }
+  }
+
+  /**
    * Convenience wrapper around [applyServerActionResponse] for trusted JSON server-action payloads.
    * Returns `false` without mutating state when [body] is not a valid JSON server-action envelope.
    */
@@ -1034,6 +1064,10 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
     // listener is a CallVoidMethod back into Kotlin.
     @JvmStatic @Keep private external fun nativeSetState(handle: Long, key: String, value: String)
 
+    @JvmStatic
+    @Keep
+    private external fun nativeAppendStateString(handle: Long, key: String, chunk: String)
+
     @JvmStatic @Keep private external fun nativeRemoveState(handle: Long, key: String)
 
     // Plain native: parses a StateDelta and notifies listeners. Previously
@@ -1267,6 +1301,14 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
     private external fun nativeApplyPushMessageJson(
       handle: Long,
       body: String,
+      isTrusted: Boolean,
+    ): Boolean
+
+    @JvmStatic
+    @Keep
+    private external fun nativeApplyPushMessagesJson(
+      handle: Long,
+      bodies: Array<String>,
       isTrusted: Boolean,
     ): Boolean
 

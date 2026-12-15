@@ -284,6 +284,8 @@ pub extern "C" fn c_aether_flutter_abi_anchor() -> usize {
         ^ (aether_client_core_c_abi::c_bridge::c_aether_aot_mcp_app_resolve_guest_reply as usize)
         ^ (aether_client_core_c_abi::c_bridge::c_aether_aot_mcp_app_invoke_guest_teardown as usize)
         ^ (aether_client_core_c_abi::c_bridge::c_aether_viewport_agent_tools_has_tools as usize)
+        ^ (aether_client_core_c_abi::c_bridge::c_aether_state_store_append_state_string as usize)
+        ^ (aether_client_core_c_abi::c_bridge::c_aether_state_store_apply_push_json_batch as usize)
         ^ (aether_client_core_c_abi::c_node_tree::c_upb_tree_root as usize)
         ^ (aether_client_core_c_abi::c_node_tree::c_aether_install_registered_font_fallback
             as usize)

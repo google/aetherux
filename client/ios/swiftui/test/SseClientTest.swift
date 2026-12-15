@@ -603,6 +603,59 @@ final class SseClientTests: XCTestCase {
     }
     XCTAssertTrue(drainedKeys.contains("_aether_tree_patches"))
   }
+
+  /// Rapid `append_text` SSE frames within one coalesce window merge into a single state update.
+  func testAppendTextBurstCoalescesIntoSingleBatchAndRespectsTrust() {
+    var wire = ""
+    for i in 0..<8 {
+      wire +=
+        "event: state_delta\n"
+        + "data: {\"state_delta\":[{\"op\":\"append_text\",\"path\":\"/reply\",\"value\":\"\(i)\"}]}\n\n"
+    }
+    StreamingURLProtocol.install { _ in
+      StreamingURLProtocol.Script(chunks: [Data(wire.utf8)], finish: false)
+    }
+    let store = ObservableStateStore(coreStore: StateStore())
+    var emissions: [String] = []
+    let sub = store.publisher(for: "reply").sink { value in
+      emissions.append(value)
+    }
+    defer { sub.cancel() }
+    RouteTrustRegistry.shared.register(.hostOwned, for: store.core)
+    defer { RouteTrustRegistry.shared.unregister(store.core) }
+    let client = makeClient(host: "sse-append-burst.example", store: store)
+    defer { client.close() }
+    client.connect(channel: "dev")
+
+    waitUntil("the coalesced append_text burst to emit once") {
+      !emissions.isEmpty
+    }
+    XCTAssertEqual(emissions, ["01234567"])
+    XCTAssertEqual(store.getState(key: "reply"), "01234567")
+
+    // Untrusted route blocks non-sandbox append_text while allowing sandbox.* writes.
+    let untrustedWire =
+      "event: state_delta\n"
+      + "data: {\"state_delta\":[{\"op\":\"append_text\",\"path\":\"/reply\",\"value\":\"nope\"},"
+      + "{\"op\":\"append_text\",\"path\":\"/sandbox.ok\",\"value\":\"yes\"}]}\n\n"
+    StreamingURLProtocol.install { _ in
+      StreamingURLProtocol.Script(chunks: [Data(untrustedWire.utf8)], finish: false)
+    }
+    let untrustedStore = ObservableStateStore(coreStore: StateStore())
+    var sandboxEmissions: [String] = []
+    let untrustedSub = untrustedStore.publisher(for: "sandbox.ok").sink { value in
+      sandboxEmissions.append(value)
+    }
+    defer { untrustedSub.cancel() }
+    let untrustedClient = makeClient(host: "sse-append-untrusted.example", store: untrustedStore)
+    defer { untrustedClient.close() }
+    untrustedClient.connect(channel: "dev")
+    waitUntil("the untrusted sandbox append_text to emit") {
+      !sandboxEmissions.isEmpty
+    }
+    XCTAssertEqual(sandboxEmissions, ["yes"])
+    XCTAssertNil(untrustedStore.getState(key: "reply"))
+  }
 }
 
 // MARK: - Streaming URLProtocol stub

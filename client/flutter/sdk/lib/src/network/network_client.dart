@@ -1195,10 +1195,10 @@ final class NetworkClient implements TransportDelegate {
             : _activeRoute;
         unawaited(_reloadSilently(target));
       },
-      onPushStateJson: (jsonText) {
+      onPushStateJsonBatch: (batch) {
         if (!_disposed && !stateStore.isDisposed) {
-          stateStore.applyPushJson(
-            jsonText,
+          stateStore.applyPushJsonBatch(
+            batch,
             isTrusted: stateStore.isRouteTrusted,
           );
         }

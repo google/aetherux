@@ -844,3 +844,128 @@ fn screen_derived_bindings_read_sqlite_storage_and_refresh_on_auth_account_switc
         "derived binding must recompute against bob's `storage.theme` after account switch"
     );
 }
+
+#[test]
+fn append_state_string_and_push_messages_batch_preserve_order_and_trust_gate() {
+    let store = std::sync::Arc::new(StateStore::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
+    viewport.set_state_store(store.clone());
+
+    // Build a single text node bound to `reply`.
+    viewport.apply_patch_instruction(
+        0,
+        String::new(),
+        "root".to_string(),
+        1,
+        std::collections::HashMap::new(),
+        std::collections::HashMap::new(),
+        std::collections::HashMap::new(),
+    );
+    viewport.apply_patch_instruction(
+        0,
+        "root".to_string(),
+        "msg".to_string(),
+        2,
+        std::collections::HashMap::from([("value".to_string(), String::new())]),
+        std::collections::HashMap::new(),
+        std::collections::HashMap::from([("value".to_string(), "reply".to_string())]),
+    );
+
+    // Register a derived binding reading `reply`.
+    let mut expr = expr_rust_proto::Expr::new();
+    expr.ident_expr_mut().set_name("reply");
+    store.register_derived_binding(crate::state_store::DerivedBindingSpec {
+        key: "reply_copy".to_string(),
+        expr,
+    });
+
+    // Seed an entry that parses as JSON; appending invalidates parsed_json_cache and keeps it typed
+    // as a plain string (even if it starts with `[` or `{`).
+    store.set_state("reply".to_string(), "[1".to_string());
+    let changed =
+        viewport.append_state_string_handles("reply".to_string(), ",2]".to_string()).unwrap();
+    assert!(!changed.is_empty(), "appending to bound key must return changed node handles");
+    assert_eq!(store.get_state("reply".to_string()).as_deref(), Some("[1,2]"));
+    assert_eq!(store.get_state("reply_copy".to_string()).as_deref(), Some("[1,2]"));
+    assert_eq!(
+        store.get_evaluated_state("reply").as_deref(),
+        Some(&ast_evaluator::EvaluatedValue::String("[1,2]".to_string()))
+    );
+
+    // Empty chunk is a no-op.
+    assert!(viewport
+        .append_state_string_handles("reply".to_string(), String::new())
+        .unwrap()
+        .is_empty());
+
+    // Batch of 10 append_text SSE frames coalesces into a single change_queue emission.
+    let _ = store.poll_state_changes();
+    store.set_state("stream".to_string(), String::new());
+    let _ = store.poll_state_changes();
+    let frames: Vec<String> = (0..10)
+        .map(|i| {
+            format!(r#"{{"state_delta":[{{"op":"append_text","path":"/stream","value":"{i}"}}]}}"#)
+        })
+        .collect();
+    let applied = store.apply_push_messages_json(frames, true).unwrap();
+    assert_eq!(applied, 1);
+    assert_eq!(store.get_state("stream".to_string()).as_deref(), Some("0123456789"));
+    let changes: Vec<_> =
+        store.poll_state_changes().into_iter().filter(|c| c.key == "stream").collect();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].value, "0123456789");
+
+    // Trust gate: untrusted route can only append to `sandbox.*`; `sys.*` and `_aether*` rejected.
+    let gated = vec![
+        r#"{"state_delta":[{"op":"append_text","path":"/reply","value":"!"}]}"#.to_string(),
+        r#"{"state_delta":[{"op":"append_text","path":"/sys.active_route","value":"/x"}]}"#
+            .to_string(),
+        r#"{"state_delta":[{"op":"append_text","path":"/_aether_internal","value":"x"}]}"#
+            .to_string(),
+        r#"{"state_delta":[{"op":"append_text","path":"/sandbox.note","value":"ok"}]}"#.to_string(),
+        "not json".to_string(),
+    ];
+    let accepted = store.apply_push_messages_json(gated, false).unwrap();
+    assert_eq!(accepted, 1);
+    assert_eq!(store.get_state("reply".to_string()).as_deref(), Some("[1,2]"));
+    assert_eq!(store.get_state("sys.active_route".to_string()), None);
+    assert_eq!(store.get_state("_aether_internal".to_string()), None);
+    assert_eq!(store.get_state("sandbox.note".to_string()).as_deref(), Some("ok"));
+
+    // Read-only auth keys cannot be appended even directly (starts as `"unknown"`).
+    store.append_state_string("sys.auth.status".to_string(), "signed_in".to_string());
+    assert_eq!(store.get_state("sys.auth.status".to_string()).as_deref(), Some("unknown"));
+
+    // Split-chunk and coalesced ReplaceText attempts to forge EVAL_VERSION_TOKEN_PREFIX are rejected.
+    let tok = crate::EVAL_VERSION_TOKEN_PREFIX;
+    let (tok_head, tok_tail) = tok.split_at(1);
+    store.append_state_string("forge".to_string(), tok_head.to_string());
+    store.append_state_string("forge".to_string(), format!("{tok_tail}99"));
+    assert_eq!(store.get_state("forge".to_string()).as_deref(), Some(tok_head));
+    let forge_batch = vec![format!(
+        r#"{{"state_delta":[{{"op":"replace","path":"/forge2","value":{}}},{{"op":"append_text","path":"/forge2","value":{}}}]}}"#,
+        serde_json::to_string(tok_head).unwrap(),
+        serde_json::to_string(&format!("{tok_tail}99")).unwrap(),
+    )];
+    assert_eq!(store.apply_push_messages_json(forge_batch, true).unwrap(), 0);
+    assert_eq!(store.get_state("forge2".to_string()), None);
+
+    // Appending to an unloaded `storage.*` key loads the persisted value instead of overwriting it.
+    let provider = std::sync::Arc::new(crate::tests::InMemoryStorageProvider::default());
+    let cache = std::sync::Arc::new(crate::layout_cache::LayoutCache::new());
+    cache.initialize_internal(provider, None, None, None).unwrap();
+    cache
+        .db_set_item("account:alice".to_string(), "note".to_string(), "hello".to_string(), None)
+        .unwrap();
+    let persisted_store = StateStore::new();
+    persisted_store.set_route_trusted(true);
+    let _ = persisted_store.apply_auth_snapshot_json(
+        r#"{"status":"signed_in","account":{"id":"alice","email":"a@example.com"}}"#.to_string(),
+        Some(cache),
+    );
+    persisted_store.append_state_string("storage.note".to_string(), " world".to_string());
+    assert_eq!(
+        persisted_store.get_state("storage.note".to_string()).as_deref(),
+        Some("hello world")
+    );
+}

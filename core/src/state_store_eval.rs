@@ -2260,6 +2260,83 @@ impl StateStore {
         Some((raw_token, parsed))
     }
 
+    /// Appends `chunk` onto `key`'s stored string in place, returning `true` if the value changed.
+    /// Rejects read-only keys and avoids storing values prefixed with `EVAL_VERSION_TOKEN_PREFIX`.
+    pub(crate) fn append_state_string_changed(&self, key: String, chunk: String) -> bool {
+        fn concat_starts_with(prefix: &str, suffix: &str, needle: &str) -> bool {
+            let p = prefix.as_bytes();
+            let s = suffix.as_bytes();
+            let n = needle.as_bytes();
+            if p.len().saturating_add(s.len()) < n.len() {
+                return false;
+            }
+            let from_p = p.len().min(n.len());
+            p[..from_p] == n[..from_p] && s[..n.len() - from_p] == n[from_p..]
+        }
+        if chunk.is_empty()
+            || crate::auth_state::is_read_only_auth_state_key(&key)
+            || crate::notifications_state::is_read_only_notifications_state_key(&key)
+            || crate::mcp_apps::is_read_only_mcp_guest_state_key(&key)
+        {
+            return false;
+        }
+        if key == "sys.platform" {
+            let before = self.get_state(key.clone());
+            let mut combined = before.clone().unwrap_or_default();
+            combined.push_str(&chunk);
+            self.set_state(key.clone(), combined);
+            return self.get_state(key) != before;
+        }
+        if key.starts_with("storage.") && !self.values.read_recover().contains_key(&key) {
+            let _ = self.load_persistent_storage_if_missing(&key);
+        }
+        let new_value = {
+            let mut values = self.values.write_recover();
+            let snapshot = if let Some(entry) = values.get_mut(&key) {
+                if entry.starts_with(EVAL_VERSION_TOKEN_PREFIX) {
+                    let current = self
+                        .evaluated_values
+                        .read_recover()
+                        .get(&key)
+                        .map(|ev| ev.to_state_string())
+                        .unwrap_or_default();
+                    if concat_starts_with(&current, &chunk, EVAL_VERSION_TOKEN_PREFIX) {
+                        return false;
+                    }
+                    *entry = current;
+                } else if concat_starts_with(entry, &chunk, EVAL_VERSION_TOKEN_PREFIX) {
+                    return false;
+                }
+                entry.push_str(&chunk);
+                entry.clone()
+            } else {
+                if chunk.starts_with(EVAL_VERSION_TOKEN_PREFIX) {
+                    return false;
+                }
+                values.insert(key.clone(), chunk.clone());
+                chunk
+            };
+            self.evaluated_values.write_recover().insert(
+                key.clone(),
+                std::sync::Arc::new(ast_evaluator::EvaluatedValue::String(snapshot.clone())),
+            );
+            self.pending_list_deltas.lock_recover().remove(&key);
+            self.parsed_json_cache.write_recover().remove(&key);
+            snapshot
+        };
+        if key.starts_with(aether_literal_json::EXPERIMENT_FLAG_PREFIX)
+            && key.len() > aether_literal_json::EXPERIMENT_FLAG_PREFIX.len()
+        {
+            self.device_experiments.write_recover().insert(key.clone(), new_value.clone());
+        }
+        self.sync_persistent_storage(&key, Some(&new_value));
+        self.index_class_override(&key, Some(&new_value));
+        self.publish_change(key, new_value);
+        self.refresh_entity_bindings();
+        self.refresh_derived_bindings();
+        true
+    }
+
     /// Writes `value` under `key` while pre-seeding `parsed_json_cache` with an
     /// already-materialized `Arc<serde_json::Value>` (e.g. from an
     /// `AetherNativeView` pass-through write), avoiding a later parse.
