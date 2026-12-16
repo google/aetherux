@@ -30,6 +30,7 @@ import {
   splitLocalePrefix,
   stripAppBase,
 } from '../../src/plugins/common';
+import {useEntitySet} from '../../src/plugins/entities';
 import {createAetherI18n} from '../../src/plugins/i18n';
 import {resourceFetchUrl} from '../../src/plugins/rpc';
 import {
@@ -400,6 +401,33 @@ describeDom('navigation URLs under sys.base_path / sys.url_style', () => {
     );
     expect(resolveBoundUrl('src', '/images/logo.svg')).toBe('/images/logo.svg');
     expect(resolveBoundUrl('href', '/docs')).toBe('/docs');
+  });
+
+  it('resolves useEntitySet fetchUrl under base_path while leaving /_aether/api untouched', async () => {
+    page('https://aether.example/apps/demo/jsx/16.html', {
+      basePath: '/apps/demo',
+      urlStyle: 'html',
+    });
+    const fetched: string[] = [];
+    (globalThis as any).window.Aether.fetch = async (u: string) => {
+      fetched.push(u);
+      return {ok: true, status: 200, json: async () => []};
+    };
+    const [, setRes] = useEntitySet('base_path_res_test', {
+      fetchUrl: '/resources/initial_feed.json',
+      entityType: 'product',
+    });
+    setRes.refetch();
+    const [, setApi] = useEntitySet('base_path_api_test', {
+      fetchUrl: '/_aether/api/items',
+      entityType: 'product',
+    });
+    setApi.refetch();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fetched).toContain('/apps/demo/resources/initial_feed.json');
+    expect(fetched).toContain('/_aether/api/items');
+    expect(fetched).not.toContain('/resources/initial_feed.json');
   });
 
   it('keeps the root scope for a root app and the /_aether showcase', () => {

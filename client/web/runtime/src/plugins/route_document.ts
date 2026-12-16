@@ -23,7 +23,7 @@
 // ever reaches the page as text.
 
 import {AE} from '../constants';
-import {trustedHTML} from '../trusted_types';
+import {trustedHTML, trustedScriptURL} from '../trusted_types';
 import {
   AetherLayoutPayload,
   SlotFragment,
@@ -42,6 +42,7 @@ export const ROUTE_DOCUMENT_ACCEPT = 'text/html';
 // Mirror the SSR producer (`html::ROUTE_SCRIPTS_URL_PREFIX`,
 // `html::ATTR_ROUTE_SCRIPT`).
 export const ROUTE_SCRIPTS_URL_PREFIX = '/_aether/scripts/routes/';
+export const PLUGIN_SCRIPTS_URL_PREFIX = '/_aether/scripts/plugins/';
 export const ATTR_ROUTE_SCRIPT = 'ae-route-script';
 
 /**
@@ -50,6 +51,14 @@ export const ATTR_ROUTE_SCRIPT = 'ae-route-script';
  */
 export function routeScriptsUrlPrefix(): string {
   return appAssetUrl(ROUTE_SCRIPTS_URL_PREFIX);
+}
+
+/**
+ * [PLUGIN_SCRIPTS_URL_PREFIX] under the app's base path: where classic lazy
+ * plugin chunks (`url_style = "html"`) are served.
+ */
+export function pluginScriptsUrlPrefix(): string {
+  return appAssetUrl(PLUGIN_SCRIPTS_URL_PREFIX);
 }
 
 /**
@@ -96,6 +105,19 @@ export function isRouteScriptUrl(
   return (
     typeof url === 'string' &&
     url.startsWith(routeScriptsUrlPrefix()) &&
+    url.endsWith('.js') &&
+    !url.includes('..') &&
+    !/[?#\\]/.test(url)
+  );
+}
+
+/** Whether `url` is a built-in lazy plugin script URL under this app's base path. */
+export function isPluginScriptUrl(
+  url: string | null | undefined,
+): url is string {
+  return (
+    typeof url === 'string' &&
+    url.startsWith(pluginScriptsUrlPrefix()) &&
     url.endsWith('.js') &&
     !url.includes('..') &&
     !/[?#\\]/.test(url)
@@ -315,6 +337,16 @@ export function routeDocumentToPayload(
   )
     .map((l) => l.getAttribute('href') || '')
     .filter((h) => h.includes('/plugins/'));
+  // Under `url_style = "html"`, SSR emits classic `<script src defer>` tags in
+  // `<head>` for lazy IIFE runtime plugins instead of `modulepreload` links.
+  // Keep them separate from body `script_urls` so companion scripts remain gated
+  // on route trust while runtime plugins load for both trusted and untrusted routes.
+  const pluginScriptUrls = Array.from(
+    doc.head?.querySelectorAll('script[src]') ?? [],
+  )
+    .filter((s) => s.getAttribute('type') !== 'module')
+    .map((s) => s.getAttribute('src') || '')
+    .filter(isPluginScriptUrl);
 
   const routeScriptEl = doc.querySelector(`script[${ATTR_ROUTE_SCRIPT}]`);
   const inlineRouteScript = routeScriptEl?.getAttribute(ATTR_ROUTE_SCRIPT);
@@ -357,6 +389,7 @@ export function routeDocumentToPayload(
     fragments: deferredFragments(doc),
     script_urls: scriptUrls,
     plugin_urls: pluginUrls,
+    plugin_script_urls: pluginScriptUrls,
     route_script_url: routeScript,
     sandbox_script: sandboxScript,
     headers: res.headers,
@@ -608,6 +641,55 @@ function activateRouteHelpers(
   else delete helpers.__ae_derive;
 }
 
+const inFlightScriptPromises = new Map<string, Promise<void>>();
+const loadedScriptChunks = new Set<string>();
+
+/** Loads a classic same-origin script chunk at most once per page. */
+export function ensureScriptLoaded(url: string): Promise<void> {
+  if (!url || typeof url !== 'string' || loadedScriptChunks.has(url))
+    return Promise.resolve();
+  if (inFlightScriptPromises.has(url)) return inFlightScriptPromises.get(url)!;
+
+  const promise = new Promise<void>((resolve) => {
+    const escaped =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(url)
+        : url.replace(/["\\]/g, '\\$&');
+    if (document.querySelector(`script[src="${escaped}"]`)) {
+      loadedScriptChunks.add(url);
+      resolve();
+      return;
+    }
+
+    const script = document.createElement('script');
+    try {
+      script.src = trustedScriptURL(url);
+    } catch (err) {
+      // Cross-origin: script-src 'self' would block it anyway.
+      console.debug(`❌ [Aether SPA] Refused script chunk: ${url}`, err);
+      inFlightScriptPromises.delete(url);
+      resolve();
+      return;
+    }
+    script.async = true;
+    const finish = () => {
+      loadedScriptChunks.add(url);
+      inFlightScriptPromises.delete(url);
+      resolve();
+    };
+    script.onload = finish;
+    script.onerror = () => {
+      console.debug(`❌ [Aether SPA] Failed to load script chunk: ${url}`);
+      inFlightScriptPromises.delete(url);
+      resolve();
+    };
+    document.head.appendChild(script);
+  });
+
+  inFlightScriptPromises.set(url, promise);
+  return promise;
+}
+
 /**
  * Imports a fetched route's plugin chunks and route script, and makes the
  * route's helpers, derived state, and entity bindings the active ones.
@@ -616,12 +698,23 @@ async function importRouteCode(
   win: RouteScriptWindow,
   payload: AetherLayoutPayload,
 ): Promise<void> {
+  const pluginLoads: Promise<unknown>[] = [];
   if (payload.plugin_urls?.length) {
-    await Promise.all(
-      payload.plugin_urls.map((u) =>
+    pluginLoads.push(
+      ...payload.plugin_urls.map((u) =>
         import(/* @vite-ignore */ u).catch(() => {}),
       ),
     );
+  }
+  if (payload.plugin_script_urls?.length) {
+    pluginLoads.push(
+      ...payload.plugin_script_urls
+        .filter(isPluginScriptUrl)
+        .map(ensureScriptLoaded),
+    );
+  }
+  if (pluginLoads.length) {
+    await Promise.all(pluginLoads);
   }
   const routeScript = isRouteScriptUrl(payload.route_script_url)
     ? payload.route_script_url

@@ -35,12 +35,16 @@ import {
 } from '../../src/plugins/offline';
 import {
   ATTR_ROUTE_SCRIPT,
+  PLUGIN_SCRIPTS_URL_PREFIX,
   ROUTE_SCRIPTS_URL_PREFIX,
   adoptLandingDerive,
+  ensureScriptLoaded,
   fetchRouteDocument,
+  isPluginScriptUrl,
   isRouteScriptExecuted,
   isRouteScriptUrl,
   parseInertFragment,
+  pluginScriptsUrlPrefix,
   preloadRouteScript,
   readRouteDocument,
   routeDocumentToPayload,
@@ -1244,6 +1248,121 @@ describe('per-route helper isolation and modulepreload', () => {
       g.document = savedDoc;
       delete g.__studioUrlImportCount;
       fs.rmSync(tmpRoot, {recursive: true, force: true});
+    }
+  });
+});
+
+describeDom('classic head plugin scripts under url_style="html"', () => {
+  it('collects only same-base classic plugin scripts from <head> and loads them on untrusted routes', async () => {
+    const {JSDOM} = require('jsdom');
+    const dom = new JSDOM(
+      '<!DOCTYPE html><html><head><script src="/apps/demo/_aether/scripts/plugins/already.1111.js" defer></script></head><body></body></html>',
+      {url: 'https://aether.example/apps/demo/jsx/05.html'},
+    );
+    const g = globalThis as any;
+    const saved = {
+      window: g.window,
+      document: g.document,
+      DOMParser: g.DOMParser,
+      location: g.location,
+    };
+    const appended: string[] = [];
+    try {
+      dom.window.Aether = {
+        sys: {basePath: '/apps/demo', urlStyle: 'html'},
+        helpers: {},
+        routeScriptsInFlight: 0,
+      };
+      g.window = dom.window;
+      g.document = dom.window.document;
+      g.DOMParser = dom.window.DOMParser;
+      g.location = dom.window.location;
+
+      expect(pluginScriptsUrlPrefix()).toBe(
+        `/apps/demo${PLUGIN_SCRIPTS_URL_PREFIX}`,
+      );
+      expect(
+        isPluginScriptUrl('/apps/demo/_aether/scripts/plugins/gestures.aaa.js'),
+      ).toBeTrue();
+      expect(
+        isPluginScriptUrl('/_aether/scripts/plugins/gestures.aaa.js'),
+      ).toBeFalse();
+      expect(
+        isPluginScriptUrl(
+          '/apps/demo/_aether/scripts/plugins/../routes/evil.js',
+        ),
+      ).toBeFalse();
+      expect(
+        isPluginScriptUrl('/apps/demo/_aether/scripts/plugins/x.js?q=1'),
+      ).toBeFalse();
+
+      const html = `<!DOCTYPE html><html><head>
+        <link rel="modulepreload" href="/apps/demo/_aether/scripts/plugins/react_bridge.9999.js">
+        <script src="/apps/demo/_aether/scripts/plugins/gestures.aaaa.js" defer></script>
+        <script src="/apps/demo/_aether/scripts/plugins/already.1111.js" defer></script>
+        <script type="module" src="/apps/demo/_aether/scripts/plugins/esm.bbbb.js"></script>
+        <script src="/apps/demo/_aether/scripts/routes/r.cccc.js" defer></script>
+        <script src="/apps/demo/other.js" defer></script>
+        <script src="https://evil.example/_aether/scripts/plugins/bad.js" defer></script>
+      </head><body>
+        <main id="ae-root" ae-trusted="false"></main>
+        <script src="/apps/demo/native_views/Foo/companion.js"></script>
+      </body></html>`;
+
+      const payload = routeDocumentToPayload(
+        html,
+        fakeResponse({'X-Aether-Trust': '0'}),
+        '/jsx/06',
+      );
+      expect(payload.is_trusted).toBeFalse();
+      expect(payload.plugin_urls).toEqual([
+        '/apps/demo/_aether/scripts/plugins/react_bridge.9999.js',
+      ]);
+      expect(payload.plugin_script_urls).toEqual([
+        '/apps/demo/_aether/scripts/plugins/gestures.aaaa.js',
+        '/apps/demo/_aether/scripts/plugins/already.1111.js',
+      ]);
+      expect(payload.script_urls).toEqual([
+        '/apps/demo/native_views/Foo/companion.js',
+      ]);
+
+      const origAppend = dom.window.document.head.appendChild.bind(
+        dom.window.document.head,
+      );
+      dom.window.document.head.appendChild = (node: any) => {
+        if (node?.tagName === 'SCRIPT') {
+          appended.push(String(node.getAttribute('src') || node.src));
+          Promise.resolve().then(() => node.onload?.());
+        }
+        return origAppend(node);
+      };
+
+      await runRouteScripts({
+        ...payload,
+        plugin_urls: [],
+        plugin_script_urls: [
+          '/apps/demo/_aether/scripts/plugins/gestures.aaaa.js',
+          '/apps/demo/_aether/scripts/plugins/already.1111.js',
+          '/apps/demo/native_views/Foo/companion.js',
+        ],
+      });
+      // Already-present `<script defer>` and non-plugin URLs are skipped;
+      // the classic plugin script loads even though `is_trusted` is false.
+      expect(appended).toEqual([
+        '/apps/demo/_aether/scripts/plugins/gestures.aaaa.js',
+      ]);
+
+      // Subsequent calls dedupe the already-loaded script.
+      await ensureScriptLoaded(
+        '/apps/demo/_aether/scripts/plugins/gestures.aaaa.js',
+      );
+      expect(appended.length).toBe(1);
+    } finally {
+      g.window = saved.window;
+      g.document = saved.document;
+      g.DOMParser = saved.DOMParser;
+      g.location = saved.location;
+      dom.window.close();
     }
   });
 });

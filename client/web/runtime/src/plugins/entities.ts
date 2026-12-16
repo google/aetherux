@@ -1,3 +1,4 @@
+import {appAssetUrl} from '../app_base';
 import {
   AE,
   SECURITY_HANDLER_ATTRIBUTE,
@@ -1550,7 +1551,10 @@ export function useEntitySet(
 
     try {
       const fetchFn = win.Aether?.fetch || fetch;
-      const res = await fetchFn(options.fetchUrl);
+      const targetUrl = options.fetchUrl.startsWith('/_aether/api/')
+        ? options.fetchUrl
+        : appAssetUrl(options.fetchUrl);
+      const res = await fetchFn(targetUrl);
       if (!res.ok) throw httpError(res.status);
       const data = await res.json();
       const rawItems: any[] = Array.isArray(data)
