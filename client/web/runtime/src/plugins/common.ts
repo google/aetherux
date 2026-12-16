@@ -1143,12 +1143,62 @@ export function appendQueryParams(url: string, params: unknown): string {
   return `${base}${base.includes('?') ? '&' : '?'}${query}${fragment}`;
 }
 
+function globMatches(glob: string, text: string): boolean {
+  if (!glob.includes('*')) return glob === text;
+  const regexPattern =
+    '^' +
+    glob
+      .split('*')
+      .map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('.*') +
+    '$';
+  return new RegExp(regexPattern).test(text);
+}
+
+function percentDecodedLossy(text: string): string {
+  if (!text.includes('%')) return text;
+  return text.replace(/(?:%[0-9a-fA-F]{2})+/g, (m) => {
+    try {
+      return decodeURIComponent(m);
+    } catch (_) {
+      return m.replace(/%[0-9a-fA-F]{2}/g, (b) => {
+        const code = parseInt(b.slice(1), 16);
+        return code < 0x80 ? String.fromCharCode(code) : b;
+      });
+    }
+  });
+}
+
+function canonicalRpcPath(rawPath: string): string {
+  let decoded = rawPath;
+  for (let i = 0; i < 3; i++) {
+    if (!decoded.includes('%')) break;
+    const next = percentDecodedLossy(decoded);
+    if (next === decoded) break;
+    decoded = next;
+  }
+  const segments: string[] = [];
+  for (const seg of decoded.split(/[/\\]/)) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      if (segments.length > 0) segments.pop();
+      continue;
+    }
+    segments.push(seg);
+  }
+  return '/' + segments.join('/');
+}
+
+function defaultPortForScheme(scheme: string): number {
+  return scheme === 'https:' ? 443 : 80;
+}
+
 /**
  * Verifies if an RPC endpoint is allowlisted under sandbox.allowed_rpc.
  * Supports exact paths (/resources/delta_append.json) and wildcards (/resources/*).
  * Relative paths and same-origin URLs match by path; a cross-origin URL only
- * matches an origin-qualified pattern. `*` and `/*` cover every path on this
- * origin and nothing elsewhere.
+ * matches an origin-qualified pattern. `*`, `/*`, and path-only patterns cover
+ * this origin only and never match foreign origins.
  */
 export function isRpcAllowed(
   endpoint: string,
@@ -1162,61 +1212,116 @@ export function isRpcAllowed(
     return false;
   }
 
-  let cleanEndpoint = endpoint.trim();
-  // Anything that is not a plain path on this origin: a protocol-relative
-  // URL, a URL of another origin, or a scheme the page cannot vouch for.
-  let isForeign =
-    cleanEndpoint.startsWith('//') || SCHEME_PREFIX_RE.test(cleanEndpoint);
-  try {
-    if (
-      cleanEndpoint.startsWith('http://') ||
-      cleanEndpoint.startsWith('https://')
-    ) {
-      const url = new URL(
-        cleanEndpoint,
-        typeof window !== 'undefined' && window.location
-          ? window.location.href
-          : 'http://localhost',
-      );
-      const effOrigin = effectiveOrigin();
-      if (effOrigin && url.origin === effOrigin) {
-        cleanEndpoint = url.pathname + url.search;
-        isForeign = false;
-      }
-    }
-  } catch (_) {}
+  const trimmed = endpoint.replace(ROUTE_TRIM_RE, '');
+  if (!trimmed || ROUTE_CONTROL_RE.test(trimmed)) return false;
 
-  const pathOnly = cleanEndpoint.split('?')[0].split('#')[0];
-  const normEndpoint = pathOnly.startsWith('/') ? pathOnly : '/' + pathOnly;
+  const firstDelim = trimmed.search(/[:/?#]/);
+  const hasSchemeColon = firstDelim >= 0 && trimmed[firstDelim] === ':';
+  if (
+    trimmed.startsWith('//') ||
+    (hasSchemeColon && !SCHEME_PREFIX_RE.test(trimmed))
+  ) {
+    return false;
+  }
+
+  let isForeign = false;
+  let parsedUrl: URL | null = null;
+  let canonicalPath = '/';
+
+  if (SCHEME_PREFIX_RE.test(trimmed)) {
+    const scheme = trimmed.slice(0, firstDelim).toLowerCase();
+    if (scheme !== 'http' && scheme !== 'https') return false;
+    try {
+      const url = new URL(trimmed);
+      if (url.username || url.password || !url.hostname) return false;
+      parsedUrl = url;
+      canonicalPath = canonicalRpcPath(url.pathname);
+      const effOrigin = effectiveOrigin();
+      isForeign = !(effOrigin && url.origin === effOrigin);
+    } catch (_) {
+      return false;
+    }
+  } else {
+    const qIdx = trimmed.indexOf('?');
+    const hIdx = trimmed.indexOf('#');
+    const cut =
+      qIdx >= 0 && hIdx >= 0
+        ? Math.min(qIdx, hIdx)
+        : qIdx >= 0
+          ? qIdx
+          : hIdx;
+    const rawPath = cut >= 0 ? trimmed.slice(0, cut) : trimmed;
+    canonicalPath = canonicalRpcPath(rawPath);
+  }
 
   for (const pattern of list) {
     if (typeof pattern !== 'string') continue;
     const p = pattern.trim();
-    if (p === '*' || p === '/*') {
-      if (!isForeign) return true;
-      continue;
-    }
-    if (p === cleanEndpoint || p === pathOnly) return true;
-
-    const normPattern = p.startsWith('/') ? p : '/' + p;
-    if (normPattern === normEndpoint) return true;
-
-    if (p.includes('*')) {
-      const regexPattern =
-        '^' +
-        p
-          .split('*')
-          .map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-          .join('.*') +
-        '$';
-      const regex = new RegExp(regexPattern);
-      if (
-        regex.test(cleanEndpoint) ||
-        regex.test(pathOnly) ||
-        regex.test(normEndpoint)
-      ) {
+    if (!p) continue;
+    const sepIdx = p.indexOf('://');
+    if (sepIdx >= 0) {
+      if (!parsedUrl) continue;
+      const pScheme = p.slice(0, sepIdx).toLowerCase();
+      if (pScheme !== '*' && pScheme !== 'http' && pScheme !== 'https') {
+        continue;
+      }
+      if (pScheme !== '*' && `${pScheme}:` !== parsedUrl.protocol) continue;
+      const rest = p.slice(sepIdx + 3);
+      const slashIdx = rest.indexOf('/');
+      let hostPort = (
+        slashIdx < 0 ? rest : rest.slice(0, slashIdx)
+      ).toLowerCase();
+      if (!hostPort || hostPort.includes('@')) continue;
+      let expectedPort: number | null = null;
+      let hostGlob = hostPort;
+      let portStr: string | null = null;
+      if (hostPort.startsWith('[')) {
+        const closeBracket = hostPort.indexOf(']');
+        if (closeBracket < 0) continue;
+        hostGlob = hostPort.slice(1, closeBracket);
+        const after = hostPort.slice(closeBracket + 1);
+        if (after) {
+          if (!after.startsWith(':')) continue;
+          portStr = after.slice(1);
+        }
+      } else {
+        const colonIdx = hostPort.lastIndexOf(':');
+        if (colonIdx >= 0) {
+          hostGlob = hostPort.slice(0, colonIdx);
+          portStr = hostPort.slice(colonIdx + 1);
+        }
+      }
+      if (!hostGlob || hostGlob.includes('[') || hostGlob.includes(']')) {
+        continue;
+      }
+      if (portStr !== null) {
+        if (!/^\d+$/.test(portStr)) continue;
+        const parsedPort = Number(portStr);
+        if (parsedPort < 1 || parsedPort > 65535) continue;
+        expectedPort = parsedPort;
+      }
+      const actualHost = parsedUrl.hostname
+        .toLowerCase()
+        .replace(/^\[|\]$/g, '');
+      if (!globMatches(hostGlob, actualHost)) continue;
+      const actualPort = parsedUrl.port
+        ? Number(parsedUrl.port)
+        : defaultPortForScheme(parsedUrl.protocol);
+      const wantPort = expectedPort ?? defaultPortForScheme(parsedUrl.protocol);
+      if (actualPort !== wantPort) continue;
+      const pathGlob = slashIdx < 0 ? '/*' : rest.slice(slashIdx) || '/*';
+      if (globMatches(pathGlob, canonicalPath)) {
         return true;
       }
+      continue;
+    }
+
+    // Path-only patterns match same-origin / relative endpoints only.
+    if (isForeign) continue;
+    if (p === '*' || p === '/*') return true;
+    const normPattern = p.startsWith('/') || p.startsWith('*') ? p : '/' + p;
+    if (globMatches(normPattern, canonicalPath)) {
+      return true;
     }
   }
   return false;
