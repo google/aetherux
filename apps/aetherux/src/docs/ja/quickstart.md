@@ -14,7 +14,7 @@
 # limitations under the License.
 title: "AI 生成 UI を埋め込む"
 sidebar_title: "AI 生成 UI を埋め込む"
-description: "LLM が生成した Compose、SwiftUI、JSX、Flutter の UI をリクエスト時にコンパイルし、Android、iOS、ウェブ、Flutter、React Native の非信頼ケイパビリティサンドボックス内でレンダリングします。"
+description: "LLM が生成した Compose、SwiftUI、JSX、Flutter、A2UI のサーフェスをリクエスト時にコンパイルし、Android、iOS、ウェブ、Flutter、React Native の非信頼ケイパビリティサンドボックス内でレンダリングします。"
 layout: "default"
 ---
 

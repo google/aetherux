@@ -14,7 +14,7 @@
 # limitations under the License.
 title: "Integrar IU generada por IA"
 sidebar_title: "Integrar IU generada por IA"
-description: "Compila IU en Compose, SwiftUI, JSX o Flutter generada por un LLM en tiempo de solicitud y renderízala dentro de un sandbox de capacidades no confiable en Android, iOS, Web, Flutter y React Native."
+description: "Compila superficies en Compose, SwiftUI, JSX, Flutter o A2UI generadas por un LLM en tiempo de solicitud y renderízalas dentro de un sandbox de capacidades no confiable en Android, iOS, Web, Flutter y React Native."
 layout: "default"
 ---
 

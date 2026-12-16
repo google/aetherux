@@ -30,7 +30,8 @@ numéricas. Conecta `@aetherux/mcp` a tu agente de programación para la
 generación anticipada de código —sin el entorno de ejecución de Aether,
 Xcode, Gradle, emulador ni navegador— o ejecuta la misma verificación en
 línea **al momento de la solicitud** antes de servir la IU generada a
-los usuarios.
+los usuarios. También puedes compilar, validar y renderizar cargas útiles
+de [A2UI](a2ui) mediante el mismo servidor.
 
 ## Antes de comenzar
 

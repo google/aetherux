@@ -80,7 +80,7 @@ internacionalización en tu dialecto preferido:
 ## Próximos pasos
 
 *   Compara Aether con sandboxes de `WebView`, ciclos MCP con
-    emuladores, renderizadores A2UI y frameworks multiplataforma, y
+    emuladores, SDUI en JSON y frameworks multiplataforma, y
     consulta las pruebas de rendimiento completas en
     [Por qué Aether](why).
 *   Revisa las construcciones de lenguaje compatibles y las

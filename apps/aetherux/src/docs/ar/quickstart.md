@@ -14,7 +14,7 @@
 # limitations under the License.
 title: "تضمين واجهة مستخدم مولّدة بالذكاء الاصطناعي"
 sidebar_title: "تضمين واجهة مستخدم مولّدة بالذكاء الاصطناعي"
-description: "صرّف واجهات Compose أو SwiftUI أو JSX أو Flutter المولّدة عبر نماذج اللغة الكبيرة وقت الطلب واعرضها داخل بيئة معزولة غير موثوقة للصلاحيات على Android وiOS والويب وFlutter وReact Native."
+description: "صرّف واجهات Compose أو SwiftUI أو JSX أو Flutter أو A2UI المولّدة عبر نماذج اللغة الكبيرة وقت الطلب واعرضها داخل بيئة معزولة غير موثوقة للصلاحيات على Android وiOS والويب وFlutter وReact Native."
 layout: "default"
 ---
 

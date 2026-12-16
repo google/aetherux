@@ -27,7 +27,8 @@ and accessibility, and repair UI using **zero model tokens** for mechanical and
 numeric fixes. Connect `@aetherux/mcp` to your coding agent for ahead-of-time
 codegen—with no Aether runtime, Xcode, Gradle, emulator, or browser—or run the
 same verification inline **at request time** before serving generated UI to
-users.
+users. You can also compile, validate, and render [A2UI](a2ui) payloads through
+the same server.
 
 ## Before you begin
 

@@ -19,26 +19,27 @@ layout: "default"
 ---
 
 Aether está diseñado para agentes de programación y sistemas de IU
-generativa. Los modelos escriben Jetpack Compose, SwiftUI, JSX, Flutter
+generativa. Los modelos escriben Jetpack Compose, SwiftUI, React (JSX), Flutter
 o A2UI y verifican el diseño y la accesibilidad en modo headless en
 menos de 100 ms —sin conexión o en línea al momento de la solicitud—,
 mientras que el sandbox de capacidades de Aether renderiza la IU
 generada no confiable con controles nativos en Android, iOS, Web,
 Flutter y React Native.
 
-## La apuesta central: código real de IU, no esquemas personalizados ni WebViews
+## La apuesta central: IU declarativa, compilada a controles nativos
 
-Los modelos de frontera ya dominan Compose, SwiftUI, React JSX y Flutter —y
-mejoran en ellos con cada generación de modelos—, mientras que los esquemas
-personalizados y los DSL quedan fuera de su preentrenamiento principal y chocan
-con límites de expresividad en cuanto la IU se vuelve interactiva.
+Los distintos equipos y agentes crean IU de formas diferentes. Muchos generan
+Jetpack Compose, SwiftUI, React (JSX) o Flutter —lenguajes que los modelos ya
+dominan y en los que mejoran con cada generación—, mientras que otros transmiten
+cargas útiles estructuradas de [A2UI](a2ui).
 
-Compilar el subconjunto declarativo de esos lenguajes a una **IR binaria solo de
-datos** evita tener que elegir entre *`WebView`s expresivos pero inseguros* y
-*catálogos de componentes seguros pero rígidos*. El mismo compilador en Rust
-impulsa tanto la verificación en tiempo de desarrollo en tu IDE (sin runtime)
-como la incrustación nativa en tiempo de solicitud dentro de un sandbox de
-capacidades no confiable.
+Aether compila todos ellos en Rust puro en una única **IR binaria solo de
+datos** renderizada con controles nativos de la plataforma dentro de un sandbox
+de capacidades, en lugar de un `WebView`. El mismo compilador impulsa tanto la
+verificación en tiempo de desarrollo en tu IDE (sin runtime) como la incrustación
+nativa en tiempo de solicitud, para que los equipos puedan usar el formato que
+mejor se adapte a su flujo de trabajo sin mantener renderizadores independientes
+por plataforma.
 
 ## Para qué está diseñado Aether
 
@@ -50,7 +51,7 @@ generada en tiempo de ejecución:
 | Verificación lo bastante rápida para el momento de la solicitud o el IDE | Herramientas headless `inspect`, `validate`, `fix`, `fit`, `render` y `sim` en menos de 100 ms (`5 a 38 ms` de compilación, `43 a 73 ms` de renderizado) mediante [MCP](mcp) o Rust en el mismo proceso, para validar salidas de LLM en vivo o acelerar agentes en el IDE sin Xcode, Gradle, emulador ni navegador |
 | Auditoría y reparación integradas de accesibilidad (`a11y`) | Comprobaciones automáticas de contraste WCAG 2.1 AA (`AE6203`), áreas táctiles de `48x48 dp` (`AE6201`), regiones de toque superpuestas (`AE6202`), etiquetas accesibles faltantes (`AE6204`), escalado de texto grande `1.4x`/`2.0x` (`AE6105`) e inversión RTL |
 | Aislamiento de seguridad en sandbox para IU generada no confiable | Todos los dialectos —Compose, SwiftUI, JSX, Flutter y [A2UI](a2ui)— se compilan en nodos `.pb` solo de datos y expresiones CEL acotadas (`trust = untrusted`), aislando el estado `sandbox.*`, aplicando `allowed_rpc` y bloqueando puentes del host salvo que estén marcados como `allowUntrusted`, sin `WebView` ni `eval` |
-| Lenguajes de IU que los modelos ya dominan | Compose, SwiftUI, React JSX y Flutter idiomáticos —verificados de forma independiente en apps existentes o compilados a `.pb`— además de A2UI Express compacto al transmitir sobres JSONL |
+| Lenguajes de IU que los modelos ya dominan | Compose, SwiftUI, React JSX y Flutter idiomáticos —verificados de forma independiente en apps existentes o compilados a `.pb`— además de [A2UI](a2ui) para superficies en streaming |
 | Reparación mecánica y ajuste al píxel sin tokens | Las correcciones deterministas del AST (`aether_fix`) y el ajuste numérico por descenso de coordenadas (`aether_fit`) eliminan errores del compilador, desbordamientos, áreas táctiles insuficientes y desviaciones de píxeles frente a la maqueta sin turnos adicionales del modelo |
 
 ## Cómo se relaciona Aether con otras opciones
@@ -63,7 +64,7 @@ con los siguientes enfoques en lugar de reemplazarlos:
 | :--- | :--- | :--- | :--- |
 | **IU web generada por IA y sandboxes de `WebView`** | HTML y React generados por un modelo y renderizados en un `iframe` o `WebView` móvil | Rápido en la web, pero dentro de apps móviles añade latencia de arranque en frío de `WebView`, desplazamiento y semántica de TalkBack/VoiceOver no nativos, y una mayor superficie de ataque de JavaScript cerca de las credenciales del host. | Compila Compose, SwiftUI, JSX, Flutter o A2UI en cargas útiles `.pb` solo de datos renderizadas como vistas nativas de Compose, SwiftUI y Flutter (`2 a 60 ms` de arranque en frío) o HTML semántico (menos de `8 kB`) dentro de un sandbox de capacidades no confiables. |
 | **Ciclos MCP con emuladores nativos y navegadores** | Código estándar de la plataforma verificado mediante Gradle, Xcode, simuladores o un navegador headless | Fidelidad total de la plataforma, pero cada edición paga `1 a 3 s` o más de latencia de compilación y captura de pantalla —demasiado lento para IU al momento de la solicitud— y consume turnos del modelo corrigiendo espaciado, contraste y errores mecánicos. | Ofrece a los agentes de programación sin conexión y a los backends en vivo un ciclo en menos de 100 ms para verificar, auditar la accesibilidad, corregir y ajustar código de Compose, SwiftUI, React o Flutter, además de pulido opcional con `--renderer` en el motor nativo. |
-| **Renderizadores A2UI y SDUI en JSON** | Sobres JSON estructurados asignados al catálogo de componentes de una app host | Seguro y nativo, pero el JSON verboso consume tokens de salida del modelo, limita la expresividad frente al código y requiere mantener un renderizador independiente por plataforma. | Integra Compose, SwiftUI, JSX y Flutter exactamente en el mismo sandbox `.pb` junto con un renderizador A2UI nativo multiplataforma y **A2UI Express** (51% menos tokens con conversión sin pérdida de ida y vuelta a A2UI v1.0). |
+| **SDUI en JSON** | Sobres JSON estructurados asignados al catálogo de componentes de una app host | Seguro y nativo, aunque cada plataforma suele necesitar su propio renderizador cliente y los sobres JSON estándar son más grandes que una sintaxis compacta al hacer streaming. | Renderiza cargas útiles de [A2UI](a2ui) de forma nativa (v1.0 JSON/JSONL y A2UI Express compacto) en las cinco plataformas mediante un único host en sandbox, y compila Compose, SwiftUI, JSX y Flutter en la misma IR solo de datos cuando necesitas diseño o estilos declarativos completos. |
 | **Frameworks de apps multiplataforma** *(React Native, Flutter, Compose Multiplatform)* | Aplicaciones multiplataforma completas creadas en un solo framework y entorno de ejecución | Eficaces cuando controlas toda la app, pero pesados si solo quieres integrar IU generada por IA dentro de una app nativa existente, y no incluyen un ciclo de verificación headless ni un sandbox de capacidades. | Funciona junto a ellos en lugar de reemplazarlos: se integra de forma nativa en Compose, SwiftUI, Flutter y React Native (`@aetherux/react-native`), y acepta sintaxis JSX de Compose, SwiftUI, Flutter y React Native. |
 
 ## Limitaciones

@@ -26,10 +26,9 @@
 
 *Disclaimer: This isn't an officially supported Google product.*
 
-Models write their best UI in languages they already know—Jetpack Compose,
-SwiftUI, React (JSX), and Flutter—rather than custom schemas or DSLs. Aether
-compiles all four in pure Rust, with no Xcode, Gradle, emulator, or browser, so
-you can **verify and pixel-fit screens in your IDE** or **embed live
+Models author UI in Jetpack Compose, SwiftUI, React (JSX), Flutter, or A2UI.
+Aether compiles all of them in pure Rust, with no Xcode, Gradle, emulator, or
+browser, so you can **verify and pixel-fit screens in your IDE** or **embed live
 LLM-generated UI inside a native capability sandbox** (no `WebView`) on
 **Android, iOS, Web, Flutter, and React Native**.
 
@@ -82,16 +81,15 @@ See [Verify AI-generated UI](apps/aetherux/src/docs/mcp.md).
 ## Embed AI-generated UI in an existing app
 
 The same Rust compiler that verifies screens in your IDE can run inline on your
-backend—compiling live LLM-generated Compose, SwiftUI, JSX, or Flutter into a
-data-only binary IR in `5 to 38 ms`, rendered with native platform controls
-inside `AetherHost` (`<aether-host>` on the web) in an **untrusted capability
-sandbox** (isolating state to `sandbox.*`, blocking host credentials and
-unlisted endpoints, with no `WebView` or `eval`). Already emitting
-[A2UI](apps/aetherux/src/docs/a2ui.md)? Aether renders A2UI payloads in the same
-native sandbox.
+backend—compiling live LLM-generated Compose, SwiftUI, JSX, Flutter, or
+[A2UI](apps/aetherux/src/docs/a2ui.md) into a data-only binary IR in
+`5 to 38 ms`, rendered with native platform controls inside `AetherHost`
+(`<aether-host>` on the web) in an **untrusted capability sandbox** (isolating
+state to `sandbox.*`, blocking host credentials and unlisted endpoints, with no
+`WebView` or `eval`).
 
 ```text
-LLM → Compose / SwiftUI / JSX / Flutter
+LLM → Compose / SwiftUI / JSX / Flutter / A2UI
     → Rust compiler (validate, auto-fix, pixel-fit)
     → data-only IR → AetherHost (native Compose, SwiftUI, HTML, Flutter)
 ```
@@ -128,10 +126,9 @@ MCP latency on a 43-node interactive screen, code generation across 50 tasks
     [Dialect differences and lean mode](apps/aetherux/src/docs/compatibility.md).
 *   **A replacement for Compose, SwiftUI, or Flutter.** Aether renders with
     them and embeds in apps built with them.
-*   **Tied to a custom schema or DSL.** Models author directly in Compose,
-    SwiftUI, JSX, or Flutter—while existing
-    [A2UI](apps/aetherux/src/docs/a2ui.md) producers also render natively in the
-    same sandbox.
+*   **Locked into one authoring format.** Models can author in Compose, SwiftUI,
+    JSX, Flutter, or [A2UI](apps/aetherux/src/docs/a2ui.md); every format
+    compiles to the same native sandbox.
 *   **A replacement for Xcode, Gradle, or your app's CI on legacy screens.** Use
     `@aetherux/mcp` for fast drafting and pixel fitting on new or isolated UI,
     then hand off to your platform toolchain (or `--renderer`) for full-app
