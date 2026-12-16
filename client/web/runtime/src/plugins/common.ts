@@ -88,6 +88,8 @@ export interface AetherLayoutPayload {
   sandbox_script?: string;
   /** Lazy plugin chunks (`/_aether/scripts/plugins/...`) preloaded by the route. */
   plugin_urls?: string[];
+  /** Classic lazy plugin scripts (`/_aether/scripts/plugins/...`) emitted in `<head>` under `url_style = "html"`. */
+  plugin_script_urls?: string[];
   /** Raw UTF-8 byte length of the route payload (route HTML + route CSS + route JS). */
   egressBytes?: number;
   /** Raw UTF-8 byte length of the route HTML (excluding CSS, JS, and dev overhead). */

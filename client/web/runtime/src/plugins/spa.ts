@@ -15,7 +15,6 @@
 import {AE} from '../constants';
 import {installAetherFetch} from '../fetch';
 import {mountSuspenseContent} from '../suspense';
-import {trustedScriptURL} from '../trusted_types';
 import {
   AetherLayoutPayload,
   SlotFragment,
@@ -36,6 +35,7 @@ import {
   ROUTE_DOCUMENT_ACCEPT,
   ROUTE_DOCUMENT_MEDIA_TYPES,
   adoptLandingDerive,
+  ensureScriptLoaded,
   fetchRouteDocument,
   isForeignRuntime,
   parseInertFragment,
@@ -197,49 +197,7 @@ export function applySlotFragments(
   }
 }
 
-const inFlightScriptPromises = new Map<string, Promise<void>>();
-const loadedScriptChunks = new Set<string>();
-
-export function ensureScriptLoaded(url: string): Promise<void> {
-  if (!url || typeof url !== 'string' || loadedScriptChunks.has(url))
-    return Promise.resolve();
-  if (inFlightScriptPromises.has(url)) return inFlightScriptPromises.get(url)!;
-
-  const promise = new Promise<void>((resolve) => {
-    if (document.querySelector(`script[src="${CSS.escape(url)}"]`)) {
-      loadedScriptChunks.add(url);
-      resolve();
-      return;
-    }
-
-    const script = document.createElement('script');
-    try {
-      script.src = trustedScriptURL(url);
-    } catch (err) {
-      // Cross-origin: script-src 'self' would block it anyway.
-      console.debug(`❌ [Aether SPA] Refused script chunk: ${url}`, err);
-      inFlightScriptPromises.delete(url);
-      resolve();
-      return;
-    }
-    script.async = true;
-    const finish = () => {
-      loadedScriptChunks.add(url);
-      inFlightScriptPromises.delete(url);
-      resolve();
-    };
-    script.onload = finish;
-    script.onerror = () => {
-      console.debug(`❌ [Aether SPA] Failed to load script chunk: ${url}`);
-      inFlightScriptPromises.delete(url);
-      resolve();
-    };
-    document.head.appendChild(script);
-  });
-
-  inFlightScriptPromises.set(url, promise);
-  return promise;
-}
+export {ensureScriptLoaded};
 
 export function inferDefaultTransition(
   fromRoute: string,

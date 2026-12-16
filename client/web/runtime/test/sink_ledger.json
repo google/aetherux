@@ -37,12 +37,12 @@
       "innerHTML =": 1,
       "createContextualFragment(": 1
     },
+    "src/plugins/route_document.ts": {
+      "createElement('script')": 1
+    },
     "src/plugins/sandbox.ts": {
       "srcdoc =": 1,
       "postMessage(..., '*')": 1
-    },
-    "src/plugins/spa.ts": {
-      "createElement('script')": 1
     },
     "src/plugins/subtree.ts": {
       "createContextualFragment(": 1
