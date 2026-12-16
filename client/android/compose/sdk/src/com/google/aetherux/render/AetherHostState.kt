@@ -86,6 +86,256 @@ internal interface FlatScreenUpdateSink {
   fun onStateMutation(expectLargeBuild: Boolean, mutation: (AetherHostState) -> LongArray): Boolean
 }
 
+private val WEB_SCHEMES = setOf("http", "https")
+
+private object GlobRegexCache {
+  private const val MAX_ENTRIES = 256
+  private val lock = Any()
+  private val cache = HashMap<String, Regex>()
+
+  fun matches(glob: String, text: String): Boolean {
+    if (!glob.contains("*")) return glob == text
+    val regex =
+      synchronized(lock) {
+        cache[glob]
+          ?: run {
+            val pattern = "^" + glob.split("*").joinToString(".*") { Regex.escape(it) } + "$"
+            val compiled = Regex(pattern)
+            if (cache.size >= MAX_ENTRIES) cache.clear()
+            cache[glob] = compiled
+            compiled
+          }
+      }
+    return regex.matches(text)
+  }
+}
+
+private data class NormalizedRoute(
+  val scheme: String?,
+  val host: String?,
+  val port: Int?,
+  val path: String,
+  val isMalformed: Boolean,
+) {
+  val effectivePort: Int?
+    get() = port ?: defaultPort(scheme)
+
+  fun hasSameOrigin(other: NormalizedRoute): Boolean {
+    if (scheme == null || host == null || scheme != other.scheme || host != other.host) {
+      return false
+    }
+    return effectivePort == other.effectivePort
+  }
+
+  fun withOriginFrom(base: NormalizedRoute): NormalizedRoute =
+    copy(scheme = base.scheme, host = base.host, port = base.port)
+
+  companion object {
+    private const val MAX_DECODE_ROUNDS = 3
+
+    fun defaultPort(scheme: String?): Int? =
+      when (scheme) {
+        "http" -> 80
+        "https" -> 443
+        else -> null
+      }
+
+    fun canonicalHost(rawHost: String): String =
+      rawHost.lowercase().replace("[", "").replace("]", "").trimEnd('.')
+
+    private fun isAsciiControl(ch: Char): Boolean = ch.code < 0x20 || ch.code == 0x7F
+
+    private fun pathPart(text: String): String {
+      val stop = text.indexOfFirst { it == '?' || it == '#' }
+      return if (stop < 0) text else text.substring(0, stop)
+    }
+
+    private fun hexValue(b: Byte): Int {
+      val c = b.toInt() and 0xFF
+      return when (c) {
+        in '0'.code..'9'.code -> c - '0'.code
+        in 'a'.code..'f'.code -> c - 'a'.code + 10
+        in 'A'.code..'F'.code -> c - 'A'.code + 10
+        else -> -1
+      }
+    }
+
+    private fun percentDecodedLossy(text: String): String {
+      if (!text.contains('%')) return text
+      val input = text.toByteArray(Charsets.UTF_8)
+      val out = java.io.ByteArrayOutputStream(input.size)
+      var i = 0
+      while (i < input.size) {
+        if (input[i] == '%'.code.toByte() && i + 2 < input.size) {
+          val hi = hexValue(input[i + 1])
+          val lo = hexValue(input[i + 2])
+          if (hi >= 0 && lo >= 0) {
+            out.write((hi shl 4) or lo)
+            i += 3
+            continue
+          }
+        }
+        out.write(input[i].toInt() and 0xFF)
+        i++
+      }
+      return String(out.toByteArray(), Charsets.UTF_8)
+    }
+
+    fun canonicalPath(rawPath: String): String {
+      var decoded = rawPath
+      for (round in 0 until MAX_DECODE_ROUNDS) {
+        val next = percentDecodedLossy(decoded)
+        if (next == decoded) break
+        decoded = next
+      }
+      val segments = ArrayList<String>()
+      for (seg in decoded.split('/', '\\')) {
+        if (seg.isEmpty() || seg == ".") continue
+        if (seg == "..") {
+          if (segments.isNotEmpty()) segments.removeAt(segments.size - 1)
+          continue
+        }
+        segments.add(seg)
+      }
+      return "/" + segments.joinToString("/")
+    }
+
+    fun parse(raw: String): NormalizedRoute {
+      var text = raw.trim { it.isWhitespace() || it.isISOControl() }
+      var malformed = false
+      if (text.any { isAsciiControl(it) }) {
+        malformed = true
+        text = text.filter { !isAsciiControl(it) }
+      }
+      val scheme = urlSchemeOf(text)
+      if (scheme == null) {
+        return NormalizedRoute(
+          scheme = null,
+          host = null,
+          port = null,
+          path = canonicalPath(pathPart(text)),
+          isMalformed = true,
+        )
+      }
+      if (scheme.isEmpty()) {
+        return NormalizedRoute(
+          scheme = null,
+          host = null,
+          port = null,
+          path = canonicalPath(pathPart(text)),
+          isMalformed = malformed,
+        )
+      }
+      val colon = text.indexOf(':')
+      val remainder = if (colon >= 0) text.substring(colon + 1) else ""
+      if (scheme !in WEB_SCHEMES) {
+        return NormalizedRoute(
+          scheme = scheme,
+          host = null,
+          port = null,
+          path = remainder,
+          isMalformed = malformed,
+        )
+      }
+      if (remainder.startsWith("//")) {
+        try {
+          val uri = java.net.URI(text)
+          val rawHost = uri.host
+          if (!rawHost.isNullOrEmpty() && uri.rawUserInfo == null) {
+            val host = canonicalHost(rawHost)
+            val port = if (uri.port != -1) uri.port else null
+            if (host.isNotEmpty() && (port == null || port in 1..65535)) {
+              return NormalizedRoute(
+                scheme = scheme,
+                host = host,
+                port = port,
+                path = canonicalPath(uri.rawPath ?: ""),
+                isMalformed = malformed,
+              )
+            }
+          }
+        } catch (_: Exception) {}
+      }
+      var afterAuthority = remainder
+      if (afterAuthority.startsWith("//")) {
+        afterAuthority = afterAuthority.substring(2)
+        val pathStart = afterAuthority.indexOfFirst { it == '/' || it == '?' || it == '#' }
+        afterAuthority = if (pathStart < 0) "" else afterAuthority.substring(pathStart)
+      }
+      return NormalizedRoute(
+        scheme = scheme,
+        host = null,
+        port = null,
+        path = canonicalPath(pathPart(afterAuthority)),
+        isMalformed = true,
+      )
+    }
+  }
+}
+
+private data class RpcAllowPattern(
+  val scheme: String?,
+  val hostGlob: String?,
+  val port: Int?,
+  val pathGlob: String,
+) {
+  fun matches(route: NormalizedRoute, isSameOrigin: Boolean): Boolean {
+    if (hostGlob != null) {
+      val host = route.host ?: return false
+      if (scheme != null && scheme != route.scheme) return false
+      if (!GlobRegexCache.matches(hostGlob, host)) return false
+      val expectedPort = port ?: NormalizedRoute.defaultPort(route.scheme)
+      if (route.effectivePort != expectedPort) return false
+    } else if (!isSameOrigin) {
+      return false
+    }
+    return GlobRegexCache.matches(pathGlob, route.path)
+  }
+
+  companion object {
+    fun parse(raw: String): RpcAllowPattern? {
+      val text = raw.trim()
+      if (text.isEmpty()) return null
+      val sep = text.indexOf("://")
+      if (sep < 0) {
+        val pathGlob = if (text.startsWith("/") || text.startsWith("*")) text else "/$text"
+        return RpcAllowPattern(scheme = null, hostGlob = null, port = null, pathGlob = pathGlob)
+      }
+      val schemeText = text.substring(0, sep).lowercase()
+      val scheme =
+        if (schemeText == "*") {
+          null
+        } else {
+          if (schemeText !in WEB_SCHEMES) return null
+          schemeText
+        }
+      val rest = text.substring(sep + 3)
+      val slash = rest.indexOf('/')
+      var hostPort = (if (slash < 0) rest else rest.substring(0, slash)).lowercase()
+      if (hostPort.isEmpty() || hostPort.contains("@")) return null
+      var port: Int? = null
+      if (!hostPort.endsWith("]")) {
+        val colon = hostPort.lastIndexOf(':')
+        if (colon >= 0) {
+          val parsedPort = hostPort.substring(colon + 1).toIntOrNull()
+          if (parsedPort == null || parsedPort !in 1..65535) return null
+          port = parsedPort
+          hostPort = hostPort.substring(0, colon)
+        }
+      }
+      val hostGlob = NormalizedRoute.canonicalHost(hostPort)
+      if (hostGlob.isEmpty()) return null
+      val pathText = if (slash < 0) "" else rest.substring(slash)
+      return RpcAllowPattern(
+        scheme = scheme,
+        hostGlob = hostGlob,
+        port = port,
+        pathGlob = if (pathText.isEmpty()) "/*" else pathText,
+      )
+    }
+  }
+}
+
 /**
  * High-performance, JNA-free JNI wrapper for the native Rust AetherHostState. Implements
  * [AutoCloseable] for explicit, deterministic native lifetime management.
@@ -691,17 +941,22 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
   fun isRpcAllowed(endpoint: String): Boolean {
     if (isTrusted) return true
     if (allowedRpc.isEmpty()) return false
-    val clean = endpoint.trim().substringBefore('?').substringBefore('#')
-    val norm = if (clean.startsWith("/")) clean else "/$clean"
+    val route = NormalizedRoute.parse(endpoint)
+    if (route.isMalformed) return false
+    if (route.scheme != null && route.scheme !in WEB_SCHEMES) return false
+    val base = if (serverBaseUrl.isNotBlank()) NormalizedRoute.parse(serverBaseUrl) else null
+    val effective: NormalizedRoute
+    val isSameOrigin: Boolean
+    if (route.host == null) {
+      effective = if (base != null && !base.isMalformed) route.withOriginFrom(base) else route
+      isSameOrigin = true
+    } else {
+      effective = route
+      isSameOrigin = base != null && !base.isMalformed && route.hasSameOrigin(base)
+    }
     for (pattern in allowedRpc) {
-      val p = pattern.trim()
-      if (p == "*" || p == "/*") return true
-      val normP = if (p.startsWith("/")) p else "/$p"
-      if (clean == p || norm == normP) return true
-      if (p.contains("*")) {
-        val regex = Regex("^" + p.split("*").joinToString(".*") { Regex.escape(it) } + "$")
-        if (regex.matches(clean) || regex.matches(norm)) return true
-      }
+      val allow = RpcAllowPattern.parse(pattern) ?: continue
+      if (allow.matches(effective, isSameOrigin)) return true
     }
     return false
   }
@@ -733,33 +988,23 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
 
   fun isDestinationAllowed(target: String): Boolean {
     if (isTrusted) return true
-    val clean = target.trim()
-    // Only the shared scheme allowlist gets through (javascript:, intent:, content:, ... do not).
-    if (!isAllowedUrlScheme(clean)) {
-      return false
-    }
-    val rawPath = clean.substringBefore('?').substringBefore('#')
-    val normalizedPath =
-      try {
-        java.net.URI(rawPath).normalize().path ?: rawPath
-      } catch (_: Exception) {
-        rawPath
-      }
+    val route = NormalizedRoute.parse(target)
+    if (route.isMalformed) return false
+    if (route.scheme != null && route.scheme !in WEB_SCHEMES) return false
+    val clean = route.path.lowercase()
     for (pattern in blockedHostRoutes) {
-      val p = pattern.trim()
+      val p = pattern.trim().lowercase()
       if (p.endsWith("*")) {
-        val prefix = p.substring(0, p.length - 1)
+        val prefix = p.dropLast(1)
+        val bare = prefix.trim('/')
         if (
-          normalizedPath.startsWith(prefix, ignoreCase = true) ||
-            normalizedPath.equals(prefix.trimEnd('/'), ignoreCase = true) ||
-            clean.startsWith(prefix, ignoreCase = true)
+          clean.startsWith(prefix) ||
+            (bare.isNotEmpty() && (clean == "/$bare" || clean == bare))
         ) {
           return false
         }
       } else {
-        if (normalizedPath.equals(p, ignoreCase = true) || clean.equals(p, ignoreCase = true)) {
-          return false
-        }
+        if (clean == p) return false
       }
     }
     return true

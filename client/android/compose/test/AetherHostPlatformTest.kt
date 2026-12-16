@@ -1384,6 +1384,19 @@ class AetherHostPlatformTest : AetherHostTestBase() {
     assertThat(viewportState.isRpcAllowed("https://cdn.example.com/other.json")).isFalse()
     assertThat(viewportState.isRpcAllowed("javascript:alert(1)")).isFalse()
 
+    // Wildcard path patterns only allow same-origin endpoints, and dot segments cannot escape.
+    viewportState.serverBaseUrl = "https://host.example.com"
+    viewportState.allowedRpc = listOf("*", "*/api/*")
+    assertThat(viewportState.isRpcAllowed("/local/path")).isTrue()
+    assertThat(viewportState.isRpcAllowed("https://host.example.com/api/items")).isTrue()
+    assertThat(viewportState.isRpcAllowed("https://evil.com/leak")).isFalse()
+    assertThat(viewportState.isRpcAllowed("https://evil.com/api/leak")).isFalse()
+    assertThat(viewportState.isRpcAllowed("//evil.com/api/leak")).isFalse()
+
+    viewportState.allowedRpc = listOf("/api/*")
+    assertThat(viewportState.isRpcAllowed("/api/../admin/secret")).isFalse()
+    assertThat(viewportState.isRpcAllowed("/api/%2e%2e/admin/secret")).isFalse()
+
     viewportState.close()
   }
 
@@ -1402,6 +1415,13 @@ class AetherHostPlatformTest : AetherHostTestBase() {
     assertThat(viewportState.isDestinationAllowed("/admin/console")).isFalse()
     assertThat(viewportState.isDestinationAllowed("/account/billing")).isFalse()
     assertThat(viewportState.isDestinationAllowed("/debug/memory")).isFalse()
+    // Traversal, percent-encoding, backslashes, protocol-relative, and missing leading slash cannot bypass.
+    assertThat(viewportState.isDestinationAllowed("/foo/%2e%2e/admin")).isFalse()
+    assertThat(viewportState.isDestinationAllowed("/%2561dmin")).isFalse()
+    assertThat(viewportState.isDestinationAllowed("//admin")).isFalse()
+    assertThat(viewportState.isDestinationAllowed("/foo\\..\\admin")).isFalse()
+    assertThat(viewportState.isDestinationAllowed("admin")).isFalse()
+    assertThat(viewportState.isDestinationAllowed("/\tadmin")).isFalse()
 
     // Safe guest routes allowed
     assertThat(viewportState.isDestinationAllowed("/guest/home")).isTrue()
