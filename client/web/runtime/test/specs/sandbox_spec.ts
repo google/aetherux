@@ -69,6 +69,84 @@ describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
     expect(Aether.state.probe).toBe(4);
   });
 
+  it('blocks sys.*/_aether*/forbidden keys and sandboxes storage.*/session.* from STATE_MUTATE and stateDelta', async () => {
+    const {Aether} = page;
+    const own = frameWindow();
+    const sent: jasmine.Spy = spyOn(own, 'postMessage');
+    post({type: AE.IPC_SANDBOX_READY}, own);
+    const load = sent.calls.argsFor(0)[0];
+
+    Aether._liveState['storage.secret'] = 'host-secret';
+    Aether._liveState['session.token'] = 'host-session';
+    Aether._liveState['sys.auth.status'] = 'signed_out';
+    Aether._liveState['_aether_known_routes.home'] = 'true';
+
+    // Forged STATE_MUTATE RPCs from the sandbox frame must never touch host keys.
+    for (const [key, value] of [
+      ['storage.secret', 'pwned'],
+      ['session.token', 'pwned'],
+      ['state.storage.other', 'sand'],
+      ['state.state.sys.theme', 'dark'],
+      ['/sys.theme', 'dark'],
+      ['/storage.secret', 'pwned'],
+      ['sys.auth.status', 'signed_in'],
+      ['sys.theme', 'dark'],
+      ['_aether_known_routes.admin', 'true'],
+      ['__proto__.polluted', 'yes'],
+      ['constructor.prototype.polluted', 'yes'],
+      ['operations', [{op: 'replace', state_path: '/sys.theme', value: 'pwned'}]],
+      ['stateDelta', {'sys.theme': 'pwned'}],
+    ] as Array<[string, unknown]>) {
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'STATE_MUTATE',
+          payload: {key, value},
+        },
+        own,
+      );
+    }
+
+    // Even deletions must not touch host storage/session/sys/_aether keys.
+    post(
+      {
+        type: AE.IPC_HOST_RPC,
+        actionType: 'STATE_MUTATE',
+        payload: {key: 'storage.secret', value: undefined},
+      },
+      own,
+    );
+
+    // Same gate on stateDelta returned with a LOAD_ROUTE / CALL_HANDLER reply.
+    post(
+      {
+        reqId: load.reqId,
+        success: true,
+        stateDelta: {
+          'storage.secret': 'reply-pwn',
+          'sys.locale': 'xx',
+          '_aether_route_titles.admin': 'Admin',
+          safe_key: 'ok',
+        },
+      },
+      own,
+    );
+    await page.settle();
+
+    expect(Aether._liveState['storage.secret']).toBe('host-secret');
+    expect(Aether._liveState['session.token']).toBe('host-session');
+    expect(Aether._liveState['sandbox.storage.secret']).toBe('reply-pwn');
+    expect(Aether._liveState['sandbox.session.token']).toBe('pwned');
+    expect(Aether._liveState['sandbox.storage.other']).toBe('sand');
+    expect(Aether._liveState['sys.auth.status']).toBe('signed_out');
+    expect(Aether._liveState['sys.theme']).not.toBe('dark');
+    expect(Aether._liveState['sys.theme']).not.toBe('pwned');
+    expect(Aether._liveState['_aether_known_routes.admin']).toBeUndefined();
+    expect(Aether._liveState['_aether_route_titles.admin']).toBeUndefined();
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Aether._liveState['safe_key']).toBe('ok');
+  });
+
   it('starts sending only when its own frame says it is ready', () => {
     const own = frameWindow();
     const sent: jasmine.Spy = spyOn(own, 'postMessage');
