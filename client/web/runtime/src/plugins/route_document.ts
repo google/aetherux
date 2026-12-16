@@ -666,7 +666,7 @@ export function ensureScriptLoaded(url: string): Promise<void> {
       script.src = trustedScriptURL(url);
     } catch (err) {
       // Cross-origin: script-src 'self' would block it anyway.
-      console.debug(`❌ [Aether SPA] Refused script chunk: ${url}`, err);
+      console.debug('❌ [Aether SPA] Refused script chunk: %s', url, err);
       inFlightScriptPromises.delete(url);
       resolve();
       return;
@@ -679,7 +679,7 @@ export function ensureScriptLoaded(url: string): Promise<void> {
     };
     script.onload = finish;
     script.onerror = () => {
-      console.debug(`❌ [Aether SPA] Failed to load script chunk: ${url}`);
+      console.debug('❌ [Aether SPA] Failed to load script chunk: %s', url);
       inFlightScriptPromises.delete(url);
       resolve();
     };
