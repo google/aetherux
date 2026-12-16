@@ -138,6 +138,44 @@ pub(super) fn load_route_mock_json(file_path: &Path) -> Option<String> {
     serde_json::to_string(&val).ok().or(Some(content))
 }
 
+/// Overlays `<route>.mock.json` onto a route's initial state for static
+/// `url_style = "html"` pages (where no Aether server merges mocks per request).
+/// A top-level `"sys"` object is merged key-by-key so mocks like `index.mock.json`
+/// (`{"sys": {"theme": "light"}}`) preserve `platform`, `scale`, `locale`, and `dir`.
+pub(super) fn merge_mock_state_into(
+    base: &serde_json::Value,
+    mock_json: &str,
+) -> Option<serde_json::Value> {
+    let serde_json::Value::Object(mock_obj) = serde_json::from_str::<serde_json::Value>(mock_json).ok()?
+    else {
+        return None;
+    };
+    if mock_obj.is_empty() {
+        return None;
+    }
+    let mut merged = base.clone();
+    let obj = merged.as_object_mut()?;
+    for (k, v) in mock_obj {
+        if k == "sys" {
+            if let serde_json::Value::Object(mock_sys) = v {
+                match obj.get_mut("sys").and_then(|s| s.as_object_mut()) {
+                    Some(base_sys) => {
+                        for (sk, sv) in mock_sys {
+                            base_sys.insert(sk, sv);
+                        }
+                    }
+                    None => {
+                        obj.insert(k, serde_json::Value::Object(mock_sys));
+                    }
+                }
+            }
+            continue;
+        }
+        obj.insert(k, v);
+    }
+    Some(merged)
+}
+
 impl AppConfigSettings {
     /// Whether this build should attach `<route>.mock.json` sidecar files as
     /// `StateDelta` (`state_delta`) on bundled `ProtoLayoutTemplate` and static

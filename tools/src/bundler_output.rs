@@ -560,11 +560,25 @@ pub(super) fn write_localized_route_artifacts(
         }
         aether_web_ssr::css::StyleInlineStrategy::Never => "",
     };
-    let initial_theme_opt = initial_state_val
+    let is_html_url_style =
+        aether_common::route_url::UrlStyle::parse(&app_config.web_head.url_style)
+            == aether_common::route_url::UrlStyle::Html;
+    let html_state_owned = if is_html_url_style {
+        item.mock_state_json
+            .as_deref()
+            .and_then(|m| merge_mock_state_into(&initial_state_val, m))
+    } else {
+        None
+    };
+    let html_state_val = html_state_owned.as_ref().unwrap_or(&initial_state_val);
+    let html_state_json_owned =
+        html_state_owned.as_ref().and_then(|v| serde_json::to_string(v).ok());
+    let html_state_json = html_state_json_owned.as_deref().unwrap_or(&initial_state_json);
+    let initial_theme_opt = html_state_val
         .get("sys")
         .and_then(|s| s.get("theme"))
         .and_then(|t| t.as_str())
-        .or_else(|| initial_state_val.get("sys.theme").and_then(|t| t.as_str()));
+        .or_else(|| html_state_val.get("sys.theme").and_then(|t| t.as_str()));
     let mut md_web_head;
     let effective_web_head = if is_md {
         md_web_head = app_config.web_head.clone();
@@ -579,7 +593,7 @@ pub(super) fn write_localized_route_artifacts(
         &artifacts,
         css_to_embed,
         global_css_hash,
-        &initial_state_json,
+        html_state_json,
         initial_theme_opt,
         site_url_opt,
         Some(&app_config.framework_styles),

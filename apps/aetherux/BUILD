@@ -135,6 +135,7 @@ aether_app_dist(
     config = "aether_app_config.json",
     data = _DIST_DATA,
     entry_src = "src/index.tsx",
+    native_view_vendor = ["//native_views:three_live_web_vendor"],
     out_dir_name = "dist",
 )
 
@@ -151,6 +152,7 @@ aether_app_dist(
     data = _DIST_DATA,
     entry_src = "src/index.tsx",
     mode = "production",
+    native_view_vendor = ["//native_views:three_live_web_vendor"],
     out_dir_name = "pages_dist",
     url_style = "html",
 )

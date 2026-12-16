@@ -2246,6 +2246,94 @@ fn mock_json_sidecar_is_bundled_as_state_delta_in_dev_and_dev_host_but_stripped_
         showcase_resp.has_state_delta() && !showcase_resp.state_delta().operations().is_empty(),
         "dev_host showcase app should retain state_delta even when AETHER_PROD=1"
     );
+    let showcase_clean_html = fs::read_to_string(dist_showcase.join("feed.html")).unwrap();
+    assert!(
+        !showcase_clean_html.contains("Bundled Mock Headline"),
+        "clean-URL prerendered HTML must still omit mock.json: {showcase_clean_html}"
+    );
+
+    // 4. Static HTML (`url_style = "html"`): bakes mock.json into prerendered HTML when
+    //    `should_bundle_mock_state()` is true (e.g. `dev_host`), and omits it for a normal prod app.
+    let dist_showcase_html = tmp.join("dist_showcase_html");
+    fs::create_dir_all(&dist_showcase_html).unwrap();
+    std::env::set_var("AETHER_PROD", "1");
+    let mut showcase_html_cfg = load_app_config(&src);
+    showcase_html_cfg.web_head.url_style = "html".to_string();
+    let showcase_html_entry = compile_single_layout(
+        &feed_tsx,
+        "feed.tsx",
+        &src,
+        &dist_showcase_html,
+        &showcase_html_cfg,
+        styles_hash,
+        css_path,
+        css_content,
+        None,
+        None,
+        None,
+        None,
+        None,
+        &initial_atomic,
+        &std::collections::BTreeSet::new(),
+        &plugin_errors,
+    )
+    .expect("showcase html compile_single_layout succeeds");
+    assert_eq!(
+        showcase_html_entry.hash_key, prod_entry.hash_key,
+        "LFH must remain unchanged when static HTML merges mock.json"
+    );
+    let showcase_html = fs::read_to_string(dist_showcase_html.join("feed.html")).unwrap();
+    assert!(
+        showcase_html.contains("Bundled Mock Headline"),
+        "static url_style=html dev_host HTML should embed mock.json state"
+    );
+
+    let dist_prod_html = tmp.join("dist_prod_html");
+    fs::create_dir_all(&dist_prod_html).unwrap();
+    fs::write(
+        tmp.join("aether_app_config.json"),
+        r#"{"name": "mock_test_app", "version": "1.0.0"}"#,
+    )
+    .unwrap();
+    let mut prod_html_cfg = load_app_config(&src);
+    prod_html_cfg.web_head.url_style = "html".to_string();
+    compile_single_layout(
+        &feed_tsx,
+        "feed.tsx",
+        &src,
+        &dist_prod_html,
+        &prod_html_cfg,
+        styles_hash,
+        css_path,
+        css_content,
+        None,
+        None,
+        None,
+        None,
+        None,
+        &initial_atomic,
+        &std::collections::BTreeSet::new(),
+        &plugin_errors,
+    )
+    .expect("prod html compile_single_layout succeeds");
+    std::env::remove_var("AETHER_PROD");
+    let prod_html = fs::read_to_string(dist_prod_html.join("feed.html")).unwrap();
+    assert!(
+        !prod_html.contains("Bundled Mock Headline"),
+        "normal prod static HTML must never bake mock.json"
+    );
+
+    // 5. `merge_mock_state_into` preserves sibling keys inside `sys`.
+    let merged = merge_mock_state_into(
+        &serde_json::json!({"sys": {"theme": "dark", "platform": "web", "locale": "es"}, "x": 1}),
+        r#"{"sys": {"theme": "light"}, "y": 2}"#,
+    )
+    .expect("merged");
+    assert_eq!(merged["sys"]["theme"], "light");
+    assert_eq!(merged["sys"]["platform"], "web");
+    assert_eq!(merged["sys"]["locale"], "es");
+    assert_eq!(merged["x"], 1);
+    assert_eq!(merged["y"], 2);
 
     let _ = fs::remove_dir_all(&tmp);
 }
