@@ -15,7 +15,7 @@
 // client/web/runtime/src/plugins/sandbox.ts
 // Secure JavaScript Sandbox plugin for isolating untrusted route scripts & handlers.
 
-import {AE, SANDBOX_NODE_METHODS} from '../constants';
+import {AE, SANDBOX_NODE_METHODS, isForbiddenStateKey} from '../constants';
 import {isValidBcp47Tag} from '../i18n_format';
 import {trustedHTML} from '../trusted_types';
 import {
@@ -100,6 +100,7 @@ interface HostWindow {
     allowedRpc?: string[];
     sandbox?: IframeSandbox;
     applyStateUpdate?: (delta: Record<string, unknown>) => void;
+    applyStateUpdateImmediate?: (delta: Record<string, unknown>) => void;
     watch?: (key: string, cb: (value: unknown, key: string) => void) => unknown;
     navigate?: (target: string, options?: {replace?: boolean}) => void;
     haptics?: (type: string) => void;
@@ -130,30 +131,75 @@ function hostWin(): HostWindow | null {
  */
 let applyingSandboxDelta = 0;
 
+/**
+ * Validates and normalizes a state key produced inside an untrusted route's
+ * sandbox before writing it to the host page: rejects prototype-pollution
+ * keys and reserved `sys.*` / `_aether*` keys, and redirects `storage.*` /
+ * `session.*` keys into `sandbox.*`.
+ */
+function sanitizeSandboxDeltaKey(rawKey: string): string | null {
+  if (typeof rawKey !== 'string' || !rawKey) return null;
+  let key = rawKey;
+  while (key.startsWith('/') || key.startsWith('state.')) {
+    key = key.startsWith('/') ? key.slice(1) : key.slice(6);
+  }
+  if (!key || isForbiddenStateKey(key)) return null;
+  if (key === 'sys' || key.startsWith('sys.') || key.startsWith('_aether')) {
+    return null;
+  }
+  if (
+    key === 'storage' ||
+    key === 'session' ||
+    key.startsWith('storage.') ||
+    key.startsWith('session.')
+  ) {
+    return `sandbox.${key}`;
+  }
+  return key;
+}
+
 function applyDelta(
   win: HostWindow | null,
   delta: Record<string, unknown>,
 ): void {
   const A = win?.Aether;
-  if (!A) return;
+  if (!A || !delta || typeof delta !== 'object') return;
+  const sanitized: Record<string, unknown> = {};
+  for (const [rawKey, v] of Object.entries(delta)) {
+    const sk = sanitizeSandboxDeltaKey(rawKey);
+    if (!sk) continue;
+    sanitized[sk] = v;
+  }
+  const keys = Object.keys(sanitized);
+  if (keys.length === 0) return;
+
   applyingSandboxDelta++;
   try {
-    for (const [k, v] of Object.entries(delta)) {
-      if (v === undefined) {
-        delete A.state?.[k];
-        delete A._liveState?.[k];
-      } else {
-        if (A.state) A.state[k] = v;
-        if (A._liveState) A._liveState[k] = v;
+    if (typeof A.applyStateUpdateImmediate === 'function') {
+      A.applyStateUpdateImmediate(sanitized);
+    } else {
+      for (const sk of keys) {
+        const v = sanitized[sk];
+        if (v === undefined) {
+          delete A._liveState?.[sk];
+          if (sk !== 'operations' && sk !== 'stateDelta') delete A.state?.[sk];
+        } else {
+          if (A._liveState) A._liveState[sk] = v;
+          if (A.state && sk !== 'operations' && sk !== 'stateDelta') {
+            A.state[sk] = v;
+          }
+        }
+      }
+      if (!('operations' in sanitized) && !('stateDelta' in sanitized)) {
+        A.applyStateUpdate?.(sanitized);
       }
     }
-    A.applyStateUpdate?.(delta);
     // `runDerive` skips deltas containing only `__ae_derived_*` keys to break
     // guest derive loops; when the sandbox publishes guest `__ae_derived_*`
     // keys on a hybrid route that also has host `__ae_derived_cel_*` bindings,
     // recompute the host CEL derived layer explicitly.
     if (
-      Object.keys(delta).some(
+      keys.some(
         (k) =>
           k.startsWith('__ae_derived_') && !k.startsWith('__ae_derived_cel_'),
       )
@@ -433,7 +479,12 @@ export class IframeSandbox {
           }
           break;
         case 'STORAGE_MUTATE':
-          if (p.key && (p.area === 'storage' || p.area === 'session')) {
+          if (
+            typeof p.key === 'string' &&
+            p.key &&
+            !isForbiddenStateKey(p.key) &&
+            (p.area === 'storage' || p.area === 'session')
+          ) {
             applyDelta(win, {
               [`sandbox.${p.area}.${p.key}`]:
                 p.op === 'remove' ? undefined : p.value,
@@ -441,7 +492,14 @@ export class IframeSandbox {
           }
           break;
         case 'STORAGE_CLEAR': {
-          const prefix = `sandbox.${p.area || 'storage'}.`;
+          const area =
+            p.area === 'session'
+              ? 'session'
+              : p.area === undefined || p.area === 'storage'
+                ? 'storage'
+                : null;
+          if (!area) break;
+          const prefix = `sandbox.${area}.`;
           const cleared: Record<string, unknown> = {};
           for (const src of [A?.state, A?._liveState]) {
             if (src) {
@@ -454,7 +512,9 @@ export class IframeSandbox {
           break;
         }
         case 'STATE_MUTATE':
-          if (p.key) applyDelta(win, {[p.key]: p.value});
+          if (typeof p.key === 'string' && p.key) {
+            applyDelta(win, {[p.key]: p.value});
+          }
           break;
         case 'SET_LOCALE': {
           // Only an explicit string is honored: '' clears the choice, anything
