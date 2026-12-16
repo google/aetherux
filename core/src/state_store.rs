@@ -903,6 +903,13 @@ impl StateStore {
         self.refresh_derived_bindings();
     }
 
+    /// Appends `chunk` onto `key`'s stored string in place (amortized O(1) growth) and caches the
+    /// result as a typed plain string in `evaluated_values`, skipping JSON parsing for streamed
+    /// text. Empty chunks and writes to read-only keys are no-ops.
+    pub fn append_state_string(&self, key: String, chunk: String) {
+        let _ = self.append_state_string_changed(key, chunk);
+    }
+
     // Pops and returns all accumulated state changes since the last poll (lock-free!)
     pub fn poll_state_changes(&self) -> Vec<StateChange> {
         let mut changes = Vec::new();
@@ -1133,6 +1140,31 @@ impl StateStore {
         applied
     }
 
+    /// Appends `chunk` onto `key` through the route-trust write gate, recording `sandbox_keys` when
+    /// `!is_trusted`, and returns the effective key (`None` if rejected or `chunk` is empty).
+    pub fn write_gated_append_state(
+        &self,
+        key: String,
+        chunk: String,
+        source: StateWriteSource,
+        is_trusted: bool,
+    ) -> Option<String> {
+        if chunk.is_empty() {
+            return None;
+        }
+        let Some(effective) = gated_state_key_str(&key, is_trusted, source) else {
+            aether_warn!("StateWriteGate rejected append key '{}' from {:?}", key, source);
+            return None;
+        };
+        if !self.append_state_string_changed(effective.clone(), chunk) {
+            return None;
+        }
+        if !is_trusted && effective.starts_with(aether_common::constants::SECURITY_SANDBOX_PREFIX) {
+            self.record_sandbox_key(effective.clone());
+        }
+        Some(effective)
+    }
+
     /// Decodes a `/_aether/api/v1/subscribe` SSE JSON push payload and applies
     /// its state updates (through the `ServerResponse` route-trust gate) and
     /// any `tree_patches_proto` (with optional `route_styles_proto`) in a
@@ -1143,42 +1175,126 @@ impl StateStore {
         body: String,
         is_trusted: bool,
     ) -> Result<u32, AetherError> {
-        let updates = entity_arena::push_message_state_updates(&body)
-            .map_err(|details| AetherError::ParseError { details })?;
-        let tree_patches_res = entity_arena::decode_tree_patches_from_json_str(&body);
-        if updates.is_empty() {
-            match &tree_patches_res {
-                Ok(None) => return Ok(0),
-                Err(details) => {
-                    return Err(AetherError::ParseError { details: details.clone() });
+        self.apply_push_messages_json(vec![body], is_trusted)
+    }
+
+    /// Decodes a batch of `/_aether/api/v1/subscribe` SSE JSON push payloads in FIFO order,
+    /// coalescing consecutive `replace` / `append_text` operations for the same key (flushing
+    /// buffered state writes before any `tree_patches_proto`), and applies them through the
+    /// `ServerResponse` route-trust gate inside a single batch transaction.
+    ///
+    /// When `bodies` has a single malformed frame, returns `Err(AetherError::ParseError)`. When a
+    /// multi-frame batch contains an occasional malformed frame, logs and skips it so valid frames
+    /// in the same batch still apply (returning `Err` only if every frame failed to parse).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn apply_push_messages_json(
+        &self,
+        bodies: Vec<String>,
+        is_trusted: bool,
+    ) -> Result<u32, AetherError> {
+        if bodies.is_empty() {
+            return Ok(0);
+        }
+        let single_frame = bodies.len() == 1;
+        let mut parsed_frames = Vec::with_capacity(bodies.len());
+        let mut first_err: Option<String> = None;
+        for body in bodies {
+            match entity_arena::push_message_state_ops(&body) {
+                Ok(ops) => {
+                    let tree_patches_res = entity_arena::decode_tree_patches_from_json_str(&body);
+                    if ops.is_empty() {
+                        if let Err(details) = tree_patches_res {
+                            if single_frame {
+                                return Err(AetherError::ParseError { details });
+                            }
+                            aether_warn!("Skipping malformed push frame tree patches: {}", details);
+                            if first_err.is_none() {
+                                first_err = Some(details);
+                            }
+                            continue;
+                        }
+                    }
+                    parsed_frames.push((ops, tree_patches_res));
                 }
-                Ok(Some(_)) => {}
+                Err(details) => {
+                    if single_frame {
+                        return Err(AetherError::ParseError { details });
+                    }
+                    aether_warn!("Skipping malformed push frame: {}", details);
+                    if first_err.is_none() {
+                        first_err = Some(details);
+                    }
+                }
             }
+        }
+        if parsed_frames.is_empty() {
+            if let Some(details) = first_err {
+                return Err(AetherError::ParseError { details });
+            }
+            return Ok(0);
+        }
+        let has_work =
+            parsed_frames.iter().any(|(ops, tp)| !ops.is_empty() || matches!(tp, Ok(Some(_))));
+        if !has_work {
+            return Ok(0);
         }
         let was_batching = self.batching.load(std::sync::atomic::Ordering::SeqCst);
         if !was_batching {
             self.begin_batch();
         }
         let mut applied = 0u32;
-        for (key, value) in updates {
-            if self
-                .write_gated_state(key, value, StateWriteSource::ServerResponse, is_trusted)
-                .is_some()
-            {
-                applied = applied.saturating_add(1);
+        let mut pending_ops: Vec<entity_arena::PushStateOp> = Vec::new();
+        let flush_ops = |pending: &mut Vec<entity_arena::PushStateOp>, applied: &mut u32| {
+            if pending.is_empty() {
+                return;
+            }
+            for op in entity_arena::coalesce_push_state_ops(std::mem::take(pending)) {
+                let accepted = match op {
+                    entity_arena::PushStateOp::Replace(key, value) => self
+                        .write_gated_state(key, value, StateWriteSource::ServerResponse, is_trusted)
+                        .is_some(),
+                    entity_arena::PushStateOp::ReplaceText(key, value) => {
+                        !value.starts_with(EVAL_VERSION_TOKEN_PREFIX)
+                            && self
+                                .write_gated_typed_state(
+                                    key,
+                                    value,
+                                    false,
+                                    StateWriteSource::ServerResponse,
+                                    is_trusted,
+                                )
+                                .is_some()
+                    }
+                    entity_arena::PushStateOp::AppendText(key, chunk) => self
+                        .write_gated_append_state(
+                            key,
+                            chunk,
+                            StateWriteSource::ServerResponse,
+                            is_trusted,
+                        )
+                        .is_some(),
+                };
+                if accepted {
+                    *applied = applied.saturating_add(1);
+                }
+            }
+        };
+        for (ops, tree_patches_res) in parsed_frames {
+            pending_ops.extend(ops);
+            match tree_patches_res {
+                Ok(Some((patches, route_styles))) => {
+                    flush_ops(&mut pending_ops, &mut applied);
+                    let patch_count = patches.patches().len() as u32;
+                    self.enqueue_tree_patches(patches, route_styles.as_ref().map(|r| r.as_view()));
+                    applied = applied.saturating_add(patch_count);
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    aether_warn!("Failed to decode tree_patches_proto in push message: {}", err);
+                }
             }
         }
-        match tree_patches_res {
-            Ok(Some((patches, route_styles))) => {
-                let patch_count = patches.patches().len() as u32;
-                self.enqueue_tree_patches(patches, route_styles.as_ref().map(|r| r.as_view()));
-                applied = applied.saturating_add(patch_count);
-            }
-            Ok(None) => {}
-            Err(err) => {
-                aether_warn!("Failed to decode tree_patches_proto in push message: {}", err);
-            }
-        }
+        flush_ops(&mut pending_ops, &mut applied);
         if !was_batching {
             self.commit_batch();
         }

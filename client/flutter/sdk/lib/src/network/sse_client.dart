@@ -225,10 +225,12 @@ final class SseClient {
     this.channels = const <String>['development'],
     this.initialRetryDelay = const Duration(milliseconds: 250),
     this.maxRetryDelay = const Duration(seconds: 5),
+    this.coalesceWindow = const Duration(milliseconds: 16),
     this.autoReconnect = true,
     this.onConnected,
     this.onReloadNeeded,
     this.onPushStateJson,
+    this.onPushStateJsonBatch,
     this.onEvent,
     HttpClient? httpClient,
   }) : _ownsHttpClient = httpClient == null,
@@ -255,6 +257,10 @@ final class SseClient {
   /// Maximum backoff delay between reconnect attempts.
   final Duration maxRetryDelay;
 
+  /// Window over which consecutive push-state payloads are coalesced before
+  /// flushing (`Duration.zero` flushes immediately).
+  final Duration coalesceWindow;
+
   /// Whether to automatically reconnect when the stream closes unexpectedly.
   final bool autoReconnect;
 
@@ -267,6 +273,10 @@ final class SseClient {
   /// Invoked when the server pushes a state update JSON payload.
   final void Function(String jsonPayload)? onPushStateJson;
 
+  /// Optional batch callback invoked once per [coalesceWindow] with buffered
+  /// push-state payloads in FIFO order. Takes precedence over [onPushStateJson].
+  final void Function(List<String> jsonPayloads)? onPushStateJsonBatch;
+
   /// Optional observer invoked for every decoded [SseEvent].
   final void Function(SseEvent event)? onEvent;
 
@@ -276,6 +286,8 @@ final class SseClient {
   StreamSubscription<SseEvent>? _subscription;
   HttpClientRequest? _activeRequest;
   Timer? _reconnectTimer;
+  Timer? _pushFlushTimer;
+  final List<String> _pendingPushPayloads = <String>[];
   String? _lastEventId;
   int _attemptCount = 0;
   bool _running = false;
@@ -391,10 +403,12 @@ final class SseClient {
             : null;
         if (pathStr == null ||
             _normalizeRoute(pathStr) == _normalizeRoute(route)) {
+          _flushPendingPushPayloads();
           onReloadNeeded?.call(pathStr);
         }
       case 'resync_required':
       case 'reload':
+        _flushPendingPushPayloads();
         onReloadNeeded?.call(null);
       case 'reconnect':
         final decoded = _tryDecodeMap(event.data);
@@ -404,11 +418,53 @@ final class SseClient {
             : initialRetryDelay;
         _scheduleReconnect(overrideDelay: customDelay);
       case 'message':
+      case 'state':
+      case 'state_delta':
       case 'state_update':
       case 'push':
         if (event.data.trim().isNotEmpty) {
-          onPushStateJson?.call(event.data);
+          _enqueuePushPayload(event.data);
         }
+    }
+  }
+
+  void _enqueuePushPayload(String payload) {
+    if (!_running || _disposed) {
+      return;
+    }
+    if (onPushStateJsonBatch == null && onPushStateJson == null) {
+      return;
+    }
+    _pendingPushPayloads.add(payload);
+    if (coalesceWindow <= Duration.zero) {
+      _flushPendingPushPayloads();
+      return;
+    }
+    _pushFlushTimer ??= Timer(coalesceWindow, _flushPendingPushPayloads);
+  }
+
+  void _flushPendingPushPayloads() {
+    _pushFlushTimer?.cancel();
+    _pushFlushTimer = null;
+    if (!_running || _disposed || _pendingPushPayloads.isEmpty) {
+      _pendingPushPayloads.clear();
+      return;
+    }
+    final batch = List<String>.of(_pendingPushPayloads);
+    _pendingPushPayloads.clear();
+    final batchHandler = onPushStateJsonBatch;
+    if (batchHandler != null) {
+      batchHandler(batch);
+      return;
+    }
+    final singleHandler = onPushStateJson;
+    if (singleHandler != null) {
+      for (final item in batch) {
+        if (!_running || _disposed) {
+          break;
+        }
+        singleHandler(item);
+      }
     }
   }
 
@@ -441,6 +497,9 @@ final class SseClient {
     _running = false;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _pushFlushTimer?.cancel();
+    _pushFlushTimer = null;
+    _pendingPushPayloads.clear();
     try {
       _activeRequest?.abort();
     } on Object {

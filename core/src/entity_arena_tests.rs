@@ -1819,4 +1819,37 @@ mod tests {
         arena.patch_set_replace("set:rows", rows);
         assert_eq!(arena.entity_to_sets.capacity(), cap_after_init);
     }
+
+    #[test]
+    fn push_message_state_ops_parses_and_coalesces_append_text_fifo() {
+        let body = r#"{
+            "state_delta": [
+                {"op": "append_text", "path": "/state.reply", "value": "Hello"},
+                {"op": "patch_op_append_text", "state_path": "/reply", "value": " "},
+                {"op": "append_text", "path": "/reply", "value": ""},
+                {"op": "append_text", "path": "/reply", "value": "world!"},
+                {"op": "append_text", "entity_id": "e1", "path": "/reply", "value": "skip"},
+                {"op": "replace", "path": "/code", "value": "4"},
+                {"op": "append_text", "path": "/code", "value": "2"},
+                {"op": "append_text", "path": "/reset", "value": "stale"},
+                {"op": "replace", "path": "/reset", "value": "fresh"}
+            ]
+        }"#;
+        let ops = push_message_state_ops(body).expect("valid push payload");
+        let coalesced = coalesce_push_state_ops(ops);
+        assert_eq!(
+            coalesced,
+            vec![
+                PushStateOp::AppendText("reply".to_string(), "Hello world!".to_string()),
+                PushStateOp::ReplaceText("code".to_string(), "42".to_string()),
+                PushStateOp::Replace("reset".to_string(), "fresh".to_string()),
+            ]
+        );
+        // Existing `push_message_state_updates` stays replace-only for backwards compatibility.
+        let legacy = push_message_state_updates(body).expect("valid push payload");
+        assert_eq!(
+            legacy,
+            vec![("code".to_string(), "4".to_string()), ("reset".to_string(), "fresh".to_string()),]
+        );
+    }
 }

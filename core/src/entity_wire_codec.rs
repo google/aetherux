@@ -676,6 +676,100 @@ pub fn json_value_to_literal_value(value: &serde_json::Value) -> proto::LiteralV
     aether_literal_json::json_to_literal_value(value)
 }
 
+/// One flat-store state mutation decoded from a `/_aether/api/v1/subscribe` push payload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PushStateOp {
+    /// Overwrites `key` via standard state write semantics (`set_state`).
+    Replace(String, String),
+    /// Overwrites `key` as a typed plain string (skipping JSON decoding), produced when an
+    /// `AppendText` coalesces onto an earlier `Replace` for the same key.
+    ReplaceText(String, String),
+    /// Appends a non-empty UTF-8 text chunk onto `key` in place.
+    AppendText(String, String),
+}
+
+/// Turns one `/_aether/api/v1/subscribe` event payload into flat state operations, supporting both
+/// `replace` (`patch_op_replace`) and `append_text` (`patch_op_append_text`) inside `state_delta` /
+/// `stateDelta` / `patch` / `operations`, plus `dynamic_state` key-value writes.
+///
+/// Empty `append_text` chunks and entity/set/session/storage targets are skipped. Returns an error
+/// when the payload is not a JSON object.
+pub fn push_message_state_ops(body: &str) -> Result<Vec<PushStateOp>, String> {
+    let root: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| format!("invalid JSON push payload: {e}"))?;
+    let serde_json::Value::Object(map) = &root else {
+        return Err("JSON push payload is not an object".to_string());
+    };
+    let mut ops_out = Vec::new();
+    let operations = ["state_delta", "stateDelta", "patch", "operations"]
+        .iter()
+        .find_map(|key| map.get(*key).and_then(|v| v.as_array()));
+    if let Some(ops) = operations {
+        for_each_push_state_operation(ops, &mut |op| ops_out.push(op));
+    }
+    if let Some(serde_json::Value::Object(dynamic_state)) = map.get("dynamic_state") {
+        for (key, value) in dynamic_state {
+            ops_out.push(PushStateOp::Replace(key.clone(), json_value_to_state_string(value)));
+        }
+    }
+    Ok(ops_out)
+}
+
+/// Coalesces consecutive operations targeting the same key while preserving strict FIFO semantics:
+/// - `Replace` discards any earlier pending operation for the same key.
+/// - `AppendText` following `Replace` / `ReplaceText` folds into `ReplaceText`.
+/// - `AppendText` following `AppendText` concatenates onto the existing chunk in place.
+/// - Empty `AppendText` chunks are dropped.
+pub fn coalesce_push_state_ops(ops: Vec<PushStateOp>) -> Vec<PushStateOp> {
+    if ops.is_empty() {
+        return ops;
+    }
+    let mut index_by_key: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::with_capacity(ops.len());
+    let mut out: Vec<PushStateOp> = Vec::with_capacity(ops.len());
+    for op in ops {
+        match op {
+            PushStateOp::Replace(key, value) => {
+                if let Some(&idx) = index_by_key.get(&key) {
+                    out[idx] = PushStateOp::Replace(key, value);
+                } else {
+                    index_by_key.insert(key.clone(), out.len());
+                    out.push(PushStateOp::Replace(key, value));
+                }
+            }
+            PushStateOp::ReplaceText(key, value) => {
+                if let Some(&idx) = index_by_key.get(&key) {
+                    out[idx] = PushStateOp::ReplaceText(key, value);
+                } else {
+                    index_by_key.insert(key.clone(), out.len());
+                    out.push(PushStateOp::ReplaceText(key, value));
+                }
+            }
+            PushStateOp::AppendText(key, chunk) => {
+                if chunk.is_empty() {
+                    continue;
+                }
+                if let Some(&idx) = index_by_key.get(&key) {
+                    match &mut out[idx] {
+                        PushStateOp::Replace(_, prev) => {
+                            let mut combined = std::mem::take(prev);
+                            combined.push_str(&chunk);
+                            out[idx] = PushStateOp::ReplaceText(key, combined);
+                        }
+                        PushStateOp::ReplaceText(_, prev) | PushStateOp::AppendText(_, prev) => {
+                            prev.push_str(&chunk);
+                        }
+                    }
+                } else {
+                    index_by_key.insert(key.clone(), out.len());
+                    out.push(PushStateOp::AppendText(key, chunk));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Turns one `/_aether/api/v1/subscribe` event payload into flat state updates.
 ///
 /// Mirrors the web runtime's `handlePushMessage` (`plugins/sse.ts`): an array
@@ -768,6 +862,47 @@ pub(crate) fn for_each_response_state_value(
         }
     }
     Ok(())
+}
+
+pub(crate) fn for_each_push_state_operation(
+    ops: &[serde_json::Value],
+    emit: &mut dyn FnMut(PushStateOp),
+) {
+    static NULL: serde_json::Value = serde_json::Value::Null;
+    for op in ops {
+        let Some(op) = op.as_object() else { continue };
+        // Web routes these targets to the entity arena, session and
+        // storage; none of them is the flat screen-state store.
+        if ["entity_id", "set_id", "session_path", "storage_path"]
+            .iter()
+            .any(|target| op.contains_key(*target))
+        {
+            continue;
+        }
+        let verb = op.get("op").and_then(|v| v.as_str()).unwrap_or("replace");
+        let is_replace =
+            verb.eq_ignore_ascii_case("replace") || verb.eq_ignore_ascii_case("patch_op_replace");
+        let is_append_text = verb.eq_ignore_ascii_case("append_text")
+            || verb.eq_ignore_ascii_case("patch_op_append_text");
+        if !is_replace && !is_append_text {
+            continue;
+        }
+        let Some(path) = op.get("state_path").or_else(|| op.get("path")).and_then(|p| p.as_str())
+        else {
+            continue;
+        };
+        let key = path.trim_start_matches('/');
+        let key = key.strip_prefix("state.").unwrap_or(key);
+        if key.is_empty() {
+            continue;
+        }
+        let val_str = json_value_to_state_string(op.get("value").unwrap_or(&NULL));
+        if is_replace {
+            emit(PushStateOp::Replace(key.to_string(), val_str));
+        } else if !val_str.is_empty() {
+            emit(PushStateOp::AppendText(key.to_string(), val_str));
+        }
+    }
 }
 
 /// Calls `emit(key, value)` for each flat-store write named by RFC 6902-style

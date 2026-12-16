@@ -71,6 +71,27 @@ void main() {
       expect(events[1].id, 'evt-1');
       expect(events[1].data, isEmpty);
     });
+
+    test(
+      'StateStore.appendString and applyPushJsonBatch coalesce append_text',
+      () {
+        final store = StateStore();
+        addTearDown(store.dispose);
+        store.appendString('reply', 'Hel');
+        store.appendString('reply', '');
+        store.appendString('reply', 'lo');
+        expect(store.getString('reply'), 'Hello');
+
+        final ok = store.applyPushJsonBatch(<String>[
+          '{"state_delta":[{"op":"append_text","path":"/reply","value":" "}]}',
+          '{"state_delta":[{"op":"append_text","path":"/reply","value":"world"}]}',
+          '{"state_delta":[{"op":"replace","path":"/n","value":"7"},{"op":"append_text","path":"/n","value":"0"}]}',
+        ], isTrusted: true);
+        expect(ok, isTrue);
+        expect(store.getString('reply'), 'Hello world');
+        expect(store.getString('n'), '70');
+      },
+    );
   });
 
   group(

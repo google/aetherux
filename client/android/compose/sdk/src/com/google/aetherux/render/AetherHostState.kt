@@ -1434,6 +1434,45 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
     }
   }
 
+  internal fun appendStateStringRaw(
+    handle: Long,
+    key: String,
+    chunk: String,
+    scratch: LongArray,
+  ): LongArray {
+    try {
+      val n = nativeAppendStateStringInto(handle, key, chunk, scratch)
+      return copyChangedSlice(handle, scratch, n)
+    } finally {
+      JniSafe.reachabilityFence(this)
+    }
+  }
+
+  /**
+   * Appends [chunk] onto [key] in place inside the native `StateStore` and reconciles bound nodes
+   * without transferring the full growing string across JNI.
+   */
+  fun appendStateString(key: String, chunk: String): LongArray {
+    if (chunk.isEmpty()) return EMPTY_LONG_ARRAY
+    val sink = flatScreenUpdateSink
+    if (sink != null) {
+      if (sink.isExecutingBgBatch) {
+        return appendStateStringRaw(getRawHandle(), key, chunk, sink.bgScratchBuf)
+      }
+      if (sink.onStateMutation(false) { v -> v.appendStateString(key, chunk) }) {
+        return EMPTY_LONG_ARRAY
+      }
+    }
+    val handle = getRawHandle()
+    try {
+      val buf = obtainScratchChangedBuf()
+      val n = nativeAppendStateStringInto(handle, key, chunk, buf)
+      return finalizeChangedSlice(handle, buf, n)
+    } finally {
+      JniSafe.reachabilityFence(this)
+    }
+  }
+
   /**
    * Reconciles the native tree with [keys] that already changed in the state store -- the keys
    * [StateStore.pollChangedKeys] returns -- and invalidates the nodes it changed. Nothing is
@@ -2481,6 +2520,15 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
       handle: Long,
       key: String,
       value: String,
+      outHandles: LongArray,
+    ): Int
+
+    @JvmStatic
+    @Keep
+    private external fun nativeAppendStateStringInto(
+      handle: Long,
+      key: String,
+      chunk: String,
       outHandles: LongArray,
     ): Int
 

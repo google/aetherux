@@ -1175,6 +1175,28 @@ pub unsafe extern "C" fn c_aether_state_store_set(
     });
 }
 
+/// Appends a UTF-8 `chunk` onto `key` in place (`StateStore::append_state_string`).
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_state_store_append_state_string(
+    store_ptr: i64,
+    key_ptr: *const u8,
+    key_len: usize,
+    chunk_ptr: *const u8,
+    chunk_len: usize,
+) {
+    catch_ffi((), || {
+        let Some(store) = clone_arc::<StateStore>(store_ptr) else {
+            return;
+        };
+        if key_ptr.is_null() || key_len == 0 || chunk_ptr.is_null() || chunk_len == 0 {
+            return;
+        }
+        let key = str_from_raw(key_ptr, key_len).to_owned();
+        let chunk = str_from_raw(chunk_ptr, chunk_len).to_owned();
+        store.append_state_string(key, chunk);
+    });
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_state_store_remove(
     store_ptr: i64,
@@ -1376,6 +1398,52 @@ pub unsafe extern "C" fn c_aether_state_store_apply_push_json(
         };
         let body = str_from_raw(json_ptr, json_len).to_owned();
         u8::from(store.apply_push_message_json(body, is_trusted != 0).is_ok())
+    })
+}
+
+/// Applies a batch of JSON push messages encoded as contiguous `[u32_le byte_len][utf8_bytes]`
+/// frames (`apply_push_messages_json`). Returns `1` on success, `0` on error or truncated framing.
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_state_store_apply_push_json_batch(
+    store_ptr: i64,
+    buf_ptr: *const u8,
+    buf_len: usize,
+    is_trusted: u8,
+) -> u8 {
+    catch_ffi(0, || {
+        let Some(store) = clone_arc::<StateStore>(store_ptr) else {
+            return 0;
+        };
+        if buf_len == 0 {
+            return 1;
+        }
+        if buf_ptr.is_null() {
+            return 0;
+        }
+        let raw = slice_from_raw(buf_ptr, buf_len);
+        let mut bodies = Vec::new();
+        let mut offset = 0usize;
+        while offset < raw.len() {
+            if raw.len() - offset < 4 {
+                return 0;
+            }
+            let len = u32::from_le_bytes([
+                raw[offset],
+                raw[offset + 1],
+                raw[offset + 2],
+                raw[offset + 3],
+            ]) as usize;
+            offset += 4;
+            if raw.len() - offset < len {
+                return 0;
+            }
+            let Ok(text) = std::str::from_utf8(&raw[offset..offset + len]) else {
+                return 0;
+            };
+            bodies.push(text.to_owned());
+            offset += len;
+        }
+        u8::from(store.apply_push_messages_json(bodies, is_trusted != 0).is_ok())
     })
 }
 
@@ -3778,6 +3846,42 @@ mod tests {
             assert!(!submission.is_empty());
 
             c_aether_viewport_free(vp);
+            c_aether_state_store_free(store);
+        }
+    }
+
+    #[test]
+    fn c_bridge_append_state_string_and_push_json_batch() {
+        unsafe {
+            let store = c_aether_state_store_new();
+            let k = b"chat";
+            c_aether_state_store_append_state_string(store, k.as_ptr(), k.len(), b"hi".as_ptr(), 2);
+            c_aether_state_store_append_state_string(store, k.as_ptr(), k.len(), b"".as_ptr(), 0);
+            let f1 = br#"{"state_delta":[{"op":"append_text","path":"/chat","value":" "}]}"#;
+            let f2 = br#"{"state_delta":[{"op":"append_text","path":"/chat","value":"there"}]}"#;
+            let mut framed = Vec::new();
+            for f in [f1.as_slice(), f2.as_slice()] {
+                framed.extend_from_slice(&(f.len() as u32).to_le_bytes());
+                framed.extend_from_slice(f);
+            }
+            assert_eq!(
+                c_aether_state_store_apply_push_json_batch(store, framed.as_ptr(), framed.len(), 1),
+                1
+            );
+            // Truncated frame header and null pointer with non-zero length fail closed with 0.
+            assert_eq!(
+                c_aether_state_store_apply_push_json_batch(store, [1u8, 2].as_ptr(), 2, 1),
+                0
+            );
+            assert_eq!(
+                c_aether_state_store_apply_push_json_batch(store, std::ptr::null(), 4, 1),
+                0
+            );
+            let mut buf = [0u8; 32];
+            let n =
+                c_aether_state_store_get(store, k.as_ptr(), k.len(), buf.as_mut_ptr(), buf.len());
+            assert_eq!(n, 8);
+            assert_eq!(&buf[..8], b"hi there");
             c_aether_state_store_free(store);
         }
     }

@@ -2110,4 +2110,107 @@ describe('§8 command_key delta operations', () => {
       expect(page.errors).toEqual([]);
     });
   });
+
+  it('applies append_text operations in FIFO order alongside replace', async () => {
+    const p = bootPage();
+    try {
+      resetState(p, {reply: 'Hi', reset: 'old'});
+      p.Aether.applyStateDelta({
+        operations: [
+          {op: 'append_text', path: '/state.reply', value: ', '},
+          {op: 'patch_op_append_text', state_path: '/reply', value: 'world'},
+          {op: 'append_text', path: '/reply', value: ''},
+          {op: 'append_text', path: '/fresh', value: 'start'},
+          {op: 'append_text', path: '/reset', value: '-mid'},
+          {op: 'replace', path: '/reset', value: 'new'},
+        ],
+      });
+      await p.settle();
+      expect(p.Aether.state.reply).toBe('Hi, world');
+      expect(p.Aether.state.fresh).toBe('start');
+      expect(p.Aether.state.reset).toBe('new');
+      expect(p.errors).toEqual([]);
+    } finally {
+      p.close();
+    }
+  });
+
+  it('coalesces consecutive SSE state_delta frames per animation frame without dropping earlier ones', async () => {
+    const p = bootPage();
+    try {
+      const win = p.window as any;
+      if (typeof win.Aether?.subscribe !== 'function') return;
+      const rafQueue = new Map<number, FrameRequestCallback>();
+      let nextRaf = 1;
+      const origRaf = win.requestAnimationFrame;
+      const origCaf = win.cancelAnimationFrame;
+      const origEs = win.EventSource;
+      const listeners = new Map<string, Array<(e: any) => void>>();
+      class FakeEventSource {
+        static OPEN = 1;
+        readyState = 1;
+        onopen: (() => void) | null = null;
+        onmessage: ((e: any) => void) | null = null;
+        onerror: ((e: any) => void) | null = null;
+        constructor(public url: string) {}
+        addEventListener(type: string, cb: (e: any) => void) {
+          const arr = listeners.get(type) ?? [];
+          arr.push(cb);
+          listeners.set(type, arr);
+        }
+        close() {
+          this.readyState = 2;
+        }
+      }
+      win.EventSource = FakeEventSource;
+      win.requestAnimationFrame = (cb: FrameRequestCallback) => {
+        const id = nextRaf++;
+        rafQueue.set(id, cb);
+        return id;
+      };
+      win.cancelAnimationFrame = (id: number) => {
+        rafQueue.delete(id);
+      };
+      try {
+        resetState(p, {stream: ''});
+        const unsub = win.Aether.subscribe(['chat_test_coalesce']);
+        const emit = (type: string, data: string) => {
+          for (const cb of listeners.get(type) ?? []) cb({data});
+        };
+        emit(
+          'state_delta',
+          JSON.stringify({
+            state_delta: [{op: 'append_text', path: '/stream', value: 'A'}],
+          }),
+        );
+        emit(
+          'state_delta',
+          JSON.stringify({
+            state_delta: [{op: 'append_text', path: '/stream', value: 'B'}],
+          }),
+        );
+        emit(
+          'state_delta',
+          JSON.stringify({
+            state_delta: [{op: 'append_text', path: '/stream', value: 'C'}],
+          }),
+        );
+        // Only one rAF scheduled; nothing applied yet and earlier tokens are preserved.
+        expect(rafQueue.size).toBe(1);
+        expect(p.Aether.state.stream).toBe('');
+        const cbs = Array.from(rafQueue.values());
+        rafQueue.clear();
+        for (const cb of cbs) cb(16);
+        await p.settle();
+        expect(p.Aether.state.stream).toBe('ABC');
+        unsub();
+      } finally {
+        win.requestAnimationFrame = origRaf;
+        win.cancelAnimationFrame = origCaf;
+        win.EventSource = origEs;
+      }
+    } finally {
+      p.close();
+    }
+  });
 });

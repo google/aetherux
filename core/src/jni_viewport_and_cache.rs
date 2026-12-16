@@ -1624,6 +1624,36 @@ pub unsafe extern "system" fn nativeViewportStateApplyStateStringInto<'local>(
     }
 }
 
+/// Appends a UTF-8 `chunk` onto `key` in place and writes changed node handles into `out_handles`.
+#[no_mangle]
+pub unsafe extern "system" fn nativeViewportStateAppendStateStringInto<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    key: JString<'local>,
+    chunk: JString<'local>,
+    out_handles: JLongArray<'local>,
+) -> jint {
+    if key.is_null() || chunk.is_null() {
+        return 0;
+    }
+    let key_str = jstring_to_rust_string(&mut env, key);
+    let chunk_str = jstring_to_rust_string(&mut env, chunk);
+    if chunk_str.is_empty() {
+        return 0;
+    }
+    let outcome = VIEWPORT_HANDLES
+        .with(handle, |viewport| viewport.append_state_string_handles(key_str, chunk_str));
+    match outcome {
+        Some(Ok(changed)) => write_handles_into_jlongarray(&mut env, &changed, &out_handles),
+        Some(Err(e)) => {
+            log_error!("Aether JNI: nativeAppendStateStringInto failed: {:?}", e);
+            -1
+        }
+        None => -1,
+    }
+}
+
 /// Whether reconciling `keys` is cheap enough to run on the UI thread
 /// ([`AetherHostState::can_apply_keys_inline`]). Never blocks: a contended
 /// binding table answers `false`. A dead viewport or unreadable array answers

@@ -301,6 +301,11 @@ pub(crate) fn register_state_store(env: &mut JNIEnv) -> Result<(), RegistrationE
             fn_ptr: nativeStateStoreSetState as *mut std::ffi::c_void,
         },
         NativeMethod {
+            name: "nativeAppendStateString".into(),
+            sig: "(JLjava/lang/String;Ljava/lang/String;)V".into(),
+            fn_ptr: nativeStateStoreAppendStateString as *mut std::ffi::c_void,
+        },
+        NativeMethod {
             name: "nativeRemoveState".into(),
             sig: "(JLjava/lang/String;)V".into(),
             fn_ptr: nativeStateStoreRemoveState as *mut std::ffi::c_void,
@@ -472,6 +477,11 @@ pub(crate) fn register_state_store(env: &mut JNIEnv) -> Result<(), RegistrationE
             name: "nativeApplyPushMessageJson".into(),
             sig: "(JLjava/lang/String;Z)Z".into(),
             fn_ptr: nativeStateStoreApplyPushMessageJson as *mut std::ffi::c_void,
+        },
+        NativeMethod {
+            name: "nativeApplyPushMessagesJson".into(),
+            sig: "(J[Ljava/lang/String;Z)Z".into(),
+            fn_ptr: nativeStateStoreApplyPushMessagesJson as *mut std::ffi::c_void,
         },
         NativeMethod {
             name: "nativeApplyGrpcActionResponse".into(),
@@ -934,6 +944,11 @@ pub(crate) fn register_viewport_state(env: &mut JNIEnv) -> Result<(), Registrati
             name: "nativeApplyStateStringInto".into(),
             sig: "(JLjava/lang/String;Ljava/lang/String;[J)I".into(),
             fn_ptr: nativeViewportStateApplyStateStringInto as *mut std::ffi::c_void,
+        },
+        NativeMethod {
+            name: "nativeAppendStateStringInto".into(),
+            sig: "(JLjava/lang/String;Ljava/lang/String;[J)I".into(),
+            fn_ptr: nativeViewportStateAppendStateStringInto as *mut std::ffi::c_void,
         },
         NativeMethod {
             name: "nativeApplyChangedKeys".into(),

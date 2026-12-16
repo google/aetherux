@@ -88,6 +88,23 @@ impl AetherHostState {
         self.reconcile_changed_keys(vec![key], false).map(|outcome| outcome.delta.changed_handles)
     }
 
+    /// Appends `chunk` onto `key` in place and reconciles `key` when it changed, returning the
+    /// changed node handles without transferring the full string across FFI.
+    pub fn append_state_string_handles(
+        &self,
+        key: String,
+        chunk: String,
+    ) -> Result<Vec<i64>, AetherError> {
+        if chunk.is_empty() {
+            return Ok(Vec::new());
+        }
+        let state_store = self.require_state_store()?;
+        if !state_store.append_state_string_changed(key.clone(), chunk) {
+            return Ok(Vec::new());
+        }
+        self.reconcile_changed_keys(vec![key], false).map(|outcome| outcome.delta.changed_handles)
+    }
+
     pub(crate) fn require_state_store(&self) -> Result<std::sync::Arc<StateStore>, AetherError> {
         let state_store_opt = {
             let slot = self.state_store.lock_recover();

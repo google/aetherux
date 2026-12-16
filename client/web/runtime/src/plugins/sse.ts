@@ -36,6 +36,7 @@ export interface ActiveSubscription {
   listeners: Set<SseSubscriptionOptions>;
   status: 'active' | 'connecting' | 'offline';
   stopFallback?: () => void;
+  cancelPendingOps?: () => void;
 }
 
 const activeSubscriptions = new Map<string, ActiveSubscription>();
@@ -225,6 +226,37 @@ export function subscribe(
     }
   };
 
+  let pendingOps: any[] = [];
+  let pendingOpsRaf: number | null = null;
+  const cancelPendingOps = () => {
+    if (pendingOpsRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(pendingOpsRaf);
+    }
+    pendingOpsRaf = null;
+    pendingOps = [];
+  };
+  const flushPendingOps = () => {
+    if (pendingOpsRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(pendingOpsRaf);
+    }
+    pendingOpsRaf = null;
+    if (pendingOps.length === 0) return;
+    const ops = pendingOps;
+    pendingOps = [];
+    applyPushOps(ops, subscription.listeners);
+  };
+  const queuePendingOps = (ops: any[]) => {
+    for (const op of ops) pendingOps.push(op);
+    if (typeof requestAnimationFrame === 'function') {
+      if (pendingOpsRaf === null) {
+        pendingOpsRaf = requestAnimationFrame(flushPendingOps);
+      }
+    } else {
+      flushPendingOps();
+    }
+  };
+  subscription.cancelPendingOps = cancelPendingOps;
+
   const stopPollingFallback = () => {
     if (watchdogTimer) {
       clearTimeout(watchdogTimer);
@@ -240,7 +272,12 @@ export function subscribe(
   subscription.stopFallback = stopPollingFallback;
 
   const broadcastPushMessage = (rawData: string) => {
-    handlePushMessage(rawData, subscription.listeners);
+    handlePushMessage(
+      rawData,
+      subscription.listeners,
+      queuePendingOps,
+      flushPendingOps,
+    );
   };
 
   const pollWorkspaceChanges = async () => {
@@ -407,9 +444,35 @@ export function subscribe(
   };
 }
 
+function applyPushOps(
+  ops: any[],
+  listeners: Set<SseSubscriptionOptions>,
+) {
+  const win = window as any;
+  for (const op of ops) {
+    const entityKey = op.entity_key || op.entityKey;
+    if (
+      entityKey &&
+      typeof win.Aether?.entities?.patchEntity === 'function'
+    ) {
+      win.Aether.entities.patchEntity(entityKey, op);
+    }
+  }
+  if (typeof win.Aether?.applyJsonPatch === 'function') {
+    win.Aether.applyJsonPatch(ops);
+  }
+  for (const opt of listeners) {
+    try {
+      opt.onStateDelta?.(ops);
+    } catch (_) {}
+  }
+}
+
 function handlePushMessage(
   rawData: string,
   listeners: Set<SseSubscriptionOptions>,
+  queueOps?: (ops: any[]) => void,
+  flushOps?: () => void,
 ) {
   if (!rawData) return;
   try {
@@ -451,23 +514,23 @@ function handlePushMessage(
       Array.isArray(payload.operations)
     ) {
       const ops = payload.state_delta || payload.patch || payload.operations;
-      for (const op of ops) {
-        const entityKey = op.entity_key || op.entityKey;
-        if (
-          entityKey &&
-          typeof win.Aether?.entities?.patchEntity === 'function'
-        ) {
-          win.Aether.entities.patchEntity(entityKey, op);
-        }
+      const isOpsOnly =
+        !treePatchesPayload &&
+        !payload.entities &&
+        !payload.entities_state &&
+        !payload.dynamic_state &&
+        !payload.reload &&
+        !payload.lfh &&
+        !payload.visual_tree &&
+        !payload.route &&
+        payload.event !== 'file_changed' &&
+        payload.event !== 'layout_update';
+      if (isOpsOnly && queueOps) {
+        queueOps(ops);
+        return;
       }
-      if (typeof win.Aether?.applyJsonPatch === 'function') {
-        win.Aether.applyJsonPatch(ops);
-      }
-      for (const opt of listeners) {
-        try {
-          opt.onStateDelta?.(ops);
-        } catch (_) {}
-      }
+      flushOps?.();
+      applyPushOps(ops, listeners);
       if (
         !payload.dynamic_state &&
         !payload.reload &&
@@ -482,6 +545,8 @@ function handlePushMessage(
         }
         return;
       }
+    } else {
+      flushOps?.();
     }
 
     if (treePatchesPayload) {
@@ -559,6 +624,7 @@ export function unsubscribe(subKey: string): void {
       '📡 [Aether SSE]',
       `Closing SSE subscription for channels: ${subKey}`,
     );
+    sub.cancelPendingOps?.();
     sub.stopFallback?.();
     sub.eventSource.close();
     activeSubscriptions.delete(subKey);
@@ -570,6 +636,7 @@ export function unsubscribe(subKey: string): void {
  */
 export function unsubscribeAll(): void {
   for (const [key, sub] of activeSubscriptions.entries()) {
+    sub.cancelPendingOps?.();
     sub.stopFallback?.();
     sub.eventSource.close();
   }

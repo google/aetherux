@@ -462,6 +462,25 @@ pub unsafe extern "system" fn nativeStateStoreSetState<'local>(
     STATE_STORE_HANDLES.with(handle, |store| store.set_state(key_str, val_str));
 }
 
+#[no_mangle]
+pub unsafe extern "system" fn nativeStateStoreAppendStateString<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    key: JString<'local>,
+    chunk: JString<'local>,
+) {
+    if key.is_null() || chunk.is_null() {
+        return;
+    }
+    let key_str = jstring_to_rust_string(&mut env, key);
+    let chunk_str = jstring_to_rust_string(&mut env, chunk);
+    if chunk_str.is_empty() {
+        return;
+    }
+    STATE_STORE_HANDLES.with(handle, |store| store.append_state_string(key_str, chunk_str));
+}
+
 /// Removes `key` from the store, notifying listeners and clearing any
 /// on-device synced experiment entry under `key`.
 #[no_mangle]
@@ -674,6 +693,30 @@ pub unsafe extern "system" fn nativeStateStoreApplyPushMessageJson<'local>(
     let body_str = jstring_to_rust_string(&mut env, body);
     let res = STATE_STORE_HANDLES
         .with(handle, |store| store.apply_push_message_json(body_str, is_trusted != 0));
+    match res {
+        Some(Ok(_)) => 1,
+        _ => 0,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn nativeStateStoreApplyPushMessagesJson<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    bodies: JObjectArray<'local>,
+    is_trusted: jboolean,
+) -> jboolean {
+    if bodies.is_null() {
+        return 0;
+    }
+    let Some(body_list) =
+        with_local_frame(&mut env, 16, None, |env| Some(jarray_to_strings(env, &bodies)))
+    else {
+        return 0;
+    };
+    let res = STATE_STORE_HANDLES
+        .with(handle, |store| store.apply_push_messages_json(body_list, is_trusted != 0));
     match res {
         Some(Ok(_)) => 1,
         _ => 0,

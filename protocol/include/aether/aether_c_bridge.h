@@ -121,6 +121,11 @@ ssize_t c_aether_state_store_get(int64_t store_ptr, const uint8_t* key_ptr,
 void c_aether_state_store_set(int64_t store_ptr, const uint8_t* key_ptr,
                               size_t key_len, const uint8_t* val_ptr,
                               size_t val_len);
+void c_aether_state_store_append_state_string(int64_t store_ptr,
+                                              const uint8_t* key_ptr,
+                                              size_t key_len,
+                                              const uint8_t* chunk_ptr,
+                                              size_t chunk_len);
 void c_aether_state_store_remove(int64_t store_ptr, const uint8_t* key_ptr,
                                  size_t key_len);
 void c_aether_state_store_begin_batch(int64_t store_ptr);
@@ -151,6 +156,10 @@ uint8_t c_aether_state_store_apply_push_json(int64_t store_ptr,
                                              const uint8_t* json_ptr,
                                              size_t json_len,
                                              uint8_t is_trusted);
+uint8_t c_aether_state_store_apply_push_json_batch(int64_t store_ptr,
+                                                   const uint8_t* buf_ptr,
+                                                   size_t buf_len,
+                                                   uint8_t is_trusted);
 ssize_t c_aether_state_store_get_json(int64_t store_ptr, const uint8_t* key_ptr,
                                       size_t key_len, uint8_t* out_buf,
                                       size_t buf_cap);

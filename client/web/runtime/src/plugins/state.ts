@@ -379,6 +379,12 @@ export function applyStateDelta(
             // spells a deletion, so bindings and watchers still hear of it.
             stateUpdates[rawKey] = undefined;
           }
+        } else if (verb === 'append_text' || verb === 'patch_op_append_text') {
+          const chunk = opItem.value == null ? '' : String(opItem.value);
+          if (chunk.length > 0) {
+            stateUpdates[rawKey] =
+              (current == null ? '' : String(current)) + chunk;
+          }
         } else {
           stateUpdates[rawKey] = opItem.value;
         }

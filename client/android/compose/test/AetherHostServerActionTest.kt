@@ -1541,6 +1541,47 @@ class AetherHostServerActionTest : AetherHostTestBase() {
     }
   }
 
+  @Test
+  fun testSseClientCoalescesAppendTextBurstPerFrameAndFlushesBeforeReload() {
+    val store = StateStore()
+    val scheduled = ArrayList<() -> Unit>()
+    val valueAtReload = java.util.concurrent.atomic.AtomicReference<String?>(null)
+    val client =
+      SseClient(
+        baseUrl = "https://sse.example.test",
+        stateStore = store,
+        isTrusted = { true },
+        onReloadRequested = { valueAtReload.set(store.getState("reply")) },
+        frameScheduler = { flush -> scheduled.add(flush) },
+      )
+    try {
+      for (i in 0 until 5) {
+        client.handleEvent(
+          "state_delta",
+          """{"state_delta":[{"op":"append_text","path":"/reply","value":"$i"}]}""",
+        )
+      }
+      // All 5 tokens coalesce into a single scheduled frame callback and haven't flushed yet.
+      assertThat(scheduled).hasSize(1)
+      assertThat(store.getState("reply")).isNull()
+
+      // Running the scheduled frame flushes the concatenated string once.
+      scheduled.removeAt(0).invoke()
+      assertThat(store.getState("reply")).isEqualTo("01234")
+
+      // Next burst + reload flushes the buffered token before firing onReloadRequested.
+      client.handleEvent(
+        "state_delta",
+        """{"state_delta":[{"op":"append_text","path":"/reply","value":"!"}]}""",
+      )
+      client.handleEvent("layout_update", """{"reload":true}""")
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      assertThat(valueAtReload.get()).isEqualTo("01234!")
+    } finally {
+      client.close()
+    }
+  }
+
   /**
    * The subscribe URL carries what the server keys on: the channel form (`channels=` for
    * [SseClient.subscribe], `channel=` or nothing for [SseClient.connect]), the platform and client
