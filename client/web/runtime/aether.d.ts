@@ -2105,7 +2105,11 @@ declare module 'aether' {
       isInitialLoad?: boolean,
     ): void;
     registerPlugin(name: string, instance: any): void;
-    createStateProxy(liveState: Record<string, any>, path?: string): any;
+    createStateProxy(
+      liveState: Record<string, any>,
+      path?: string,
+      rootState?: Record<string, any>,
+    ): any;
     applyStateDelta(delta: any, options?: any): void;
     applyStateUpdate(delta: Record<string, unknown>): void;
     applyJsonPatch(patch: any[], options?: any): any;

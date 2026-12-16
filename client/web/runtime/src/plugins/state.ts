@@ -842,8 +842,11 @@ export function applyStateUpdateImmediate(
 /** Maps every state Proxy created by `createStateProxy` back to its raw target. */
 const stateProxyTargets = new WeakMap<object, object>();
 
-/** Caches the most recent `(path, proxy)` per raw object so repeated reads reuse one Proxy. */
-const stateProxyCache = new WeakMap<object, {path: string; proxy: object}>();
+/** Caches `(path, proxy)` per raw object so repeated reads reuse one Proxy without pinning replaced objects. */
+const stateProxyCache = new WeakMap<object, Map<string, object>>();
+
+/** Caches synthetic `storage` and `session` namespace proxies per root `liveState`. */
+const namespaceProxyCache = new WeakMap<object, Map<string, object>>();
 
 /** Returns true for arrays and plain objects (cross-realm safe, excluding Date/RegExp/Map/Set/DOM). */
 function isProxyableStateObject(val: unknown): val is Record<string, unknown> {
@@ -923,36 +926,60 @@ function unwrapStateValue<T>(
 export function createStateProxy(
   liveState: Record<string, any>,
   path = '',
+  rootState?: Record<string, any>,
 ): any {
   const rawTarget = unwrapProxyTarget(liveState);
-  const cached = stateProxyCache.get(rawTarget);
-  if (cached && cached.path === path) {
-    return cached.proxy;
+  const rootTarget = rootState ? unwrapProxyTarget(rootState) : rawTarget;
+  const isNamespaceProxy = path === 'storage' || path === 'session';
+  const cacheTable = isNamespaceProxy ? namespaceProxyCache : stateProxyCache;
+  const cacheKeyObj = isNamespaceProxy ? rootTarget : rawTarget;
+  const cachedProxy = cacheTable.get(cacheKeyObj)?.get(path);
+  if (cachedProxy) {
+    return cachedProxy;
   }
   const win = typeof window !== 'undefined' ? (window as any) : null;
+  const normalizeCleanKey = (propStr: string): string =>
+    !path && propStr.startsWith('state.') ? propStr.slice(6) : propStr;
+  const isUntrustedScoped = (fullPath: string): boolean =>
+    !isRouteTrusted() &&
+    (fullPath.startsWith('storage.') || fullPath.startsWith('session.'));
+  const isDirectNsKey = (fullPath: string): boolean =>
+    isNamespaceProxy ||
+    (!path &&
+      (fullPath.startsWith('storage.') || fullPath.startsWith('session.')));
+  const rootStorageKey = (fullPath: string): string =>
+    isUntrustedScoped(fullPath) ? `sandbox.${fullPath}` : fullPath;
+  const hasShadowedObjectAncestor = (
+    store: Record<string, any>,
+    prefix: string,
+    subKey: string,
+  ): boolean => {
+    let idx = subKey.indexOf('.');
+    while (idx > 0) {
+      const parent = store[`${prefix}${subKey.slice(0, idx)}`];
+      if (typeof parent === 'object' && parent !== null) {
+        return true;
+      }
+      idx = subKey.indexOf('.', idx + 1);
+    }
+    return false;
+  };
 
   const proxy: Record<string, unknown> = new Proxy(rawTarget, {
     has(target, prop: string | symbol) {
       if (typeof prop === 'symbol') return prop in target;
-      const propStr = String(prop);
-      const cleanKey = !path
-        ? propStr.startsWith('state.')
-          ? propStr.slice(6)
-          : propStr
-        : propStr;
+      const cleanKey = normalizeCleanKey(String(prop));
       const fullPath = path ? `${path}.${cleanKey}` : cleanKey;
-      if (
-        !isRouteTrusted() &&
-        (fullPath.startsWith('storage.') || fullPath.startsWith('session.'))
-      ) {
-        return `sandbox.${fullPath}` in rawTarget;
-      }
-      if (cleanKey in target || fullPath in rawTarget) return true;
-      if (fullPath.startsWith('storage.') && win?.Aether?.storage) {
-        return fullPath in win.Aether.storage;
-      }
-      if (fullPath.startsWith('session.') && win?.Aether?.session) {
-        return fullPath in win.Aether.session;
+      const scopedKey = rootStorageKey(fullPath);
+      if (!isNamespaceProxy && cleanKey in target) return true;
+      if (scopedKey in rootTarget) return true;
+      if (isRouteTrusted()) {
+        if (fullPath.startsWith('storage.') && win?.Aether?.storage) {
+          return fullPath in win.Aether.storage;
+        }
+        if (fullPath.startsWith('session.') && win?.Aether?.session) {
+          return fullPath in win.Aether.session;
+        }
       }
       return false;
     },
@@ -961,40 +988,20 @@ export function createStateProxy(
       const propStr = String(prop);
       if (propStr === '__isProxy') return true;
 
-      const cleanKey = !path
-        ? propStr.startsWith('state.')
-          ? propStr.slice(6)
-          : propStr
-        : propStr;
-
+      const cleanKey = normalizeCleanKey(propStr);
       const fullPath = path ? `${path}.${cleanKey}` : cleanKey;
 
       if (fullPath === 'storage' || fullPath === 'session') {
-        return createStateProxy({}, fullPath);
+        return createStateProxy({}, fullPath, rootTarget);
       }
 
-      if (
-        !isRouteTrusted() &&
-        (fullPath.startsWith('storage.') || fullPath.startsWith('session.'))
-      ) {
-        const virtualPath = `sandbox.${fullPath}`;
-        const val = rawTarget[virtualPath];
-        if (val !== undefined) {
-          if (typeof val === 'object' && val !== null) {
-            const rawVal = unwrapProxyTarget(val);
-            return isProxyableStateObject(rawVal)
-              ? createStateProxy(rawVal, fullPath)
-              : rawVal;
-          }
-          return val;
-        }
-        return undefined;
-      }
-
+      const scopedKey = rootStorageKey(fullPath);
       let val =
-        target[cleanKey] !== undefined ? target[cleanKey] : rawTarget[fullPath];
+        !isNamespaceProxy && target[cleanKey] !== undefined
+          ? target[cleanKey]
+          : rootTarget[scopedKey];
 
-      if (val === undefined) {
+      if (val === undefined && isRouteTrusted()) {
         if (fullPath.startsWith('storage.')) {
           val = win?.Aether?.storage?.[fullPath];
         } else if (fullPath.startsWith('session.')) {
@@ -1006,7 +1013,7 @@ export function createStateProxy(
         if (typeof val === 'object' && val !== null) {
           const rawVal = unwrapProxyTarget(val);
           return isProxyableStateObject(rawVal)
-            ? createStateProxy(rawVal, fullPath)
+            ? createStateProxy(rawVal, fullPath, rootTarget)
             : rawVal;
         }
         return val;
@@ -1032,13 +1039,7 @@ export function createStateProxy(
         Reflect.set(target, prop, rawValue);
         return true;
       }
-      const propStr = String(prop);
-      const cleanKey = !path
-        ? propStr.startsWith('state.')
-          ? propStr.slice(6)
-          : propStr
-        : propStr;
-
+      const cleanKey = normalizeCleanKey(String(prop));
       const fullPath = path ? `${path}.${cleanKey}` : cleanKey;
 
       if (
@@ -1052,24 +1053,19 @@ export function createStateProxy(
         return true;
       }
 
-      if (
-        !isRouteTrusted() &&
-        (fullPath.startsWith('storage.') || fullPath.startsWith('session.'))
-      ) {
-        const virtualPath = `sandbox.${fullPath}`;
-        rawTarget[virtualPath] = rawValue;
-        applyStateDelta({[virtualPath]: rawValue});
-        return true;
+      const deltaKey = rootStorageKey(fullPath);
+      if (isDirectNsKey(fullPath)) {
+        rootTarget[deltaKey] = rawValue;
+      } else {
+        target[cleanKey] = rawValue;
       }
-
-      target[cleanKey] = rawValue;
-      applyStateDelta({[fullPath]: rawValue});
+      applyStateDelta({[deltaKey]: rawValue});
       return true;
     },
     deleteProperty(target, prop: string | symbol) {
       if (typeof prop === 'symbol') return delete (target as any)[prop];
-      const propStr = String(prop);
-      const fullPath = path ? `${path}.${propStr}` : propStr;
+      const cleanKey = normalizeCleanKey(String(prop));
+      const fullPath = path ? `${path}.${cleanKey}` : cleanKey;
 
       if (
         isForbiddenStateKey(fullPath) ||
@@ -1082,54 +1078,92 @@ export function createStateProxy(
         return true;
       }
 
-      if (
-        !isRouteTrusted() &&
-        (fullPath.startsWith('storage.') || fullPath.startsWith('session.'))
-      ) {
-        const virtualPath = `sandbox.${fullPath}`;
-        delete rawTarget[virtualPath];
-        applyStateDelta({[virtualPath]: undefined});
-        return true;
+      const deltaKey = rootStorageKey(fullPath);
+      if (isDirectNsKey(fullPath)) {
+        delete rootTarget[deltaKey];
+      } else {
+        delete target[cleanKey];
       }
-
-      delete target[propStr];
-      applyStateDelta({[fullPath]: undefined});
+      applyStateDelta({[deltaKey]: undefined});
       return true;
     },
     ownKeys(target) {
-      return Reflect.ownKeys(target);
+      if (!isNamespaceProxy) {
+        return Reflect.ownKeys(target);
+      }
+      const trusted = isRouteTrusted();
+      const prefix = `${trusted ? '' : 'sandbox.'}${path}.`;
+      const keys: string[] = [];
+      const seen = new Set<string>();
+      for (const k of Object.keys(rootTarget)) {
+        if (!k.startsWith(prefix)) continue;
+        const subKey = k.slice(prefix.length);
+        if (!subKey || seen.has(subKey)) continue;
+        if (hasShadowedObjectAncestor(rootTarget, prefix, subKey)) continue;
+        seen.add(subKey);
+        keys.push(subKey);
+      }
+      if (trusted) {
+        const ext =
+          path === 'storage' ? win?.Aether?.storage : win?.Aether?.session;
+        if (ext && typeof ext === 'object') {
+          const extPrefix = `${path}.`;
+          for (const k of Object.keys(ext)) {
+            if (!k.startsWith(extPrefix)) continue;
+            const subKey = k.slice(extPrefix.length);
+            if (!subKey || seen.has(subKey)) continue;
+            if (hasShadowedObjectAncestor(ext, extPrefix, subKey)) continue;
+            seen.add(subKey);
+            keys.push(subKey);
+          }
+        }
+      }
+      return keys;
     },
     getOwnPropertyDescriptor(target, prop) {
       if (typeof prop === 'symbol') {
         return Reflect.getOwnPropertyDescriptor(target, prop);
       }
-      const propStr = String(prop);
-      const cleanKey = !path
-        ? propStr.startsWith('state.')
-          ? propStr.slice(6)
-          : propStr
-        : propStr;
+      const cleanKey = normalizeCleanKey(String(prop));
       const fullPath = path ? `${path}.${cleanKey}` : cleanKey;
-      // A descriptor borrowed from `rawTarget` describes a key the target does
+      // A descriptor borrowed from `rootTarget` describes a key the target does
       // not own; the Proxy invariants allow reporting it only as configurable.
       const borrowed = (d: PropertyDescriptor | undefined) =>
         d ? {...d, configurable: true} : undefined;
-      if (
-        !isRouteTrusted() &&
-        (fullPath.startsWith('storage.') || fullPath.startsWith('session.'))
-      ) {
-        return borrowed(
-          Reflect.getOwnPropertyDescriptor(rawTarget, `sandbox.${fullPath}`),
-        );
+      if (!isNamespaceProxy) {
+        const own = Reflect.getOwnPropertyDescriptor(target, cleanKey);
+        if (own) return own;
       }
-      return (
-        Reflect.getOwnPropertyDescriptor(target, cleanKey) ??
-        borrowed(Reflect.getOwnPropertyDescriptor(rawTarget, fullPath))
+      const scopedDesc = borrowed(
+        Reflect.getOwnPropertyDescriptor(rootTarget, rootStorageKey(fullPath)),
       );
+      if (scopedDesc) return scopedDesc;
+      if (isNamespaceProxy && isRouteTrusted()) {
+        const ext =
+          path === 'storage' ? win?.Aether?.storage : win?.Aether?.session;
+        if (
+          ext &&
+          fullPath in ext &&
+          Object.prototype.hasOwnProperty.call(ext, fullPath)
+        ) {
+          return {
+            value: ext[fullPath],
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          };
+        }
+      }
+      return undefined;
     },
   });
   stateProxyTargets.set(proxy, rawTarget);
-  stateProxyCache.set(rawTarget, {path, proxy});
+  let pathMap = cacheTable.get(cacheKeyObj);
+  if (!pathMap) {
+    pathMap = new Map<string, object>();
+    cacheTable.set(cacheKeyObj, pathMap);
+  }
+  pathMap.set(path, proxy);
   return proxy;
 }
 

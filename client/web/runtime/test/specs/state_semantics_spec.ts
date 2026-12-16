@@ -2213,4 +2213,86 @@ describe('§8 command_key delta operations', () => {
       p.close();
     }
   });
+
+  it('reads and writes nested state.storage.* and state.session.* on untrusted routes via sandbox.*', () => {
+    const p = bootPage(false);
+    try {
+      expect(p.Aether.isCurrentRouteTrusted()).toBe(false);
+      p.Aether._liveState['storage.theme'] = 'host-light';
+      p.Aether._liveState['session.token'] = 'host-tok';
+      p.Aether._liveState['theme'] = 'root-theme';
+
+      p.Aether.state.storage.theme = 'guest-dark';
+      p.Aether.state.session.draft = 'hello';
+
+      expect(p.Aether._liveState['storage.theme']).toBe('host-light');
+      expect(p.Aether._liveState['sandbox.storage.theme']).toBe('guest-dark');
+      expect(p.Aether._liveState['sandbox.session.draft']).toBe('hello');
+      expect(p.Aether.state.storage.theme).toBe('guest-dark');
+      expect(p.Aether.state.session.draft).toBe('hello');
+      expect('theme' in p.Aether.state.storage).toBe(true);
+      expect('toString' in p.Aether.state.storage).toBe(false);
+      expect(p.Aether.state.storage.toString).toBeUndefined();
+      expect(p.Aether.state.session.token).toBeUndefined();
+      expect(Object.keys(p.Aether.state.storage)).toEqual(['theme']);
+      expect({...p.Aether.state.storage}).toEqual({theme: 'guest-dark'});
+
+      // Nested objects and arrays under sandboxed storage/session must work
+      // without skipping `target` or violating Proxy `length` invariants.
+      p.Aether.state.storage.prefs = {color: 'red'};
+      expect(p.Aether.state.storage.prefs.color).toBe('red');
+      expect('color' in p.Aether.state.storage.prefs).toBe(true);
+      p.Aether.state.storage.prefs.color = 'blue';
+      expect(p.Aether.state.storage.prefs.color).toBe('blue');
+      expect(Object.keys(p.Aether.state.storage.prefs)).toEqual(['color']);
+      expect(Object.keys(p.Aether.state.storage)).toEqual(['theme', 'prefs']);
+      delete p.Aether.state.storage.prefs.color;
+      expect(p.Aether.state.storage.prefs.color).toBeUndefined();
+
+      p.Aether.state.storage.items = ['a', 'b'];
+      expect(p.Aether.state.storage.items.length).toBe(2);
+      expect(p.Aether.state.storage.items.map((x: string) => x.toUpperCase())).toEqual([
+        'A',
+        'B',
+      ]);
+      expect(Object.keys(p.Aether.state.storage.items)).toEqual(['0', '1']);
+      expect([...p.Aether.state.storage.items]).toEqual(['a', 'b']);
+
+      delete p.Aether.state.storage.theme;
+      expect(p.Aether.state.storage.theme).toBeUndefined();
+      expect(p.Aether._liveState['storage.theme']).toBe('host-light');
+    } finally {
+      p.close();
+    }
+  });
+
+  it('does not return a stale proxy after reassigning a nested object or array', () => {
+    const p = bootPage(true);
+    try {
+      p.Aether.state.user = {name: 'Alice'};
+      expect(p.Aether.state.user.name).toBe('Alice');
+      p.Aether.state.user = {name: 'Bob'};
+      expect(p.Aether.state.user.name).toBe('Bob');
+    } finally {
+      p.close();
+    }
+  });
+
+  it('reads and writes nested state.storage.* on trusted routes without colliding with root keys', () => {
+    const p = bootPage(true);
+    try {
+      expect(p.Aether.isCurrentRouteTrusted()).toBe(true);
+      p.Aether._liveState['theme'] = 'root-only';
+      expect(p.Aether.state.storage.theme).toBeUndefined();
+      expect('theme' in p.Aether.state.storage).toBe(false);
+
+      p.Aether.state.storage.theme = 'dark';
+      expect(p.Aether._liveState['storage.theme']).toBe('dark');
+      expect(p.Aether._liveState['theme']).toBe('root-only');
+      expect(p.Aether.state.storage.theme).toBe('dark');
+      expect(Object.keys(p.Aether.state.storage)).toEqual(['theme']);
+    } finally {
+      p.close();
+    }
+  });
 });
