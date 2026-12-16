@@ -354,7 +354,8 @@ pub fn policy_from_sources(
 /// Builds the policy string from extra allowed origins, hash sources, and an
 /// optional explicit `self_origin` (used for static `.html` distributions so
 /// that opaque-origin sandbox hosts where `'self'` resolves to `null` still
-/// allow same-host assets and scripts).
+/// allow same-host scripts and workers without adding extra restrictions on
+/// external images, media, frames, fonts, stylesheets, or connections).
 pub fn policy_from_sources_with_self_origin(
     origins: &[String],
     hashes: &[String],
@@ -371,15 +372,12 @@ pub fn policy_from_sources_with_self_origin(
         script_src.push(' ');
         script_src.push_str(source);
     }
-    let extra_directives = if let Some(origin) = self_origin {
-        format!(
-            "default-src 'self' {origin}; style-src 'self' {origin} 'unsafe-inline'; font-src 'self' {origin} data:; img-src 'self' {origin} data: blob:; connect-src 'self' {origin}; "
-        )
-    } else {
-        String::new()
+    let worker_src = match self_origin {
+        Some(origin) => format!("worker-src 'self' {origin} blob:"),
+        None => WORKER_SRC.to_string(),
     };
     let mut policy = format!(
-        "{extra_directives}{script_src}; {WORKER_SRC}; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types {TRUSTED_TYPES_POLICY}"
+        "{script_src}; {worker_src}; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types {TRUSTED_TYPES_POLICY}"
     );
     if let Some(uri) = report_uri {
         policy.push_str("; report-uri ");
@@ -576,9 +574,11 @@ mod tests {
             None,
             Some("https://static.example.test"),
         );
-        assert!(with_origin.contains("default-src 'self' https://static.example.test;"));
-        assert!(with_origin.contains("style-src 'self' https://static.example.test 'unsafe-inline';"));
         assert!(with_origin.contains("script-src 'self' https://static.example.test 'sha256-abc=';"));
+        assert!(with_origin.contains("worker-src 'self' https://static.example.test blob:;"));
+        assert!(!with_origin.contains("default-src"));
+        assert!(!with_origin.contains("img-src"));
+        assert!(!with_origin.contains("unsafe"));
     }
 
     #[test]

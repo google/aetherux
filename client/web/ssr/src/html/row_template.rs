@@ -196,7 +196,10 @@ impl SlotEscape {
         match self {
             SlotEscape::Html => crate::escape_html_into(out, value),
             SlotEscape::Url => crate::escape_html_into(out, &crate::safe_url(value)),
-            SlotEscape::ImageUrl => crate::escape_html_into(out, &crate::safe_image_url(value)),
+            SlotEscape::ImageUrl => {
+                let safe = crate::safe_image_url(value);
+                crate::escape_html_into(out, &crate::url_base::asset_url(&safe));
+            }
         }
     }
 
@@ -535,4 +538,28 @@ pub(in crate::html) fn row_template_parts(html: &str, reads: &[RowRead]) -> Opti
         push_row_template_parts(html, reads, &mut parts)?;
     }
     Some(parts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_url_slot_escape_applies_base_path_inside_scope() {
+        assert_eq!(SlotEscape::ImageUrl.apply("/images/bath.png"), "/images/bath.png");
+        crate::url_base::with_url_base("/apps/site", "html", || {
+            assert_eq!(
+                SlotEscape::ImageUrl.apply("/images/bath.png"),
+                "/apps/site/images/bath.png"
+            );
+            assert_eq!(
+                SlotEscape::ImageUrl.apply("/apps/site/images/bath.png"),
+                "/apps/site/images/bath.png"
+            );
+            assert_eq!(
+                SlotEscape::ImageUrl.apply("https://cdn.example/x.png"),
+                "https://cdn.example/x.png"
+            );
+        });
+    }
 }
