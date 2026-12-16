@@ -49,7 +49,7 @@ Aether compila tres formatos de autoría al mismo protocolo de red nativo:
 ## Reduce los tokens de salida del agente con A2UI Express
 
 El formato A2UI JSON estándar aplana cada widget en una lista de adyacencia
-de ID, objetos contenedores anidados y enlaces de validación extensos. A2UI
+de ID, objetos contenedores anidados y enlaces de validación explícitos. A2UI
 Express (`.a2ui`) conserva el mismo modelo de datos reactivo (`~data`) y el
 árbol de componentes (`~view`) en una sintaxis compacta y apta para
 streaming.

@@ -22,6 +22,7 @@ Aether compiles the declarative UI subset of Jetpack Compose, SwiftUI, JSX, and
 Flutter in pure Rust to one native layout protocol. Use this reference to check
 import rules for standalone verification versus Aether runtime apps, configure
 compiler profiles and lean mobile builds, and review lowered language features.
+For A2UI v1.0 and A2UI Express, see [Stream live A2UI surfaces](a2ui).
 
 ## Standalone verification vs. Aether runtime imports
 

@@ -20,10 +20,9 @@ layout: "default"
 
 **Verify, repair, and embed AI-generated UI—natively.**
 
-Models write their best UI in languages they already know—Jetpack Compose,
-SwiftUI, React (JSX), and Flutter—rather than custom schemas or DSLs. Aether
-compiles all four in pure Rust, with no Xcode, Gradle, emulator, or browser, so
-you can **verify and pixel-fit screens in your IDE** or **embed live
+Models author UI in Jetpack Compose, SwiftUI, React (JSX), Flutter, or A2UI.
+Aether compiles all of them in pure Rust, with no Xcode, Gradle, emulator, or
+browser, so you can **verify and pixel-fit screens in your IDE** or **embed live
 LLM-generated UI inside a native capability sandbox** (no `WebView`) on
 Android, iOS, Web, Flutter, and React Native.
 
@@ -39,7 +38,7 @@ Android, iOS, Web, Flutter, and React Native.
     mechanical fixes.
 *   **[Embed AI-generated UI](quickstart)** *(`2.4 to 3.3 MB` mobile,
     under `8 kB` web)*: Compile request-time LLM-generated Compose, SwiftUI,
-    JSX, or Flutter (plus [A2UI](a2ui) for interop) into a data-only binary IR
+    JSX, Flutter, or [A2UI](a2ui) into a data-only binary IR
     (`no WebView, no eval`) confined inside an untrusted capability sandbox in
     your Android, iOS, Web, Flutter, or React Native app.
 
@@ -68,8 +67,8 @@ forms, theming, and internationalization in your preferred dialect:
 
 ## What's next
 
-*   Compare Aether against `WebView` sandboxes, emulator MCP loops, A2UI
-    renderers, and cross-platform frameworks, and inspect full benchmarks in
+*   Compare Aether against `WebView` sandboxes, emulator MCP loops, JSON SDUI,
+    and cross-platform frameworks, and inspect full benchmarks in
     [Why Aether](why).
 *   Check supported language constructs and lean mobile builds in
     [Dialect differences and lean mode](compatibility).

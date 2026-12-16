@@ -24,6 +24,8 @@ nativo. Usa esta referencia para consultar las reglas de importación en
 la verificación independiente frente a las apps con el entorno de
 ejecución de Aether, configurar perfiles del compilador y compilaciones
 móviles ligeras, y revisar las características reducidas del lenguaje.
+Para A2UI v1.0 y A2UI Express, consulta
+[Transmitir superficies A2UI en vivo](a2ui).
 
 ## Verificación independiente frente al entorno de ejecución de Aether
 

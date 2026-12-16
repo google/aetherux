@@ -47,7 +47,7 @@ Aether compiles three authoring formats to the same native wire protocol:
 ## Reduce agent output tokens with A2UI Express
 
 Standard A2UI JSON flattens every widget into an adjacency list of IDs, nested
-wrapper objects, and verbose validation bindings. A2UI Express (`.a2ui`) keeps
+wrapper objects, and explicit validation bindings. A2UI Express (`.a2ui`) keeps
 the same reactive data model (`~data`) and component tree (`~view`) in a
 compact, stream-friendly syntax.
 

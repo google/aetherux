@@ -33,7 +33,7 @@ Rust FFI, opt-in).
 > **Default Dialect:** Follow the active project's existing source dialect
 > (`.kt`, `.swift`, `.tsx`, `.dart`, or `.a2ui`), defaulting to **Compose**
 > (`.kt`, `--dialect=compose`) when scaffolding a new project without an
-> explicit `--dialect` flag. All four UI dialects compile in-process in pure
+> explicit `--dialect` flag. These UI dialects compile in-process in pure
 > Rust with zero JVM or external SDK overhead.
 
 ## 1. Choosing the Right Authoring Workflow & Skill

@@ -14,7 +14,7 @@
 # limitations under the License.
 title: "Embed AI-generated UI"
 sidebar_title: "Embed AI-generated UI"
-description: "Compile LLM-generated Compose, SwiftUI, JSX, or Flutter UI at request time and render it inside an untrusted capability sandbox on Android, iOS, Web, Flutter, and React Native."
+description: "Compile LLM-generated Compose, SwiftUI, JSX, Flutter, or A2UI surfaces at request time and render them inside an untrusted capability sandbox on Android, iOS, Web, Flutter, and React Native."
 layout: "default"
 ---
 
