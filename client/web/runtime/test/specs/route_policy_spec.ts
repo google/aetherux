@@ -138,6 +138,33 @@ describe('isRpcAllowed', () => {
         'https://other.example/api/*',
       ]),
     ).toBe(true);
+    expect(isRpcAllowed('https://evil.com/api/leak', ['*/api/*'])).toBe(false);
+  });
+
+  it('canonicalizes dot segments and percent-encoding and rejects userinfo', () => {
+    expect(isRpcAllowed('/api/../admin', ['/api/*'])).toBe(false);
+    expect(isRpcAllowed('/api/%2e%2e/admin', ['/api/*'])).toBe(false);
+    expect(isRpcAllowed('/api/%ZZ/%2e%2e/%2e%2e/admin', ['/api/*'])).toBe(false);
+    expect(isRpcAllowed('/other?next=/api/leak', ['*/api/*'])).toBe(false);
+    expect(isRpcAllowed('/\\evil.com/api', ['*'])).toBe(false);
+    expect(isRpcAllowed('\\\\evil.com/api', ['*'])).toBe(false);
+    expect(isRpcAllowed('/api\\..\\admin', ['/api/*'])).toBe(false);
+    expect(
+      isRpcAllowed('https://other.example/api/../admin', [
+        'https://other.example/api/*',
+      ]),
+    ).toBe(false);
+    expect(
+      isRpcAllowed('https://user@other.example/api/x', [
+        'https://other.example/api/*',
+      ]),
+    ).toBe(false);
+    expect(
+      isRpcAllowed('http://[::1]:8080/api/x', ['http://[::1]:8080/api/*']),
+    ).toBe(true);
+    expect(
+      isRpcAllowed('http://[::1]:9090/api/x', ['http://[::1]:8080/api/*']),
+    ).toBe(false);
   });
 });
 
