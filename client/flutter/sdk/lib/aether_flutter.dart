@@ -34,14 +34,6 @@ export 'src/widgets/collapsing_header.dart'
         FractionHeight,
         FractionRequest,
         FractionScrollTo;
-export 'src/widgets/sheet_detents.dart'
-    show
-        SheetDetentFitContent,
-        SheetDetentFraction,
-        SheetDetentHeightDp,
-        SheetDetentMath,
-        SheetDetentSpec;
-export 'src/widgets/range_slider_math.dart' show RangeSliderMath;
 export 'src/widgets/fonts.dart';
 export 'src/widgets/form_components.dart';
 export 'src/widgets/gesture_physics.dart';
@@ -53,7 +45,15 @@ export 'src/widgets/node_accessibility.dart';
 export 'src/widgets/node_gestures.dart';
 export 'src/widgets/node_renderer.dart';
 export 'src/widgets/node_style.dart';
+export 'src/widgets/range_slider_math.dart' show RangeSliderMath;
 export 'src/widgets/runtime_controller.dart';
 export 'src/widgets/scroll_primitives.dart';
+export 'src/widgets/sheet_detents.dart'
+    show
+        SheetDetentFitContent,
+        SheetDetentFraction,
+        SheetDetentHeightDp,
+        SheetDetentMath,
+        SheetDetentSpec;
 export 'src/widgets/transitions.dart';
 export 'src/widgets/visibility.dart';
