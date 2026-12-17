@@ -1163,6 +1163,7 @@ final class McpAppHostTest: XCTestCase {
 
     var e = embed("seat_map", uriKey: "active_uri")
     e.server = "flights"
+    e.acceptedFormats = [.aetherPb]
     let viewport = AetherHostState()
     let store = StateStore()
     store.setState(key: "active_uri", value: "ui://flights/guest")
