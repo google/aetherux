@@ -20,7 +20,7 @@
  * local state mutations, and action combinators (delayed, parallel, sequence).
  */
 
-import {AE, isForbiddenStateKey} from '../constants';
+import {AE, isForbiddenStateKey, StateWriteSource} from '../constants';
 import {installAetherFetch} from '../fetch';
 import {
   appendQueryParams,
@@ -32,6 +32,31 @@ import {
 
 // The client-header `Aether.fetch` this plugin's requests go through.
 installAetherFetch();
+
+const ACTION_OPTS = {source: StateWriteSource.ServerAction};
+
+function applySysDelta(win: any, delta: Record<string, unknown>): void {
+  if (typeof win.Aether?.applyStateDelta === 'function') {
+    applyStateDeltaViaStatePlugin(delta, {allowSys: true});
+  } else if (win.Aether?.state) {
+    Object.assign(win.Aether.state, delta);
+  }
+}
+
+function applyActionTargets(
+  targetKey: string | undefined,
+  targetBinding: string | undefined,
+  value: unknown,
+): void {
+  const targets: Record<string, unknown> = Object.create(null);
+  if (targetKey && !isForbiddenStateKey(targetKey)) targets[targetKey] = value;
+  if (targetBinding && !isForbiddenStateKey(targetBinding)) {
+    targets[targetBinding] = value;
+  }
+  if (Object.keys(targets).length > 0) {
+    applyStateDeltaViaStatePlugin(targets, ACTION_OPTS);
+  }
+}
 
 /** A canonical patch operation (STATE_SEMANTICS.md §2), as `applyStateDelta` takes it. */
 export interface MutationOperation {
@@ -1301,9 +1326,7 @@ export async function executeSingleCommand(
       const intensity = cmd.intensity;
       // The pattern played, whether or not the device can vibrate: the same
       // `sys.haptic.last_type` spellings as Android and iOS (STATE_SEMANTICS.md §24).
-      if (win.Aether?.state) {
-        win.Aether.state['sys.haptic.last_type'] = String(pattern);
-      }
+      applySysDelta(win, {'sys.haptic.last_type': String(pattern)});
       if (win.Aether?.haptics) {
         win.Aether.haptics(pattern, {durationMs, intensity});
       } else {
@@ -1410,7 +1433,7 @@ export async function executeSingleCommand(
         action = 'request_permission';
       }
       // The same `sys.camera.*` keys, with the same spellings, as Android and iOS.
-      if (action && win.Aether?.state) {
+      if (action) {
         const rawFacing = String(cameraOpts.facing ?? '').toLowerCase();
         const facing =
           rawFacing === '1' ||
@@ -1422,16 +1445,17 @@ export async function executeSingleCommand(
                 rawFacing === 'facing_front'
               ? 'front'
               : 'default';
-        win.Aether.state['sys.camera.action'] = action;
-        win.Aether.state['sys.camera.facing'] = facing;
         // Spelled like Kotlin's and Swift's float `toString` ("85.0", "85.5").
         const quality = Number(cameraOpts.quality) || 0;
-        win.Aether.state['sys.camera.quality'] = Number.isInteger(quality)
-          ? quality.toFixed(1)
-          : String(quality);
-        win.Aether.state['sys.camera.allow_editing'] = String(
-          cameraOpts.allowEditing,
-        );
+        const camDelta = {
+          'sys.camera.action': action,
+          'sys.camera.facing': facing,
+          'sys.camera.quality': Number.isInteger(quality)
+            ? quality.toFixed(1)
+            : String(quality),
+          'sys.camera.allow_editing': String(cameraOpts.allowEditing),
+        };
+        applySysDelta(win, camDelta);
       }
       // Exactly one continuation list runs, after the result or the error is
       // written, one level deeper (STATE_SEMANTICS.md §19). A dismissal is
@@ -1878,8 +1902,7 @@ export async function executeSingleCommand(
           },
         );
         if (res !== undefined && win.Aether?.state) {
-          if (targetStateKey) win.Aether.state[targetStateKey] = res;
-          if (targetBinding) win.Aether.state[targetBinding] = res;
+          applyActionTargets(targetStateKey, targetBinding, res);
         }
       } else {
         // Without the rpc plugin the request is made here, behind the same
@@ -1890,13 +1913,20 @@ export async function executeSingleCommand(
             `🛡️ [Security] Untrusted route blocked from dispatching unallowed action: '${url}'`,
           );
           if (errorStateKey && win.Aether?.state) {
-            win.Aether.state[errorStateKey] =
-              `[Aether Security] Network request to '${url}' blocked. Untrusted routes may only dispatch allowlisted RPC endpoints.`;
+            applyStateDeltaViaStatePlugin(
+              {
+                [errorStateKey]: `[Aether Security] Network request to '${url}' blocked. Untrusted routes may only dispatch allowlisted RPC endpoints.`,
+              },
+              ACTION_OPTS,
+            );
           }
           break;
         }
         if (optimisticState !== undefined && win.Aether?.state && stateTarget) {
-          win.Aether.state[stateTarget] = optimisticState;
+          applyStateDeltaViaStatePlugin(
+            {[stateTarget]: optimisticState},
+            ACTION_OPTS,
+          );
         }
         let wroteResponseMeta = false;
         try {
@@ -1949,7 +1979,10 @@ export async function executeSingleCommand(
             } as RequestInit,
           );
           if (responseBinding && win.Aether?.state) {
-            win.Aether.state[responseBinding] = {ok: r.ok, status: r.status};
+            applyStateDeltaViaStatePlugin(
+              {[responseBinding]: {ok: r.ok, status: r.status}},
+              ACTION_OPTS,
+            );
             wroteResponseMeta = true;
           }
           if (!r.ok && !httpErrorsSucceed) {
@@ -1973,8 +2006,7 @@ export async function executeSingleCommand(
             }
           }
           if (win.Aether?.state) {
-            if (targetStateKey) win.Aether.state[targetStateKey] = data;
-            if (targetBinding) win.Aether.state[targetBinding] = data;
+            applyActionTargets(targetStateKey, targetBinding, data);
           }
           if (onSuccess) {
             if (Array.isArray(onSuccess)) {
@@ -1986,19 +2018,20 @@ export async function executeSingleCommand(
         } catch (err: any) {
           // `<r>` is written once a response arrives; without one it reads
           // `{ok: false, status: 0}` (STATE_SEMANTICS.md §6).
-          if (responseBinding && win.Aether?.state && !wroteResponseMeta) {
-            win.Aether.state[responseBinding] = {ok: false, status: 0};
-          }
-          if (
-            rollbackOnError &&
-            win.Aether?.state &&
-            stateTarget &&
-            prevVal !== undefined
-          ) {
-            win.Aether.state[stateTarget] = prevVal;
-          }
-          if (errorStateKey && win.Aether?.state) {
-            win.Aether.state[errorStateKey] = String(err?.message || err);
+          if (win.Aether?.state) {
+            const errDelta: Record<string, unknown> = {};
+            if (responseBinding && !wroteResponseMeta) {
+              errDelta[responseBinding] = {ok: false, status: 0};
+            }
+            if (rollbackOnError && stateTarget && prevVal !== undefined) {
+              errDelta[stateTarget] = prevVal;
+            }
+            if (errorStateKey) {
+              errDelta[errorStateKey] = String(err?.message || err);
+            }
+            if (Object.keys(errDelta).length > 0) {
+              applyStateDeltaViaStatePlugin(errDelta, ACTION_OPTS);
+            }
           }
           if (onError) {
             if (Array.isArray(onError)) {

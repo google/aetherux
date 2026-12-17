@@ -1,5 +1,11 @@
 import {applyAttrSpec, seedAppliedClasses} from './attr_spec';
-import {AE, isForbiddenStateKey} from './constants';
+import {
+  AE,
+  assignState,
+  gateStateKey,
+  isForbiddenStateKey,
+  stripStatePrefix,
+} from './constants';
 
 // Copyright 2026 Google LLC
 //
@@ -68,26 +74,21 @@ function isSandboxMarker(v: any): v is SandboxMarker {
    */
   const deferredBindings = new Map<SlotBinding, unknown>();
 
-  /** Copies own entries into the store, dropping forbidden keys (see constants.ts). */
-  const assignState = (
-    target: Record<string, any>,
-    source: Record<string, unknown>,
-  ): void => {
-    for (const [key, value] of Object.entries(source)) {
-      if (!isForbiddenStateKey(key)) target[key] = value;
-    }
-  };
-  const stripStatePrefix = (k: string): string =>
-    k.startsWith('state.') ? k.slice(6) : k;
+  const MICRO_BATCH_TOKEN = Symbol();
+  const gateKey = (rawKey: string, opts?: any): string | null =>
+    gateStateKey(rawKey, isCurrentRouteTrusted(), opts, MICRO_BATCH_TOKEN);
 
   const microStateProxy: Record<string, any> = new Proxy(liveState, {
     get(target, prop: string | symbol) {
       if (typeof prop === 'symbol') return (target as any)[prop];
       const propStr = String(prop);
       const cleanKey = stripStatePrefix(propStr);
-      return target[cleanKey] !== undefined
-        ? target[cleanKey]
-        : target[propStr];
+      const val =
+        target[cleanKey] !== undefined ? target[cleanKey] : target[propStr];
+      if (cleanKey === 'sys' && val && typeof val === 'object') {
+        return isCurrentRouteTrusted() ? val : {...val};
+      }
+      return val;
     },
     set(target, prop: string | symbol, value: any, receiver: any) {
       if (typeof prop === 'symbol') {
@@ -98,8 +99,8 @@ function isSandboxMarker(v: any): v is SandboxMarker {
         defineOwn(receiver, String(prop), value);
         return true;
       }
-      const cleanKey = stripStatePrefix(String(prop));
-      if (!isForbiddenStateKey(cleanKey)) {
+      const cleanKey = gateKey(String(prop));
+      if (cleanKey) {
         target[cleanKey] = value;
         applyStateUpdateImmediate({[cleanKey]: value});
       }
@@ -110,8 +111,8 @@ function isSandboxMarker(v: any): v is SandboxMarker {
         delete (target as any)[prop];
         return true;
       }
-      const cleanKey = stripStatePrefix(String(prop));
-      if (!isForbiddenStateKey(cleanKey)) {
+      const cleanKey = gateKey(String(prop));
+      if (cleanKey) {
         applyStateUpdateImmediate({[cleanKey]: undefined});
         delete target[cleanKey];
       }
@@ -189,13 +190,14 @@ function isSandboxMarker(v: any): v is SandboxMarker {
     return value;
   };
   const writeKey = (rawKey: string, value: any): any => {
-    const key = String(rawKey);
-    if (isForbiddenStateKey(key)) return undefined;
+    const raw = String(rawKey);
+    const key = win.AetherPlugins?.state?.gatedStateKey?.(raw) ?? gateKey(raw);
+    if (!key) return undefined;
     const next =
       typeof value === 'function' ? value(win.Aether.read(key)) : value;
     win.Aether.state[key] = next;
     if (key.startsWith('sys.') && win.Aether.sys)
-      win.Aether.sys[key.slice('sys.'.length)] = next;
+      win.Aether.sys[key.slice(4)] = next;
     return next;
   };
   win.Aether.read = readKey;
@@ -296,7 +298,7 @@ function isSandboxMarker(v: any): v is SandboxMarker {
     evalExpr,
     updateTextNode,
     executeAction,
-    state: stateProxy,
+    get state() { return win.Aether.state; },
     // `Aether.fetch` when a server plugin installed it (fetch.ts).
     fetch: (input: RequestInfo | URL, init?: RequestInit) =>
       (win.Aether?.fetch ?? fetch)(input, init),
@@ -326,7 +328,7 @@ function isSandboxMarker(v: any): v is SandboxMarker {
         claimComment(claims, c, parts, walker),
       );
     for (const d of runHooks(one, 'seedState', root))
-      applyStateUpdateImmediate(d);
+      applyStateUpdateImmediate(d, {allowSys: true});
     runHooks(one, 'hydrate', root, pluginContext(root));
     runHooks(one, 'afterState', root);
     runHooks(one, 'afterHydrate', root);
@@ -527,7 +529,12 @@ function isSandboxMarker(v: any): v is SandboxMarker {
         }
       }
       if (initialState && typeof initialState === 'object') {
-        assignState(liveState, initialState as Record<string, unknown>);
+        assignState(
+          liveState,
+          initialState as Record<string, unknown>,
+          true,
+          isCurrentRouteTrusted(),
+        );
         win[AE.ID_STATE] = liveState;
       }
 
@@ -547,9 +554,10 @@ function isSandboxMarker(v: any): v is SandboxMarker {
       runDerive();
 
       if (!isColdBoot) {
-        applyStateUpdateImmediate(liveState);
-      } else if (Object.keys(seeded).length) {
-        applyStateUpdateImmediate(seeded);
+        applyStateUpdateImmediate(liveState, {allowExperiments: true});
+      }
+      if (Object.keys(seeded).length) {
+        applyStateUpdateImmediate(seeded, {allowSys: true});
       }
       // Plugins that finish what the state just applied (a transition's
       // completion tracking, a rich text the server left partial) run before
@@ -926,7 +934,8 @@ function isSandboxMarker(v: any): v is SandboxMarker {
     } else if (microBatchDepth > 0 && --microBatchDepth === 0) {
       const pending = microBatchedDelta;
       microBatchedDelta = {};
-      if (Object.keys(pending).length > 0) applyStateUpdateImmediate(pending);
+      if (Object.keys(pending).length > 0)
+        applyStateUpdateImmediate(pending, {_bt: MICRO_BATCH_TOKEN});
     }
   };
 
@@ -1033,6 +1042,7 @@ function isSandboxMarker(v: any): v is SandboxMarker {
 
   function applyStateUpdateImmediate(
     stateDelta: Record<string, unknown>,
+    options?: any,
   ): void {
     if (win.__ae_initializing || isApplyingUpdates) {
       return;
@@ -1041,10 +1051,11 @@ function isSandboxMarker(v: any): v is SandboxMarker {
     if (typeof statePlugin?.applyStateUpdateImmediate === 'function') {
       isApplyingUpdates = true;
       try {
-        statePlugin.applyStateUpdateImmediate(stateDelta, {
-          liveState,
-          slotRegistry,
-        });
+        const base = {liveState, slotRegistry};
+        statePlugin.applyStateUpdateImmediate(
+          stateDelta,
+          options ? {...options, ...base} : base,
+        );
       } finally {
         isApplyingUpdates = false;
       }
@@ -1052,8 +1063,8 @@ function isSandboxMarker(v: any): v is SandboxMarker {
     }
     if (microBatchDepth > 0) {
       for (const [rawKey, val] of Object.entries(stateDelta)) {
-        if (isForbiddenStateKey(rawKey)) continue;
-        const key = stripStatePrefix(rawKey);
+        const key = gateKey(rawKey, options);
+        if (!key) continue;
         if (val === undefined) delete liveState[key];
         else liveState[key] = val;
         microBatchedDelta[key] = val;
@@ -1066,8 +1077,8 @@ function isSandboxMarker(v: any): v is SandboxMarker {
       // Built-in micro-reactivity kernel (standalone aether.ts without state plugin)
       const rp = win.AetherPlugins?.range_patching;
       for (const [rawKey, val] of Object.entries(stateDelta)) {
-        if (isForbiddenStateKey(rawKey)) continue;
-        const key = stripStatePrefix(rawKey);
+        const key = gateKey(rawKey, options);
+        if (!key) continue;
         if (val === undefined) {
           delete liveState[key];
           if (key !== rawKey) delete liveState[rawKey];
@@ -1356,7 +1367,7 @@ function isSandboxMarker(v: any): v is SandboxMarker {
         ? win.AetherPlugins.state.applyStateDelta(delta, options)
         : delta &&
           typeof delta === 'object' &&
-          applyStateUpdateImmediate(delta),
+          applyStateUpdateImmediate(delta, options),
     pruneSlotRegistry,
     executeAction: (
       expr: string | Record<string, any> | Array<Record<string, any>>,

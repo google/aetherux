@@ -285,7 +285,7 @@ def test_web_runtime_boot_contract():
 # `range_patching.ts` is a plugin, but every page with a list loads it, so it
 # is held to the same discipline.
 _RUNTIME_FOOTPRINT = {
-    "client/web/runtime/src/aether.ts": ({"./attr_spec", "./constants"}, 1201),
+    "client/web/runtime/src/aether.ts": ({"./attr_spec", "./constants"}, 1212),
     "client/web/runtime/src/attr_spec.ts": ({"./constants"}, 234),
     # A const enum and pure tables, erased or inlined at build time.
     "client/web/runtime/src/constants.ts": (set(), None),

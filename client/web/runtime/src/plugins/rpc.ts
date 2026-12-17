@@ -1,5 +1,5 @@
 import {appAssetUrl} from '../app_base';
-import {AE} from '../constants';
+import {AE, StateWriteSource} from '../constants';
 import {typedEntityKey} from '../entity_key';
 import {installAetherFetch} from '../fetch';
 import {
@@ -25,7 +25,11 @@ import {
   applyStateDeltaViaStatePlugin,
   filterActionRequestHeaders,
   isRpcAllowed,
+  isRuntimeRouteTrusted,
 } from './common';
+
+const ACTION_OPTS = {source: StateWriteSource.ServerAction};
+const RESP_OPTS = {source: StateWriteSource.ServerResponse};
 
 // The client-header `Aether.fetch` this plugin's requests go through.
 installAetherFetch();
@@ -494,7 +498,7 @@ function currentRoutePath(): string {
 
 /** Publishes the queue's length as `sys.offline.pending`. */
 function publishOfflinePending(count: number): void {
-  applyStateDelta({[AE.KEY_SYS_OFFLINE_PENDING]: count});
+  applyStateDelta({[AE.KEY_SYS_OFFLINE_PENDING]: count}, {allowSys: true});
 }
 
 /**
@@ -630,7 +634,7 @@ async function replayOfflineAction(entry: OutboxEntry): Promise<ReplayOutcome> {
     path = new URL(entry.url, win?.location?.href).pathname;
   } catch (_) {}
   const rejected = {url: path, status: res.status};
-  applyStateDelta({[AE.KEY_SYS_OFFLINE_REJECTED]: rejected});
+  applyStateDelta({[AE.KEY_SYS_OFFLINE_REJECTED]: rejected}, {allowSys: true});
   try {
     win?.dispatchEvent?.(
       new CustomEvent('aether:offline_action_rejected', {detail: rejected}),
@@ -859,6 +863,7 @@ export async function fetchResource(
     ) {
       if (state) {
         const entityStore =
+          isTrusted &&
           spec.entityType &&
           win?.AetherPlugins?.entities?.normalizedEntityStore;
         if (entityStore && entityStore.getSet(spec.id)) {
@@ -1037,6 +1042,7 @@ export function applyResourceData(spec: ResourceSpec, data: any): void {
     }
   } else {
     const win = typeof window !== 'undefined' ? (window as any) : null;
+    const isTrusted = isRuntimeRouteTrusted(win);
     // Entity-set rows: the body when it is an array, else the first array of
     // `body.items`, `body.data`, `body.results` -- the same envelope the core
     // reads (`apply_resource_json` in core/src/lib.rs).
@@ -1046,6 +1052,7 @@ export function applyResourceData(spec: ResourceSpec, data: any): void {
         ? [data.items, data.data, data.results].find(Array.isArray)
         : undefined;
     if (
+      isTrusted &&
       spec.entityType &&
       win?.AetherPlugins?.entities?.normalizedEntityStore &&
       rows
@@ -1150,16 +1157,19 @@ export function invalidateResources(patternOrTag: string): void {
 
   if (!patternOrTag) return;
   // The same records as Android and iOS.
-  applyStateDelta({
-    operations: [
-      {op: 'replace', path: 'sys.resources.invalidated', value: patternOrTag},
-      {
-        op: 'replace',
-        path: `resource.invalidated.${patternOrTag}`,
-        value: String(Date.now()),
-      },
-    ],
-  });
+  applyStateDelta(
+    {
+      operations: [
+        {op: 'replace', path: 'sys.resources.invalidated', value: patternOrTag},
+        {
+          op: 'replace',
+          path: `resource.invalidated.${patternOrTag}`,
+          value: String(Date.now()),
+        },
+      ],
+    },
+    {allowSys: true},
+  );
   const matchedIds = tagRegistry.getMatchedResourceIds(patternOrTag);
   for (const id of matchedIds) {
     resourceCache.delete(id);
@@ -1253,7 +1263,9 @@ async function applyTreePatchesViaSubtreePlugin(
       Object.keys(live).length > 0 &&
       typeof win?.Aether?.applyStateUpdateImmediate === 'function'
     ) {
-      win.Aether.applyStateUpdateImmediate(Object.assign({}, live));
+      win.Aether.applyStateUpdateImmediate(Object.assign({}, live), {
+        allowSys: true,
+      });
     }
   }
 }
@@ -1282,13 +1294,14 @@ export function applyServerActionBody(
   const rec = json as Record<string, unknown>;
   const win =
     typeof window !== 'undefined' ? (window as unknown as SubtreeWindow) : null;
+  const isTrusted = isRuntimeRouteTrusted(win);
   const initialEntities = rec.initial_entities || rec.initialEntities;
-  if (initialEntities) {
+  if (initialEntities && isTrusted) {
     win?.Aether?.entities?.setInitialEntities?.(initialEntities);
   }
   const delta = rec.state_delta ?? rec.stateDelta;
   if (delta && typeof delta === 'object') {
-    applyStateDelta(delta);
+    applyStateDelta(delta, RESP_OPTS);
   }
   const treePatchesPayload =
     rec.tree_patches ?? rec.treePatches ?? rec.web_patches ?? rec.webPatches;
@@ -1298,7 +1311,7 @@ export function applyServerActionBody(
   if ((delta && typeof delta === 'object') || treePatchesPayload) {
     return 'result' in rec ? rec.result : json;
   }
-  if (!hasTarget) applyStateDelta(json);
+  if (!hasTarget) applyStateDelta(json, RESP_OPTS);
   return json;
 }
 
@@ -1467,34 +1480,26 @@ export async function dispatchAction(
       : undefined);
 
   if (optimisticState !== undefined && state) {
-    snapshot = JSON.parse(JSON.stringify(state));
     if (stateTarget) {
       prevTargetVal = state[stateTarget];
       hasPrevTargetVal = true;
-    }
-    if (
-      typeof optimisticState === 'object' &&
-      optimisticState !== null &&
-      !Array.isArray(optimisticState) &&
-      !stateTarget
-    ) {
-      Object.assign(state, optimisticState);
-    } else if (stateTarget) {
-      state[stateTarget] = optimisticState;
-    } else if (
-      typeof optimisticState === 'object' &&
-      optimisticState !== null
-    ) {
-      Object.assign(state, optimisticState);
+      applyStateDelta({[stateTarget]: optimisticState}, ACTION_OPTS);
+    } else if (typeof optimisticState === 'object' && optimisticState !== null) {
+      const prevMap: Record<string, unknown> = {};
+      for (const k of Object.keys(optimisticState)) {
+        prevMap[k] = state[k];
+      }
+      snapshot = prevMap;
+      applyStateDelta(optimisticState, ACTION_OPTS);
     }
   }
 
   const performRollback = () => {
     if (rollbackOnError && state) {
       if (stateTarget && hasPrevTargetVal) {
-        state[stateTarget] = prevTargetVal;
+        applyStateDelta({[stateTarget]: prevTargetVal}, ACTION_OPTS);
       } else if (snapshot) {
-        Object.assign(state, snapshot);
+        applyStateDelta(snapshot, ACTION_OPTS);
       }
     }
     if (rollbackId) {
@@ -1518,7 +1523,10 @@ export async function dispatchAction(
     console.warn(noRouteErr.message);
     performRollback();
     if (errorStateKey && state) {
-      state[errorStateKey] = noRouteErr.message;
+      applyStateDelta(
+        {[errorStateKey]: noRouteErr.message},
+        ACTION_OPTS,
+      );
     }
     if (onError) {
       if (typeof onError === 'function') {
@@ -1546,7 +1554,10 @@ export async function dispatchAction(
       );
       secErr.name = 'SecurityError';
       if (errorStateKey && state) {
-        state[errorStateKey] = secErr.message;
+        applyStateDelta(
+          {[errorStateKey]: secErr.message},
+          ACTION_OPTS,
+        );
       }
       throw secErr;
     }
@@ -1575,10 +1586,14 @@ export async function dispatchAction(
     performRollback();
     if (errorStateKey && state) {
       // gRPC failures keep the status message; `_code` carries the gRPC code.
-      state[errorStateKey] = String(err?.message || err);
-      state[errorStateKey + ERROR_STATUS_SUFFIX] = 0;
-      if (typeof err?.code === 'number')
-        state[errorStateKey + '_code'] = err.code;
+      const errDelta: Record<string, unknown> = {
+        [errorStateKey]: String(err?.message || err),
+        [errorStateKey + ERROR_STATUS_SUFFIX]: 0,
+      };
+      if (typeof err?.code === 'number') {
+        errDelta[errorStateKey + '_code'] = err.code;
+      }
+      applyStateDelta(errDelta, ACTION_OPTS);
     }
     if (onError) {
       if (typeof onError === 'function') {
@@ -1619,8 +1634,12 @@ export async function dispatchAction(
         win?.AetherPlugins?.entities?.store?.commitMutation(rollbackId);
       }
       if (result !== undefined) {
-        if (targetKey) applyStateDelta({[targetKey]: result});
-        if (targetBinding) applyStateDelta({[targetBinding]: result});
+        if (targetKey) {
+          applyStateDelta({[targetKey]: result}, ACTION_OPTS);
+        }
+        if (targetBinding) {
+          applyStateDelta({[targetBinding]: result}, ACTION_OPTS);
+        }
       }
       if (options?.invalidateTags?.length) {
         for (const tag of options.invalidateTags) {
@@ -1679,9 +1698,10 @@ export async function dispatchAction(
     responded = true;
 
     if (options?.responseBinding && state) {
-      applyStateDelta({
-        [options.responseBinding]: {ok: res.ok, status: res.status},
-      });
+      applyStateDelta(
+        {[options.responseBinding]: {ok: res.ok, status: res.status}},
+        ACTION_OPTS,
+      );
       wroteResponseMeta = true;
     }
 
@@ -1703,8 +1723,13 @@ export async function dispatchAction(
       );
       performRollback();
       if (errorStateKey && state) {
-        state[errorStateKey] = errMessage;
-        state[errorStateKey + ERROR_STATUS_SUFFIX] = res.status;
+        applyStateDelta(
+          {
+            [errorStateKey]: errMessage,
+            [errorStateKey + ERROR_STATUS_SUFFIX]: res.status,
+          },
+          ACTION_OPTS,
+        );
       }
       if (onError) {
         if (typeof onError === 'function') {
@@ -1751,10 +1776,10 @@ export async function dispatchAction(
         : json
       : applyServerActionBody(json, !!(targetKey || targetBinding), true);
     if (targetKey) {
-      applyStateDelta({[targetKey]: value});
+      applyStateDelta({[targetKey]: value}, ACTION_OPTS);
     }
     if (targetBinding) {
-      applyStateDelta({[targetBinding]: value});
+      applyStateDelta({[targetBinding]: value}, ACTION_OPTS);
     }
 
     // Delegate range patching to range_patching plugin
@@ -1818,12 +1843,20 @@ export async function dispatchAction(
     // No response arrived: `<r>` reads `{ok: false, status: 0}` before
     // `on_error` (STATE_SEMANTICS.md §6), as on Android and iOS.
     if (options?.responseBinding && state && !wroteResponseMeta) {
-      applyStateDelta({[options.responseBinding]: {ok: false, status: 0}});
+      applyStateDelta(
+        {[options.responseBinding]: {ok: false, status: 0}},
+        ACTION_OPTS,
+      );
     }
     if (errorStateKey && state) {
       const failure = actionFailure(e);
-      state[errorStateKey] = failure.message;
-      state[errorStateKey + ERROR_STATUS_SUFFIX] = failure.status;
+      applyStateDelta(
+        {
+          [errorStateKey]: failure.message,
+          [errorStateKey + ERROR_STATUS_SUFFIX]: failure.status,
+        },
+        ACTION_OPTS,
+      );
     }
     if (onError) {
       if (typeof onError === 'function') {
@@ -1886,6 +1919,7 @@ export function initRpc(ctx?: any): void {
             // `fetchResource` then serves a fresh cache from the store too and
             // revalidates only once `staleTimeMs` has passed.
             const entityStore =
+              isRuntimeRouteTrusted(win) &&
               s.entityType &&
               win?.AetherPlugins?.entities?.normalizedEntityStore;
             if (entityStore && entityStore.getSet(s.id)) {

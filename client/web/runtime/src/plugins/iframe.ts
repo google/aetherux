@@ -1217,6 +1217,11 @@ function syncStaticSimulatorViewportParams(
     }
 
     const htmlEl = doc.documentElement;
+    const applyDelta = (
+      win?.Aether as {
+        applyStateDelta?: (d: Record<string, unknown>, o?: unknown) => void;
+      } | undefined
+    )?.applyStateDelta;
     if (params['theme']) {
       let resolvedTheme = String(params['theme']);
       if (resolvedTheme === 'system') {
@@ -1227,14 +1232,18 @@ function syncStaticSimulatorViewportParams(
       }
       htmlEl.setAttribute('data-theme', resolvedTheme);
       htmlEl.style.colorScheme = resolvedTheme;
-      if (win?.Aether?.state && typeof win.Aether.state === 'object') {
+      if (typeof applyDelta === 'function') {
+        applyDelta({'sys.theme': resolvedTheme}, {allowSys: true});
+      } else if (win?.Aether?.state && typeof win.Aether.state === 'object') {
         win.Aether.state['sys.theme'] = resolvedTheme;
       }
     }
     if (params['platform']) {
       const plat = String(params['platform']);
       htmlEl.setAttribute('data-platform', plat);
-      if (win?.Aether?.state && typeof win.Aether.state === 'object') {
+      if (typeof applyDelta === 'function') {
+        applyDelta({'sys.platform': plat}, {allowSys: true});
+      } else if (win?.Aether?.state && typeof win.Aether.state === 'object') {
         win.Aether.state['sys.platform'] = plat;
       }
     }

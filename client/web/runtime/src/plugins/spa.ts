@@ -115,7 +115,7 @@ function dropStaleRouteState(routeState: unknown): void {
   if (stale.length === 0) return;
   const removals: Record<string, unknown> = {};
   for (const k of stale) removals[k] = undefined;
-  statePlugin.applyStateUpdateImmediate(removals);
+  statePlugin.applyStateUpdateImmediate(removals, {allowExperiments: true});
 }
 
 /** The id prefix of a SUSPENSE's slot (`client/web/ssr` `visitor/containers.rs`). */
@@ -401,7 +401,7 @@ export async function applyStylesheetAndLayout(
             ...(incomingLocale ? {locale: incomingLocale} : {}),
           });
         }
-        applyStateDeltaViaStatePlugin(sysDelta);
+        applyStateDeltaViaStatePlugin(sysDelta, {allowSys: true});
       };
 
       const liveJsHash =
@@ -735,7 +735,9 @@ export async function applyStylesheetAndLayout(
             if (initFn)
               initFn(root ?? document.body, newState, undefined, false);
             else if ((window as any).Aether?.applyStateDelta)
-              (window as any).Aether.applyStateDelta(newState);
+              (window as any).Aether.applyStateDelta(newState, {
+                allowExperiments: true,
+              });
           }
         } catch (e) {
           console.debug('❌ [Aether SPA] Dynamic state parse failed:', e);
@@ -1798,7 +1800,9 @@ async function revalidateRouteInBackground(
             replace(newState);
           } else if ((window as any).Aether?.applyStateDelta) {
             dropStaleRouteState(newState);
-            (window as any).Aether.applyStateDelta(newState);
+            (window as any).Aether.applyStateDelta(newState, {
+              allowExperiments: true,
+            });
           }
         } catch (_) {}
       }

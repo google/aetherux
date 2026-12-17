@@ -24,6 +24,7 @@ export function initConcurrentScheduler(ctx?: any): void {
 
   win.Aether.applyStateUpdateImmediate = function (
     stateDelta: Record<string, any>,
+    options?: unknown,
   ) {
     const slotRegistry: Map<string, any[]> =
       win.Aether?._slotRegistry ?? new Map();
@@ -38,7 +39,7 @@ export function initConcurrentScheduler(ctx?: any): void {
 
     // Fast Path: Execute light updates (< 50 DOM bindings) synchronously in 0 ms
     if (totalBindings < 50) {
-      originalApplyImmediate(stateDelta);
+      originalApplyImmediate(stateDelta, options);
       return;
     }
 
@@ -62,7 +63,7 @@ export function initConcurrentScheduler(ctx?: any): void {
         chunkDelta[k] = v;
       }
 
-      originalApplyImmediate(chunkDelta);
+      originalApplyImmediate(chunkDelta, options);
 
       if (idx < entries.length) {
         // Yield to browser UI thread before processing remaining delta

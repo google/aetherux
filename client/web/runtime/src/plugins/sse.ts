@@ -1,6 +1,6 @@
 import {appAssetUrl} from '../app_base';
-import {AE} from '../constants';
-import {effectiveOrigin} from './common';
+import {AE, gateStateKey, StateWriteSource} from '../constants';
+import {effectiveOrigin, isRuntimeRouteTrusted} from './common';
 
 declare const IS_DEV: boolean;
 // Copyright 2026 Google LLC
@@ -444,22 +444,26 @@ export function subscribe(
   };
 }
 
+const RESP_OPTS = {source: StateWriteSource.ServerResponse};
+
 function applyPushOps(
   ops: any[],
   listeners: Set<SseSubscriptionOptions>,
 ) {
   const win = window as any;
-  for (const op of ops) {
-    const entityKey = op.entity_key || op.entityKey;
-    if (
-      entityKey &&
-      typeof win.Aether?.entities?.patchEntity === 'function'
-    ) {
-      win.Aether.entities.patchEntity(entityKey, op);
+  if (isRuntimeRouteTrusted(win)) {
+    for (const op of ops) {
+      const entityKey = op.entity_key || op.entityKey;
+      if (
+        entityKey &&
+        typeof win.Aether?.entities?.patchEntity === 'function'
+      ) {
+        win.Aether.entities.patchEntity(entityKey, op);
+      }
     }
   }
   if (typeof win.Aether?.applyJsonPatch === 'function') {
-    win.Aether.applyJsonPatch(ops);
+    win.Aether.applyJsonPatch(ops, RESP_OPTS);
   }
   for (const opt of listeners) {
     try {
@@ -554,7 +558,10 @@ function handlePushMessage(
     }
 
     // Check for normalized entities payload
-    if (payload.entities || payload.entities_state) {
+    if (
+      (payload.entities || payload.entities_state) &&
+      isRuntimeRouteTrusted(win)
+    ) {
       const entitiesData = payload.entities || payload.entities_state;
       if (typeof win.Aether?.entities?.merge === 'function') {
         win.Aether.entities.merge(entitiesData);
@@ -564,9 +571,14 @@ function handlePushMessage(
     // 2. Check for dynamic state dictionary
     if (payload.dynamic_state && typeof payload.dynamic_state === 'object') {
       if (typeof win.Aether?.applyStateUpdate === 'function') {
-        win.Aether.applyStateUpdate(payload.dynamic_state);
+        win.Aether.applyStateUpdate(payload.dynamic_state, RESP_OPTS);
       } else if (win.Aether?.state) {
-        Object.assign(win.Aether.state, payload.dynamic_state);
+        const trusted = isRuntimeRouteTrusted(win);
+        for (const [k, v] of Object.entries(
+          payload.dynamic_state as Record<string, unknown>,
+        )) {
+          if (gateStateKey(k, trusted, RESP_OPTS)) win.Aether.state[k] = v;
+        }
       }
       for (const opt of listeners) {
         try {
