@@ -439,6 +439,13 @@ public enum McpAppHost {
     try await RuntimeEnv.shared.defaultURLSession.data(for: request)
   }
 
+  /// Session used to fetch guest `.pb` payloads and assets when no custom test `fetch` is injected:
+  /// trusted payloads share the host session, while untrusted payloads use the cookieless
+  /// `untrustedRouteSession` so ambient `URLSession.shared` cookies never leak.
+  static func pbFetchSession(trusted: Bool) -> URLSession {
+    trusted ? RuntimeEnv.shared.defaultURLSession : untrustedRouteSession
+  }
+
   /// Whether `url` is an http(s) URL this client loads: `https:`, and `http:` in dev mode, as
   /// `WebViewCoordinator.isNavigationAllowed` decides for other web views.
   static func isLoadableHttpUrl(_ url: URL) -> Bool {
@@ -1537,7 +1544,7 @@ public final class McpAppAetherSession: ObservableObject {
   private let boundaryId: String?
   private let suspenseId: String?
   private let dispatch: @MainActor (ClientAction, String) -> Void
-  private let fetch: McpAppHost.Fetch
+  private let fetchOverride: McpAppHost.Fetch?
   private let openURL: @MainActor (URL) -> Void
 
   private var uri: String?
@@ -1549,6 +1556,9 @@ public final class McpAppAetherSession: ObservableObject {
   private var guestDrainCancellable: AnyCancellable?
   private var outboxDrainScheduled = false
 
+  /// - Parameters:
+  ///   - fetch: optional test override; nil uses `McpAppHost.networkFetch` for trusted resolver/host
+  ///     calls and `McpAppHost.pbFetchSession(trusted: false)` for untrusted `.pb`/asset fetches.
   nonisolated init(
     embed: McpAppHost.Embed,
     viewportState: AetherHostState,
@@ -1559,7 +1569,7 @@ public final class McpAppAetherSession: ObservableObject {
     boundaryId: String?,
     suspenseId: String? = nil,
     dispatch: @escaping @MainActor (ClientAction, String) -> Void,
-    fetch: @escaping McpAppHost.Fetch = { try await McpAppHost.networkFetch($0) },
+    fetch: McpAppHost.Fetch? = nil,
     openURL: @escaping @MainActor (URL) -> Void = { PlatformShim.openURL($0) }
   ) {
     self.embed = embed
@@ -1571,8 +1581,15 @@ public final class McpAppAetherSession: ObservableObject {
     self.boundaryId = boundaryId
     self.suspenseId = suspenseId
     self.dispatch = dispatch
-    self.fetch = fetch
+    self.fetchOverride = fetch
     self.openURL = openURL
+  }
+
+  nonisolated static func effectiveFetch(
+    trusted: Bool, override: McpAppHost.Fetch?
+  ) -> McpAppHost.Fetch {
+    if let override { return override }
+    return { try await McpAppHost.pbFetchSession(trusted: trusted).data(for: $0) }
   }
 
   public func attach() {
@@ -1722,7 +1739,7 @@ public final class McpAppAetherSession: ObservableObject {
     request.httpMethod = "GET"
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     request.setValue(resolveAcceptLanguageHeader(), forHTTPHeaderField: "Accept-Language")
-    let fetch = self.fetch
+    let fetch = self.fetchOverride ?? { try await McpAppHost.networkFetch($0) }
     do {
       let (data, response) = try await Self.send(
         request, kind: .route, trust: trust, fetch: fetch)
@@ -1769,7 +1786,7 @@ public final class McpAppAetherSession: ObservableObject {
     for (name, value) in aetherNativeAssetHeaders() {
       request.setValue(value, forHTTPHeaderField: name)
     }
-    let fetchFn = self.fetch
+    let fetchFn = Self.effectiveFetch(trusted: trusted, override: self.fetchOverride)
     let (data, response): (Data, URLResponse)
     if trusted {
       (data, response) = try await Self.send(
@@ -1816,7 +1833,7 @@ public final class McpAppAetherSession: ObservableObject {
       } else {
         completed = raw
       }
-      let fetchFn = self.fetch
+      let fetchFn = Self.effectiveFetch(trusted: checked.trusted, override: self.fetchOverride)
       await NativeAssetFetcher.fetchMissing(for: completed, scope: assetScope) {
         try await fetchFn($0)
       }

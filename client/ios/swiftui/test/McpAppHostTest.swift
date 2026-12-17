@@ -1127,4 +1127,16 @@ final class McpAppHostTest: XCTestCase {
       "Native .pb slot consumed handoff cache without a duplicate network request")
     aetherSession2.dispose()
   }
+
+  /// Untrusted `.pb` payload/asset fetches must use the cookieless `untrustedRouteSession`
+  /// rather than `RuntimeEnv.shared.defaultURLSession` (`URLSession.shared`).
+  func testUntrustedAetherGuestPbFetchUsesCookielessSession() {
+    let untrustedSession = McpAppHost.pbFetchSession(trusted: false)
+    XCTAssertTrue(untrustedSession === untrustedRouteSession)
+    XCTAssertFalse(untrustedSession.configuration.httpShouldSetCookies)
+    XCTAssertEqual(untrustedSession.configuration.httpCookieAcceptPolicy, .never)
+
+    let trustedSession = McpAppHost.pbFetchSession(trusted: true)
+    XCTAssertTrue(trustedSession === RuntimeEnv.shared.defaultURLSession)
+  }
 }
