@@ -1044,8 +1044,7 @@ func fetchDeclarativeResources(
         )
         continue
       }
-    }
-    if !trust.isTrusted && !isRpcAllowed(endpoint: urlStr, allowedRpc: trust.allowedRpc) {
+    } else if !trust.isTrusted && !isRpcAllowed(endpoint: urlStr, allowedRpc: trust.allowedRpc) {
       RuntimeEnv.shared.logger.warning(
         "[Aether Security] Untrusted route blocked from fetching unallowed declarative resource URL: \(urlStr, privacy: .private)"
       )

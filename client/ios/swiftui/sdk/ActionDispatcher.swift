@@ -1115,8 +1115,7 @@ public func handleProtoCommand(
           )
           return
         }
-      }
-      if !trust.isTrusted,
+      } else if !trust.isTrusted,
         !isRpcAllowed(endpoint: urlStr, allowedRpc: trust.allowedRpc)
           || (isGrpc && !isRpcAllowed(endpoint: grpcPath, allowedRpc: trust.allowedRpc))
       {
@@ -1240,20 +1239,21 @@ public func handleProtoCommand(
           )
           return
         }
-      }
-      if !trust.isTrusted && urlStr.isEmpty {
-        RuntimeEnv.shared.logger.warning(
-          "[Aether Security] FETCH_RESOURCE with no url ignored on an untrusted route."
-        )
-        return
-      }
-      if !trust.isTrusted && !urlStr.isEmpty
-        && !isRpcAllowed(endpoint: urlStr, allowedRpc: trust.allowedRpc)
-      {
-        RuntimeEnv.shared.logger.warning(
-          "[Aether Security] Untrusted route blocked from fetching unallowed resource URL: \(urlStr, privacy: .private)"
-        )
-        return
+      } else {
+        if !trust.isTrusted && urlStr.isEmpty {
+          RuntimeEnv.shared.logger.warning(
+            "[Aether Security] FETCH_RESOURCE with no url ignored on an untrusted route."
+          )
+          return
+        }
+        if !trust.isTrusted && !urlStr.isEmpty
+          && !isRpcAllowed(endpoint: urlStr, allowedRpc: trust.allowedRpc)
+        {
+          RuntimeEnv.shared.logger.warning(
+            "[Aether Security] Untrusted route blocked from fetching unallowed resource URL: \(urlStr, privacy: .private)"
+          )
+          return
+        }
       }
       // A fetch without a resource id has nowhere to land (Android `executeFetchResource`).
       guard !resId.isEmpty else { return }
