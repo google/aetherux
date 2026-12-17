@@ -1139,4 +1139,120 @@ final class McpAppHostTest: XCTestCase {
     let trustedSession = McpAppHost.pbFetchSession(trusted: true)
     XCTAssertTrue(trustedSession === RuntimeEnv.shared.defaultURLSession)
   }
+
+  /// Untrusted `.pb` MCP App guests (`guestTrust.isTrusted == false, allowedRpc == []`) govern
+  /// outbound `SERVER_ACTION`, `FETCH_RESOURCE`, and declarative resources solely by `connectDomains`.
+  func testUntrustedAetherGuestConnectDomainsAllowsOutboundRpcs() async throws {
+    var guestRoot = Aetherux_Protocol_UINode()
+    guestRoot.id = "guest_root"
+    guestRoot.type = .stack
+
+    var declSpec = Aetherux_Protocol_Resource()
+    declSpec.id = "seat_init"
+    declSpec.fetchURL = "https://api.flights.example/v1/init"
+
+    var blockedDeclSpec = Aetherux_Protocol_Resource()
+    blockedDeclSpec.id = "evil_init"
+    blockedDeclSpec.fetchURL = "https://evil.example/exfil"
+
+    var guestScreen = Aetherux_Protocol_UIScreen()
+    guestScreen.screenID = "guest_pb_rpc"
+    guestScreen.root = guestRoot
+    guestScreen.resources = [declSpec, blockedDeclSpec]
+    let guestPbBase64 = TestLinker.link(guestScreen).base64EncodedString()
+
+    var e = embed("seat_map", uriKey: "active_uri")
+    e.server = "flights"
+    let viewport = AetherHostState()
+    let store = StateStore()
+    store.setState(key: "active_uri", value: "ui://flights/guest")
+    try apply([e], viewport: viewport, store: store)
+
+    let requests = Requests()
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockURLProtocol.self]
+    let mockSession = URLSession(configuration: config)
+    urlSessionForServerActions = mockSession
+    MockURLProtocol.requestHandler = { req in
+      requests.record(req)
+      let response = HTTPURLResponse(
+        url: req.url!, statusCode: 200, httpVersion: nil,
+        headerFields: ["Content-Type": "application/json"])!
+      return (response, Data("{\"ok\":true}".utf8))
+    }
+    defer {
+      MockURLProtocol.requestHandler = nil
+      urlSessionForServerActions = URLSession.shared
+      mockSession.invalidateAndCancel()
+    }
+
+    let resolveBody = """
+      {
+        "format": "aether",
+        "blob": "\(guestPbBase64)",
+        "trusted": false,
+        "csp": { "connectDomains": ["https://api.flights.example"] }
+      }
+      """
+    let session = McpAppAetherSession(
+      embed: McpAppHost.Embed(id: "seat_map", server: "flights"),
+      viewportState: viewport, stateStore: store, trust: RouteTrust(isTrusted: true),
+      boundaryId: nil, dispatch: { _, _ in }, fetch: response(resolveBody))
+    session.attach()
+    await waitUntil { session.status == .ready }
+    defer { session.dispose() }
+
+    let gStore = try XCTUnwrap(session.guestStore)
+    XCTAssertFalse(session.guestTrust.isTrusted)
+
+    // 1. Mount declarative resources: allowlisted URL loads; off-allowlist is blocked.
+    await waitUntil { gStore.getState(key: "resource.seat_init.status") == "loaded" }
+    XCTAssertNil(gStore.getState(key: "resource.evil_init.status"))
+
+    // 2. COMMAND_TYPE_SERVER_ACTION to allowlisted connectDomains succeeds.
+    var allowedAction = Aetherux_Protocol_Command()
+    allowedAction.type = .serverAction
+    allowedAction.serverActionParams.url = "https://api.flights.example/v1/book"
+    allowedAction.serverActionParams.targetBinding = "book_result"
+    handleProtoCommand(
+      allowedAction, stateStore: gStore, navigationListener: nil,
+      namespace: session.guestNamespace, trust: session.guestTrust)
+    await waitUntil { gStore.getState(key: "book_result") == "{\"ok\":true}" }
+
+    var blockedAction = Aetherux_Protocol_Command()
+    blockedAction.type = .serverAction
+    blockedAction.serverActionParams.url = "https://evil.example/action"
+    blockedAction.serverActionParams.targetBinding = "evil_result"
+    handleProtoCommand(
+      blockedAction, stateStore: gStore, navigationListener: nil,
+      namespace: session.guestNamespace, trust: session.guestTrust)
+
+    // 3. COMMAND_TYPE_FETCH_RESOURCE to allowlisted connectDomains succeeds.
+    var allowedFetch = Aetherux_Protocol_Command()
+    allowedFetch.type = .fetchResource
+    allowedFetch.fetchResourceParams.resourceID = "seat_res"
+    allowedFetch.fetchResourceParams.url = "https://api.flights.example/v1/seats"
+    allowedFetch.fetchResourceParams.targetBinding = "seat_result"
+    handleProtoCommand(
+      allowedFetch, stateStore: gStore, navigationListener: nil,
+      namespace: session.guestNamespace, trust: session.guestTrust)
+    await waitUntil { gStore.getState(key: "seat_result") == "{\"ok\":true}" }
+
+    var blockedFetch = Aetherux_Protocol_Command()
+    blockedFetch.type = .fetchResource
+    blockedFetch.fetchResourceParams.resourceID = "evil_res"
+    blockedFetch.fetchResourceParams.url = "https://evil.example/seats"
+    blockedFetch.fetchResourceParams.targetBinding = "evil_seat_result"
+    handleProtoCommand(
+      blockedFetch, stateStore: gStore, navigationListener: nil,
+      namespace: session.guestNamespace, trust: session.guestTrust)
+    XCTAssertNil(gStore.getState(key: "evil_result"))
+    XCTAssertNil(gStore.getState(key: "evil_seat_result"))
+
+    let seen = requests.urls.map(\.absoluteString)
+    XCTAssertTrue(seen.contains("https://api.flights.example/v1/init"))
+    XCTAssertTrue(seen.contains("https://api.flights.example/v1/book"))
+    XCTAssertTrue(seen.contains("https://api.flights.example/v1/seats"))
+    XCTAssertFalse(seen.contains { $0.contains("evil.example") })
+  }
 }
