@@ -1287,14 +1287,18 @@ public func handleProtoCommand(
             stateStore.getState(key: resId)
             ?? stateStore.getState(key: prefix + "data")
             ?? ""
-          stateStore.setState(key: params.targetBinding, value: v)
+          writeGatedState(
+            key: params.targetBinding, value: v, source: .layoutCommand, stateStore: stateStore,
+            trust: trust)
         }
         runList(params.onSuccess)
       }
       let finishError: @Sendable () -> Void = {
         if !params.errorStateKey.isEmpty {
           let msg = stateStore.getState(key: prefix + "error") ?? ""
-          stateStore.setState(key: params.errorStateKey, value: msg)
+          writeGatedState(
+            key: params.errorStateKey, value: msg, source: .layoutCommand, stateStore: stateStore,
+            trust: trust)
         }
         runList(params.onError)
       }
