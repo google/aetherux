@@ -77,6 +77,81 @@ extension AetherHostTests {
     XCTAssertEqual(aetherHttpErrorMessage(status: 599), "HTTP 599")
   }
 
+  /// `COMMAND_TYPE_FETCH_RESOURCE` must write `target_binding` and `error_state_key` through
+  /// `writeGatedState(.layoutCommand)` so untrusted routes cannot overwrite `sys.*` or escape
+  /// `sandbox.*` containment.
+  @MainActor
+  func testFetchResourceGatesTargetBindingAndErrorStateKeyOnUntrustedRoute() async {
+    let savedBase = RuntimeEnv.shared.baseURL
+    defer {
+      RuntimeEnv.shared.baseURL = savedBase
+      urlSessionForServerActions = URLSession.shared
+      ResourceCacheManager.shared.clear()
+    }
+    RuntimeEnv.shared.baseURL = URL(string: "https://example.invalid")!
+    ResourceCacheManager.shared.clear()
+
+    let untrusted = RouteTrust.untrusted(route: "/untrusted", allowedRpc: ["/api/*"])
+    let stateStore = StateStore()
+    stateStore.setState(key: "sys.screen_title", value: "HostTitle")
+    stateStore.setState(key: "sys.active_route", value: "/home")
+
+    // 1. Cached 2xx replay: reserved `sys.screen_title` is dropped; `storage.pref` lands in sandbox.
+    ResourceCacheManager.shared.set(
+      resourceId: "gate_res",
+      url: "https://example.invalid/api/public",
+      contentType: "application/json",
+      body: Data("{\"ok\":true}".utf8)
+    )
+    var reservedBindingCmd = Aetherux_Protocol_Command()
+    reservedBindingCmd.type = .fetchResource
+    reservedBindingCmd.fetchResourceParams.resourceID = "gate_res"
+    reservedBindingCmd.fetchResourceParams.url = "https://example.invalid/api/public"
+    reservedBindingCmd.fetchResourceParams.targetBinding = "sys.screen_title"
+    handleProtoCommand(
+      reservedBindingCmd, stateStore: stateStore, navigationListener: nil, trust: untrusted)
+    XCTAssertEqual(stateStore.getState(key: "sys.screen_title"), "HostTitle")
+
+    var storageBindingCmd = reservedBindingCmd
+    storageBindingCmd.fetchResourceParams.targetBinding = "storage.pref"
+    handleProtoCommand(
+      storageBindingCmd, stateStore: stateStore, navigationListener: nil, trust: untrusted)
+    XCTAssertNil(stateStore.getState(key: "storage.pref"))
+    XCTAssertEqual(stateStore.getState(key: "sandbox.storage.pref"), "{\"ok\":true}")
+
+    // 2. Network error: reserved `sys.active_route` is dropped; `session.err` lands in sandbox.
+    _ = stubServerActionResponses(contentType: "text/plain", body: Data("fail".utf8), status: 500)
+    var errReservedCmd = Aetherux_Protocol_Command()
+    errReservedCmd.type = .fetchResource
+    errReservedCmd.fetchResourceParams.resourceID = "gate_err_res"
+    errReservedCmd.fetchResourceParams.url = "https://example.invalid/api/fail"
+    errReservedCmd.fetchResourceParams.forceRefetch = true
+    errReservedCmd.fetchResourceParams.errorStateKey = "sys.active_route"
+    handleProtoCommand(
+      errReservedCmd, stateStore: stateStore, navigationListener: nil, trust: untrusted)
+    let deadline1 = Date().addingTimeInterval(2.0)
+    while stateStore.getState(key: "resource.gate_err_res.status") != "error", Date() < deadline1 {
+      try? await Task.sleep(nanoseconds: 20_000_000)
+    }
+    XCTAssertEqual(stateStore.getState(key: "resource.gate_err_res.status"), "error")
+    XCTAssertEqual(stateStore.getState(key: "sys.active_route"), "/home")
+
+    var errSessionCmd = Aetherux_Protocol_Command()
+    errSessionCmd.type = .fetchResource
+    errSessionCmd.fetchResourceParams.resourceID = "gate_err_res2"
+    errSessionCmd.fetchResourceParams.url = "https://example.invalid/api/fail2"
+    errSessionCmd.fetchResourceParams.forceRefetch = true
+    errSessionCmd.fetchResourceParams.errorStateKey = "session.err"
+    handleProtoCommand(
+      errSessionCmd, stateStore: stateStore, navigationListener: nil, trust: untrusted)
+    let deadline2 = Date().addingTimeInterval(2.0)
+    while stateStore.getState(key: "sandbox.session.err") == nil, Date() < deadline2 {
+      try? await Task.sleep(nanoseconds: 20_000_000)
+    }
+    XCTAssertNil(stateStore.getState(key: "session.err"))
+    XCTAssertEqual(stateStore.getState(key: "sandbox.session.err"), "HTTP 500 Internal Server Error")
+  }
+
   // MARK: - gRPC server actions
 
   /// Answers every request with `body`, `status` and `headers`, recording the requests (with
