@@ -333,4 +333,86 @@ class AuthTest : AetherHostTestBase() {
     Auth.bindStateStore(null, null, null)
     store.close()
   }
+
+  @Test
+  fun originSessionCannotInvokeAuthOrNotificationsCommands() {
+    val sessionStore = StateStore()
+    val sessionVp =
+      trustedViewportState().apply { sessionOrigin = "https://other.example:443" }
+    var signInCalls = 0
+    var notifCalls = 0
+    Auth.provider =
+      object : CredentialProvider {
+        override fun credentialFor(request: CredentialRequest): Credential? = null
+
+        override fun signIn(loginHint: String?): AuthResult {
+          signInCalls++
+          return AuthResult.Success(AuthAccountInfo(id = "u_1", displayName = "Ada"))
+        }
+      }
+    val prevNotifHandler = com.google.aetherux.render.NotificationsCommandBridge.handler
+    com.google.aetherux.render.NotificationsCommandBridge.handler =
+      object : com.google.aetherux.render.NotificationsCommandBridge.Handler {
+        override fun isAvailable(): Boolean = true
+
+        override suspend fun execute(
+          op: com.google.aetherux.render.NotificationsParams.Op,
+          context: android.content.Context?,
+          stateStore: StateStore,
+          layoutCache: com.google.aetherux.render.LayoutCache?,
+        ): String? {
+          notifCalls++
+          return null
+        }
+      }
+    try {
+      val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+      val authCmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_AUTH) {
+          it.setAuthParams(
+            com.google.aetherux.protocol.AuthParams.newBuilder()
+              .setOp(com.google.aetherux.protocol.AuthParams.Op.AUTH_OP_SIGN_IN)
+          )
+        }
+      val notifCmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_NOTIFICATIONS) {
+          it.setNotificationsParams(
+            com.google.aetherux.protocol.NotificationsParams.newBuilder()
+              .setOp(
+                com.google.aetherux.protocol.NotificationsParams.Op.NOTIFICATIONS_OP_REGISTER
+              )
+          )
+        }
+      sessionVp.userActivation.notifyGesture()
+      dispatch(sessionStore, scope, authCmd, viewportState = sessionVp)
+      dispatch(sessionStore, scope, notifCmd, viewportState = sessionVp)
+      Thread.sleep(100)
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      assertThat(signInCalls).isEqualTo(0)
+      assertThat(notifCalls).isEqualTo(0)
+
+      // Control: a host-owned trusted viewport invokes both.
+      val hostStore = StateStore()
+      val hostVp = trustedViewportState()
+      try {
+        hostVp.userActivation.notifyGesture()
+        dispatch(hostStore, scope, authCmd, viewportState = hostVp)
+        dispatch(hostStore, scope, notifCmd, viewportState = hostVp)
+        val deadline = System.currentTimeMillis() + 5_000
+        while ((signInCalls == 0 || notifCalls == 0) && System.currentTimeMillis() < deadline) {
+          org.robolectric.shadows.ShadowLooper.idleMainLooper()
+          Thread.sleep(10)
+        }
+        assertThat(signInCalls).isEqualTo(1)
+        assertThat(notifCalls).isEqualTo(1)
+      } finally {
+        hostVp.close()
+        hostStore.close()
+      }
+    } finally {
+      com.google.aetherux.render.NotificationsCommandBridge.handler = prevNotifHandler
+      sessionVp.close()
+      sessionStore.close()
+    }
+  }
 }
