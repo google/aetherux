@@ -1528,11 +1528,11 @@ fun AetherHost(
             }
           }
         }
-        val untrustedDlg = viewportState.untrustedDialog.value
-        if (untrustedDlg != null) {
-          UntrustedDialogOverlay(dialog = untrustedDlg) {
-            viewportState.untrustedDialog.value = null
-          }
+      }
+      val untrustedDlg = viewportState.untrustedDialog.value
+      if (untrustedDlg != null) {
+        UntrustedDialogOverlay(dialog = untrustedDlg) {
+          viewportState.untrustedDialog.value = null
         }
       }
       // Picture-in-picture shows only the session owner's surface (STATE_SEMANTICS.md §23).
