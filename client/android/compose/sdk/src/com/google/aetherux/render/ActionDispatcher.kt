@@ -4218,8 +4218,12 @@ private fun dispatchProtoCommand(
     }
     CommandType.COMMAND_TYPE_AUTH -> {
       if (!cmd.hasAuthParams()) return
-      if (!isTrusted || McpAppGuestRegistry.isGuest(stateStore)) {
-        Log.w("AUTH: refused on untrusted route or MCP App guest")
+      if (
+        !isTrusted ||
+          viewportState?.sessionOrigin != null ||
+          McpAppGuestRegistry.isGuest(stateStore)
+      ) {
+        Log.w("AUTH: refused on untrusted route, origin session, or MCP App guest")
         return
       }
       val authParams = cmd.authParams
@@ -4282,8 +4286,12 @@ private fun dispatchProtoCommand(
     }
     CommandType.COMMAND_TYPE_NOTIFICATIONS -> {
       if (!cmd.hasNotificationsParams()) return
-      if (!isTrusted || McpAppGuestRegistry.isGuest(stateStore)) {
-        Log.w("NOTIFICATIONS: refused on untrusted route or MCP App guest")
+      if (
+        !isTrusted ||
+          viewportState?.sessionOrigin != null ||
+          McpAppGuestRegistry.isGuest(stateStore)
+      ) {
+        Log.w("NOTIFICATIONS: refused on untrusted route, origin session, or MCP App guest")
         return
       }
       val notifParams = cmd.notificationsParams
