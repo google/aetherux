@@ -451,6 +451,96 @@ class AetherHostCommandTest : AetherHostTestBase() {
     viewportState.close()
   }
 
+  /**
+   * Regression test for `AetherHost` rendering `UntrustedDialogOverlay` when `navigationStack` is
+   * non-empty (after navigating via `Router`).
+   */
+  @Test
+  fun testUntrustedDialogOverlayRendersWhenNavigationStackIsNonEmpty() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    try {
+      val homeRoot =
+        uiNode("home_root", com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) {
+          it.addChildren(
+            uiNode("go_untrusted", com.google.aetherux.protocol.NodeType.NODE_TYPE_BUTTON) { btn ->
+              btn.setTextValue("Open Untrusted")
+              btn.addActions(
+                protoAction(
+                  "onTap",
+                  cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_NAVIGATE) { c ->
+                    c.setNavigateParams(
+                      com.google.aetherux.protocol.NavigateParams.newBuilder()
+                        .setScreenId("/untrusted_alert")
+                    )
+                  },
+                )
+              )
+            }
+          )
+        }
+      val untrustedScreenBytes =
+        TestLinker.linkedRoot(
+          uiNode("untrusted_root", com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) {
+            it.addChildren(
+              uiNode("trigger_alert", com.google.aetherux.protocol.NodeType.NODE_TYPE_BUTTON) { btn
+                ->
+                btn.setTextValue("Show Alert")
+                btn.addActions(
+                  protoAction(
+                    "onTap",
+                    cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) { c ->
+                      c.setDialogParams(
+                        com.google.aetherux.protocol.DialogParams.newBuilder()
+                          .setDialogType(com.google.aetherux.protocol.DialogParams.DialogType.CONFIRM)
+                          .setTitle("Untrusted Confirm")
+                          .setMessage("Rendered after push")
+                      )
+                    },
+                  )
+                )
+              }
+            )
+          }
+        )
+      applyTestScreen(viewportState, stateStore, homeRoot)
+      val router = viewportState.getOrCreateEngine(stateStore, null).getRouter()
+      router.registerRoute(
+        "/untrusted_alert",
+        untrustedScreenBytes,
+        com.google.aetherux.render.AetherHostState.RouteTrust(
+          false,
+          emptyList(),
+          "/untrusted_alert",
+        ),
+      )
+
+      composeTestRule.setContent {
+        AetherHost(viewportState = viewportState, stateStore = stateStore, activePath = "/home")
+      }
+      composeTestRule.waitForIdle()
+
+      composeTestRule.onNode(hasText("Open Untrusted")).performClick()
+      composeTestRule.waitUntil(15_000) {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        viewportState.currentRoute == "/untrusted_alert"
+      }
+      composeTestRule.waitForIdle()
+
+      composeTestRule.onNode(hasText("Show Alert")).performClick()
+      composeTestRule.waitForIdle()
+
+      composeTestRule.onNode(hasText("Untrusted Confirm")).assertExists()
+      composeTestRule.onNode(hasText("Rendered after push")).assertExists()
+      composeTestRule.onNode(hasText("OK")).performClick()
+      composeTestRule.waitForIdle()
+      assertThat(viewportState.untrustedDialog.value).isNull()
+    } finally {
+      viewportState.close()
+      stateStore.close()
+    }
+  }
+
   @Test
   fun testProtoDialogTogglesTargetNodeVisibility() {
     val stateStore = StateStore()
