@@ -33,6 +33,7 @@
 // A hand-written codec for the handful of messages involved, rather than a
 // protobuf library, keeps the chunk a few KB.
 
+import {StateWriteSource} from '../constants';
 import {applyStateDeltaViaStatePlugin, isRpcAllowed} from './common';
 
 /** gRPC status codes this module produces itself. */
@@ -1213,10 +1214,11 @@ export async function executeGrpcAction(
       `malformed ActionResponse: ${e?.message || e}`,
     );
   }
+  const respOpts = {source: StateWriteSource.ServerResponse};
   if (decoded.stateDelta?.operations.length)
-    applyStateDeltaViaStatePlugin(decoded.stateDelta);
+    applyStateDeltaViaStatePlugin(decoded.stateDelta, respOpts);
   if (decoded.entities?.operations.length)
-    applyStateDeltaViaStatePlugin(decoded.entities);
+    applyStateDeltaViaStatePlugin(decoded.entities, respOpts);
   return decoded.hasResult ? decoded.result : undefined;
 }
 

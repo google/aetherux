@@ -52,7 +52,10 @@ interface MediaQueryWindow extends Omit<Window, 'Aether'> {
   Aether?: {
     ready?: boolean;
     sys?: Record<string, unknown>;
-    applyStateUpdate?: (delta: Record<string, unknown>) => void;
+    applyStateUpdate?: (
+      delta: Record<string, unknown>,
+      options?: {allowSys?: boolean},
+    ) => void;
   };
 }
 
@@ -74,7 +77,7 @@ interface MediaQueryWindow extends Omit<Window, 'Aether'> {
     const delta = pending;
     pending = null;
     try {
-      update.call(win.Aether, delta);
+      update.call(win.Aether, delta, {allowSys: true});
     } catch (_) {
       // A binding that throws is the binding's problem, and the runtime's own
       // expression handler reports it. Swallowing here keeps one bad

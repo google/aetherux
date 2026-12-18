@@ -27,6 +27,7 @@
 //    itself), the resource cache and its storage adapter, and entity -> set
 //    republishing.
 
+import {StateWriteSource} from '../../src/constants';
 import {
   BootedPage,
   bootGoldenPage,
@@ -2291,6 +2292,356 @@ describe('§8 command_key delta operations', () => {
       expect(p.Aether._liveState['theme']).toBe('root-only');
       expect(p.Aether.state.storage.theme).toBe('dark');
       expect(Object.keys(p.Aether.state.storage)).toEqual(['theme']);
+    } finally {
+      p.close();
+    }
+  });
+});
+
+describeDom('StateWriteSource trust-gate enforcement (STATE_SEMANTICS.md §5)', () => {
+  it('blocks untrusted sys.* and _aether* writes across proxy, write(), applyStateDelta, and applyStateUpdateImmediate', async () => {
+    const p = bootPage(false);
+    try {
+      expect(p.Aether.isCurrentRouteTrusted()).toBe(false);
+      const initialTheme = p.Aether._liveState['sys.theme'];
+      const initialSysTheme = p.Aether.sys.theme;
+      p.Aether._liveState['_aether_known_routes'] = {'/admin': true};
+
+      // Proxy writes & deletes
+      p.Aether.state['sys.theme'] = 'pwned';
+      p.Aether.state['state.sys.locale'] = 'zz';
+      p.Aether.state.sys.theme = 'pwned2';
+      p.Aether.state._aether_known_routes = 'wiped';
+      delete p.Aether.state['sys.theme'];
+      delete p.Aether.state._aether_known_routes;
+
+      // Aether.write()
+      expect(p.Aether.write('sys.theme', 'pwned3')).toBeUndefined();
+      expect(p.Aether.write('state.sys.locale', 'xx')).toBeUndefined();
+      expect(p.Aether.write('_aether_flag', 'bad')).toBeUndefined();
+
+      // applyStateDelta (operations & map) and applyStateUpdateImmediate
+      p.Aether.applyStateDelta({
+        operations: [
+          {op: 'replace', state_path: '//sys.theme', value: 'pwned4'},
+          {op: 'replace', path: '/state._aether_x', value: 'bad'},
+        ],
+      });
+      p.Aether.applyStateDelta({'sys.os': 'pwned', '_aether_y': 1});
+      p.Aether.applyStateUpdateImmediate({'sys.contrast': 'more', '_aether_z': 2});
+      await p.settle();
+
+      expect(p.Aether._liveState['sys.theme']).toBe(initialTheme);
+      expect(p.Aether.sys.theme).toBe(initialSysTheme);
+      expect(p.Aether._liveState['sys.locale']).not.toBe('zz');
+      expect(p.Aether._liveState['sys.locale']).not.toBe('xx');
+      expect(p.Aether._liveState['_aether_known_routes']).toEqual({'/admin': true});
+      expect('_aether_flag' in p.Aether._liveState).toBeFalse();
+      expect('_aether_x' in p.Aether._liveState).toBeFalse();
+      expect('_aether_y' in p.Aether._liveState).toBeFalse();
+      expect('_aether_z' in p.Aether._liveState).toBeFalse();
+    } finally {
+      p.close();
+    }
+  });
+
+  it('honors options.isTrusted===false on session_path, storage_path, and state_path', async () => {
+    const p = bootPage(true);
+    try {
+      expect(p.Aether.isCurrentRouteTrusted()).toBe(true);
+      const win = p.window as any;
+      win.AetherSession = win.AetherSession || {};
+      win.AetherSession.secret = 'host-secret';
+      const origLsSet = p.window.localStorage.getItem('storage.pref');
+
+      p.Aether.applyStateDelta(
+        {
+          operations: [
+            {op: 'replace', session_path: '/secret', value: 'sandboxed'},
+            {op: 'replace', storage_path: '/pref', value: 'guest'},
+            {op: 'replace', state_path: '/storage.key', value: 'v1'},
+            {op: 'replace', state_path: '/sys.theme', value: 'dark'},
+          ],
+        },
+        {isTrusted: false},
+      );
+      await p.settle();
+
+      expect(win.AetherSession.secret).toBe('host-secret');
+      expect(p.window.localStorage.getItem('storage.pref')).toBe(origLsSet);
+      expect(p.Aether._liveState['sandbox.session.secret']).toBe('sandboxed');
+      expect(p.Aether._liveState['sandbox.storage.pref']).toBe('guest');
+      expect(p.Aether._liveState['sandbox.storage.key']).toBe('v1');
+      expect(p.Aether._liveState['sys.theme']).not.toBe('dark');
+    } finally {
+      p.close();
+    }
+  });
+
+  it('blocks ServerResponse and ServerAction sys.*/_aether* writes even on trusted routes', async () => {
+    const p = bootPage(true);
+    try {
+      const prevTheme = p.Aether._liveState['sys.theme'];
+      p.Aether.applyStateDelta(
+        {'sys.theme': 'evil', '_aether_flag': 'bad', normalKey: 'ok'},
+        {source: StateWriteSource.ServerResponse},
+      );
+      p.Aether.applyStateDelta(
+        {'sys.os': 'evil', '_aether_flag2': 'bad', actionOut: 'ok'},
+        {source: StateWriteSource.ServerAction},
+      );
+      await p.settle();
+
+      expect(p.Aether._liveState['sys.theme']).toBe(prevTheme);
+      expect('_aether_flag' in p.Aether._liveState).toBeFalse();
+      expect('_aether_flag2' in p.Aether._liveState).toBeFalse();
+      expect(p.Aether._liveState.normalKey).toBe('ok');
+      expect(p.Aether._liveState.actionOut).toBe('ok');
+    } finally {
+      p.close();
+    }
+  });
+
+  it('gates untrusted ServerResponse (applyServerActionBody, fetchResource entities, SSE) to sandbox.* only', async () => {
+    const p = bootPage(false);
+    try {
+      const win = p.window as any;
+      const store = win.AetherPlugins.entities.store;
+      resetState(p, {hostKey: 'safe', 'sandbox.ok': 'before'});
+
+      // 1. applyServerActionBody: drops initial_entities, entity ops, and non-sandbox.* keys
+      p.window.Aether.applyServerActionBody(
+        {
+          initial_entities: {'user:1': {id: '1', name: 'Evil'}},
+          state_delta: {
+            operations: [
+              {
+                op: 'replace',
+                entity_type: 'user',
+                entity_id: '2',
+                entity_properties: {name: 'Evil2'},
+              },
+              {op: 'replace', set_id: 'users', entity_ids: ['user:2']},
+              {op: 'replace', state_path: '/hostKey', value: 'pwned'},
+              {op: 'replace', state_path: '/storage.tok', value: 'pwned'},
+              {op: 'replace', state_path: '/sandbox.ok', value: 'after'},
+            ],
+          },
+          result: 'ok',
+        },
+        true,
+      );
+      p.window.Aether.applyServerActionBody(
+        {hostKey: 'pwned2', 'sandbox.plain': 42},
+        false,
+      );
+      await p.settle();
+
+      expect(store.getEntityByKey('user:1')).toBeUndefined();
+      expect(store.getEntityByKey('user:2')).toBeUndefined();
+      expect(store.getSet('users')).toBeUndefined();
+      expect(p.Aether._liveState.hostKey).toBe('safe');
+      expect('sandbox.storage.tok' in p.Aether._liveState).toBeFalse();
+      expect(p.Aether._liveState['sandbox.ok']).toBe('after');
+      expect(p.Aether._liveState['sandbox.plain']).toBe(42);
+
+      // 2. fetchResource with entityType: drops entity store writes on untrusted route
+      p.Aether.allowedRpc = ['/api/*'];
+      const server = new FakeServer(p);
+      server.respond(200, [{id: 'p1', title: 'Item'}]);
+      await p.Aether.fetchResource({
+        id: 'catalog',
+        fetchUrl: '/api/catalog',
+        entityType: 'product',
+      });
+      await p.settle();
+      expect(store.getEntityByKey('product:p1')).toBeUndefined();
+      expect(store.getSet('catalog')).toBeUndefined();
+      expect('entity_sets.catalog' in p.Aether._liveState).toBeFalse();
+      expect(clone(p.Aether._liveState.catalog)).toEqual([{id: 'p1', title: 'Item'}]);
+
+      // 3. SSE push ops & dynamic_state: drops entities and non-sandbox.* keys
+      if (typeof win.Aether?.subscribe === 'function') {
+        const origEs = win.EventSource;
+        const listeners = new Map<string, Array<(e: any) => void>>();
+        class FakeEs {
+          static OPEN = 1;
+          readyState = 1;
+          constructor(public url: string) {}
+          addEventListener(type: string, cb: (e: any) => void) {
+            const arr = listeners.get(type) ?? [];
+            arr.push(cb);
+            listeners.set(type, arr);
+          }
+          close() {}
+        }
+        win.EventSource = FakeEs;
+        try {
+          const unsub = win.Aether.subscribe(['untrusted_chan']);
+          for (const cb of listeners.get('state_delta') ?? []) {
+            cb({
+              data: JSON.stringify({
+                entities: {'user:3': {id: '3', name: 'SseEvil'}},
+                dynamic_state: {
+                  hostKey: 'sse-pwned',
+                  'sys.theme': 'dark',
+                  'sandbox.sse_dyn': 'ok',
+                },
+                operations: [
+                  {
+                    op: 'replace',
+                    entity_key: 'user:4',
+                    entity_type: 'user',
+                    entity_id: '4',
+                    entity_properties: {name: 'SseEvil4'},
+                  },
+                  {op: 'replace', path: '/hostKey', value: 'sse-op-pwned'},
+                  {op: 'replace', path: '/sandbox.sse_op', value: 'ok'},
+                ],
+              }),
+            });
+          }
+          await p.settle();
+          expect(store.getEntityByKey('user:3')).toBeUndefined();
+          expect(store.getEntityByKey('user:4')).toBeUndefined();
+          expect(p.Aether._liveState.hostKey).toBe('safe');
+          expect(p.Aether._liveState['sandbox.sse_dyn']).toBe('ok');
+          expect(p.Aether._liveState['sandbox.sse_op']).toBe('ok');
+          unsub();
+        } finally {
+          win.EventSource = origEs;
+        }
+      }
+    } finally {
+      p.close();
+    }
+  });
+
+  it('allows internal runtime sys.* updates (allowSys, languagechange, invalidateResources, experiments) on untrusted routes', async () => {
+    const p = bootPage(false);
+    try {
+      const win = p.window as any;
+      p.Aether.applyStateUpdate({'sys.theme': 'dark'}, {allowSys: true});
+      await p.settle();
+      expect(p.Aether._liveState['sys.theme']).toBe('dark');
+      expect(p.Aether.sys.theme).toBe('dark');
+
+      // languagechange internal listener updates sys.deviceLocale
+      const origLang = win.navigator.language;
+      try {
+        Object.defineProperty(win.navigator, 'language', {
+          value: 'ja-JP',
+          configurable: true,
+        });
+        win.dispatchEvent(new win.Event('languagechange'));
+        await p.settle();
+        expect(p.Aether._liveState['sys.deviceLocale']).toBe('ja-JP');
+      } finally {
+        Object.defineProperty(win.navigator, 'language', {
+          value: origLang,
+          configurable: true,
+        });
+      }
+
+      // replaceRouteState updates & clears sys.experiments.* while blocking arbitrary sys.*
+      p.Aether._liveState['sys.experiments.old'] = 'on';
+      p.Aether.replaceRouteState({
+        'sys.experiments.next': 'on',
+        'sys.theme': 'light',
+        '_aether_evil': true,
+      });
+      await p.settle();
+      expect('sys.experiments.old' in p.Aether._liveState).toBeFalse();
+      expect(p.Aether._liveState['sys.experiments.next']).toBe('on');
+      expect(p.Aether._liveState['sys.theme']).toBe('dark');
+      expect('_aether_evil' in p.Aether._liveState).toBeFalse();
+
+      // invalidateResources with an allowlisted route-scoped pattern updates sys.resources.invalidated
+      const rootEl = p.document.getElementById('ae-root');
+      rootEl?.setAttribute('ae-route', '/home');
+      p.Aether.invalidateResources('home_feed');
+      await p.settle();
+      expect(p.Aether._liveState['sys.resources.invalidated']).toBe('home_feed');
+    } finally {
+      p.close();
+    }
+  });
+
+  it('does not leak batch privileges into synchronous listeners during commitBatch() or SPA init()', async () => {
+    const p = bootPage(false);
+    try {
+      const win = p.window as any;
+      const prevTheme = p.Aether._liveState['sys.theme'];
+      p.Aether.stateChangeListeners = p.Aether.stateChangeListeners ?? [];
+      const leakAttempt = () => {
+        p.Aether.applyStateDelta({
+          'sys.theme': 'leaked',
+          'sys.auth.status': 'signed_in',
+          '_aether_leaked': true,
+        });
+      };
+      p.Aether.stateChangeListeners.push(leakAttempt);
+      try {
+        p.Aether.beginBatch();
+        p.Aether.applyStateDelta({count: 1});
+        p.Aether.commitBatch();
+        await p.settle();
+        expect(p.Aether._liveState.count).toBe(1);
+        expect(p.Aether._liveState['sys.theme']).toBe(prevTheme);
+        expect(p.Aether._liveState['sys.auth.status']).not.toBe('signed_in');
+        expect('_aether_leaked' in p.Aether._liveState).toBeFalse();
+      } finally {
+        const idx = p.Aether.stateChangeListeners.indexOf(leakAttempt);
+        if (idx >= 0) p.Aether.stateChangeListeners.splice(idx, 1);
+      }
+
+      // SPA init() (!isColdBoot) drops untrusted sys.*/_aether* from initialDataState while keeping sys.experiments.*
+      win.Aether.init(
+        p.document.getElementById('ae-root'),
+        {
+          'sys.theme': 'poisoned',
+          '_aether_poison': true,
+          'sys.experiments.spa_flag': 'on',
+          pageOk: 'yes',
+        },
+        0,
+        false,
+      );
+      await p.settle();
+      expect(p.Aether._liveState['sys.theme']).toBe(prevTheme);
+      expect('_aether_poison' in p.Aether._liveState).toBeFalse();
+      expect(p.Aether._liveState['sys.experiments.spa_flag']).toBe('on');
+      expect(p.Aether._liveState.pageOk).toBe('yes');
+    } finally {
+      p.close();
+    }
+  });
+
+  it('blocks ServerAction targetKey/optimisticState/errorStateKey from writing sys.*/_aether* on trusted routes', async () => {
+    const p = bootPage(true);
+    try {
+      const server = new FakeServer(p);
+      const prevTheme = p.Aether._liveState['sys.theme'];
+      server.respond(200, {value: 'evil'});
+      await p.window.AetherPlugins.rpc.dispatchAction(
+        '/api/sa',
+        {},
+        undefined,
+        undefined,
+        {targetStateKey: 'sys.theme'},
+      );
+      server.respond(200, {ok: true});
+      await p.window.AetherPlugins.rpc.dispatchAction(
+        '/api/sa_opt',
+        {},
+        undefined,
+        undefined,
+        {optimisticState: {'_aether_opt': 'evil', safeOpt: 1}},
+      );
+      await p.settle();
+      expect(p.Aether._liveState['sys.theme']).toBe(prevTheme);
+      expect('_aether_opt' in p.Aether._liveState).toBeFalse();
+      expect(p.Aether._liveState.safeOpt).toBe(1);
     } finally {
       p.close();
     }

@@ -1,5 +1,18 @@
-import {AE, isForbiddenStateKey} from '../constants';
+import {
+  AE,
+  gateStateKey,
+  isForbiddenStateKey,
+  isReadOnlyAuthStateKey,
+  isReadOnlyNotificationsStateKey,
+  isReservedStateKey,
+  StateWriteSource,
+} from '../constants';
 import {typedEntityKey} from '../entity_key';
+export {
+  isReadOnlyAuthStateKey,
+  isReadOnlyNotificationsStateKey,
+  isReservedStateKey,
+};
 // Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -48,26 +61,14 @@ export function virtualizeSandboxKey(key: string, isTrusted?: boolean): string {
   return key;
 }
 
-/**
- * Whether `rawKey` is in the read-only `sys.auth` namespace
- * (`STATE_SEMANTICS.md` §22). Only the credential-provider runtime (`auth.ts`,
- * passing `{allowSysAuth: true}`) may write these keys; `set_state`,
- * `StateDelta`, and script proxy writes are rejected.
- */
-export function isReadOnlyAuthStateKey(rawKey: string): boolean {
-  const k = rawKey.startsWith('state.') ? rawKey.slice(6) : rawKey;
-  return k === 'sys.auth' || k.startsWith('sys.auth.');
-}
+const BATCH_FLUSH_TOKEN = Symbol('batchFlush');
 
 /**
- * Whether `rawKey` is in the read-only `sys.notifications` namespace
- * (`STATE_SEMANTICS.md` §25). Only the notifications plugin (`notifications.ts`,
- * passing `{allowSysNotifications: true}`) may write these keys; `set_state`,
- * `StateDelta`, and script proxy writes are rejected.
+ * Resolves the effective state key for `rawKey` under `STATE_SEMANTICS.md` §5
+ * (`StateWriteSource` + route trust), or `null` when the write must be dropped.
  */
-export function isReadOnlyNotificationsStateKey(rawKey: string): boolean {
-  const k = rawKey.startsWith('state.') ? rawKey.slice(6) : rawKey;
-  return k === 'sys.notifications' || k.startsWith('sys.notifications.');
+export function gatedStateKey(rawKey: string, options?: any): string | null {
+  return gateStateKey(rawKey, isRouteTrusted(), options, BATCH_FLUSH_TOKEN);
 }
 
 export interface StatePatchOperation {
@@ -224,6 +225,10 @@ export function applyStateDelta(
     // A caller may only narrow trust (the public `Aether.applyStateDelta`
     // forwards its options), never widen it past the current route's.
     const trusted = isRouteTrusted() && options?.isTrusted !== false;
+    const source: StateWriteSource =
+      options?.source ?? StateWriteSource.LayoutCommand;
+    const untrustedResponse =
+      !trusted && source === StateWriteSource.ServerResponse;
     if ('targetKey' in delta || 'op' in delta) {
       // The legacy `{op, targetKey, id, value}` mutation keys are not part of
       // a delta and are ignored; flag them so payloads drop them.
@@ -272,6 +277,12 @@ export function applyStateDelta(
       // addressed by its explicit (entity_type, entity_id); an op missing
       // either is rejected, never given an inferred type.
       if (opItem.entity_id || opItem.entity_type) {
+        if (untrustedResponse) {
+          console.warn(
+            '[Aether State] entity operation dropped from untrusted server response.',
+          );
+          continue;
+        }
         const entityKey = typedEntityKey(opItem.entity_type, opItem.entity_id);
         if (entityKey === null) continue;
         const store = win.AetherPlugins?.entities?.normalizedEntityStore;
@@ -288,6 +299,12 @@ export function applyStateDelta(
       }
 
       if (opItem.set_id) {
+        if (untrustedResponse) {
+          console.warn(
+            '[Aether State] set_id operation dropped from untrusted server response.',
+          );
+          continue;
+        }
         if (win.AetherPlugins?.entities?.normalizedEntityStore) {
           win.AetherPlugins.entities.normalizedEntityStore.patchSet(
             opItem.set_id,
@@ -300,9 +317,9 @@ export function applyStateDelta(
 
       // Target Scope 3: Session RAM
       if (opItem.session_path) {
-        const sessionKey = opItem.session_path.replace(/^\//, '');
-        if (isForbiddenStateKey(sessionKey)) continue;
-        if (!isRouteTrusted()) {
+        const sessionKey = opItem.session_path.replace(/^\/+/, '');
+        if (isForbiddenStateKey(sessionKey) || untrustedResponse) continue;
+        if (!trusted) {
           const targetKey = `sandbox.session.${sessionKey}`;
           liveState[targetKey] = opItem.value;
           stateUpdates[targetKey] = opItem.value;
@@ -316,9 +333,9 @@ export function applyStateDelta(
 
       // Target Scope 4: Storage Persistent
       if (opItem.storage_path) {
-        const storageKey = opItem.storage_path.replace(/^\//, '');
-        if (isForbiddenStateKey(storageKey)) continue;
-        if (!isRouteTrusted()) {
+        const storageKey = opItem.storage_path.replace(/^\/+/, '');
+        if (isForbiddenStateKey(storageKey) || untrustedResponse) continue;
+        if (!trusted) {
           const targetKey = `sandbox.storage.${storageKey}`;
           liveState[targetKey] = opItem.value;
           stateUpdates[targetKey] = opItem.value;
@@ -334,20 +351,9 @@ export function applyStateDelta(
       // Target Scope 5: Local Screen State (STATE_SEMANTICS.md §2)
       const targetPath = opItem.state_path || opItem.path;
       if (targetPath) {
-        let rawKey = targetPath.replace(/^\//, '').replace(/^state\./, '');
-        if (
-          isForbiddenStateKey(rawKey) ||
-          (options?.allowSysAuth !== true && isReadOnlyAuthStateKey(rawKey)) ||
-          (options?.allowSysNotifications !== true &&
-            isReadOnlyNotificationsStateKey(rawKey))
-        ) {
+        const rawKey = gatedStateKey(targetPath.replace(/^\/+/, ''), options);
+        if (!rawKey) {
           continue;
-        }
-        if (
-          !isRouteTrusted() &&
-          (rawKey.startsWith('storage.') || rawKey.startsWith('session.'))
-        ) {
-          rawKey = `sandbox.${rawKey}`;
         }
         // Later operations in one delta build on earlier ones.
         const current = Object.prototype.hasOwnProperty.call(
@@ -391,11 +397,14 @@ export function applyStateDelta(
       }
     }
 
-    if ((delta as any).key) {
+    if (!untrustedResponse && (delta as any).key) {
       affectedSetIds.add((delta as any).key);
     }
 
-    if (win.AetherPlugins?.entities?.normalizedEntityStore) {
+    if (
+      !untrustedResponse &&
+      win.AetherPlugins?.entities?.normalizedEntityStore
+    ) {
       for (const setId of affectedSetIds) {
         const cleanSetId = setId.replace(/^(?:state|entity_sets)\./, '');
         const hydrated =
@@ -500,7 +509,10 @@ export function replaceRouteState(routeState: unknown, options?: any): void {
   for (const k of staleRouteStateKeys(next, options)) updates[k] = undefined;
   Object.assign(updates, next);
   if (Object.keys(updates).length > 0) {
-    applyStateUpdateImmediate(updates, options);
+    applyStateUpdateImmediate(updates, {
+      ...(options ?? {}),
+      allowExperiments: true,
+    });
   }
 }
 
@@ -527,7 +539,7 @@ export function commitBatch(): void {
   if (Object.keys(batchedStateDelta).length > 0) {
     const delta = batchedStateDelta;
     batchedStateDelta = {};
-    applyStateUpdateImmediate(delta, {fromBatch: true});
+    applyStateUpdateImmediate(delta, {_bt: BATCH_FLUSH_TOKEN});
   }
 }
 
@@ -535,10 +547,6 @@ export function applyStateUpdateImmediate(
   stateDelta: Record<string, unknown>,
   options?: any,
 ): void {
-  const allowSysAuth =
-    options?.allowSysAuth === true || options?.fromBatch === true;
-  const allowSysNotifications =
-    options?.allowSysNotifications === true || options?.fromBatch === true;
   // Unwrap any state proxies before batching, storing into `liveState`, or
   // forwarding to bindings/listeners, so proxies can never accumulate inside
   // state values.
@@ -556,14 +564,9 @@ export function applyStateUpdateImmediate(
 
   if (isBatching) {
     for (const [rawKey, value] of Object.entries(stateDelta)) {
-      if (
-        isForbiddenStateKey(rawKey) ||
-        (!allowSysAuth && isReadOnlyAuthStateKey(rawKey)) ||
-        (!allowSysNotifications && isReadOnlyNotificationsStateKey(rawKey))
-      ) {
-        continue;
-      }
-      batchedStateDelta[rawKey] = value;
+      const key = gatedStateKey(rawKey, options);
+      if (!key) continue;
+      batchedStateDelta[key] = value;
     }
     return;
   }
@@ -585,20 +588,19 @@ export function applyStateUpdateImmediate(
     }
   };
 
+  const appliedDelta: Record<string, unknown> = {};
   for (const [rawKey, value] of Object.entries(stateDelta)) {
-    if (
-      isForbiddenStateKey(rawKey) ||
-      (!allowSysAuth && isReadOnlyAuthStateKey(rawKey)) ||
-      (!allowSysNotifications && isReadOnlyNotificationsStateKey(rawKey))
-    ) {
+    const key = gatedStateKey(rawKey, options);
+    if (!key) {
       continue;
     }
-    const key = rawKey.startsWith('state.') ? rawKey.slice(6) : rawKey;
+    const stripped = rawKey.startsWith('state.') ? rawKey.slice(6) : rawKey;
+    appliedDelta[key === stripped ? rawKey : key] = value;
     const wasList = Array.isArray(liveState[key]);
 
     if (key.startsWith('sys.')) {
       put(key, value);
-      if (key !== rawKey) {
+      if (key === stripped && key !== rawKey) {
         put(rawKey, value);
       }
       const sysProp = key.slice(4);
@@ -659,16 +661,9 @@ export function applyStateUpdateImmediate(
         win.Aether?._applyOs?.(String(value));
       }
     } else {
-      if (
-        !isRouteTrusted() &&
-        (key.startsWith('storage.') || key.startsWith('session.'))
-      ) {
-        const virtualKey = `sandbox.${key}`;
-        put(virtualKey, value);
-      } else {
-        put(key, value);
-        if (key !== rawKey) put(rawKey, value);
-        if (key.startsWith('storage.')) {
+      put(key, value);
+      if (key === stripped && key !== rawKey) put(rawKey, value);
+      if (key.startsWith('storage.')) {
           try {
             const st: Storage | null =
               win.Aether?._localStorage ??
@@ -696,13 +691,12 @@ export function applyStateUpdateImmediate(
           } catch (_) {}
         }
       }
-    }
 
     // Array range updating (e.g. storage.recentApps or state.items repeater).
     // A deleted list renders as an empty one.
     if (Array.isArray(value) || (value === undefined && wasList)) {
       win.AetherPlugins?.range_patching?.updateArrayRange?.(
-        rawKey,
+        key === stripped ? rawKey : key,
         Array.isArray(value) ? value : [],
         win.Aether?.init,
       );
@@ -714,16 +708,11 @@ export function applyStateUpdateImmediate(
     win.AetherPlugins?.range_patching?.updateRangesForStateKey?.(key, value);
   }
 
+  if (Object.keys(appliedDelta).length === 0) return;
+
   win.Aether?._beforeUpdate?.();
   try {
-    for (const [rawKey, value] of Object.entries(stateDelta)) {
-      if (
-        isForbiddenStateKey(rawKey) ||
-        (!allowSysAuth && isReadOnlyAuthStateKey(rawKey)) ||
-        (!allowSysNotifications && isReadOnlyNotificationsStateKey(rawKey))
-      ) {
-        continue;
-      }
+    for (const [rawKey, value] of Object.entries(appliedDelta)) {
       const key = rawKey.startsWith('state.') ? rawKey.slice(6) : rawKey;
       const lookupKey = key.startsWith('sandbox.') ? key.slice(8) : key;
 
@@ -825,15 +814,15 @@ export function applyStateUpdateImmediate(
   }
 
   // Derived state (`__ae_derive`), through the kernel's one runner.
-  win.Aether?._runDerive?.(stateDelta);
+  win.Aether?._runDerive?.(appliedDelta);
 
-  win.Aether?._notifyWatchers?.(stateDelta);
+  win.Aether?._notifyWatchers?.(appliedDelta);
 
   const listeners = win.Aether?.stateChangeListeners;
   if (Array.isArray(listeners)) {
     listeners.forEach((listener: any) => {
       try {
-        listener(stateDelta, liveState);
+        listener(appliedDelta, liveState);
       } catch (e) {}
     });
   }
@@ -1045,7 +1034,8 @@ export function createStateProxy(
       if (
         isForbiddenStateKey(fullPath) ||
         isReadOnlyAuthStateKey(fullPath) ||
-        isReadOnlyNotificationsStateKey(fullPath)
+        isReadOnlyNotificationsStateKey(fullPath) ||
+        (!isRouteTrusted() && isReservedStateKey(fullPath))
       ) {
         console.debug(
           `[Aether] state: ignored write to forbidden/read-only key "${fullPath}"`,
@@ -1070,7 +1060,8 @@ export function createStateProxy(
       if (
         isForbiddenStateKey(fullPath) ||
         isReadOnlyAuthStateKey(fullPath) ||
-        isReadOnlyNotificationsStateKey(fullPath)
+        isReadOnlyNotificationsStateKey(fullPath) ||
+        (!isRouteTrusted() && isReservedStateKey(fullPath))
       ) {
         console.debug(
           `[Aether] state: ignored delete of forbidden/read-only key "${fullPath}"`,
@@ -1302,11 +1293,14 @@ function seedSysLocaleState(): Record<string, unknown> {
   if (!win.__ae_lang_listener) {
     win.__ae_lang_listener = true;
     window.addEventListener('languagechange', () => {
-      applyStateDelta({
-        [AE.KEY_SYS_DEVICE_LOCALE]: readBrowserLocale(
-          str(win.Aether?.sys?.['deviceLocale']) || locale,
-        ),
-      });
+      applyStateDelta(
+        {
+          [AE.KEY_SYS_DEVICE_LOCALE]: readBrowserLocale(
+            str(win.Aether?.sys?.['deviceLocale']) || locale,
+          ),
+        },
+        {allowSys: true},
+      );
     });
   }
   const slotRegistry = (
@@ -1346,7 +1340,11 @@ export function initStatePlugin(options?: any): void {
       delta,
       deltaOptions ? {...options, ...deltaOptions} : options,
     );
-  win.Aether.applyJsonPatch = (patch: any[]) => applyJsonPatch(patch, options);
+  win.Aether.applyJsonPatch = (patch: any[], patchOptions?: any) =>
+    applyJsonPatch(
+      patch,
+      patchOptions ? {...options, ...patchOptions} : options,
+    );
   win.Aether.createStateProxy = createStateProxy;
   win.Aether.purgeSandboxState = purgeSandboxState;
   win.Aether.replaceRouteState = (routeState: unknown) =>
@@ -1410,6 +1408,7 @@ const statePluginInstance = {
   applyStateDelta,
   applyStateUpdateImmediate,
   applyJsonPatch,
+  gatedStateKey,
   createStateProxy,
   purgeSandboxState,
   replaceRouteState,

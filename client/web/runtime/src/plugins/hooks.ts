@@ -95,14 +95,20 @@ export function initHooks(_ctx?: any): void {
       colorScheme: t,
       setTheme: (val: string) => {
         if (Aether.state) Aether.state[AE.KEY_SYS_THEME] = val;
-        if (Aether.sys) {
+        const trusted =
+          typeof Aether.isCurrentRouteTrusted !== 'function' ||
+          Aether.isCurrentRouteTrusted();
+        if (trusted && Aether.sys) {
           Aether.sys.theme = val;
           Aether.sys.colorScheme = val;
         }
       },
       setColorScheme: (val: string) => {
         if (Aether.state) Aether.state[AE.KEY_SYS_THEME] = val;
-        if (Aether.sys) {
+        const trusted =
+          typeof Aether.isCurrentRouteTrusted !== 'function' ||
+          Aether.isCurrentRouteTrusted();
+        if (trusted && Aether.sys) {
           Aether.sys.theme = val;
           Aether.sys.colorScheme = val;
         }

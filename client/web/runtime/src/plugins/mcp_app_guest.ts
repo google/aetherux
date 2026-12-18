@@ -590,7 +590,11 @@ export class McpAppGuest {
       aether?.applyStateUpdateImmediate ?? aether?.applyStateUpdate ?? null;
     if (typeof apply === 'function') {
       try {
-        apply.call(aether, delta);
+        (apply as (d: Record<string, unknown>, o?: unknown) => void).call(
+          aether,
+          delta,
+          {allowSys: true},
+        );
       } catch (err) {
         console.warn('[Aether MCP App] state update failed:', err);
       }

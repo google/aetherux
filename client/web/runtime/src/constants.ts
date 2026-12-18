@@ -58,6 +58,100 @@ export function isForbiddenStateKey(key: unknown): boolean {
   return typeof key === 'string' && FORBIDDEN_KEY_RX.test(key);
 }
 
+/** Internal write source for `STATE_SEMANTICS.md` §5 state-key gating. */
+export const enum StateWriteSource {
+  LayoutCommand = 0,
+  ServerAction = 1,
+  ServerResponse = 2,
+}
+
+const RESERVED_KEY_RX = /^(?:sys(?:\.|$)|_aether)/;
+const AUTH_KEY_RX = /^sys\.auth(?:\.|$)/;
+const NOTIF_KEY_RX = /^sys\.notifications(?:\.|$)/;
+
+export function stripStatePrefix(rawKey: string): string {
+  return rawKey.startsWith('state.') ? rawKey.slice(6) : rawKey;
+}
+
+export function isReservedStateKey(rawKey: string): boolean {
+  return RESERVED_KEY_RX.test(stripStatePrefix(rawKey));
+}
+
+export function isReadOnlyAuthStateKey(rawKey: string): boolean {
+  return AUTH_KEY_RX.test(stripStatePrefix(rawKey));
+}
+
+export function isReadOnlyNotificationsStateKey(rawKey: string): boolean {
+  return NOTIF_KEY_RX.test(stripStatePrefix(rawKey));
+}
+
+/**
+ * Copies own entries into `target`, dropping forbidden keys and (when `initial`
+ * is true) auth/notification keys plus untrusted reserved keys other than
+ * `sys.experiments.*`.
+ */
+export function assignState(
+  target: Record<string, any>,
+  source: Record<string, unknown>,
+  initial?: boolean,
+  routeTrusted?: boolean,
+): void {
+  const untrusted = initial && !routeTrusted;
+  for (const [key, value] of Object.entries(source)) {
+    const k = stripStatePrefix(key);
+    if (isForbiddenStateKey(key) || isForbiddenStateKey(k)) continue;
+    if (
+      initial &&
+      RESERVED_KEY_RX.test(k) &&
+      (AUTH_KEY_RX.test(k) ||
+        NOTIF_KEY_RX.test(k) ||
+        (untrusted && !k.startsWith('sys.experiments.')))
+    ) {
+      continue;
+    }
+    target[key] = value;
+  }
+}
+
+/**
+ * Resolves the effective state key for `rawKey` under `STATE_SEMANTICS.md` §5
+ * (`StateWriteSource` + route trust), or `null` when the write must be dropped.
+ */
+export function gateStateKey(
+  rawKey: string,
+  routeTrusted: boolean,
+  options?: any,
+  batchToken?: symbol,
+): string | null {
+  const k = stripStatePrefix(rawKey);
+  if (!k || isForbiddenStateKey(k) || isForbiddenStateKey(rawKey)) return null;
+  const trusted = routeTrusted && options?.isTrusted !== false;
+  const src: StateWriteSource =
+    options?.source ?? StateWriteSource.LayoutCommand;
+  if (RESERVED_KEY_RX.test(k)) {
+    if (batchToken !== undefined && options?._bt === batchToken) return k;
+    if (AUTH_KEY_RX.test(k)) return options?.allowSysAuth === true ? k : null;
+    if (NOTIF_KEY_RX.test(k)) {
+      return options?.allowSysNotifications === true ? k : null;
+    }
+    const priv =
+      (options?.allowSys === true && src !== StateWriteSource.ServerResponse) ||
+      (options?.allowExperiments === true && k.startsWith('sys.experiments.'));
+    return priv || (trusted && src === StateWriteSource.LayoutCommand)
+      ? k
+      : null;
+  }
+  if (!trusted) {
+    if (src === StateWriteSource.ServerResponse) {
+      return k.startsWith(AE.SECURITY_SANDBOX_PREFIX) ? k : null;
+    }
+    if (k.startsWith('storage.') || k.startsWith('session.')) {
+      return AE.SECURITY_SANDBOX_PREFIX + k;
+    }
+  }
+  return k;
+}
+
 // Shared by the sandbox plugin (plugins/sandbox.ts, the host side) and the
 // sandbox frame's runner (sandbox_runner.ts, a separate script), so both read
 // one definition.

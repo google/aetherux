@@ -952,12 +952,15 @@ export function isRouteBlocked(
  * point is reassigned during boot, and a plugin forwarding to it while also
  * owning it (rpc used to) calls itself forever.
  */
-export function applyStateDeltaViaStatePlugin(delta: unknown): void {
+export function applyStateDeltaViaStatePlugin(
+  delta: unknown,
+  options?: unknown,
+): void {
   const win = typeof window !== 'undefined' ? (window as any) : null;
   if (!win || !delta || typeof delta !== 'object') return;
   const statePlugin = win.AetherPlugins?.state;
   if (typeof statePlugin?.applyStateDelta === 'function') {
-    statePlugin.applyStateDelta(delta);
+    statePlugin.applyStateDelta(delta, options);
   } else if ('operations' in delta || 'stateDelta' in delta) {
     // Only the state plugin applies `StateDelta` operations; the kernel would
     // store them under a literal `operations` key.
@@ -965,8 +968,22 @@ export function applyStateDeltaViaStatePlugin(delta: unknown): void {
       '[Aether] A StateDelta was dropped: enable `web.plugins.state` in aether_app_config.json.',
     );
   } else if (typeof win.Aether?.applyStateDelta === 'function') {
-    win.Aether.applyStateDelta(delta);
+    win.Aether.applyStateDelta(delta, options);
   }
+}
+
+/** Whether the active runtime route is trusted, failing closed when unset. */
+export function isRuntimeRouteTrusted(win?: any): boolean {
+  const w =
+    win === undefined
+      ? typeof window !== 'undefined'
+        ? (window as any)
+        : null
+      : win;
+  if (typeof w?.Aether?.isCurrentRouteTrusted === 'function') {
+    return w.Aether.isCurrentRouteTrusted() === true;
+  }
+  return w?.[AE.ID_SYSTEM]?.is_trusted === true;
 }
 
 /**

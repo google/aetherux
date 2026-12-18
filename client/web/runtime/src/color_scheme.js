@@ -121,7 +121,7 @@ if (
       // mirror (data-theme, color-scheme, the theme-* classes and
       // Aether.sys.theme).
       if (window.Aether?.applyStateUpdate) {
-        window.Aether.applyStateUpdate({'sys.theme': nth});
+        window.Aether.applyStateUpdate({'sys.theme': nth}, {allowSys: true});
         if (window.Aether._applyTheme) return;
       }
       e.classList.toggle('theme-dark', isD);
@@ -144,7 +144,7 @@ if (
       var v = ev.matches ? 'more' : 'normal';
       e.setAttribute('data-contrast', v);
       if (window.Aether?.applyStateUpdate) {
-        window.Aether.applyStateUpdate({'sys.contrast': v});
+        window.Aether.applyStateUpdate({'sys.contrast': v}, {allowSys: true});
       }
     });
   }
