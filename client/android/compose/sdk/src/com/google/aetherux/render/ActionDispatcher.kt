@@ -1282,8 +1282,10 @@ private suspend fun executeServerAction(
         )
       if (outcome.grpcStatus != GRPC_STATUS_OK) {
         Log.w("gRPC server action failed with status ${outcome.grpcStatus}")
+        val isGuest = McpAppGuestRegistry.isGuest(stateStore)
         val isAuthAction =
-          endpointAuth > 1 || (Auth.policy.enabled && endpointAuth != 1 && !inSession)
+          !isGuest &&
+            (endpointAuth > 1 || (Auth.policy.enabled && endpointAuth != 1 && !inSession))
         if (outcome.grpcStatus == 16 && isAuthAction) {
           // §22 rule 6: without a provider `sys.auth.status` stays "unknown".
           if (Auth.hasProvider()) {
@@ -1594,8 +1596,8 @@ internal fun networkErrorKind(e: Throwable): String =
 /**
  * Makes one gRPC server-action call and applies its response, returning the outcome; a non-OK
  * status has applied nothing. Uses the host's [Grpc.transport] when one is registered, else the
- * built-in gRPC-Web transport ([executeGrpcWebCall]). A session's route ([inSession]) always uses
- * gRPC-Web: the host's channel carries the host's credentials.
+ * built-in gRPC-Web transport ([executeGrpcWebCall]). A session's route ([inSession]) and an MCP
+ * App guest always use gRPC-Web: the host's channel carries the host's credentials.
  */
 private suspend fun executeGrpcCall(
   framedRequest: ByteArray,
@@ -1642,6 +1644,7 @@ private suspend fun executeGrpcCall(
   fun withCredential(credential: Credential?): Map<String, String> =
     if (credential == null) baseMetadata
     else baseMetadata + credential.headers.mapKeys { it.key.lowercase() }
+  val isolatedSession = inSession || isGuest
   val first =
     executeGrpcAttempt(
       framedRequest,
@@ -1651,7 +1654,8 @@ private suspend fun executeGrpcCall(
       configuredBaseUrl,
       timeoutMs,
       isTrusted,
-      inSession,
+      isolatedSession,
+      isGuest,
       targetKey,
       targetBinding,
       stateStore,
@@ -1666,7 +1670,8 @@ private suspend fun executeGrpcCall(
     configuredBaseUrl,
     timeoutMs,
     isTrusted,
-    inSession,
+    isolatedSession,
+    isGuest,
     targetKey,
     targetBinding,
     stateStore,
@@ -1683,11 +1688,12 @@ private suspend fun executeGrpcAttempt(
   timeoutMs: Int,
   isTrusted: Boolean,
   inSession: Boolean,
+  isGuest: Boolean,
   targetKey: String,
   targetBinding: String,
   stateStore: StateStore,
 ): GrpcActionOutcome {
-  val host = if (inSession) null else Grpc.transport
+  val host = if (inSession || isGuest) null else Grpc.transport
   if (host == null) {
     return executeGrpcWebCall(
       framedRequest,
@@ -1697,6 +1703,7 @@ private suspend fun executeGrpcAttempt(
       configuredBaseUrl,
       timeoutMs,
       isTrusted,
+      isGuest,
       targetKey,
       targetBinding,
       stateStore,
@@ -1740,6 +1747,7 @@ private suspend fun executeGrpcWebCall(
   configuredBaseUrl: String?,
   timeoutMs: Int,
   isTrusted: Boolean,
+  isGuest: Boolean,
   targetKey: String,
   targetBinding: String,
   stateStore: StateStore,
@@ -1754,7 +1762,7 @@ private suspend fun executeGrpcWebCall(
           "No Aether server base URL is configured for a gRPC server action"
         )
     }
-  if (isInsecureUntrustedRequest(resolvedUrl, isTrusted)) {
+  if (isInsecureUntrustedRequest(resolvedUrl, isTrusted && !isGuest)) {
     Log.w("Untrusted route blocked from a plain-http gRPC call")
     return GrpcActionOutcome(GRPC_STATUS_UNAVAILABLE, INSECURE_URL_MESSAGE, "", null)
   }
@@ -1769,8 +1777,9 @@ private suspend fun executeGrpcWebCall(
     conn.connectTimeout = timeoutMs
     conn.readTimeout = timeoutMs
   }
-  if (!isTrusted) {
+  if (!isTrusted || isGuest) {
     conn.useCaches = false
+    conn.instanceFollowRedirects = false
   }
   val responseCode: Int
   val body: ByteArray

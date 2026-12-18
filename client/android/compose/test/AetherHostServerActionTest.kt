@@ -373,6 +373,119 @@ class AetherHostServerActionTest : AetherHostTestBase() {
     }
   }
 
+  /**
+   * An embedded native `.pb` MCP App guest never uses the host's [Grpc.transport], even when
+   * `sessionOrigin` is null and the guest is trusted: it routes through gRPC-Web instead, matching
+   * `Auth.attach` and iOS `performGrpcAttempt`.
+   */
+  @Test
+  fun mcpAppGuestGrpcServerActionNeverUsesTheHostTransport() {
+    val parentStore = StateStore()
+    val parentVp = trustedViewportState()
+    val guestStore = StateStore()
+    val guestVp =
+      trustedViewportState().apply {
+        isTrusted = true
+        serverBaseUrl = "https://guest.example.test"
+      }
+    val guestEngine = guestVp.getOrCreateEngine(guestStore)
+    val handle =
+      com.google.aetherux.render.McpAppGuestHandle(
+        embedId = "seat_map",
+        guestStore = guestStore,
+        guestViewport = guestVp,
+        guestEngine = guestEngine,
+        onWakeup = {},
+        onToolCall = { _, _ -> },
+        onOpenLink = {},
+      )
+    var hostCalls = 0
+    var conn: FakeGrpcConnection? = null
+    val originalFactory = urlConnectionFactory
+    urlConnectionFactory = { url ->
+      FakeGrpcConnection(
+          url,
+          200,
+          grpcWebOkBody(actionResult("from guest grpc-web")),
+          mapOf("Content-Type" to "application/grpc-web+proto"),
+        )
+        .also { conn = it }
+    }
+    com.google.aetherux.render.Grpc.transport =
+      com.google.aetherux.render.GrpcTransport { _, _, _ ->
+        hostCalls++
+        actionResult("from host").toByteArray()
+      }
+    try {
+      val embed =
+        com.google.aetherux.protocol.McpAppEmbed.newBuilder()
+          .setId("seat_map")
+          .setResourceUri("ui://flights/seat-map")
+          .setStaticFormat(com.google.aetherux.protocol.McpAppFormat.MCP_APP_FORMAT_AETHER_PB)
+          .build()
+      val screen =
+        com.google.aetherux.protocol.UIScreen.newBuilder()
+          .setScreenId("guest_grpc_host")
+          .setRoot(uiNode("root", nt("BOX")))
+          .addMcpAppEmbeds(embed)
+          .build()
+      applySerializedLayout(TestLinker.linked(screen), parentVp, parentStore)
+      parentVp.mcpAppInitGuestStore(
+        "seat_map",
+        parentStore,
+        guestStore,
+        "ns1",
+        "light",
+        true,
+        listOf("https://guest.example.test"),
+      )
+      com.google.aetherux.render.McpAppGuestRegistry.register(handle)
+
+      val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+      dispatch(
+        guestStore,
+        scope,
+        grpcServerAction(url = "/api/greet", grpcPath = "/acme.Greeter/Greet") {
+          it.setTargetStateKey("greeting")
+        },
+        viewportState = guestVp,
+      )
+      awaitState(guestStore, "greeting", "from guest grpc-web")
+      assertThat(hostCalls).isEqualTo(0)
+      assertThat(conn!!.url.toString()).isEqualTo("https://guest.example.test/acme.Greeter/Greet")
+      assertThat(conn!!.instanceFollowRedirects).isFalse()
+
+      // Status 16 on an auth=2 guest action must not be treated as a host auth action.
+      urlConnectionFactory = { url ->
+        FakeGrpcConnection(
+            url,
+            200,
+            grpcFrame(0x80, "grpc-status: 16\r\ngrpc-message: guest-denied\r\n".toByteArray(Charsets.US_ASCII)),
+            mapOf("Content-Type" to "application/grpc-web+proto"),
+          )
+          .also { conn = it }
+      }
+      dispatch(
+        guestStore,
+        scope,
+        grpcServerAction(url = "/api/greet", grpcPath = "/acme.Greeter/Greet") {
+          it.setAuthValue(2)
+          it.setErrorStateKey("guest_err")
+        },
+        viewportState = guestVp,
+      )
+      awaitState(guestStore, "guest_err_code", "16")
+      assertThat(guestStore.getState("guest_err")).isEqualTo("guest-denied")
+    } finally {
+      com.google.aetherux.render.McpAppGuestRegistry.unregister(handle)
+      com.google.aetherux.render.Grpc.transport = null
+      urlConnectionFactory = originalFactory
+      guestVp.destroyEngine()
+      guestVp.close()
+      parentVp.close()
+    }
+  }
+
   /** `timeout_ms` bounds a host call; running past it is `DEADLINE_EXCEEDED` (4). */
   @Test
   fun grpcServerActionDeadlineIsDeadlineExceeded() {
