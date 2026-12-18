@@ -983,39 +983,56 @@ internal fun triggerRoutePrefetch(
   stateStore: StateStore,
   layoutCache: LayoutCache?,
   scope: kotlinx.coroutines.CoroutineScope,
+  viewportState: AetherHostState? = null,
 ) {
   if (targetUrl.isEmpty()) return
+  val isTrusted = viewportState?.isTrusted ?: false
+  val inSession = viewportState?.sessionOrigin != null
+  val isGuest = McpAppGuestRegistry.isGuest(stateStore)
+  val isolatedSession = inSession || isGuest
+  val configuredBaseUrl = viewportState?.serverBaseUrl?.ifEmpty { null }
   stateStore.setState("prefetch.route.$targetUrl", "true")
   scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-    if (layoutCache != null) {
+    if (!isolatedSession && layoutCache != null) {
       runPrefetch(targetUrl, targetUrl, null, stateStore, layoutCache)
     }
     try {
-      val httpUrl = RuntimeEnv.resolveRoute(targetUrl) ?: return@launch
+      val httpUrl = RuntimeEnv.resolveRoute(targetUrl, configuredBaseUrl) ?: return@launch
       val connection =
         Auth.openAuthorized(
           url = httpUrl,
           kind = AuthRequestKind.ROUTE,
-          appBaseUrl = RuntimeEnv.baseUrlOrNull(),
-          trusted = true,
+          appBaseUrl = RuntimeEnv.baseUrlOrNull(configuredBaseUrl),
+          trusted = !isolatedSession,
+          inSession = isolatedSession,
           open = {
-            (java.net.URL(httpUrl).openConnection() as java.net.HttpURLConnection).apply {
+            urlConnectionFactory(java.net.URL(httpUrl)).apply {
               requestMethod = "GET"
               setRequestProperty("Accept-Language", resolveAcceptLanguageHeader())
               connectTimeout = 3000
               readTimeout = 3000
+              if (!isTrusted || isolatedSession) {
+                useCaches = false
+                instanceFollowRedirects = false
+              }
             }
           },
         )
-      if (connection.responseCode in 200..299) {
-        val body = connection.inputStream.use { it.readBytes() }
-        ResourceCacheManager.put(
-          "prefetch:$targetUrl",
-          targetUrl,
-          connection.contentType,
-          body,
-          resolvedUrl = httpUrl,
-        )
+      try {
+        if (connection.responseCode in 200..299) {
+          val body = connection.inputStream.use { it.readBytes() }
+          if (!isolatedSession) {
+            ResourceCacheManager.put(
+              "prefetch:$targetUrl",
+              targetUrl,
+              connection.contentType,
+              body,
+              resolvedUrl = httpUrl,
+            )
+          }
+        }
+      } finally {
+        connection.disconnect()
       }
     } catch (_: Exception) {}
   }
@@ -2613,7 +2630,7 @@ private fun dispatchProtoCommand(
             np.prefetchStrategy != PrefetchStrategy.PREFETCH_STRATEGY_NONE &&
               np.prefetchStrategy != PrefetchStrategy.PREFETCH_STRATEGY_UNSPECIFIED
           ) {
-            triggerRoutePrefetch(targetUrl, stateStore, layoutCache, scope)
+            triggerRoutePrefetch(targetUrl, stateStore, layoutCache, scope, viewportState)
           }
 
           if (isKnownInPageRoute) {

@@ -1044,6 +1044,115 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
     assertThat(c.MAX_SLEEP_MS_UNTRUSTED).isLessThan(c.MAX_SLEEP_MS_TRUSTED)
   }
 
+  /**
+   * `triggerRoutePrefetch` must fall back to `RuntimeEnv.baseUrl` when `serverBaseUrl` is empty,
+   * attach route credentials for host routes (per STATE_SEMANTICS §22 Rule 1.3), suppress
+   * credentials in `originSession`, resolve against `serverBaseUrl`, avoid populating the host's
+   * `ResourceCacheManager` from a session, and always disconnect its HTTP connection.
+   */
+  @Test
+  fun triggerRoutePrefetchRespectsOriginSessionAndConnectionLifecycle() {
+    val prevPolicy = com.google.aetherux.render.Auth.policy
+    val prevProvider = com.google.aetherux.render.Auth.provider
+    val prevBaseUrl = com.google.aetherux.render.RuntimeEnv.baseUrl
+    val prevFactory = urlConnectionFactory
+    val requested =
+      java.util.concurrent.CopyOnWriteArrayList<Triple<String, String?, Boolean>>()
+    var disconnects = 0
+
+    class RecordingConn(url: java.net.URL) : java.net.HttpURLConnection(url) {
+      private var recorded = false
+
+      override fun connect() {}
+
+      override fun disconnect() {
+        disconnects++
+      }
+
+      override fun usingProxy() = false
+
+      override fun getResponseCode(): Int {
+        if (!recorded) {
+          recorded = true
+          requested.add(
+            Triple(url.toString(), getRequestProperty("Authorization"), instanceFollowRedirects)
+          )
+        }
+        return 200
+      }
+
+      override fun getInputStream() = java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3))
+    }
+
+    com.google.aetherux.render.Auth.policy =
+      com.google.aetherux.render.AuthPolicy(
+        enabled = true,
+        mode = 2,
+        origins = listOf("https://session.example"),
+      )
+    com.google.aetherux.render.Auth.provider =
+      object : com.google.aetherux.render.CredentialProvider {
+        override fun credentialFor(request: com.google.aetherux.render.CredentialRequest) =
+          com.google.aetherux.render.Credential.bearer("host_secret_token")
+      }
+    com.google.aetherux.render.RuntimeEnv.baseUrl = "https://host.example"
+    urlConnectionFactory = { url -> RecordingConn(url) }
+
+    val hostStore = StateStore()
+    // Leave serverBaseUrl empty ("") to verify fallback to RuntimeEnv.baseUrl.
+    val hostUntrustedVp = trustedViewportState().apply { isTrusted = false }
+    val sessionStore = StateStore()
+    val sessionVp =
+      trustedViewportState().apply {
+        isTrusted = true
+        sessionOrigin = "https://session.example"
+        serverBaseUrl = "https://session.example"
+      }
+    try {
+      com.google.aetherux.render.ResourceCacheManager.clear()
+      withAwaitedScope { scope ->
+        com.google.aetherux.render.triggerRoutePrefetch(
+          targetUrl = "/host_prefetch_page",
+          stateStore = hostStore,
+          layoutCache = null,
+          scope = scope,
+          viewportState = hostUntrustedVp,
+        )
+        com.google.aetherux.render.triggerRoutePrefetch(
+          targetUrl = "/session_prefetch_page",
+          stateStore = sessionStore,
+          layoutCache = null,
+          scope = scope,
+          viewportState = sessionVp,
+        )
+      }
+      assertThat(requested)
+        .containsExactly(
+          Triple("https://host.example/host_prefetch_page.pb", "Bearer host_secret_token", false),
+          Triple("https://session.example/session_prefetch_page.pb", null, false),
+        )
+      assertThat(disconnects).isEqualTo(2)
+      assertThat(
+          com.google.aetherux.render.ResourceCacheManager.get("prefetch:/host_prefetch_page")
+        )
+        .isNotNull()
+      assertThat(
+          com.google.aetherux.render.ResourceCacheManager.get("prefetch:/session_prefetch_page")
+        )
+        .isNull()
+    } finally {
+      com.google.aetherux.render.ResourceCacheManager.clear()
+      urlConnectionFactory = prevFactory
+      com.google.aetherux.render.RuntimeEnv.baseUrl = prevBaseUrl
+      com.google.aetherux.render.Auth.provider = prevProvider
+      com.google.aetherux.render.Auth.policy = prevPolicy
+      hostUntrustedVp.close()
+      sessionVp.close()
+      hostStore.close()
+      sessionStore.close()
+    }
+  }
+
   @Test
   fun testSimpleCanvasDrawing() {
     val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
