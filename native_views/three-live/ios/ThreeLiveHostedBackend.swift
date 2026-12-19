@@ -29,6 +29,7 @@ import Foundation
   private let fallbackAssetNames = [
     "three_live_host_bridge.js",
     "three-live-compiler-bundle.min.js",
+    "three-live-kits.min.js",
     "three_live_host_init.js",
   ]
 

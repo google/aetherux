@@ -50,6 +50,7 @@ private val FALLBACK_ASSET_PATHS =
   listOf(
     "aether_three_live/three_live_host_bridge.js",
     "aether_three_live/three-live-compiler-bundle.min.js",
+    "aether_three_live/three-live-kits.min.js",
     "aether_three_live/three_live_host_init.js",
   )
 

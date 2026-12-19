@@ -1,6 +1,32 @@
 # Changelog — `@aether/three-live`
 
-## Unreleased
+## 2.0.0 - 2026-12-18
+
+*   **Breaking:** Upgraded `@aether/three-live` and pinned engine artifacts to
+    Three-Live `v2.0.0` (npm `three-live@2.0.0`, crates.io
+    `three-live-compiler@2.0.0`, Android JitPack
+    `com.github.google.three-live:{runtime,filament,kernels}:v2.0.0`, and
+    SwiftPM `from: "2.0.0"`).
+*   **Breaking:** Dropped the removed `xr-live` package and `<xr-live>` element;
+    the web bridge always mounts `<three-live>` and loads opt-in v2.0 plugin
+    bundles (`three-live-xr.min.js`, `three-live-xr-sensors.min.js`,
+    `three-live-spatial.min.js`, `three-live-sim.min.js`) on demand (both when
+    bound/set at boot and when enabled reactively).
+*   **Breaking:** Removed `three-live-kit-electronics.min.js` (removed in
+    Three-Live `v2.0.0`). Added `three-live-kit-furniture.min.js`,
+    `three-live-kit-interior.min.js`, `three-live-kit-landscape.min.js`, and
+    staged opt-in runtime plugins (`walkthrough`, `layers`, `lighting`,
+    `mirrors`, `procedural`, `edits`, `ai`, `splat-webgpu`, `xr`, `xr-sensors`,
+    `spatial`, `sim`).
+*   Native hosted compiler: staged and loaded `three-live-kits.min.js` between
+    `three-live-compiler-bundle.min.js` and `three_live_host_init.js` so native
+    views continue to include all domain kits after Three-Live `v2.0.0`
+    decoupled kits from `compiler-bundle`.
+*   Updated `web/three-live-sandbox.html` from Three-Live `v2.0.0` (deferred
+    procedural textures and procedural preset cache relay) and expanded the
+    Boa-free `three_live_kernels` source list for C-ABI v1 (34 kernels).
+
+## 1.5.1
 
 *   Bumped `@aether/three-live` package version and native engine coordinates to
     Three-Live `v1.5.1` (Android JitPack

@@ -252,7 +252,7 @@
     "custom_plugins": []
   },
   "native_views": {
-    "@aether/three-live": "^1.0",
+    "@aether/three-live": "^2.0",
     "@aether/maps": "^1.0",
     "./src/native_views/CustomCard": {}
   }

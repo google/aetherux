@@ -14,8 +14,8 @@
 
 (function() {
 // The SSR placeholder <ae-three-live> shows the `fallback` until this
-// script creates the real <three-live> or <xr-live> element, so no viewer
-// (and no WebGL context or scene fetch) is created and then thrown away.
+// script creates the real <three-live> element, so no viewer (and no WebGL
+// context or scene fetch) is created and then thrown away.
 // The package root, from this script's own URL
 // (`<root>/web/three_live_view.js`), so the view's assets load when the app is
 // hosted under a sub-path.
@@ -150,13 +150,21 @@ const OPTIONAL_ATTRS = [
   'synth-volume',
   'data-scenario-reset-key',
 ];
-const XR_ATTRS = [
+const XR_ENGINE_ATTRS = [
   'xr-mode',
   'xr-depth',
   'xr-hands',
   'xr-simulator',
   'xr-profile',
   'sound-feedback',
+];
+const XR_SENSORS_ATTRS = [
+  'xr-depth',
+  'xr-hands',
+  'xr-simulator',
+  'sound-feedback',
+];
+const SPATIAL_ATTRS = [
   'world-understanding',
   'spatial-paint',
   'xr-spatial',
@@ -183,7 +191,8 @@ const XR_ATTRS = [
   'shared-room-voice',
   'peer-name',
   'peer-color',
-  // xr-live-sim (bundled in xr-live-full.js).
+];
+const SIM_ATTRS = [
   'character-controller',
   'touch-joystick',
   'steering-agents',
@@ -193,6 +202,33 @@ const XR_ATTRS = [
   'target-score',
   'attempts',
   'synth-audio',
+];
+// Opt-in v2.0 plugin bundles that self-register on `<three-live>`.
+const PLUGIN_SPECS = [
+  {
+    id: 'xr',
+    file: 'three-live-xr.min.js',
+    globalName: 'ThreeLiveXR',
+    attrs: new Set(XR_ENGINE_ATTRS),
+  },
+  {
+    id: 'xr-sensors',
+    file: 'three-live-xr-sensors.min.js',
+    globalName: 'ThreeLiveXRSensors',
+    attrs: new Set(XR_SENSORS_ATTRS),
+  },
+  {
+    id: 'spatial',
+    file: 'three-live-spatial.min.js',
+    globalName: 'ThreeLiveSpatial',
+    attrs: new Set(SPATIAL_ATTRS),
+  },
+  {
+    id: 'sim',
+    file: 'three-live-sim.min.js',
+    globalName: 'ThreeLiveSim',
+    attrs: new Set(SIM_ATTRS),
+  },
 ];
 // Reactive prop updates arrive as lowercased attribute names (SSR §6).
 const REACTIVE_ATTRS = {
@@ -284,10 +320,6 @@ const REACTIVE_ATTRS = {
   scenarioresetkey: 'data-scenario-reset-key',
 };
 const BOOL_SET = new Set(BOOL_ATTRS);
-const XR_SET = new Set(XR_ATTRS);
-// Reactive (lowercased) names of the props that need <xr-live>.
-const XR_REACTIVE = new Set(
-    Object.keys(REACTIVE_ATTRS).filter((k) => XR_SET.has(REACTIVE_ATTRS[k])));
 const MAX_FIELD_CHARS = 4096;
 const ATTR_CAPABILITY_GATES = {
   'code': ['scripts'],
@@ -348,39 +380,47 @@ function clean(node) {
   if (!node.hasAttribute('exposure')) node.setAttribute('exposure', '1.0');
 }
 
-function hasAny(node, names) {
-  return names.some((a) => node.hasAttribute(a));
-}
-
 /**
- * Whether an XR prop is bound to state on this placeholder. A bound prop can
- * start at its "off" value (`sectionPlane={mode === 'section' ? 'x:0' :
- * 'none'}`), which clean() strips, so this runs before clean(). The binding
- * shows as the lowercased attribute the runtime keeps live (`sectionplane`),
- * or, before the runtime has applied it, as the SSR binding comment
+ * Returns the canonical kebab-case attribute names bound to state on this
+ * placeholder. A bound prop can start at its "off" value (`sectionPlane={mode
+ * === 'section' ? 'x:0' : 'none'}`), which clean() strips, so this runs before
+ * clean() to preload the matching plugin bundle. The binding shows as the
+ * lowercased attribute the runtime keeps live (`sectionplane`), or, before the
+ * runtime has applied it, as the SSR binding comment
  * `<!--ae-attr:ID:KEY:ATTR:EXPR-->` for this element.
  */
-function hasXrBinding(placeholder) {
-  for (const name of XR_REACTIVE) {
-    // `explode`, `locomotion`, ... are their own reactive names, so the
+function boundTargetAttrs(placeholder) {
+  const targets = new Set();
+  for (const [lower, target] of Object.entries(REACTIVE_ATTRS)) {
+    // `explode`, `objectives`, ... are their own reactive names, so the
     // template's default value looks the same; only the comment tells.
-    if (name !== REACTIVE_ATTRS[name] && placeholder.hasAttribute(name)) {
-      return true;
+    if (lower !== target && placeholder.hasAttribute(lower)) {
+      targets.add(target);
     }
   }
   const id = placeholder.getAttribute('id');
-  if (!id || typeof document.createTreeWalker !== 'function') return false;
+  if (!id || typeof document.createTreeWalker !== 'function') return targets;
   const prefix = 'ae-attr:' + id + ':';
   const walker = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT);
   for (let c = walker.nextNode(); c; c = walker.nextNode()) {
     const text = (c.nodeValue || '').trim();
     if (!text.startsWith(prefix)) continue;
-    if (XR_REACTIVE.has(text.slice(prefix.length).split(':')[1])) return true;
+    const lower = text.slice(prefix.length).split(':')[1];
+    if (lower && lower in REACTIVE_ATTRS) targets.add(REACTIVE_ATTRS[lower]);
   }
-  return false;
+  return targets;
 }
 
-let warnedXrOnThreeLive = false;
+function neededPlugins(node, boundTargets) {
+  return PLUGIN_SPECS.filter((spec) => {
+    for (const attr of spec.attrs) {
+      if (node.hasAttribute(attr) || (boundTargets && boundTargets.has(attr))) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
 
 function clip(v) {
   return String(v ?? '').slice(0, MAX_FIELD_CHARS);
@@ -417,8 +457,8 @@ function wireEvents(node) {
     clearTimeout(cameraTimer);
     // Orbit drags fire every frame; report once the camera settles.
     cameraTimer = setTimeout(() => {
-      // The element reports whole degrees (theta 0..359, phi elevation) and
-      // meters.
+      // The element reports whole degrees (theta 0..359, phi polar angle from
+      // +Y where 90deg is level) and meters.
       const theta = Math.round(finite(d.theta));
       const phi = Math.round(finite(d.phi));
       const distance = Math.round(finite(d.distance) * 100) / 100;
@@ -657,10 +697,15 @@ function wireEvents(node) {
                       }));
 }
 
+const scenarioResetWired = new WeakSet();
+const detectionsWired = new WeakSet();
+const geminiWired = new WeakSet();
+
 /** Restarts the simulation whenever `scenarioResetKey` changes. */
 function wireScenarioReset(node, mod) {
   const reset = mod && mod.resetSimScenario;
-  if (typeof reset !== 'function') return;
+  if (typeof reset !== 'function' || scenarioResetWired.has(node)) return;
+  scenarioResetWired.add(node);
   let last = node.getAttribute('data-scenario-reset-key');
   new MutationObserver(() => {
     const v = node.getAttribute('data-scenario-reset-key');
@@ -707,16 +752,8 @@ function forwardReactiveProps(node) {
       return;
     }
     if (node.getAttribute(target) !== next) node.setAttribute(target, next);
-    // <three-live> has none of the spatial plugins: say so rather than
-    // ignore the change silently. (bootOne picks <xr-live> for bound XR
-    // props, so this means the prop reached the element another way.)
-    if (XR_SET.has(target) && next !== 'none' &&
-        node.localName === 'three-live' && !warnedXrOnThreeLive) {
-      warnedXrOnThreeLive = true;
-      console.warn(
-          '[ThreeLive] ' + target + ' needs <xr-live>, but this view ' +
-          'booted as <three-live>; bind the prop (or give it a value) ' +
-          'when the view first renders.');
+    if (next !== 'none') {
+      ensurePluginsForAttr(node, target);
     }
   };
   const keys = Object.keys(REACTIVE_ATTRS);
@@ -760,9 +797,11 @@ function forwardReactiveProps(node) {
  */
 function wireDetections(node, blocks) {
   if (!blocks || typeof blocks.detectObjects !== 'function' ||
-      typeof blocks.parseDetections !== 'function') {
+      typeof blocks.parseDetections !== 'function' ||
+      detectionsWired.has(node)) {
     return;
   }
+  detectionsWired.add(node);
   const apply = () => {
     const boxes = blocks.parseDetections(node.getAttribute('detections') || '');
     if (boxes.length) blocks.detectObjects(node, boxes);
@@ -783,7 +822,11 @@ function wireDetections(node, blocks) {
  */
 function armGeminiLive(node, blocks) {
   const url = node.getAttribute('data-gemini-live-url');
-  if (!url || !blocks || typeof blocks.connectGeminiLive !== 'function') return;
+  if (!url || !blocks || typeof blocks.connectGeminiLive !== 'function' ||
+      geminiWired.has(node)) {
+    return;
+  }
+  geminiWired.add(node);
   let setup;
   const rawSetup = node.getAttribute('data-gemini-live-setup');
   if (rawSetup) {
@@ -894,13 +937,10 @@ function ensureTrustedScriptUrl(u) {
     : u;
 }
 
-function loadBundleScript(url, isXr) {
-  const getGlobal = () =>
-    isXr
-      ? window.XRLiveFull || window.ThreeLiveBundle
-      : window.ThreeLiveBundle || window.XRLiveFull;
+function loadScriptGlobal(url, globalName, isReady) {
+  const getGlobal = () => window[globalName];
   const existing = getGlobal();
-  if (existing && existing.ThreeLiveElement) {
+  if (existing && (!isReady || isReady(existing))) {
     return Promise.resolve(existing);
   }
   if (bundlePromises.has(url)) return bundlePromises.get(url);
@@ -923,6 +963,37 @@ function loadBundleScript(url, isXr) {
   });
   bundlePromises.set(url, p);
   return p;
+}
+
+function loadPluginSpec(spec) {
+  return loadScriptGlobal(BASE + spec.file, spec.globalName).catch((err) => {
+    console.warn('[ThreeLive] optional plugin unavailable: ' + spec.file, err);
+    return null;
+  });
+}
+
+function wirePluginHelpers(node, specId, mod) {
+  if (!mod) return;
+  if (specId === 'spatial') {
+    wireDetections(node, mod);
+    const capsSpec = node.getAttribute('capabilities') || 'none';
+    if (hasCap(capsSpec, 'network') && hasCap(capsSpec, 'microphone')) {
+      armGeminiLive(node, mod);
+    }
+  } else if (specId === 'sim') {
+    wireScenarioReset(node, mod);
+  }
+}
+
+function ensurePluginsForAttr(node, attr) {
+  for (const spec of PLUGIN_SPECS) {
+    if (!spec.attrs.has(attr)) continue;
+    if (window[spec.globalName]) {
+      wirePluginHelpers(node, spec.id, window[spec.globalName]);
+    } else {
+      loadPluginSpec(spec).then((mod) => wirePluginHelpers(node, spec.id, mod));
+    }
+  }
 }
 
 function hasCap(capsSpec, name) {
@@ -967,57 +1038,50 @@ async function bootOne(placeholder) {
   const capsSpec =
       (rawCapsAttr !== null ? rawCapsAttr : fallbackCaps).trim() || 'none';
   placeholder.removeAttribute('data-ae-capabilities');
-  // Before clean() strips "off" values: a bound XR prop needs <xr-live> even
-  // while its initial value is off, or later updates would reach an element
-  // without the spatial plugins.
-  const xrBound = hasXrBinding(placeholder);
+  // Before clean() strips "off" values: a bound plugin prop should preload its
+  // plugin bundle even while its initial value is off.
+  const boundTargets = boundTargetAttrs(placeholder);
   clean(placeholder);
   for (const [attr, reqCaps] of Object.entries(ATTR_CAPABILITY_GATES)) {
-    if (placeholder.hasAttribute(attr) && !hasAllCaps(capsSpec, reqCaps)) {
-      placeholder.removeAttribute(attr);
+    if (!hasAllCaps(capsSpec, reqCaps)) {
+      if (placeholder.hasAttribute(attr)) placeholder.removeAttribute(attr);
+      boundTargets.delete(attr);
     }
   }
   if (placeholder.getAttribute('xr-mode') === 'ar' &&
       !hasCap(capsSpec, 'camera')) {
     placeholder.removeAttribute('xr-mode');
   }
-  const xrWanted = xrBound || hasAny(placeholder, XR_ATTRS);
-  // One XR-capable bundle serves both elements, so once any instance on the
-  // page has loaded it, every later instance reuses it (one copy of the
-  // engine, one set of plugin objects).
-  let xr = xrWanted || Boolean(customElements.get('xr-live'));
   let loaded = null;
   try {
-    // xr-live-full bundles and registers the spatial plugins (hold-to-ask,
-    // handles, paint, ...) before any element connects, so one script load suffices.
-    loaded = await loadBundleScript(
-        BASE + (xr ? 'xr-live-full.js' : 'three-live-full.js'), xr);
+    loaded = await loadScriptGlobal(
+        BASE + 'three-live-full.js',
+        'ThreeLiveBundle',
+        (m) => Boolean(m.ThreeLiveElement));
   } catch (err) {
-    console.warn(
-        '[ThreeLive] spatial bundles unavailable; using <three-live>.', err);
-    xr = false;
-    try {
-      loaded = await loadBundleScript(BASE + 'three-live-full.js', false);
-    } catch (err2) {
-      // Keep the placeholder and its fallback.
-      console.warn('[ThreeLive] three-live bundle unavailable.', err2);
-      return;
+    // Keep the placeholder and its fallback.
+    console.warn('[ThreeLive] three-live bundle unavailable.', err);
+    return;
+  }
+  const plugins = neededPlugins(placeholder, boundTargets);
+  const pluginMods = new Map();
+  if (plugins.length) {
+    const results = await Promise.all(plugins.map(loadPluginSpec));
+    for (let i = 0; i < plugins.length; i++) {
+      if (results[i]) pluginMods.set(plugins[i].id, results[i]);
     }
   }
   const mod = (loaded && loaded.ThreeLiveElement) ?
       loaded :
-      (window.XRLiveFull || window.ThreeLiveBundle || loaded);
-  const blocks = xr ? mod : null;
+      (window.ThreeLiveBundle || loaded);
+  const spatialMod = pluginMods.get('spatial') || window.ThreeLiveSpatial || null;
+  const simMod = pluginMods.get('sim') || window.ThreeLiveSim || null;
   const ThreeLiveCtor =
       (mod && mod.ThreeLiveElement) || customElements.get('three-live');
   if (ThreeLiveCtor) {
     const baseHref = document.baseURI || window.location.href;
     ThreeLiveCtor.sandboxEngineSrc =
-        new URL(
-            BASE + (xr ? 'xr-live-full.js' : 'three-live-full.js'),
-            baseHref,
-            )
-            .href;
+        new URL(BASE + 'three-live-full.js', baseHref).href;
     ThreeLiveCtor.sandboxIframeSrc = new URL(
                                          BASE + 'web/three-live-sandbox.html',
                                          baseHref,
@@ -1037,19 +1101,17 @@ async function bootOne(placeholder) {
     placeholder.removeAttribute('allow-client-scripts');
   }
   // The AR button is shown when `ar` is present and `camera` capability is
-  // granted. <xr-live> adds it when absent, so remember the author's choice;
-  // spatial modes need it to enter XR.
+  // granted. Spatial modes also need it to enter XR.
   const xrMode = placeholder.getAttribute('xr-mode');
   const arWanted = (placeholder.hasAttribute('ar') || xrMode === 'ar' ||
                     xrMode === 'vr' || xrMode === 'auto') &&
       (xrMode === 'vr' || hasCap(capsSpec, 'camera'));
-  const tag = xr && xrWanted ? 'xr-live' : 'three-live';
-  const el = materialize(placeholder, tag);
+  const el = materialize(placeholder, 'three-live');
   wireEvents(el);
   forwardReactiveProps(el);
-  wireDetections(el, blocks);
-  wireScenarioReset(el, blocks);
-  await customElements.whenDefined(tag);
+  wireDetections(el, spatialMod);
+  wireScenarioReset(el, simMod);
+  await customElements.whenDefined('three-live');
   if (arWanted)
     el.setAttribute('ar', '');
   else
@@ -1061,7 +1123,7 @@ async function bootOne(placeholder) {
     el.executeScript(inlineCode);
   }
   if (hasCap(capsSpec, 'network') && hasCap(capsSpec, 'microphone')) {
-    armGeminiLive(el, blocks);
+    armGeminiLive(el, spatialMod);
   }
 }
 

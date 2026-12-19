@@ -22,9 +22,9 @@ export interface ThreeLiveProps {
   scriptSrc?: string;
   code?: string;
   /**
-   * Domain kits for the scene script on web (`architecture`, `mechanical`,
-   * `industrial`, `science`, `electronics`, or `all`); needs the `scripts`
-   * capability. Native views always include every kit.
+   * Domain kits for the scene script on web (`architecture`, `furniture`,
+   * `industrial`, `interior`, `landscape`, `mechanical`, `science`, or `all`);
+   * needs the `scripts` capability. Native views always include every kit.
    */
   kits?: string;
   sandbox?: 'worker' | 'iframe' | 'none' | string;
@@ -77,7 +77,7 @@ export interface ThreeLiveProps {
   /** Turntable auto-rotation rate, e.g. `"30deg"`, `"0.5rad"`, `"100%"`, or a number of degrees (web only; default `"30deg"`). */
   rotationPerSecond?: number | string;
   plugins?: string;
-  /** Spatial session mode (web only); anything but "none" uses <xr-live>. */
+  /** Spatial session mode (web only); anything but "none" loads the `three-live-xr` plugin on `<three-live>`. */
   xrMode?: 'none' | 'ar' | 'vr' | 'inline' | 'auto';
   xrDepth?: 'none' | 'occlusion' | 'occlusion-physics' | 'mesh';
   /** Hand tracking / gesture mode (`onGesture`). Native views poll the registered HandJointSource when != "none". */
@@ -135,7 +135,7 @@ export interface ThreeLiveProps {
   explodeScale?: number | string;
   /** Cross-section cut plane specification (`"none"`, `"x:0.2"`, `"y:0.0"`, `"-z:0.1"`, `"interactive"`). */
   sectionPlane?: string;
-  /** Visibility of the section-plane drag gizmo on `<xr-live>` while `sectionPlane` is active (web only; default `"auto"`). */
+  /** Visibility of the section-plane drag gizmo on `<three-live>` while `sectionPlane` is active (web only; default `"auto"`). */
   sectionGizmo?: 'auto' | 'always' | 'none';
   /** Cross-section cap fill mode when `sectionPlane` is active: `"solid"` fills closed mesh cuts with flat poché caps, `"none"` (default) leaves them open (web only). */
   sectionCap?: 'none' | 'solid';

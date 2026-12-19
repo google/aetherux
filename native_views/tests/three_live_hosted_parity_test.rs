@@ -27,12 +27,14 @@ use aether_client_core_shared::script_modules::{
     ModuleLimits, ModuleSpec, ModuleValue,
 };
 use three_live_compiler::{
-    read_glb, three_live_kernel_free, three_live_kernels_abi_version, three_live_kernels_table,
-    transcode_glb_to_usdz, transcode_three_to_glb, transcode_three_to_usdz,
+    read_glb, register_compiler_extension, three_live_kernel_free, three_live_kernels_abi_version,
+    three_live_kernels_table, transcode_glb_to_usdz, transcode_three_to_glb,
+    transcode_three_to_usdz,
 };
 
 const BRIDGE_JS: &str = include_str!(env!("THREE_LIVE_BRIDGE_JS"));
 const BUNDLE_JS: &str = include_str!(env!("THREE_LIVE_BUNDLE_JS"));
+const KITS_JS: &str = include_str!(env!("THREE_LIVE_KITS_JS"));
 const INIT_JS: &str = include_str!(env!("THREE_LIVE_INIT_JS"));
 const REQUIREMENTS_JSON: &str = include_str!(env!("THREE_LIVE_REQUIREMENTS_JSON"));
 
@@ -78,7 +80,12 @@ fn register_hosted_three_live(module_name: &str, with_kernels: bool) {
 
     register_module(ModuleSpec {
         name: module_name.to_string(),
-        sources: vec![BRIDGE_JS.to_string(), BUNDLE_JS.to_string(), INIT_JS.to_string()],
+        sources: vec![
+            BRIDGE_JS.to_string(),
+            BUNDLE_JS.to_string(),
+            KITS_JS.to_string(),
+            INIT_JS.to_string(),
+        ],
         chunks: Default::default(),
         limits,
         kernel_extensions: if with_kernels { vec!["three-live".to_string()] } else { Vec::new() },
@@ -249,6 +256,11 @@ const CORPUS_SCENES: &[(&str, &str)] = &[
 
 #[test]
 fn hosted_compiler_with_kernels_matches_native_corpus_and_falls_back_cleanly() {
+    // Bazel compiles `three_live_compiler` without Cargo's `kits` feature; register the standard
+    // kits bundle so the native reference matches the hosted realm (which loads `KITS_JS`).
+    register_compiler_extension("standard-kits", KITS_JS)
+        .expect("register standard domain kits on native reference compiler");
+
     let mod_kernels = "@aether/three-live/parity-kernels";
     let mod_fallback = "@aether/three-live/parity-fallback";
     register_hosted_three_live(mod_kernels, true);

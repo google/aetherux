@@ -13,17 +13,16 @@
 // limitations under the License.
 
 // `@aether/three-live` on the web (native_views/three-live/web/three_live_view.js):
-// which element a placeholder boots as. A prop bound to state that starts at
-// its "off" value (`sectionPlane={mode === 'section' ? 'x:0' : 'none'}`) must
-// still boot <xr-live>, or later updates reach an element without the spatial
-// plugins.
+// mounts `<three-live>` and loads opt-in v2.0 plugin bundles on demand. A prop
+// bound to state that starts at its "off" value (`sectionPlane={mode ===
+// 'section' ? 'x:0' : 'none'}`) preloads its plugin bundle during boot.
 
 import * as fs from 'fs';
 import * as path from 'path';
 
 import {describeDom, specEnv} from '../harness';
 
-describeDom('three-live web view: element choice', () => {
+describeDom('three-live web view: element choice and plugin loading', () => {
   // goldens is <aether_ux>/client/web/ssr/testdata/golden.
   const viewJs = () =>
     fs.readFileSync(
@@ -40,39 +39,85 @@ describeDom('three-live web view: element choice', () => {
     dom = null;
   });
 
-  async function boot(body: string): Promise<any> {
+  function installStubBundle(win: any): {
+    loadedScripts: string[];
+    connectSpy: jasmine.Spy;
+  } {
+    const loadedScripts: string[] = [];
+    const connectSpy = jasmine.createSpy('connectGeminiLive');
+    const origAppend = win.document.head.appendChild.bind(win.document.head);
+    const pluginGlobals: Record<string, [string, any]> = {
+      'three-live-xr.min.js': ['ThreeLiveXR', {}],
+      'three-live-xr-sensors.min.js': ['ThreeLiveXRSensors', {}],
+      'three-live-spatial.min.js': [
+        'ThreeLiveSpatial',
+        {connectGeminiLive: connectSpy},
+      ],
+      'three-live-sim.min.js': ['ThreeLiveSim', {}],
+    };
+    win.document.head.appendChild = (node: any) => {
+      const res = origAppend(node);
+      if (node && node.tagName === 'SCRIPT' && typeof node.src === 'string') {
+        loadedScripts.push(node.src);
+        const match = Object.keys(pluginGlobals).find((f) =>
+          node.src.endsWith(f),
+        );
+        if (match) {
+          const [g, val] = pluginGlobals[match];
+          win[g] = val;
+          win.setTimeout(() => node.onload && node.onload(), 0);
+        }
+      }
+      return res;
+    };
+    win.eval(`
+      class StubLive extends HTMLElement {
+        constructor() {
+          super();
+          this.executedScripts = [];
+        }
+        executeScript(src) {
+          this.executedScripts.push(src);
+        }
+      }
+      customElements.define('three-live', StubLive);
+      window.ThreeLiveBundle = {ThreeLiveElement: StubLive};
+    `);
+    return {loadedScripts, connectSpy};
+  }
+
+  async function boot(
+    body: string,
+    url = 'https://aether.example/studio',
+  ): Promise<{win: any; loadedScripts: string[]; connectSpy: jasmine.Spy}> {
     const {JSDOM} = require('jsdom');
     dom = new JSDOM(`<!doctype html><html><body>${body}</body></html>`, {
-      url: 'https://aether.example/studio',
+      url,
       runScripts: 'dangerously',
       pretendToBeVisual: true,
     });
     const win = dom.window;
-    // Stand-ins for the bundle's elements; the bundle global is already
-    // there, so no script is loaded.
-    win.eval(`
-      customElements.define('three-live', class extends HTMLElement {});
-      customElements.define('xr-live', class extends HTMLElement {});
-      window.XRLiveFull = {ThreeLiveElement: customElements.get('xr-live')};
-    `);
+    const stubs = installStubBundle(win);
     win.eval(viewJs());
-    for (let i = 0; i < 5; i++)
+    for (let i = 0; i < 8; i++)
       await new Promise<void>((r) => win.setTimeout(r, 0));
-    return win;
+    return {win, ...stubs};
   }
 
-  // What web.html renders for unset XR props.
+  // What web.html renders for unset XR/spatial/sim props.
   const DEFAULTS =
     'section-plane="" explode="0" spatial-measure="none" xr-mode="none" ' +
     'xr-spatial="false" character-controller="" locomotion="none"';
 
-  it('boots <xr-live> for an XR prop bound to state that starts off', async () => {
-    const win = await boot(
+  it('preloads spatial plugin on <three-live> for a bound prop that starts off', async () => {
+    const {win, loadedScripts} = await boot(
       '<!--ae-attr:tl:viewMode:sectionplane:e_aaaaaa-->' +
         `<ae-three-live id="tl" ${DEFAULTS}></ae-three-live>`,
     );
     const el = win.document.getElementById('tl');
-    expect(el.localName).toBe('xr-live');
+    expect(el.localName).toBe('three-live');
+    expect(loadedScripts.some((s) => s.endsWith('three-live-spatial.min.js'))).toBe(true);
+    expect(loadedScripts.some((s) => s.endsWith('three-live-sim.min.js'))).toBe(false);
 
     // The runtime applies the binding's updates as lowercased attributes.
     el.setAttribute('sectionplane', 'x:0.0');
@@ -82,43 +127,45 @@ describeDom('three-live web view: element choice', () => {
     expect(el.getAttribute('explode')).toBe('0.55');
   });
 
-  it('boots <xr-live> when the runtime already applied the binding', async () => {
-    const win = await boot(
+  it('preloads spatial and sim plugins when the runtime already applied bindings', async () => {
+    const {win, loadedScripts} = await boot(
       `<ae-three-live id="tl" ${DEFAULTS} sectionplane="none" ` +
         'spatialmeasure="none" charactercontroller="none"></ae-three-live>',
     );
     const el = win.document.getElementById('tl');
-    expect(el.localName).toBe('xr-live');
+    expect(el.localName).toBe('three-live');
+    expect(loadedScripts.some((s) => s.endsWith('three-live-spatial.min.js'))).toBe(true);
+    expect(loadedScripts.some((s) => s.endsWith('three-live-sim.min.js'))).toBe(true);
     el.setAttribute('charactercontroller', 'first-person');
     await new Promise<void>((r) => win.setTimeout(r, 0));
     expect(el.getAttribute('character-controller')).toBe('first-person');
   });
 
-  it('boots <three-live> when no XR prop is set or bound', async () => {
-    const warn = jasmine.createSpy('warn');
-    const win = await boot(
+  it('loads no optional plugins initially and loads spatial plugin on demand when updated later', async () => {
+    const {win, loadedScripts} = await boot(
       '<!--ae-attr:tl:orbit:cameraorbit:e_bbbbbb-->' +
         `<ae-three-live id="tl" ${DEFAULTS}></ae-three-live>`,
     );
-    win.console.warn = warn;
     const el = win.document.getElementById('tl');
     expect(el.localName).toBe('three-live');
+    expect(loadedScripts).toEqual([]);
     expect(el.hasAttribute('explode')).toBe(false);
     expect(el.hasAttribute('section-plane')).toBe(false);
 
-    // An XR value reaching <three-live> anyway is reported, not ignored.
+    // Enabling a spatial prop later loads its plugin on demand on <three-live>.
     el.setAttribute('sectionplane', 'x:0.0');
-    await new Promise<void>((r) => win.setTimeout(r, 0));
-    expect(warn).toHaveBeenCalledWith(
-      jasmine.stringMatching(/section-plane needs <xr-live>/),
-    );
+    for (let i = 0; i < 4; i++)
+      await new Promise<void>((r) => win.setTimeout(r, 0));
+    expect(el.getAttribute('section-plane')).toBe('x:0.0');
+    expect(loadedScripts.some((s) => s.endsWith('three-live-spatial.min.js'))).toBe(true);
   });
 
-  it('boots <xr-live> for an XR prop with a value', async () => {
-    const win = await boot(
+  it('loads spatial plugin for a spatial prop with a value', async () => {
+    const {win, loadedScripts} = await boot(
       '<ae-three-live id="tl" section-plane="x:0.2" explode="0"></ae-three-live>',
     );
-    expect(win.document.getElementById('tl').localName).toBe('xr-live');
+    expect(win.document.getElementById('tl').localName).toBe('three-live');
+    expect(loadedScripts.some((s) => s.endsWith('three-live-spatial.min.js'))).toBe(true);
   });
 
   it('forwards the newer element attributes only when set, and live', async () => {
@@ -126,16 +173,15 @@ describeDom('three-live web view: element choice', () => {
     const unset =
       'section-gizmo="" section-cap-color="" cutaway="" shadow-maps="" ' +
       'renderer="" auto-rotate-delay="" rotation-per-second=""';
-    const win = await boot(
+    const {win, loadedScripts} = await boot(
       `<ae-three-live id="tl" ${DEFAULTS} ${unset.replace(
         'section-gizmo=""',
         'section-gizmo="always"',
       )} tone-mapping="aces"></ae-three-live>`,
     );
     const el = win.document.getElementById('tl');
-    // None of them boots <xr-live> on its own (`sectionGizmo` takes effect
-    // there, once `sectionPlane` boots it).
     expect(el.localName).toBe('three-live');
+    expect(loadedScripts).toEqual([]);
     expect(el.getAttribute('section-gizmo')).toBe('always');
     expect(el.getAttribute('tone-mapping')).toBe('aces');
     for (const name of [
@@ -178,38 +224,11 @@ describeDom('three-live web view: element choice', () => {
   });
 
   it('grants scripts while stripping ungranted camera and Gemini Live capabilities', async () => {
-    const {JSDOM} = require('jsdom');
-    dom = new JSDOM(
-      '<!doctype html><html><body>' +
-        `<ae-three-live id="tl" data-ae-capabilities="scripts" code="scene.add(box);" kits="architecture" ar="true" ` +
-        `shared-room="lobby" data-gemini-live-url="wss://live.example/ws" ${DEFAULTS}></ae-three-live>` +
-        '</body></html>',
-      {
-        url: 'https://aether.example/guest',
-        runScripts: 'dangerously',
-        pretendToBeVisual: true,
-      },
+    const {win, loadedScripts, connectSpy} = await boot(
+      `<ae-three-live id="tl" data-ae-capabilities="scripts" code="scene.add(box);" kits="architecture" ar="true" ` +
+        `shared-room="lobby" data-gemini-live-url="wss://live.example/ws" ${DEFAULTS}></ae-three-live>`,
+      'https://aether.example/guest',
     );
-    const win = dom.window;
-    const connectSpy = jasmine.createSpy('connectGeminiLive');
-    win.eval(`
-      class StubLive extends HTMLElement {
-        constructor() {
-          super();
-          this.executedScripts = [];
-        }
-        executeScript(src) {
-          this.executedScripts.push(src);
-        }
-      }
-      customElements.define('three-live', StubLive);
-      customElements.define('xr-live', class extends StubLive {});
-      window.XRLiveFull = {ThreeLiveElement: customElements.get('xr-live')};
-    `);
-    win.XRLiveFull.connectGeminiLive = connectSpy;
-    win.eval(viewJs());
-    for (let i = 0; i < 5; i++)
-      await new Promise<void>((r) => win.setTimeout(r, 0));
 
     const el = win.document.getElementById('tl');
     expect(el.hasAttribute('data-ae-capabilities')).toBe(false);
@@ -218,6 +237,7 @@ describeDom('three-live web view: element choice', () => {
     expect(el.getAttribute('kits')).toBe('architecture');
     expect(el.hasAttribute('ar')).toBe(false);
     expect(el.hasAttribute('shared-room')).toBe(false);
+    expect(loadedScripts).toEqual([]);
     expect(el.executedScripts).toEqual(['scene.add(box);']);
 
     el.dispatchEvent(new win.Event('pointerdown'));
@@ -232,35 +252,10 @@ describeDom('three-live web view: element choice', () => {
   });
 
   it('refuses inline and reactive script execution when scripts capability is denied', async () => {
-    const {JSDOM} = require('jsdom');
-    dom = new JSDOM(
-      '<!doctype html><html><body>' +
-        `<ae-three-live id="tl" data-ae-capabilities="none" code="scene.add(box);" kits="all" ${DEFAULTS}></ae-three-live>` +
-        '</body></html>',
-      {
-        url: 'https://aether.example/guest',
-        runScripts: 'dangerously',
-        pretendToBeVisual: true,
-      },
+    const {win} = await boot(
+      `<ae-three-live id="tl" data-ae-capabilities="none" code="scene.add(box);" kits="all" ${DEFAULTS}></ae-three-live>`,
+      'https://aether.example/guest',
     );
-    const win = dom.window;
-    win.eval(`
-      class StubLive extends HTMLElement {
-        constructor() {
-          super();
-          this.executedScripts = [];
-        }
-        executeScript(src) {
-          this.executedScripts.push(src);
-        }
-      }
-      customElements.define('three-live', StubLive);
-      customElements.define('xr-live', class extends StubLive {});
-      window.XRLiveFull = {ThreeLiveElement: customElements.get('xr-live')};
-    `);
-    win.eval(viewJs());
-    for (let i = 0; i < 5; i++)
-      await new Promise<void>((r) => win.setTimeout(r, 0));
 
     const el = win.document.getElementById('tl');
     expect(el.getAttribute('capabilities')).toBe('none');
