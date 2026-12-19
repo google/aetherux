@@ -114,6 +114,49 @@ import SwiftUI
     public var synthVolume: Double
     /// Changing this value restarts the scenario.
     public var scenarioResetKey: String
+    // Solar & daylight.
+    public var timeOfDay: String
+    public var mood: String
+    public var sunAzimuth: Double?
+    public var daylightLamps: String
+    public var sky: String
+    public var skyClouds: Float?
+    public var iblNeutrality: Float?
+    public var solarLatitude: Double?
+    public var solarLongitude: Double?
+    public var solarDate: String
+    public var solarTz: Double?
+    public var northYaw: Double?
+    public var fog: String
+    // Walkthrough & bookmarks.
+    public var navigation: String
+    public var walkFov: String
+    public var dragLook: String
+    public var hoverRing: Bool
+    public var collision: String
+    public var collisionMaxMeshTris: Int?
+    public var interactDistance: Double?
+    public var autoOpenDoors: Bool
+    public var bookmarksUi: Bool
+    public var bookmarkName: String
+    public var cameraResetKey: String
+    // Layers.
+    public var layersUi: String
+    public var hiddenLayers: String
+    public var soloLayer: String
+    // Rendering quality.
+    public var quality: String
+    public var ambientOcclusion: String
+    public var ambientOcclusionIntensity: Float?
+    public var ambientOcclusionRadius: Float?
+    public var ambientOcclusionQuality: String
+    public var shadowMapSize: Int?
+    public var maxActiveLocalLights: Int?
+    public var maxLocalShadowLights: Int?
+    public var proceduralTextures: String
+    // Fast-patch scene edit hook.
+    public var editPayload: String
+    public var editRevision: String
     /// The node's CSS `background-color`, which the non-AR viewport clears to; nil for black.
     public var backgroundColor: UIColor?
 
@@ -201,6 +244,44 @@ import SwiftUI
       synthAudio: Bool = false,
       synthVolume: Double = 0.7,
       scenarioResetKey: String = "",
+      timeOfDay: String = "",
+      mood: String = "",
+      sunAzimuth: Double? = nil,
+      daylightLamps: String = "",
+      sky: String = "",
+      skyClouds: Float? = nil,
+      iblNeutrality: Float? = nil,
+      solarLatitude: Double? = nil,
+      solarLongitude: Double? = nil,
+      solarDate: String = "",
+      solarTz: Double? = nil,
+      northYaw: Double? = nil,
+      fog: String = "",
+      navigation: String = "orbit",
+      walkFov: String = "",
+      dragLook: String = "",
+      hoverRing: Bool = true,
+      collision: String = "auto",
+      collisionMaxMeshTris: Int? = nil,
+      interactDistance: Double? = nil,
+      autoOpenDoors: Bool = false,
+      bookmarksUi: Bool = false,
+      bookmarkName: String = "",
+      cameraResetKey: String = "",
+      layersUi: String = "",
+      hiddenLayers: String = "",
+      soloLayer: String = "",
+      quality: String = "",
+      ambientOcclusion: String = "",
+      ambientOcclusionIntensity: Float? = nil,
+      ambientOcclusionRadius: Float? = nil,
+      ambientOcclusionQuality: String = "",
+      shadowMapSize: Int? = nil,
+      maxActiveLocalLights: Int? = nil,
+      maxLocalShadowLights: Int? = nil,
+      proceduralTextures: String = "",
+      editPayload: String = "",
+      editRevision: String = "",
       backgroundColor: UIColor? = nil
     ) {
       self.id = id
@@ -286,6 +367,44 @@ import SwiftUI
       self.synthAudio = synthAudio
       self.synthVolume = synthVolume
       self.scenarioResetKey = scenarioResetKey
+      self.timeOfDay = timeOfDay
+      self.mood = mood
+      self.sunAzimuth = sunAzimuth
+      self.daylightLamps = daylightLamps
+      self.sky = sky
+      self.skyClouds = skyClouds
+      self.iblNeutrality = iblNeutrality
+      self.solarLatitude = solarLatitude
+      self.solarLongitude = solarLongitude
+      self.solarDate = solarDate
+      self.solarTz = solarTz
+      self.northYaw = northYaw
+      self.fog = fog
+      self.navigation = navigation
+      self.walkFov = walkFov
+      self.dragLook = dragLook
+      self.hoverRing = hoverRing
+      self.collision = collision
+      self.collisionMaxMeshTris = collisionMaxMeshTris
+      self.interactDistance = interactDistance
+      self.autoOpenDoors = autoOpenDoors
+      self.bookmarksUi = bookmarksUi
+      self.bookmarkName = bookmarkName
+      self.cameraResetKey = cameraResetKey
+      self.layersUi = layersUi
+      self.hiddenLayers = hiddenLayers
+      self.soloLayer = soloLayer
+      self.quality = quality
+      self.ambientOcclusion = ambientOcclusion
+      self.ambientOcclusionIntensity = ambientOcclusionIntensity
+      self.ambientOcclusionRadius = ambientOcclusionRadius
+      self.ambientOcclusionQuality = ambientOcclusionQuality
+      self.shadowMapSize = shadowMapSize
+      self.maxActiveLocalLights = maxActiveLocalLights
+      self.maxLocalShadowLights = maxLocalShadowLights
+      self.proceduralTextures = proceduralTextures
+      self.editPayload = editPayload
+      self.editRevision = editRevision
       self.backgroundColor = backgroundColor
     }
 
@@ -380,10 +499,84 @@ import SwiftUI
     }
   }
 
+  /// Flat scene metadata emitted once a GLB finishes loading (parity with Web and Android).
+  public struct ThreeLiveSceneMetadata: Sendable, Equatable {
+    public var hasWalkable: Bool
+    public var hasBookmarks: Bool
+    public var bookmarkNamesJson: String
+    public var hasSolar: Bool
+    public var solarMetaJson: String
+    public var layerNamesJson: String
+    public var meshCount: Int
+    public var triCount: Int
+
+    public init(
+      hasWalkable: Bool = false,
+      hasBookmarks: Bool = false,
+      bookmarkNamesJson: String = "[]",
+      hasSolar: Bool = false,
+      solarMetaJson: String = "{}",
+      layerNamesJson: String = "[]",
+      meshCount: Int = 0,
+      triCount: Int = 0
+    ) {
+      self.hasWalkable = hasWalkable
+      self.hasBookmarks = hasBookmarks
+      self.bookmarkNamesJson = bookmarkNamesJson
+      self.hasSolar = hasSolar
+      self.solarMetaJson = solarMetaJson
+      self.layerNamesJson = layerNamesJson
+      self.meshCount = meshCount
+      self.triCount = triCount
+    }
+  }
+
+  /// Flat receipt emitted after executing a reactive `editPayload` / `editRevision` command.
+  public struct ThreeLiveEditResult: Sendable, Equatable {
+    public var revision: Int
+    public var op: String
+    public var status: String
+    public var applied: Bool
+    public var undoDepth: Int
+    public var reclaimedBytes: Int
+    public var error: String
+    public var warningsJson: String
+
+    public init(
+      revision: Int,
+      op: String,
+      status: String,
+      applied: Bool,
+      undoDepth: Int,
+      reclaimedBytes: Int,
+      error: String,
+      warningsJson: String
+    ) {
+      self.revision = revision
+      self.op = op
+      self.status = status
+      self.applied = applied
+      self.undoDepth = undoDepth
+      self.reclaimedBytes = reclaimedBytes
+      self.error = error
+      self.warningsJson = warningsJson
+    }
+  }
+
   /// Events the representable reports back to the Aether node (web-compatible payloads).
   public struct ThreeLiveEventSink {
-    /// Called with the glTF node index and glTF mesh name (node name when unnamed) of a tap.
-    public var meshClick: (Int, String) -> Void
+    /// Called with the glTF node index, mesh name, and world-space hit point `(x, y, z)` of a tap.
+    public var meshClick: (Int, String, Float, Float, Float) -> Void
+    /// Called once a GLB finishes loading with flat scene capability/stats metadata.
+    public var sceneLoaded: (ThreeLiveSceneMetadata) -> Void
+    /// `{mode, flying}` when walkthrough/fly/orbit navigation changes.
+    public var navigationChange: (String, Bool) -> Void
+    /// `{index, name}` when navigating to a named camera bookmark.
+    public var bookmarkChange: (Int, String) -> Void
+    /// `{layersJson, solo}` when layer visibility changes.
+    public var layersChange: (String, String) -> Void
+    /// Result of a reactive `editPayload` / `editRevision` scene edit.
+    public var editResult: (ThreeLiveEditResult) -> Void
     /// Called for every `KHR_interactivity` `event/send` (id, JSON payload).
     public var interactivityEvent: (String, String) -> Void
     /// Called once the orbit camera settles (150 ms), like the web view.
@@ -428,7 +621,12 @@ import SwiftUI
     public var simEvent: (String, [(String, InteractionEvent.Value)]) -> Void
 
     public init(
-      meshClick: @escaping (Int, String) -> Void = { _, _ in },
+      meshClick: @escaping (Int, String, Float, Float, Float) -> Void = { _, _, _, _, _ in },
+      sceneLoaded: @escaping (ThreeLiveSceneMetadata) -> Void = { _ in },
+      navigationChange: @escaping (String, Bool) -> Void = { _, _ in },
+      bookmarkChange: @escaping (Int, String) -> Void = { _, _ in },
+      layersChange: @escaping (String, String) -> Void = { _, _ in },
+      editResult: @escaping (ThreeLiveEditResult) -> Void = { _ in },
       interactivityEvent: @escaping (String, String) -> Void = { _, _ in },
       cameraChange: @escaping (XRCameraChange) -> Void = { _ in },
       handlesChange: @escaping (String, Float, Float) -> Void = { _, _, _ in },
@@ -456,6 +654,11 @@ import SwiftUI
       simEvent: @escaping (String, [(String, InteractionEvent.Value)]) -> Void = { _, _ in }
     ) {
       self.meshClick = meshClick
+      self.sceneLoaded = sceneLoaded
+      self.navigationChange = navigationChange
+      self.bookmarkChange = bookmarkChange
+      self.layersChange = layersChange
+      self.editResult = editResult
       self.interactivityEvent = interactivityEvent
       self.cameraChange = cameraChange
       self.handlesChange = handlesChange
@@ -737,6 +940,17 @@ import SwiftUI
       private var simPlayer: SynthAudio.Player?
       /// Draws instances, the follow camera, and hit-zones visuals for `sim`.
       private var simView: XRSimRealityKitBridge?
+      var layers: LayersController?
+      var walkthrough: WalkthroughController?
+      var editor: SceneEditor?
+      var editTask: Task<Void, Never>?
+      var appliedHiddenLayers = ""
+      var appliedSoloLayer = ""
+      var appliedBookmarkName = ""
+      var appliedCameraResetKey = ""
+      var appliedEditRevision = ""
+      var appliedNavMode: WalkthroughNavigationMode = .orbit
+      var appliedNavFlying = false
 
       init(events: ThreeLiveEventSink) {
         self.events = events
@@ -784,6 +998,12 @@ import SwiftUI
         pendingCamera?.cancel()
         pendingDetections?.cancel()
         loadTask?.cancel()
+        editTask?.cancel()
+        editTask = nil
+        editor = nil
+        layers?.dispose()
+        layers = nil
+        walkthrough = nil
         detectionLoop?.stop()
         detectionLoop = nil
         detectionFrames = nil
@@ -802,17 +1022,29 @@ import SwiftUI
 
       private func step(dt: TimeInterval) {
         if !isAR {
-          let now = ProcessInfo.processInfo.systemUptime
-          if let change = orbit.step(dt: dt, now: now, pointerDown: pointerDown) {
-            scheduleCamera(change)
+          if let wt = walkthrough, wt.mode != .orbit {
+            wt.step(dt: dt)
+            let eye = wt.pose.eyePosition
+            let fwd = wt.pose.forwardVector
+            let target = eye + fwd
+            camera.look(
+              at: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)),
+              from: SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z)), relativeTo: nil)
+            camera.camera.fieldOfViewInDegrees = Float(wt.walkFov)
+            pivot.transform = .identity
+          } else {
+            let now = ProcessInfo.processInfo.systemUptime
+            if let change = orbit.step(dt: dt, now: now, pointerDown: pointerDown) {
+              scheduleCamera(change)
+            }
+            let eye = orbit.eye
+            let target = orbit.target
+            camera.look(
+              at: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)),
+              from: SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z)), relativeTo: nil)
+            camera.camera.fieldOfViewInDegrees = Float(orbit.fieldOfViewDeg)
+            pivot.setTransformMatrix(orbit.turntableMatrix, relativeTo: nil)
           }
-          let eye = orbit.eye
-          let target = orbit.target
-          camera.look(
-            at: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)),
-            from: SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z)), relativeTo: nil)
-          camera.camera.fieldOfViewInDegrees = Float(orbit.fieldOfViewDeg)
-          pivot.setTransformMatrix(orbit.turntableMatrix, relativeTo: nil)
         }
         features?.step(dt: dt)
         stepSim(dt: dt)
@@ -1080,7 +1312,7 @@ import SwiftUI
         _ = live?.handleTap(on: hit.entity, hitPoint: hit.position)
         let index = live?.nodeIndex(for: hit.entity) ?? -1
         let mesh = live?.session.meshName(forNode: index) ?? hit.entity.name
-        events.meshClick(index, mesh)
+        events.meshClick(index, mesh, hit.position.x, hit.position.y, hit.position.z)
       }
 
       @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
@@ -1095,9 +1327,16 @@ import SwiftUI
           if capturingPointer {
             features?.pointerMove(at: point, in: arView)
           } else if !isAR {
-            orbit.drag(
-              dx: Double(point.x - lastPan.x), dy: Double(point.y - lastPan.y),
-              now: ProcessInfo.processInfo.systemUptime)
+            let dx = Double(point.x - lastPan.x)
+            let dy = Double(point.y - lastPan.y)
+            if let wt = walkthrough, wt.mode != .orbit {
+              let mode = config.dragLook.trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+              let sign: Double = (mode == "fps") ? -1.0 : 1.0
+              wt.applyLookDelta(dxDeg: dx * 0.25 * sign, dyDeg: dy * 0.25 * sign)
+            } else {
+              orbit.drag(dx: dx, dy: dy, now: ProcessInfo.processInfo.systemUptime)
+            }
           }
           lastPan = point
         default:
@@ -1109,6 +1348,7 @@ import SwiftUI
       }
 
       @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
+        if let wt = walkthrough, wt.mode != .orbit { return }
         guard !isAR, !capturingPointer, recognizer.state == .changed else { return }
         orbit.pinch(scale: Double(recognizer.scale), now: ProcessInfo.processInfo.systemUptime)
         recognizer.scale = 1
@@ -1207,6 +1447,497 @@ import SwiftUI
         gemini = controller
         return controller
       }
+
+      // MARK: Studio controls, layers, walkthrough & scene edits
+
+      func clearScene(in arView: ARView, preserveEditor: Bool = false) {
+        appliedVariantName = ""
+        appliedHiddenLayers = ""
+        appliedSoloLayer = ""
+        layers?.dispose()
+        layers = nil
+        walkthrough = nil
+        if !preserveEditor {
+          appliedBookmarkName = ""
+          appliedNavMode = .orbit
+          appliedNavFlying = false
+          editTask?.cancel()
+          editTask = nil
+          editor = nil
+        }
+        features?.dispose()
+        features = nil
+        detachSim()
+        live?.stop()
+        live = nil
+        let stale = arView.scene.anchors.filter { $0 !== cameraAnchor }
+        for anchor in stale { arView.scene.removeAnchor(anchor) }
+        pivot.children.removeAll()
+      }
+
+      func applyStudioConfig(
+        live: XRLiveRealityKitSession, prev: ThreeLiveConfig, force: Bool
+      ) {
+        applyDaylightAndQuality(live: live, prev: prev, force: force)
+        applyLayers(force: force)
+        applyWalkthrough(prev: prev, force: force)
+      }
+
+      private func applyDaylightAndQuality(
+        live: XRLiveRealityKitSession, prev: ThreeLiveConfig, force: Bool
+      ) {
+        if force || config.quality != prev.quality {
+          if !config.quality.isEmpty { live.setQualityPreset(config.quality) }
+        }
+        if force || config.ambientOcclusion != prev.ambientOcclusion {
+          if !config.ambientOcclusion.isEmpty || !force {
+            live.ambientOcclusionMode = XRAmbientOcclusionMode(parsing: config.ambientOcclusion)
+          }
+        }
+        if force || config.maxLocalShadowLights != prev.maxLocalShadowLights {
+          if let count = config.maxLocalShadowLights { live.setMaxLocalShadowLights(count) }
+        }
+        if force || config.maxActiveLocalLights != prev.maxActiveLocalLights {
+          if config.maxActiveLocalLights != nil || !force {
+            live.session.setMaxActiveLocalLights(config.maxActiveLocalLights)
+          }
+        }
+        let hasSkyOverride =
+          !config.sky.isEmpty || config.skyClouds != nil || config.iblNeutrality != nil
+        let hadSkyOverride =
+          !prev.sky.isEmpty || prev.skyClouds != nil || prev.iblNeutrality != nil
+        let hasSolarOverride =
+          config.solarLatitude != nil || config.solarLongitude != nil || !config.solarDate.isEmpty
+          || config.solarTz != nil || config.northYaw != nil
+        let daylightChanged =
+          force || config.timeOfDay != prev.timeOfDay || config.mood != prev.mood
+          || config.sunAzimuth != prev.sunAzimuth || config.daylightLamps != prev.daylightLamps
+          || config.sky != prev.sky || config.skyClouds != prev.skyClouds
+          || config.iblNeutrality != prev.iblNeutrality
+          || config.solarLatitude != prev.solarLatitude
+          || config.solarLongitude != prev.solarLongitude || config.solarDate != prev.solarDate
+          || config.solarTz != prev.solarTz || config.northYaw != prev.northYaw
+          || config.fog != prev.fog
+        guard daylightChanged else { return }
+
+        if (force && !config.timeOfDay.isEmpty) || config.timeOfDay != prev.timeOfDay {
+          live.setTimeOfDay(config.timeOfDay.isEmpty ? nil : config.timeOfDay)
+        }
+        if (force && !config.mood.isEmpty) || config.mood != prev.mood {
+          live.setMood(config.mood.isEmpty ? nil : config.mood)
+        }
+        if let az = config.sunAzimuth, force || config.sunAzimuth != prev.sunAzimuth {
+          live.setSunAzimuth(az)
+        }
+        if (force && !config.daylightLamps.isEmpty) || config.daylightLamps != prev.daylightLamps {
+          live.setDaylightLamps(config.daylightLamps.isEmpty ? nil : config.daylightLamps)
+        }
+        if hasSkyOverride || (!force && hadSkyOverride) {
+          let baseSky = live.session.sceneSky
+          let skyOpts: XRSkyOptions?
+          if config.sky.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "none" {
+            skyOpts = nil
+          } else if hasSkyOverride {
+            let mode =
+              DaylightController.parseSkyMode(config.sky.isEmpty ? nil : config.sky)
+              ?? baseSky?.mode ?? .atmospheric
+            skyOpts = XRSkyOptions(
+              mode: mode,
+              clouds: config.skyClouds ?? baseSky?.clouds,
+              iblNeutrality: config.iblNeutrality ?? baseSky?.iblNeutrality,
+              iblGroundLift: baseSky?.iblGroundLift)
+          } else {
+            skyOpts = baseSky
+          }
+          live.setSkyOptions(skyOpts)
+        }
+        if hasSolarOverride {
+          let baseSolar = live.session.sceneSolar
+          if let lat = config.solarLatitude ?? baseSolar?.latitude {
+            let solarOpts = XRSolarOptions(
+              latitude: lat,
+              longitude: config.solarLongitude ?? baseSolar?.longitude,
+              date: config.solarDate.isEmpty ? baseSolar?.date : config.solarDate,
+              timeOfDay: baseSolar?.timeOfDay,
+              tzOffsetHours: config.solarTz ?? baseSolar?.tzOffsetHours,
+              northYawDeg: config.northYaw ?? baseSolar?.northYawDeg,
+              timeOfDayEvent: baseSolar?.timeOfDayEvent)
+            live.setSolarOptions(solarOpts)
+          }
+        }
+        if (force && !config.fog.isEmpty) || config.fog != prev.fog {
+          let trimmedFog = config.fog.trimmingCharacters(in: .whitespacesAndNewlines)
+          live.setFog(
+            trimmedFog.isEmpty || trimmedFog.lowercased() == "off" ? nil : trimmedFog)
+        }
+        if !force || !config.timeOfDay.isEmpty || !config.mood.isEmpty || hasSkyOverride
+          || hasSolarOverride || !config.fog.isEmpty
+        {
+          live.applyDaylight()
+        }
+      }
+
+      private func applyLayers(force: Bool) {
+        guard let lc = layers else { return }
+        if config.hiddenLayers != appliedHiddenLayers || config.soloLayer != appliedSoloLayer
+          || (force && (!config.hiddenLayers.isEmpty || !config.soloLayer.isEmpty))
+        {
+          appliedHiddenLayers = config.hiddenLayers
+          appliedSoloLayer = config.soloLayer
+          lc.applyAttributes(hiddenLayers: config.hiddenLayers, soloLayer: config.soloLayer)
+        }
+      }
+
+      private func applyWalkthrough(prev: ThreeLiveConfig, force: Bool) {
+        guard let wt = walkthrough else { return }
+        let wtChanged =
+          force || config.navigation != prev.navigation || config.walkFov != prev.walkFov
+          || config.collision != prev.collision
+          || config.collisionMaxMeshTris != prev.collisionMaxMeshTris
+          || config.interactDistance != prev.interactDistance
+          || config.autoOpenDoors != prev.autoOpenDoors
+        if wtChanged {
+          var attrs: [String: String?] = [
+            "navigation": config.navigation.isEmpty ? "orbit" : config.navigation,
+            "collision": config.collision.isEmpty ? "auto" : config.collision,
+            "auto-open-doors": config.autoOpenDoors ? "true" : "false",
+          ]
+          if !config.walkFov.isEmpty { attrs["walk-fov"] = config.walkFov }
+          if let maxTris = config.collisionMaxMeshTris {
+            attrs["collision-max-mesh-tris"] = String(maxTris)
+          }
+          if let dist = config.interactDistance { attrs["interact-distance"] = String(dist) }
+          let wasOrbit = (wt.mode == .orbit)
+          wt.applyAttributes(attrs)
+          if wasOrbit && wt.mode != .orbit && !isAR {
+            wt.seedFromOrbit(orbit, includePitch: wt.mode == .fly)
+          }
+          let flying = (wt.mode == .fly)
+          if wt.mode != appliedNavMode || flying != appliedNavFlying {
+            appliedNavMode = wt.mode
+            appliedNavFlying = flying
+            events.navigationChange(wt.mode.rawValue, flying)
+          }
+        }
+        if !config.bookmarkName.isEmpty && config.bookmarkName != appliedBookmarkName {
+          appliedBookmarkName = config.bookmarkName
+          if wt.goToBookmark(named: config.bookmarkName) {
+            let needle = config.bookmarkName.trimmingCharacters(in: .whitespacesAndNewlines)
+              .lowercased()
+            let bms = wt.getBookmarks()
+            let idx = bms.firstIndex(where: { $0.name.lowercased() == needle }) ?? -1
+            let resolved = (idx >= 0) ? bms[idx].name : config.bookmarkName
+            events.bookmarkChange(idx, resolved)
+          }
+        }
+      }
+
+      private func emitEditResult(
+        fallbackOp: String, receipt: SceneEditReceipt?, error: String = ""
+      ) {
+        guard let r = receipt else {
+          events.editResult(
+            ThreeLiveEditResult(
+              revision: -1, op: fallbackOp, status: "error", applied: false, undoDepth: 0,
+              reclaimedBytes: 0, error: error, warningsJson: "[]"))
+          return
+        }
+        events.editResult(
+          ThreeLiveEditResult(
+            revision: r.revision, op: r.op.rawValue, status: r.status.rawValue, applied: r.applied,
+            undoDepth: r.undoDepth, reclaimedBytes: r.reclaimedBytes ?? 0,
+            error: r.errors.joined(separator: "; "),
+            warningsJson: encodeJSONString(r.warnings, fallback: "[]")))
+      }
+
+      func triggerSceneEdit(rawPayload: String, caps: ThreeLiveCapabilities) {
+        editTask?.cancel()
+        editTask = Task { @MainActor [weak self] in
+          guard let self = self else { return }
+          guard let payloadData = rawPayload.data(using: .utf8),
+            let parsed = (try? JSONSerialization.jsonObject(with: payloadData, options: []))
+              as? [String: Any]
+          else {
+            self.emitEditResult(fallbackOp: "", receipt: nil, error: "Invalid editPayload JSON")
+            return
+          }
+          let opStr = (parsed["op"] as? String ?? "replace")
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+          guard let ed = self.editor else {
+            self.emitEditResult(fallbackOp: opStr, receipt: nil, error: "No loaded scene to edit")
+            return
+          }
+          do {
+            let receipt: SceneEditReceipt
+            switch opStr {
+            case "accept": receipt = try ed.acceptNodeEdit()
+            case "reject": receipt = try ed.rejectNodeEdit()
+            case "undo": receipt = try ed.undoNodeEdit()
+            case "compact": receipt = try ed.compact()
+            case "replace", "append", "remove":
+              let op: SceneEditOp =
+                (opStr == "append") ? .append : (opStr == "remove" ? .remove : .replace)
+              var replacement: Data?
+              if op != .remove {
+                if let b64 = parsed["glbBase64"] as? String, !b64.isEmpty {
+                  guard let decoded = Data(base64Encoded: b64, options: .ignoreUnknownCharacters)
+                  else {
+                    throw NSError(
+                      domain: "ThreeLiveEdit", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "Invalid glbBase64 in editPayload"])
+                  }
+                  replacement = decoded
+                } else if let url = parsed["glbUrl"] as? String,
+                  !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                {
+                  guard caps.remoteContent && caps.network else {
+                    throw NSError(
+                      domain: "ThreeLiveEdit", code: 2,
+                      userInfo: [
+                        NSLocalizedDescriptionKey:
+                          "Capability remote_content and network required for glbUrl edit"
+                      ])
+                  }
+                  guard
+                    let fetched = await loadSceneData(
+                      from: url.trimmingCharacters(in: .whitespacesAndNewlines), capabilities: caps)
+                  else {
+                    throw NSError(
+                      domain: "ThreeLiveEdit", code: 3,
+                      userInfo: [NSLocalizedDescriptionKey: "Failed to fetch edit glbUrl"])
+                  }
+                  replacement = fetched
+                } else if let code = parsed["code"] as? String,
+                  !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                {
+                  guard caps.scripts else {
+                    throw NSError(
+                      domain: "ThreeLiveEdit", code: 4,
+                      userInfo: [
+                        NSLocalizedDescriptionKey: "Capability scripts required for code edit"
+                      ])
+                  }
+                  replacement = try await ThreeCompiler.compileGLB(code, capabilities: caps)
+                } else {
+                  throw NSError(
+                    domain: "ThreeLiveEdit", code: 5,
+                    userInfo: [
+                      NSLocalizedDescriptionKey:
+                        "\(opStr) edit requires glbBase64, glbUrl, or code"
+                    ])
+                }
+              }
+              guard !Task.isCancelled else { return }
+              var targetList: [String] = []
+              if let s = parsed["target"] as? String, !s.isEmpty {
+                targetList.append(s)
+              } else if let arr = parsed["target"] as? [Any] {
+                targetList.append(contentsOf: arr.compactMap { $0 as? String })
+              }
+              if let arr = parsed["targets"] as? [Any] {
+                targetList.append(contentsOf: arr.compactMap { $0 as? String })
+              }
+              let singleTarget = targetList.first ?? ""
+              let extraTargets = targetList.count > 1 ? Array(targetList.dropFirst()) : []
+              let opts = SceneEditOptions(
+                target: singleTarget,
+                replacementTarget: parsed["replacementTarget"] as? String,
+                preserveTransform: jsonBool(parsed["preserveTransform"]) ?? true,
+                preserveTargetName: jsonBool(parsed["preserveTargetName"]) ?? true,
+                op: op,
+                parent: parsed["parent"] as? String,
+                transform: parseEditTransform(parsed["transform"] as? [String: Any]),
+                copyMaterialFrom: parsed["copyMaterialFrom"] as? String,
+                targets: extraTargets)
+              var rc = try ed.previewNodeEdit(replacementGlb: replacement, options: opts)
+              if jsonBool(parsed["autoAccept"]) == true && rc.applied {
+                rc = try ed.acceptNodeEdit()
+              }
+              receipt = rc
+            default:
+              throw NSError(
+                domain: "ThreeLiveEdit", code: 6,
+                userInfo: [NSLocalizedDescriptionKey: "Unsupported edit op: \(opStr)"])
+            }
+            guard !Task.isCancelled else { return }
+            self.emitEditResult(fallbackOp: opStr, receipt: receipt)
+          } catch is CancellationError {
+            return
+          } catch {
+            guard !Task.isCancelled else { return }
+            self.emitEditResult(
+              fallbackOp: opStr, receipt: nil, error: error.localizedDescription)
+          }
+        }
+      }
+
+      func installScene(
+        entity loadedEntity: Entity,
+        glbData: Data?,
+        activeUrl: String,
+        isInlineARActive: Bool,
+        in arView: ARView,
+        preserveEditor: Bool = false
+      ) {
+        clearScene(in: arView, preserveEditor: preserveEditor)
+        let anchor = AnchorEntity(world: .zero)
+        anchor.addChild(pivot)
+        pivot.addChild(loadedEntity)
+        arView.scene.addAnchor(anchor)
+        // ARView hit-testing only sees entities with collision shapes.
+        loadedEntity.generateCollisionShapes(recursive: true)
+        if !isAR && !preserveEditor {
+          orbit = XROrbitCameraState()
+          frame(loadedEntity)
+        }
+
+        if let glb = glbData,
+          let live = XRLiveRealityKitSession(glbData: glb, root: loadedEntity)
+        {
+          if !isAR {
+            if !preserveEditor {
+              let sb = live.session.sceneBounds
+              orbit.apply(config.cameraOptions)
+              orbit.setBounds(center: sb.center, radius: sb.radius)
+            }
+            live.installStudioLights(exposure: Float(config.exposure))
+          }
+          live.capabilities = capabilities
+          // Read the latest sink each time: updateUIView refreshes it per render.
+          live.handsEnabled = config.handsEnabled && capabilities.sensors
+          live.onInteractivityEvent = { [weak self] id, payload in
+            self?.events.interactivityEvent(id, payload)
+          }
+          live.onGesture = { [weak self] ev in
+            self?.events.gesture(ev.hand.rawValue, ev.gesture.rawValue, ev.confidence)
+          }
+          live.headPoseProvider = { [weak arView] in
+            guard let arView = arView else { return nil }
+            return XRPose(matrix: arView.cameraTransform.matrix)
+          }
+          live.installInputTargets()
+          live.start()
+          live.startUpdates(in: arView.scene)
+          if isInlineARActive && capabilities.camera && !QuickLookHelper.isARPlacementSupported {
+            live.setArSurfacePreviewEnabled(true)
+          }
+          self.live = live
+          if !config.variantName.isEmpty {
+            applyVariantIfNeeded(live: live)
+          }
+
+          let lc = LayersController(session: live.session)
+          lc.onChange = { [weak self, weak live] infos in
+            live?.applyPendingChanges()
+            guard let self = self else { return }
+            let items: [[String: Any]] = infos.map {
+              ["name": $0.name, "visible": $0.visible, "meshCount": $0.meshCount]
+            }
+            self.events.layersChange(encodeJSONString(items, fallback: "[]"), self.config.soloLayer)
+          }
+          self.layers = lc
+
+          let wt = WalkthroughController(session: live.session)
+          wt.setBookmarks(live.session.cameraBookmarks)
+          wt.applyAttributes(["navigation": "orbit"])
+          self.walkthrough = wt
+
+          if !preserveEditor {
+            let expectedKey = self.loadedKey
+            let ed = SceneEditor(baseGlb: glb)
+            ed.onApplyModel = { [weak self, weak arView] updated in
+              Task { @MainActor in
+                guard let self = self, let arView = arView, self.loadedKey == expectedKey else {
+                  return
+                }
+                guard let newEntity = try? await RealityKitHelper.loadEntity(fromGLB: updated)
+                else { return }
+                guard self.loadedKey == expectedKey else { return }
+                self.installScene(
+                  entity: newEntity, glbData: updated, activeUrl: activeUrl,
+                  isInlineARActive: isInlineARActive, in: arView, preserveEditor: true)
+              }
+            }
+            self.editor = ed
+          }
+          applyStudioConfig(live: live, prev: ThreeLiveConfig(), force: true)
+
+          let features = XRSpatialRealityKitFeatures(
+            live: live,
+            baseURL: activeUrl.isEmpty ? nil : activeUrl,
+            allowRemoteSplats: config.allowRemoteSplats && capabilities.remoteContent)
+          features.capabilities = capabilities
+          features.cameraTransformProvider = { [weak arView] in arView?.cameraTransform.matrix }
+          let nodeLabel: (Int?) -> String = { [weak live] idx in
+            guard let idx = idx, idx >= 0 else { return "" }
+            return live?.session.nodeName(at: idx) ?? "node_\(idx)"
+          }
+          features.onHandlesChange = { [weak self] mesh, scale, yaw in
+            self?.events.handlesChange(mesh, scale, yaw)
+          }
+          features.onPaintStroke = { [weak self] index, points, length in
+            self?.events.paintStroke(index, points, length)
+          }
+          features.onMeasureComplete = { [weak self] start, end, dist, formatted in
+            self?.events.measureComplete(start, end, dist, formatted)
+          }
+          features.onSnap = { [weak self] nodeIdx, socketIdx, pos, _, mode in
+            self?.events.snap(nodeLabel(nodeIdx), nodeLabel(socketIdx), mode, pos)
+          }
+          features.onUnsnap = { [weak self] nodeIdx, socketIdx in
+            self?.events.unsnap(nodeLabel(nodeIdx), nodeLabel(socketIdx))
+          }
+          features.onGazeDwell = { [weak self] nodeIdx, action, pt in
+            self?.events.gazeDwell(nodeLabel(nodeIdx), action, pt)
+          }
+          features.onExplodeChange = { [weak self] factor, source in
+            self?.events.explodeChange(factor, source)
+          }
+          features.onAnchorsRestored = { [weak self] count, source in
+            self?.events.anchorsRestored(count, source)
+          }
+          features.onTeleport = { [weak self] _, to, yawDeg in
+            self?.events.teleport(to, yawDeg)
+          }
+          features.onPeerJoin = { [weak self] peerId, name, color in
+            self?.events.peerJoin(peerId, name, color)
+          }
+          features.onPeerLeave = { [weak self] peerId, name, color in
+            self?.events.peerLeave(peerId, name, color)
+          }
+          features.onPeerSync = { [weak self] peerId, nodeId in
+            self?.events.peerSync(peerId, nodeId)
+          }
+          features.onPeerRtcSignal = { [weak self] msg in
+            if case .rtc(
+              let peerId, let targetPeerId, let signalType, let sdp, let candidate, let sdpMid,
+              let sdpMLineIndex) = msg
+            {
+              self?.events.peerRtcSignal(
+                peerId, targetPeerId, signalType, sdp ?? "", candidate ?? "", sdpMid ?? "",
+                sdpMLineIndex ?? -1)
+            }
+          }
+          config.apply(to: features, capabilities: capabilities)
+          features.selectedNodeIndex =
+            config.selectedMesh.isEmpty
+            ? -1 : (live.session.nodeIndex(named: config.selectedMesh) ?? -1)
+          if !config.persistentAnchors.isEmpty && capabilities.storage {
+            features.restorePersistedAnchors()
+          }
+          self.features = features
+          attachSim(live: live, glb: glb)
+          if !preserveEditor {
+            events.sceneLoaded(extractSceneMetadataFromGLB(glb))
+            if !config.editRevision.isEmpty && config.editRevision != appliedEditRevision {
+              appliedEditRevision = config.editRevision
+              triggerSceneEdit(rawPayload: config.editPayload, caps: capabilities)
+            }
+          }
+          // Like web, detections are located again for every loaded scene.
+          updateDetections(force: true)
+        }
+      }
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -1255,11 +1986,16 @@ import SwiftUI
       coordinator.events = events
       let useCameraAR =
         isInlineARActive && capabilities.camera && QuickLookHelper.isARPlacementSupported
-      let cameraChanged = coordinator.config.cameraOptions != config.cameraOptions
-      if !useCameraAR, coordinator.config.backgroundColor != config.backgroundColor {
+      let prev = coordinator.config
+      let cameraChanged = prev.cameraOptions != config.cameraOptions
+      if !useCameraAR, prev.backgroundColor != config.backgroundColor {
         arView.environment.background = .color(config.backgroundColor ?? .black)
       }
-      let previousResetKey = coordinator.config.scenarioResetKey
+      let previousResetKey = prev.scenarioResetKey
+      let resetCamera =
+        !config.cameraResetKey.isEmpty && config.cameraResetKey != coordinator.appliedCameraResetKey
+      let runEdit =
+        !config.editRevision.isEmpty && config.editRevision != coordinator.appliedEditRevision
       coordinator.config = config
       coordinator.capabilities = capabilities
       coordinator.simController = sim
@@ -1282,8 +2018,26 @@ import SwiftUI
       // scene source changes, the previous scene is immediately blanked instead
       // of snapping to the new camera pose first.
       let sceneSwitched = loadSceneIfNeeded(arView, coordinator: coordinator)
-      if cameraChanged && !sceneSwitched {
-        coordinator.orbit.apply(config.cameraOptions)
+      if !sceneSwitched {
+        if resetCamera {
+          coordinator.appliedCameraResetKey = config.cameraResetKey
+          if !useCameraAR {
+            coordinator.orbit = XROrbitCameraState()
+            coordinator.orbit.apply(config.cameraOptions)
+            if let sb = coordinator.live?.session.sceneBounds {
+              coordinator.orbit.setBounds(center: sb.center, radius: sb.radius)
+            }
+          }
+        } else if cameraChanged {
+          coordinator.orbit.apply(config.cameraOptions)
+        }
+        if let live = coordinator.live {
+          coordinator.applyStudioConfig(live: live, prev: prev, force: false)
+        }
+        if runEdit {
+          coordinator.appliedEditRevision = config.editRevision
+          coordinator.triggerSceneEdit(rawPayload: config.editPayload, caps: capabilities)
+        }
       }
       coordinator.updateDetections()
     }
@@ -1313,17 +2067,10 @@ import SwiftUI
 
       // Immediately blank the 3D viewport before compiling or downloading the new scene
       // so the previous scene never jumps or remains visible during scene switches.
-      coordinator.appliedVariantName = ""
-      coordinator.features?.dispose()
-      coordinator.features = nil
-      coordinator.detachSim()
-      coordinator.live?.stop()
-      coordinator.live = nil
-      let stale = arView.scene.anchors.filter { $0 !== coordinator.cameraAnchor }
-      for anchor in stale { arView.scene.removeAnchor(anchor) }
-      coordinator.pivot.children.removeAll()
+      coordinator.clearScene(in: arView, preserveEditor: false)
 
       let activeCaps = capabilities
+      let inlineAR = isInlineARActive
       coordinator.loadTask = Task { @MainActor in
         // Keep the GLB bytes when available so behaviors and XR traits can run.
         var glbData: Data?
@@ -1354,129 +2101,9 @@ import SwiftUI
           return
         }
 
-        coordinator.features?.dispose()
-        coordinator.features = nil
-        coordinator.detachSim()
-        coordinator.live?.stop()
-        coordinator.live = nil
-        let stale = arView.scene.anchors.filter { $0 !== coordinator.cameraAnchor }
-        for anchor in stale { arView.scene.removeAnchor(anchor) }
-        coordinator.pivot.children.removeAll()
-        let anchor = AnchorEntity(world: .zero)
-        anchor.addChild(coordinator.pivot)
-        coordinator.pivot.addChild(loadedEntity)
-        arView.scene.addAnchor(anchor)
-        // ARView hit-testing only sees entities with collision shapes.
-        loadedEntity.generateCollisionShapes(recursive: true)
-        if !coordinator.isAR {
-          coordinator.orbit = XROrbitCameraState()
-          coordinator.frame(loadedEntity)
-        }
-
-        if let glb = glbData,
-          let live = XRLiveRealityKitSession(glbData: glb, root: loadedEntity)
-        {
-          if !coordinator.isAR {
-            let sb = live.session.sceneBounds
-            coordinator.orbit.apply(coordinator.config.cameraOptions)
-            coordinator.orbit.setBounds(center: sb.center, radius: sb.radius)
-            live.installStudioLights(exposure: Float(coordinator.config.exposure))
-          }
-          live.capabilities = coordinator.capabilities
-          // Read the latest sink each time: updateUIView refreshes it per render.
-          live.handsEnabled = coordinator.config.handsEnabled && coordinator.capabilities.sensors
-          live.onInteractivityEvent = { [weak coordinator] id, payload in
-            coordinator?.events.interactivityEvent(id, payload)
-          }
-          live.onGesture = { [weak coordinator] ev in
-            coordinator?.events.gesture(ev.hand.rawValue, ev.gesture.rawValue, ev.confidence)
-          }
-          live.headPoseProvider = { [weak arView] in
-            guard let arView = arView else { return nil }
-            return XRPose(matrix: arView.cameraTransform.matrix)
-          }
-          live.installInputTargets()
-          live.start()
-          live.startUpdates(in: arView.scene)
-          if isInlineARActive && coordinator.capabilities.camera
-            && !QuickLookHelper.isARPlacementSupported
-          {
-            live.setArSurfacePreviewEnabled(true)
-          }
-          coordinator.live = live
-          if !coordinator.config.variantName.isEmpty {
-            coordinator.applyVariantIfNeeded(live: live)
-          }
-
-          let features = XRSpatialRealityKitFeatures(
-            live: live,
-            baseURL: activeUrl.isEmpty ? nil : activeUrl,
-            allowRemoteSplats: coordinator.config.allowRemoteSplats
-              && coordinator.capabilities.remoteContent)
-          features.capabilities = coordinator.capabilities
-          features.cameraTransformProvider = { [weak arView] in arView?.cameraTransform.matrix }
-          let nodeLabel: (Int?) -> String = { [weak live] idx in
-            guard let idx = idx, idx >= 0 else { return "" }
-            return live?.session.nodeName(at: idx) ?? "node_\(idx)"
-          }
-          features.onHandlesChange = { [weak coordinator] mesh, scale, yaw in
-            coordinator?.events.handlesChange(mesh, scale, yaw)
-          }
-          features.onPaintStroke = { [weak coordinator] index, points, length in
-            coordinator?.events.paintStroke(index, points, length)
-          }
-          features.onMeasureComplete = { [weak coordinator] start, end, dist, formatted in
-            coordinator?.events.measureComplete(start, end, dist, formatted)
-          }
-          features.onSnap = { [weak coordinator] nodeIdx, socketIdx, pos, _, mode in
-            coordinator?.events.snap(nodeLabel(nodeIdx), nodeLabel(socketIdx), mode, pos)
-          }
-          features.onUnsnap = { [weak coordinator] nodeIdx, socketIdx in
-            coordinator?.events.unsnap(nodeLabel(nodeIdx), nodeLabel(socketIdx))
-          }
-          features.onGazeDwell = { [weak coordinator] nodeIdx, action, pt in
-            coordinator?.events.gazeDwell(nodeLabel(nodeIdx), action, pt)
-          }
-          features.onExplodeChange = { [weak coordinator] factor, source in
-            coordinator?.events.explodeChange(factor, source)
-          }
-          features.onAnchorsRestored = { [weak coordinator] count, source in
-            coordinator?.events.anchorsRestored(count, source)
-          }
-          features.onTeleport = { [weak coordinator] _, to, yawDeg in
-            coordinator?.events.teleport(to, yawDeg)
-          }
-          features.onPeerJoin = { [weak coordinator] peerId, name, color in
-            coordinator?.events.peerJoin(peerId, name, color)
-          }
-          features.onPeerLeave = { [weak coordinator] peerId, name, color in
-            coordinator?.events.peerLeave(peerId, name, color)
-          }
-          features.onPeerSync = { [weak coordinator] peerId, nodeId in
-            coordinator?.events.peerSync(peerId, nodeId)
-          }
-          features.onPeerRtcSignal = { [weak coordinator] msg in
-            if case .rtc(
-              let peerId, let targetPeerId, let signalType, let sdp, let candidate, let sdpMid,
-              let sdpMLineIndex) = msg
-            {
-              coordinator?.events.peerRtcSignal(
-                peerId, targetPeerId, signalType, sdp ?? "", candidate ?? "", sdpMid ?? "",
-                sdpMLineIndex ?? -1)
-            }
-          }
-          coordinator.config.apply(to: features, capabilities: coordinator.capabilities)
-          features.selectedNodeIndex =
-            coordinator.config.selectedMesh.isEmpty
-            ? -1 : (live.session.nodeIndex(named: coordinator.config.selectedMesh) ?? -1)
-          if !coordinator.config.persistentAnchors.isEmpty && coordinator.capabilities.storage {
-            features.restorePersistedAnchors()
-          }
-          coordinator.features = features
-          coordinator.attachSim(live: live, glb: glb)
-          // Like web, detections are located again for every loaded scene.
-          coordinator.updateDetections(force: true)
-        }
+        coordinator.installScene(
+          entity: loadedEntity, glbData: glbData, activeUrl: activeUrl,
+          isInlineARActive: inlineAR, in: arView, preserveEditor: false)
       }
       return true
     }
@@ -1526,18 +2153,62 @@ import SwiftUI
     @State private var isInlineARActive: Bool = false
     @StateObject private var sim = ThreeLiveSimController()
 
-    var body: some View {
-      ZStack(alignment: .bottomTrailing) {
-        ThreeLiveRepresentable(
-          config: config,
-          capabilities: capabilities,
-          isInlineARActive: isInlineARActive,
-          events: ThreeLiveEventSink(
-            meshClick: { index, name in
-              scope.dispatch(
-                "onMeshClick",
-                [("mesh", .string(clip(name))), ("nodeIndex", .number(Double(index)))])
-            },
+    private var eventSink: ThreeLiveEventSink {
+      ThreeLiveEventSink(
+        meshClick: { index, name, hitX, hitY, hitZ in
+          scope.dispatch(
+            "onMeshClick",
+            [
+              ("mesh", .string(clip(name))),
+              ("nodeIndex", .number(Double(index))),
+              ("hitX", .number(Double(hitX))),
+              ("hitY", .number(Double(hitY))),
+              ("hitZ", .number(Double(hitZ))),
+            ])
+        },
+        sceneLoaded: { meta in
+          scope.dispatch(
+            "onSceneLoaded",
+            [
+              ("hasWalkable", .bool(meta.hasWalkable)),
+              ("hasBookmarks", .bool(meta.hasBookmarks)),
+              ("bookmarkNamesJson", .string(clip(meta.bookmarkNamesJson))),
+              ("hasSolar", .bool(meta.hasSolar)),
+              ("solarMetaJson", .string(clip(meta.solarMetaJson))),
+              ("layerNamesJson", .string(clip(meta.layerNamesJson))),
+              ("meshCount", .number(Double(meta.meshCount))),
+              ("triCount", .number(Double(meta.triCount))),
+            ])
+        },
+        navigationChange: { mode, flying in
+          scope.dispatch(
+            "onNavigationChange",
+            [("mode", .string(clip(mode))), ("flying", .bool(flying))])
+        },
+        bookmarkChange: { index, name in
+          scope.dispatch(
+            "onBookmarkChange",
+            [("index", .number(Double(index))), ("name", .string(clip(name)))])
+        },
+        layersChange: { layersJson, solo in
+          scope.dispatch(
+            "onLayersChange",
+            [("layersJson", .string(clip(layersJson))), ("solo", .string(clip(solo)))])
+        },
+        editResult: { r in
+          scope.dispatch(
+            "onEditResult",
+            [
+              ("revision", .number(Double(r.revision))),
+              ("op", .string(clip(r.op))),
+              ("status", .string(clip(r.status))),
+              ("applied", .bool(r.applied)),
+              ("undoDepth", .number(Double(r.undoDepth))),
+              ("reclaimedBytes", .number(Double(r.reclaimedBytes))),
+              ("error", .string(clip(r.error))),
+              ("warningsJson", .string(clip(r.warningsJson))),
+            ])
+        },
             interactivityEvent: { id, payload in
               scope.dispatch(
                 "onInteractivityEvent",
@@ -1706,7 +2377,16 @@ import SwiftUI
                 ])
             },
             simEvent: { name, fields in scope.dispatch(name, fields) }
-          ),
+          )
+    }
+
+    var body: some View {
+      ZStack(alignment: .bottomTrailing) {
+        ThreeLiveRepresentable(
+          config: config,
+          capabilities: capabilities,
+          isInlineARActive: isInlineARActive,
+          events: eventSink,
           sim: sim
         )
         // Rebuild the ARView when switching camera modes on a device with AR placement support.
@@ -1927,7 +2607,7 @@ import SwiftUI
         ?? attrs["environmentIntensity"]
         ?? attrs["environment-intensity"]
         ?? ""
-      let config = ThreeLiveConfig(
+      var config = ThreeLiveConfig(
         id: scope.nodeId,
         src: src,
         sceneSrc: sceneSrc,
@@ -2030,9 +2710,257 @@ import SwiftUI
         scenarioResetKey: attrs["scenarioResetKey"] ?? attrs["scenario-reset-key"] ?? "",
         backgroundColor: scope.backgroundColor.map { UIColor($0) }
       )
+      applyStudioAttributes(attrs, to: &config)
 
       return AnyView(ThreeLiveContainerView(config: config, scope: scope, capabilities: tlCaps))
     }
+  }
+
+  private func applyStudioAttributes(_ attrs: [String: String], to config: inout ThreeLiveConfig) {
+    func str(_ camel: String, _ kebab: String, fallback: String = "") -> String {
+      attrs[camel] ?? attrs[kebab] ?? fallback
+    }
+    func bool(_ camel: String, _ kebab: String, fallback: Bool) -> Bool {
+      guard let raw = attrs[camel] ?? attrs[kebab] else { return fallback }
+      let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      if trimmed.isEmpty { return fallback }
+      return (trimmed as NSString).boolValue
+    }
+    func dbl(_ camel: String, _ kebab: String) -> Double? {
+      guard let raw = attrs[camel] ?? attrs[kebab],
+        let v = Double(raw.trimmingCharacters(in: .whitespacesAndNewlines)), v.isFinite
+      else { return nil }
+      return v
+    }
+    func flt(_ camel: String, _ kebab: String) -> Float? {
+      dbl(camel, kebab).map { Float($0) }
+    }
+    func int(_ camel: String, _ kebab: String) -> Int? {
+      dbl(camel, kebab).map { Int($0) }
+    }
+
+    config.timeOfDay = str("timeOfDay", "time-of-day")
+    config.mood = attrs["mood"] ?? ""
+    config.sunAzimuth = dbl("sunAzimuth", "sun-azimuth")
+    config.daylightLamps = str("daylightLamps", "daylight-lamps")
+    config.sky = attrs["sky"] ?? ""
+    config.skyClouds = flt("skyClouds", "sky-clouds")
+    config.iblNeutrality = flt("iblNeutrality", "ibl-neutrality")
+    config.solarLatitude = dbl("solarLatitude", "solar-latitude")
+    config.solarLongitude = dbl("solarLongitude", "solar-longitude")
+    config.solarDate = str("solarDate", "solar-date")
+    config.solarTz = dbl("solarTz", "solar-tz")
+    config.northYaw = dbl("northYaw", "north-yaw")
+    config.fog = attrs["fog"] ?? ""
+
+    let nav = attrs["navigation"] ?? ""
+    config.navigation = nav.isEmpty ? "orbit" : nav
+    config.walkFov = str("walkFov", "walk-fov")
+    config.dragLook = str("dragLook", "drag-look")
+    config.hoverRing = bool("hoverRing", "hover-ring", fallback: true)
+    let col = attrs["collision"] ?? ""
+    config.collision = col.isEmpty ? "auto" : col
+    config.collisionMaxMeshTris = int("collisionMaxMeshTris", "collision-max-mesh-tris")
+    config.interactDistance = dbl("interactDistance", "interact-distance")
+    config.autoOpenDoors = bool("autoOpenDoors", "auto-open-doors", fallback: false)
+    config.bookmarksUi = bool("bookmarksUi", "bookmarks-ui", fallback: false)
+    config.bookmarkName = str("bookmarkName", "bookmark-name")
+    config.cameraResetKey = str("cameraResetKey", "camera-reset-key")
+
+    config.layersUi = str("layersUi", "layers-ui")
+    config.hiddenLayers = str("hiddenLayers", "hidden-layers")
+    config.soloLayer = str("soloLayer", "solo-layer")
+
+    config.quality = attrs["quality"] ?? ""
+    config.ambientOcclusion = str("ambientOcclusion", "ambient-occlusion")
+    config.ambientOcclusionIntensity = flt(
+      "ambientOcclusionIntensity", "ambient-occlusion-intensity")
+    config.ambientOcclusionRadius = flt("ambientOcclusionRadius", "ambient-occlusion-radius")
+    config.ambientOcclusionQuality = str("ambientOcclusionQuality", "ambient-occlusion-quality")
+    config.shadowMapSize = int("shadowMapSize", "shadow-map-size")
+    config.maxActiveLocalLights = int("maxActiveLocalLights", "max-active-local-lights")
+    config.maxLocalShadowLights = int("maxLocalShadowLights", "max-local-shadow-lights")
+    config.proceduralTextures = str("proceduralTextures", "procedural-textures")
+
+    config.editPayload = str("editPayload", "edit-payload")
+    config.editRevision = str("editRevision", "edit-revision")
+  }
+
+  private func jsonBool(_ value: Any?) -> Bool? {
+    guard let num = value as? NSNumber, CFGetTypeID(num) == CFBooleanGetTypeID() else {
+      return nil
+    }
+    return num.boolValue
+  }
+
+  private func jsonDouble(_ value: Any?) -> Double? {
+    guard let num = value as? NSNumber, CFGetTypeID(num) != CFBooleanGetTypeID() else {
+      return nil
+    }
+    let d = num.doubleValue
+    return d.isFinite ? d : nil
+  }
+
+  private func jsonInt(_ value: Any?) -> Int? {
+    jsonDouble(value).map { Int($0) }
+  }
+
+  private func encodeJSONString(_ obj: Any, fallback: String) -> String {
+    guard JSONSerialization.isValidJSONObject(obj),
+      let data = try? JSONSerialization.data(withJSONObject: obj, options: []),
+      let str = String(data: data, encoding: .utf8)
+    else { return fallback }
+    return str
+  }
+
+  private func parseEditTransform(_ dict: [String: Any]?) -> SceneEditTransform? {
+    guard let dict = dict else { return nil }
+    func doubles(_ key: String) -> [Double]? {
+      guard let arr = dict[key] as? [Any] else { return nil }
+      var out: [Double] = []
+      out.reserveCapacity(arr.count)
+      for item in arr {
+        guard let d = jsonDouble(item) else { return nil }
+        out.append(d)
+      }
+      return out
+    }
+    if let m = doubles("matrix"), m.count == 16 { return .matrix(m) }
+    let t = doubles("translation").flatMap { $0.count == 3 ? $0 : nil }
+    let r = doubles("rotation").flatMap { $0.count == 4 ? $0 : nil }
+    let s = doubles("scale").flatMap { $0.count == 3 ? $0 : nil }
+    return (t != nil || r != nil || s != nil) ? .trs(translation: t, rotation: r, scale: s) : nil
+  }
+
+  private func isWalkableExtras(_ extras: [String: Any]?) -> Bool {
+    guard let extras = extras else { return false }
+    func check(_ obj: [String: Any]?) -> Bool {
+      guard let obj = obj else { return false }
+      for k in ["walkable", "navigable"] {
+        guard let v = obj[k] else { continue }
+        if jsonBool(v) == true { return true }
+        if let s = v as? String,
+          s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "walkable"
+        {
+          return true
+        }
+        if let sub = v as? [String: Any], let m = sub["mode"] {
+          if jsonBool(m) == true { return true }
+          if let ms = m as? String,
+            ms.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "walkable"
+          {
+            return true
+          }
+        }
+      }
+      return false
+    }
+    return check(extras) || check(extras["xr"] as? [String: Any])
+  }
+
+  func extractSceneMetadataFromGLB(_ data: Data) -> ThreeLiveSceneMetadata {
+    guard let gltf = XRLiveGLB.jsonRoot(fromGLB: data) else { return ThreeLiveSceneMetadata() }
+    let scenes = gltf["scenes"] as? [Any] ?? []
+    let sceneIdx = jsonInt(gltf["scene"]) ?? 0
+    let activeScene =
+      ((sceneIdx >= 0 && sceneIdx < scenes.count) ? scenes[sceneIdx] : scenes.first)
+      as? [String: Any]
+    let nodes = gltf["nodes"] as? [Any] ?? []
+    let meshes = gltf["meshes"] as? [Any] ?? []
+    let accessors = gltf["accessors"] as? [Any] ?? []
+
+    var parent = [Int](repeating: -1, count: nodes.count)
+    for i in 0..<nodes.count {
+      guard let nd = nodes[i] as? [String: Any], let ch = nd["children"] as? [Any] else { continue }
+      for cAny in ch {
+        if let c = jsonInt(cAny), c >= 0, c < nodes.count { parent[c] = i }
+      }
+    }
+
+    var bookmarkNames: [String] = []
+    var bookmarkSeen = Set<String>()
+    func addBookmark(_ raw: Any?) {
+      guard let s = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty
+      else { return }
+      if bookmarkSeen.insert(s).inserted { bookmarkNames.append(s) }
+    }
+    let sceneExtras = activeScene?["extras"] as? [String: Any]
+    let assetExtras = (gltf["asset"] as? [String: Any])?["extras"] as? [String: Any]
+    for listAny in [sceneExtras?["bookmarks"], assetExtras?["bookmarks"]] {
+      guard let list = listAny as? [Any] else { continue }
+      for bm in list { addBookmark((bm as? [String: Any])?["name"]) }
+    }
+
+    var hasWalkable = false
+    var layerNames: [String] = []
+    var layerSeen = Set<String>()
+    for i in 0..<nodes.count {
+      guard let nd = nodes[i] as? [String: Any] else { continue }
+      if let ex = nd["extras"] as? [String: Any] {
+        if !hasWalkable && isWalkableExtras(ex) { hasWalkable = true }
+        if let bm = ex["bookmark"], !(bm is NSNull), jsonBool(bm) != false {
+          addBookmark((bm as? [String: Any])?["name"] ?? nd["name"])
+        }
+      }
+      guard let meshIdx = jsonInt(nd["mesh"]), meshIdx >= 0 else { continue }
+      let rawName = (nd["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      if rawName.hasPrefix("__") { continue }
+      var cur = i
+      var explicit: String?
+      var topNamed: String?
+      var guardCount = 0
+      while cur >= 0 && cur < nodes.count && guardCount < 64 {
+        guardCount += 1
+        let cn = nodes[cur] as? [String: Any]
+        let cex = cn?["extras"] as? [String: Any]
+        let cxr = cex?["xr"] as? [String: Any]
+        let direct = (cex?["layer"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nested = (cxr?["layer"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lay =
+          (direct?.isEmpty == false ? direct : nil) ?? (nested?.isEmpty == false ? nested : nil)
+        if let lay = lay {
+          explicit = lay
+          break
+        }
+        let n = (cn?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !n.isEmpty && !n.hasPrefix("__") { topNamed = n }
+        cur = parent[cur]
+      }
+      let resolved = explicit ?? topNamed ?? (rawName.isEmpty ? nil : rawName)
+      if let resolved = resolved, layerSeen.insert(resolved).inserted {
+        layerNames.append(resolved)
+      }
+    }
+
+    let solarRaw =
+      ((sceneExtras?["xr"] as? [String: Any])?["solar"]
+      ?? (assetExtras?["xr"] as? [String: Any])?["solar"]) as? [String: Any]
+    let hasSolar = (jsonDouble(solarRaw?["latitude"]) != nil)
+
+    var triCount = 0
+    for mAny in meshes {
+      guard let prims = (mAny as? [String: Any])?["primitives"] as? [Any] else { continue }
+      for pAny in prims {
+        guard let p = pAny as? [String: Any] else { continue }
+        if let idxAcc = jsonInt(p["indices"]), idxAcc >= 0, idxAcc < accessors.count {
+          triCount += (jsonInt((accessors[idxAcc] as? [String: Any])?["count"]) ?? 0) / 3
+        } else if let attrs = p["attributes"] as? [String: Any],
+          let posAcc = jsonInt(attrs["POSITION"]), posAcc >= 0, posAcc < accessors.count
+        {
+          triCount += (jsonInt((accessors[posAcc] as? [String: Any])?["count"]) ?? 0) / 3
+        }
+      }
+    }
+
+    return ThreeLiveSceneMetadata(
+      hasWalkable: hasWalkable,
+      hasBookmarks: !bookmarkNames.isEmpty,
+      bookmarkNamesJson: encodeJSONString(bookmarkNames, fallback: "[]"),
+      hasSolar: hasSolar,
+      solarMetaJson: hasSolar ? encodeJSONString(solarRaw ?? [:], fallback: "{}") : "{}",
+      layerNamesJson: encodeJSONString(layerNames, fallback: "[]"),
+      meshCount: meshes.count,
+      triCount: triCount)
   }
 #else
   public func registerThreeLive() {}

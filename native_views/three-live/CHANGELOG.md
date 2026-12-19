@@ -1,5 +1,27 @@
 # Changelog — `@aether/three-live`
 
+## Unreleased
+
+*   Added cross-platform Studio props (Web, Android, iOS) for solar/daylight
+    (`timeOfDay`, `mood`, `sunAzimuth`, `daylightLamps`, `sky`, `skyClouds`,
+    `iblNeutrality`, `solarLatitude`, `solarLongitude`, `solarDate`, `solarTz`,
+    `northYaw`, `fog`), walkthrough/bookmarks (`navigation`, `walkFov`,
+    `dragLook`, `hoverRing`, `collision`, `collisionMaxMeshTris`,
+    `interactDistance`, `autoOpenDoors`, `bookmarksUi`, `bookmarkName`,
+    `cameraResetKey`), layers (`layersUi`, `hiddenLayers`, `soloLayer`),
+    rendering quality (`quality`, `ambientOcclusion`,
+    `ambientOcclusionIntensity`, `ambientOcclusionRadius`,
+    `ambientOcclusionQuality`, `shadowMapSize`, `maxActiveLocalLights`,
+    `maxLocalShadowLights`, `proceduralTextures`), and fast-patch scene edits
+    (`editPayload`, `editRevision`).
+*   Added `onSceneLoaded` (flat metadata summary with JSON strings for
+    bookmarks, solar config, and layers plus `meshCount`/`triCount`),
+    `onNavigationChange`, `onBookmarkChange`, `onLayersChange`, and
+    `onEditResult`, and extended `onMeshClick` with world-space `hitX`, `hitY`,
+    `hitZ` across Web, Android, and iOS.
+*   Web: added on-demand loading for `three-live-walkthrough.min.js`,
+    `three-live-layers.min.js`, and `three-live-edits.min.js`.
+
 ## 2.0.0 - 2026-12-18
 
 *   **Breaking:** Upgraded `@aether/three-live` and pinned engine artifacts to

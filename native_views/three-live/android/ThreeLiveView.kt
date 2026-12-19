@@ -20,6 +20,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.view.SurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,12 +65,23 @@ import com.google.aetherux.render.NativeViewPolicy
 import com.google.aetherux.render.NativeViewScope
 import com.google.aetherux.render.NativeViews
 import com.google.aetherux.render.isRobolectric
+import com.google.threelive.DaylightController
+import com.google.threelive.FogOptions
 import com.google.threelive.HitZones
+import com.google.threelive.LayerInfo
+import com.google.threelive.LayersController
 import com.google.threelive.MiniJson
 import com.google.threelive.ObjectDetectionLoop
 import com.google.threelive.Objectives
+import com.google.threelive.SceneEditOp
+import com.google.threelive.SceneEditOptions
+import com.google.threelive.SceneEditReceipt
+import com.google.threelive.SceneEditTransform
+import com.google.threelive.SceneEditor
 import com.google.threelive.SceneViewerHelper
 import com.google.threelive.SharedRoom
+import com.google.threelive.SkyOptions
+import com.google.threelive.SolarOptions
 import com.google.threelive.SynthAudio
 import com.google.threelive.ThreeCompiler
 import com.google.threelive.ThreeLiveCameraChange
@@ -81,6 +93,8 @@ import com.google.threelive.ThreeLiveObjectDetectors
 import com.google.threelive.ThreeLiveRenderer
 import com.google.threelive.ThreeLiveRenderers
 import com.google.threelive.ThreeLiveRuntimeBinding
+import com.google.threelive.WalkthroughController
+import com.google.threelive.WalkthroughNavigationMode
 import com.google.threelive.WorldUnderstanding
 import com.google.threelive.XRHandGestureEvent
 import com.google.threelive.XRHoldToAskTrait
@@ -104,7 +118,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Complete cross-platform configuration model for ThreeLive Native Views on Android. */
@@ -195,6 +214,49 @@ data class ThreeLiveConfig(
   val synthAudio: Boolean = false,
   val synthVolume: Double = 0.7,
   val scenarioResetKey: String = "",
+  // Solar & daylight.
+  val timeOfDay: String = "",
+  val mood: String = "",
+  val sunAzimuth: Double? = null,
+  val daylightLamps: String = "",
+  val sky: String = "",
+  val skyClouds: Float? = null,
+  val iblNeutrality: Float? = null,
+  val solarLatitude: Double? = null,
+  val solarLongitude: Double? = null,
+  val solarDate: String = "",
+  val solarTz: Double? = null,
+  val northYaw: Double? = null,
+  val fog: String = "",
+  // Walkthrough & bookmarks.
+  val navigation: String = "orbit",
+  val walkFov: String = "",
+  val dragLook: String = "",
+  val hoverRing: Boolean = true,
+  val collision: String = "auto",
+  val collisionMaxMeshTris: Int? = null,
+  val interactDistance: Double? = null,
+  val autoOpenDoors: Boolean = false,
+  val bookmarksUi: Boolean = false,
+  val bookmarkName: String = "",
+  val cameraResetKey: String = "",
+  // Layers.
+  val layersUi: String = "",
+  val hiddenLayers: String = "",
+  val soloLayer: String = "",
+  // Rendering quality.
+  val quality: String = "",
+  val ambientOcclusion: String = "",
+  val ambientOcclusionIntensity: Float? = null,
+  val ambientOcclusionRadius: Float? = null,
+  val ambientOcclusionQuality: String = "",
+  val shadowMapSize: Int? = null,
+  val maxActiveLocalLights: Int? = null,
+  val maxLocalShadowLights: Int? = null,
+  val proceduralTextures: String = "",
+  // Fast-patch scene edit hook.
+  val editPayload: String = "",
+  val editRevision: String = "",
   /** The node's CSS `background-color` as sRGB RGBA in 0..1, or null for the default backdrop. */
   val backgroundRgba: List<Float>? = null,
 ) {
@@ -397,6 +459,59 @@ fun registerThreeLive() {
         synthAudio = (attrs["synthAudio"] ?: attrs["synth-audio"])?.toBoolean() ?: false,
         synthVolume = (attrs["synthVolume"] ?: attrs["synth-volume"])?.toDoubleOrNull() ?: 0.7,
         scenarioResetKey = attrs["scenarioResetKey"] ?: attrs["scenario-reset-key"] ?: "",
+        timeOfDay = attrs["timeOfDay"] ?: attrs["time-of-day"] ?: "",
+        mood = attrs["mood"] ?: "",
+        sunAzimuth = (attrs["sunAzimuth"] ?: attrs["sun-azimuth"])?.toDoubleOrNull(),
+        daylightLamps = attrs["daylightLamps"] ?: attrs["daylight-lamps"] ?: "",
+        sky = attrs["sky"] ?: "",
+        skyClouds = (attrs["skyClouds"] ?: attrs["sky-clouds"])?.toFloatOrNull(),
+        iblNeutrality = (attrs["iblNeutrality"] ?: attrs["ibl-neutrality"])?.toFloatOrNull(),
+        solarLatitude = (attrs["solarLatitude"] ?: attrs["solar-latitude"])?.toDoubleOrNull(),
+        solarLongitude = (attrs["solarLongitude"] ?: attrs["solar-longitude"])?.toDoubleOrNull(),
+        solarDate = attrs["solarDate"] ?: attrs["solar-date"] ?: "",
+        solarTz = (attrs["solarTz"] ?: attrs["solar-tz"])?.toDoubleOrNull(),
+        northYaw = (attrs["northYaw"] ?: attrs["north-yaw"])?.toDoubleOrNull(),
+        fog = attrs["fog"] ?: "",
+        navigation = (attrs["navigation"] ?: "").ifEmpty { "orbit" },
+        walkFov = attrs["walkFov"] ?: attrs["walk-fov"] ?: "",
+        dragLook = attrs["dragLook"] ?: attrs["drag-look"] ?: "",
+        hoverRing = (attrs["hoverRing"] ?: attrs["hover-ring"])?.toBoolean() ?: true,
+        collision = (attrs["collision"] ?: "").ifEmpty { "auto" },
+        collisionMaxMeshTris =
+          (attrs["collisionMaxMeshTris"] ?: attrs["collision-max-mesh-tris"])
+            ?.toDoubleOrNull()
+            ?.toInt(),
+        interactDistance =
+          (attrs["interactDistance"] ?: attrs["interact-distance"])?.toDoubleOrNull(),
+        autoOpenDoors = (attrs["autoOpenDoors"] ?: attrs["auto-open-doors"])?.toBoolean() ?: false,
+        bookmarksUi = (attrs["bookmarksUi"] ?: attrs["bookmarks-ui"])?.toBoolean() ?: false,
+        bookmarkName = attrs["bookmarkName"] ?: attrs["bookmark-name"] ?: "",
+        cameraResetKey = attrs["cameraResetKey"] ?: attrs["camera-reset-key"] ?: "",
+        layersUi = attrs["layersUi"] ?: attrs["layers-ui"] ?: "",
+        hiddenLayers = attrs["hiddenLayers"] ?: attrs["hidden-layers"] ?: "",
+        soloLayer = attrs["soloLayer"] ?: attrs["solo-layer"] ?: "",
+        quality = attrs["quality"] ?: "",
+        ambientOcclusion = attrs["ambientOcclusion"] ?: attrs["ambient-occlusion"] ?: "",
+        ambientOcclusionIntensity =
+          (attrs["ambientOcclusionIntensity"] ?: attrs["ambient-occlusion-intensity"])
+            ?.toFloatOrNull(),
+        ambientOcclusionRadius =
+          (attrs["ambientOcclusionRadius"] ?: attrs["ambient-occlusion-radius"])?.toFloatOrNull(),
+        ambientOcclusionQuality =
+          attrs["ambientOcclusionQuality"] ?: attrs["ambient-occlusion-quality"] ?: "",
+        shadowMapSize =
+          (attrs["shadowMapSize"] ?: attrs["shadow-map-size"])?.toDoubleOrNull()?.toInt(),
+        maxActiveLocalLights =
+          (attrs["maxActiveLocalLights"] ?: attrs["max-active-local-lights"])
+            ?.toDoubleOrNull()
+            ?.toInt(),
+        maxLocalShadowLights =
+          (attrs["maxLocalShadowLights"] ?: attrs["max-local-shadow-lights"])
+            ?.toDoubleOrNull()
+            ?.toInt(),
+        proceduralTextures = attrs["proceduralTextures"] ?: attrs["procedural-textures"] ?: "",
+        editPayload = attrs["editPayload"] ?: attrs["edit-payload"] ?: "",
+        editRevision = attrs["editRevision"] ?: attrs["edit-revision"] ?: "",
         backgroundRgba = backgroundColor?.let { listOf(it.red, it.green, it.blue, it.alpha) },
       )
 
@@ -541,6 +656,20 @@ private class ViewRuntime(
   private var detectionsJson = ""
   private var detectionRetries = 0
   private var appliedVariantName = ""
+  private var layers: LayersController? = null
+  private var walkthrough: WalkthroughController? = null
+  private var walkthroughFrameListener: ((Double, FloatArray) -> Unit)? = null
+  private var editor: SceneEditor? = null
+  private val editScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private var editJob: Job? = null
+  private var appliedHiddenLayers = ""
+  private var appliedSoloLayer = ""
+  private var appliedBookmarkName = ""
+  private var appliedCameraResetKey = ""
+  private var appliedEditRevision = ""
+  private var appliedNavMode = WalkthroughNavigationMode.ORBIT
+  private var appliedNavFlying = false
+  private var inlineArActive = false
   private val detectionFlush = Runnable { locateDetections() }
   private val cameraFlush = Runnable {
     pendingCamera?.let { dispatchCamera(it) }
@@ -556,18 +685,35 @@ private class ViewRuntime(
         next.geminiDetectObjects != config.geminiDetectObjects ||
         nextCaps != capabilities
     val resetSim = next.scenarioResetKey != config.scenarioResetKey
+    val resetCamera =
+      next.cameraResetKey.isNotEmpty() && next.cameraResetKey != appliedCameraResetKey
+    val runEdit = next.editRevision.isNotEmpty() && next.editRevision != appliedEditRevision
+    val prev = config
     config = next
     capabilities = nextCaps
-    renderer?.let { applyRendererPostProcess(it, next) }
+    renderer?.let { r ->
+      applyRendererPostProcess(r, next)
+      if (resetCamera) {
+        appliedCameraResetKey = next.cameraResetKey
+        r.setCameraOptions(next.cameraOptions)
+      }
+    }
     binding?.let { b ->
       b.capabilities = nextCaps
       b.handsEnabled = next.handsEnabled && nextCaps.sensors
-      renderer?.let { r -> applyVariantIfNeeded(b, r, next.variantName) }
+      renderer?.let { r ->
+        applyVariantIfNeeded(b, r, next.variantName)
+        applyStudioConfig(b, r, next, prev, force = false)
+      }
     }
     features?.let { applyFeatureConfig(it, next) }
     sim?.let {
       applySimConfig(it, next)
       if (resetSim) it.reset()
+    }
+    if (runEdit) {
+      appliedEditRevision = next.editRevision
+      triggerSceneEdit(next.editPayload, nextCaps)
     }
     if (geminiChanged) {
       holdToAsk?.cancel()
@@ -639,9 +785,22 @@ private class ViewRuntime(
     detectionLoop?.paused = value
   }
 
-  fun clear(renderer: ThreeLiveRenderer) {
+  fun clear(renderer: ThreeLiveRenderer, preserveEditor: Boolean = false) {
     this.renderer = renderer
     appliedVariantName = ""
+    appliedHiddenLayers = ""
+    appliedSoloLayer = ""
+    appliedBookmarkName = ""
+    appliedNavMode = WalkthroughNavigationMode.ORBIT
+    appliedNavFlying = false
+    layers = null
+    walkthrough = null
+    walkthroughFrameListener = null
+    if (!preserveEditor) {
+      editJob?.cancel()
+      editJob = null
+      editor = null
+    }
     simBridge?.dispose()
     simBridge = null
     features?.dispose()
@@ -658,8 +817,10 @@ private class ViewRuntime(
     bytes: ByteArray?,
     isInlineARActive: Boolean,
     caps: ThreeLiveCapabilities,
+    preserveEditor: Boolean = false,
   ) {
-    clear(renderer)
+    clear(renderer, preserveEditor = preserveEditor)
+    inlineArActive = isInlineARActive
     capabilities = caps
     applyRendererPostProcess(renderer, config)
     syncOnDeviceDetection()
@@ -678,6 +839,44 @@ private class ViewRuntime(
       if (config.variantName.isNotEmpty()) {
         applyVariantIfNeeded(b, renderer, config.variantName)
       }
+      layers =
+        LayersController(b.session).also { lc ->
+          lc.onChange = { infos -> dispatchLayersChange(infos, config.soloLayer) }
+        }
+      walkthrough =
+        WalkthroughController(b.session).also { wt ->
+          wt.setBookmarks(b.session.cameraBookmarks)
+          wt.applyAttributes(mapOf("navigation" to "orbit"))
+        }
+      val wtListener: (Double, FloatArray) -> Unit = { dt, _ ->
+        val wt = walkthrough
+        if (wt != null && wt.mode != WalkthroughNavigationMode.ORBIT) {
+          wt.step(dt)
+          val eye = wt.pose.eyePosition()
+          val fwd = wt.pose.forwardVector()
+          renderer.setCameraFollow(
+            doubleArrayOf(eye[0] + fwd[0], eye[1] + fwd[1], eye[2] + fwd[2]),
+            90.0 - wt.pose.pitchDeg,
+            1.0,
+            false,
+            wt.pose.yawDeg,
+          )
+        }
+      }
+      walkthroughFrameListener = wtListener
+      b.frameListeners.add(wtListener)
+      if (!preserveEditor) {
+        editor =
+          SceneEditor(bytes).also { ed ->
+            ed.onApplyModel = { updated ->
+              main.post {
+                val r = this.renderer ?: return@post
+                attach(r, updated, inlineArActive, capabilities, preserveEditor = true)
+              }
+            }
+          }
+      }
+      applyStudioConfig(b, renderer, config, ThreeLiveConfig(), force = true)
       features =
         XRSpatialFeatures(
             b,
@@ -694,6 +893,13 @@ private class ViewRuntime(
             }
           }
       attachSim(b, bytes, isInlineARActive)
+      if (!preserveEditor) {
+        dispatchSceneLoaded(extractSceneMetadataFromGlb(bytes))
+        if (config.editRevision.isNotEmpty() && config.editRevision != appliedEditRevision) {
+          appliedEditRevision = config.editRevision
+          triggerSceneEdit(config.editPayload, caps)
+        }
+      }
       // Like web, detections are located again for every loaded scene.
       scheduleDetections()
     } catch (e: IllegalArgumentException) {
@@ -704,6 +910,12 @@ private class ViewRuntime(
   fun dispose() {
     main.removeCallbacks(cameraFlush)
     main.removeCallbacks(detectionFlush)
+    editScope.cancel()
+    editJob = null
+    editor = null
+    layers = null
+    walkthrough = null
+    walkthroughFrameListener = null
     detectionLoop?.stop()
     detectionLoop = null
     features?.dispose()
@@ -911,6 +1123,9 @@ private class ViewRuntime(
             "onMeshClick",
             "mesh" to clip(meshName ?: nodeName ?: ""),
             "nodeIndex" to nodeIndex,
+            "hitX" to (point?.getOrNull(0)?.toDouble() ?: 0.0),
+            "hitY" to (point?.getOrNull(1)?.toDouble() ?: 0.0),
+            "hitZ" to (point?.getOrNull(2)?.toDouble() ?: 0.0),
           )
       }
 
@@ -966,14 +1181,375 @@ private class ViewRuntime(
     }
 
   private fun applyRendererPostProcess(r: ThreeLiveRenderer, cfg: ThreeLiveConfig) {
-    try {
-      r.javaClass.getMethod("setToneMapping", String::class.java).invoke(r, cfg.toneMapping)
-    } catch (_: Exception) {}
+    r.setToneMapping(cfg.toneMapping)
     try {
       r.javaClass
         .getMethod("setBloomOptions", java.lang.Boolean.TYPE, java.lang.Float.TYPE)
         .invoke(r, cfg.bloom, cfg.bloomRadius)
     } catch (_: Exception) {}
+    if (cfg.ambientOcclusion.isNotEmpty()) {
+      r.setAmbientOcclusion(
+        mode = cfg.ambientOcclusion,
+        intensity = cfg.ambientOcclusionIntensity ?: 1.0f,
+        radius = cfg.ambientOcclusionRadius ?: 0.3f,
+        quality = cfg.ambientOcclusionQuality,
+      )
+    }
+  }
+
+  private fun invokeOptional(target: Any, name: String, paramType: Class<*>, arg: Any?) {
+    try {
+      target.javaClass.getMethod(name, paramType).invoke(target, arg)
+    } catch (_: Exception) {}
+  }
+
+  private fun invokeOptionalNoArg(target: Any, name: String) {
+    try {
+      target.javaClass.getMethod(name).invoke(target)
+    } catch (_: Exception) {}
+  }
+
+  private fun applyStudioConfig(
+    b: ThreeLiveRuntimeBinding,
+    r: ThreeLiveRenderer,
+    cfg: ThreeLiveConfig,
+    prev: ThreeLiveConfig,
+    force: Boolean,
+  ) {
+    if (force || cfg.quality != prev.quality) {
+      if (cfg.quality.isNotEmpty()) {
+        b.session.setQualityPreset(cfg.quality)
+        invokeOptional(r, "setQualityPreset", String::class.java, cfg.quality)
+      }
+    }
+    if (force || cfg.maxLocalShadowLights != prev.maxLocalShadowLights) {
+      cfg.maxLocalShadowLights?.let {
+        b.session.setMaxLocalShadowLights(it)
+        invokeOptional(r, "setMaxLocalShadowLights", java.lang.Integer.TYPE, it)
+      }
+    }
+    if (force || cfg.maxActiveLocalLights != prev.maxActiveLocalLights) {
+      if (cfg.maxActiveLocalLights != null || !force) {
+        b.session.setMaxActiveLocalLights(cfg.maxActiveLocalLights)
+      }
+    }
+    val daylightChanged =
+      force ||
+        cfg.timeOfDay != prev.timeOfDay ||
+        cfg.mood != prev.mood ||
+        cfg.sunAzimuth != prev.sunAzimuth ||
+        cfg.daylightLamps != prev.daylightLamps ||
+        cfg.sky != prev.sky ||
+        cfg.skyClouds != prev.skyClouds ||
+        cfg.iblNeutrality != prev.iblNeutrality ||
+        cfg.solarLatitude != prev.solarLatitude ||
+        cfg.solarLongitude != prev.solarLongitude ||
+        cfg.solarDate != prev.solarDate ||
+        cfg.solarTz != prev.solarTz ||
+        cfg.northYaw != prev.northYaw ||
+        cfg.fog != prev.fog
+    if (daylightChanged) {
+      if (force && cfg.timeOfDay.isNotEmpty() || cfg.timeOfDay != prev.timeOfDay) {
+        invokeOptional(r, "setTimeOfDay", String::class.java, cfg.timeOfDay.ifEmpty { null })
+      }
+      if (force && cfg.mood.isNotEmpty() || cfg.mood != prev.mood) {
+        invokeOptional(r, "setMood", String::class.java, cfg.mood.ifEmpty { null })
+      }
+      cfg.sunAzimuth?.let {
+        if (force || cfg.sunAzimuth != prev.sunAzimuth) {
+          invokeOptional(r, "setSunAzimuth", java.lang.Double.TYPE, it)
+        }
+      }
+      if (force && cfg.daylightLamps.isNotEmpty() || cfg.daylightLamps != prev.daylightLamps) {
+        invokeOptional(
+          r,
+          "setDaylightLamps",
+          String::class.java,
+          cfg.daylightLamps.ifEmpty { null },
+        )
+      }
+      val hasSkyOverride =
+        cfg.sky.isNotEmpty() || cfg.skyClouds != null || cfg.iblNeutrality != null
+      if (hasSkyOverride || (!force && (prev.sky.isNotEmpty() || prev.skyClouds != null || prev.iblNeutrality != null))) {
+        val baseSky = b.scene.sceneSky
+        val skyOpts =
+          if (cfg.sky.equals("none", ignoreCase = true)) {
+            null
+          } else if (hasSkyOverride) {
+            val mode =
+              DaylightController.parseSkyMode(cfg.sky.ifEmpty { null })
+                ?: baseSky?.mode
+                ?: com.google.threelive.SkyMode.ATMOSPHERIC
+            SkyOptions(
+              mode = mode,
+              clouds = cfg.skyClouds ?: baseSky?.clouds,
+              iblNeutrality = cfg.iblNeutrality ?: baseSky?.iblNeutrality,
+              iblGroundLift = baseSky?.iblGroundLift,
+            )
+          } else {
+            baseSky
+          }
+        invokeOptional(r, "setSkyOptions", SkyOptions::class.java, skyOpts)
+      }
+      val hasSolarOverride =
+        cfg.solarLatitude != null ||
+          cfg.solarLongitude != null ||
+          cfg.solarDate.isNotEmpty() ||
+          cfg.solarTz != null ||
+          cfg.northYaw != null
+      if (hasSolarOverride) {
+        val baseSolar = b.scene.sceneSolar
+        val lat = cfg.solarLatitude ?: baseSolar?.latitude
+        if (lat != null) {
+          val solarOpts =
+            SolarOptions(
+              latitude = lat,
+              longitude = cfg.solarLongitude ?: baseSolar?.longitude,
+              date = cfg.solarDate.ifEmpty { baseSolar?.date },
+              timeOfDay = baseSolar?.timeOfDay,
+              tzOffsetHours = cfg.solarTz ?: baseSolar?.tzOffsetHours,
+              northYawDeg = cfg.northYaw ?: baseSolar?.northYawDeg,
+              timeOfDayEvent = baseSolar?.timeOfDayEvent,
+            )
+          invokeOptional(r, "setSolarOptions", SolarOptions::class.java, solarOpts)
+        }
+      }
+      if (force && cfg.fog.isNotEmpty() || cfg.fog != prev.fog) {
+        val fogOpts =
+          if (cfg.fog.equals("off", ignoreCase = true) || cfg.fog.isEmpty()) null
+          else DaylightController.parseFog(cfg.fog)
+        invokeOptional(r, "setFogOptions", FogOptions::class.java, fogOpts)
+      }
+      if (
+        !force ||
+          cfg.timeOfDay.isNotEmpty() ||
+          cfg.mood.isNotEmpty() ||
+          hasSkyOverride ||
+          hasSolarOverride ||
+          cfg.fog.isNotEmpty()
+      ) {
+        invokeOptionalNoArg(r, "applyDaylight")
+      }
+    }
+    layers?.let { lc ->
+      if (
+        cfg.hiddenLayers != appliedHiddenLayers ||
+          cfg.soloLayer != appliedSoloLayer ||
+          (force && (cfg.hiddenLayers.isNotEmpty() || cfg.soloLayer.isNotEmpty()))
+      ) {
+        appliedHiddenLayers = cfg.hiddenLayers
+        appliedSoloLayer = cfg.soloLayer
+        lc.applyAttributes(hiddenLayers = cfg.hiddenLayers, soloLayer = cfg.soloLayer)
+      }
+    }
+    walkthrough?.let { wt ->
+      val wtChanged =
+        force ||
+          cfg.navigation != prev.navigation ||
+          cfg.walkFov != prev.walkFov ||
+          cfg.collision != prev.collision ||
+          cfg.collisionMaxMeshTris != prev.collisionMaxMeshTris ||
+          cfg.interactDistance != prev.interactDistance ||
+          cfg.autoOpenDoors != prev.autoOpenDoors ||
+          cfg.bookmarksUi != prev.bookmarksUi
+      if (wtChanged) {
+        val attrs = HashMap<String, String?>()
+        attrs["navigation"] = cfg.navigation.ifEmpty { "orbit" }
+        if (cfg.walkFov.isNotEmpty()) attrs["walk-fov"] = cfg.walkFov
+        attrs["collision"] = cfg.collision.ifEmpty { "auto" }
+        cfg.collisionMaxMeshTris?.let { attrs["collision-max-mesh-tris"] = it.toString() }
+        cfg.interactDistance?.let { attrs["interact-distance"] = it.toString() }
+        attrs["auto-open-doors"] = cfg.autoOpenDoors.toString()
+        attrs["bookmarks-ui"] = cfg.bookmarksUi.toString()
+        val wasOrbit = wt.mode == WalkthroughNavigationMode.ORBIT
+        wt.applyAttributes(attrs)
+        if (!wasOrbit && wt.mode == WalkthroughNavigationMode.ORBIT) {
+          r.setCameraFollow(null, 0.0, 0.0, false)
+        }
+        val flying = wt.mode == WalkthroughNavigationMode.FLY
+        if (wt.mode != appliedNavMode || flying != appliedNavFlying) {
+          appliedNavMode = wt.mode
+          appliedNavFlying = flying
+          scopeRef()
+            .dispatch(
+              "onNavigationChange",
+              "mode" to wt.mode.name.lowercase(),
+              "flying" to flying,
+            )
+        }
+      }
+      if (cfg.bookmarkName.isNotEmpty() && cfg.bookmarkName != appliedBookmarkName) {
+        appliedBookmarkName = cfg.bookmarkName
+        if (wt.goToBookmark(cfg.bookmarkName)) {
+          val bms = wt.getBookmarks()
+          val idx = bms.indexOfFirst { it.name.equals(cfg.bookmarkName, ignoreCase = true) }
+          val resolvedName = if (idx >= 0) bms[idx].name else cfg.bookmarkName
+          scopeRef()
+            .dispatch("onBookmarkChange", "index" to idx, "name" to clip(resolvedName))
+        }
+      }
+    }
+  }
+
+  private fun dispatchSceneLoaded(meta: ThreeLiveSceneMetadata) {
+    scopeRef()
+      .dispatch(
+        "onSceneLoaded",
+        "hasWalkable" to meta.hasWalkable,
+        "hasBookmarks" to meta.hasBookmarks,
+        "bookmarkNamesJson" to clip(meta.bookmarkNamesJson),
+        "hasSolar" to meta.hasSolar,
+        "solarMetaJson" to clip(meta.solarMetaJson),
+        "layerNamesJson" to clip(meta.layerNamesJson),
+        "meshCount" to meta.meshCount,
+        "triCount" to meta.triCount,
+      )
+  }
+
+  private fun dispatchLayersChange(infos: List<LayerInfo>, solo: String) {
+    val payload =
+      infos.map { mapOf("name" to it.name, "visible" to it.visible, "meshCount" to it.meshCount) }
+    scopeRef()
+      .dispatch(
+        "onLayersChange",
+        "layersJson" to clip(MiniJson.stringify(payload)),
+        "solo" to clip(solo),
+      )
+  }
+
+  private fun dispatchEditResult(
+    fallbackOp: String,
+    receipt: SceneEditReceipt?,
+    error: String = "",
+  ) {
+    if (receipt == null) {
+      scopeRef()
+        .dispatch(
+          "onEditResult",
+          "revision" to -1,
+          "op" to clip(fallbackOp),
+          "status" to "error",
+          "applied" to false,
+          "undoDepth" to 0,
+          "reclaimedBytes" to 0,
+          "error" to clip(error),
+          "warningsJson" to "[]",
+        )
+      return
+    }
+    scopeRef()
+      .dispatch(
+        "onEditResult",
+        "revision" to receipt.revision,
+        "op" to clip(receipt.op.name.lowercase()),
+        "status" to clip(receipt.status.name.lowercase()),
+        "applied" to receipt.applied,
+        "undoDepth" to receipt.undoDepth,
+        "reclaimedBytes" to (receipt.reclaimedBytes ?: 0),
+        "error" to clip(receipt.errors.joinToString("; ")),
+        "warningsJson" to clip(MiniJson.stringify(receipt.warnings)),
+      )
+  }
+
+  private fun triggerSceneEdit(rawPayload: String, caps: ThreeLiveCapabilities) {
+    editJob?.cancel()
+    editJob =
+      editScope.launch {
+        val parsed = MiniJson.parseObjectOrNull(rawPayload)
+        if (parsed == null) {
+          dispatchEditResult("", null, "Invalid editPayload JSON")
+          return@launch
+        }
+        val opStr = (parsed["op"] as? String ?: "replace").trim().lowercase()
+        val ed = editor
+        if (ed == null) {
+          dispatchEditResult(opStr, null, "No loaded scene to edit")
+          return@launch
+        }
+        try {
+          val receipt: SceneEditReceipt =
+            when (opStr) {
+              "accept" -> ed.acceptNodeEdit()
+              "reject" -> ed.rejectNodeEdit()
+              "undo" -> ed.undoNodeEdit()
+              "compact" -> ed.compact()
+              "replace",
+              "append",
+              "remove" -> {
+                val op =
+                  when (opStr) {
+                    "append" -> SceneEditOp.APPEND
+                    "remove" -> SceneEditOp.REMOVE
+                    else -> SceneEditOp.REPLACE
+                  }
+                val replacement: ByteArray? =
+                  if (op == SceneEditOp.REMOVE) {
+                    null
+                  } else {
+                    val b64 = parsed["glbBase64"] as? String
+                    val url = parsed["glbUrl"] as? String
+                    val code = parsed["code"] as? String
+                    when {
+                      !b64.isNullOrEmpty() -> Base64.decode(b64, Base64.DEFAULT)
+                      !url.isNullOrBlank() -> {
+                        if (!caps.remoteContent || !caps.network) {
+                          throw IllegalStateException(
+                            "Capability remote_content and network required for glbUrl edit"
+                          )
+                        }
+                        withContext(Dispatchers.IO) { downloadGlbUrl(url.trim()) }
+                          ?: throw IllegalStateException("Failed to fetch edit glbUrl")
+                      }
+                      !code.isNullOrBlank() -> {
+                        if (!caps.scripts) {
+                          throw IllegalStateException("Capability scripts required for code edit")
+                        }
+                        withContext(Dispatchers.IO) {
+                          ThreeCompiler.compile(code, capabilities = caps).use { it.toByteArray() }
+                        }
+                      }
+                      else ->
+                        throw IllegalArgumentException(
+                          "$opStr edit requires glbBase64, glbUrl, or code"
+                        )
+                    }
+                  }
+                val targetList = ArrayList<String>()
+                when (val rawTarget = parsed["target"]) {
+                  is String -> if (rawTarget.isNotEmpty()) targetList.add(rawTarget)
+                  is List<*> -> rawTarget.mapNotNullTo(targetList) { it as? String }
+                }
+                (parsed["targets"] as? List<*>)?.mapNotNullTo(targetList) { it as? String }
+                val singleTarget = targetList.firstOrNull() ?: ""
+                val extraTargets = if (targetList.size > 1) targetList.drop(1) else emptyList()
+                val transform = parseEditTransform(parsed["transform"] as? Map<*, *>)
+                val opts =
+                  SceneEditOptions(
+                    target = singleTarget,
+                    replacementTarget = parsed["replacementTarget"] as? String,
+                    preserveTransform = (parsed["preserveTransform"] as? Boolean) ?: true,
+                    preserveTargetName = (parsed["preserveTargetName"] as? Boolean) ?: true,
+                    op = op,
+                    parent = parsed["parent"] as? String,
+                    transform = transform,
+                    copyMaterialFrom = parsed["copyMaterialFrom"] as? String,
+                    targets = extraTargets,
+                  )
+                var rc = ed.previewNodeEdit(replacement, opts)
+                if (parsed["autoAccept"] == true && rc.applied) {
+                  rc = ed.acceptNodeEdit()
+                }
+                rc
+              }
+              else -> throw IllegalArgumentException("Unsupported edit op: $opStr")
+            }
+          dispatchEditResult(opStr, receipt)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          dispatchEditResult(opStr, null, e.message ?: e.javaClass.simpleName)
+        }
+      }
   }
 
   private fun applyVariantIfNeeded(
@@ -1313,6 +1889,11 @@ private suspend fun loadGlbBytes(
   val url = config.sceneUrl
   if (url.isEmpty()) return null
   if (!capabilities.check(ThreeLiveCapability.REMOTE_CONTENT, "src", url)) return null
+  return downloadGlbUrl(url)
+}
+
+private fun downloadGlbUrl(url: String): ByteArray? {
+  if (!url.startsWith("https://")) return null
   val conn = URL(url).openConnection() as HttpURLConnection
   conn.connectTimeout = NETWORK_TIMEOUT_MS
   conn.readTimeout = NETWORK_TIMEOUT_MS
@@ -1334,6 +1915,171 @@ private suspend fun loadGlbBytes(
   } finally {
     conn.disconnect()
   }
+}
+
+private fun parseEditTransform(map: Map<*, *>?): SceneEditTransform? {
+  if (map == null) return null
+  fun doubles(key: String): DoubleArray? {
+    val list = map[key] as? List<*> ?: return null
+    val out = DoubleArray(list.size)
+    for (i in list.indices) {
+      out[i] = (list[i] as? Number)?.toDouble() ?: return null
+    }
+    return out
+  }
+  doubles("matrix")?.let { if (it.size == 16) return SceneEditTransform.Matrix(it) }
+  val t = doubles("translation")?.takeIf { it.size == 3 }
+  val r = doubles("rotation")?.takeIf { it.size == 4 }
+  val s = doubles("scale")?.takeIf { it.size == 3 }
+  return if (t != null || r != null || s != null) SceneEditTransform.Trs(t, r, s) else null
+}
+
+internal data class ThreeLiveSceneMetadata(
+  val hasWalkable: Boolean = false,
+  val hasBookmarks: Boolean = false,
+  val bookmarkNamesJson: String = "[]",
+  val hasSolar: Boolean = false,
+  val solarMetaJson: String = "{}",
+  val layerNamesJson: String = "[]",
+  val meshCount: Int = 0,
+  val triCount: Int = 0,
+)
+
+private fun isWalkableExtras(extras: Map<*, *>?): Boolean {
+  if (extras == null) return false
+  fun check(obj: Map<*, *>?): Boolean {
+    if (obj == null) return false
+    for (k in arrayOf("walkable", "navigable")) {
+      when (val v = obj[k]) {
+        is Boolean -> if (v) return true
+        is String -> if (v.trim().equals("walkable", ignoreCase = true)) return true
+        is Map<*, *> -> {
+          val m = v["mode"]
+          if (m == true || (m is String && m.trim().equals("walkable", ignoreCase = true))) {
+            return true
+          }
+        }
+      }
+    }
+    return false
+  }
+  return check(extras) || check(extras["xr"] as? Map<*, *>)
+}
+
+internal fun extractSceneMetadataFromGlb(bytes: ByteArray): ThreeLiveSceneMetadata {
+  if (bytes.size < 20) return ThreeLiveSceneMetadata()
+  val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+  if (bb.getInt(0) != 0x46546c67) return ThreeLiveSceneMetadata()
+  val jsonLen = bb.getInt(12)
+  if (jsonLen <= 0 || bb.getInt(16) != 0x4e4f534a || 20L + jsonLen > bytes.size) {
+    return ThreeLiveSceneMetadata()
+  }
+  val gltf =
+    MiniJson.parseObjectOrNull(String(bytes, 20, jsonLen, Charsets.UTF_8))
+      ?: return ThreeLiveSceneMetadata()
+  val scenes = gltf["scenes"] as? List<*> ?: emptyList<Any?>()
+  val sceneIdx = (gltf["scene"] as? Number)?.toInt() ?: 0
+  val activeScene = (scenes.getOrNull(sceneIdx) ?: scenes.firstOrNull()) as? Map<*, *>
+  val nodes = gltf["nodes"] as? List<*> ?: emptyList<Any?>()
+  val meshes = gltf["meshes"] as? List<*> ?: emptyList<Any?>()
+  val accessors = gltf["accessors"] as? List<*> ?: emptyList<Any?>()
+
+  val parent = IntArray(nodes.size) { -1 }
+  for (i in nodes.indices) {
+    val ch = (nodes[i] as? Map<*, *>)?.get("children") as? List<*> ?: continue
+    for (cAny in ch) {
+      val c = (cAny as? Number)?.toInt() ?: continue
+      if (c in nodes.indices) parent[c] = i
+    }
+  }
+
+  val bookmarkNames = ArrayList<String>()
+  val bookmarkSeen = HashSet<String>()
+  fun addBookmark(raw: Any?) {
+    val s = (raw as? String)?.trim() ?: return
+    if (s.isNotEmpty() && bookmarkSeen.add(s)) bookmarkNames.add(s)
+  }
+  val assetExtras = (gltf["asset"] as? Map<*, *>)?.get("extras") as? Map<*, *>
+  val sceneExtras = activeScene?.get("extras") as? Map<*, *>
+  for (listAny in listOf(sceneExtras?.get("bookmarks"), assetExtras?.get("bookmarks"))) {
+    val list = listAny as? List<*> ?: continue
+    for (bm in list) addBookmark((bm as? Map<*, *>)?.get("name"))
+  }
+
+  var hasWalkable = false
+  val layerNames = ArrayList<String>()
+  val layerSeen = HashSet<String>()
+  for (i in nodes.indices) {
+    val nd = nodes[i] as? Map<*, *> ?: continue
+    val ex = nd["extras"] as? Map<*, *>
+    if (ex != null) {
+      if (!hasWalkable && isWalkableExtras(ex)) hasWalkable = true
+      val bm = ex["bookmark"]
+      if (bm != null && bm != false) addBookmark((bm as? Map<*, *>)?.get("name") ?: nd["name"])
+    }
+    val meshIdx = (nd["mesh"] as? Number)?.toInt()
+    if (meshIdx == null || meshIdx < 0) continue
+    val rawName = (nd["name"] as? String)?.trim() ?: ""
+    if (rawName.startsWith("__")) continue
+    var cur = i
+    var explicit: String? = null
+    var topNamed: String? = null
+    var guard = 0
+    while (cur in nodes.indices && guard < 64) {
+      guard++
+      val cn = nodes[cur] as? Map<*, *>
+      val cex = cn?.get("extras") as? Map<*, *>
+      val cxr = cex?.get("xr") as? Map<*, *>
+      val lay =
+        (cex?.get("layer") as? String)?.trim()?.ifEmpty { null }
+          ?: (cxr?.get("layer") as? String)?.trim()?.ifEmpty { null }
+      if (lay != null) {
+        explicit = lay
+        break
+      }
+      val n = (cn?.get("name") as? String)?.trim() ?: ""
+      if (n.isNotEmpty() && !n.startsWith("__")) topNamed = n
+      cur = parent[cur]
+    }
+    val resolved = explicit ?: topNamed ?: rawName.ifEmpty { null }
+    if (resolved != null && layerSeen.add(resolved)) layerNames.add(resolved)
+  }
+
+  val solarRaw =
+    ((sceneExtras?.get("xr") as? Map<*, *>)?.get("solar")
+      ?: (assetExtras?.get("xr") as? Map<*, *>)?.get("solar")) as? Map<*, *>
+  val lat = (solarRaw?.get("latitude") as? Number)?.toDouble()
+  val hasSolar = lat != null && lat.isFinite()
+
+  var triCount = 0
+  for (mAny in meshes) {
+    val prims = (mAny as? Map<*, *>)?.get("primitives") as? List<*> ?: continue
+    for (pAny in prims) {
+      val p = pAny as? Map<*, *> ?: continue
+      val idxAcc = (p["indices"] as? Number)?.toInt()
+      if (idxAcc != null && idxAcc in accessors.indices) {
+        val cnt = ((accessors[idxAcc] as? Map<*, *>)?.get("count") as? Number)?.toInt() ?: 0
+        triCount += cnt / 3
+      } else {
+        val posAcc = ((p["attributes"] as? Map<*, *>)?.get("POSITION") as? Number)?.toInt()
+        if (posAcc != null && posAcc in accessors.indices) {
+          val cnt = ((accessors[posAcc] as? Map<*, *>)?.get("count") as? Number)?.toInt() ?: 0
+          triCount += cnt / 3
+        }
+      }
+    }
+  }
+
+  return ThreeLiveSceneMetadata(
+    hasWalkable = hasWalkable,
+    hasBookmarks = bookmarkNames.isNotEmpty(),
+    bookmarkNamesJson = MiniJson.stringify(bookmarkNames),
+    hasSolar = hasSolar,
+    solarMetaJson = if (hasSolar) MiniJson.stringify(solarRaw) else "{}",
+    layerNamesJson = MiniJson.stringify(layerNames),
+    meshCount = meshes.size,
+    triCount = triCount,
+  )
 }
 
 /**

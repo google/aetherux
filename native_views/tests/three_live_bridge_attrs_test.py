@@ -43,7 +43,10 @@ _ELEMENT_OBSERVED = (
     " outline-color environment-image skybox-image autoplay animation-name"
     " variant-name auto-rotate auto-rotate-delay rotation-per-second renderer"
     " shadow-maps section-plane section-gizmo section-cap section-cap-color"
-    " cutaway"
+    " cutaway time-of-day mood sun-azimuth daylight-lamps sky sky-clouds"
+    " ibl-neutrality solar-latitude solar-longitude solar-date solar-tz"
+    " north-yaw fog shadow-map-size max-local-shadow-lights"
+    " max-active-local-lights quality"
 ).split()
 
 # Element attributes the view sets itself rather than forwarding a prop.
@@ -161,6 +164,79 @@ class ThreeLiveBridgeTest(unittest.TestCase):
         continue
       with self.subTest(attr=attr):
         self.assertIn(attr, stripped)
+
+  def test_studio_props_and_events(self):
+    props = self.manifest["props"]
+    bools = _js_list(self.js, "BOOL_ATTRS")
+    off = _js_map(self.js, "OFF_VALUES")
+    self.assertNotIn("hover-ring", bools)
+    self.assertEqual(off.get("hover-ring"), "true")
+    self.assertEqual(off.get("sky"), "auto")
+    self.assertEqual(off.get("collision"), "auto")
+    self.assertEqual(off.get("layers-ui"), "false")
+    self.assertEqual(off.get("quality"), "auto")
+    self.assertEqual(off.get("ambient-occlusion"), "off")
+    self.assertEqual(off.get("ambient-occlusion-quality"), "auto")
+    self.assertEqual(off.get("procedural-textures"), "embed")
+    expected_props = [
+        ("timeOfDay", "time-of-day"),
+        ("mood", "mood"),
+        ("sunAzimuth", "sun-azimuth"),
+        ("daylightLamps", "daylight-lamps"),
+        ("sky", "sky"),
+        ("skyClouds", "sky-clouds"),
+        ("iblNeutrality", "ibl-neutrality"),
+        ("solarLatitude", "solar-latitude"),
+        ("solarLongitude", "solar-longitude"),
+        ("solarDate", "solar-date"),
+        ("solarTz", "solar-tz"),
+        ("northYaw", "north-yaw"),
+        ("fog", "fog"),
+        ("navigation", "navigation"),
+        ("walkFov", "walk-fov"),
+        ("dragLook", "drag-look"),
+        ("hoverRing", "hover-ring"),
+        ("collision", "collision"),
+        ("collisionMaxMeshTris", "collision-max-mesh-tris"),
+        ("interactDistance", "interact-distance"),
+        ("autoOpenDoors", "auto-open-doors"),
+        ("bookmarksUi", "bookmarks-ui"),
+        ("bookmarkName", "data-bookmark-name"),
+        ("cameraResetKey", "data-camera-reset-key"),
+        ("layersUi", "layers-ui"),
+        ("hiddenLayers", "hidden-layers"),
+        ("soloLayer", "solo-layer"),
+        ("quality", "quality"),
+        ("ambientOcclusion", "ambient-occlusion"),
+        ("ambientOcclusionIntensity", "ambient-occlusion-intensity"),
+        ("ambientOcclusionRadius", "ambient-occlusion-radius"),
+        ("ambientOcclusionQuality", "ambient-occlusion-quality"),
+        ("shadowMapSize", "shadow-map-size"),
+        ("maxActiveLocalLights", "max-active-local-lights"),
+        ("maxLocalShadowLights", "max-local-shadow-lights"),
+        ("proceduralTextures", "procedural-textures"),
+        ("editPayload", "data-edit-payload"),
+        ("editRevision", "data-edit-revision"),
+    ]
+    self.assertEqual(len(expected_props), 38)
+    for prop, attr in expected_props:
+      with self.subTest(prop=prop):
+        self.assertTrue(props[prop].get("reactive"), props[prop])
+        self.assertEqual(self.template_attrs.get(attr), prop)
+        self.assertEqual(self.reactive.get(prop.lower()), attr)
+    events = self.manifest["events"]
+    for ev, attr in [
+        ("onSceneLoaded", "ae-on-scene-loaded"),
+        ("onNavigationChange", "ae-on-navigation-change"),
+        ("onBookmarkChange", "ae-on-bookmark-change"),
+        ("onLayersChange", "ae-on-layers-change"),
+        ("onEditResult", "ae-on-edit-result"),
+    ]:
+      with self.subTest(event=ev):
+        self.assertIn(ev, events)
+        self.assertEqual(self.template_attrs.get(attr), ev)
+    for coord in ("hitX", "hitY", "hitZ"):
+      self.assertEqual(events["onMeshClick"].get(coord), "number")
 
   def test_template_props_are_declared(self):
     props = set(self.manifest["props"]) | set(self.manifest.get("events", {}))
