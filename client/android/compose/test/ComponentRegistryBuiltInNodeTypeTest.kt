@@ -1595,7 +1595,11 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       // The route the viewport shows; the host's path callback is not what this covers.
       composeTestRule.waitUntil(15_000) {
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        vs.currentRoute == "/jsx/00_overview_hub"
+        vs.currentRoute == "/jsx/00_overview_hub" &&
+          composeTestRule
+            .onAllNodes(androidx.compose.ui.test.hasText("Tutorial overview"))
+            .fetchSemanticsNodes()
+            .isNotEmpty()
       }
       assertThat(vs.currentRoute).isEqualTo("/jsx/00_overview_hub")
       assertThat(vs.isTrusted).isTrue()

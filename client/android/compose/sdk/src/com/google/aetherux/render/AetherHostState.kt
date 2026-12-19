@@ -820,9 +820,11 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
   internal fun routeTrust(): RouteTrust = RouteTrust(isTrusted, allowedRpc, currentRoute)
 
   internal fun restoreRouteTrust(trust: RouteTrust) {
+    // Write `allowedRpc` and `isTrusted` before `@Volatile currentRoute` so readers observing the
+    // new route from another thread also observe its trust and RPC allowlist.
     allowedRpc = trust.allowedRpc
-    currentRoute = trust.route
     isTrusted = trust.isTrusted && trustCeiling
+    currentRoute = trust.route
   }
 
   /**
@@ -901,9 +903,9 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
 
   /** The store [setStateStore] attached, so [isTrusted] can reach it. */
   @Volatile private var attachedStateStore: StateStore? = null
-  var allowedRpc: List<String> = emptyList()
-  var currentRoute: String = ""
-  var serverBaseUrl: String = ""
+  @Volatile var allowedRpc: List<String> = emptyList()
+  @Volatile var currentRoute: String = ""
+  @Volatile var serverBaseUrl: String = ""
 
   /**
    * Reloads a route through the host (`AetherHost`'s `onRefreshRequired`), installed by the canvas
