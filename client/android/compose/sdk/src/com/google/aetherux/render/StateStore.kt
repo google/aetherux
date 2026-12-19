@@ -912,6 +912,7 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
       nativeMultiplexerRegistered = false
       nativeHandle = 0L
     }
+    SseSubscriptionRegistry.closeAll(this)
     if (handle != 0L) {
       NativeReaper.release {
         if (unregisterListeners) nativeUnregisterListeners(handle)

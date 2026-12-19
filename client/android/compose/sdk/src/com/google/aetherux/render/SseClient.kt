@@ -87,6 +87,10 @@ class SseClient(
    * Injected by tests for deterministic frame-boundary control.
    */
   private val frameScheduler: (() -> Unit) -> Unit = defaultFrameScheduler,
+  /** Server SSE subscription endpoint path (default `/_aether/api/v1/subscribe`). */
+  private val subscribePath: String = "/_aether/api/v1/subscribe",
+  /** Optional observer invoked on the main thread when a connection or HTTP error occurs. */
+  private val onError: ((String) -> Unit)? = null,
 ) : AutoCloseable {
 
   companion object {
@@ -302,7 +306,10 @@ class SseClient(
       params.add("route=" + URLEncoder.encode(route, "UTF-8"))
     }
     val cleanBase = baseUrl.trimEnd('/')
-    return URL("$cleanBase/_aether/api/v1/subscribe?" + params.joinToString("&"))
+    val rawPath = subscribePath.trim().ifEmpty { "/_aether/api/v1/subscribe" }
+    val normalizedPath = if (rawPath.startsWith("/")) rawPath else "/$rawPath"
+    val sep = if (normalizedPath.contains("?")) "&" else "?"
+    return URL("$cleanBase$normalizedPath$sep" + params.joinToString("&"))
   }
 
   private suspend fun CoroutineScope.runStream(channelQuery: String?, label: String) {
@@ -334,8 +341,10 @@ class SseClient(
         if (status != 200) {
           if (status == 400 || status == 401 || status == 403 || status == 404) {
             Log.w("SSE subscribe permanently rejected with HTTP $status; stopping reconnect.")
+            onError?.let { cb -> runOnMain { cb("SSE subscribe rejected with HTTP $status") } }
             break
           }
+          onError?.let { cb -> runOnMain { cb("SSE subscribe failed with HTTP $status") } }
           val backoff = computeBackoffMs(attempt++)
           Log.v { "SSE subscribe failed with HTTP $status; retrying in ${backoff}ms" }
           delay(backoff)
@@ -378,6 +387,7 @@ class SseClient(
       } catch (_: CancellationException) {
         break
       } catch (e: Exception) {
+        onError?.let { cb -> runOnMain { cb(e.message ?: "SSE connection error") } }
         val backoff = computeBackoffMs(attempt++)
         Log.v { "SSE connection error, reconnecting in ${backoff}ms: ${e.message}" }
         delay(backoff)

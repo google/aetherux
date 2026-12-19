@@ -3619,6 +3619,16 @@ message FilePickerRequest {
   bool multiple = 2;
 }
 
+message SseSubscribeRequest {
+  string subscription_id = 1;
+  repeated string channels = 2;
+  string endpoint = 3;
+}
+
+message SseUnsubscribeRequest {
+  string subscription_id = 1;
+}
+
 message NodeMethodRequest {
   enum Method {
     NODE_METHOD_BLUR = 0;
@@ -3655,6 +3665,8 @@ message PluginCall {
     FilePickerRequest file_picker = 26;
     NodeMethodRequest node_method = 27;
     SetLocaleParams set_locale = 28;
+    SseSubscribeRequest sse_subscribe = 29;
+    SseUnsubscribeRequest sse_unsubscribe = 30;
   }
 }
 

@@ -1141,6 +1141,7 @@ final class RuntimeController extends ChangeNotifier {
       client.localeOverride = _localeOverride;
     }
     actionDispatcher.transportDelegate = client;
+    actionDispatcher.baseUri = client.baseUri;
     client.onLayoutFetched = (bytes, {required routePath, required isTrusted}) {
       _setNativeStateQuiet('sys.active_route', routePath);
       loadLayoutBytes(bytes, routePath: routePath, isTrusted: isTrusted);
@@ -1169,6 +1170,7 @@ final class RuntimeController extends ChangeNotifier {
       isTrustedRoute: stateStore.isRouteTrusted,
     );
     sub._attachedClient = _attachedClient;
+    sub.actionDispatcher.baseUri = actionDispatcher.baseUri;
     sub.nativeAssetScope = _nativeAssetScope;
     sub.onRefreshRequired = onRefreshRequired;
     sub._currentPath = _currentPath;
