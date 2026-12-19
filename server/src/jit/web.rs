@@ -1651,7 +1651,7 @@ mod native_view_prune_tests {
         let mut widened_cfg = crate::config::AppConfig::default();
         widened_cfg.native_views = Some(serde_json::json!({
             "@aether/three-live": {
-                "version": "^1.4",
+                "version": "^2.0",
                 "untrusted": {"allow": ["scripts", "sensors"]}
             }
         }));
@@ -1681,7 +1681,7 @@ mod native_view_prune_tests {
         let mut invalid_cfg = crate::config::AppConfig::default();
         invalid_cfg.native_views = Some(serde_json::json!({
             "@aether/three-live": {
-                "version": "^1.4",
+                "version": "^2.0",
                 "untrusted": {"allow": ["scripts", "camera"]}
             }
         }));

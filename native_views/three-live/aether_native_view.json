@@ -1,17 +1,17 @@
 {
   "$schema": "../aether_native_view.schema.json",
   "name": "@aether/three-live",
-  "version": "1.5.1",
+  "version": "2.0.0",
   "contract": "^3",
   "component": "ThreeLive",
-  "description": "Interactive 3D / spatial scenes (glTF / ThreeLive scripts) with AR, KHR_interactivity behaviors, XRSpatial plugins, and xr-live-sim simulation plugins.",
+  "description": "Interactive 3D / spatial scenes (glTF / ThreeLive scripts) with AR, KHR_interactivity behaviors, spatial plugins, and simulation plugins.",
   "props": {
     "src": {"type": "string", "format": "url"},
     "sceneSrc": {"type": "string", "format": "url"},
     "iosSrc": {"type": "string", "format": "url", "platforms": ["ios"]},
     "scriptSrc": {"type": "string", "format": "url"},
     "code": {"type": "string", "doc": "Inline scene script (requires scripts capability)"},
-    "kits": {"type": "string", "doc": "Domain kits for the scene script on web: architecture, mechanical, industrial, science, electronics, or all (comma- or space-separated; requires scripts capability). Native views always include every kit.", "platforms": ["web"]},
+    "kits": {"type": "string", "doc": "Domain kits for the scene script on web: architecture, furniture, industrial, interior, landscape, mechanical, science, or all (comma- or space-separated; requires scripts capability). Native views always include every kit.", "platforms": ["web"]},
     "sandbox": {"type": "enum", "values": ["worker", "iframe", "none"], "default": "worker"},
     "poster": {"type": "image"},
     "scale": {"type": "string"},
@@ -49,7 +49,7 @@
     "rotationPerSecond": {"type": "string", "reactive": true, "platforms": ["web"], "doc": "Turntable auto-rotation rate (e.g. \"30deg\", \"0.5rad\", \"100%\"; default \"30deg\")."},
     "plugins": {"type": "string"},
     "environmentIntensity": {"type": "number", "doc": "Alias of exposure"},
-    "xrMode": {"type": "enum", "values": ["none", "ar", "vr", "inline", "auto"], "default": "none", "doc": "Spatial session mode; any value other than none uses <xr-live> and shows the enter-XR button.", "platforms": ["web"]},
+    "xrMode": {"type": "enum", "values": ["none", "ar", "vr", "inline", "auto"], "default": "none", "doc": "Spatial session mode; any value other than none loads the three-live-xr plugin on <three-live> and shows the enter-XR button.", "platforms": ["web"]},
     "xrDepth": {"type": "enum", "values": ["none", "occlusion", "occlusion-physics", "mesh"], "default": "none", "platforms": ["web"]},
     "xrHands": {"type": "enum", "values": ["none", "gestures", "joints", "pinch"], "default": "none", "doc": "Hand tracking / gesture mode. Web: WebXR hand joints. Android: polls HandJointSources.current() (e.g. com.google.threelive:hands-androidxr or :hands-mediapipe). iOS / visionOS: polls XRHandJointSources.current() (or starts XRHandTrackingSource in a visionOS ImmersiveSpace)."},
     "xrSimulator": {"type": "enum", "values": ["none", "living-room", "office", "tabletop"], "default": "none", "platforms": ["web"], "doc": "Desktop 3D room preview (unrelated to the xr-live-sim props)"},
@@ -77,7 +77,7 @@
     "explodeMode": {"type": "enum", "values": ["radial", "axial-x", "axial-y", "axial-z", "hierarchical"], "default": "radial", "reactive": true, "doc": "Explosion layout trajectory mode."},
     "explodeScale": {"type": "number", "default": 1.5, "reactive": true, "doc": "Multiplier (0..10) applied to exploded part travel distances."},
     "sectionPlane": {"type": "string", "reactive": true, "doc": "Cross-section cut plane specification (e.g. \"none\", \"x:0.2\", \"y:0.0\", \"-z:0.1\", \"interactive\")."},
-    "sectionGizmo": {"type": "enum", "values": ["auto", "always", "none"], "reactive": true, "platforms": ["web"], "doc": "Visibility of the section-plane drag gizmo on <xr-live> while sectionPlane is active (auto, always, or none); unset or auto leaves the engine default."},
+    "sectionGizmo": {"type": "enum", "values": ["auto", "always", "none"], "reactive": true, "platforms": ["web"], "doc": "Visibility of the section-plane drag gizmo on <three-live> while sectionPlane is active (auto, always, or none); unset or auto leaves the engine default."},
     "sectionCap": {"type": "enum", "values": ["none", "solid"], "reactive": true, "platforms": ["web"], "doc": "Cross-section cap fill mode when sectionPlane is active: \"solid\" fills closed mesh cuts with flat poche caps, \"none\" (engine default) leaves them open."},
     "sectionCapColor": {"type": "string", "reactive": true, "platforms": ["web"], "doc": "Matte poche #rrggbb / #rgb color for back-faces a sectionPlane exposes."},
     "cutaway": {"type": "enum", "values": ["auto", "off"], "reactive": true, "platforms": ["web"], "doc": "Dollhouse cutaway for meshes with a userData.xr.cutaway trait: hidden while the camera is on their outward side (auto, the engine default) or always drawn (off)."},
@@ -162,9 +162,9 @@
     "sources": ["android/*.kt"],
     "register": "com.google.aetherux.views.threelive.registerThreeLive",
     "maven": [
-      "com.github.google.three-live:runtime:v1.5.1",
-      "com.github.google.three-live:filament:v1.5.1",
-      "com.github.google.three-live:kernels:v1.5.1"
+      "com.github.google.three-live:runtime:v2.0.0",
+      "com.github.google.three-live:filament:v2.0.0",
+      "com.github.google.three-live:kernels:v2.0.0"
     ],
     "maven_repositories": ["https://jitpack.io"],
     "maven_local": {
@@ -181,8 +181,8 @@
     "sources": ["ios/*.swift"],
     "register": "registerThreeLive",
     "spm": [
-      {"url": "https://github.com/google/three-live.git", "from": "1.5.1", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
-      {"url": "https://github.com/google/three-live.git", "from": "1.5.1", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
+      {"url": "https://github.com/google/three-live.git", "from": "2.0.0", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
+      {"url": "https://github.com/google/three-live.git", "from": "2.0.0", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
     ]
   },
   "script_modules": [
@@ -194,6 +194,11 @@
           "three-live-compiler-bundle.min.js",
           "node_modules/three-live/dist/three-live-compiler-bundle.min.js",
           "${THREE_LIVE_COMPILER_BUNDLE}"
+        ],
+        [
+          "three-live-kits.min.js",
+          "node_modules/three-live/dist/three-live-kits.min.js",
+          "${THREE_LIVE_KITS_BUNDLE}"
         ],
         "js/three_live_host_init.js"
       ],
@@ -215,14 +220,27 @@
     ],
     "csp": {"connect-src": ["wss:"]},
     "vendor": {
-      "three-live-full.js": ["node_modules/three-live/dist/three-live-full.js"],
-      "xr-live-full.js": ["node_modules/xr-live/dist/xr-live-full.js"],
+      "three-live-full.js": ["node_modules/three-live/dist/three-live-full.min.js", "node_modules/three-live/dist/three-live-full.js"],
+      "three-live-ai.min.js": ["node_modules/three-live/dist/three-live-ai.min.js"],
+      "three-live-edits.min.js": ["node_modules/three-live/dist/three-live-edits.min.js"],
       "three-live-kit-architecture.min.js": ["node_modules/three-live/dist/three-live-kit-architecture.min.js"],
-      "three-live-kit-electronics.min.js": ["node_modules/three-live/dist/three-live-kit-electronics.min.js"],
+      "three-live-kit-furniture.min.js": ["node_modules/three-live/dist/three-live-kit-furniture.min.js"],
       "three-live-kit-industrial.min.js": ["node_modules/three-live/dist/three-live-kit-industrial.min.js"],
+      "three-live-kit-interior.min.js": ["node_modules/three-live/dist/three-live-kit-interior.min.js"],
+      "three-live-kit-landscape.min.js": ["node_modules/three-live/dist/three-live-kit-landscape.min.js"],
       "three-live-kit-mechanical.min.js": ["node_modules/three-live/dist/three-live-kit-mechanical.min.js"],
       "three-live-kit-science.min.js": ["node_modules/three-live/dist/three-live-kit-science.min.js"],
-      "three-live-kits.min.js": ["node_modules/three-live/dist/three-live-kits.min.js"]
+      "three-live-kits.min.js": ["node_modules/three-live/dist/three-live-kits.min.js"],
+      "three-live-layers.min.js": ["node_modules/three-live/dist/three-live-layers.min.js"],
+      "three-live-lighting.min.js": ["node_modules/three-live/dist/three-live-lighting.min.js"],
+      "three-live-mirrors.min.js": ["node_modules/three-live/dist/three-live-mirrors.min.js"],
+      "three-live-procedural.min.js": ["node_modules/three-live/dist/three-live-procedural.min.js"],
+      "three-live-sim.min.js": ["node_modules/three-live/dist/three-live-sim.min.js"],
+      "three-live-spatial.min.js": ["node_modules/three-live/dist/three-live-spatial.min.js"],
+      "three-live-splat-webgpu.min.js": ["node_modules/three-live/dist/three-live-splat-webgpu.min.js"],
+      "three-live-walkthrough.min.js": ["node_modules/three-live/dist/three-live-walkthrough.min.js"],
+      "three-live-xr.min.js": ["node_modules/three-live/dist/three-live-xr.min.js"],
+      "three-live-xr-sensors.min.js": ["node_modules/three-live/dist/three-live-xr-sensors.min.js"]
     }
   },
   "capabilities": {

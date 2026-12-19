@@ -50,9 +50,10 @@ load(
     "THREE_LIVE_IOS_RUNTIME_MODULE",
     "THREE_LIVE_KERNELS_LIB",
     "THREE_LIVE_KERNELS_SHARED",
+    "THREE_LIVE_KITS_BUNDLE",
     "THREE_LIVE_WEB",
     "THREE_LIVE_WEB_KITS",
-    "XR_LIVE_WEB",
+    "THREE_LIVE_WEB_PLUGINS",
 )
 
 licenses(["notice"])
@@ -228,24 +229,28 @@ aether_native_view(
     package_dir = "maps",
 )
 
-# Stages the hosted `ThreeEngine` bundle and its Aether v1 host bridge/init
-# scripts for Bazel Android/iOS builds (`aether_three_live/...`).
+# Stages the hosted `ThreeEngine` bundle, all-in-one domain kits bundle, and its
+# Aether v1 host bridge/init scripts for Bazel Android/iOS builds
+# (`aether_three_live/...`).
 genrule(
     name = "three_live_hosted_assets",
     srcs = [
         "three-live/js/three_live_host_bridge.js",
         THREE_LIVE_COMPILER_BUNDLE,
+        THREE_LIVE_KITS_BUNDLE,
         "three-live/js/three_live_host_init.js",
     ],
     outs = [
         "three_live_hosted_assets/aether_three_live/three_live_host_bridge.js",
         "three_live_hosted_assets/aether_three_live/three-live-compiler-bundle.min.js",
+        "three_live_hosted_assets/aether_three_live/three-live-kits.min.js",
         "three_live_hosted_assets/aether_three_live/three_live_host_init.js",
     ],
     cmd = """
 mkdir -p $(@D)/three_live_hosted_assets/aether_three_live
 cp $(execpath three-live/js/three_live_host_bridge.js) $(execpath three_live_hosted_assets/aether_three_live/three_live_host_bridge.js)
 cp $(execpath """ + THREE_LIVE_COMPILER_BUNDLE + """) $(execpath three_live_hosted_assets/aether_three_live/three-live-compiler-bundle.min.js)
+cp $(execpath """ + THREE_LIVE_KITS_BUNDLE + """) $(execpath three_live_hosted_assets/aether_three_live/three-live-kits.min.js)
 cp $(execpath three-live/js/three_live_host_init.js) $(execpath three_live_hosted_assets/aether_three_live/three_live_host_init.js)
 """,
 )
@@ -306,8 +311,7 @@ aether_native_view(
     web_vendor = {
         "three-live-compiler-bundle.min.js": THREE_LIVE_COMPILER_BUNDLE,
         "three-live-full.js": THREE_LIVE_WEB,
-        "xr-live-full.js": XR_LIVE_WEB,
-    } | THREE_LIVE_WEB_KITS,
+    } | THREE_LIVE_WEB_KITS | THREE_LIVE_WEB_PLUGINS,
 )
 
 # `@aether/media-player`: Media3 / ExoPlayer on Android is built through Gradle
@@ -452,12 +456,14 @@ rust_test(
         "three-live/js/three_live_host_init.js",
         THREE_LIVE_COMPILER_BUNDLE,
         THREE_LIVE_ENGINE_REQUIREMENTS,
+        THREE_LIVE_KITS_BUNDLE,
     ],
     edition = "2021",
     rustc_env = {
         "THREE_LIVE_BRIDGE_JS": "$(execpath three-live/js/three_live_host_bridge.js)",
         "THREE_LIVE_BUNDLE_JS": "$(execpath " + THREE_LIVE_COMPILER_BUNDLE + ")",
         "THREE_LIVE_INIT_JS": "$(execpath three-live/js/three_live_host_init.js)",
+        "THREE_LIVE_KITS_JS": "$(execpath " + THREE_LIVE_KITS_BUNDLE + ")",
         "THREE_LIVE_REQUIREMENTS_JSON": "$(execpath " + THREE_LIVE_ENGINE_REQUIREMENTS + ")",
     },
     deps = [

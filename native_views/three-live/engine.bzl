@@ -43,9 +43,11 @@ THREE_LIVE_IOS_KERNELS = THREE_LIVE_ROOT + "/mobile:ThreeLiveKernels"
 THREE_LIVE_IOS_KERNELS_MODULE = _THREE_LIVE_IOS_KERNELS_MODULE
 THREE_LIVE_IOS_KERNELS_C_MODULE = _THREE_LIVE_IOS_KERNELS_C_MODULE
 
-# Hosted compiler bundle (`ThreeEngine` IIFE) and engine requirements manifest,
+# Hosted compiler bundle (`ThreeEngine` IIFE), all-in-one domain kits bundle
+# (v2.0 decoupled kits from `compiler-bundle`), and engine requirements manifest,
 # evaluated inside Aether's single Boa runtime (`script_modules.rs`).
 THREE_LIVE_COMPILER_BUNDLE = THREE_LIVE_ROOT + "/three-live:compile_three_author_engine"
+THREE_LIVE_KITS_BUNDLE = THREE_LIVE_ROOT + "/three-live:compile_three_live_kits_min"
 THREE_LIVE_ENGINE_REQUIREMENTS = THREE_LIVE_ROOT + "/three-live:engine-requirements.json"
 
 # Standalone native compiler targets used ONLY by parity tests and `three-live/bench`
@@ -53,17 +55,35 @@ THREE_LIVE_ENGINE_REQUIREMENTS = THREE_LIVE_ROOT + "/three-live:engine-requireme
 THREE_LIVE_COMPILER_LIB = THREE_LIVE_ROOT + "/compiler:three_live_compiler"
 THREE_LIVE_AUTHOR_ENGINE_ASSET = THREE_LIVE_ROOT + "/three-live:three_author_engine_asset"
 
-# Web bundles, staged as the package's `web.vendor` files.
+# Primary web bundle, staged as `three-live-full.js`.
 THREE_LIVE_WEB = THREE_LIVE_ROOT + "/three-live:compile_three_live_full_min"
-XR_LIVE_WEB = THREE_LIVE_ROOT + "/xr-live:compile_xr_live_full_min"
+
+# Opt-in runtime, XR, spatial, simulation, and editing plugin bundles loaded on
+# demand next to `three-live-full.js` (v2.0 folded `xr-live` into these plugins).
+THREE_LIVE_WEB_PLUGINS = {
+    "three-live-ai.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_ai_min",
+    "three-live-edits.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_edits_min",
+    "three-live-layers.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_layers_min",
+    "three-live-lighting.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_lighting_min",
+    "three-live-mirrors.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_mirrors_min",
+    "three-live-procedural.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_procedural_min",
+    "three-live-sim.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_sim_min",
+    "three-live-spatial.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_spatial_min",
+    "three-live-splat-webgpu.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_splat_webgpu_min",
+    "three-live-walkthrough.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_walkthrough_min",
+    "three-live-xr.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_xr_min",
+    "three-live-xr-sensors.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_xr_sensors_min",
+}
 
 # A-la-carte domain kit bundles for the web `kits` prop. The script sandbox
 # loads them from next to the engine bundle (`three-live-kit-<name>.min.js`,
 # `three-live-kits.min.js`), so they are staged under these names.
 THREE_LIVE_WEB_KITS = {
     "three-live-kit-architecture.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_architecture_min",
-    "three-live-kit-electronics.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_electronics_min",
+    "three-live-kit-furniture.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_furniture_min",
     "three-live-kit-industrial.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_industrial_min",
+    "three-live-kit-interior.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_interior_min",
+    "three-live-kit-landscape.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_landscape_min",
     "three-live-kit-mechanical.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_mechanical_min",
     "three-live-kit-science.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_science_min",
     "three-live-kits.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kits_min",

@@ -24,12 +24,12 @@ single Boa runtime, and the web template. The engine is a separate project.
 ## Use
 
 ```json
-"native_views": {"@aether/three-live": "^1.2"}
+"native_views": {"@aether/three-live": "^2.0"}
 ```
 
 The props are declared in [`aether_native_view.json`](aether_native_view.json)
 and typed in [`index.d.ts`](index.d.ts); [`web/web.html`](web/web.html) maps
-each to the `<three-live>` / `<xr-live>` attribute it sets (mostly the same name
+each to the `<three-live>` attribute it sets (mostly the same name
 in kebab case). On the web an optional prop left unset renders no attribute, so
 the element keeps its own default; a reactive prop is forwarded live when its
 binding changes, and a binding that returns to an engine default (`"auto"`, or
@@ -49,22 +49,27 @@ and Apple platforms, `@aether/three-live` depends on Three-Live's Boa-free
 evaluating `three-live-compiler-bundle.min.js` inside an isolated package realm
 in Aether's own Boa runtime so an Aether app carries only one copy of Boa:
 
-| Build  | Android                                  | iOS / macOS                    | Web               |
-| :----- | :--------------------------------------- | :----------------------------- | :---------------- |
-| Bazel  | `THREE_LIVE_ANDROID_RUNTIME`,            | `THREE_LIVE_IOS_RUNTIME`,      | `THREE_LIVE_WEB`, |
-:        : `THREE_LIVE_ANDROID_KERNELS`,            : `THREE_LIVE_IOS_KERNELS`       : `XR_LIVE_WEB`     :
-:        : `THREE_LIVE_KERNELS_SHARED`              :                                :                   :
-| Gradle | JitPack                                  | SwiftPM                        | npm `three-live`, |
-: /      : `com.github.google.three-live\:runtime`, : `github.com/google/three-live` : `xr-live`         :
-: Xcode  : `\:filament`, `\:kernels`                : (`ThreeLiveRuntime`,           :                   :
-: / npm  :                                          : `ThreeLiveKernels`)            :                   :
+| Build  | Android                                  | iOS / macOS                    | Web                                          |
+| :----- | :--------------------------------------- | :----------------------------- | :------------------------------------------- |
+| Bazel  | `THREE_LIVE_ANDROID_RUNTIME`,            | `THREE_LIVE_IOS_RUNTIME`,      | `THREE_LIVE_WEB`, `THREE_LIVE_WEB_PLUGINS`,  |
+:        : `THREE_LIVE_ANDROID_KERNELS`,            : `THREE_LIVE_IOS_KERNELS`       : `THREE_LIVE_WEB_KITS`                        :
+:        : `THREE_LIVE_KERNELS_SHARED`              :                                :                                              :
+| Gradle | JitPack                                  | SwiftPM                        | npm `three-live`                             |
+: /      : `com.github.google.three-live\:runtime`, : `github.com/google/three-live` :                                              :
+: Xcode  : `\:filament`, `\:kernels`                : (`ThreeLiveRuntime`,           :                                              :
+: / npm  :                                          : `ThreeLiveKernels`)            :                                              :
 
-Outside Bazel, install the bundles from npm (`npm install three-live xr-live` in
+Outside Bazel, install the bundles from npm (`npm install three-live` in
 the app or project); the build stages
-`node_modules/three-live/dist/three-live-full.js`,
-`node_modules/xr-live/dist/xr-live-full.js`,
-`node_modules/three-live/dist/three-live-compiler-bundle.min.js`, and the
-domain kit bundles for the web `kits` prop
+`node_modules/three-live/dist/three-live-full.min.js` (as `three-live-full.js`),
+`node_modules/three-live/dist/three-live-compiler-bundle.min.js`, the opt-in
+runtime/XR plugin bundles (`three-live-xr.min.js`, `three-live-xr-sensors.min.js`,
+`three-live-spatial.min.js`, `three-live-sim.min.js`,
+`three-live-splat-webgpu.min.js`, `three-live-walkthrough.min.js`,
+`three-live-layers.min.js`, `three-live-lighting.min.js`,
+`three-live-mirrors.min.js`, `three-live-procedural.min.js`,
+`three-live-edits.min.js`, `three-live-ai.min.js`), and the domain kit bundles
+for the web `kits` prop and hosted compiler
 (`node_modules/three-live/dist/three-live-kit-*.min.js`,
 `three-live-kits.min.js`). Android
 resolves the `runtime`, `filament`, and `kernels` AARs from JitPack and Xcode

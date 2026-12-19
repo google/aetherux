@@ -94,27 +94,26 @@ ESBUILD = {
     "darwin-x64": "abb6a7a895aaf2cc0df36fecc3bf0042479ffec51a643a056d54e9109f27db55",
 }
 
-# The Three-Live engine (github.com/google/three-live) and XR-Live, as
-# published to npm: package -> (version, SHA-256).
+# The Three-Live engine (github.com/google/three-live), as published to npm:
+# package -> (version, SHA-256).
 THREE_LIVE_NPM = {
-    "three-live": ("1.5.1", "5f4692c784ea8b1b0a18248740385fad4eea35c68c9050e8688242ae23076b7c"),
-    "xr-live": ("1.3.0", "7730e21e01dfeea665610b6ec73fc5931cf7ed743a7733e8bac461d064dba589"),
+    "three-live": ("2.0.0", "dad29729086e84c037d58cf8e5d629e434f45e1fd725f489f88c2ff662cce10c"),
 }
 
 # The engine's Rust compiler and Boa-free kernels, as published to crates.io:
 # (version, SHA-256 of the `.crate`).
-THREE_LIVE_CRATE = ("1.5.1", "c0da13ba14487e4151fdd9ae32175bb162b74053577e33fc7ffefdfcd7f603f9")
+THREE_LIVE_CRATE = ("2.0.0", "6614c832deba82d8c085a78dd9bb64dd567ebdb7a27922bfa1353d01b6b52a02")
 
 # The engine's Android libraries, as published to JitPack: library ->
 # (version, SHA-256 of the AAR).
 THREE_LIVE_AARS = {
-    "kernels": ("v1.5.1", "4f7371f184383f478b5cd27d479ddefa623cdf2a20436f30b78fba561a88c79c"),
-    "runtime": ("v1.5.1", "96dfb91c8b31189d2adef5d970122aade72089c26f3ae56172f7d62a34091293"),
+    "kernels": ("v2.0.0", "6fbcf7ecd04ee7ef66e162d75a3a42c6da8b3c988231f0769f74ff9c077eec70"),
+    "runtime": ("v2.0.0", "aded58f899f97282926e3a22e557a148a13d68e9f8d846502c1651822efb6ea6"),
 }
 
 # The engine's iOS Swift/C sources, from its pinned GitHub release archive:
 # (version, SHA-256 of the `.tar.gz`).
-THREE_LIVE_IOS = ("1.5.1", "68c0e61810a164988c0f90076602bf6d88712afde3fcf6d0fd79899779765853")
+THREE_LIVE_IOS = ("2.0.0", "6e6cfcd3367fc9f4fd62b4ab0d04bdbc57a7912f293379e3e67b17ed7807cdc3")
 
 # Targets native_views/three-live/engine.bzl names in the engine: package ->
 # {target: file in that npm package's dist/}. The web bundles come from npm;
@@ -126,26 +125,43 @@ THREE_LIVE_TARGETS = {
     "three-live": {
         "compile_three_author_engine": "three-author-engine.js",
         "compile_three_live_full_min": "three-live-full.min.js",
+        "compile_three_live_ai_min": "three-live-ai.min.js",
+        "compile_three_live_edits_min": "three-live-edits.min.js",
         "compile_three_live_kit_architecture_min": "three-live-kit-architecture.min.js",
-        "compile_three_live_kit_electronics_min": "three-live-kit-electronics.min.js",
+        "compile_three_live_kit_furniture_min": "three-live-kit-furniture.min.js",
         "compile_three_live_kit_industrial_min": "three-live-kit-industrial.min.js",
+        "compile_three_live_kit_interior_min": "three-live-kit-interior.min.js",
+        "compile_three_live_kit_landscape_min": "three-live-kit-landscape.min.js",
         "compile_three_live_kit_mechanical_min": "three-live-kit-mechanical.min.js",
         "compile_three_live_kit_science_min": "three-live-kit-science.min.js",
         "compile_three_live_kits_min": "three-live-kits.min.js",
+        "compile_three_live_layers_min": "three-live-layers.min.js",
+        "compile_three_live_lighting_min": "three-live-lighting.min.js",
+        "compile_three_live_mirrors_min": "three-live-mirrors.min.js",
+        "compile_three_live_procedural_min": "three-live-procedural.min.js",
+        "compile_three_live_sim_min": "three-live-sim.min.js",
+        "compile_three_live_spatial_min": "three-live-spatial.min.js",
+        "compile_three_live_splat_webgpu_min": "three-live-splat-webgpu.min.js",
+        "compile_three_live_walkthrough_min": "three-live-walkthrough.min.js",
+        "compile_three_live_xr_min": "three-live-xr.min.js",
+        "compile_three_live_xr_sensors_min": "three-live-xr-sensors.min.js",
         "engine-requirements.json": "engine-requirements.json",
     },
-    "xr-live": {"compile_xr_live_full_min": "xr-live-full.min.js"},
 }
 
 # The engine's own Bazel rules for these targets, with its dependencies taken
 # from //deps.
 _KERNELS_SRCS = """[
+        "src/ao_bake.rs",
         "src/constants.rs",
         "src/geometry.rs",
         "src/jni.rs",
         "src/kernels.rs",
         "src/lib.rs",
         "src/material_preset.rs",
+        "src/meshopt.rs",
+        "src/planar_mirror.rs",
+        "src/resource_cache.rs",
         "src/usdz.rs",
     ]"""
 
@@ -341,8 +357,7 @@ def _three_live_impl(repository_ctx):
         rules = [line + "\n" for line in build if line.startswith("load(")]
         rules.append('package(default_visibility = ["//visibility:public"])\n')
         for target, dist_file in targets.items():
-            npm_package = "xr-live" if package == "xr-live" else "three-live"
-            repository_ctx.symlink("npm/%s/dist/%s" % (npm_package, dist_file), package + "/" + dist_file)
+            repository_ctx.symlink("npm/three-live/dist/" + dist_file, package + "/" + dist_file)
             if target == dist_file:
                 rules.append('exports_files(["%s"])\n' % dist_file)
             else:

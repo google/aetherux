@@ -683,7 +683,7 @@ pub struct AppConfig {
     #[serde(default)]
     pub mcp: Option<serde_json::Value>,
     /// The top-level `native_views` package and capability overrides
-    /// (`{"@aether/three-live": {"version": "^1.2", "untrusted": {"allow": [...]}}}`).
+    /// (`{"@aether/three-live": {"version": "^2.0", "untrusted": {"allow": [...]}}}`).
     #[serde(default)]
     pub native_views: Option<serde_json::Value>,
     #[serde(default)]

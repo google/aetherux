@@ -36,7 +36,7 @@ Declara paquetes oficiales (`@aether/lottie`, `@aether/three-live`,
   "client_version": "v1",
   "native_views": {
     "@aether/lottie": "^1.0",
-    "@aether/three-live": "^1.0",
+    "@aether/three-live": "^2.0",
     "./src/native_views/CustomCard": {}
   }
 }
