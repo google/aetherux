@@ -54,6 +54,9 @@ describeDom('three-live web view: element choice and plugin loading', () => {
         {connectGeminiLive: connectSpy},
       ],
       'three-live-sim.min.js': ['ThreeLiveSim', {}],
+      'three-live-walkthrough.min.js': ['ThreeLiveWalkthrough', {}],
+      'three-live-layers.min.js': ['ThreeLiveLayers', {}],
+      'three-live-edits.min.js': ['ThreeLiveEdits', {}],
     };
     win.document.head.appendChild = (node: any) => {
       const res = origAppend(node);
@@ -97,6 +100,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       pretendToBeVisual: true,
     });
     const win = dom.window;
+    if (!win.TextDecoder) win.TextDecoder = TextDecoder;
     const stubs = installStubBundle(win);
     win.eval(viewJs());
     for (let i = 0; i < 8; i++)
@@ -267,5 +271,287 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     await new Promise<void>((r) => win.setTimeout(r, 0));
     expect(el.hasAttribute('allow-client-scripts')).toBe(false);
     expect(el.executedScripts).toEqual([]);
+  });
+
+  function packGlb(gltf: Record<string, unknown>): Uint8Array {
+    const jsonBytes = Buffer.from(JSON.stringify(gltf), 'utf8');
+    const pad = (4 - (jsonBytes.length % 4)) % 4;
+    const chunkLen = jsonBytes.length + pad;
+    const total = 12 + 8 + chunkLen;
+    const buf = Buffer.alloc(total);
+    buf.writeUInt32LE(0x46546c67, 0);
+    buf.writeUInt32LE(2, 4);
+    buf.writeUInt32LE(total, 8);
+    buf.writeUInt32LE(chunkLen, 12);
+    buf.writeUInt32LE(0x4e4f534a, 16);
+    jsonBytes.copy(buf, 20);
+    for (let i = 0; i < pad; i++) buf[20 + jsonBytes.length + i] = 0x20;
+    return new Uint8Array(buf);
+  }
+
+  async function flush(win: any, ticks = 6): Promise<void> {
+    for (let i = 0; i < ticks; i++) {
+      await new Promise<void>((r) => win.setTimeout(r, 0));
+    }
+  }
+
+  it('emits onSceneLoaded metadata for generic vs rich scenes and hit coords on mesh click', async () => {
+    const {win} = await boot(
+      `<ae-three-live id="tl" ae-on-scene-loaded="h_load" ae-on-mesh-click="h_click" ` +
+        `ae-on-navigation-change="h_nav" ae-on-bookmark-change="h_bm" ` +
+        `ae-on-layers-change="h_lay" ${DEFAULTS}></ae-three-live>`,
+    );
+    const events: Array<{hash: string; payload: any}> = [];
+    win.Aether = {
+      executeAction: (hash: string, _node: any, payload: any) =>
+        events.push({hash, payload}),
+    };
+    const el = win.document.getElementById('tl');
+
+    // Generic object scene (no walkable, bookmarks, or solar).
+    const generic = packGlb({
+      asset: {version: '2.0'},
+      scene: 0,
+      scenes: [{nodes: [0]}],
+      nodes: [{name: 'EspressoBody', mesh: 0}],
+      meshes: [{primitives: [{attributes: {POSITION: 0}, indices: 1}]}],
+      accessors: [{count: 24}, {count: 36}],
+    });
+    el.dispatchEvent(new win.CustomEvent('load', {detail: {model: generic}}));
+    expect(events[0].hash).toBe('h_load');
+    expect(events[0].payload).toEqual({
+      type: 'scene-loaded',
+      hasWalkable: false,
+      hasBookmarks: false,
+      bookmarkNamesJson: '[]',
+      hasSolar: false,
+      solarMetaJson: '{}',
+      layerNamesJson: '["EspressoBody"]',
+      meshCount: 1,
+      triCount: 12,
+    });
+
+    // Rich architectural scene with GLBData (.gltf), walkable, bookmarks, solar, layers.
+    const rich = {
+      gltf: {
+        asset: {version: '2.0'},
+        scene: 0,
+        scenes: [
+          {
+            nodes: [0, 3],
+            extras: {
+              bookmarks: [{name: 'Living Room'}, {name: 'Kitchen'}],
+              xr: {solar: {latitude: 37.77, longitude: -122.42, date: '2026-06-21'}},
+            },
+          },
+        ],
+        nodes: [
+          {name: 'FloorGroup', extras: {layer: 'Structure'}, children: [1, 2]},
+          {name: 'OakFloor', mesh: 0, extras: {walkable: true}},
+          {name: '__internalCollider', mesh: 0},
+          {name: 'PatioBookmark', extras: {bookmark: {name: 'Patio'}}},
+        ],
+        meshes: [{primitives: [{attributes: {POSITION: 0}}]}],
+        accessors: [{count: 18}],
+      },
+    };
+    el.dispatchEvent(new win.CustomEvent('load', {detail: {model: rich}}));
+    expect(events[1].payload).toEqual({
+      type: 'scene-loaded',
+      hasWalkable: true,
+      hasBookmarks: true,
+      bookmarkNamesJson: '["Living Room","Kitchen","Patio"]',
+      hasSolar: true,
+      solarMetaJson: '{"latitude":37.77,"longitude":-122.42,"date":"2026-06-21"}',
+      layerNamesJson: '["Structure"]',
+      meshCount: 1,
+      triCount: 6,
+    });
+
+    el.dispatchEvent(
+      new win.CustomEvent('meshclick', {
+        detail: {meshName: 'OakFloor', nodeIndex: 1, hitPoint: [1.5, 0, -2.25]},
+      }),
+    );
+    expect(events[2].payload).toEqual({
+      type: 'mesh-click',
+      mesh: 'OakFloor',
+      nodeIndex: 1,
+      hitX: 1.5,
+      hitY: 0,
+      hitZ: -2.25,
+    });
+
+    el.dispatchEvent(
+      new win.CustomEvent('navigation-change', {
+        detail: {mode: 'fly', flying: true},
+      }),
+    );
+    el.dispatchEvent(
+      new win.CustomEvent('bookmark-change', {
+        detail: {index: 1, bookmark: {name: 'Kitchen'}},
+      }),
+    );
+    el.dispatchEvent(
+      new win.CustomEvent('layers-change', {
+        detail: {layers: [{name: 'Structure', visible: true, meshCount: 1}], solo: ''},
+      }),
+    );
+    expect(events[3].payload).toEqual({type: 'navigation-change', mode: 'fly', flying: true});
+    expect(events[4].payload).toEqual({type: 'bookmark-change', index: 1, name: 'Kitchen'});
+    expect(events[5].payload).toEqual({
+      type: 'layers-change',
+      layersJson: '[{"name":"Structure","visible":true,"meshCount":1}]',
+      solo: '',
+    });
+  });
+
+  it('lazy-loads Studio plugins, keeps hover-ring="false", clears layers with "", and handles triggers', async () => {
+    const {win, loadedScripts} = await boot(
+      `<ae-three-live id="tl" navigation="orbit" hover-ring="true" collision="auto" ` +
+        `hidden-layers="" solo-layer="" ${DEFAULTS}></ae-three-live>`,
+    );
+    const el = win.document.getElementById('tl');
+    expect(loadedScripts).toEqual([]);
+    expect(el.hasAttribute('hover-ring')).toBe(false);
+    expect(el.hasAttribute('collision')).toBe(false);
+
+    el.resetCamera = jasmine.createSpy('resetCamera');
+    el.goToBookmark = jasmine.createSpy('goToBookmark');
+
+    // hover-ring="false" must stay present; switching back to "true" strips it.
+    el.setAttribute('hoverring', 'false');
+    await flush(win, 2);
+    expect(el.getAttribute('hover-ring')).toBe('false');
+    el.setAttribute('hoverring', 'true');
+    await flush(win, 2);
+    expect(el.hasAttribute('hover-ring')).toBe(false);
+
+    // hidden-layers and solo-layer write "" on clear so layers.ts restores them.
+    el.setAttribute('hiddenlayers', 'Roof,Walls');
+    el.setAttribute('sololayer', 'Furniture');
+    await flush(win);
+    expect(el.getAttribute('hidden-layers')).toBe('Roof,Walls');
+    expect(el.getAttribute('solo-layer')).toBe('Furniture');
+    expect(loadedScripts.some((s) => s.endsWith('three-live-layers.min.js'))).toBe(true);
+    el.setAttribute('hiddenlayers', '');
+    el.setAttribute('sololayer', '');
+    await flush(win, 2);
+    expect(el.getAttribute('hidden-layers')).toBe('');
+    expect(el.getAttribute('solo-layer')).toBe('');
+
+    // navigation="walkthrough" loads walkthrough plugin; bookmarkName jumps; cameraResetKey resets.
+    el.setAttribute('navigation', 'walkthrough');
+    el.setAttribute('bookmarkname', 'Kitchen');
+    el.setAttribute('cameraresetkey', '1');
+    await flush(win);
+    expect(loadedScripts.some((s) => s.endsWith('three-live-walkthrough.min.js'))).toBe(true);
+    expect(el.goToBookmark).toHaveBeenCalledWith('Kitchen');
+    expect(el.resetCamera).toHaveBeenCalledTimes(1);
+  });
+
+  it('executes reactive editPayload/editRevision commands and enforces capabilities', async () => {
+    const {win, loadedScripts} = await boot(
+      `<ae-three-live id="tl" data-ae-capabilities="scripts" ae-on-edit-result="h_edit" ` +
+        `${DEFAULTS}></ae-three-live>`,
+      'https://aether.example/studio',
+    );
+    const results: any[] = [];
+    win.Aether = {
+      executeAction: (_h: string, _n: any, payload: any) => results.push(payload),
+    };
+    const el = win.document.getElementById('tl');
+    el.previewNodeEdit = jasmine.createSpy('previewNodeEdit').and.resolveTo({
+      revision: 1,
+      op: 'replace',
+      status: 'preview',
+      applied: true,
+      undoDepth: 1,
+      warnings: ['minor'],
+      errors: [],
+    });
+    el.acceptNodeEdit = jasmine.createSpy('acceptNodeEdit').and.returnValue({
+      revision: 1,
+      op: 'replace',
+      status: 'accepted',
+      applied: true,
+      undoDepth: 1,
+      warnings: [],
+      errors: [],
+    });
+    el.undoNodeEdit = jasmine.createSpy('undoNodeEdit').and.resolveTo({
+      revision: 2,
+      op: 'undo',
+      status: 'undone',
+      applied: true,
+      undoDepth: 0,
+      warnings: [],
+      errors: [],
+    });
+    win.ThreeLiveBundle.authorScriptRunner = {
+      execute: jasmine.createSpy('execute').and.callFake(
+        (_code: string, _sb: string, cbs: any) => {
+          cbs.onModelReady(new Uint8Array([1, 2, 3, 4]));
+          return Promise.resolve();
+        },
+      ),
+    };
+
+    // glbBase64 + autoAccept
+    el.setAttribute(
+      'editpayload',
+      JSON.stringify({op: 'replace', target: 'Chair', glbBase64: 'Z2xURg==', autoAccept: true}),
+    );
+    el.setAttribute('editrevision', '1');
+    await flush(win);
+    expect(loadedScripts.some((s) => s.endsWith('three-live-edits.min.js'))).toBe(true);
+    expect(el.previewNodeEdit).toHaveBeenCalledTimes(1);
+    expect(el.acceptNodeEdit).toHaveBeenCalledTimes(1);
+    expect(results[0].status).toBe('accepted');
+    expect(results[0].applied).toBe(true);
+
+    // code edit succeeds when scripts granted
+    el.setAttribute(
+      'editpayload',
+      JSON.stringify({op: 'append', parent: 'Room', code: 'scene.add(box);'}),
+    );
+    el.setAttribute('editrevision', '2');
+    await flush(win);
+    expect(win.ThreeLiveBundle.authorScriptRunner.execute).toHaveBeenCalledTimes(1);
+
+    // glbUrl edit denied without remote_content + network
+    el.setAttribute(
+      'editpayload',
+      JSON.stringify({op: 'append', glbUrl: 'https://example.com/a.glb'}),
+    );
+    el.setAttribute('editrevision', '3');
+    await flush(win);
+    expect(results[results.length - 1].status).toBe('error');
+    expect(results[results.length - 1].error).toContain('remote_content');
+
+    // undo
+    el.setAttribute('editpayload', JSON.stringify({op: 'undo'}));
+    el.setAttribute('editrevision', '4');
+    await flush(win);
+    expect(el.undoNodeEdit).toHaveBeenCalledTimes(1);
+    expect(results[results.length - 1].status).toBe('undone');
+
+    // code edit denied when scripts capability absent
+    el.setAttribute('capabilities', 'none');
+    el.setAttribute(
+      'editpayload',
+      JSON.stringify({op: 'replace', target: 'Chair', code: 'scene.add(box);'}),
+    );
+    el.setAttribute('editrevision', '5');
+    await flush(win);
+    expect(results[results.length - 1].status).toBe('error');
+    expect(results[results.length - 1].error).toContain('scripts');
+
+    // invalid JSON
+    el.setAttribute('editpayload', '{bad');
+    el.setAttribute('editrevision', '6');
+    await flush(win);
+    expect(results[results.length - 1].status).toBe('error');
+    expect(results[results.length - 1].error).toContain('Invalid editPayload JSON');
   });
 });

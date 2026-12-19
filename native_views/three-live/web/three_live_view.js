@@ -37,6 +37,8 @@ const BOOL_ATTRS = [
   'shared-room-voice',
   'objectives',
   'synth-audio',
+  'auto-open-doors',
+  'bookmarks-ui',
 ];
 // Attributes whose "off" value must be removed rather than passed through.
 const OFF_VALUES = {
@@ -75,6 +77,14 @@ const OFF_VALUES = {
   'cutaway': 'auto',
   'shadow-maps': 'auto',
   'renderer': 'auto',
+  'sky': 'auto',
+  'hover-ring': 'true',
+  'collision': 'auto',
+  'layers-ui': 'false',
+  'quality': 'auto',
+  'ambient-occlusion': 'off',
+  'ambient-occlusion-quality': 'auto',
+  'procedural-textures': 'embed',
 };
 const OPTIONAL_ATTRS = [
   'src',
@@ -149,6 +159,41 @@ const OPTIONAL_ATTRS = [
   'attempts',
   'synth-volume',
   'data-scenario-reset-key',
+  'time-of-day',
+  'mood',
+  'sun-azimuth',
+  'daylight-lamps',
+  'sky',
+  'sky-clouds',
+  'ibl-neutrality',
+  'solar-latitude',
+  'solar-longitude',
+  'solar-date',
+  'solar-tz',
+  'north-yaw',
+  'fog',
+  'navigation',
+  'walk-fov',
+  'drag-look',
+  'hover-ring',
+  'collision-max-mesh-tris',
+  'interact-distance',
+  'data-bookmark-name',
+  'data-camera-reset-key',
+  'layers-ui',
+  'hidden-layers',
+  'solo-layer',
+  'quality',
+  'ambient-occlusion',
+  'ambient-occlusion-intensity',
+  'ambient-occlusion-radius',
+  'ambient-occlusion-quality',
+  'shadow-map-size',
+  'max-active-local-lights',
+  'max-local-shadow-lights',
+  'procedural-textures',
+  'data-edit-payload',
+  'data-edit-revision',
 ];
 const XR_ENGINE_ATTRS = [
   'xr-mode',
@@ -203,6 +248,23 @@ const SIM_ATTRS = [
   'attempts',
   'synth-audio',
 ];
+const WALKTHROUGH_ATTRS = [
+  'navigation',
+  'walk-fov',
+  'drag-look',
+  'hover-ring',
+  'collision',
+  'collision-max-mesh-tris',
+  'interact-distance',
+  'auto-open-doors',
+  'bookmarks-ui',
+  'data-bookmark-name',
+];
+const LAYERS_ATTRS = [
+  'layers-ui',
+  'hidden-layers',
+  'solo-layer',
+];
 // Opt-in v2.0 plugin bundles that self-register on `<three-live>`.
 const PLUGIN_SPECS = [
   {
@@ -228,6 +290,24 @@ const PLUGIN_SPECS = [
     file: 'three-live-sim.min.js',
     globalName: 'ThreeLiveSim',
     attrs: new Set(SIM_ATTRS),
+  },
+  {
+    id: 'walkthrough',
+    file: 'three-live-walkthrough.min.js',
+    globalName: 'ThreeLiveWalkthrough',
+    attrs: new Set(WALKTHROUGH_ATTRS),
+  },
+  {
+    id: 'layers',
+    file: 'three-live-layers.min.js',
+    globalName: 'ThreeLiveLayers',
+    attrs: new Set(LAYERS_ATTRS),
+  },
+  {
+    id: 'edits',
+    file: 'three-live-edits.min.js',
+    globalName: 'ThreeLiveEdits',
+    attrs: new Set(['data-edit-payload', 'data-edit-revision']),
   },
 ];
 // Reactive prop updates arrive as lowercased attribute names (SSR §6).
@@ -318,6 +398,44 @@ const REACTIVE_ATTRS = {
   synthaudio: 'synth-audio',
   synthvolume: 'synth-volume',
   scenarioresetkey: 'data-scenario-reset-key',
+  timeofday: 'time-of-day',
+  mood: 'mood',
+  sunazimuth: 'sun-azimuth',
+  daylightlamps: 'daylight-lamps',
+  sky: 'sky',
+  skyclouds: 'sky-clouds',
+  iblneutrality: 'ibl-neutrality',
+  solarlatitude: 'solar-latitude',
+  solarlongitude: 'solar-longitude',
+  solardate: 'solar-date',
+  solartz: 'solar-tz',
+  northyaw: 'north-yaw',
+  fog: 'fog',
+  navigation: 'navigation',
+  walkfov: 'walk-fov',
+  draglook: 'drag-look',
+  hoverring: 'hover-ring',
+  collision: 'collision',
+  collisionmaxmeshtris: 'collision-max-mesh-tris',
+  interactdistance: 'interact-distance',
+  autoopendoors: 'auto-open-doors',
+  bookmarksui: 'bookmarks-ui',
+  bookmarkname: 'data-bookmark-name',
+  cameraresetkey: 'data-camera-reset-key',
+  layersui: 'layers-ui',
+  hiddenlayers: 'hidden-layers',
+  sololayer: 'solo-layer',
+  quality: 'quality',
+  ambientocclusion: 'ambient-occlusion',
+  ambientocclusionintensity: 'ambient-occlusion-intensity',
+  ambientocclusionradius: 'ambient-occlusion-radius',
+  ambientocclusionquality: 'ambient-occlusion-quality',
+  shadowmapsize: 'shadow-map-size',
+  maxactivelocallights: 'max-active-local-lights',
+  maxlocalshadowlights: 'max-local-shadow-lights',
+  proceduraltextures: 'procedural-textures',
+  editpayload: 'data-edit-payload',
+  editrevision: 'data-edit-revision',
 };
 const BOOL_SET = new Set(BOOL_ATTRS);
 const MAX_FIELD_CHARS = 4096;
@@ -411,10 +529,23 @@ function boundTargetAttrs(placeholder) {
   return targets;
 }
 
+function attrTriggersPlugin(attr, value) {
+  if (attr === 'navigation') {
+    const v = String(value || '').trim().toLowerCase();
+    return v === 'walkthrough' || v === 'fly';
+  }
+  if (attr === 'hidden-layers' || attr === 'solo-layer') {
+    return String(value || '').trim().length > 0;
+  }
+  return value !== 'none';
+}
+
 function neededPlugins(node, boundTargets) {
   return PLUGIN_SPECS.filter((spec) => {
     for (const attr of spec.attrs) {
-      if (node.hasAttribute(attr) || (boundTargets && boundTargets.has(attr))) {
+      if (boundTargets && boundTargets.has(attr)) return true;
+      if (node.hasAttribute(attr) &&
+          attrTriggersPlugin(attr, node.getAttribute(attr))) {
         return true;
       }
     }
@@ -424,6 +555,190 @@ function neededPlugins(node, boundTargets) {
 
 function clip(v) {
   return String(v ?? '').slice(0, MAX_FIELD_CHARS);
+}
+
+function safeJson(v, fallback) {
+  try {
+    return clip(JSON.stringify(v));
+  } catch (_) {
+    return fallback;
+  }
+}
+
+/** Extracts the glTF JSON object from a GLBData object or raw GLB bytes. */
+function gltfJsonFromModel(model) {
+  if (!model) return null;
+  if (model.gltf && typeof model.gltf === 'object') return model.gltf;
+  let bytes = null;
+  if (model instanceof Uint8Array) bytes = model;
+  else if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView(model))
+    bytes = new Uint8Array(model.buffer, model.byteOffset, model.byteLength);
+  else if (
+      typeof ArrayBuffer !== 'undefined' &&
+      (model instanceof ArrayBuffer ||
+       Object.prototype.toString.call(model) === '[object ArrayBuffer]'))
+    bytes = new Uint8Array(model);
+  if (!bytes || bytes.byteLength < 20) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // Magic 'glTF' (0x46546C67), JSON chunk type 'JSON' (0x4E4F534A).
+  if (view.getUint32(0, true) !== 0x46546c67) return null;
+  const jsonLen = view.getUint32(12, true);
+  if (view.getUint32(16, true) !== 0x4e4f534a || 20 + jsonLen > bytes.byteLength)
+    return null;
+  try {
+    const text = new TextDecoder('utf-8').decode(bytes.subarray(20, 20 + jsonLen));
+    return JSON.parse(text);
+  } catch (_) {
+    return null;
+  }
+}
+
+function isWalkableHint(extras) {
+  if (!extras || typeof extras !== 'object') return false;
+  const check = (obj) => {
+    if (!obj || typeof obj !== 'object') return false;
+    for (const k of ['walkable', 'navigable']) {
+      const v = obj[k];
+      if (v === true) return true;
+      if (typeof v === 'string' && v.trim().toLowerCase() === 'walkable')
+        return true;
+      if (v && typeof v === 'object') {
+        const m = v.mode;
+        if (m === true ||
+            (typeof m === 'string' && m.trim().toLowerCase() === 'walkable'))
+          return true;
+      }
+    }
+    return false;
+  };
+  return check(extras) || check(extras.xr);
+}
+
+/** Extracts flat Studio metadata matching native Android/iOS scene-load output. */
+function extractSceneMetadata(gltf) {
+  const empty = {
+    hasWalkable: false,
+    hasBookmarks: false,
+    bookmarkNamesJson: '[]',
+    hasSolar: false,
+    solarMetaJson: '{}',
+    layerNamesJson: '[]',
+    meshCount: 0,
+    triCount: 0,
+  };
+  if (!gltf || typeof gltf !== 'object') return empty;
+  const scenes = Array.isArray(gltf.scenes) ? gltf.scenes : [];
+  const sceneIdx = Number.isInteger(gltf.scene) ? gltf.scene : 0;
+  const activeScene = scenes[sceneIdx] || scenes[0] || null;
+  const nodes = Array.isArray(gltf.nodes) ? gltf.nodes : [];
+  const meshes = Array.isArray(gltf.meshes) ? gltf.meshes : [];
+  const accessors = Array.isArray(gltf.accessors) ? gltf.accessors : [];
+
+  const parent = new Int32Array(nodes.length).fill(-1);
+  for (let i = 0; i < nodes.length; i++) {
+    const ch = nodes[i] && nodes[i].children;
+    if (!Array.isArray(ch)) continue;
+    for (const c of ch) {
+      if (Number.isInteger(c) && c >= 0 && c < nodes.length) parent[c] = i;
+    }
+  }
+
+  let hasWalkable = false;
+  const bookmarkNames = [];
+  const bookmarkSeen = new Set();
+  const addBookmark = (name) => {
+    const s = typeof name === 'string' ? name.trim() : '';
+    if (s && !bookmarkSeen.has(s)) {
+      bookmarkSeen.add(s);
+      bookmarkNames.push(s);
+    }
+  };
+  for (const list of [
+    activeScene && activeScene.extras && activeScene.extras.bookmarks,
+    gltf.asset && gltf.asset.extras && gltf.asset.extras.bookmarks,
+  ]) {
+    if (!Array.isArray(list)) continue;
+    for (const bm of list) {
+      if (bm && typeof bm === 'object') addBookmark(bm.name);
+    }
+  }
+
+  const layerNames = [];
+  const layerSeen = new Set();
+  for (let i = 0; i < nodes.length; i++) {
+    const nd = nodes[i];
+    if (!nd || typeof nd !== 'object') continue;
+    if (nd.extras) {
+      if (!hasWalkable && isWalkableHint(nd.extras)) hasWalkable = true;
+      if (nd.extras.bookmark) {
+        const b = nd.extras.bookmark;
+        addBookmark((b && typeof b === 'object' ? b.name : null) || nd.name);
+      }
+    }
+    if (!Number.isInteger(nd.mesh) || nd.mesh < 0) continue;
+    const rawName = typeof nd.name === 'string' ? nd.name.trim() : '';
+    if (rawName.startsWith('__')) continue;
+    let cur = i;
+    let explicit = null;
+    let topNamed = null;
+    for (let guard = 0; cur >= 0 && cur < nodes.length && guard < 64; guard++) {
+      const cn = nodes[cur];
+      const ex = cn && cn.extras;
+      const lay = (ex && typeof ex.layer === 'string' && ex.layer.trim()) ||
+          (ex && ex.xr && typeof ex.xr.layer === 'string' &&
+           ex.xr.layer.trim()) ||
+          null;
+      if (lay) {
+        explicit = lay;
+        break;
+      }
+      const n = cn && typeof cn.name === 'string' ? cn.name.trim() : '';
+      if (n && !n.startsWith('__')) topNamed = n;
+      cur = parent[cur];
+    }
+    const resolved = explicit || topNamed || rawName || null;
+    if (resolved && !layerSeen.has(resolved)) {
+      layerSeen.add(resolved);
+      layerNames.push(resolved);
+    }
+  }
+
+  const solarRaw =
+      (activeScene && activeScene.extras && activeScene.extras.xr &&
+       activeScene.extras.xr.solar) ||
+      (gltf.asset && gltf.asset.extras && gltf.asset.extras.xr &&
+       gltf.asset.extras.xr.solar) ||
+      null;
+  const hasSolar = Boolean(
+      solarRaw && typeof solarRaw === 'object' &&
+      typeof solarRaw.latitude === 'number' &&
+      Number.isFinite(solarRaw.latitude));
+
+  let triCount = 0;
+  for (const m of meshes) {
+    const prims = m && Array.isArray(m.primitives) ? m.primitives : [];
+    for (const p of prims) {
+      if (!p || typeof p !== 'object') continue;
+      if (Number.isInteger(p.indices) && accessors[p.indices]) {
+        triCount += Math.floor((accessors[p.indices].count || 0) / 3);
+      } else if (
+          p.attributes && Number.isInteger(p.attributes.POSITION) &&
+          accessors[p.attributes.POSITION]) {
+        triCount += Math.floor((accessors[p.attributes.POSITION].count || 0) / 3);
+      }
+    }
+  }
+
+  return {
+    hasWalkable,
+    hasBookmarks: bookmarkNames.length > 0,
+    bookmarkNamesJson: safeJson(bookmarkNames, '[]'),
+    hasSolar,
+    solarMetaJson: hasSolar ? safeJson(solarRaw, '{}') : '{}',
+    layerNamesJson: safeJson(layerNames, '[]'),
+    meshCount: meshes.length,
+    triCount,
+  };
 }
 
 function finite(v) {
@@ -448,10 +763,43 @@ function dispatch(node, trigger, event) {
 function wireEvents(node) {
   const on = (type, fn) =>
       node.addEventListener(type, (e) => fn(e.detail || {}));
-  on('meshclick', (d) => dispatch(node, 'mesh-click', {
-                    mesh: clip(d.meshName),
-                    nodeIndex: Number.isInteger(d.nodeIndex) ? d.nodeIndex : -1,
-                  }));
+  on('load', (d) => {
+    const model = d.model ||
+        (typeof node.getLoadedModel === 'function' ? node.getLoadedModel() :
+                                                     null);
+    dispatch(node, 'scene-loaded', extractSceneMetadata(gltfJsonFromModel(model)));
+    const pendingBm = (node.getAttribute('data-bookmark-name') || '').trim();
+    if (pendingBm) jumpToBookmark(node, pendingBm);
+  });
+  on('meshclick', (d) => {
+    const hp = Array.isArray(d.hitPoint) ? d.hitPoint : [];
+    dispatch(node, 'mesh-click', {
+      mesh: clip(d.meshName),
+      nodeIndex: Number.isInteger(d.nodeIndex) ? d.nodeIndex : -1,
+      hitX: finite(hp[0]),
+      hitY: finite(hp[1]),
+      hitZ: finite(hp[2]),
+    });
+  });
+  on('navigation-change', (d) => dispatch(node, 'navigation-change', {
+                            mode: clip(d.mode || 'orbit'),
+                            flying: d.flying === true,
+                          }));
+  on('bookmark-change', (d) => {
+    const name =
+        d.bookmark && typeof d.bookmark === 'object' && d.bookmark.name ?
+        d.bookmark.name :
+        d.name;
+    dispatch(node, 'bookmark-change', {
+      index: Number.isInteger(d.index) ? d.index : -1,
+      name: clip(name),
+    });
+  });
+  on('layers-change', (d) => dispatch(node, 'layers-change', {
+                        layersJson: safeJson(
+                            Array.isArray(d.layers) ? d.layers : [], '[]'),
+                        solo: clip(d.solo || ''),
+                      }));
   let cameraTimer = 0;
   on('camera-change', (d) => {
     clearTimeout(cameraTimer);
@@ -732,6 +1080,9 @@ function forwardReactiveProps(node) {
     if (target === 'spatial-measure' &&
         (v === 'none' || v === 'false' || v === 'off')) {
       next = 'none';
+    } else if (target === 'hidden-layers' || target === 'solo-layer') {
+      // Empty string explicitly restores all layers / clears solo mode.
+      next = v;
     } else if (BOOL_SET.has(target)) {
       next = v === 'false' || (v === '' && !sameName) ? null : '';
     } else if (v === '' || (target in OFF_VALUES && v === OFF_VALUES[target])) {
@@ -752,7 +1103,7 @@ function forwardReactiveProps(node) {
       return;
     }
     if (node.getAttribute(target) !== next) node.setAttribute(target, next);
-    if (next !== 'none') {
+    if (attrTriggersPlugin(target, next)) {
       ensurePluginsForAttr(node, target);
     }
   };
@@ -972,6 +1323,232 @@ function loadPluginSpec(spec) {
   });
 }
 
+function loadPluginById(id) {
+  const spec = PLUGIN_SPECS.find((s) => s.id === id);
+  return spec ? loadPluginSpec(spec) : Promise.resolve(null);
+}
+
+function jumpToBookmark(node, name) {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) return;
+  loadPluginById('walkthrough').then(() => {
+    if (typeof node.goToBookmark === 'function') node.goToBookmark(trimmed);
+  });
+}
+
+function decodeBase64Bytes(b64) {
+  const bin = atob(String(b64 || ''));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function compileEditCode(node, bundleMod, code) {
+  const runner = bundleMod && bundleMod.authorScriptRunner;
+  if (!runner || typeof runner.execute !== 'function') {
+    return Promise.reject(
+        new Error('ThreeLive sandbox script runner is unavailable'));
+  }
+  const sandbox = node.getAttribute('sandbox') || 'worker';
+  const kitsRaw = (node.getAttribute('kits') || '').trim();
+  const kits = kitsRaw ? kitsRaw.split(/[\s,]+/).filter(Boolean) : undefined;
+  const proceduralTextures =
+      node.getAttribute('procedural-textures') === 'defer' ? 'defer' : 'embed';
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    runner
+        .execute(
+            String(code), sandbox, {
+              onModelReady: (glb) => {
+                if (!settled) {
+                  settled = true;
+                  resolve(glb);
+                }
+              },
+              onError: (err) => {
+                if (!settled) {
+                  settled = true;
+                  reject(err instanceof Error ? err : new Error(String(err)));
+                }
+              },
+              onDone: () => {
+                if (!settled) {
+                  settled = true;
+                  reject(new Error('Edit script produced no model'));
+                }
+              },
+            },
+            {kits, proceduralTextures})
+        .catch((err) => {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        });
+  });
+}
+
+function emitEditResult(node, fallbackOp, receipt, err) {
+  if (err) {
+    dispatch(node, 'edit-result', {
+      revision: -1,
+      op: clip(fallbackOp || ''),
+      status: 'error',
+      applied: false,
+      undoDepth: 0,
+      reclaimedBytes: 0,
+      error: clip(err instanceof Error ? err.message : String(err)),
+      warningsJson: '[]',
+    });
+    return;
+  }
+  const r = receipt || {};
+  dispatch(node, 'edit-result', {
+    revision: Number.isInteger(r.revision) ? r.revision : 0,
+    op: clip(r.op || fallbackOp || ''),
+    status: clip(r.status || ''),
+    applied: r.applied === true,
+    undoDepth: Number.isInteger(r.undoDepth) ? r.undoDepth : 0,
+    reclaimedBytes:
+        typeof r.reclaimedBytes === 'number' && Number.isFinite(r.reclaimedBytes) ?
+        Math.trunc(r.reclaimedBytes) :
+        0,
+    error: clip(
+        Array.isArray(r.errors) && r.errors.length ? r.errors.join('; ') : ''),
+    warningsJson: safeJson(Array.isArray(r.warnings) ? r.warnings : [], '[]'),
+  });
+}
+
+async function runSceneEdit(node, bundleMod, rawPayload) {
+  let req;
+  try {
+    req = JSON.parse(String(rawPayload || ''));
+  } catch (err) {
+    emitEditResult(node, '', null, new Error('Invalid editPayload JSON'));
+    return;
+  }
+  if (!req || typeof req !== 'object') {
+    emitEditResult(node, '', null, new Error('editPayload must be an object'));
+    return;
+  }
+  const op = String(req.op || 'replace').trim().toLowerCase();
+  const capsSpec = node.getAttribute('capabilities') || 'none';
+  try {
+    await loadPluginById('edits');
+    if (op === 'accept') {
+      if (typeof node.acceptNodeEdit !== 'function')
+        throw new Error('edits plugin unavailable');
+      emitEditResult(node, op, node.acceptNodeEdit(), null);
+      return;
+    }
+    if (op === 'reject') {
+      if (typeof node.rejectNodeEdit !== 'function')
+        throw new Error('edits plugin unavailable');
+      emitEditResult(node, op, await node.rejectNodeEdit(), null);
+      return;
+    }
+    if (op === 'undo') {
+      if (typeof node.undoNodeEdit !== 'function')
+        throw new Error('edits plugin unavailable');
+      emitEditResult(node, op, await node.undoNodeEdit(), null);
+      return;
+    }
+    if (op === 'compact') {
+      if (typeof node.compactScene !== 'function')
+        throw new Error('edits plugin unavailable');
+      emitEditResult(node, op, await node.compactScene(), null);
+      return;
+    }
+    if (op !== 'replace' && op !== 'append' && op !== 'remove') {
+      throw new Error('Unsupported edit op: ' + op);
+    }
+    if (typeof node.previewNodeEdit !== 'function') {
+      throw new Error('edits plugin unavailable');
+    }
+    let replacement;
+    if (op !== 'remove') {
+      if (typeof req.glbBase64 === 'string' && req.glbBase64.length) {
+        replacement = decodeBase64Bytes(req.glbBase64);
+      } else if (typeof req.glbUrl === 'string' && req.glbUrl.trim()) {
+        if (!hasCap(capsSpec, 'remote_content') ||
+            !hasCap(capsSpec, 'network')) {
+          throw new Error(
+              'Capability remote_content and network required for glbUrl edit');
+        }
+        replacement = req.glbUrl.trim();
+      } else if (typeof req.code === 'string' && req.code.trim()) {
+        if (!hasCap(capsSpec, 'scripts')) {
+          throw new Error('Capability scripts required for code edit');
+        }
+        replacement = await compileEditCode(node, bundleMod, req.code);
+      } else {
+        throw new Error(op + ' edit requires glbBase64, glbUrl, or code');
+      }
+    }
+    const opts = {op};
+    if (req.target !== undefined) opts.target = req.target;
+    if (Array.isArray(req.targets) && req.targets.length && !opts.target) {
+      opts.target = req.targets;
+    }
+    if (typeof req.parent === 'string' && req.parent) opts.parent = req.parent;
+    if (req.replacementTarget !== undefined)
+      opts.replacementTarget = req.replacementTarget;
+    if (typeof req.copyMaterialFrom === 'string' && req.copyMaterialFrom)
+      opts.copyMaterialFrom = req.copyMaterialFrom;
+    if (typeof req.preserveTransform === 'boolean')
+      opts.preserveTransform = req.preserveTransform;
+    if (typeof req.preserveTargetName === 'boolean')
+      opts.preserveTargetName = req.preserveTargetName;
+    if (req.transform && typeof req.transform === 'object')
+      opts.transform = req.transform;
+    if (replacement !== undefined) opts.replacement = replacement;
+    let receipt = await node.previewNodeEdit(opts);
+    if (req.autoAccept === true && receipt && receipt.applied &&
+        typeof node.acceptNodeEdit === 'function') {
+      receipt = node.acceptNodeEdit();
+    }
+    emitEditResult(node, op, receipt, null);
+  } catch (err) {
+    emitEditResult(node, op, null, err);
+  }
+}
+
+function wireStudioTriggers(node, bundleMod) {
+  let lastReset = node.getAttribute('data-camera-reset-key');
+  let lastBookmark = node.getAttribute('data-bookmark-name');
+  let lastEditRev = node.getAttribute('data-edit-revision');
+  new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.attributeName === 'data-camera-reset-key') {
+        const v = node.getAttribute('data-camera-reset-key');
+        if (v !== lastReset) {
+          lastReset = v;
+          if (v && typeof node.resetCamera === 'function') node.resetCamera();
+        }
+      } else if (r.attributeName === 'data-bookmark-name') {
+        const v = node.getAttribute('data-bookmark-name');
+        if (v !== lastBookmark) {
+          lastBookmark = v;
+          if (v) jumpToBookmark(node, v);
+        }
+      } else if (r.attributeName === 'data-edit-revision') {
+        const v = node.getAttribute('data-edit-revision');
+        if (v !== lastEditRev) {
+          lastEditRev = v;
+          if (v) runSceneEdit(node, bundleMod, node.getAttribute('data-edit-payload'));
+        }
+      }
+    }
+  }).observe(node, {
+    attributes: true,
+    attributeFilter: [
+      'data-camera-reset-key',
+      'data-bookmark-name',
+      'data-edit-revision',
+    ],
+  });
+}
+
 function wirePluginHelpers(node, specId, mod) {
   if (!mod) return;
   if (specId === 'spatial') {
@@ -1111,6 +1688,7 @@ async function bootOne(placeholder) {
   forwardReactiveProps(el);
   wireDetections(el, spatialMod);
   wireScenarioReset(el, simMod);
+  wireStudioTriggers(el, mod);
   await customElements.whenDefined('three-live');
   if (arWanted)
     el.setAttribute('ar', '');

@@ -207,8 +207,118 @@ export interface ThreeLiveProps {
   synthVolume?: number | string;
   /** Change this value to restart the simulation. */
   scenarioResetKey?: number | string;
-  /** `mesh` is the glTF mesh name (node name when the node has no named mesh). */
-  onMeshClick?: (event: {mesh: string; nodeIndex: number}) => void;
+  /** Procedural daylight hour (0-24), solar event name (e.g. `"golden-hour"`), or `"off"`. */
+  timeOfDay?: number | string;
+  /** Declarative lighting mood preset name defined by the scene or built-in preset. */
+  mood?: string;
+  /** Fallback sun azimuth angle in degrees when no geographic solar coordinates are set. */
+  sunAzimuth?: number | string;
+  /** Interior/punctual lamp control during procedural daylight. */
+  daylightLamps?: 'auto' | 'all-punctual' | 'on' | 'off' | string;
+  /** Procedural sky dome mode. */
+  sky?: 'auto' | 'gradient' | 'atmospheric' | 'twilight' | 'none' | string;
+  /** Procedural sky cloud coverage factor in `[0..1]`. */
+  skyClouds?: number | string;
+  /** Desaturation / neutrality blend for the procedural sky IBL in `[0..1]`. */
+  iblNeutrality?: number | string;
+  /** Geographic latitude in degrees (`-90..90`) for physical solar ephemeris. */
+  solarLatitude?: number | string;
+  /** Geographic longitude in degrees (`-180..180`) for physical solar ephemeris. */
+  solarLongitude?: number | string;
+  /** ISO calendar date (`YYYY-MM-DD`) for physical solar ephemeris. */
+  solarDate?: string;
+  /** UTC timezone offset in hours for physical solar ephemeris. */
+  solarTz?: number | string;
+  /** Scene yaw offset in degrees aligning true north for physical solar ephemeris. */
+  northYaw?: number | string;
+  /** Distance fog specification (e.g. `"exp2"`, `"linear"`, `"off"`). */
+  fog?: string;
+  /** Camera navigation mode (`"orbit"`, `"walkthrough"`, or `"fly"`). */
+  navigation?: 'orbit' | 'walkthrough' | 'fly' | string;
+  /** Walkthrough camera vertical FOV (e.g. `"75deg"` or `"inherit"`). */
+  walkFov?: number | string;
+  /** Pointer drag-look direction in walkthrough mode (`"grab"` or `"fps"`). */
+  dragLook?: 'grab' | 'fps' | string;
+  /** Show the walkable floor click-to-glide hover ring in walkthrough mode (default true). */
+  hoverRing?: boolean | string;
+  /** Walkthrough collision detection mode (`"auto"` or `"none"`). */
+  collision?: 'auto' | 'none' | string;
+  /** Per-mesh triangle budget for untagged walkthrough mesh colliders. */
+  collisionMaxMeshTris?: number | string;
+  /** Maximum reach distance in meters for walkthrough interactivity triggers. */
+  interactDistance?: number | string;
+  /** Automatically trigger proximity doors during walkthrough. */
+  autoOpenDoors?: boolean | string;
+  /** Show the built-in named camera bookmark bar when bookmarks exist. */
+  bookmarksUi?: boolean | string;
+  /** Named camera bookmark to smoothly jump to. */
+  bookmarkName?: string;
+  /** Change this value to reset the camera to the scene default / configured `cameraOrbit`. */
+  cameraResetKey?: number | string;
+  /** Built-in layers panel toggle/placement (e.g. `true`, `false`, `"top-right collapsed"`). */
+  layersUi?: boolean | string;
+  /** Comma-separated list of scene layer names to hide (empty restores all layers). */
+  hiddenLayers?: string;
+  /** Single scene layer name to isolate (empty clears solo mode). */
+  soloLayer?: string;
+  /** Declarative rendering quality preset. */
+  quality?: 'auto' | 'low' | 'medium' | 'high' | 'ultra' | string;
+  /** Ambient occlusion mode. */
+  ambientOcclusion?: 'off' | 'gtao' | 'bake' | 'auto' | string;
+  /** Screen-space ambient occlusion intensity multiplier. */
+  ambientOcclusionIntensity?: number | string;
+  /** Screen-space ambient occlusion sampling radius in meters. */
+  ambientOcclusionRadius?: number | string;
+  /** Screen-space ambient occlusion quality tier. */
+  ambientOcclusionQuality?: 'auto' | 'low' | 'medium' | 'high' | string;
+  /** Real-time shadow map resolution in pixels (e.g. `1024`, `2048`, `4096`). */
+  shadowMapSize?: number | string;
+  /** Maximum number of simultaneously active local punctual lights. */
+  maxActiveLocalLights?: number | string;
+  /** Maximum number of shadow-casting local punctual lights. */
+  maxLocalShadowLights?: number | string;
+  /** Procedural preset texture mode when compiling scripts (`"embed"` or `"defer"`). */
+  proceduralTextures?: 'embed' | 'defer' | string;
+  /** JSON scene edit command forwarded to `three-live/edits` / native `SceneEditor`. */
+  editPayload?: string;
+  /** Change this value to execute `editPayload` without a full scene reload. */
+  editRevision?: number | string;
+  /** Fired once a scene loads with flat metadata summaries for progressive-disclosure controls. */
+  onSceneLoaded?: (event: {
+    hasWalkable: boolean;
+    hasBookmarks: boolean;
+    bookmarkNamesJson: string;
+    hasSolar: boolean;
+    solarMetaJson: string;
+    layerNamesJson: string;
+    meshCount: number;
+    triCount: number;
+  }) => void;
+  /** `mesh` is the glTF mesh name (node name when unnamed); `hitX/Y/Z` are world-space hit meters. */
+  onMeshClick?: (event: {
+    mesh: string;
+    nodeIndex: number;
+    hitX: number;
+    hitY: number;
+    hitZ: number;
+  }) => void;
+  /** Fired when navigation mode changes (e.g. orbit, walkthrough, fly). */
+  onNavigationChange?: (event: {mode: string; flying: boolean}) => void;
+  /** Fired when the active camera bookmark changes. */
+  onBookmarkChange?: (event: {index: number; name: string}) => void;
+  /** Fired when scene layer visibility or solo state changes (`layersJson` is JSON `LayerInfo[]`). */
+  onLayersChange?: (event: {layersJson: string; solo: string}) => void;
+  /** Fired after `editRevision` executes `editPayload`. */
+  onEditResult?: (event: {
+    revision: number;
+    op: string;
+    status: string;
+    applied: boolean;
+    undoDepth: number;
+    reclaimedBytes: number;
+    error: string;
+    warningsJson: string;
+  }) => void;
   /** `orbit` is a `camera-orbit` string; theta/phi in degrees, distance in meters. */
   onCameraChange?: (event: {
     orbit: string;
