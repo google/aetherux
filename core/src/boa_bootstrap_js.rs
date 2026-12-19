@@ -55,13 +55,130 @@ globalThis._aether_resolve_callback = function(callbackId, success, result) {
     } catch(e) {
       if (globalThis.console && globalThis.console.error) globalThis.console.error(e);
     }
-    if (String(callbackId).indexOf('interval_') !== 0) {
+    const cbStr = String(callbackId);
+    if (cbStr.indexOf('interval_') !== 0 && cbStr.indexOf('sse_') !== 0) {
       delete globalThis._aether_callbacks[callbackId];
     }
     return true;
   }
   return false;
 };
+
+const __aether_sse__ = Object.freeze((function() {
+  const subs = Object.create(null);
+  let seq = 0;
+  function safeInvoke(fn, arg) {
+    if (typeof fn !== 'function') return;
+    try {
+      fn(arg);
+    } catch (e) {
+      if (globalThis.console && globalThis.console.error) globalThis.console.error(e);
+    }
+  }
+  function unsubscribeById(id) {
+    if (!id || !subs[id]) return false;
+    delete subs[id];
+    delete globalThis._aether_callbacks[id];
+    globalThis._aether_plugin_queue.push({
+      plugin: 'sse',
+      method: 'unsubscribe',
+      callbackId: '',
+      params: { subscriptionId: id }
+    });
+    return true;
+  }
+  return {
+    subscribe: function(channels, options) {
+      const raw = Array.isArray(channels) ? channels : (channels ? [channels] : []);
+      const channelList = [];
+      for (let i = 0; i < raw.length; i++) {
+        const c = String(raw[i] == null ? '' : raw[i]).trim();
+        if (c.length > 0) channelList.push(c);
+      }
+      if (channelList.length === 0) {
+        return function() {};
+      }
+      const opts = (options && typeof options === 'object') ? options : {};
+      const endpoint = typeof opts.endpoint === 'string' ? opts.endpoint.trim() : '';
+      const subKey = channelList.slice().sort().join(',');
+      const id = 'sse_' + (++seq) + '_' + Math.random().toString(36).substring(2, 9);
+      subs[id] = { key: subKey };
+      globalThis._aether_callbacks[id] = function(success, result) {
+        if (!subs[id]) return;
+        if (!success) {
+          const msg = (result && result.error) ? String(result.error) : 'SSE error';
+          safeInvoke(opts.onError, new Error(msg));
+          return;
+        }
+        const rawBody = (result && typeof result.body === 'string') ? result.body : '';
+        if (!rawBody) return;
+        let env = null;
+        try { env = JSON.parse(rawBody); } catch (_) { return; }
+        if (!env || typeof env !== 'object') return;
+        if (env.kind === 'error') {
+          safeInvoke(opts.onError, new Error(String(env.error || 'SSE error')));
+          return;
+        }
+        if (env.kind === 'connected') {
+          let info = { transport: 'sse' };
+          if (typeof env.data === 'string' && env.data.length > 0) {
+            try { info = JSON.parse(env.data); } catch (_) {}
+          }
+          safeInvoke(opts.onConnected, info);
+          return;
+        }
+        if (env.kind === 'event') {
+          const evName = typeof env.event === 'string' ? env.event : 'message';
+          const evData = typeof env.data === 'string' ? env.data : '';
+          safeInvoke(opts.onEvent, { event: evName, data: evData });
+          let parsed = null;
+          if (evData.length > 0) {
+            try { parsed = JSON.parse(evData); } catch (_) {}
+          }
+          if (evName === 'connected') {
+            safeInvoke(opts.onConnected, (parsed && typeof parsed === 'object') ? parsed : { transport: 'sse' });
+          } else if (parsed && typeof parsed === 'object') {
+            if (evName === 'layout_response' || evName === 'layout_update' || evName === 'layout') {
+              safeInvoke(opts.onLayoutResponse, parsed);
+            }
+            const delta = parsed.state_delta || parsed.stateDelta || parsed.patch || parsed.operations || parsed.dynamic_state;
+            if (delta !== undefined) {
+              safeInvoke(opts.onStateDelta, delta);
+            }
+          }
+        }
+      };
+      globalThis._aether_plugin_queue.push({
+        plugin: 'sse',
+        method: 'subscribe',
+        callbackId: id,
+        params: { subscriptionId: id, channels: channelList, endpoint: endpoint }
+      });
+      return function() {
+        unsubscribeById(id);
+      };
+    },
+    unsubscribe: function(subscriptionKey) {
+      if (!subscriptionKey) return;
+      const key = String(subscriptionKey).trim();
+      if (unsubscribeById(key)) return;
+      const normalized = key.split(',').map(function(s) { return s.trim(); }).filter(Boolean).sort().join(',');
+      const ids = Object.keys(subs);
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i];
+        if (subs[id] && (subs[id].key === key || (normalized && subs[id].key === normalized))) {
+          unsubscribeById(id);
+        }
+      }
+    },
+    unsubscribeAll: function() {
+      const ids = Object.keys(subs);
+      for (let i = 0; i < ids.length; i++) {
+        unsubscribeById(ids[i]);
+      }
+    }
+  };
+})());
 
 globalThis.Aether = {
   state: new Proxy({}, {
@@ -99,6 +216,15 @@ globalThis.Aether = {
   },
   refresh: function() {
     globalThis._aether_plugin_queue.push({plugin: 'system', method: 'refresh', callbackId: '', params: {}});
+  },
+  subscribe: function(channels, options) {
+    return __aether_sse__.subscribe(channels, options);
+  },
+  unsubscribe: function(subscriptionKey) {
+    __aether_sse__.unsubscribe(subscriptionKey);
+  },
+  unsubscribeAll: function() {
+    __aether_sse__.unsubscribeAll();
   },
   sys: {
     get theme() {

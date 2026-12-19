@@ -24,6 +24,7 @@ final class SseClientTests: XCTestCase {
   override func tearDown() {
     MockURLProtocol.requestHandler = nil
     StreamingURLProtocol.reset()
+    SseSubscriptionRegistry.shared.sessionConfiguration = .default
     super.tearDown()
   }
 
@@ -655,6 +656,117 @@ final class SseClientTests: XCTestCase {
     }
     XCTAssertEqual(sandboxEmissions, ["yes"])
     XCTAssertNil(untrustedStore.getState(key: "reply"))
+  }
+
+  /// Custom `subscribePath` (including query parameters), `onError` delivery on HTTP 403, and
+  /// end-to-end `Aether.subscribe` / `unsubscribe` / `RouteTrustRegistry.unregister` cleanup.
+  func testCustomSubscribePathAndPluginDispatch() throws {
+    final class LockedErrors: @unchecked Sendable {
+      private let lock = NSLock()
+      private var items: [String] = []
+      func append(_ value: String) {
+        lock.lock()
+        items.append(value)
+        lock.unlock()
+      }
+      var all: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return items
+      }
+    }
+
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [StreamingURLProtocol.self]
+
+    // 1. Custom subscribePath preserves query params and reports HTTP 403 via onError.
+    let errHost = "sse-custom-err.example"
+    StreamingURLProtocol.install { _ in
+      StreamingURLProtocol.Script(status: 403, chunks: [], finish: true)
+    }
+    let errStore = ObservableStateStore(coreStore: StateStore())
+    let errClient = SseClient(
+      baseUrl: URL(string: "https://\(errHost)")!,
+      stateStore: errStore,
+      sessionConfiguration: config,
+      subscribePath: "/api/events?session=abc")
+    defer { errClient.close() }
+    let errors = LockedErrors()
+    errClient.onError = { errors.append($0) }
+    errClient.subscribe(channels: ["studio"])
+    waitUntil("custom subscribePath 403") { !errors.all.isEmpty }
+    let errUrl = StreamingURLProtocol.recordedRequests(host: errHost).first?.url
+    let errComps = errUrl.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+    XCTAssertEqual(errComps?.path, "/api/events")
+    XCTAssertEqual(errComps?.queryItems?.first(where: { $0.name == "session" })?.value, "abc")
+    XCTAssertEqual(errComps?.queryItems?.first(where: { $0.name == "channels" })?.value, "studio")
+    XCTAssertTrue(errors.all[0].contains("403"))
+
+    // 2. End-to-end Boa `Aether.subscribe` -> `dispatchNativePluginCall` -> events + state -> unsubscribe.
+    let host = "sse-plugin.example"
+    let wire =
+      "event: connected\ndata: {\"ok\":true}\n\n"
+      + "event: state_delta\ndata: {\"dynamic_state\":{\"sse_count\":\"7\"}}\n\n"
+    StreamingURLProtocol.install { _ in
+      StreamingURLProtocol.Script(chunks: [Data(wire.utf8)], finish: false)
+    }
+    SseSubscriptionRegistry.shared.sessionConfiguration = config
+    let store = StateStore()
+    let engine = AotEngine(stateStore: store, layoutCache: nil)
+    RouteTrustRegistry.shared.register(.hostOwned, for: store)
+    defer {
+      SseSubscriptionRegistry.shared.sessionConfiguration = .default
+      SseSubscriptionRegistry.shared.closeAll(for: store)
+      RouteTrustRegistry.shared.unregister(store)
+    }
+
+    let script = """
+      globalThis.__sseUnsub = Aether.subscribe(['studio'], {
+        endpoint: 'https://\(host)/api/events?session=s1',
+        onConnected: function(info) { Aether.write('cb.connected', String(info.ok)); },
+        onStateDelta: function(d) { Aether.write('cb.delta', String(d.sse_count)); },
+      });
+      """
+    let resData = engine.evaluateScriptSandboxedInRowScope(
+      script: script, namespaceId: "sse-plugin-test", isTrusted: true, allowedRpc: ["*"],
+      rowScope: Data())
+    let resp = try ClientScriptExecutionResponse(serializedBytes: resData)
+    XCTAssertEqual(resp.pluginCalls.count, 1)
+    let ctx = PluginCallContext(
+      engine: engine, trust: .hostOwned, stateStore: store, namespace: "sse-plugin-test")
+    AetherUXSdk.dispatchNativePluginCall(call: resp.pluginCalls[0], context: ctx)
+
+    waitUntil("SSE plugin callbacks and dynamic_state to apply") {
+      store.getState(key: "cb.delta") == "7" && store.getState(key: "sse_count") == "7"
+    }
+    XCTAssertEqual(store.getState(key: "cb.connected"), "true")
+    XCTAssertEqual(SseSubscriptionRegistry.shared.activeCount(for: store), 1)
+    let reqUrl = StreamingURLProtocol.recordedRequests(host: host).first?.url
+    let reqComps = reqUrl.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+    XCTAssertEqual(reqComps?.path, "/api/events")
+    XCTAssertEqual(reqComps?.queryItems?.first(where: { $0.name == "session" })?.value, "s1")
+    XCTAssertEqual(reqComps?.queryItems?.first(where: { $0.name == "channels" })?.value, "studio")
+
+    let unsubData = engine.evaluateScriptSandboxedInRowScope(
+      script: "globalThis.__sseUnsub();", namespaceId: "sse-plugin-test", isTrusted: true,
+      allowedRpc: ["*"], rowScope: Data())
+    let unsubResp = try ClientScriptExecutionResponse(serializedBytes: unsubData)
+    XCTAssertEqual(unsubResp.pluginCalls.count, 1)
+    AetherUXSdk.dispatchNativePluginCall(call: unsubResp.pluginCalls[0], context: ctx)
+    XCTAssertEqual(SseSubscriptionRegistry.shared.activeCount(for: store), 0)
+
+    // 3. Unregistering the store closes any remaining script-owned subscriptions.
+    AetherUXSdk.dispatchNativePluginCall(call: resp.pluginCalls[0], context: ctx)
+    XCTAssertEqual(SseSubscriptionRegistry.shared.activeCount(for: store), 1)
+    RouteTrustRegistry.shared.unregister(store)
+    XCTAssertEqual(SseSubscriptionRegistry.shared.activeCount(for: store), 0)
+
+    // 4. Untrusted route without allowlist is rejected without opening a subscription.
+    let untrustedStore = StateStore()
+    let untrustedCtx = PluginCallContext(
+      engine: engine, trust: .untrusted(route: "/u", allowedRpc: []), stateStore: untrustedStore)
+    AetherUXSdk.dispatchNativePluginCall(call: resp.pluginCalls[0], context: untrustedCtx)
+    XCTAssertEqual(SseSubscriptionRegistry.shared.activeCount(for: untrustedStore), 0)
   }
 }
 

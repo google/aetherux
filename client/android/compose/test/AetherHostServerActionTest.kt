@@ -2356,4 +2356,170 @@ class AetherHostServerActionTest : AetherHostTestBase() {
       stateStore.close()
     }
   }
+
+  @Test
+  fun testSseClientCustomSubscribePathAndOnError() {
+    val errors = java.util.Collections.synchronizedList(mutableListOf<String>())
+    val requested = java.util.Collections.synchronizedList(mutableListOf<String>())
+    class ForbiddenConnection(url: java.net.URL) : java.net.HttpURLConnection(url) {
+      override fun connect() {}
+
+      override fun disconnect() {}
+
+      override fun usingProxy(): Boolean = false
+
+      override fun getResponseCode(): Int = 403
+    }
+    val client =
+      SseClient(
+        baseUrl = "https://sse.example.test",
+        subscribePath = "/api/events?session=abc",
+        onError = { errors.add(it) },
+        connectionFactory = { url ->
+          requested.add(url.toString())
+          ForbiddenConnection(url)
+        },
+      )
+    try {
+      assertThat(client.subscribeUrl("channels=studio").toString())
+        .isEqualTo(
+          "https://sse.example.test/api/events?session=abc&channels=studio&platform=android&client_version=v1"
+        )
+      client.subscribe(listOf("studio"))
+      awaitSize(requested, 1)
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      val deadline = System.currentTimeMillis() + 3_000L
+      while (errors.isEmpty() && System.currentTimeMillis() < deadline) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(10)
+      }
+      assertThat(errors.firstOrNull()).contains("403")
+    } finally {
+      client.close()
+    }
+  }
+
+  @Test
+  fun testSsePluginSubscribeDeliversEventsAndUnsubscribes() {
+    val stateStore = StateStore()
+    val engine = com.google.aetherux.render.AotEngine(stateStore)
+    val viewportState = trustedViewportState()
+    viewportState.isTrusted = true
+    viewportState.serverBaseUrl = "https://sse-plugin.example.test"
+
+    val requested = java.util.Collections.synchronizedList(mutableListOf<String>())
+    val disconnected = java.util.concurrent.atomic.AtomicInteger(0)
+    val gate = java.util.concurrent.CountDownLatch(1)
+    val wire =
+      "event: connected\ndata: {\"ok\":true}\n\n" +
+        "event: state_delta\ndata: {\"dynamic_state\":{\"sse_count\":\"7\"}}\n\n"
+
+    class StreamingConnection(url: java.net.URL) : java.net.HttpURLConnection(url) {
+      private val bytes = wire.toByteArray()
+      private val stream =
+        object : java.io.InputStream() {
+          private var pos = 0
+
+          override fun read(): Int {
+            if (pos < bytes.size) return bytes[pos++].toInt() and 0xFF
+            try {
+              gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {}
+            return -1
+          }
+
+          override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            if (pos < bytes.size) {
+              val n = minOf(len, bytes.size - pos)
+              System.arraycopy(bytes, pos, b, off, n)
+              pos += n
+              return n
+            }
+            try {
+              gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {}
+            return -1
+          }
+        }
+
+      override fun connect() {}
+
+      override fun disconnect() {
+        disconnected.incrementAndGet()
+        gate.countDown()
+      }
+
+      override fun usingProxy(): Boolean = false
+
+      override fun getResponseCode(): Int = 200
+
+      override fun getInputStream(): java.io.InputStream = stream
+    }
+
+    val prevFactory = SseClient.defaultConnectionFactory
+    SseClient.defaultConnectionFactory = { url ->
+      requested.add(url.toString())
+      StreamingConnection(url)
+    }
+    try {
+      val response =
+        engine.evaluateScript(
+          """
+          globalThis.__sseUnsub = Aether.subscribe(['studio'], {
+            endpoint: '/api/events?session=s1',
+            onConnected: function(info) { Aether.write('cb.connected', String(info.ok)); },
+            onStateDelta: function(d) { Aether.write('cb.delta', String(d.sse_count)); },
+          });
+          """
+            .trimIndent(),
+          "global",
+          true,
+          listOf("*"),
+        )
+      assertThat(response.pluginCallsList).hasSize(1)
+      withAwaitedScope { scope ->
+        com.google.aetherux.render.dispatchNativePluginCall(
+          call = response.pluginCallsList[0],
+          engine = engine,
+          viewportState = viewportState,
+          scope = scope,
+          stateStore = stateStore,
+        )
+        awaitSize(requested, 1)
+        assertThat(requested[0]).contains("/api/events?session=s1&channels=studio")
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (
+          (stateStore.getState("cb.delta") != "7" || stateStore.getState("sse_count") != "7") &&
+            System.currentTimeMillis() < deadline
+        ) {
+          org.robolectric.shadows.ShadowLooper.idleMainLooper()
+          Thread.sleep(15)
+        }
+        assertThat(stateStore.getState("cb.connected")).isEqualTo("true")
+        assertThat(stateStore.getState("cb.delta")).isEqualTo("7")
+        assertThat(stateStore.getState("sse_count")).isEqualTo("7")
+
+        val unsubResp = engine.evaluateScript("globalThis.__sseUnsub();", "global", true, listOf("*"))
+        assertThat(unsubResp.pluginCallsList).hasSize(1)
+        com.google.aetherux.render.dispatchNativePluginCall(
+          call = unsubResp.pluginCallsList[0],
+          engine = engine,
+          viewportState = viewportState,
+          scope = scope,
+          stateStore = stateStore,
+        )
+        val closeDeadline = System.currentTimeMillis() + 3_000L
+        while (disconnected.get() < 1 && System.currentTimeMillis() < closeDeadline) {
+          Thread.sleep(10)
+        }
+        assertThat(disconnected.get()).isAtLeast(1)
+      }
+    } finally {
+      gate.countDown()
+      SseClient.defaultConnectionFactory = prevFactory
+      viewportState.close()
+      stateStore.close()
+    }
+  }
 }

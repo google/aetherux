@@ -35,7 +35,7 @@ pub(crate) const ALWAYS_ALLOWED_PLUGINS: &[&str] = &["timer", "system", "i18n"];
 /// capabilities into one with all of them.
 #[cfg(feature = "boa_scripting")]
 pub(crate) fn plugin_allowed(allowed_rpc: &[String], plugin: &str, method: &str) -> bool {
-    if ALWAYS_ALLOWED_PLUGINS.contains(&plugin) {
+    if ALWAYS_ALLOWED_PLUGINS.contains(&plugin) || (plugin == "sse" && method == "unsubscribe") {
         return true;
     }
     allowed_rpc.iter().any(|p| {
@@ -80,6 +80,8 @@ pub fn plugin_call_capability(call: &PluginCall) -> (&'static str, &'static str)
             _ => ("node", "scrollIntoView"),
         },
         RequestOneof::SetLocale(_) => ("i18n", "setLocale"),
+        RequestOneof::SseSubscribe(_) => ("sse", "subscribe"),
+        RequestOneof::SseUnsubscribe(_) => ("sse", "unsubscribe"),
         _ => ("", ""),
     }
 }
@@ -427,6 +429,41 @@ pub(crate) fn build_plugin_call(
             extra_bytes += canonical.len();
             req.set_locale(canonical);
             call.set_set_locale(req);
+        }
+        ("sse", "subscribe") => {
+            let subscription_id =
+                obj_string(params_obj, "subscriptionId", context)?.unwrap_or_default();
+            let channels = obj_string_vec(params_obj, "channels", context)?;
+            let endpoint = obj_string(params_obj, "endpoint", context)?.unwrap_or_default();
+            if subscription_id.is_empty() || channels.is_empty() {
+                return Ok(None);
+            }
+            extra_bytes += subscription_id.len() + endpoint.len();
+            let mut req = crate::layout_proto::SseSubscribeRequest::new();
+            req.set_subscription_id(subscription_id);
+            for ch in channels {
+                let trimmed = ch.trim();
+                if !trimmed.is_empty() {
+                    extra_bytes += trimmed.len();
+                    req.channels_mut().push(trimmed.to_string());
+                }
+            }
+            if req.channels().is_empty() {
+                return Ok(None);
+            }
+            req.set_endpoint(endpoint);
+            call.set_sse_subscribe(req);
+        }
+        ("sse", "unsubscribe") => {
+            let subscription_id =
+                obj_string(params_obj, "subscriptionId", context)?.unwrap_or_default();
+            if subscription_id.is_empty() {
+                return Ok(None);
+            }
+            extra_bytes += subscription_id.len();
+            let mut req = crate::layout_proto::SseUnsubscribeRequest::new();
+            req.set_subscription_id(subscription_id);
+            call.set_sse_unsubscribe(req);
         }
         _ => {
             aether_debug!("unknown plugin call {}.{} dropped", plugin, method);

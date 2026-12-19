@@ -1530,6 +1530,16 @@ public struct ClientPluginCall: Hashable, Sendable {
     public var multiple: Bool = false
     public init() {}
   }
+  public struct SseSubscribeRequest: Hashable, Sendable {
+    public var subscriptionID: String = ""
+    public var channels: [String] = []
+    public var endpoint: String = ""
+    public init() {}
+  }
+  public struct SseUnsubscribeRequest: Hashable, Sendable {
+    public var subscriptionID: String = ""
+    public init() {}
+  }
   public struct NodeMethodRequest: Hashable, Sendable {
     /// `NodeMethodRequest.Method`; an unknown wire number is kept rather than guessed into a
     /// real method.
@@ -1580,6 +1590,8 @@ public struct ClientPluginCall: Hashable, Sendable {
     case filePicker(FilePickerRequest)
     case nodeMethod(NodeMethodRequest)
     case setLocale(ClientSetLocaleParams)
+    case sseSubscribe(SseSubscribeRequest)
+    case sseUnsubscribe(SseUnsubscribeRequest)
   }
 
   public var callbackID: String = ""
@@ -1644,6 +1656,16 @@ public struct ClientPluginCall: Hashable, Sendable {
       r._scrollIntoView = c.optional { ClientScrollIntoViewParams(cursor: &$0) }
       request = .nodeMethod(r)
     case 20: request = .setLocale(ClientSetLocaleParams(cursor: &c))
+    case 21:
+      var r = SseSubscribeRequest()
+      r.subscriptionID = c.str()
+      r.channels = c.list { $0.str() }
+      r.endpoint = c.str()
+      request = .sseSubscribe(r)
+    case 22:
+      var r = SseUnsubscribeRequest()
+      r.subscriptionID = c.str()
+      request = .sseUnsubscribe(r)
     default: request = nil
     }
   }

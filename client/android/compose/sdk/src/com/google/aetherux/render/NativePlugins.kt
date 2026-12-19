@@ -520,6 +520,94 @@ fun dispatchNativePluginCall(
         } catch (_: Exception) {}
         resolvePluginOnJsThread(engine, pluginAck(callbackId), scope)
       }
+      ClientPluginCall.RequestCase.SSE_SUBSCRIBE -> {
+        val req = call.sseSubscribe
+        val subId = req.subscriptionId.ifEmpty { callbackId }
+        val channels = req.channelsList.map { it.trim() }.filter { it.isNotEmpty() }
+        if (subId.isEmpty() || channels.isEmpty()) return
+        val rawEndpoint = req.endpoint.trim().ifEmpty { "/_aether/api/v1/subscribe" }
+        val resolvedUrl =
+          RuntimeEnv.resolve(rawEndpoint, viewportState?.serverBaseUrl)
+            ?: run {
+              resolvePluginOnJsThread(
+                engine,
+                pluginError(
+                  callbackId,
+                  "No Aether server base URL is configured for a relative SSE endpoint",
+                ),
+                scope,
+              )
+              return
+            }
+        val isGuest = McpAppGuestRegistry.isGuest(stateStore)
+        if (
+          isGuest ||
+            !McpAppGuestRegistry.isOutboundRpcAllowed(
+              rawEndpoint,
+              resolvedUrl,
+              viewportState,
+              stateStore,
+            )
+        ) {
+          Log.w("Script blocked from a non-allowlisted SSE subscription.")
+          val reason =
+            if (isGuest) {
+              "SecurityError: SSE subscription to '$resolvedUrl' is blocked for MCP App guests"
+            } else {
+              "SecurityError: SSE subscription to '$resolvedUrl' is blocked by RPC allowlist"
+            }
+          resolvePluginOnJsThread(engine, pluginError(callbackId, reason), scope)
+          return
+        }
+        if (isInsecureUntrustedRequest(resolvedUrl, trusted = false)) {
+          Log.w("Script blocked from a plain-http SSE subscription.")
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "SecurityError: $INSECURE_URL_MESSAGE"),
+            scope,
+          )
+          return
+        }
+        val parsed = URL(resolvedUrl)
+        val portSuffix = if (parsed.port >= 0) ":${parsed.port}" else ""
+        val baseUrl = "${parsed.protocol}://${parsed.host}$portSuffix"
+        val pathPart = parsed.path.ifEmpty { "/" }
+        val subscribePath =
+          if (!parsed.query.isNullOrEmpty()) "$pathPart?${parsed.query}" else pathPart
+        val client =
+          SseClient(
+            baseUrl = baseUrl,
+            stateStore = stateStore,
+            isTrusted = { viewportState?.isTrusted ?: false },
+            onEvent = { ev, data ->
+              if (callbackId.isNotEmpty()) {
+                resolvePluginOnJsThread(
+                  engine,
+                  ClientPluginResult.http(callbackId, 200, sseEventEnvelopeJson(ev, data)),
+                  scope,
+                )
+              }
+            },
+            subscribePath = subscribePath,
+            onError = { err ->
+              if (callbackId.isNotEmpty()) {
+                resolvePluginOnJsThread(
+                  engine,
+                  ClientPluginResult.http(callbackId, 200, sseErrorEnvelopeJson(err)),
+                  scope,
+                )
+              }
+            },
+          )
+        SseSubscriptionRegistry.register(stateStore, subId, client)
+        client.subscribe(channels)
+      }
+      ClientPluginCall.RequestCase.SSE_UNSUBSCRIBE -> {
+        val subId = call.sseUnsubscribe.subscriptionId
+        if (subId.isNotEmpty()) {
+          SseSubscriptionRegistry.remove(stateStore, subId)
+        }
+      }
       ClientPluginCall.RequestCase.SHARE -> {
         // Untrusted or MCP App guest: only for a user gesture, which the SHARE command consumes.
         if (
@@ -718,3 +806,71 @@ private fun resolvePluginOnJsThread(
     }
   }
 }
+
+/** Tracks script-owned `Aether.subscribe()` [SseClient] instances keyed by owning [StateStore]. */
+internal object SseSubscriptionRegistry {
+  private val lock = Any()
+  private val byStore =
+    java.util.IdentityHashMap<StateStore, MutableMap<String, SseClient>>()
+
+  fun register(store: StateStore, subscriptionId: String, client: SseClient) {
+    val previous =
+      synchronized(lock) {
+        val map = byStore.getOrPut(store) { LinkedHashMap() }
+        map.put(subscriptionId, client)
+      }
+    previous?.close()
+  }
+
+  fun remove(store: StateStore, subscriptionId: String): Boolean {
+    val removed =
+      synchronized(lock) {
+        val map = byStore[store] ?: return false
+        val client = map.remove(subscriptionId)
+        if (map.isEmpty()) byStore.remove(store)
+        client
+      }
+    removed?.close()
+    return removed != null
+  }
+
+  fun closeAll(store: StateStore) {
+    val clients = synchronized(lock) { byStore.remove(store)?.values?.toList().orEmpty() }
+    for (client in clients) {
+      client.close()
+    }
+  }
+
+  fun activeCount(store: StateStore): Int = synchronized(lock) { byStore[store]?.size ?: 0 }
+}
+
+private fun sseEscapeJson(value: String): String {
+  val sb = StringBuilder(value.length + 8)
+  sb.append('"')
+  for (ch in value) {
+    when (ch) {
+      '"' -> sb.append("\\\"")
+      '\\' -> sb.append("\\\\")
+      '\b' -> sb.append("\\b")
+      '\u000C' -> sb.append("\\f")
+      '\n' -> sb.append("\\n")
+      '\r' -> sb.append("\\r")
+      '\t' -> sb.append("\\t")
+      else -> {
+        if (ch.code < 0x20) {
+          sb.append("\\u%04x".format(ch.code))
+        } else {
+          sb.append(ch)
+        }
+      }
+    }
+  }
+  sb.append('"')
+  return sb.toString()
+}
+
+private fun sseEventEnvelopeJson(event: String, data: String): String =
+  "{\"kind\":\"event\",\"event\":${sseEscapeJson(event)},\"data\":${sseEscapeJson(data)}}"
+
+private fun sseErrorEnvelopeJson(error: String): String =
+  "{\"kind\":\"error\",\"error\":${sseEscapeJson(error)}}"
