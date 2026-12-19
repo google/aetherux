@@ -1,0 +1,11 @@
+{
+  "device.showFilePicker": {
+    "web": "Tracked for PR A: add showFilePicker to client/web/runtime/src/plugins/device.ts",
+    "flutter": "Tracked for PR A: wire FilePicker (tag 18) and async Boa plugin resolution on Flutter"
+  },
+  "subscribe": {
+    "android": "Tracked for PR B: expose existing SseClient via Aether.subscribe",
+    "ios": "Tracked for PR B: expose existing SseClient via Aether.subscribe",
+    "flutter": "Tracked for PR B: expose existing SseClient via Aether.subscribe"
+  }
+}
