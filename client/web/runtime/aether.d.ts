@@ -1677,9 +1677,21 @@ declare module 'aether' {
     [option: string]: unknown;
   }
 
-  /** Mobile only. Unlike the other mobile APIs this one is promise-based. */
+  export interface PickedFileEntry {
+    uri: string;
+    name: string;
+  }
+
+  export interface FilePickerResult {
+    status: 'picked' | 'cancelled';
+    uri: string;
+    name: string;
+    files: PickedFileEntry[];
+  }
+
+  /** Cross-platform device APIs (trusted routes only; promise-based). */
   export interface DeviceAPI {
-    showFilePicker(options?: FilePickerOptions): Promise<any>;
+    showFilePicker(options?: FilePickerOptions): Promise<FilePickerResult>;
   }
 
   /** The mobile router. See `RouterInstance` for the web shape. */

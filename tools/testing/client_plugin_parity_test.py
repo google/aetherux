@@ -112,6 +112,14 @@ def _file_picker_ios() -> list[str]:
           ("sys.device.file_picker state write", r"sys\.device\.file_picker"),
           ("aetherFilePickerResultJson resolution", r"aetherFilePickerResultJson"),
       ],
+  ) + _check_all(
+      ("client", "ios", "swiftui", "sdk", "PlatformAdapters.swift"),
+      [
+          (
+              "filename-extension UTType fallback (e.g. .glb)",
+              r"UTType\(\s*filenameExtension:",
+          ),
+      ],
   )
 
 

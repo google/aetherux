@@ -36,6 +36,40 @@ import 'auth_offline_telemetry.dart';
 
 export '../protocol/transport_delegate.dart';
 
+/// One file selected via `<input type="file">` or
+/// `Aether.device.showFilePicker()`.
+final class PickedFile {
+  /// Creates a picked file descriptor.
+  const PickedFile({
+    required this.uri,
+    required this.name,
+    this.mimeType = '',
+    this.sizeBytes = 0,
+  });
+
+  /// Platform URI or path of the selected file.
+  final String uri;
+
+  /// Display filename shown in the file input status text.
+  final String name;
+
+  /// Optional MIME type reported by the host file picker.
+  final String mimeType;
+
+  /// File size in bytes when known.
+  final int sizeBytes;
+}
+
+/// Host adapter invoked for `<input type="file">` and
+/// `Aether.device.showFilePicker()` on trusted routes.
+///
+/// Return `null` when no picker can be presented (`unavailable`), an empty list
+/// when the user cancels (`cancelled`), or a non-empty list (`picked`).
+typedef FilePickerAdapter = Future<List<PickedFile>?> Function({
+  required List<String> mimeTypes,
+  required bool allowMultiple,
+});
+
 /// Callback signature for host functions invoked via
 /// `COMMAND_TYPE_INVOKE_HOST_FUNCTION` or `McpAppResolver` (`mcp.readResource`).
 ///
@@ -356,6 +390,11 @@ final class ActionDispatcher {
 
   /// Camera adapter (`COMMAND_TYPE_CAMERA`); `null` fails `CameraUnavailable`.
   CameraHandler? cameraHandler;
+
+  /// Optional host file picker adapter for `Aether.device.showFilePicker()`.
+  FilePickerAdapter? filePickerAdapter;
+
+  bool _filePickerOpen = false;
 
   /// Credential provider (`COMMAND_TYPE_AUTH`); `null` fails `unavailable`.
   AuthHandler? authHandler;
@@ -3491,6 +3530,123 @@ final class ActionDispatcher {
   /// (5), Camera (7), Location (8), Biometric (9), and FilePicker (18).
   static const Set<int> _guestBlockedPluginTags = <int>{3, 4, 5, 7, 8, 9, 18};
 
+  Future<void> _resolvePluginResult(
+    Uint8List resultCursorBytes, {
+    BuildContext? context,
+  }) async {
+    if (_disposed || aotEnginePtr == 0) {
+      return;
+    }
+    final cursorBytes = withNativeBytes(
+      resultCursorBytes,
+      (ptr, len) => cBridgeReadOptionalBytes(
+        (ob, bc) => core.c_aether_aot_resolve_plugin_result_cursor(
+          aotEnginePtr,
+          ptr,
+          len,
+          ob,
+          bc,
+        ),
+        core.c_aether_read_result_bytes,
+      ),
+    );
+    if (cursorBytes != null && cursorBytes.isNotEmpty) {
+      final resp = ClientScriptExecutionResponse.read(
+        UpbBinaryCursor(cursorBytes),
+      );
+      final isTrusted = stateStore.isRouteTrusted;
+      for (final call in resp.pluginCalls) {
+        await _dispatchPluginCall(call, isTrusted: isTrusted, context: context);
+      }
+    }
+    _drainRouterCommands();
+    onAfterGuestScript?.call();
+  }
+
+  Future<void> _handleFilePickerPlugin(
+    ClientPluginCall call, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    final cb = call.callbackId;
+    if (!isTrusted) {
+      if (cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(
+            cb,
+            'SecurityError: File picker is blocked on untrusted routes',
+          ),
+          context: context,
+        );
+      }
+      return;
+    }
+    final adapter = filePickerAdapter;
+    if (adapter == null || _filePickerOpen) {
+      stateStore.setString('sys.device.file_picker', 'unavailable');
+      if (cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(
+            cb,
+            _filePickerOpen ? 'A file picker is already open.' : 'No file picker is available. Install a filePickerAdapter on RuntimeController.',
+          ),
+          context: context,
+        );
+      }
+      return;
+    }
+    final allowMultiple = call.filePickerMultiple ?? false;
+    final mimeTypes = call.filePickerMimeTypes ?? const <String>[];
+    _filePickerOpen = true;
+    List<PickedFile>? picked;
+    try {
+      picked = await adapter(
+        mimeTypes: mimeTypes,
+        allowMultiple: allowMultiple,
+      );
+    } catch (e) {
+      debugPrint('FilePicker adapter threw: $e');
+      picked = null;
+    } finally {
+      _filePickerOpen = false;
+    }
+    if (_disposed) {
+      return;
+    }
+    if (picked == null) {
+      stateStore.setString('sys.device.file_picker', 'unavailable');
+      if (cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(
+            cb,
+            'No file picker is available. Install a filePickerAdapter on RuntimeController.',
+          ),
+          context: context,
+        );
+      }
+      return;
+    }
+    final chosen = allowMultiple ? picked : picked.take(1).toList();
+    stateStore.setString(
+      'sys.device.file_picker',
+      chosen.isEmpty ? 'cancelled' : 'picked',
+    );
+    if (chosen.isNotEmpty) {
+      stateStore
+        ..setString('sys.device.file_picker.uri', chosen.first.uri)
+        ..setString('sys.device.file_picker.name', chosen.first.name);
+    }
+    if (cb.isNotEmpty) {
+      await _resolvePluginResult(
+        ClientPluginResult.files(
+          cb,
+          chosen.map((f) => (uri: f.uri, name: f.name)).toList(),
+        ),
+        context: context,
+      );
+    }
+  }
+
   Future<void> _dispatchPluginCall(
     ClientPluginCall call, {
     required bool isTrusted,
@@ -3501,6 +3657,17 @@ final class ActionDispatcher {
         '[SecurityError] MCP App guest blocked from plugin request '
         '${call.requestTag}.',
       );
+      if (call.callbackId.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(
+            call.callbackId,
+            call.requestTag == 18
+                ? 'SecurityError: File picker is blocked on untrusted routes'
+                : 'SecurityError: Plugin request ${call.requestTag} is blocked for MCP App guests',
+          ),
+          context: context,
+        );
+      }
       return;
     }
     switch (call.requestTag) {
@@ -3568,15 +3735,17 @@ final class ActionDispatcher {
             selectAll: f.selectAll,
           );
         }
+      case 18: // FilePicker
+        await _handleFilePickerPlugin(
+          call,
+          isTrusted: isTrusted,
+          context: context,
+        );
       case 20: // SetLocale
         final loc = call.setLocale;
         if (loc != null) {
           _handleSetLocale(loc, Uint8List(0));
         }
-    }
-    // Drain any JSON result if parseable without throwing.
-    if (call.callbackId.isNotEmpty) {
-      jsonEncode(<String, Object?>{'id': call.callbackId});
     }
   }
 }

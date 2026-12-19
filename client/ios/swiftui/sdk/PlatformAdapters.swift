@@ -864,6 +864,50 @@ public protocol FilePickerAdapter: AnyObject {
     options: FilePickerOptions, completion: @escaping @Sendable ([PickedFile]?) -> Void)
 }
 
+#if canImport(UIKit) || canImport(AppKit)
+  /// Maps MIME types (or `.ext` tokens) to `UTType`s for `UIDocumentPickerViewController` and
+  /// `NSOpenPanel`.
+  ///
+  /// Falls back to filename-extension `UTType` lookup for 3D/model formats that iOS/macOS may not
+  /// register by MIME type (such as `model/gltf-binary` → `.glb`), and returns `.item` when empty,
+  /// `*/*`, or any requested entry cannot be mapped so a mixed filter (e.g.
+  /// `["application/pdf", "model/gltf-binary"]`) never silently hides matching files.
+  public func aetherFilePickerContentTypes(for mimeTypes: [String]) -> [UTType] {
+    let extFallbacks: [String: String] = [
+      "model/gltf-binary": "glb",
+      "model/gltf+json": "gltf",
+      "model/vnd.usdz+zip": "usdz",
+      "model/usd": "usd",
+      "model/obj": "obj",
+      "model/stl": "stl",
+      "text/javascript": "js",
+      "application/javascript": "js",
+    ]
+    var resolved: [UTType] = []
+    for raw in mimeTypes {
+      let token = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      if token.isEmpty { continue }
+      if token == "*/*" { return [.item] }
+      if token.hasPrefix("."), token.count > 1,
+        let byExt = UTType(filenameExtension: String(token.dropFirst()), conformingTo: .data)
+          ?? UTType(filenameExtension: String(token.dropFirst()))
+      {
+        resolved.append(byExt)
+      } else if let byMime = UTType(mimeType: token) {
+        resolved.append(byMime)
+      } else if let ext = extFallbacks[token],
+        let byExt = UTType(filenameExtension: ext, conformingTo: .data)
+          ?? UTType(filenameExtension: ext)
+      {
+        resolved.append(byExt)
+      } else {
+        resolved.append(.item)
+      }
+    }
+    return resolved.isEmpty ? [.item] : resolved
+  }
+#endif
+
 #if canImport(UIKit)
   /// Production `FilePickerAdapter` backed by `UIDocumentPickerViewController`.
   ///
@@ -925,7 +969,7 @@ public protocol FilePickerAdapter: AnyObject {
       }
 
       let picker = UIDocumentPickerViewController(
-        forOpeningContentTypes: UIKitFilePickerAdapter.contentTypes(for: options.mimeTypes),
+        forOpeningContentTypes: aetherFilePickerContentTypes(for: options.mimeTypes),
         asCopy: true)
       picker.allowsMultipleSelection = options.multiple
       picker.delegate = self
@@ -947,16 +991,6 @@ public protocol FilePickerAdapter: AnyObject {
       let completion = pending
       pending = nil
       completion?(files)
-    }
-
-    /// Maps MIME types to `UTType`s, dropping any the system does not recognise.
-    ///
-    /// Falls back to `.item` (any file) when the list is empty or nothing resolved, because an empty
-    /// `contentTypes` array makes the picker show nothing at all -- a filter typo would otherwise
-    /// look like an empty device.
-    private static func contentTypes(for mimeTypes: [String]) -> [UTType] {
-      let resolved = mimeTypes.compactMap { UTType(mimeType: $0) }
-      return resolved.isEmpty ? [.item] : resolved
     }
 
     /// Topmost presented view controller of the active scene.
@@ -997,10 +1031,7 @@ public protocol FilePickerAdapter: AnyObject {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = options.multiple
-        let types = options.mimeTypes.compactMap { UTType(mimeType: $0) }
-        if !types.isEmpty {
-          panel.allowedContentTypes = types
-        }
+        panel.allowedContentTypes = aetherFilePickerContentTypes(for: options.mimeTypes)
         let response = panel.runModal()
         if response == .OK {
           completion(

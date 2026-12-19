@@ -101,7 +101,7 @@ final class RuntimeController extends ChangeNotifier {
     NativeViewRegistry? nativeViewRegistry,
     TransportDelegate? transportDelegate,
     UntrustedNavigationHandler? untrustedNavigationHandler,
-    this.filePickerAdapter,
+    FilePickerAdapter? filePickerAdapter,
     this.mediaPlayerAdapter,
     this.cameraViewAdapter,
     this.webViewAdapter,
@@ -109,7 +109,8 @@ final class RuntimeController extends ChangeNotifier {
     bool isTrustedRoute = true,
     this.isMcpAppGuest = false,
     String guestNamespace = '',
-  }) : _ownsStateStore = stateStore == null,
+  }) : _filePickerAdapter = filePickerAdapter,
+       _ownsStateStore = stateStore == null,
        stateStore = stateStore ?? StateStore(isTrusted: isTrustedRoute),
        nativeViewRegistry = nativeViewRegistry ?? NativeViewRegistry() {
     core.ensureAetherDartApiDlInitialized();
@@ -192,6 +193,7 @@ final class RuntimeController extends ChangeNotifier {
 
     this.stateStore.addKeyListener(_onStateKeyChanged);
     actionDispatcher.formDataCollector = collectFormData;
+    actionDispatcher.filePickerAdapter = _filePickerAdapter;
   }
 
   /// Whether this controller hosts a mounted native `.pb` `<McpApp>` guest
@@ -408,8 +410,17 @@ final class RuntimeController extends ChangeNotifier {
   /// Registry of custom/native Flutter views (`UINode.custom_type`).
   final NativeViewRegistry nativeViewRegistry;
 
-  /// Optional host adapter for `<input type="file">`.
-  FilePickerAdapter? filePickerAdapter;
+  FilePickerAdapter? _filePickerAdapter;
+
+  /// Optional host adapter for `<input type="file">` and
+  /// `Aether.device.showFilePicker()`. Returning `null` reports `unavailable`,
+  /// an empty list reports `cancelled`, and a non-empty list reports `picked`.
+  FilePickerAdapter? get filePickerAdapter => _filePickerAdapter;
+
+  set filePickerAdapter(FilePickerAdapter? adapter) {
+    _filePickerAdapter = adapter;
+    actionDispatcher.filePickerAdapter = adapter;
+  }
 
   /// Optional host adapter for `<video>` / `<audio>` native playback.
   MediaPlayerAdapter? mediaPlayerAdapter;

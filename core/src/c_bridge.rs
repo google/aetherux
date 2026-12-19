@@ -2426,6 +2426,42 @@ pub unsafe extern "C" fn c_aether_aot_mcp_app_resolve_guest_reply(
     })
 }
 
+/// Resolves an asynchronous native plugin callback encoded in the
+/// `cursor_codec::encode_plugin_result_from_cursor` layout inside `engine_ptr`
+/// (`AotEngine::resolve_plugin_result_and_flush`), writing UPB cursor bytes of
+/// `ScriptExecutionResponse` for any chained plugin calls (`0` when empty, `-1`
+/// on invalid engine or malformed cursor).
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_aot_resolve_plugin_result_cursor(
+    engine_ptr: i64,
+    cursor_ptr: *const u8,
+    cursor_len: usize,
+    out_buf: *mut u8,
+    buf_cap: usize,
+) -> isize {
+    catch_ffi(-1, || {
+        let Some(engine) = clone_arc::<AotEngine>(engine_ptr) else {
+            return -1;
+        };
+        let cursor_in = slice_from_raw(cursor_ptr, cursor_len);
+        let Some(result_proto) = cc::encode_plugin_result_from_cursor(cursor_in) else {
+            return -1;
+        };
+        let proto_bytes = engine.resolve_plugin_result_and_flush(result_proto);
+        if proto_bytes.is_empty() {
+            LAST_C_BRIDGE_BYTES.with(|slot| slot.borrow_mut().clear());
+            return 0;
+        }
+        let Some(cursor_out) =
+            aether_proto_to_cursor(ProtoCursorKind::ScriptExecutionResponse, proto_bytes)
+        else {
+            return -1;
+        };
+        let len = move_or_park_bytes(cursor_out, out_buf, buf_cap);
+        isize::try_from(len).unwrap_or(isize::MAX)
+    })
+}
+
 /// Invokes `Aether.mcpApp.onTeardown` callbacks in the guest Boa realm, marks `mcp.active = false`,
 /// and retires the isolated realm (`AotEngine::mcp_app_invoke_guest_teardown`).
 #[no_mangle]

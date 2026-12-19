@@ -14,7 +14,7 @@
 
 import {AE} from '../constants';
 import {trustedScriptURL} from '../trusted_types';
-import {isRouteTrusted} from './common';
+import {applyStateDeltaViaStatePlugin, isRouteTrusted} from './common';
 
 export function triggerHapticFeedback(
   type: string | number = 'impact',
@@ -1069,6 +1069,127 @@ export async function requestCameraPermissionsAsync(
   return result;
 }
 
+export interface FilePickerOptions {
+  mimeTypes?: string[];
+  multiple?: boolean;
+  [option: string]: unknown;
+}
+
+export interface PickedFileEntry {
+  uri: string;
+  name: string;
+}
+
+export interface FilePickerResult {
+  status: 'picked' | 'cancelled';
+  uri: string;
+  name: string;
+  files: PickedFileEntry[];
+}
+
+let filePickerPending = false;
+
+function filePickerError(message: string, code: string): Error {
+  return Object.assign(new Error(message), {
+    status: 'error',
+    error: message,
+    code,
+  });
+}
+
+function writeFilePickerState(
+  status: 'picked' | 'cancelled' | 'unavailable',
+  first?: PickedFileEntry,
+): void {
+  const delta: Record<string, string> = {'sys.device.file_picker': status};
+  if (first) {
+    delta['sys.device.file_picker.uri'] = first.uri;
+    delta['sys.device.file_picker.name'] = first.name;
+  }
+  applyStateDeltaViaStatePlugin(delta, {allowSys: true});
+}
+
+/**
+ * Opens the browser's native file picker via an off-DOM `<input type="file">`
+ * (universal across Chrome, Safari, and Firefox; matches Android/iOS/Flutter
+ * trust gate, state keys, and `{status, uri, name, files}` return shape).
+ */
+export function showFilePicker(
+  options?: FilePickerOptions,
+): Promise<FilePickerResult> {
+  if (!isRouteTrusted()) {
+    return Promise.reject(
+      filePickerError(
+        'SecurityError: File picker is blocked on untrusted routes',
+        'SECURITY_ERROR',
+      ),
+    );
+  }
+  if (typeof document === 'undefined' || filePickerPending) {
+    writeFilePickerState('unavailable');
+    return Promise.reject(
+      filePickerError(
+        filePickerPending
+          ? 'A file picker is already open.'
+          : 'No file picker is available.',
+        'UNAVAILABLE',
+      ),
+    );
+  }
+  const multiple = Boolean(options?.multiple);
+  const accept = Array.isArray(options?.mimeTypes)
+    ? options.mimeTypes
+        .filter((m): m is string => typeof m === 'string' && m.trim() !== '')
+        .map((m) => m.trim())
+        .join(',')
+    : '';
+  filePickerPending = true;
+  return new Promise<FilePickerResult>((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    if (accept) input.accept = accept;
+    input.multiple = multiple;
+    let settled = false;
+    const finish = (list: FileList | File[] | null) => {
+      if (settled) return;
+      settled = true;
+      filePickerPending = false;
+      const picked = list ? Array.from(list) : [];
+      const chosen = multiple ? picked : picked.slice(0, 1);
+      const files: PickedFileEntry[] = chosen.map((file) => ({
+        uri: URL.createObjectURL(file),
+        name: file.name,
+      }));
+      const first = files[0];
+      const status: 'picked' | 'cancelled' = files.length
+        ? 'picked'
+        : 'cancelled';
+      writeFilePickerState(status, first);
+      resolve({
+        status,
+        uri: first?.uri ?? '',
+        name: first?.name ?? '',
+        files,
+      });
+    };
+    input.addEventListener('change', () => finish(input.files), {once: true});
+    input.addEventListener('cancel', () => finish([]), {once: true});
+    try {
+      input.click();
+    } catch (err) {
+      settled = true;
+      filePickerPending = false;
+      writeFilePickerState('unavailable');
+      reject(
+        filePickerError(
+          err instanceof Error ? err.message : 'Failed to open file picker.',
+          'UNAVAILABLE',
+        ),
+      );
+    }
+  });
+}
+
 const devicePlugin = {
   name: 'device',
   init: () => {
@@ -1076,6 +1197,7 @@ const devicePlugin = {
     hydrateCameraViews();
     initCameraLifecycleObserver();
   },
+  device: {showFilePicker},
   haptics: triggerHapticFeedback,
   clipboard: {writeText: writeClipboardText, readText: readClipboardText},
   share: sharePayload,
@@ -1100,6 +1222,7 @@ if (typeof window !== 'undefined') {
     win.Aether.registerPlugin('device', devicePlugin);
   }
   win.Aether = win.Aether ?? {};
+  win.Aether.device = Object.assign(win.Aether.device ?? {}, {showFilePicker});
   win.Aether.haptics = triggerHapticFeedback;
   win.Aether.clipboard = {
     writeText: writeClipboardText,
