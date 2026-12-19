@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Bidirectional 4-platform parity ratchet for cross-platform `Aether.*` APIs.
+
+Unlike `aether_surface_test.py` (which only checks that top-level keys of the
+mobile Boa bootstrap appear in `aether.d.ts`), this test checks that each
+tracked runtime API is actually wired across all four client runtimes:
+`web`, `android`, `ios`, and `flutter`.
+
+Known, unimplemented platform gaps live in
+`tools/testing/testdata/client_plugin_parity_gaps.json`. The ratchet is strict
+in both directions:
+  - A missing platform NOT recorded in `client_plugin_parity_gaps.json` fails.
+  - A recorded gap whose checks now pass ALSO fails so stale gaps are deleted.
+"""
+
+import json
+import os
+import re
+from typing import Callable
+import unittest
+
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = os.path.abspath(os.path.join(_THIS_DIR, "..", ".."))
+_GAPS_PATH = os.path.join(
+    _THIS_DIR, "testdata", "client_plugin_parity_gaps.json"
+)
+_PLATFORMS: tuple[str, ...] = ("web", "android", "ios", "flutter")
+
+
+def _read(*rel_parts: str) -> str:
+  path = os.path.join(_PROJECT_ROOT, *rel_parts)
+  with open(path, "r", encoding="utf-8") as f:
+    return f.read()
+
+
+def _check_all(
+    rel_path: tuple[str, ...], checks: list[tuple[str, str]]
+) -> list[str]:
+  """Returns human-readable descriptions for every regex missing in a file."""
+  text = _read(*rel_path)
+  missing: list[str] = []
+  joined = "/".join(rel_path)
+  for label, pattern in checks:
+    if not re.search(pattern, text, re.S):
+      missing.append(f"{joined}: missing {label}")
+  return missing
+
+
+def _file_picker_web() -> list[str]:
+  return _check_all(
+      ("client", "web", "runtime", "src", "plugins", "device.ts"),
+      [
+          ("showFilePicker export", r"\bexport\s+function\s+showFilePicker\b"),
+          ("win.Aether.device registration", r"win\.Aether\.device\b"),
+          ("sys.device.file_picker state write", r"sys\.device\.file_picker"),
+          ("route trust gate inside showFilePicker", r"isRouteTrusted\(\)"),
+      ],
+  ) + _check_all(
+      ("client", "web", "runtime", "aether.d.ts"),
+      [
+          ("FilePickerResult interface", r"\binterface\s+FilePickerResult\b"),
+      ],
+  )
+
+
+def _file_picker_android() -> list[str]:
+  return _check_all(
+      (
+          "client",
+          "android",
+          "compose",
+          "sdk",
+          "src",
+          "com",
+          "google",
+          "aetherux",
+          "render",
+          "NativePlugins.kt",
+      ),
+      [
+          ("FILE_PICKER dispatch arm", r"RequestCase\.FILE_PICKER\b"),
+          ("isTrusted guard", r"!isTrusted"),
+          ("sys.device.file_picker state write", r"sys\.device\.file_picker"),
+          ("ClientPluginResult.files resolution", r"ClientPluginResult\.files"),
+      ],
+  )
+
+
+def _file_picker_ios() -> list[str]:
+  return _check_all(
+      ("client", "ios", "swiftui", "sdk", "NativePlugins.swift"),
+      [
+          ("filePicker dispatch arm", r"case\s+\.filePicker\b"),
+          (
+              "DeviceHardware.shared.showFilePicker",
+              r"DeviceHardware\.shared\.showFilePicker\b",
+          ),
+          ("sys.device.file_picker state write", r"sys\.device\.file_picker"),
+          ("aetherFilePickerResultJson resolution", r"aetherFilePickerResultJson"),
+      ],
+  ) + _check_all(
+      ("client", "ios", "swiftui", "sdk", "PlatformAdapters.swift"),
+      [
+          (
+              "filename-extension UTType fallback (e.g. .glb)",
+              r"UTType\(\s*filenameExtension:",
+          ),
+      ],
+  )
+
+
+def _file_picker_flutter() -> list[str]:
+  return _check_all(
+      (
+          "client",
+          "flutter",
+          "sdk",
+          "lib",
+          "src",
+          "widgets",
+          "action_dispatcher.dart",
+      ),
+      [
+          ("FilePicker tag 18 dispatch arm", r"case\s+18:"),
+          ("sys.device.file_picker state write", r"sys\.device\.file_picker"),
+          (
+              "ClientPluginResult.files resolution",
+              r"ClientPluginResult\.files\b",
+          ),
+      ],
+  ) + _check_all(
+      ("client", "flutter", "sdk", "lib", "src", "ffi", "core_bridge.dart"),
+      [
+          (
+              "async plugin result FFI binding",
+              r"c_aether_aot_resolve_plugin_result_cursor\b",
+          ),
+      ],
+  )
+
+
+def _subscribe_boa() -> list[str]:
+  return _check_all(
+      ("core", "src", "boa_bootstrap_js.rs"),
+      [
+          ("Aether.subscribe", r"\bsubscribe\s*:\s*function\b"),
+          ("Aether.unsubscribe", r"\bunsubscribe\s*:\s*function\b"),
+      ],
+  )
+
+
+def _subscribe_web() -> list[str]:
+  return _check_all(
+      ("client", "web", "runtime", "src", "plugins", "sse.ts"),
+      [
+          ("win.Aether.subscribe", r"win\.Aether\.subscribe\s*=\s*subscribe\b"),
+          (
+              "win.Aether.unsubscribe",
+              r"win\.Aether\.unsubscribe\s*=\s*unsubscribe\b",
+          ),
+      ],
+  )
+
+
+def _subscribe_android() -> list[str]:
+  return _subscribe_boa() + _check_all(
+      (
+          "client",
+          "android",
+          "compose",
+          "sdk",
+          "src",
+          "com",
+          "google",
+          "aetherux",
+          "render",
+          "NativePlugins.kt",
+      ),
+      [
+          ("SSE_SUBSCRIBE dispatch arm", r"RequestCase\.SSE_SUBSCRIBE\b"),
+          ("SSE_UNSUBSCRIBE dispatch arm", r"RequestCase\.SSE_UNSUBSCRIBE\b"),
+      ],
+  )
+
+
+def _subscribe_ios() -> list[str]:
+  return _subscribe_boa() + _check_all(
+      ("client", "ios", "swiftui", "sdk", "NativePlugins.swift"),
+      [
+          ("sseSubscribe dispatch arm", r"case\s+\.sseSubscribe\b"),
+          ("sseUnsubscribe dispatch arm", r"case\s+\.sseUnsubscribe\b"),
+      ],
+  )
+
+
+def _subscribe_flutter() -> list[str]:
+  return _subscribe_boa() + _check_all(
+      (
+          "client",
+          "flutter",
+          "sdk",
+          "lib",
+          "src",
+          "widgets",
+          "action_dispatcher.dart",
+      ),
+      [
+          ("SseSubscribe dispatch", r"SseSubscribe"),
+          ("SseUnsubscribe dispatch", r"SseUnsubscribe"),
+      ],
+  )
+
+
+_CHECKS: dict[str, dict[str, Callable[[], list[str]]]] = {
+    "device.showFilePicker": {
+        "web": _file_picker_web,
+        "android": _file_picker_android,
+        "ios": _file_picker_ios,
+        "flutter": _file_picker_flutter,
+    },
+    "subscribe": {
+        "web": _subscribe_web,
+        "android": _subscribe_android,
+        "ios": _subscribe_ios,
+        "flutter": _subscribe_flutter,
+    },
+}
+
+
+class ClientPluginParityTest(unittest.TestCase):
+
+  def _load_gaps(self) -> dict[str, dict[str, str]]:
+    with open(_GAPS_PATH, "r", encoding="utf-8") as f:
+      raw = json.load(f)
+    self.assertIsInstance(raw, dict)
+    return raw
+
+  def test_gaps_file_schema(self) -> None:
+    gaps = self._load_gaps()
+    for api, entries in gaps.items():
+      self.assertIn(api, _CHECKS, f"Unknown API in gaps file: {api!r}")
+      self.assertIsInstance(entries, dict)
+      for platform, reason in entries.items():
+        self.assertIn(
+            platform,
+            _PLATFORMS,
+            f"Unknown platform {platform!r} for API {api!r}",
+        )
+        self.assertIsInstance(reason, str)
+        self.assertTrue(
+            reason.strip(), f"Empty gap reason for {api}.{platform}"
+        )
+
+  def test_four_platform_parity_ratchet(self) -> None:
+    gaps = self._load_gaps()
+    unexpected: list[str] = []
+    stale: list[str] = []
+    for api, platform_checks in _CHECKS.items():
+      self.assertEqual(tuple(platform_checks.keys()), _PLATFORMS)
+      recorded = gaps.get(api, {})
+      for platform, check_fn in platform_checks.items():
+        missing = check_fn()
+        if missing and platform not in recorded:
+          unexpected.append(
+              f"{api} [{platform}] is missing:\n  - " + "\n  - ".join(missing)
+          )
+        elif not missing and platform in recorded:
+          stale.append(
+              f"{api} [{platform}] now passes; remove stale gap from "
+              "tools/testing/testdata/client_plugin_parity_gaps.json"
+          )
+    self.assertEqual(unexpected, [], "\n\n".join(unexpected))
+    self.assertEqual(stale, [], "\n".join(stale))
+
+
+if __name__ == "__main__":
+  unittest.main()

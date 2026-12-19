@@ -15,6 +15,7 @@
 import AVFoundation
 import AetherProtocol
 import SwiftUI
+import UniformTypeIdentifiers
 import XCTest
 import aether_client_core_shared
 
@@ -1017,6 +1018,31 @@ extension AetherHostTests {
     XCTAssertEqual(parsed["uri"] as? String, "file:///x/1")
     XCTAssertEqual((parsed["files"] as? [[String: String]])?.count, 1)
   }
+
+  #if canImport(UIKit) || canImport(AppKit)
+    func testFilePickerContentTypesResolvesGlbAndMixedLists() {
+      let empty = aetherFilePickerContentTypes(for: [])
+      XCTAssertEqual(empty.map(\.identifier), ["public.item"])
+
+      let wildcard = aetherFilePickerContentTypes(for: ["application/pdf", "*/*"])
+      XCTAssertEqual(wildcard.map(\.identifier), ["public.item"])
+
+      let mixed = aetherFilePickerContentTypes(for: ["application/pdf", "model/gltf-binary"])
+      XCTAssertEqual(mixed.count, 2)
+      XCTAssertTrue(mixed.contains { $0.preferredFilenameExtension == "pdf" })
+      XCTAssertTrue(
+        mixed.contains {
+          $0.preferredFilenameExtension == "glb" || $0.identifier == "public.item"
+        }
+      )
+
+      let byExt = aetherFilePickerContentTypes(for: [".glb"])
+      XCTAssertEqual(byExt.count, 1)
+      XCTAssertTrue(
+        byExt[0].preferredFilenameExtension == "glb" || byExt[0].identifier == "public.item"
+      )
+    }
+  #endif
 
   /// Move 10 parity: `router.reload` falls back to a NAVIGATE-replace of the current route when the
   /// shared engine's router has nothing to reload (static mode), so the host's NavigationListener

@@ -1948,3 +1948,70 @@ final class ClientSvgScene {
   final ClientSvgElement? rootElement;
   final List<ClientSvgElement> childElements;
 }
+
+/// Compact little-endian cursor writer matching `CursorReader` in
+/// `core/src/cursor_codec.rs`.
+final class UpbBinaryWriter {
+  final BytesBuilder _builder = BytesBuilder(copy: false);
+
+  /// Appends one unsigned byte.
+  void writeUint8(int value) => _builder.addByte(value & 0xff);
+
+  /// Appends one signed 32-bit little-endian integer.
+  void writeInt32(int value) {
+    final bd = ByteData(4)..setInt32(0, value, Endian.little);
+    _builder.add(bd.buffer.asUint8List());
+  }
+
+  /// Appends a UTF-8 string preceded by its `i32` little-endian byte length.
+  void writeString(String value) {
+    final encoded = utf8.encode(value);
+    writeInt32(encoded.length);
+    if (encoded.isNotEmpty) {
+      _builder.add(encoded);
+    }
+  }
+
+  /// Returns the encoded cursor bytes.
+  Uint8List takeBytes() => _builder.takeBytes();
+}
+
+/// Encodes `PluginResult` payloads in the `encode_plugin_result_from_cursor`
+/// layout (`core/src/cursor_codec.rs`), matching Kotlin and Swift.
+abstract final class ClientPluginResult {
+  /// Encodes an error reply (`payload_tag = 2`).
+  static Uint8List error(String callbackId, String message) {
+    final w = UpbBinaryWriter()
+      ..writeString(callbackId)
+      ..writeUint8(2)
+      ..writeString(message);
+    return w.takeBytes();
+  }
+
+  /// Encodes a `PluginAck` reply (`payload_tag = 3`).
+  static Uint8List ack(String callbackId, int status, [String detail = '']) {
+    final w = UpbBinaryWriter()
+      ..writeString(callbackId)
+      ..writeUint8(3)
+      ..writeInt32(status)
+      ..writeString(detail);
+    return w.takeBytes();
+  }
+
+  /// Encodes a `PickedFiles` reply (`payload_tag = 9`).
+  static Uint8List files(
+    String callbackId,
+    List<({String uri, String name})> picked,
+  ) {
+    final w = UpbBinaryWriter()
+      ..writeString(callbackId)
+      ..writeUint8(9)
+      ..writeInt32(picked.length);
+    for (final file in picked) {
+      w
+        ..writeString(file.uri)
+        ..writeString(file.name);
+    }
+    return w.takeBytes();
+  }
+}

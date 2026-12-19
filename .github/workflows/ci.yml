@@ -132,7 +132,8 @@ jobs:
             tools/testing/ci_scripts_test.py \
             tools/testing/mcp_app_bundle_test.py \
             tools/testing/agent_tools_codegen_test.py \
-            tools/testing/aether_surface_test.py; do
+            tools/testing/aether_surface_test.py \
+            tools/testing/client_plugin_parity_test.py; do
             echo "::group::${t}"
             python3 "${t}"
             echo "::endgroup::"

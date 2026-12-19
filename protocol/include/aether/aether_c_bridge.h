@@ -235,6 +235,9 @@ ssize_t c_aether_aot_mcp_app_resolve_guest_reply(
     int64_t engine_ptr, const uint8_t* cb_ptr, size_t cb_len,
     const uint8_t* reply_ptr, size_t reply_len, uint8_t* out_buf,
     size_t buf_cap);
+ssize_t c_aether_aot_resolve_plugin_result_cursor(
+    int64_t engine_ptr, const uint8_t* cursor_ptr, size_t cursor_len,
+    uint8_t* out_buf, size_t buf_cap);
 void c_aether_aot_mcp_app_invoke_guest_teardown(int64_t engine_ptr);
 
 int64_t c_aether_aot_get_router(int64_t engine_ptr);

@@ -27,35 +27,7 @@ import '../state/state_write_gate.dart';
 import 'node_style.dart';
 import 'runtime_controller.dart';
 
-/// One file selected via an `<input type="file">` control.
-final class PickedFile {
-  /// Creates a picked file descriptor.
-  const PickedFile({
-    required this.uri,
-    required this.name,
-    this.mimeType = '',
-    this.sizeBytes = 0,
-  });
-
-  /// Platform URI or path of the selected file.
-  final String uri;
-
-  /// Display filename shown in the file input status text.
-  final String name;
-
-  /// Optional MIME type reported by the host file picker.
-  final String mimeType;
-
-  /// File size in bytes when known.
-  final int sizeBytes;
-}
-
-/// Host adapter invoked when the user taps an `<input type="file">` control on
-/// a trusted route.
-typedef FilePickerAdapter = Future<List<PickedFile>> Function({
-  required List<String> mimeTypes,
-  required bool allowMultiple,
-});
+export 'action_dispatcher.dart' show FilePickerAdapter, PickedFile;
 
 /// Resolved keyboard, autofill, and behavior settings for a text `INPUT`.
 final class InputConfig {
@@ -1139,7 +1111,7 @@ final class _FileInputControlState extends State<FileInputControl> {
                     mimeTypes: mimeTypes,
                     allowMultiple: allowMultiple,
                   );
-                  if (!mounted || picked.isEmpty) {
+                  if (!mounted || picked == null || picked.isEmpty) {
                     return;
                   }
                   final chosen = allowMultiple ? picked : picked.take(1);
