@@ -24,6 +24,7 @@ import 'package:flutter/widgets.dart';
 
 import '../ffi/core_bridge.dart' as core;
 import '../ffi/upb_ffi_utils.dart';
+import '../network/sse_client.dart';
 import '../protocol/client_protocol.dart';
 import '../protocol/http_errors.dart';
 import '../protocol/locale_tags.dart';
@@ -59,6 +60,18 @@ final class PickedFile {
   /// File size in bytes when known.
   final int sizeBytes;
 }
+
+/// Factory hook creating an [SseClient] for script `Aether.subscribe()` calls.
+/// Tests may supply a custom factory to inspect or stub stream connections.
+typedef SseClientFactory = SseClient Function({
+  required Uri baseUri,
+  required String subscribePath,
+  required String route,
+  required List<String> channels,
+  required void Function(SseEvent event) onEvent,
+  required void Function(List<String> batch) onPushStateJsonBatch,
+  required void Function(String error) onError,
+});
 
 /// Host adapter invoked for `<input type="file">` and
 /// `Aether.device.showFilePicker()` on trusted routes.
@@ -391,6 +404,19 @@ final class ActionDispatcher {
   /// Camera adapter (`COMMAND_TYPE_CAMERA`); `null` fails `CameraUnavailable`.
   CameraHandler? cameraHandler;
 
+  /// Optional server base URI used to resolve relative `Aether.subscribe()`
+  /// endpoints (synced automatically by `RuntimeController.attachClient`).
+  Uri? baseUri;
+
+  /// Optional test seam overriding [SseClient] construction for
+  /// `Aether.subscribe()`.
+  SseClientFactory? sseClientFactory;
+
+  final Map<String, SseClient> _sseSubscriptions = <String, SseClient>{};
+
+  /// Number of active script-owned `Aether.subscribe()` streams.
+  int get activeSseSubscriptionCount => _sseSubscriptions.length;
+
   /// Optional host file picker adapter for `Aether.device.showFilePicker()`.
   FilePickerAdapter? filePickerAdapter;
 
@@ -602,13 +628,17 @@ final class ActionDispatcher {
     _openDialogs.clear();
   }
 
-  /// Releases all timers owned by this dispatcher.
+  /// Releases all timers and script-owned SSE streams owned by this dispatcher.
   void dispose() {
     if (_disposed) {
       return;
     }
     _disposed = true;
     cancelRouteTimers();
+    for (final client in _sseSubscriptions.values) {
+      unawaited(client.dispose());
+    }
+    _sseSubscriptions.clear();
   }
 
   /// Dispatches [action] originating from [nodeKey] (for debounce/throttle/`once`
@@ -3527,8 +3557,18 @@ final class ActionDispatcher {
 
   /// Plugin request tags an `<McpApp>` guest may never use, even when the
   /// resolver marked it trusted: GoBack (3), RouterReload (4), SystemRefresh
-  /// (5), Camera (7), Location (8), Biometric (9), and FilePicker (18).
-  static const Set<int> _guestBlockedPluginTags = <int>{3, 4, 5, 7, 8, 9, 18};
+  /// (5), Camera (7), Location (8), Biometric (9), FilePicker (18), and
+  /// SseSubscribe (21).
+  static const Set<int> _guestBlockedPluginTags = <int>{
+    3,
+    4,
+    5,
+    7,
+    8,
+    9,
+    18,
+    21,
+  };
 
   Future<void> _resolvePluginResult(
     Uint8List resultCursorBytes, {
@@ -3746,6 +3786,196 @@ final class ActionDispatcher {
         if (loc != null) {
           _handleSetLocale(loc, Uint8List(0));
         }
+      case 21: // SseSubscribe
+        await _handleSseSubscribePlugin(
+          call,
+          isTrusted: isTrusted,
+          context: context,
+        );
+      case 22: // SseUnsubscribe
+        _handleSseUnsubscribePlugin(call);
+    }
+  }
+
+  static final RegExp _sseChannelInterpRe = RegExp(r'\$\{([^}]+)\}');
+
+  String _interpolateSseChannel(String raw) {
+    if (!raw.contains(r'${')) {
+      return raw;
+    }
+    return raw.replaceAllMapped(_sseChannelInterpRe, (match) {
+      final key = (match.group(1) ?? '').trim();
+      final val = key.isEmpty ? null : stateStore.getString(key);
+      return (val != null && val.isNotEmpty) ? val : match.group(0)!;
+    });
+  }
+
+  Future<void> _handleSseSubscribePlugin(
+    ClientPluginCall call, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    final cb = call.callbackId;
+    final subId = (call.sseSubscriptionId ?? '').isNotEmpty
+        ? call.sseSubscriptionId!
+        : cb;
+    final channels = (call.sseChannels ?? const <String>[])
+        .map((c) => _interpolateSseChannel(c.trim()))
+        .where((c) => c.isNotEmpty)
+        .toList();
+    if (subId.isEmpty || channels.isEmpty) {
+      return;
+    }
+    final rawEndpoint = (call.sseEndpoint ?? '').trim();
+    final endpoint = rawEndpoint.isEmpty
+        ? '/_aether/api/v1/subscribe'
+        : rawEndpoint;
+    final parsed = Uri.tryParse(endpoint);
+    Uri? resolved;
+    if (parsed != null && parsed.hasScheme) {
+      final s = parsed.scheme.toLowerCase();
+      if ((s == 'http' || s == 'https') && parsed.hasAuthority) {
+        resolved = parsed;
+      }
+    } else if (parsed != null) {
+      final base = baseUri;
+      if (base == null) {
+        if (cb.isNotEmpty) {
+          await _resolvePluginResult(
+            ClientPluginResult.error(
+              cb,
+              'No Aether server base URI is configured for a relative SSE endpoint',
+            ),
+            context: context,
+          );
+        }
+        return;
+      }
+      resolved = base.resolveUri(parsed);
+    }
+    if (resolved == null) {
+      if (cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(cb, 'Invalid SSE endpoint URL'),
+          context: context,
+        );
+      }
+      return;
+    }
+    final scheme = resolved.scheme.toLowerCase();
+    if (scheme != 'https' && !(scheme == 'http' && kDebugMode)) {
+      if (cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(
+            cb,
+            'SecurityError: Only https URLs may be subscribed to',
+          ),
+          context: context,
+        );
+      }
+      return;
+    }
+    if (!_isOutboundRpcAllowed(resolved.toString(), isTrusted: isTrusted)) {
+      if (cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(
+            cb,
+            'SecurityError: SSE subscription is blocked by RPC allowlist',
+          ),
+          context: context,
+        );
+      }
+      return;
+    }
+    final origin = Uri(
+      scheme: scheme,
+      host: resolved.host,
+      port: resolved.hasPort ? resolved.port : null,
+    );
+    final pathPart = resolved.path.isEmpty ? '/' : resolved.path;
+    final subscribePath = resolved.hasQuery
+        ? '$pathPart?${resolved.query}'
+        : pathPart;
+    final route = currentRoutePath.isNotEmpty ? currentRoutePath : '/index';
+
+    void onEvent(SseEvent ev) {
+      if (_disposed || cb.isEmpty || !_sseSubscriptions.containsKey(subId)) {
+        return;
+      }
+      final envelope = jsonEncode(<String, String>{
+        'kind': 'event',
+        'event': ev.event,
+        'data': ev.data,
+      });
+      unawaited(
+        _resolvePluginResult(
+          ClientPluginResult.http(cb, 200, envelope),
+          context: context,
+        ),
+      );
+    }
+
+    void onPushBatch(List<String> batch) {
+      if (!_disposed && !stateStore.isDisposed) {
+        stateStore.applyPushJsonBatch(
+          batch,
+          isTrusted: stateStore.isRouteTrusted,
+        );
+      }
+    }
+
+    void onError(String err) {
+      if (_disposed || cb.isEmpty || !_sseSubscriptions.containsKey(subId)) {
+        return;
+      }
+      final envelope = jsonEncode(<String, String>{
+        'kind': 'error',
+        'error': err,
+      });
+      unawaited(
+        _resolvePluginResult(
+          ClientPluginResult.http(cb, 200, envelope),
+          context: context,
+        ),
+      );
+    }
+
+    final factory = sseClientFactory;
+    final client = factory != null
+        ? factory(
+            baseUri: origin,
+            subscribePath: subscribePath,
+            route: route,
+            channels: channels,
+            onEvent: onEvent,
+            onPushStateJsonBatch: onPushBatch,
+            onError: onError,
+          )
+        : SseClient(
+            baseUri: origin,
+            subscribePath: subscribePath,
+            route: route,
+            channels: channels,
+            onEvent: onEvent,
+            onPushStateJsonBatch: onPushBatch,
+            onError: onError,
+          );
+    final previous = _sseSubscriptions.remove(subId);
+    if (previous != null) {
+      unawaited(previous.dispose());
+    }
+    _sseSubscriptions[subId] = client;
+    unawaited(client.connect());
+  }
+
+  void _handleSseUnsubscribePlugin(ClientPluginCall call) {
+    final subId = call.sseSubscriptionId ?? '';
+    if (subId.isEmpty) {
+      return;
+    }
+    final client = _sseSubscriptions.remove(subId);
+    if (client != null) {
+      unawaited(client.dispose());
     }
   }
 }

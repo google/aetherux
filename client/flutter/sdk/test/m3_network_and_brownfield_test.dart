@@ -803,4 +803,225 @@ void main() {
       expect(seenLfhs.last, isEmpty);
     });
   });
+
+  group('Aether.subscribe and SseClient dynamic channels', () {
+    HttpOverrides? previousHttpOverrides;
+
+    setUp(() {
+      previousHttpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+    });
+
+    tearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
+
+    Future<void> waitFor(
+      bool Function() predicate, {
+      Duration timeout = const Duration(seconds: 5),
+    }) async {
+      final deadline = DateTime.now().add(timeout);
+      while (!predicate()) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('Timed out waiting for condition');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 15));
+      }
+    }
+
+    test(
+      'SseClient supports dynamic subscribe/unsubscribe/close and onError',
+      () async {
+        final seenUris = <Uri>[];
+        final openResponses = <HttpResponse>[];
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() async {
+          for (final r in openResponses) {
+            try {
+              await r.close();
+            } on Object {}
+          }
+          await server.close(force: true);
+        });
+        server.listen((req) async {
+          seenUris.add(req.uri);
+          if (req.uri.path == '/forbidden') {
+            req.response.statusCode = HttpStatus.forbidden;
+            await req.response.close();
+            return;
+          }
+          req.response.statusCode = HttpStatus.ok;
+          req.response.headers.set(
+            HttpHeaders.contentTypeHeader,
+            'text/event-stream',
+          );
+          req.response.write(': ok\n\n');
+          await req.response.flush();
+          openResponses.add(req.response);
+        });
+
+        final base = Uri.parse('http://127.0.0.1:${server.port}');
+        final client = SseClient(
+          baseUri: base,
+          subscribePath: '/api/events?session=abc',
+          channels: const <String>[],
+          autoReconnect: false,
+        );
+        addTearDown(client.close);
+
+        await client.subscribe(const <String>['alpha']);
+        await waitFor(() => seenUris.length == 1);
+        expect(seenUris.last.path, '/api/events');
+        expect(seenUris.last.queryParameters['session'], 'abc');
+        expect(seenUris.last.queryParameters['channels'], 'alpha');
+
+        // Re-subscribing to the same channel does not reconnect.
+        await client.subscribe(const <String>['alpha']);
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        expect(seenUris, hasLength(1));
+
+        // Adding a channel reconnects with both.
+        await client.subscribe(const <String>['beta']);
+        await waitFor(() => seenUris.length == 2);
+        expect(seenUris.last.queryParameters['channels'], 'alpha,beta');
+
+        // Removing one channel reconnects with the remaining one.
+        await client.unsubscribe(const <String>['alpha']);
+        await waitFor(() => seenUris.length == 3);
+        expect(seenUris.last.queryParameters['channels'], 'beta');
+
+        // Removing the last channel disconnects cleanly.
+        await client.unsubscribe(const <String>['beta']);
+        expect(client.isRunning, isFalse);
+
+        await client.close();
+        expect(
+          () => client.subscribe(const <String>['late']),
+          throwsStateError,
+        );
+
+        // HTTP 403 surfaces via onError and does not reconnect.
+        final errors = <String>[];
+        final errClient = SseClient(
+          baseUri: base,
+          subscribePath: '/forbidden',
+          channels: const <String>['x'],
+          autoReconnect: true,
+          onError: errors.add,
+        );
+        addTearDown(errClient.close);
+        await errClient.connect();
+        await waitFor(() => errors.isNotEmpty);
+        expect(errors.first, contains('403'));
+      },
+    );
+
+    test(
+      'Boa Aether.subscribe/unsubscribe/dispose integrates end-to-end',
+      () async {
+        final seenUris = <Uri>[];
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((req) async {
+          seenUris.add(req.uri);
+          req.response.statusCode = HttpStatus.ok;
+          req.response.headers.set(
+            HttpHeaders.contentTypeHeader,
+            'text/event-stream',
+          );
+          req.response.write('event: connected\ndata: {"ok":true}\n\n');
+          req.response.write(
+            'event: state_delta\ndata: {"dynamic_state":{"sse_count":"9"}}\n\n',
+          );
+          await req.response.flush();
+          await req.response.close();
+        });
+
+        final controller = RuntimeController(isTrustedRoute: true);
+        addTearDown(controller.dispose);
+        controller.stateStore.setString('room', 'studio');
+        controller.actionDispatcher.baseUri = Uri.parse(
+          'http://127.0.0.1:${server.port}',
+        );
+
+        await controller.actionDispatcher.loadScriptModule('''
+        globalThis.__events = [];
+        globalThis.__unsub = Aether.subscribe(['\${room}'], {
+          endpoint: '/api/events?session=s1',
+          onConnected: function(info) { Aether.write('cb.connected', String(info.ok)); },
+          onEvent: function(ev) { globalThis.__events.push(ev.event); Aether.write('cb.events', globalThis.__events.join(',')); },
+          onStateDelta: function(d) { Aether.write('cb.delta', String(d.sse_count)); },
+          onError: function(err) { Aether.write('cb.err', err.message); },
+        });
+      ''');
+
+        await waitFor(
+          () =>
+              controller.stateStore.getString('cb.delta') == '9' &&
+              controller.stateStore.getString('sse_count') == '9',
+        );
+        expect(seenUris.first.path, '/api/events');
+        expect(seenUris.first.queryParameters['session'], 's1');
+        expect(seenUris.first.queryParameters['channels'], 'studio');
+        expect(controller.stateStore.getString('cb.connected'), 'true');
+        expect(
+          controller.stateStore.getString('cb.events'),
+          contains('state_delta'),
+        );
+        expect(controller.actionDispatcher.activeSseSubscriptionCount, 1);
+
+        await controller.actionDispatcher.loadScriptModule(
+          'globalThis.__unsub();',
+        );
+        expect(controller.actionDispatcher.activeSseSubscriptionCount, 0);
+
+        // dispose() closes any remaining active subscriptions.
+        await controller.actionDispatcher.loadScriptModule(
+          "Aether.subscribe('alpha', { endpoint: '/api/events' });",
+        );
+        expect(controller.actionDispatcher.activeSseSubscriptionCount, 1);
+        controller.dispose();
+        expect(controller.actionDispatcher.activeSseSubscriptionCount, 0);
+
+        // Relative endpoint without baseUri reports error via onError.
+        final noBase = RuntimeController(isTrustedRoute: true);
+        addTearDown(noBase.dispose);
+        await noBase.actionDispatcher.loadScriptModule('''
+        Aether.subscribe('ch', {
+          onError: function(err) { Aether.write('nb.err', err.message); },
+        });
+      ''');
+        expect(noBase.stateStore.getString('nb.err'), contains('base URI'));
+        expect(noBase.actionDispatcher.activeSseSubscriptionCount, 0);
+
+        // Untrusted route without sse allowlist drops subscribe; MCP guest also blocked.
+        final untrusted = RuntimeController(isTrustedRoute: false);
+        addTearDown(untrusted.dispose);
+        untrusted.actionDispatcher.baseUri = Uri.parse(
+          'http://127.0.0.1:${server.port}',
+        );
+        await untrusted.actionDispatcher.loadScriptModule(
+          "Aether.subscribe('secret');",
+          isTrusted: false,
+        );
+        expect(untrusted.actionDispatcher.activeSseSubscriptionCount, 0);
+        final guest = RuntimeController(
+          isTrustedRoute: true,
+          isMcpAppGuest: true,
+          guestNamespace: 'guest_sse',
+        );
+        addTearDown(guest.dispose);
+        guest.actionDispatcher.baseUri = Uri.parse(
+          'http://127.0.0.1:${server.port}',
+        );
+        await guest.actionDispatcher.loadScriptModule('''
+        Aether.subscribe('secret', {
+          onError: function(err) { Aether.write('g.err', err.message); },
+        });
+      ''');
+        expect(guest.actionDispatcher.activeSseSubscriptionCount, 0);
+        expect(guest.stateStore.getString('g.err'), contains('MCP App'));
+      },
+    );
+  });
 }

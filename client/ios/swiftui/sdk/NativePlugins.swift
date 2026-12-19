@@ -509,6 +509,8 @@ func pluginCallName(_ request: ClientPluginCall.OneOf_Request) -> String {
   case .filePicker: return "device.showFilePicker"
   case .nodeMethod: return "node"
   case .setLocale: return "i18n.setLocale"
+  case .sseSubscribe: return "sse.subscribe"
+  case .sseUnsubscribe: return "sse.unsubscribe"
   }
 }
 
@@ -735,6 +737,83 @@ public func dispatchNativePluginCall(
     cmd.setLocaleParams = req
     route(cmd)
     resolve(success: true, ["status": "ok"])
+
+  case .sseSubscribe(let req):
+    let subId = req.subscriptionID.isEmpty ? callbackId : req.subscriptionID
+    let channels = req.channels
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+    guard !subId.isEmpty, !channels.isEmpty else { return }
+    if McpAppGuestRegistry.shared.isGuest(store) {
+      logger.error("[Security] SSE subscribe is blocked for MCP App guests")
+      reject("SecurityError: SSE subscription is blocked for MCP App guests")
+      return
+    }
+    let rawEndpoint = req.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+    let endpoint = rawEndpoint.isEmpty ? "/_aether/api/v1/subscribe" : rawEndpoint
+    guard let url = RuntimeEnv.shared.resolve(endpoint),
+      let scheme = url.scheme?.lowercased(),
+      NormalizedRoute.webSchemes.contains(scheme)
+    else {
+      reject("Invalid SSE endpoint URL")
+      return
+    }
+    let policy = ScriptFetchPolicy(
+      trust: trust, initialScheme: scheme, isMcpGuest: false, stateStore: store)
+    if let reason = policy.denialReason(for: url) {
+      logger.error("[Security] SSE subscribe blocked: \(reason, privacy: .public)")
+      reject(reason)
+      return
+    }
+    guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: true),
+      let host = comps.host
+    else {
+      reject("Invalid SSE endpoint URL")
+      return
+    }
+    var originComps = URLComponents()
+    originComps.scheme = scheme
+    originComps.host = host
+    originComps.port = comps.port
+    guard let baseUrl = originComps.url else {
+      reject("Invalid SSE endpoint URL")
+      return
+    }
+    let pathPart = comps.percentEncodedPath.isEmpty ? "/" : comps.percentEncodedPath
+    let subscribePath: String
+    if let q = comps.percentEncodedQuery, !q.isEmpty {
+      subscribePath = "\(pathPart)?\(q)"
+    } else {
+      subscribePath = pathPart
+    }
+    let observableStore = ObservableStateStore(coreStore: store)
+    let client = SseClient(
+      baseUrl: baseUrl,
+      stateStore: observableStore,
+      sessionConfiguration: SseSubscriptionRegistry.shared.sessionConfiguration,
+      subscribePath: subscribePath)
+    @Sendable func resolveSse(_ envelope: String) {
+      guard !callbackId.isEmpty else { return }
+      var next = context
+      next.chainDepth = 0
+      let res = ClientPluginResult(
+        callbackID: callbackId, payload: .http(status: 200, body: envelope))
+      resolvePluginResult(next, res)
+    }
+    client.onEvent = { name, json in
+      let rawData = jsonObjectLiteral(json)
+      resolveSse(jsonObjectLiteral(["kind": "event", "event": name, "data": rawData]))
+    }
+    client.onError = { message in
+      resolveSse(jsonObjectLiteral(["kind": "error", "error": message]))
+    }
+    SseSubscriptionRegistry.shared.register(store: store, subscriptionId: subId, client: client)
+    client.subscribe(channels: channels)
+
+  case .sseUnsubscribe(let req):
+    if !req.subscriptionID.isEmpty {
+      SseSubscriptionRegistry.shared.remove(store: store, subscriptionId: req.subscriptionID)
+    }
 
   case .filePicker(let req):
     if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
@@ -1164,6 +1243,22 @@ private func legacyPluginRequest(
     req.body = options["body"] as? String ?? ""
     return .request(.httpFetch(req))
 
+  case "sse":
+    switch method {
+    case "subscribe":
+      var req = ClientPluginCall.SseSubscribeRequest()
+      req.subscriptionID = params["subscriptionId"] as? String ?? ""
+      req.channels = (params["channels"] as? [Any])?.compactMap { $0 as? String } ?? []
+      req.endpoint = params["endpoint"] as? String ?? ""
+      return .request(.sseSubscribe(req))
+    case "unsubscribe":
+      var req = ClientPluginCall.SseUnsubscribeRequest()
+      req.subscriptionID = params["subscriptionId"] as? String ?? ""
+      return .request(.sseUnsubscribe(req))
+    default:
+      return unsupportedMethod
+    }
+
   default:
     return .invalid("Unsupported plugin \(plugin)")
   }
@@ -1207,5 +1302,81 @@ public func dispatchNativePluginCall(
   case .invalid(let message):
     resolvePluginCallback(
       context, callbackId: callbackId, success: false, resultJson: jsonErrorPayload(message))
+  }
+}
+
+/// Tracks script-owned `Aether.subscribe()` `SseClient` instances keyed by owning `StateStore`.
+/// Cleared automatically when `RouteTrustRegistry.shared.unregister(_:)` runs for a store.
+public final class SseSubscriptionRegistry: @unchecked Sendable {
+  public static let shared = SseSubscriptionRegistry()
+  private let lock = NSLock()
+  private let entries = NSMapTable<StateStore, SubscriptionBox>.weakToStrongObjects()
+  private var _sessionConfiguration: URLSessionConfiguration = .default
+
+  private final class SubscriptionBox {
+    var clients: [String: SseClient] = [:]
+  }
+
+  internal var sessionConfiguration: URLSessionConfiguration {
+    get {
+      lock.lock()
+      defer { lock.unlock() }
+      return _sessionConfiguration
+    }
+    set {
+      lock.lock()
+      defer { lock.unlock() }
+      _sessionConfiguration = newValue
+    }
+  }
+
+  private func closeClient(_ client: SseClient) {
+    client.onEvent = nil
+    client.onError = nil
+    client.close()
+  }
+
+  func register(store: StateStore, subscriptionId: String, client: SseClient) {
+    lock.lock()
+    let box = entries.object(forKey: store) ?? SubscriptionBox()
+    let previous = box.clients.updateValue(client, forKey: subscriptionId)
+    entries.setObject(box, forKey: store)
+    lock.unlock()
+    if let previous { closeClient(previous) }
+  }
+
+  @discardableResult
+  public func remove(store: StateStore, subscriptionId: String) -> Bool {
+    lock.lock()
+    guard let box = entries.object(forKey: store) else {
+      lock.unlock()
+      return false
+    }
+    let removed = box.clients.removeValue(forKey: subscriptionId)
+    if box.clients.isEmpty {
+      entries.removeObject(forKey: store)
+    }
+    lock.unlock()
+    if let removed {
+      closeClient(removed)
+      return true
+    }
+    return false
+  }
+
+  public func closeAll(for store: StateStore) {
+    lock.lock()
+    let clients = entries.object(forKey: store).map { Array($0.clients.values) } ?? []
+    entries.removeObject(forKey: store)
+    lock.unlock()
+    for client in clients {
+      closeClient(client)
+    }
+  }
+
+  public func activeCount(for store: StateStore) -> Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return entries.object(forKey: store)?.clients.count ?? 0
   }
 }

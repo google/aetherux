@@ -440,6 +440,112 @@ fn test_fetch_callback_execution() {
 
 #[test]
 #[cfg(feature = "boa_scripting")]
+fn test_sse_subscribe_and_unsubscribe_lifecycle() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    BoaRuntime::reset_context();
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+
+    let script = r#"
+        globalThis.__events = [];
+        globalThis.__unsub = Aether.subscribe(['studio', 'dev'], {
+            endpoint: '/api/events',
+            onConnected: (info) => { Aether.write('sse_connected', String(info.ok || info.transport)); },
+            onEvent: (ev) => { globalThis.__events.push(ev.event); Aether.write('sse_events', globalThis.__events.join(',')); },
+            onStateDelta: (d) => { Aether.write('sse_delta', String(d.count || '')); },
+            onError: (err) => { Aether.write('sse_err', err.message); },
+        });
+    "#;
+
+    let bytes = engine.evaluate_script(script.to_string(), "system".to_string());
+    let resp = layout_proto::ScriptExecutionResponse::parse(&bytes).unwrap();
+    let calls = resp.plugin_calls();
+    assert_eq!(calls.len(), 1);
+    let call = calls.get(0).unwrap();
+    assert_eq!(crate::boa_runtime::plugin_call_capability(&call.to_owned()), ("sse", "subscribe"));
+    let cb_id = call.callback_id().to_string();
+    assert!(cb_id.starts_with("sse_"));
+    assert!(call.has_sse_subscribe());
+    let sub = call.sse_subscribe();
+    assert_eq!(sub.subscription_id(), cb_id.as_str());
+    assert_eq!(sub.endpoint(), "/api/events");
+    let chs: Vec<&str> = sub.channels().iter().map(|c| c.to_str().unwrap_or("")).collect();
+    assert_eq!(chs, vec!["studio", "dev"]);
+
+    let deliver = |body: &str| {
+        let mut http = layout_proto::HttpFetchResponse::new();
+        http.set_status(200);
+        http.set_body(body);
+        let mut pr = layout_proto::PluginResult::new();
+        pr.set_callback_id(cb_id.clone());
+        pr.set_http(http);
+        engine.resolve_plugin_result(pr.serialize().unwrap());
+    };
+
+    // Callback must persist across multiple SSE frames.
+    deliver(r#"{"kind":"event","event":"connected","data":"{\"ok\":true}"}"#);
+    deliver(r#"{"kind":"event","event":"state_delta","data":"{\"dynamic_state\":{\"count\":42}}"}"#);
+    deliver(r#"{"kind":"error","error":"boom"}"#);
+    assert_eq!(store.get_state("sse_connected".to_string()), Some("true".to_string()));
+    assert_eq!(store.get_state("sse_events".to_string()), Some("connected,state_delta".to_string()));
+    assert_eq!(store.get_state("sse_delta".to_string()), Some("42".to_string()));
+    assert_eq!(store.get_state("sse_err".to_string()), Some("boom".to_string()));
+
+    // Unsubscribe emits SseUnsubscribe and suppresses subsequent frames.
+    let unsub_bytes = engine.evaluate_script("globalThis.__unsub();".to_string(), "system".to_string());
+    let unsub_resp = layout_proto::ScriptExecutionResponse::parse(&unsub_bytes).unwrap();
+    assert_eq!(unsub_resp.plugin_calls().len(), 1);
+    let ucall = unsub_resp.plugin_calls().get(0).unwrap();
+    assert_eq!(
+        crate::boa_runtime::plugin_call_capability(&ucall.to_owned()),
+        ("sse", "unsubscribe")
+    );
+    assert_eq!(ucall.sse_unsubscribe().subscription_id(), cb_id.as_str());
+
+    deliver(r#"{"kind":"event","event":"late","data":"{}"}"#);
+    assert_eq!(store.get_state("sse_events".to_string()), Some("connected,state_delta".to_string()));
+
+    // Unsubscribe by channel key & unsubscribeAll.
+    let bytes2 = engine.evaluate_script(
+        "Aether.subscribe(['b', 'a']); Aether.subscribe('c'); Aether.unsubscribe('a,b'); Aether.unsubscribeAll();".to_string(),
+        "system".to_string(),
+    );
+    let resp2 = layout_proto::ScriptExecutionResponse::parse(&bytes2).unwrap();
+    assert_eq!(resp2.plugin_calls().len(), 4);
+    assert!(resp2.plugin_calls().get(0).unwrap().has_sse_subscribe());
+    assert!(resp2.plugin_calls().get(1).unwrap().has_sse_subscribe());
+    assert!(resp2.plugin_calls().get(2).unwrap().has_sse_unsubscribe());
+    assert!(resp2.plugin_calls().get(3).unwrap().has_sse_unsubscribe());
+
+    // Untrusted route without `sse` in allowed_rpc drops `sse.subscribe`.
+    let (_, denied_calls) = BoaRuntime::execute_sandboxed_collect(
+        "Aether.subscribe('secret'); 'ok'",
+        store.clone(),
+        None,
+        "sse-untrusted".to_string(),
+        false,
+        &[],
+    )
+    .expect("untrusted sse script");
+    assert!(denied_calls.is_empty());
+
+    // Untrusted route WITH `sse.subscribe` in allowed_rpc can subscribe and unsubscribe.
+    let (_, allowed_calls) = BoaRuntime::execute_sandboxed_collect(
+        "const u = Aether.subscribe('public'); u(); 'ok'",
+        store,
+        None,
+        "sse-untrusted-allowed".to_string(),
+        false,
+        &["sse.subscribe".to_string()],
+    )
+    .expect("untrusted allowed sse script");
+    assert_eq!(allowed_calls.len(), 2);
+    assert!(allowed_calls[0].has_sse_subscribe());
+    assert!(allowed_calls[1].has_sse_unsubscribe());
+}
+
+#[test]
+#[cfg(feature = "boa_scripting")]
 fn test_boa_global_persistence() {
     let _worker = crate::boa_runtime::script_worker_guard();
     BoaRuntime::reset_context();

@@ -848,6 +848,20 @@ pub fn write_plugin_call(buf: &mut Vec<u8>, call: lp::PluginCallView<'_>) {
             write_byte(buf, 20);
             write_set_locale_params(buf, sl);
         }
+        RequestOneof::SseSubscribe(sub) => {
+            write_byte(buf, 21);
+            write_str(buf, sub.subscription_id().as_bytes());
+            let channels = sub.channels();
+            write_i32(buf, channels.len() as i32);
+            for ch in channels.iter() {
+                write_str(buf, ch.as_bytes());
+            }
+            write_str(buf, sub.endpoint().as_bytes());
+        }
+        RequestOneof::SseUnsubscribe(unsub) => {
+            write_byte(buf, 22);
+            write_str(buf, unsub.subscription_id().as_bytes());
+        }
         _ => write_byte(buf, 0),
     }
 }

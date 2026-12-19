@@ -285,6 +285,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
   static let stableConnectionInterval: TimeInterval = 10
 
   private let baseUrl: URL
+  private let subscribePath: String
   private let stateStore: ObservableStateStore
   private let onLayoutUpdate: ((Data) -> Void)?
   private let logger = RuntimeEnv.shared.logger
@@ -296,6 +297,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
   private let hookLock = NSLock()
   private var onEventHook: ((_ name: String, _ json: [String: Any]) -> Void)?
   private var onReloadRequestedHook: (() -> Void)?
+  private var onErrorHook: (@Sendable (String) -> Void)?
   private var clientVersionValue = SseClient.defaultClientVersion
   private var allowsPlainHTTPValue = false
 
@@ -369,6 +371,20 @@ public final class SseClient: NSObject, @unchecked Sendable {
     }
   }
 
+  /// Fired on the main queue when a stream response is rejected or the connection fails.
+  public var onError: (@Sendable (String) -> Void)? {
+    get {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      return onErrorHook
+    }
+    set {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      onErrorHook = newValue
+    }
+  }
+
   // Everything below is only touched on `queue`.
   private var activeChannels = Set<String>()
   /// Set by `connect(channel:)`: subscribe with the singular `channel` query parameter (or none
@@ -431,11 +447,13 @@ public final class SseClient: NSObject, @unchecked Sendable {
     baseUrl: URL,
     stateStore: ObservableStateStore,
     onLayoutUpdate: ((Data) -> Void)? = nil,
-    sessionConfiguration: URLSessionConfiguration = .default
+    sessionConfiguration: URLSessionConfiguration = .default,
+    subscribePath: String = "/_aether/api/v1/subscribe"
   ) {
     self.init(
       baseUrl: baseUrl, stateStore: stateStore, onLayoutUpdate: onLayoutUpdate,
-      sessionConfiguration: sessionConfiguration, backoffBase: SseClient.minBackoff)
+      sessionConfiguration: sessionConfiguration, backoffBase: SseClient.minBackoff,
+      subscribePath: subscribePath)
   }
 
   internal init(
@@ -444,9 +462,11 @@ public final class SseClient: NSObject, @unchecked Sendable {
     onLayoutUpdate: ((Data) -> Void)?,
     sessionConfiguration: URLSessionConfiguration,
     backoffBase: TimeInterval,
-    coalesceInterval: TimeInterval = SseClient.defaultCoalesceInterval
+    coalesceInterval: TimeInterval = SseClient.defaultCoalesceInterval,
+    subscribePath: String = "/_aether/api/v1/subscribe"
   ) {
     self.baseUrl = baseUrl
+    self.subscribePath = subscribePath
     self.stateStore = stateStore
     self.onLayoutUpdate = onLayoutUpdate
     self.sessionConfiguration = sessionConfiguration
@@ -707,16 +727,33 @@ public final class SseClient: NSObject, @unchecked Sendable {
 
     guard hasSubscriptionLocked else { return }
     guard isSchemeAllowed(baseUrl) else {
+      let scheme = self.baseUrl.scheme ?? "<none>"
       logger.error(
-        "SseClient refusing to connect: scheme of \(self.baseUrl.scheme ?? "<none>", privacy: .public) is not permitted"
+        "SseClient refusing to connect: scheme of \(scheme, privacy: .public) is not permitted"
       )
+      if let hook = onError {
+        DispatchQueue.main.async { hook("SecurityError: scheme of \(scheme) is not permitted") }
+      }
       return
     }
 
-    var components = URLComponents(
-      url: baseUrl.appendingPathComponent("_aether/api/v1/subscribe"),
-      resolvingAgainstBaseURL: true)
-    var queryItems: [URLQueryItem] = []
+    let cleanPath = subscribePath.trimmingCharacters(in: .whitespacesAndNewlines)
+    let rawPath = cleanPath.isEmpty ? "_aether/api/v1/subscribe" : cleanPath
+    let qIndex = rawPath.firstIndex(of: "?")
+    let pathPart = String(qIndex.map { rawPath[..<$0] } ?? rawPath[...])
+      .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    let queryPart = qIndex.map { String(rawPath[rawPath.index(after: $0)...]) }
+    let baseWithPath = pathPart.isEmpty ? baseUrl : baseUrl.appendingPathComponent(pathPart)
+    let targetUrl: URL
+    if let queryPart, !queryPart.isEmpty,
+      let withQuery = URL(string: baseWithPath.absoluteString + "?" + queryPart)
+    {
+      targetUrl = withQuery
+    } else {
+      targetUrl = baseWithPath
+    }
+    var components = URLComponents(url: targetUrl, resolvingAgainstBaseURL: true)
+    var queryItems: [URLQueryItem] = components?.queryItems ?? []
     if singleChannelMode {
       if let channel = singleChannel.map({ interpolateChannel($0) }) {
         queryItems.append(URLQueryItem(name: "channel", value: channel))
@@ -812,8 +849,12 @@ public final class SseClient: NSObject, @unchecked Sendable {
     }
     if let http = response as? HTTPURLResponse {
       guard (200..<300).contains(http.statusCode) else {
-        logger.error("SseClient rejected stream: HTTP \(http.statusCode, privacy: .public)")
+        let code = http.statusCode
+        logger.error("SseClient rejected stream: HTTP \(code, privacy: .public)")
         rejectedCurrentResponse = true
+        if let hook = onError {
+          DispatchQueue.main.async { hook("SSE subscribe rejected with HTTP \(code)") }
+        }
         completionHandler(.cancel)
         return
       }
@@ -824,6 +865,11 @@ public final class SseClient: NSObject, @unchecked Sendable {
           "SseClient rejected stream: Content-Type \(contentType, privacy: .public) is not text/event-stream"
         )
         rejectedCurrentResponse = true
+        if let hook = onError {
+          DispatchQueue.main.async {
+            hook("SSE subscribe rejected: Content-Type \(contentType) is not text/event-stream")
+          }
+        }
         completionHandler(.cancel)
         return
       }
@@ -870,8 +916,11 @@ public final class SseClient: NSObject, @unchecked Sendable {
       logger.info("SseClient stream rejected; scheduling reconnect")
     } else if let error = error {
       hadConnectionError = true
-      logger.info(
-        "SseClient stream ended with error: \(error.localizedDescription, privacy: .public)")
+      let message = error.localizedDescription
+      logger.info("SseClient stream ended with error: \(message, privacy: .public)")
+      if let hook = onError {
+        DispatchQueue.main.async { hook(message) }
+      }
     } else {
       logger.info("SseClient stream ended; scheduling reconnect")
     }

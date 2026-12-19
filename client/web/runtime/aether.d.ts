@@ -1989,14 +1989,18 @@ declare module 'aether' {
     overlays?: OverlaysAPI;
     /** Web only. */
     entities?: EntityStoreAPI;
-    /** Web only. Server-sent-event subscription; returns an unsubscribe fn. */
+    /**
+     * Server-sent-event subscription; returns an unsubscribe fn.
+     * Supports `endpoint`, `onConnected`, `onStateDelta`, `onLayoutResponse`,
+     * `onEvent` (native runtimes), and `onError` in `options`.
+     */
     subscribe?(
       channels: string | string[],
       options?: Record<string, any>,
     ): () => void;
-    /** Web only. */
+    /** Unsubscribes an active SSE subscription by id or channel key. */
     unsubscribe?(subscriptionKey: string): void;
-    /** Web only. */
+    /** Unsubscribes all active SSE subscriptions owned by this realm. */
     unsubscribeAll?(): void;
 
     /** Web only. Design tokens resolved for the active theme. */
