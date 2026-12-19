@@ -340,7 +340,11 @@ class AetherHostCommandTest : AetherHostTestBase() {
       composeTestRule.onNode(hasText("Core Architecture")).performClick()
       composeTestRule.waitUntil(15_000) {
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        viewportState.currentRoute == "/docs/architecture"
+        viewportState.currentRoute == "/docs/architecture" &&
+          composeTestRule
+            .onAllNodes(hasText("Arrived at Architecture"))
+            .fetchSemanticsNodes()
+            .isNotEmpty()
       }
       composeTestRule.waitForIdle()
 
@@ -515,15 +519,23 @@ class AetherHostCommandTest : AetherHostTestBase() {
         ),
       )
 
+      var activePath = "/home"
       composeTestRule.setContent {
-        AetherHost(viewportState = viewportState, stateStore = stateStore, activePath = "/home")
+        AetherHost(
+          viewportState = viewportState,
+          stateStore = stateStore,
+          activePath = "/home",
+          onActivePathChanged = { activePath = it },
+        )
       }
       composeTestRule.waitForIdle()
 
       composeTestRule.onNode(hasText("Open Untrusted")).performClick()
       composeTestRule.waitUntil(15_000) {
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        viewportState.currentRoute == "/untrusted_alert"
+        viewportState.currentRoute == "/untrusted_alert" &&
+          activePath == "/untrusted_alert" &&
+          composeTestRule.onAllNodes(hasText("Show Alert")).fetchSemanticsNodes().isNotEmpty()
       }
       composeTestRule.waitForIdle()
 

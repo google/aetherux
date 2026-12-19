@@ -289,6 +289,7 @@ fun AetherHost(
   suspend fun applyLayoutAndDeriveAsync(
     layoutBytes: ByteArray,
     trust: AetherHostState.RouteTrust? = null,
+    onPublishOnMain: () -> Unit = {},
   ) {
     withContext(Dispatchers.IO) {
       // 0. Hold the mount until the styles and tokens the layout names are active (a static
@@ -329,6 +330,7 @@ fun AetherHost(
           }
           throw t
         }
+        var committed = false
         try {
           if (trust != null) {
             viewportState.currentLayoutBytes = layoutBytes
@@ -347,8 +349,19 @@ fun AetherHost(
           if (viewportState.lifecycleHasScopes()) {
             withContext(jsDispatcher) { lifecycle.settle() }
           }
+          committed = true
         } finally {
-          viewportState.onGenerationChanged()
+          // Publish `layoutVersion` and any `navigationStack` update in the same main-thread turn
+          // while holding `stateApplyMutex`. Running `onGenerationChanged()` on `Dispatchers.IO`
+          // before resuming to mutate `navigationStack` lets Compose mount a torn intermediate
+          // frame (e.g. rendering in the empty-stack branch right before remounting inside
+          // `SharedTransitionLayout`).
+          withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main.immediate) {
+            viewportState.onGenerationChanged()
+            if (committed && viewportState.getRawHandleOrZero() != 0L) {
+              onPublishOnMain()
+            }
+          }
         }
 
         // 3. Poll and apply initial derived state changes. Only the keys cross: the native tree
@@ -617,28 +630,30 @@ fun AetherHost(
               retainedFrames.add(outgoing)
             }
           }
-          applyLayoutAndDeriveAsync(cmd.layoutBytes, trust)
-          val rootId = viewportState.getRootNodeId()
-          if (rootId != null) {
-            val title = viewportState.getTitle()
-            navigationListener?.onTitleChanged(title)
-            lastNavDirection = NavDirection.REPLACE
-            val newFrame =
-              ScreenFrame(cmd.path, rootId, cmd.transition).apply {
-                layoutBytes = cmd.layoutBytes
-                this.trust = viewportState.routeTrust()
+          var replacedTitle: String? = null
+          applyLayoutAndDeriveAsync(cmd.layoutBytes, trust) {
+            val rootId = viewportState.getRootNodeId()
+            if (rootId != null) {
+              replacedTitle = viewportState.getTitle()
+              lastNavDirection = NavDirection.REPLACE
+              val newFrame =
+                ScreenFrame(cmd.path, rootId, cmd.transition).apply {
+                  layoutBytes = cmd.layoutBytes
+                  this.trust = viewportState.routeTrust()
+                }
+              if (outgoing != null && outgoing == newFrame) {
+                outgoing.releaseRetained()
+                retainedFrames.remove(outgoing)
               }
-            if (outgoing != null && outgoing == newFrame) {
-              outgoing.releaseRetained()
-              retainedFrames.remove(outgoing)
+              navigationStack.clear()
+              navigationStack.add(newFrame)
+            } else {
+              outgoing?.releaseRetained()
+              if (outgoing != null) retainedFrames.remove(outgoing)
+              Log.w("ReplaceScreen failed: layout has no root node")
             }
-            navigationStack.clear()
-            navigationStack.add(newFrame)
-          } else {
-            outgoing?.releaseRetained()
-            if (outgoing != null) retainedFrames.remove(outgoing)
-            Log.w("ReplaceScreen failed: layout has no root node")
           }
+          replacedTitle?.let { navigationListener?.onTitleChanged(it) }
         } catch (e: Exception) {
           outgoing?.releaseRetained()
           if (outgoing != null) retainedFrames.remove(outgoing)
@@ -670,23 +685,25 @@ fun AetherHost(
               retainedFrames.add(outgoing)
             }
           }
-          applyLayoutAndDeriveAsync(cmd.layoutBytes, trust)
-          val rootId = viewportState.getRootNodeId()
-          if (rootId != null) {
-            val title = viewportState.getTitle()
-            navigationListener?.onTitleChanged(title)
-            lastNavDirection = NavDirection.FORWARD
-            val newFrame =
-              ScreenFrame(cmd.path, rootId, cmd.transition).apply {
-                layoutBytes = cmd.layoutBytes
-                this.trust = viewportState.routeTrust()
-              }
-            navigationStack.add(newFrame)
-          } else {
-            outgoing?.releaseRetained()
-            if (outgoing != null) retainedFrames.remove(outgoing)
-            Log.w("PushScreen failed: layout has no root node")
+          var pushedTitle: String? = null
+          applyLayoutAndDeriveAsync(cmd.layoutBytes, trust) {
+            val rootId = viewportState.getRootNodeId()
+            if (rootId != null) {
+              pushedTitle = viewportState.getTitle()
+              lastNavDirection = NavDirection.FORWARD
+              val newFrame =
+                ScreenFrame(cmd.path, rootId, cmd.transition).apply {
+                  layoutBytes = cmd.layoutBytes
+                  this.trust = viewportState.routeTrust()
+                }
+              navigationStack.add(newFrame)
+            } else {
+              outgoing?.releaseRetained()
+              if (outgoing != null) retainedFrames.remove(outgoing)
+              Log.w("PushScreen failed: layout has no root node")
+            }
           }
+          pushedTitle?.let { navigationListener?.onTitleChanged(it) }
         } catch (e: Exception) {
           outgoing?.releaseRetained()
           if (outgoing != null) retainedFrames.remove(outgoing)
@@ -707,21 +724,31 @@ fun AetherHost(
             retainedFrames.remove(restored)
           }
           val restoredBytes = restored?.layoutBytes
+          var poppedRemoved = false
           if (restoredBytes != null && restoredBytes.isNotEmpty()) {
             try {
+              var restoredTitle: String? = null
               applyLayoutAndDeriveAsync(
                 restoredBytes,
                 restored?.trust
                   ?: AetherHostState.RouteTrust(false, emptyList(), restored?.path ?: ""),
-              )
-              val title = viewportState.getTitle()
-              navigationListener?.onTitleChanged(title)
+              ) {
+                restoredTitle = viewportState.getTitle()
+                lastNavDirection = NavDirection.BACKWARD
+                if (navigationStack.isNotEmpty()) {
+                  navigationStack.removeAt(navigationStack.size - 1)
+                  poppedRemoved = true
+                }
+              }
+              restoredTitle?.let { navigationListener?.onTitleChanged(it) }
             } catch (e: Exception) {
               Log.e("Failed to restore underlying screen on PopScreen", e)
             }
           }
-          lastNavDirection = NavDirection.BACKWARD
-          navigationStack.removeAt(navigationStack.size - 1)
+          if (!poppedRemoved && navigationStack.isNotEmpty()) {
+            lastNavDirection = NavDirection.BACKWARD
+            navigationStack.removeAt(navigationStack.size - 1)
+          }
         }
       }
       is ShellNavigationCommand.ReloadScreen -> {
