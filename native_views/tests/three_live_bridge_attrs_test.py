@@ -247,6 +247,12 @@ class ThreeLiveBridgeTest(unittest.TestCase):
       with self.subTest(attr=attr):
         self.assertIn(prop, props)
 
+  def test_meshopt_vendor_and_wasm_csp_declared(self):
+    web = self.manifest["web"]
+    self.assertIn("three-live-meshopt.min.js", web["vendor"])
+    self.assertIn("'wasm-unsafe-eval'", web["csp"]["script-src"])
+    self.assertNotIn("'unsafe-eval'", web["csp"]["script-src"])
+
 
 if __name__ == "__main__":
   unittest.main()

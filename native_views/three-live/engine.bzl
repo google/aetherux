@@ -65,6 +65,7 @@ THREE_LIVE_WEB_PLUGINS = {
     "three-live-edits.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_edits_min",
     "three-live-layers.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_layers_min",
     "three-live-lighting.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_lighting_min",
+    "three-live-meshopt.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_meshopt_min",
     "three-live-mirrors.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_mirrors_min",
     "three-live-procedural.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_procedural_min",
     "three-live-sim.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_sim_min",

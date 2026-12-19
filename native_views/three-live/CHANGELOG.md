@@ -20,7 +20,13 @@
     `onEditResult`, and extended `onMeshClick` with world-space `hitX`, `hitY`,
     `hitZ` across Web, Android, and iOS.
 *   Web: added on-demand loading for `three-live-walkthrough.min.js`,
-    `three-live-layers.min.js`, and `three-live-edits.min.js`.
+    `three-live-layers.min.js`, `three-live-edits.min.js`, and
+    `three-live-meshopt.min.js` (when `src`/`sceneSrc` is set/bound or for
+    `glbBase64`/`glbUrl` edits).
+*   Web: staged `three-live-meshopt.min.js`, declared `'wasm-unsafe-eval'` in
+    `web.csp.script-src` (emitted by SSR only on pages rendering a native view
+    that declares it), and converted `onCameraChange` `theta`/`phi` from radians
+    to whole degrees (`theta` 0..359) to match Android/iOS.
 
 ## 2.0.0 - 2026-12-18
 

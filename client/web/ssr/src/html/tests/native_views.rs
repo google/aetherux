@@ -376,3 +376,29 @@ fn capability_policy_allows_scripts_and_strips_sensitive_props_bindings_and_even
     assert!(trusted.contains(r#"data-gemini-live-url="wss://evil.example/live""#), "{trusted}");
     assert!(!trusted.contains(r#"ae-on-transcript="""#), "{trusted}");
 }
+
+#[test]
+fn native_view_schema_only_honors_exact_wasm_unsafe_eval_token() {
+    let wasm = crate::native_views::NativeViewSchema::from_manifest(&serde_json::json!({
+        "name": "@test/wasm",
+        "web": {"csp": {"script-src": ["'wasm-unsafe-eval'", "'unsafe-eval'"]}}
+    }))
+    .expect("schema");
+    assert!(wasm.wasm_unsafe_eval);
+
+    let unsafe_only = crate::native_views::NativeViewSchema::from_manifest(&serde_json::json!({
+        "name": "@test/unsafe",
+        "web": {"csp": {"script-src": ["'unsafe-eval'", "'unsafe-inline'", "wasm-unsafe-eval", "*"]}}
+    }))
+    .expect("schema");
+    assert!(!unsafe_only.wasm_unsafe_eval);
+
+    let plain = crate::native_views::NativeViewSchema::from_manifest(&serde_json::json!({
+        "name": "@test/plain"
+    }))
+    .expect("schema");
+    assert!(!plain.wasm_unsafe_eval);
+
+    let three_live = crate::native_views::native_view_schema("ThreeLive").expect("ThreeLive");
+    assert!(three_live.wasm_unsafe_eval);
+}

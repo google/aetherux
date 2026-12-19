@@ -1149,8 +1149,20 @@ fn build_aether_html_chunks_from_artifacts_impl(
         } else {
             None
         };
+        let needs_wasm_unsafe_eval = artifacts.required_components.iter().any(|comp| {
+            crate::native_views::native_view_schema(comp)
+                .is_some_and(|schema| schema.wasm_unsafe_eval)
+        });
+        let script_origins: std::borrow::Cow<'_, [String]> = if needs_wasm_unsafe_eval {
+            let mut v = Vec::with_capacity(import_map_origins.len() + 1);
+            v.push("'wasm-unsafe-eval'".to_string());
+            v.extend_from_slice(import_map_origins);
+            std::borrow::Cow::Owned(v)
+        } else {
+            std::borrow::Cow::Borrowed(import_map_origins)
+        };
         let mut policy = crate::csp::policy_from_sources_with_self_origin(
-            import_map_origins,
+            &script_origins,
             &csp_hashes,
             None,
             self_origin.as_deref(),

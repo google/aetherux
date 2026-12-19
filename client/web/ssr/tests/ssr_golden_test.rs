@@ -809,7 +809,7 @@ fn script_inline_strategies_match_their_goldens() {
 /// every other script must be a same-origin file. Markup no hash can allow --
 /// inline event handlers, `javascript:` URLs -- must never be emitted, script
 /// URLs must be same-origin, and inline scripts must not evaluate text.
-fn assert_csp_clean(label: &str, html: &str) {
+fn assert_csp_clean(label: &str, html: &str, required_components: &[String]) {
     let violations = aether_web_ssr::csp::inline_code_violations(html);
     assert!(violations.is_empty(), "{label}: markup a hash-based CSP cannot allow: {violations:?}");
     for script in aether_web_ssr::csp::inline_scripts(html) {
@@ -862,7 +862,20 @@ fn assert_csp_clean(label: &str, html: &str) {
             "{label}: {origin} missing from {policy}"
         );
     }
-    assert!(!policy.contains("unsafe") && !policy.contains("strict-dynamic"), "{label}: {policy}");
+    let csp_tokens: std::collections::HashSet<&str> = policy
+        .split(|c: char| c.is_whitespace() || c == ';')
+        .filter(|t| !t.is_empty())
+        .collect();
+    for banned in ["'unsafe-inline'", "'unsafe-eval'", "'strict-dynamic'"] {
+        assert!(!csp_tokens.contains(banned), "{label}: {policy}");
+    }
+    let allows_wasm = required_components.iter().any(|c| {
+        aether_web_ssr::native_views::native_view_schema(c).is_some_and(|s| s.wasm_unsafe_eval)
+    });
+    assert!(
+        allows_wasm || !csp_tokens.contains("'wasm-unsafe-eval'"),
+        "{label}: unexpected 'wasm-unsafe-eval' in {policy}"
+    );
 }
 
 #[test]
@@ -874,7 +887,11 @@ fn every_golden_page_is_csp_clean() {
             (ScriptInlineStrategy::Always, Some("warm")),
             (ScriptInlineStrategy::Never, Some("warm")),
         ] {
-            assert_csp_clean(&route.label(), &raw_page(&art, client, strategy));
+            assert_csp_clean(
+                &route.label(),
+                &raw_page(&art, client, strategy),
+                &art.required_components,
+            );
         }
     }
 }
@@ -982,7 +999,7 @@ fn rtl_layout_parity_emits_logical_and_physical_css_dir_auto_and_mirror_in_rtl()
         .expect("aetherux/jsx/rtl_layout_parity must be in the corpus");
     let art = artifacts(&route, &route.path());
     let html = raw_page(&art, None, ScriptInlineStrategy::Cold);
-    assert_csp_clean(&route.label(), &html);
+    assert_csp_clean(&route.label(), &html, &art.required_components);
     assert!(
         html.contains("<html lang=\"ar\" dir=\"rtl\""),
         "rtl_layout_parity must emit <html lang=\"ar\" dir=\"rtl\": {html}"
@@ -1073,7 +1090,7 @@ fn every_golden_route_renders_cleanly_under_ar_xb_pseudo_locale() {
         }
         full.push_str(&chunk2_tail);
         if !art.embedded {
-            assert_csp_clean(&format!("{} (ar-XB)", route.label()), &full);
+            assert_csp_clean(&format!("{} (ar-XB)", route.label()), &full, &art.required_components);
             let expected_lang = art.language_tag.as_deref().unwrap_or("ar-XB");
             let expected_dir = art.layout_direction.as_deref().unwrap_or("rtl");
             assert!(
@@ -1138,7 +1155,7 @@ fn i18n_showcase_matches_its_locale_goldens() {
             art.prefetch = Some("hover".to_string());
         }
         let raw = raw_page(&art, None, ScriptInlineStrategy::Cold);
-        assert_csp_clean(&format!("{} ({locale})", route.label()), &raw);
+        assert_csp_clean(&format!("{} ({locale})", route.label()), &raw, &art.required_components);
         assert!(
             raw.contains(&format!("<html lang=\"{locale}\" dir=\"{dir}\"")),
             "{}: expected <html lang=\"{locale}\" dir=\"{dir}\">",

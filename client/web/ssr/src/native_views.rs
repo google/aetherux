@@ -171,6 +171,10 @@ pub struct NativeViewSchema {
     /// Whether the view is a media element (manifest `media`, native_views/README.md
     /// §6.5): it takes media commands and joins media sessions like `<Video>`.
     pub media: bool,
+    /// Whether `web.csp.script-src` declares `'wasm-unsafe-eval'` (e.g. an
+    /// embedded WebAssembly decoder). Only this exact token is honored; JS
+    /// `'unsafe-eval'`, `'unsafe-inline'`, and `'strict-dynamic'` are ignored.
+    pub wasm_unsafe_eval: bool,
 }
 
 impl NativeViewSchema {
@@ -205,7 +209,13 @@ impl NativeViewSchema {
         events.sort();
         let playback = manifest.get("playback").and_then(|p| p.as_bool()).unwrap_or(false);
         let media = manifest.get("media").and_then(|p| p.as_bool()).unwrap_or(false);
-        Some(Self { package, props, events, playback, media })
+        let wasm_unsafe_eval = manifest
+            .get("web")
+            .and_then(|w| w.get("csp"))
+            .and_then(|c| c.get("script-src"))
+            .and_then(|s| s.as_array())
+            .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("'wasm-unsafe-eval'")));
+        Some(Self { package, props, events, playback, media, wasm_unsafe_eval })
     }
 }
 

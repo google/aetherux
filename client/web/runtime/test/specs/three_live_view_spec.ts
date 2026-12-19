@@ -57,6 +57,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       'three-live-walkthrough.min.js': ['ThreeLiveWalkthrough', {}],
       'three-live-layers.min.js': ['ThreeLiveLayers', {}],
       'three-live-edits.min.js': ['ThreeLiveEdits', {}],
+      'three-live-meshopt.min.js': ['ThreeLiveMeshopt', {}],
     };
     win.document.head.appendChild = (node: any) => {
       const res = origAppend(node);
@@ -553,5 +554,74 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     await flush(win);
     expect(results[results.length - 1].status).toBe('error');
     expect(results[results.length - 1].error).toContain('Invalid editPayload JSON');
+  });
+
+  it('preloads three-live-meshopt.min.js for src, bound sceneSrc, and reactive sceneSrc', async () => {
+    const withSrc = await boot(
+      `<ae-three-live id="tl" src="/models/house.glb" ${DEFAULTS}></ae-three-live>`,
+    );
+    expect(
+      withSrc.loadedScripts.some((s) => s.endsWith('three-live-meshopt.min.js')),
+    ).toBe(true);
+    expect(withSrc.win.document.getElementById('tl').getAttribute('src')).toBe(
+      '/models/house.glb',
+    );
+    dom?.window.close();
+    dom = null;
+
+    const withBound = await boot(
+      '<!--ae-attr:tl:modelUrl:scenesrc:e_cccccc-->' +
+        `<ae-three-live id="tl" scene-src="" ${DEFAULTS}></ae-three-live>`,
+    );
+    expect(
+      withBound.loadedScripts.some((s) => s.endsWith('three-live-meshopt.min.js')),
+    ).toBe(true);
+    dom?.window.close();
+    dom = null;
+
+    const reactive = await boot(
+      `<ae-three-live id="tl" ${DEFAULTS}></ae-three-live>`,
+    );
+    expect(reactive.loadedScripts).toEqual([]);
+    const el = reactive.win.document.getElementById('tl');
+    el.setAttribute('scenesrc', '/models/late.glb');
+    await flush(reactive.win);
+    expect(
+      reactive.loadedScripts.some((s) => s.endsWith('three-live-meshopt.min.js')),
+    ).toBe(true);
+    expect(el.getAttribute('src')).toBe('/models/late.glb');
+  });
+
+  it('converts camera-change radians to whole degrees matching Android/iOS', async () => {
+    const {win} = await boot(
+      `<ae-three-live id="tl" ae-on-camera-change="h_cam" ${DEFAULTS}></ae-three-live>`,
+    );
+    const events: any[] = [];
+    win.Aether = {
+      executeAction: (hash: string, _node: any, payload: any) =>
+        events.push({hash, payload}),
+    };
+    const el = win.document.getElementById('tl');
+    el.dispatchEvent(
+      new win.CustomEvent('camera-change', {
+        detail: {
+          theta: (-Math.PI / 2),
+          phi: (75 * Math.PI) / 180,
+          distance: 12.346,
+          zoom: 1.25,
+        },
+      }),
+    );
+    await new Promise<void>((r) => win.setTimeout(r, 200));
+    expect(events.length).toBe(1);
+    expect(events[0].hash).toBe('h_cam');
+    expect(events[0].payload).toEqual({
+      type: 'camera-change',
+      orbit: '270deg 75deg 12.35m',
+      theta: 270,
+      phi: 75,
+      distance: 12.35,
+      zoom: 1.25,
+    });
   });
 });

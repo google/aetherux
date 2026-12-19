@@ -309,6 +309,12 @@ const PLUGIN_SPECS = [
     globalName: 'ThreeLiveEdits',
     attrs: new Set(['data-edit-payload', 'data-edit-revision']),
   },
+  {
+    id: 'meshopt',
+    file: 'three-live-meshopt.min.js',
+    globalName: 'ThreeLiveMeshopt',
+    attrs: new Set(['src', 'scene-src']),
+  },
 ];
 // Reactive prop updates arrive as lowercased attribute names (SSR §6).
 const REACTIVE_ATTRS = {
@@ -805,10 +811,13 @@ function wireEvents(node) {
     clearTimeout(cameraTimer);
     // Orbit drags fire every frame; report once the camera settles.
     cameraTimer = setTimeout(() => {
-      // The element reports whole degrees (theta 0..359, phi polar angle from
-      // +Y where 90deg is level) and meters.
-      const theta = Math.round(finite(d.theta));
-      const phi = Math.round(finite(d.phi));
+      // `ThreeJsView` reports `theta` and `phi` (polar angle from +Y, PI/2 is
+      // level) in radians and `distance` in meters. Convert to whole degrees
+      // (theta 0..359) to match Android/iOS `onCameraChange` and `camera-orbit`.
+      const radToDeg = 180 / Math.PI;
+      const theta =
+          Math.round((((finite(d.theta) * radToDeg) % 360) + 360) % 360) % 360;
+      const phi = Math.round(finite(d.phi) * radToDeg);
       const distance = Math.round(finite(d.distance) * 100) / 100;
       dispatch(node, 'camera-change', {
         orbit: theta + 'deg ' + phi + 'deg ' + distance + 'm',
@@ -1100,6 +1109,17 @@ function forwardReactiveProps(node) {
         (target === 'xr-mode' && next === 'ar' &&
          !hasCap(capsSpec, 'camera'))) {
       if (node.hasAttribute(target)) node.removeAttribute(target);
+      return;
+    }
+    if (target === 'src' && !window.ThreeLiveMeshopt) {
+      if (node.getAttribute('src') !== next) {
+        loadPluginById('meshopt').finally(() => {
+          if (node.getAttribute(lower) === v &&
+              node.getAttribute('src') !== next) {
+            node.setAttribute('src', next);
+          }
+        });
+      }
       return;
     }
     if (node.getAttribute(target) !== next) node.setAttribute(target, next);
@@ -1468,6 +1488,7 @@ async function runSceneEdit(node, bundleMod, rawPayload) {
     let replacement;
     if (op !== 'remove') {
       if (typeof req.glbBase64 === 'string' && req.glbBase64.length) {
+        await loadPluginById('meshopt');
         replacement = decodeBase64Bytes(req.glbBase64);
       } else if (typeof req.glbUrl === 'string' && req.glbUrl.trim()) {
         if (!hasCap(capsSpec, 'remote_content') ||
@@ -1475,6 +1496,7 @@ async function runSceneEdit(node, bundleMod, rawPayload) {
           throw new Error(
               'Capability remote_content and network required for glbUrl edit');
         }
+        await loadPluginById('meshopt');
         replacement = req.glbUrl.trim();
       } else if (typeof req.code === 'string' && req.code.trim()) {
         if (!hasCap(capsSpec, 'scripts')) {
