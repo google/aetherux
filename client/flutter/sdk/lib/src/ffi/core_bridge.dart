@@ -2003,6 +2003,23 @@ external int c_aether_aot_mcp_app_resolve_guest_reply(
   int bufCap,
 );
 
+@ffi.Native<
+  ffi.IntPtr Function(
+    ffi.Int64,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+  )
+>(symbol: 'c_aether_aot_resolve_plugin_result_cursor')
+external int c_aether_aot_resolve_plugin_result_cursor(
+  int enginePtr,
+  ffi.Pointer<ffi.Uint8> cursorPtr,
+  int cursorLen,
+  ffi.Pointer<ffi.Uint8> outBuf,
+  int bufCap,
+);
+
 @ffi.Native<ffi.Void Function(ffi.Int64)>(
   symbol: 'c_aether_aot_mcp_app_invoke_guest_teardown',
 )

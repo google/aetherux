@@ -25,6 +25,7 @@ import './class_spec_spec';
 import './collapsing_header_spec';
 import './range_slider_spec';
 import './dialog_spec';
+import './file_picker_spec';
 import './gesture_physics_spec';
 import './golden_contract_spec';
 import './grpc_spec';

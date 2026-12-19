@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -1299,6 +1300,195 @@ void main() {
       expect(await tapAt(2, 2), equals('none'), reason: 'box corner outside');
       expect(await tapAt(70, 51), equals('edge'));
       expect(await tapAt(60, 80), equals('none'), reason: 'far from the line');
+    });
+
+    test('Aether.device.showFilePicker resolves picked, cancelled, unavailable, '
+        'concurrent, and trust-gate via Boa async plugin bridge', () async {
+      final ctrl = RuntimeController();
+      addTearDown(ctrl.dispose);
+
+      // 1. No adapter installed -> unavailable + rejected Promise.
+      await ctrl.actionDispatcher.loadScriptModule('''
+          Aether.device.showFilePicker({ mimeTypes: ['application/pdf'] }).then(
+            function(r) { Aether.write('fp_res', JSON.stringify(r)); },
+            function(e) { Aether.write('fp_err', (e && e.error) || String(e)); }
+          );
+        ''');
+      expect(
+        ctrl.stateStore.getString('sys.device.file_picker'),
+        equals('unavailable'),
+      );
+      expect(
+        ctrl.stateStore.getString('fp_err'),
+        contains('No file picker is available'),
+      );
+
+      // 2. Single file picked + hostile filename escaping + multiple=false cap.
+      List<String>? seenMimes;
+      bool? seenMultiple;
+      ctrl.filePickerAdapter =
+          ({
+            required List<String> mimeTypes,
+            required bool allowMultiple,
+          }) async {
+            seenMimes = mimeTypes;
+            seenMultiple = allowMultiple;
+            return const <PickedFile>[
+              PickedFile(uri: 'file:///docs/1', name: 'we"ird\\name\n.pdf'),
+              PickedFile(uri: 'file:///docs/2', name: 'ignored.pdf'),
+            ];
+          };
+      await ctrl.actionDispatcher.loadScriptModule('''
+          Aether.device.showFilePicker({ mimeTypes: ['application/pdf', 'model/gltf-binary'] }).then(
+            function(r) { Aether.write('fp_res', JSON.stringify(r)); }
+          );
+        ''');
+      expect(
+        seenMimes,
+        equals(const <String>['application/pdf', 'model/gltf-binary']),
+      );
+      expect(seenMultiple, isFalse);
+      expect(
+        ctrl.stateStore.getString('sys.device.file_picker'),
+        equals('picked'),
+      );
+      expect(
+        ctrl.stateStore.getString('sys.device.file_picker.uri'),
+        equals('file:///docs/1'),
+      );
+      expect(
+        ctrl.stateStore.getString('sys.device.file_picker.name'),
+        equals('we"ird\\name\n.pdf'),
+      );
+      final parsed = jsonDecode(
+        ctrl.stateStore.getString('fp_res')!,
+      ) as Map<String, Object?>;
+      expect(parsed['status'], equals('picked'));
+      expect(parsed['uri'], equals('file:///docs/1'));
+      expect(parsed['name'], equals('we"ird\\name\n.pdf'));
+      expect((parsed['files'] as List<Object?>).length, equals(1));
+
+      // 3. Multiple files picked.
+      ctrl.filePickerAdapter =
+          ({
+            required List<String> mimeTypes,
+            required bool allowMultiple,
+          }) async {
+            return const <PickedFile>[
+              PickedFile(uri: 'file:///a.glb', name: 'a.glb'),
+              PickedFile(uri: 'file:///b.png', name: 'b.png'),
+            ];
+          };
+      await ctrl.actionDispatcher.loadScriptModule('''
+          Aether.device.showFilePicker({ multiple: true }).then(
+            function(r) { Aether.write('fp_multi', String(r.files.length)); }
+          );
+        ''');
+      expect(ctrl.stateStore.getString('fp_multi'), equals('2'));
+
+      // 4. Cancelled ([]).
+      ctrl.filePickerAdapter = ({
+        required List<String> mimeTypes,
+        required bool allowMultiple,
+      }) async => const <PickedFile>[];
+      await ctrl.actionDispatcher.loadScriptModule('''
+          Aether.device.showFilePicker().then(
+            function(r) { Aether.write('fp_cancel', r.status + ':' + r.files.length); }
+          );
+        ''');
+      expect(
+        ctrl.stateStore.getString('sys.device.file_picker'),
+        equals('cancelled'),
+      );
+      expect(ctrl.stateStore.getString('fp_cancel'), equals('cancelled:0'));
+
+      // 5. Adapter returns null -> unavailable.
+      ctrl.filePickerAdapter = ({
+        required List<String> mimeTypes,
+        required bool allowMultiple,
+      }) async => null;
+      await ctrl.actionDispatcher.loadScriptModule('''
+          Aether.device.showFilePicker().then(
+            function(_) {},
+            function(e) { Aether.write('fp_null_err', e.status); }
+          );
+        ''');
+      expect(
+        ctrl.stateStore.getString('sys.device.file_picker'),
+        equals('unavailable'),
+      );
+      expect(ctrl.stateStore.getString('fp_null_err'), equals('error'));
+
+      // 6. Concurrent call while first is in flight rejects without losing the first.
+      final completer = Completer<List<PickedFile>?>();
+      var calls = 0;
+      ctrl.filePickerAdapter =
+          ({required List<String> mimeTypes, required bool allowMultiple}) {
+            calls++;
+            return completer.future;
+          };
+      final first = ctrl.actionDispatcher.loadScriptModule('''
+          Aether.device.showFilePicker().then(
+            function(r) { Aether.write('fp_c1', r.name); }
+          );
+        ''');
+      await ctrl.actionDispatcher.loadScriptModule('''
+          Aether.device.showFilePicker().then(
+            function(_) {},
+            function(e) { Aether.write('fp_c2', e.error); }
+          );
+        ''');
+      expect(calls, equals(1));
+      expect(ctrl.stateStore.getString('fp_c2'), contains('already open'));
+      completer.complete(const <PickedFile>[
+        PickedFile(uri: 'file:///ok', name: 'ok.glb'),
+      ]);
+      await first;
+      expect(ctrl.stateStore.getString('fp_c1'), equals('ok.glb'));
+
+      // 7. Untrusted route and MCP App guest blocked before invoking adapter.
+      var blockedCalls = 0;
+      final untrusted = RuntimeController(
+        isTrustedRoute: false,
+        filePickerAdapter:
+            ({
+              required List<String> mimeTypes,
+              required bool allowMultiple,
+            }) async {
+              blockedCalls++;
+              return const <PickedFile>[
+                PickedFile(uri: 'file:///t', name: 't'),
+              ];
+            },
+      );
+      addTearDown(untrusted.dispose);
+      await untrusted.actionDispatcher.loadScriptModule(
+        'Aether.device.showFilePicker();',
+        isTrusted: false,
+      );
+      expect(untrusted.stateStore.getString('sys.device.file_picker'), isNull);
+      expect(blockedCalls, equals(0));
+
+      final guest = RuntimeController(
+        isMcpAppGuest: true,
+        guestNamespace: 'mcp_app:e1:1',
+        filePickerAdapter:
+            ({
+              required List<String> mimeTypes,
+              required bool allowMultiple,
+            }) async {
+              blockedCalls++;
+              return const <PickedFile>[
+                PickedFile(uri: 'file:///t', name: 't'),
+              ];
+            },
+      );
+      addTearDown(guest.dispose);
+      await guest.actionDispatcher.loadScriptModule(
+        'Aether.device.showFilePicker();',
+      );
+      expect(guest.stateStore.getString('sys.device.file_picker'), isNull);
+      expect(blockedCalls, equals(0));
     });
   });
 }

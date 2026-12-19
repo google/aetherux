@@ -1,0 +1,8 @@
+{
+  "device.showFilePicker": {},
+  "subscribe": {
+    "android": "Tracked for PR B: expose existing SseClient via Aether.subscribe",
+    "ios": "Tracked for PR B: expose existing SseClient via Aether.subscribe",
+    "flutter": "Tracked for PR B: expose existing SseClient via Aether.subscribe"
+  }
+}

@@ -358,6 +358,7 @@ swift_library(
         # SQLite result codes for the StorageProvider corruption-recovery tests.
         "//deps/apple:SQLite3",
         "//deps/apple:SwiftUI",
+        "//deps/apple:UniformTypeIdentifiers",
         # Hosting controllers and scroll views for the rendered LazyScroll tests.
         "//deps/apple:UIKit",
         "//deps/apple:UserNotifications",
@@ -534,6 +535,7 @@ swift_library(
         "//deps/apple:QuartzCore",
         "//deps/apple:SQLite3",
         "//deps/apple:SwiftUI",
+        "//deps/apple:UniformTypeIdentifiers",
         "//deps/apple:UserNotifications",
         # WKWebView configuration checks in McpAppHostTest.
         "//deps/apple:WebKit",

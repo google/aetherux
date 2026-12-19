@@ -319,6 +319,24 @@ py_test(
     type_checking = True,
 )
 
+# Bidirectional 4-platform parity ratchet (web, android, ios, flutter) for
+# cross-platform `Aether.*` runtime APIs (device.showFilePicker, subscribe).
+py_test(
+    name = "client_plugin_parity_test",
+    srcs = ["testing/client_plugin_parity_test.py"],
+    data = [
+        "testing/testdata/client_plugin_parity_gaps.json",
+        "//client/android/compose:sdk_sources",
+        "//client/flutter/sdk:oss_sources",
+        "//client/ios/swiftui:oss_sources",
+        "//client/web/runtime:canonical_types",
+        "//client/web/runtime:runtime_sources",
+        "//core:src/boa_bootstrap_js.rs",
+    ],
+    main = "testing/client_plugin_parity_test.py",
+    type_checking = True,
+)
+
 # Fails the build if a retired script engine is referenced anywhere it can see,
 # if core/src/boa_runtime.rs loses its budget/unwind invariants, or if the OSS
 # entry points pick up internal paths. `bin/aether test web` runs the same file
