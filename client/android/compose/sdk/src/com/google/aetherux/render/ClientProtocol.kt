@@ -1345,6 +1345,14 @@ data class ClientFilePickerRequest(
   val multiple: Boolean = false,
 )
 
+data class ClientSseSubscribeRequest(
+  val subscriptionId: String = "",
+  val channelsList: List<String> = emptyList(),
+  val endpoint: String = "",
+)
+
+data class ClientSseUnsubscribeRequest(val subscriptionId: String = "")
+
 class ClientNodeMethodRequest(
   val targetNodeId: String = "",
   val method: NodeMethodRequest.Method = NodeMethodRequest.Method.NODE_METHOD_BLUR,
@@ -1374,6 +1382,8 @@ class ClientPluginCall(
   private val _filePicker: ClientFilePickerRequest? = null,
   private val _nodeMethod: ClientNodeMethodRequest? = null,
   private val _setLocale: ClientSetLocaleParams? = null,
+  private val _sseSubscribe: ClientSseSubscribeRequest? = null,
+  private val _sseUnsubscribe: ClientSseUnsubscribeRequest? = null,
 ) {
   enum class RequestCase {
     ROUTER_PUSH,
@@ -1395,6 +1405,8 @@ class ClientPluginCall(
     FILE_PICKER,
     NODE_METHOD,
     SET_LOCALE,
+    SSE_SUBSCRIBE,
+    SSE_UNSUBSCRIBE,
     REQUEST_NOT_SET,
   }
 
@@ -1442,6 +1454,12 @@ class ClientPluginCall(
 
   val setLocale: ClientSetLocaleParams
     get() = _setLocale ?: ClientSetLocaleParams()
+
+  val sseSubscribe: ClientSseSubscribeRequest
+    get() = _sseSubscribe ?: ClientSseSubscribeRequest()
+
+  val sseUnsubscribe: ClientSseUnsubscribeRequest
+    get() = _sseUnsubscribe ?: ClientSseUnsubscribeRequest()
 
   companion object {
     val DEFAULT = ClientPluginCall()
@@ -2758,6 +2776,23 @@ internal object ClientProtocolDecoder {
           _setLocale = readSetLocaleParams(c),
         )
       }
+      21 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.SSE_SUBSCRIBE,
+          _sseSubscribe =
+            ClientSseSubscribeRequest(
+              subscriptionId = c.readString(),
+              channelsList = readStringList(c),
+              endpoint = c.readString(),
+            ),
+        )
+      22 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.SSE_UNSUBSCRIBE,
+          _sseUnsubscribe = ClientSseUnsubscribeRequest(subscriptionId = c.readString()),
+        )
       else -> ClientPluginCall(callbackId = callbackId)
     }
   }

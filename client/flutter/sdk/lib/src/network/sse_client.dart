@@ -222,7 +222,7 @@ final class SseClient {
     this.subscribePath = '/_aether/api/v1/subscribe',
     this.clientVersion = '1',
     this.route = '/index',
-    this.channels = const <String>['development'],
+    List<String> channels = const <String>['development'],
     this.initialRetryDelay = const Duration(milliseconds: 250),
     this.maxRetryDelay = const Duration(seconds: 5),
     this.coalesceWindow = const Duration(milliseconds: 16),
@@ -232,8 +232,14 @@ final class SseClient {
     this.onPushStateJson,
     this.onPushStateJsonBatch,
     this.onEvent,
+    this.onError,
     HttpClient? httpClient,
-  }) : _ownsHttpClient = httpClient == null,
+  }) : _channels = channels
+           .map((c) => c.trim())
+           .where((c) => c.isNotEmpty)
+           .toSet()
+           .toList(),
+       _ownsHttpClient = httpClient == null,
        _httpClient = httpClient ?? HttpClient();
 
   /// Base HTTP origin (for example `http://127.0.0.1:8080`).
@@ -248,8 +254,10 @@ final class SseClient {
   /// Active route path watched by this subscription.
   String route;
 
+  final List<String> _channels;
+
   /// Subscribed SSE channel names (`['development']` by default).
-  final List<String> channels;
+  List<String> get channels => List<String>.unmodifiable(_channels);
 
   /// Initial backoff delay before reconnecting after an unexpected disconnect.
   final Duration initialRetryDelay;
@@ -280,6 +288,9 @@ final class SseClient {
   /// Optional observer invoked for every decoded [SseEvent].
   final void Function(SseEvent event)? onEvent;
 
+  /// Optional observer invoked when a stream request is rejected or fails.
+  final void Function(String error)? onError;
+
   final bool _ownsHttpClient;
   final HttpClient _httpClient;
 
@@ -305,10 +316,63 @@ final class SseClient {
       'platform': 'flutter',
       'client_version': clientVersion,
       'route': route,
-      if (channels.isNotEmpty) 'channels': channels.join(','),
+      if (_channels.isNotEmpty) 'channels': _channels.join(','),
     };
     return base.replace(queryParameters: query);
   }
+
+  /// Adds [nextChannels] to the active subscription set, connecting (or
+  /// reconnecting) when the set changes.
+  Future<void> subscribe(List<String> nextChannels) async {
+    if (_disposed) {
+      throw StateError(
+        'SseClient is closed and cannot subscribe again; construct a new one.',
+      );
+    }
+    var changed = false;
+    for (final raw in nextChannels) {
+      final ch = raw.trim();
+      if (ch.isNotEmpty && !_channels.contains(ch)) {
+        _channels.add(ch);
+        changed = true;
+      }
+    }
+    if (_channels.isEmpty) {
+      return;
+    }
+    if (_running && !changed) {
+      return;
+    }
+    _running = true;
+    _attemptCount = 0;
+    await _openStream();
+  }
+
+  /// Removes [dropChannels] from the active subscription set, disconnecting
+  /// when no channels remain or reconnecting otherwise.
+  Future<void> unsubscribe(List<String> dropChannels) async {
+    if (_disposed || dropChannels.isEmpty) {
+      return;
+    }
+    final drop = dropChannels
+        .map((c) => c.trim())
+        .where((c) => c.isNotEmpty)
+        .toSet();
+    final before = _channels.length;
+    _channels.removeWhere(drop.contains);
+    if (_channels.length == before) {
+      return;
+    }
+    if (_channels.isEmpty) {
+      await disconnect();
+    } else if (_running) {
+      _attemptCount = 0;
+      await _openStream();
+    }
+  }
+
+  /// Alias for [dispose], matching Android and iOS `SseClient.close()`.
+  Future<void> close() => dispose();
 
   /// Starts the SSE subscription if not already running.
   Future<void> connect() async {
@@ -353,8 +417,14 @@ final class SseClient {
         return;
       }
       if (resp.statusCode != HttpStatus.ok) {
+        final code = resp.statusCode;
         await resp.drain<void>();
-        _scheduleReconnect();
+        if (_running && !_disposed) {
+          onError?.call('SSE subscribe failed with HTTP $code');
+          if (code != 400 && code != 401 && code != 403 && code != 404) {
+            _scheduleReconnect();
+          }
+        }
         return;
       }
 
@@ -363,7 +433,10 @@ final class SseClient {
           .bind(resp)
           .listen(
             _handleEvent,
-            onError: (_) {
+            onError: (Object err) {
+              if (_running && !_disposed) {
+                onError?.call(err.toString());
+              }
               _scheduleReconnect();
             },
             onDone: () {
@@ -371,8 +444,11 @@ final class SseClient {
             },
             cancelOnError: true,
           );
-    } on Object {
+    } on Object catch (err) {
       _activeRequest = null;
+      if (_running && !_disposed) {
+        onError?.call(err.toString());
+      }
       _scheduleReconnect();
     }
   }
@@ -421,6 +497,8 @@ final class SseClient {
       case 'state':
       case 'state_delta':
       case 'state_update':
+      case 'tree_patches':
+      case 'layout_response':
       case 'push':
         if (event.data.trim().isNotEmpty) {
           _enqueuePushPayload(event.data);

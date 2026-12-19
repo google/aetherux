@@ -1516,6 +1516,9 @@ final class ClientPluginCall {
     this.nodeMethodKind,
     this.scrollIntoView,
     this.setLocale,
+    this.sseSubscriptionId,
+    this.sseChannels,
+    this.sseEndpoint,
   });
 
   factory ClientPluginCall.read(UpbBinaryCursor c) {
@@ -1636,6 +1639,20 @@ final class ClientPluginCall {
           requestTag: tag,
           setLocale: _readSetLocalePayload(c),
         );
+      case 21:
+        return ClientPluginCall(
+          callbackId: callbackId,
+          requestTag: tag,
+          sseSubscriptionId: c.readString(),
+          sseChannels: c.readStringList(),
+          sseEndpoint: c.readString(),
+        );
+      case 22:
+        return ClientPluginCall(
+          callbackId: callbackId,
+          requestTag: tag,
+          sseSubscriptionId: c.readString(),
+        );
       default:
         return ClientPluginCall(callbackId: callbackId, requestTag: tag);
     }
@@ -1664,6 +1681,9 @@ final class ClientPluginCall {
   final int? nodeMethodKind;
   final ScrollIntoViewCommandPayload? scrollIntoView;
   final SetLocaleCommandPayload? setLocale;
+  final String? sseSubscriptionId;
+  final List<String>? sseChannels;
+  final String? sseEndpoint;
 }
 
 /// Decoded `ScriptExecutionResponse` from `c_aether_aot_evaluate_script_sandboxed`
@@ -1995,6 +2015,16 @@ abstract final class ClientPluginResult {
       ..writeUint8(3)
       ..writeInt32(status)
       ..writeString(detail);
+    return w.takeBytes();
+  }
+
+  /// Encodes an `HttpFetchResponse` reply (`payload_tag = 4`).
+  static Uint8List http(String callbackId, int status, String body) {
+    final w = UpbBinaryWriter()
+      ..writeString(callbackId)
+      ..writeUint8(4)
+      ..writeInt32(status)
+      ..writeString(body);
     return w.takeBytes();
   }
 
