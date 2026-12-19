@@ -160,7 +160,7 @@ data class ThreeLiveConfig(
   val outline: Boolean = false,
   val outlineSelected: Boolean = false,
   val outlineColor: String = "#38bdf8",
-  val autoplay: Boolean = true,
+  val autoplay: Boolean = false,
   val animationName: String = "",
   val variantName: String = "",
   val autoRotate: Boolean = false,
@@ -398,7 +398,7 @@ fun registerThreeLive() {
         outlineSelected =
           (attrs["outlineSelected"] ?: attrs["outline-selected"])?.toBoolean() ?: false,
         outlineColor = attrs["outlineColor"] ?: attrs["outline-color"] ?: "#38bdf8",
-        autoplay = attrs["autoplay"]?.toBoolean() ?: true,
+        autoplay = attrs["autoplay"]?.toBoolean() ?: false,
         animationName = attrs["animationName"] ?: attrs["animation-name"] ?: "",
         variantName = attrs["variantName"] ?: attrs["variant-name"] ?: "",
         autoRotate = attrs["autoRotate"]?.toBoolean() ?: attrs["auto-rotate"]?.toBoolean() ?: false,

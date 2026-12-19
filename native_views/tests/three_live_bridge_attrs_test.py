@@ -165,6 +165,10 @@ class ThreeLiveBridgeTest(unittest.TestCase):
       with self.subTest(attr=attr):
         self.assertIn(attr, stripped)
 
+  def test_autoplay_defaults_to_false(self):
+    self.assertIs(self.manifest["props"]["autoplay"]["default"], False)
+    self.assertIn('autoplay="${autoplay||false}"', self.template)
+
   def test_studio_props_and_events(self):
     props = self.manifest["props"]
     bools = _js_list(self.js, "BOOL_ATTRS")

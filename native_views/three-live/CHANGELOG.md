@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+*   **Breaking:** Changed the `autoplay` default from `true` to `false` across
+    Web, Android, and iOS to match `<model-viewer>` and `<three-live>`.
 *   Added cross-platform Studio props (Web, Android, iOS) for solar/daylight
     (`timeOfDay`, `mood`, `sunAzimuth`, `daylightLamps`, `sky`, `skyClouds`,
     `iblNeutrality`, `solarLatitude`, `solarLongitude`, `solarDate`, `solarTz`,
