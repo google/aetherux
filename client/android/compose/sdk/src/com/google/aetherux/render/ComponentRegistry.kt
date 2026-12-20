@@ -151,27 +151,36 @@ internal fun fetchLazyLayout(
   url: String,
   heldLayouts: LayoutCache?,
   advertiseLfhs: Boolean,
+  appBaseUrl: String? = RuntimeEnv.baseUrlOrNull(),
+  trusted: Boolean = true,
+  inSession: Boolean = false,
 ): LazyFetch {
   // The user's credentials when the URL is the app's own (or an auth origin), with one refresh and
-  // retry on a 401 (STATE_SEMANTICS.md §22).
+  // retry on a 401 (STATE_SEMANTICS.md §22). An untrusted route or dev_host session never carries
+  // host credentials.
   val conn =
     Auth.openAuthorized(
       url = url,
       kind = AuthRequestKind.LAZY_VIEW,
-      appBaseUrl = RuntimeEnv.baseUrlOrNull(),
-      trusted = true,
+      appBaseUrl = appBaseUrl,
+      trusted = trusted,
+      inSession = inSession,
       open = {
         LazyViewHttp.open(url).apply {
           connectTimeout = 3000
           readTimeout = 3000
           requestMethod = "GET"
+          if (!trusted || inSession) {
+            useCaches = false
+            instanceFollowRedirects = false
+          }
           setRequestProperty("Accept", LayoutStream.ACCEPT)
           setRequestProperty("Accept-Language", resolveAcceptLanguageHeader())
           setRequestProperty("X-Aether-Client", "native")
           for ((name, value) in LayoutCache.nativeAssetHeaders()) {
             setRequestProperty(name, value)
           }
-          if (advertiseLfhs) {
+          if (advertiseLfhs && !inSession) {
             val lfhHeader = LfhCache.getLfhHeaderValue()
             if (lfhHeader.isNotBlank()) {
               setRequestProperty("X-Aether-LFHs", lfhHeader)
@@ -188,7 +197,11 @@ internal fun fetchLazyLayout(
     return when (val status = conn.responseCode) {
       200 -> {
         val complete: (ByteArray) -> ByteArray? = { bytes ->
-          if (heldLayouts != null) heldLayouts.completeLayoutResponse(bytes) else bytes
+          if (heldLayouts != null && !inSession) {
+            heldLayouts.completeLayoutResponse(bytes)
+          } else {
+            bytes
+          }
         }
         val whole =
           if (LayoutStream.isStream(conn.contentType)) {
@@ -434,30 +447,67 @@ object ComponentRegistry {
           }
           if (!shouldLoad) return@LaunchedEffect
           started = true
+          val parentTrust = context.viewportState.isTrusted
+          val parentTrustCeiling = context.viewportState.trustCeiling
+          val parentAllowedRpc = context.viewportState.allowedRpc
+          val parentBlockedHostRoutes = context.viewportState.blockedHostRoutes
+          val parentCurrentRoute = context.viewportState.currentRoute
+          val parentServerBaseUrl = context.viewportState.serverBaseUrl
+          val parentSessionOrigin = context.viewportState.sessionOrigin
+          val parentNativeAssetScope = context.viewportState.nativeAssetScope
+          val parentCapabilityConsent = context.viewportState.capabilityConsent
+          val parentNavigationHistory = context.viewportState.navigationHistory
+          val isGuest = McpAppGuestRegistry.isGuest(context.stateStore)
+          val inSession = parentSessionOrigin != null || isGuest
+          val configuredBase = parentServerBaseUrl.ifEmpty { null }
+          val appBase = RuntimeEnv.baseUrlOrNull(configuredBase)
           kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
               val resolvedRoute = resolveRelativeRouteUrl(rawTargetUrl, activeRoute).trimStart('/')
               val cleanRoute =
                 if (resolvedRoute.endsWith(".pb")) resolvedRoute else "${resolvedRoute}.pb"
-              val fetchUrlStr = RuntimeEnv.resolveRoute(cleanRoute) ?: return@withContext
+              val fetchUrlStr =
+                if (inSession) {
+                  RuntimeEnv.resolve(LayoutCache.routeUrl(cleanRoute, ""), configuredBase)
+                } else {
+                  RuntimeEnv.resolveRoute(cleanRoute, configuredBase)
+                } ?: return@withContext
               Log.v { "Lazy view fetching target layout: '$fetchUrlStr'" }
-              // Advertise the layouts this client holds only when it can splice one back in.
-              val heldLayouts = context.layoutCache
+              // Advertise the layouts this client holds only when it can splice one back in, and
+              // never during a dev_host origin session.
+              val heldLayouts = if (inSession) null else context.layoutCache
               var fetched =
-                fetchLazyLayout(fetchUrlStr, heldLayouts, advertiseLfhs = heldLayouts != null)
+                fetchLazyLayout(
+                  fetchUrlStr,
+                  heldLayouts,
+                  advertiseLfhs = heldLayouts != null,
+                  appBaseUrl = appBase,
+                  trusted = parentTrust,
+                  inSession = inSession,
+                )
               if (fetched is LazyFetch.Again) {
                 // A 304, or a response without a layout this client does not hold: ask again
                 // for the whole layout.
-                fetched = fetchLazyLayout(fetchUrlStr, heldLayouts, advertiseLfhs = false)
+                fetched =
+                  fetchLazyLayout(
+                    fetchUrlStr,
+                    heldLayouts,
+                    advertiseLfhs = false,
+                    appBaseUrl = appBase,
+                    trusted = parentTrust,
+                    inSession = inSession,
+                  )
               }
               when (fetched) {
                 is LazyFetch.Layout -> {
                   val bytes = fetched.bytes
                   Log.v { "Lazy view received ${bytes.size} bytes for route='$resolvedRoute'" }
 
-                  val responseLfh = extractLayoutResponseLfh(bytes)
-                  if (responseLfh.isNotBlank()) {
-                    LfhCache.addLfh(responseLfh)
+                  if (!inSession) {
+                    val responseLfh = extractLayoutResponseLfh(bytes)
+                    if (responseLfh.isNotBlank()) {
+                      LfhCache.addLfh(responseLfh)
+                    }
                   }
                   // The viewport owns a native arena from the moment it is constructed, but
                   // nothing can release it until it reaches `loadedViewport`, where the
@@ -468,15 +518,27 @@ object ComponentRegistry {
                   val subViewport = AetherHostState()
                   var published = false
                   try {
-                    // The subtree belongs to the parent's route and runs under its trust.
-                    subViewport.isTrusted = context.viewportState.isTrusted
-                    subViewport.allowedRpc = context.viewportState.allowedRpc
-                    subViewport.currentRoute = context.viewportState.currentRoute
+                    // The subtree belongs to the parent's route/session and runs under its trust
+                    // and native-asset scope.
+                    subViewport.isTrusted = parentTrust
+                    subViewport.trustCeiling = parentTrustCeiling
+                    subViewport.allowedRpc = parentAllowedRpc
+                    subViewport.blockedHostRoutes = parentBlockedHostRoutes
+                    subViewport.currentRoute = parentCurrentRoute
+                    subViewport.serverBaseUrl = parentServerBaseUrl
+                    subViewport.sessionOrigin = parentSessionOrigin
+                    subViewport.nativeAssetScope = parentNativeAssetScope
+                    subViewport.capabilityConsent = parentCapabilityConsent
+                    subViewport.navigationHistory = parentNavigationHistory
                     subViewport.setStateStore(context.stateStore)
                     // Its text inherits from the lazy view, as on the web.
                     subViewport.inheritTextFrom(context.viewportState, node)
                     // Same host as the layout; hold the mount until its styles are active.
-                    LayoutCache.fetchMissingNativeAssets(bytes, null)
+                    LayoutCache.fetchMissingNativeAssets(
+                      bytes,
+                      configuredBase,
+                      parentNativeAssetScope,
+                    )
                     applySerializedLayout(bytes, subViewport, context.stateStore)
                     val subVpHandle = subViewport.getRawHandleOrZero()
                     val rootNode = upbRoot(subVpHandle)
@@ -559,10 +621,12 @@ object ComponentRegistry {
           // Keyed on the url the layout was loaded for: a new target's layout is a new subtree,
           // and the old one's remembered state and effects are disposed with it.
           key(current!!.url) {
+            val subLayoutCache =
+              if (currentViewport.sessionOrigin != null) null else context.layoutCache
             LazyAgentToolsAttachment(
               viewportState = currentViewport,
               stateStore = context.stateStore,
-              layoutCache = context.layoutCache,
+              layoutCache = subLayoutCache,
               navigationListener = context.navigationListener,
             )
             RenderComposeNode(
@@ -571,7 +635,7 @@ object ComponentRegistry {
               stateStore = context.stateStore,
               modifier = androidx.compose.ui.Modifier,
               parent = node,
-              layoutCache = context.layoutCache,
+              layoutCache = subLayoutCache,
               navigationListener = context.navigationListener,
             )
           }

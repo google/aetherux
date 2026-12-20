@@ -1880,4 +1880,156 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
       LazyViewHttp.opener = null
     }
   }
+
+  /**
+   * Regression test for LazyView trust & origin-session isolation:
+   * - In a dev_host origin session, LazyView resolves against session.serverBaseUrl without
+   *   RuntimeEnv.basePath, omits host credentials and X-Aether-LFHs, and copies sessionOrigin,
+   *   serverBaseUrl, nativeAssetScope, and capabilityConsent to the sub-viewport so host-only
+   *   commands inside the lazy subtree stay blocked.
+   * - On an untrusted host route, LazyView suppresses host credentials as well.
+   */
+  @Test
+  fun lazyViewIsolatesOriginSessionAndUntrustedRoutes() {
+    val hostBase = "https://host.example"
+    val sessionOrigin = "https://session.example"
+    val prevBaseUrl = com.google.aetherux.render.RuntimeEnv.baseUrl
+    val prevBasePath = com.google.aetherux.render.RuntimeEnv.basePath
+    val prevAuthPolicy = com.google.aetherux.render.Auth.policy
+    val prevAuthProvider = com.google.aetherux.render.Auth.provider
+    val providerCalls = java.util.concurrent.atomic.AtomicInteger(0)
+    val hostFnCalls = java.util.concurrent.atomic.AtomicInteger(0)
+    com.google.aetherux.render.RuntimeEnv.baseUrl = hostBase
+    com.google.aetherux.render.RuntimeEnv.basePath = "/host_prefix"
+    com.google.aetherux.render.Auth.policy =
+      com.google.aetherux.render.AuthPolicy(enabled = true, mode = 2, origins = listOf(hostBase))
+    com.google.aetherux.render.Auth.provider =
+      object : com.google.aetherux.render.CredentialProvider {
+        override fun credentialFor(
+          request: com.google.aetherux.render.CredentialRequest
+        ): com.google.aetherux.render.Credential? {
+          providerCalls.incrementAndGet()
+          return com.google.aetherux.render.Credential.bearer("host-secret")
+        }
+      }
+    com.google.aetherux.render.HostFunctionRegistry.register("test.lazyHostOnly") {
+      hostFnCalls.incrementAndGet()
+      ByteArray(0)
+    }
+
+    val lazyButtonPayload =
+      com.google.aetherux.protocol.UIScreen.newBuilder()
+        .setRoot(
+          uiNode("lazy_btn", NodeType.NODE_TYPE_BUTTON) { b ->
+            b.setTextValue("Invoke Host Fn")
+            b.addActions(
+              com.google.aetherux.protocol.Action.newBuilder()
+                .setTrigger("onTap")
+                .addCommands(
+                  com.google.aetherux.protocol.Command.newBuilder()
+                    .setType(
+                      com.google.aetherux.protocol.CommandType.COMMAND_TYPE_INVOKE_HOST_FUNCTION
+                    )
+                    .setInvokeHostFunctionParams(
+                      com.google.aetherux.protocol.InvokeHostFunctionParams.newBuilder()
+                        .setFunctionId("test.lazyHostOnly")
+                    )
+                )
+            )
+          }
+        )
+        .build()
+        .toByteArray()
+
+    val conns = CopyOnWriteArrayList<RecordingHttpConnection>()
+    LazyViewHttp.opener = { urlStr ->
+      RecordingHttpConnection(java.net.URL(urlStr), 200, lazyButtonPayload).also { conns.add(it) }
+    }
+
+    val sessionStore = StateStore()
+    val sessionVp =
+      AetherHostState().apply {
+        isTrusted = true
+        serverBaseUrl = sessionOrigin
+        this.sessionOrigin = sessionOrigin
+        nativeAssetScope = 77L
+      }
+    val sessionRoot =
+      uiNode("session_lv", NodeType.NODE_TYPE_LAZY_VIEW) {
+        it.setUrl("/lazy_sub")
+        it.setLoadingStrategy(
+          com.google.aetherux.protocol.LoadingStrategy.LOADING_STRATEGY_EAGER
+        )
+      }
+    applyTestScreen(sessionVp, sessionStore, sessionRoot)
+
+    val untrustedStore = StateStore()
+    val untrustedVp =
+      AetherHostState().apply {
+        isTrusted = false
+        serverBaseUrl = hostBase
+      }
+    val untrustedRoot =
+      uiNode("untrusted_lv", NodeType.NODE_TYPE_LAZY_VIEW) {
+        it.setUrl("$hostBase/lazy_untrusted")
+        it.setLoadingStrategy(
+          com.google.aetherux.protocol.LoadingStrategy.LOADING_STRATEGY_EAGER
+        )
+      }
+    applyTestScreen(untrustedVp, untrustedStore, untrustedRoot)
+
+    val showUntrusted = mutableStateOf(false)
+    try {
+      composeTestRule.setContent {
+        if (!showUntrusted.value) {
+          RenderComposeNode(
+            nodeId = sessionRoot.id,
+            viewportState = sessionVp,
+            stateStore = sessionStore,
+          )
+        } else {
+          RenderComposeNode(
+            nodeId = untrustedRoot.id,
+            viewportState = untrustedVp,
+            stateStore = untrustedStore,
+          )
+        }
+      }
+      pumpUntil {
+        composeTestRule.onAllNodes(hasText("Invoke Host Fn")).fetchSemanticsNodes().isNotEmpty()
+      }
+      assertThat(conns).hasSize(1)
+      assertThat(conns[0].url.toString()).isEqualTo("$sessionOrigin/lazy_sub.pb")
+      assertThat(conns[0].getRequestProperty("Authorization")).isNull()
+      assertThat(conns[0].useCaches).isFalse()
+      assertThat(conns[0].instanceFollowRedirects).isFalse()
+      assertThat(providerCalls.get()).isEqualTo(0)
+
+      // Clicking the button inside the lazy subtree must still enforce subViewport.sessionOrigin.
+      composeTestRule.onNodeWithText("Invoke Host Fn").performClick()
+      repeat(10) {
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        composeTestRule.waitForIdle()
+      }
+      assertThat(hostFnCalls.get()).isEqualTo(0)
+
+      // Untrusted host route LazyView must also suppress host credentials.
+      composeTestRule.runOnUiThread { showUntrusted.value = true }
+      pumpUntil { conns.size >= 2 }
+      assertThat(conns[1].url.toString()).isEqualTo("$hostBase/lazy_untrusted.pb")
+      assertThat(conns[1].getRequestProperty("Authorization")).isNull()
+      assertThat(providerCalls.get()).isEqualTo(0)
+    } finally {
+      LazyViewHttp.opener = null
+      com.google.aetherux.render.HostFunctionRegistry.unregister("test.lazyHostOnly")
+      com.google.aetherux.render.Auth.provider = prevAuthProvider
+      com.google.aetherux.render.Auth.policy = prevAuthPolicy
+      com.google.aetherux.render.RuntimeEnv.basePath = prevBasePath
+      com.google.aetherux.render.RuntimeEnv.baseUrl = prevBaseUrl
+      sessionVp.close()
+      untrustedVp.close()
+      sessionStore.close()
+      untrustedStore.close()
+    }
+  }
 }
