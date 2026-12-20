@@ -16,6 +16,11 @@
 
 package com.google.aetherux
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import com.google.aetherux.adapter.NavigationListener
@@ -545,6 +550,132 @@ class AetherHostCommandTest : AetherHostTestBase() {
       composeTestRule.onNode(hasText("Untrusted Confirm")).assertExists()
       composeTestRule.onNode(hasText("Rendered after push")).assertExists()
       composeTestRule.onNode(hasText("OK")).performClick()
+      composeTestRule.waitForIdle()
+      assertThat(viewportState.untrustedDialog.value).isNull()
+    } finally {
+      viewportState.close()
+      stateStore.close()
+    }
+  }
+
+  /**
+   * Regression test: `AetherHost` wraps its content and overlays in an outer `Box`, so placing
+   * `AetherHost(..., modifier = Modifier.fillMaxSize())` inside a `Column` (e.g. an origin
+   * session view) still lays out `UntrustedDialogOverlay` and `PipOverlay` with non-zero bounds.
+   */
+  @Test
+  fun testUntrustedDialogAndPipOverlaysRenderInsideColumnAetherHost() {
+    val stateStore = StateStore()
+    val viewportState = com.google.aetherux.render.AetherHostState()
+    val prevPip = com.google.aetherux.render.MediaSessions.pipSurface.value
+    try {
+      val root =
+        uiNode("col_root", com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) {
+          it.addChildren(
+            uiNode("col_btn", com.google.aetherux.protocol.NodeType.NODE_TYPE_BUTTON) { btn ->
+              btn.setTextValue("Show Notice")
+              btn.addActions(
+                protoAction(
+                  "onTap",
+                  cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) { c ->
+                    c.setDialogParams(
+                      com.google.aetherux.protocol.DialogParams.newBuilder()
+                        .setDialogType(com.google.aetherux.protocol.DialogParams.DialogType.ALERT)
+                        .setTitle("Column Notice")
+                        .setMessage("Visible inside Column")
+                    )
+                  },
+                )
+              )
+            }
+          )
+        }
+      applyTestScreen(viewportState, stateStore, root)
+      composeTestRule.setContent {
+        Column(modifier = Modifier.fillMaxSize()) {
+          androidx.compose.material3.Text("Host Header")
+          AetherHost(
+            viewportState = viewportState,
+            stateStore = stateStore,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
+      }
+      composeTestRule.waitForIdle()
+      composeTestRule.onNode(hasText("Host Header")).assertIsDisplayed()
+      composeTestRule.onNode(hasText("Show Notice")).performClick()
+      composeTestRule.waitForIdle()
+
+      composeTestRule.onNode(hasText("Column Notice")).assertIsDisplayed()
+      composeTestRule.onNode(hasText("Visible inside Column")).assertIsDisplayed()
+      composeTestRule.onNode(hasText("Dismiss")).performClick()
+      composeTestRule.waitForIdle()
+      assertThat(viewportState.untrustedDialog.value).isNull()
+
+      com.google.aetherux.render.MediaSessions.pipSurface.value = {
+        androidx.compose.material3.Text("PiP Active")
+      }
+      composeTestRule.waitForIdle()
+      composeTestRule.onNode(hasText("PiP Active")).assertIsDisplayed()
+    } finally {
+      com.google.aetherux.render.MediaSessions.pipSurface.value = prevPip
+      viewportState.close()
+      stateStore.close()
+    }
+  }
+
+  /**
+   * A host that wraps its content (a banner-sized embed, `Modifier.fillMaxWidth()`) still shows the
+   * whole untrusted notice: the overlay takes the room the host may use, not the height of the
+   * short screen under it, so nothing of the notice is clipped.
+   */
+  @Test
+  fun testUntrustedDialogIsNotClippedInAWrapContentAetherHost() {
+    val stateStore = StateStore()
+    val viewportState = com.google.aetherux.render.AetherHostState()
+    try {
+      val root =
+        uiNode("wrap_root", com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) {
+          it.addChildren(
+            uiNode("wrap_btn", com.google.aetherux.protocol.NodeType.NODE_TYPE_BUTTON) { btn ->
+              btn.setTextValue("Short Screen")
+              btn.addActions(
+                protoAction(
+                  "onTap",
+                  cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) { c ->
+                    c.setDialogParams(
+                      com.google.aetherux.protocol.DialogParams.newBuilder()
+                        .setDialogType(com.google.aetherux.protocol.DialogParams.DialogType.ALERT)
+                        .setTitle("Wrapped Notice")
+                        .setMessage("Whole notice visible")
+                    )
+                  },
+                )
+              )
+            }
+          )
+        }
+      applyTestScreen(viewportState, stateStore, root)
+      composeTestRule.setContent {
+        Column(modifier = Modifier.fillMaxSize()) {
+          AetherHost(
+            viewportState = viewportState,
+            stateStore = stateStore,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+      }
+      composeTestRule.waitForIdle()
+      composeTestRule.onNode(hasText("Short Screen")).performClick()
+      composeTestRule.waitForIdle()
+
+      for (text in listOf("Wrapped Notice", "Whole notice visible", "Dismiss")) {
+        val node = composeTestRule.onNode(hasText(text)).assertIsDisplayed().fetchSemanticsNode()
+        // Laid out at its full size, none of it cut off by the host's bounds.
+        assertWithMessage(text).that(node.boundsInRoot.height.toInt()).isEqualTo(node.size.height)
+        assertWithMessage(text).that(node.size.height).isGreaterThan(0)
+      }
+      composeTestRule.onNode(hasText("Dismiss")).performClick()
       composeTestRule.waitForIdle()
       assertThat(viewportState.untrustedDialog.value).isNull()
     } finally {

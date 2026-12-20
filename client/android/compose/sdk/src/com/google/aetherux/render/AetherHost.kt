@@ -1244,326 +1244,336 @@ fun AetherHost(
     LocalAetherLocaleList provides rootLocaleList,
   ) {
     Theme(isDark = isDark) {
-      val currentError = sandboxError
-      if (currentError != null) {
-        val retryAction = {
-          scope.launch(jsDispatcher) {
-            try {
-              stateStore.setState("_error.sandbox", "")
-              engine.runStateDerivation(viewportState)
-            } catch (e: Exception) {
-              Log.e("Failed to recover from sandbox error", e)
+      Box(modifier = modifier, propagateMinConstraints = true) {
+        val currentError = sandboxError
+        if (currentError != null) {
+          val retryAction = {
+            scope.launch(jsDispatcher) {
+              try {
+                stateStore.setState("_error.sandbox", "")
+                engine.runStateDerivation(viewportState)
+              } catch (e: Exception) {
+                Log.e("Failed to recover from sandbox error", e)
+              }
             }
+            Unit
           }
-          Unit
-        }
-        errorContent(currentError, retryAction)
-      } else if (navigationStack.isNotEmpty()) {
-        val activeFrame = navigationStack.lastOrNull()
-        // `shared_element_tag` is the web `view-transition-name`: elements carrying the same tag
-        // on the outgoing and incoming screen morph into each other during the navigation
-        // transition. `SharedTransitionLayout` is the Compose equivalent of the document-level
-        // view transition; the scopes reach nodes through the composition locals below.
-        SharedTransitionLayout {
-          AnimatedContent(
-            targetState = activeFrame,
-            transitionSpec = {
-              val frameTrans = targetState?.transition ?: initialState?.transition
-              if (frameTrans == "fade") {
-                fadeIn(animationSpec = tween(150)).togetherWith(fadeOut(animationSpec = tween(150)))
-              } else if (frameTrans == "slide-left") {
-                // Authored forward slide. Same spec as the NavDirection.FORWARD
-                // branch below, so an explicit slide-left and an inferred forward
-                // navigation are indistinguishable on screen.
-                (slideInHorizontally(animationSpec = tween(300)) { fullWidth -> fullWidth } +
-                    fadeIn(tween(300)))
-                  .togetherWith(
-                    slideOutHorizontally(animationSpec = tween(300)) { fullWidth ->
-                      -fullWidth / 3
-                    } + fadeOut(tween(300))
-                  )
-              } else if (frameTrans == "slide-right") {
-                // Authored backward slide, matching the NavDirection.BACKWARD branch.
-                (slideInHorizontally(animationSpec = tween(300)) { fullWidth -> -fullWidth / 3 } +
-                    fadeIn(tween(300)))
-                  .togetherWith(
-                    slideOutHorizontally(animationSpec = tween(300)) { fullWidth -> fullWidth } +
-                      fadeOut(tween(300))
-                  )
-              } else if (frameTrans == "zoom") {
-                (scaleIn(initialScale = 0.92f, animationSpec = tween(250)) + fadeIn(tween(250)))
-                  .togetherWith(
-                    scaleOut(targetScale = 0.92f, animationSpec = tween(250)) + fadeOut(tween(250))
-                  )
-              } else if (frameTrans == "none") {
-                EnterTransition.None.togetherWith(ExitTransition.None)
-              } else {
-                when (lastNavDirection) {
-                  NavDirection.FORWARD -> {
-                    (slideInHorizontally(animationSpec = tween(300)) { fullWidth -> fullWidth } +
-                        fadeIn(tween(300)))
-                      .togetherWith(
-                        slideOutHorizontally(animationSpec = tween(300)) { fullWidth ->
-                          -fullWidth / 3
-                        } + fadeOut(tween(300))
-                      )
-                  }
-                  NavDirection.BACKWARD -> {
-                    (slideInHorizontally(animationSpec = tween(300)) { fullWidth ->
+          // In a box of its own, so the host's minimum size is not forced onto it.
+          Box { errorContent(currentError, retryAction) }
+        } else if (navigationStack.isNotEmpty()) {
+          val activeFrame = navigationStack.lastOrNull()
+          // `shared_element_tag` is the web `view-transition-name`: elements carrying the same tag
+          // on the outgoing and incoming screen morph into each other during the navigation
+          // transition. `SharedTransitionLayout` is the Compose equivalent of the document-level
+          // view transition; the scopes reach nodes through the composition locals below.
+          SharedTransitionLayout {
+            AnimatedContent(
+              targetState = activeFrame,
+              transitionSpec = {
+                val frameTrans = targetState?.transition ?: initialState?.transition
+                if (frameTrans == "fade") {
+                  fadeIn(animationSpec = tween(150))
+                    .togetherWith(fadeOut(animationSpec = tween(150)))
+                } else if (frameTrans == "slide-left") {
+                  // Authored forward slide. Same spec as the NavDirection.FORWARD
+                  // branch below, so an explicit slide-left and an inferred forward
+                  // navigation are indistinguishable on screen.
+                  (slideInHorizontally(animationSpec = tween(300)) { fullWidth -> fullWidth } +
+                      fadeIn(tween(300)))
+                    .togetherWith(
+                      slideOutHorizontally(animationSpec = tween(300)) { fullWidth ->
                         -fullWidth / 3
-                      } + fadeIn(tween(300)))
-                      .togetherWith(
-                        slideOutHorizontally(animationSpec = tween(300)) { fullWidth ->
-                          fullWidth
-                        } + fadeOut(tween(300))
-                      )
-                  }
-                  NavDirection.REPLACE -> {
-                    fadeIn(animationSpec = tween(250))
-                      .togetherWith(fadeOut(animationSpec = tween(250)))
-                  }
-                }
-              }
-            },
-            label = "ScreenTransition",
-          ) { frame ->
-            if (frame != null) {
-              DisposableEffect(frame) {
-                onDispose {
-                  frame.releaseRetained()
-                  retainedFrames.remove(frame)
-                }
-              }
-              val retainedVp = frame.retainedViewportHandle
-              val isRetainedFrame = retainedVp != 0L
-              val frameVp = if (isRetainedFrame) retainedVp else viewportState.getRawHandleOrZero()
-              val frameLayoutVersion =
-                if (isRetainedFrame) 0 else viewportState.layoutVersion.intValue
-              val foundRoot = upbFindById(frameVp, frame.rootNodeId)
-              val rootNode = if (foundRoot.isValid) foundRoot else upbRoot(frameVp)
-              if (rootNode.isValid) {
-                val surfaceId = frame.path
-                val renderStartNs =
-                  remember(surfaceId, frameLayoutVersion) {
-                    if (isRetainedFrame) {
-                      System.nanoTime()
-                    } else {
-                      viewportState.consumeLayoutApplyStartNs() ?: System.nanoTime()
+                      } + fadeOut(tween(300))
+                    )
+                } else if (frameTrans == "slide-right") {
+                  // Authored backward slide, matching the NavDirection.BACKWARD branch.
+                  (slideInHorizontally(animationSpec = tween(300)) { fullWidth -> -fullWidth / 3 } +
+                      fadeIn(tween(300)))
+                    .togetherWith(
+                      slideOutHorizontally(animationSpec = tween(300)) { fullWidth -> fullWidth } +
+                        fadeOut(tween(300))
+                    )
+                } else if (frameTrans == "zoom") {
+                  (scaleIn(initialScale = 0.92f, animationSpec = tween(250)) + fadeIn(tween(250)))
+                    .togetherWith(
+                      scaleOut(targetScale = 0.92f, animationSpec = tween(250)) +
+                        fadeOut(tween(250))
+                    )
+                } else if (frameTrans == "none") {
+                  EnterTransition.None.togetherWith(ExitTransition.None)
+                } else {
+                  when (lastNavDirection) {
+                    NavDirection.FORWARD -> {
+                      (slideInHorizontally(animationSpec = tween(300)) { fullWidth -> fullWidth } +
+                          fadeIn(tween(300)))
+                        .togetherWith(
+                          slideOutHorizontally(animationSpec = tween(300)) { fullWidth ->
+                            -fullWidth / 3
+                          } + fadeOut(tween(300))
+                        )
+                    }
+                    NavDirection.BACKWARD -> {
+                      (slideInHorizontally(animationSpec = tween(300)) { fullWidth ->
+                          -fullWidth / 3
+                        } + fadeIn(tween(300)))
+                        .togetherWith(
+                          slideOutHorizontally(animationSpec = tween(300)) { fullWidth ->
+                            fullWidth
+                          } + fadeOut(tween(300))
+                        )
+                    }
+                    NavDirection.REPLACE -> {
+                      fadeIn(animationSpec = tween(250))
+                        .togetherWith(fadeOut(animationSpec = tween(250)))
                     }
                   }
-                if (!isRetainedFrame) {
-                  frame.layoutBytes = viewportState.currentLayoutBytes ?: frame.layoutBytes
-                  SideEffect {
-                    RenderTelemetry.begin(
-                      surfaceId,
-                      startNanoTime = renderStartNs,
-                      overwrite = false,
-                    )
-                  }
-                  LaunchedEffect(frame.path, frameLayoutVersion) {
-                    RenderTelemetry.complete(surfaceId, success = true)
+                }
+              },
+              label = "ScreenTransition",
+            ) { frame ->
+              if (frame != null) {
+                DisposableEffect(frame) {
+                  onDispose {
+                    frame.releaseRetained()
+                    retainedFrames.remove(frame)
                   }
                 }
-                // Keyed on the scheme too: a light/dark switch remounts the screen so every
-                // memoized color, painter, and flat paint list re-resolves against the new tokens
-                // (many render paths cache resolved colors and skip recomposition otherwise).
-                key(frame.path, frameLayoutVersion, isDark) {
-                  // Inside key(frame.path), so each screen gets its own dedupe set
-                  // and concurrency budget for eager prefetch.
-                  val prefetchCoordinator = remember { PrefetchCoordinator() }
-                  val frameBoundsRoot = remember { BoundsRoot() }
-                  val agentToolSession =
-                    if (!isRetainedFrame && !McpAppGuestRegistry.isGuest(stateStore)) {
-                      // The shown screen's agent tools (`useTool`), for AppFunctions or an in-app
-                      // agent (`AgentTools`).
-                      val agentContext = LocalContext.current
-                      rememberAgentToolSession(
+                val retainedVp = frame.retainedViewportHandle
+                val isRetainedFrame = retainedVp != 0L
+                val frameVp =
+                  if (isRetainedFrame) retainedVp else viewportState.getRawHandleOrZero()
+                val frameLayoutVersion =
+                  if (isRetainedFrame) 0 else viewportState.layoutVersion.intValue
+                val foundRoot = upbFindById(frameVp, frame.rootNodeId)
+                val rootNode = if (foundRoot.isValid) foundRoot else upbRoot(frameVp)
+                if (rootNode.isValid) {
+                  val surfaceId = frame.path
+                  val renderStartNs =
+                    remember(surfaceId, frameLayoutVersion) {
+                      if (isRetainedFrame) {
+                        System.nanoTime()
+                      } else {
+                        viewportState.consumeLayoutApplyStartNs() ?: System.nanoTime()
+                      }
+                    }
+                  if (!isRetainedFrame) {
+                    frame.layoutBytes = viewportState.currentLayoutBytes ?: frame.layoutBytes
+                    SideEffect {
+                      RenderTelemetry.begin(
+                        surfaceId,
+                        startNanoTime = renderStartNs,
+                        overwrite = false,
+                      )
+                    }
+                    LaunchedEffect(frame.path, frameLayoutVersion) {
+                      RenderTelemetry.complete(surfaceId, success = true)
+                    }
+                  }
+                  // Keyed on the scheme too: a light/dark switch remounts the screen so every
+                  // memoized color, painter, and flat paint list re-resolves against the new tokens
+                  // (many render paths cache resolved colors and skip recomposition otherwise).
+                  key(frame.path, frameLayoutVersion, isDark) {
+                    // Inside key(frame.path), so each screen gets its own dedupe set
+                    // and concurrency budget for eager prefetch.
+                    val prefetchCoordinator = remember { PrefetchCoordinator() }
+                    val frameBoundsRoot = remember { BoundsRoot() }
+                    val agentToolSession =
+                      if (!isRetainedFrame && !McpAppGuestRegistry.isGuest(stateStore)) {
+                        // The shown screen's agent tools (`useTool`), for AppFunctions or an in-app
+                        // agent (`AgentTools`).
+                        val agentContext = LocalContext.current
+                        rememberAgentToolSession(
+                          viewportState = viewportState,
+                          stateStore = stateStore,
+                          layoutVersion = frameLayoutVersion,
+                          dispatch = { action, key ->
+                            handleProtoAction(
+                              action = action,
+                              stateStore = stateStore,
+                              scope = scope,
+                              navigationListener = navigationListener,
+                              layoutCache = layoutCache,
+                              namespace = activeNamespace,
+                              context = agentContext,
+                              onStateChanged = onStateStoreChanged,
+                              viewportState = viewportState,
+                              currentPath = frame.path,
+                              actionKey = key,
+                              userInitiated = false,
+                            )
+                          },
+                          onStateChanged = onStateStoreChanged,
+                        )
+                      } else {
+                        null
+                      }
+                    CompositionLocalProvider(
+                      LocalViewportHandle provides frameVp,
+                      LocalViewportRuntime provides viewportState.runtimeScope,
+                      LocalActivePath provides frame.path,
+                      LocalOnStateStoreChanged provides onStateStoreChanged,
+                      LocalAgentToolSession provides agentToolSession,
+                      LocalRunActionEnv provides
+                        remember(stateStore, layoutCache, navigationListener) {
+                          RunActionEnv(stateStore, layoutCache, navigationListener)
+                        },
+                      LocalPrefetchCoordinator provides prefetchCoordinator,
+                      LocalSharedTransitionScope provides this@SharedTransitionLayout,
+                      LocalAnimatedVisibilityScope provides this@AnimatedContent,
+                      // The viewport root is the bounds root of `BOUNDS_ORIGIN_ROOT` tracks
+                      // (§17.7).
+                      LocalBoundsRoot provides frameBoundsRoot,
+                      LocalBoundsAncestorOffset provides null,
+                    ) {
+                      RenderComposeNodeSingle(
+                        node = rootNode,
                         viewportState = viewportState,
                         stateStore = stateStore,
-                        layoutVersion = frameLayoutVersion,
-                        dispatch = { action, key ->
-                          handleProtoAction(
-                            action = action,
-                            stateStore = stateStore,
-                            scope = scope,
-                            navigationListener = navigationListener,
-                            layoutCache = layoutCache,
-                            namespace = activeNamespace,
-                            context = agentContext,
-                            onStateChanged = onStateStoreChanged,
-                            viewportState = viewportState,
-                            currentPath = frame.path,
-                            actionKey = key,
-                            userInitiated = false,
-                          )
-                        },
-                        onStateChanged = onStateStoreChanged,
+                        layoutCache = layoutCache,
+                        // The page canvas, like the web `color_scheme` layer on <body>: a layout
+                        // without its own background shows the scheme's, not the host surface.
+                        modifier =
+                          Modifier.background(Theme.colorScheme.background)
+                            .then(frameBoundsRoot.modifier),
+                        navigationListener = navigationListener,
                       )
-                    } else {
-                      null
                     }
-                  CompositionLocalProvider(
-                    LocalViewportHandle provides frameVp,
-                    LocalViewportRuntime provides viewportState.runtimeScope,
-                    LocalActivePath provides frame.path,
-                    LocalOnStateStoreChanged provides onStateStoreChanged,
-                    LocalAgentToolSession provides agentToolSession,
-                    LocalRunActionEnv provides
-                      remember(stateStore, layoutCache, navigationListener) {
-                        RunActionEnv(stateStore, layoutCache, navigationListener)
-                      },
-                    LocalPrefetchCoordinator provides prefetchCoordinator,
-                    LocalSharedTransitionScope provides this@SharedTransitionLayout,
-                    LocalAnimatedVisibilityScope provides this@AnimatedContent,
-                    // The viewport root is the bounds root of `BOUNDS_ORIGIN_ROOT` tracks (§17.7).
-                    LocalBoundsRoot provides frameBoundsRoot,
-                    LocalBoundsAncestorOffset provides null,
-                  ) {
-                    RenderComposeNodeSingle(
-                      node = rootNode,
-                      viewportState = viewportState,
-                      stateStore = stateStore,
-                      layoutCache = layoutCache,
-                      // The page canvas, like the web `color_scheme` layer on <body>: a layout
-                      // without its own background shows the scheme's, not the host surface.
-                      modifier =
-                        modifier
-                          .background(Theme.colorScheme.background)
-                          .then(frameBoundsRoot.modifier),
-                      navigationListener = navigationListener,
-                    )
                   }
                 }
-              }
-            }
-          }
-        }
-      } else {
-        val rootNodeId = viewportState.getRootNodeId()
-        if (rootNodeId == null) {
-          Box(
-            modifier = modifier.fillMaxSize().padding(24.dp),
-            contentAlignment = androidx.compose.ui.Alignment.Center,
-          ) {
-            androidx.compose.foundation.layout.Column(
-              horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
-            ) {
-              Text(
-                if (RuntimeEnv.debuggable) {
-                  "AetherUX Layout Tree not loaded (root node is null)"
-                } else {
-                  "This content could not be displayed."
-                },
-                fontSize = 16.sp,
-                color = androidx.compose.ui.graphics.Color(0xFFE11D48),
-                style =
-                  androidx.compose.ui.text.TextStyle(
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                  ),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-              )
-              androidx.compose.foundation.layout.Spacer(
-                modifier = androidx.compose.ui.Modifier.height(12.dp)
-              )
-              // Developer detail only: it names the layout host and tells the reader to
-              // run adb, neither of which belongs on an end user's screen.
-              if (RuntimeEnv.debuggable) {
-                Text(
-                  "Cause:\nThe server network payload was received, but failed to parse into a " +
-                    "valid UIScreen tree.\n\nRoute check: verify the configured layout host " +
-                    "serves the requested route.\nLogcat: run `adb logcat -s AetherUX` to see " +
-                    "FFI errors.",
-                  fontSize = 12.sp,
-                  color = androidx.compose.ui.graphics.Color(0xFF475569),
-                  textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
               }
             }
           }
         } else {
-          val frameVp = viewportState.getRawHandleOrZero()
-          val rootNode = upbFindById(frameVp, rootNodeId)
-          if (rootNode.isValid) {
-            val surfaceId = rootNodeId
-            val renderStartNs =
-              remember(surfaceId, viewportState.layoutVersion.intValue) {
-                viewportState.consumeLayoutApplyStartNs() ?: System.nanoTime()
+          val rootNodeId = viewportState.getRootNodeId()
+          if (rootNodeId == null) {
+            Box(
+              modifier = Modifier.fillMaxSize().padding(24.dp),
+              contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) {
+              androidx.compose.foundation.layout.Column(
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+              ) {
+                Text(
+                  if (RuntimeEnv.debuggable) {
+                    "AetherUX Layout Tree not loaded (root node is null)"
+                  } else {
+                    "This content could not be displayed."
+                  },
+                  fontSize = 16.sp,
+                  color = androidx.compose.ui.graphics.Color(0xFFE11D48),
+                  style =
+                    androidx.compose.ui.text.TextStyle(
+                      fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    ),
+                  textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                androidx.compose.foundation.layout.Spacer(
+                  modifier = androidx.compose.ui.Modifier.height(12.dp)
+                )
+                // Developer detail only: it names the layout host and tells the reader to
+                // run adb, neither of which belongs on an end user's screen.
+                if (RuntimeEnv.debuggable) {
+                  Text(
+                    "Cause:\nThe server network payload was received, but failed to parse into a " +
+                      "valid UIScreen tree.\n\nRoute check: verify the configured layout host " +
+                      "serves the requested route.\nLogcat: run `adb logcat -s AetherUX` to see " +
+                      "FFI errors.",
+                    fontSize = 12.sp,
+                    color = androidx.compose.ui.graphics.Color(0xFF475569),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                  )
+                }
               }
-            SideEffect {
-              RenderTelemetry.begin(surfaceId, startNanoTime = renderStartNs, overwrite = false)
             }
-            LaunchedEffect(rootNodeId, viewportState.layoutVersion.intValue) {
-              RenderTelemetry.complete(surfaceId, success = true)
-            }
-            val rootSlotKey: Any =
-              if (PerfFlags.optimizedUpdates) rootNode.nodeTypeVal(frameVp) else rootNodeId
-            // See the navigation-stack branch: a scheme switch or layout replacement remounts the
-            // screen so memoized colors, painters, and flat paint lists re-resolve against the new
-            // generation.
-            key(rootSlotKey, viewportState.layoutVersion.intValue, isDark) {
-              val rootBoundsRoot = remember { BoundsRoot() }
-              val agentToolSession =
-                if (!McpAppGuestRegistry.isGuest(stateStore)) {
-                  val agentContext = LocalContext.current
-                  rememberAgentToolSession(
+          } else {
+            val frameVp = viewportState.getRawHandleOrZero()
+            val rootNode = upbFindById(frameVp, rootNodeId)
+            if (rootNode.isValid) {
+              val surfaceId = rootNodeId
+              val renderStartNs =
+                remember(surfaceId, viewportState.layoutVersion.intValue) {
+                  viewportState.consumeLayoutApplyStartNs() ?: System.nanoTime()
+                }
+              SideEffect {
+                RenderTelemetry.begin(surfaceId, startNanoTime = renderStartNs, overwrite = false)
+              }
+              LaunchedEffect(rootNodeId, viewportState.layoutVersion.intValue) {
+                RenderTelemetry.complete(surfaceId, success = true)
+              }
+              val rootSlotKey: Any =
+                if (PerfFlags.optimizedUpdates) rootNode.nodeTypeVal(frameVp) else rootNodeId
+              // See the navigation-stack branch: a scheme switch or layout replacement remounts the
+              // screen so memoized colors, painters, and flat paint lists re-resolve against the
+              // new generation.
+              key(rootSlotKey, viewportState.layoutVersion.intValue, isDark) {
+                val rootBoundsRoot = remember { BoundsRoot() }
+                val agentToolSession =
+                  if (!McpAppGuestRegistry.isGuest(stateStore)) {
+                    val agentContext = LocalContext.current
+                    rememberAgentToolSession(
+                      viewportState = viewportState,
+                      stateStore = stateStore,
+                      layoutVersion = viewportState.layoutVersion.intValue,
+                      dispatch = { action, key ->
+                        handleProtoAction(
+                          action = action,
+                          stateStore = stateStore,
+                          scope = scope,
+                          navigationListener = navigationListener,
+                          layoutCache = layoutCache,
+                          namespace = activeNamespace,
+                          context = agentContext,
+                          onStateChanged = onStateStoreChanged,
+                          viewportState = viewportState,
+                          currentPath = activePath,
+                          actionKey = key,
+                          userInitiated = false,
+                        )
+                      },
+                      onStateChanged = onStateStoreChanged,
+                    )
+                  } else {
+                    null
+                  }
+                CompositionLocalProvider(
+                  LocalActivePath provides activePath,
+                  LocalOnStateStoreChanged provides onStateStoreChanged,
+                  LocalAgentToolSession provides agentToolSession,
+                  LocalRunActionEnv provides
+                    remember(stateStore, layoutCache, navigationListener) {
+                      RunActionEnv(stateStore, layoutCache, navigationListener)
+                    },
+                  // The viewport root is the bounds root of `BOUNDS_ORIGIN_ROOT` tracks (§17.7).
+                  LocalBoundsRoot provides rootBoundsRoot,
+                  LocalBoundsAncestorOffset provides null,
+                ) {
+                  RenderComposeNode(
+                    node = rootNode,
                     viewportState = viewportState,
                     stateStore = stateStore,
-                    layoutVersion = viewportState.layoutVersion.intValue,
-                    dispatch = { action, key ->
-                      handleProtoAction(
-                        action = action,
-                        stateStore = stateStore,
-                        scope = scope,
-                        navigationListener = navigationListener,
-                        layoutCache = layoutCache,
-                        namespace = activeNamespace,
-                        context = agentContext,
-                        onStateChanged = onStateStoreChanged,
-                        viewportState = viewportState,
-                        currentPath = activePath,
-                        actionKey = key,
-                        userInitiated = false,
-                      )
-                    },
-                    onStateChanged = onStateStoreChanged,
+                    layoutCache = layoutCache,
+                    modifier =
+                    Modifier.background(Theme.colorScheme.background)
+                      .then(rootBoundsRoot.modifier),
+                    navigationListener = navigationListener,
                   )
-                } else {
-                  null
                 }
-              CompositionLocalProvider(
-                LocalActivePath provides activePath,
-                LocalOnStateStoreChanged provides onStateStoreChanged,
-                LocalAgentToolSession provides agentToolSession,
-                LocalRunActionEnv provides
-                  remember(stateStore, layoutCache, navigationListener) {
-                    RunActionEnv(stateStore, layoutCache, navigationListener)
-                  },
-                // The viewport root is the bounds root of `BOUNDS_ORIGIN_ROOT` tracks (§17.7).
-                LocalBoundsRoot provides rootBoundsRoot,
-                LocalBoundsAncestorOffset provides null,
-              ) {
-                RenderComposeNode(
-                  node = rootNode,
-                  viewportState = viewportState,
-                  stateStore = stateStore,
-                  layoutCache = layoutCache,
-                  modifier =
-                    modifier.background(Theme.colorScheme.background).then(rootBoundsRoot.modifier),
-                  navigationListener = navigationListener,
-                )
               }
             }
           }
         }
-      }
-      val untrustedDlg = viewportState.untrustedDialog.value
-      if (untrustedDlg != null) {
-        UntrustedDialogOverlay(dialog = untrustedDlg) {
-          viewportState.untrustedDialog.value = null
+        // The overlays are children of the same box as the screen and fill what the host may take
+        // (`fillMaxSize` inside each), not what the screen happens to occupy: a host that wraps a
+        // short screen grows to show the whole notice while it is up.
+        val untrustedDlg = viewportState.untrustedDialog.value
+        if (untrustedDlg != null) {
+          UntrustedDialogOverlay(dialog = untrustedDlg) {
+            viewportState.untrustedDialog.value = null
+          }
         }
+        // Picture-in-picture shows only the session owner's surface (STATE_SEMANTICS.md §23).
+        PipOverlay()
       }
-      // Picture-in-picture shows only the session owner's surface (STATE_SEMANTICS.md §23).
-      PipOverlay()
     }
   }
 }
