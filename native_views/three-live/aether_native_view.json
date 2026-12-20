@@ -41,7 +41,7 @@
     "outline": {"type": "string", "default": "", "reactive": true, "doc": "Silhouette outline pass configuration (e.g. \"true\", \"#38bdf8\", \"#38bdf8 3.5 pulse\", or \"none\")."},
     "outlineSelected": {"type": "boolean", "default": false, "reactive": true, "doc": "Automatically draw a silhouette outline around selectedMesh when set."},
     "outlineColor": {"type": "string", "default": "#38bdf8", "reactive": true, "doc": "Default #rrggbb silhouette outline color when outline or outlineSelected is active."},
-    "autoplay": {"type": "boolean", "default": true},
+    "autoplay": {"type": "boolean", "default": false},
     "animationName": {"type": "string", "reactive": true},
     "variantName": {"type": "string", "default": "", "reactive": true, "doc": "Active KHR_materials_variants material variant name (empty or \"default\" restores the base look)."},
     "autoRotate": {"type": "boolean", "default": false},

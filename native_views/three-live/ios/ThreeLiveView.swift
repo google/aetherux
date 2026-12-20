@@ -193,7 +193,7 @@ import SwiftUI
       outline: Bool = false,
       outlineSelected: Bool = false,
       outlineColor: String = "#38bdf8",
-      autoplay: Bool = true,
+      autoplay: Bool = false,
       animationName: String = "",
       variantName: String = "",
       autoRotate: Bool = false,
@@ -2643,7 +2643,7 @@ import SwiftUI
         outlineSelected: ((attrs["outlineSelected"] ?? attrs["outline-selected"]) as NSString?)?
           .boolValue ?? false,
         outlineColor: attrs["outlineColor"] ?? attrs["outline-color"] ?? "#38bdf8",
-        autoplay: (attrs["autoplay"] as NSString?)?.boolValue ?? true,
+        autoplay: (attrs["autoplay"] as NSString?)?.boolValue ?? false,
         animationName: attrs["animationName"] ?? attrs["animation-name"] ?? "",
         variantName: attrs["variantName"] ?? attrs["variant-name"] ?? "",
         autoRotate: (attrs["autoRotate"] as NSString?)?.boolValue
