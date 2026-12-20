@@ -268,6 +268,10 @@ pub fn apply_tree_patches(
         .lock_recover()
         .clone()
         .unwrap_or_else(|| Arc::new(StateStore::new()));
+    // As for a layout (`apply_serialized_layout`): a session's viewport, a session's entities.
+    if viewport_state.native_asset_scope.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+        state_store.set_entity_arena_isolated();
+    }
 
     let mut deltas: Vec<TreeDelta> = Vec::new();
     // A streamed layout's later frame: the suspenses whose content these patches deliver.

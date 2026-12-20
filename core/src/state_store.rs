@@ -122,6 +122,14 @@ pub struct StateStore {
     /// `session.*` then resolve inside `sandbox.`, as the web state proxy
     /// reads them, so an untrusted layout never sees the host's values.
     pub(crate) route_untrusted: std::sync::atomic::AtomicBool,
+    /// Set for a store that does not belong to the host app: an origin
+    /// session's or an MCP App guest's ([`StateStore::set_entity_arena_isolated`]).
+    /// Its entities live in [`Self::isolated_arena`], never the host's arena.
+    pub(crate) arena_isolated: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// An isolated store's arena, made on first use; see [`StateStore::entity_arena`].
+    pub(crate) isolated_arena: std::sync::Arc<
+        std::sync::OnceLock<std::sync::Arc<std::sync::RwLock<entity_arena::EntityArena>>>,
+    >,
     /// Strongly-typed target platform (`aether_style_kv::Platform` enum tag).
     pub(crate) platform: std::sync::atomic::AtomicI32,
     /// Optional SQLite-backed `(LayoutCache, namespace)` bound to this store so
@@ -343,6 +351,8 @@ impl StateStore {
             dirty_derived_keys: Mutex::new(Vec::new()),
             command_table: std::sync::RwLock::new(HashMap::new()),
             route_untrusted: std::sync::atomic::AtomicBool::new(false),
+            arena_isolated: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            isolated_arena: std::sync::Arc::new(std::sync::OnceLock::new()),
             platform: std::sync::atomic::AtomicI32::new(0),
             persistent_storage: std::sync::RwLock::new(None),
             active_storage_namespace: std::sync::RwLock::new("default".to_string()),
@@ -693,7 +703,7 @@ impl StateStore {
     }
 
     /// Paints a registered entity-set resource (`ResourceSpec.entity_type` set,
-    /// not paginated) from the global entity arena when the arena already holds
+    /// not paginated) from this store's entity arena when the arena already holds
     /// the set, as the web runtime does on mount (`rpc.ts`): the set was
     /// hydrated on another screen or edited since (an optimistic `useEntity`
     /// save), and those edits are newer than any cached response body, whose
@@ -708,7 +718,11 @@ impl StateStore {
         if spec.entity_type.is_empty() || !spec.append_key.is_empty() {
             return false;
         }
-        if entity_arena::GLOBAL_ENTITY_ARENA.read_recover().get_set(&resource_id).is_none() {
+        // An untrusted route never paints from the arena, as on the web (`rpc.ts`): it fetches.
+        if !self.is_route_trusted() {
+            return false;
+        }
+        if self.entity_arena().read_recover().get_set(&resource_id).is_none() {
             return false;
         }
         let is_trusted = self.is_route_trusted();
@@ -1718,7 +1732,7 @@ impl StateStore {
     /// (`COMMAND_TYPE_PATCH_ENTITIES`).
     ///
     /// Security & Atomicity:
-    /// * Refused (`0`) when `!is_trusted` (`GLOBAL_ENTITY_ARENA` is shared across routes).
+    /// * Refused (`0`) when `!is_trusted`: an untrusted route does not write entities.
     /// * Bounded to `MAX_ACTION_BATCH_TRUSTED` (64) patches per command.
     /// * Every `entity_id` / `entity_id_expr` and `field.value_expr` is evaluated against a
     ///   pre-mutation detached snapshot (`self.fork_detached()`) before any arena write occurs.
@@ -1843,7 +1857,7 @@ impl StateStore {
         let mut dirty_sets = std::collections::HashSet::new();
         let mut applied_count = 0u32;
         {
-            let mut arena = entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+            let mut arena = self.entity_arena().write_recover();
 
             // Capture pre-mutation snapshots per non-empty rollback_id (preserving original order).
             let mut rollback_groups: Vec<(String, Vec<entity_arena::RollbackEntry>)> = Vec::new();
@@ -1916,7 +1930,7 @@ impl StateStore {
             return false;
         }
         let dirty_sets = {
-            let mut arena = entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+            let mut arena = self.entity_arena().write_recover();
             arena.rollback_mutation_with_dirty_sets(&rollback_id)
         };
         let Some(dirty_sets) = dirty_sets else {
@@ -1943,7 +1957,7 @@ impl StateStore {
         if rollback_id.is_empty() {
             return false;
         }
-        let mut arena = entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+        let mut arena = self.entity_arena().write_recover();
         arena.commit_mutation(&rollback_id)
     }
 
@@ -1955,8 +1969,57 @@ impl StateStore {
         if from.is_empty() || to.is_empty() {
             return false;
         }
-        let mut arena = entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+        let mut arena = self.entity_arena().write_recover();
         arena.rollback_stack.rename_frame(&from, &to)
+    }
+}
+
+/// Entity arena partitioning. Not part of the exported interface: clients never choose an
+/// arena, the core derives it.
+impl StateStore {
+    /// Marks this store as not the host app's: an origin session's (its
+    /// viewport carries a session's native asset scope) or an MCP App
+    /// guest's. From then on its entities live in an arena of its own
+    /// ([`StateStore::entity_arena`]). Never cleared: a store does not change
+    /// owner.
+    pub fn set_entity_arena_isolated(&self) {
+        self.arena_isolated.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Whether this store uses the host app's arena; see [`StateStore::entity_arena`].
+    pub(crate) fn uses_host_entity_arena(&self) -> bool {
+        !self.arena_isolated.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// The entity arena this store reads and writes, partitioned by whose app
+    /// the store renders:
+    ///
+    /// * the host app's: the host's arena
+    ///   ([`entity_arena::GLOBAL_ENTITY_ARENA`]), shared by its screens;
+    /// * an origin session's or an MCP App guest's
+    ///   ([`StateStore::set_entity_arena_isolated`]): an arena only this store
+    ///   has, so one origin never reads or overwrites another's entities, nor
+    ///   the host's.
+    ///
+    /// Every entity read or write made for a store goes through here.
+    pub(crate) fn entity_arena(&self) -> &std::sync::RwLock<entity_arena::EntityArena> {
+        if self.uses_host_entity_arena() {
+            &entity_arena::GLOBAL_ENTITY_ARENA
+        } else {
+            self.isolated_arena.get_or_init(entity_arena::new_private_arena)
+        }
+    }
+
+    /// [`StateStore::entity_arena`] as an owned handle, for readers that
+    /// outlive the borrow of the store (a repeater's lazily read items).
+    pub(crate) fn entity_arena_handle(&self) -> entity_arena::ArenaHandle {
+        if self.uses_host_entity_arena() {
+            entity_arena::ArenaHandle::Host
+        } else {
+            entity_arena::ArenaHandle::Private(
+                self.isolated_arena.get_or_init(entity_arena::new_private_arena).clone(),
+            )
+        }
     }
 }
 
@@ -2086,6 +2149,141 @@ mod resource_lifecycle_tests {
             ..Default::default()
         });
         assert!(!store.hydrate_entity_set_from_arena("hydrate_test_plain".to_string()));
+    }
+
+    /// A store that renders another origin's app (an origin session, an MCP App guest) keeps its
+    /// entities in an arena of its own: it does not paint a set from the host's arena, expressions
+    /// do not read the host's sets, and what it writes under the same ids never reaches the host
+    /// or another such store.
+    #[test]
+    fn test_isolated_store_entities_stay_out_of_the_host_arena() {
+        const SET_ID: &str = "partition_test_items";
+        const ENTITY_TYPE: &str = "partition_test_product";
+        let spec = || ResourceSpec {
+            id: SET_ID.to_string(),
+            fetch_url: "/resources/items.json".to_string(),
+            entity_type: ENTITY_TYPE.to_string(),
+            ..Default::default()
+        };
+        let load = |store: &StateStore, price: &str| {
+            store
+                .apply_resource_response(
+                    SET_ID.to_string(),
+                    Some("application/json".to_string()),
+                    format!(r#"[{{"id":"item_1","price":"{price}"}}]"#).into_bytes(),
+                    true,
+                )
+                .expect("json resource should decode");
+        };
+        let key = entity_arena::EntityArena::format_key(ENTITY_TYPE, "item_1");
+        let price =
+            |store: &StateStore| {
+                store.entity_arena().read_recover().get_entity(&key).and_then(|rec| {
+                    rec.typed_field_map().get("price").map(|v| v.coerce_to_string())
+                })
+            };
+        let reads_set = |store: &std::sync::Arc<StateStore>| {
+            ast_evaluator::AstEvaluator::new(std::sync::Arc::clone(store))
+                .state_value(SET_ID)
+                .is_some()
+        };
+
+        let host = std::sync::Arc::new(StateStore::new());
+        host.register_resource_spec(spec());
+        load(&host, "$1");
+        assert!(host.uses_host_entity_arena());
+        assert!(reads_set(&host));
+        assert_eq!(price(&host).as_deref(), Some("$1"));
+
+        // Another origin's store declares the same resource: nothing of the host's is there.
+        let session = std::sync::Arc::new(StateStore::new());
+        session.set_entity_arena_isolated();
+        session.register_resource_spec(spec());
+        assert!(!session.uses_host_entity_arena());
+        assert!(!session.hydrate_entity_set_from_arena(SET_ID.to_string()));
+        assert!(!reads_set(&session));
+        assert_eq!(price(&session), None);
+
+        // Its own entities, under the same ids, are its own.
+        load(&session, "$2");
+        assert!(reads_set(&session));
+        assert!(session.hydrate_entity_set_from_arena(SET_ID.to_string()));
+        assert_eq!(price(&session).as_deref(), Some("$2"));
+        assert_eq!(price(&host).as_deref(), Some("$1"));
+        // A speculative fork reads the arena its store reads.
+        assert_eq!(price(&session.fork_detached()).as_deref(), Some("$2"));
+
+        // A second such store sees neither.
+        let other = std::sync::Arc::new(StateStore::new());
+        other.set_entity_arena_isolated();
+        other.register_resource_spec(spec());
+        assert!(!other.hydrate_entity_set_from_arena(SET_ID.to_string()));
+        assert!(!reads_set(&other));
+
+        // The host's screens still share the host's arena.
+        let host_screen = std::sync::Arc::new(StateStore::new());
+        host_screen.register_resource_spec(spec());
+        assert!(host_screen.hydrate_entity_set_from_arena(SET_ID.to_string()));
+        assert_eq!(price(&host_screen).as_deref(), Some("$1"));
+
+        // An untrusted route of the host app does not paint from it: it fetches.
+        host_screen.set_route_trusted(false);
+        assert!(!host_screen.hydrate_entity_set_from_arena(SET_ID.to_string()));
+        host_screen.set_route_trusted(true);
+        assert!(host_screen.hydrate_entity_set_from_arena(SET_ID.to_string()));
+    }
+
+    /// The two ways a store becomes another origin's: it is an MCP App guest's, or a layout is
+    /// applied to it through a viewport that carries an origin session's native asset scope.
+    #[test]
+    fn test_guest_and_session_stores_are_isolated_when_they_are_set_up() {
+        let parent = std::sync::Arc::new(StateStore::new());
+        let guest = std::sync::Arc::new(StateStore::new());
+        let embedding = crate::AetherHostState::new();
+        embedding.mcp_app_init_guest_store(
+            "embed".to_string(),
+            parent.clone(),
+            guest.clone(),
+            String::new(),
+            "light".to_string(),
+            true,
+            Vec::new(),
+        );
+        let host_arena: &std::sync::RwLock<entity_arena::EntityArena> =
+            &entity_arena::GLOBAL_ENTITY_ARENA;
+        assert!(!std::ptr::eq(guest.entity_arena(), host_arena));
+        assert!(std::ptr::eq(parent.entity_arena(), host_arena));
+
+        let mut screen = layout_rust_proto::UIScreen::new();
+        screen.set_screen_id("partition_screen");
+        let mut root = layout_rust_proto::UINode::new();
+        root.set_id("partition_root");
+        screen.set_root(root);
+        let bytes = protobuf::Serialize::serialize(&screen).unwrap();
+
+        let host_store = std::sync::Arc::new(StateStore::new());
+        let host_viewport = crate::AetherHostState::new();
+        crate::upb_parser::apply_serialized_layout(
+            &bytes,
+            &host_viewport,
+            host_store.clone(),
+            None,
+        )
+        .unwrap();
+        assert!(std::ptr::eq(host_store.entity_arena(), host_arena));
+
+        let session_store = std::sync::Arc::new(StateStore::new());
+        let session_viewport = crate::AetherHostState::new();
+        session_viewport.set_native_asset_scope(7);
+        crate::upb_parser::apply_serialized_layout(
+            &bytes,
+            &session_viewport,
+            session_store.clone(),
+            None,
+        )
+        .unwrap();
+        assert!(!std::ptr::eq(session_store.entity_arena(), host_arena));
+        assert!(!std::ptr::eq(session_store.entity_arena(), guest.entity_arena()));
     }
 
     #[test]

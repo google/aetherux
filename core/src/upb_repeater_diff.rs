@@ -1021,7 +1021,7 @@ pub(crate) fn repeater_item_keys(
     let entity_fields: Option<Vec<Option<ast_evaluator::EvaluatedValue>>> =
         match (field_path, &items.backing) {
             (Some([field]), RepeaterItemsBacking::Entities(entities)) => {
-                let arena = crate::entity_arena::GLOBAL_ENTITY_ARENA.read_recover();
+                let arena = items.arena.lock().read_recover();
                 Some(
                     items
                         .kept
@@ -1094,7 +1094,7 @@ pub(crate) fn appended_repeater_items(
             _ => None,
         };
     }
-    let arena = crate::entity_arena::GLOBAL_ENTITY_ARENA.read_recover();
+    let arena = state_store.entity_arena().read_recover();
     let set_key = items_key.strip_prefix("entity_sets.").unwrap_or(items_key);
     let set = arena.get_set(set_key)?;
     if set.item_ids.len() != total {
@@ -1114,6 +1114,10 @@ pub(crate) struct RepeaterItems {
     pub(crate) kept: Vec<usize>,
     /// How many items pass the filter, including the ones past the window.
     pub(crate) total: usize,
+    /// The arena an `Entities` backing reads its items from: the store's
+    /// (`StateStore::entity_arena`), held because items are read after the
+    /// store's borrow ends.
+    pub(crate) arena: crate::entity_arena::ArenaHandle,
 }
 
 pub(crate) enum RepeaterItemsBacking {
@@ -1137,6 +1141,7 @@ impl RepeaterItems {
             backing: RepeaterItemsBacking::Owned(Vec::new()),
             kept: Vec::new(),
             total: 0,
+            arena: crate::entity_arena::ArenaHandle::Host,
         }
     }
 
@@ -1182,7 +1187,8 @@ impl RepeaterItems {
             RepeaterItemsBacking::Entities(entities) => {
                 let entity = &entities[self.kept[index]];
                 entity.value.get_or_init(|| {
-                    crate::entity_arena::GLOBAL_ENTITY_ARENA
+                    self.arena
+                        .lock()
                         .read_recover()
                         .get_entity(&entity.id)
                         .map(entity_repeater_item)
@@ -1197,12 +1203,12 @@ impl RepeaterItems {
         (0..self.kept.len()).map(move |i| self.get(i))
     }
 
-    /// Materializes all kept entity items under a single `GLOBAL_ENTITY_ARENA` read lock.
+    /// Materializes all kept entity items under a single arena read lock.
     pub(crate) fn warm_all_entities(&self) {
         self.warm_indices(0..self.kept.len());
     }
 
-    /// Materializes the specified kept entity indices under a single `GLOBAL_ENTITY_ARENA` read
+    /// Materializes the specified kept entity indices under a single arena read
     /// lock.
     pub(crate) fn warm_indices(&self, indices: impl Iterator<Item = usize>) {
         if let RepeaterItemsBacking::Entities(entities) = &self.backing {
@@ -1217,7 +1223,7 @@ impl RepeaterItems {
             if to_warm.is_empty() {
                 return;
             }
-            let arena = crate::entity_arena::GLOBAL_ENTITY_ARENA.read_recover();
+            let arena = self.arena.lock().read_recover();
             for raw_idx in to_warm {
                 let entity = &entities[raw_idx];
                 if entity.value.get().is_none() {
@@ -1241,7 +1247,8 @@ impl RepeaterItems {
                 if let Some(val) = entity.value.take() {
                     val
                 } else {
-                    crate::entity_arena::GLOBAL_ENTITY_ARENA
+                    self.arena
+                        .lock()
                         .read_recover()
                         .get_entity(&entity.id)
                         .map(entity_repeater_item)
@@ -1260,7 +1267,7 @@ impl RepeaterItems {
 }
 
 /// The items a repeater iterates right now: the typed `EvaluatedValue::Array`
-/// stored under its items key (or the `EntitySet` in `GLOBAL_ENTITY_ARENA`),
+/// stored under its items key (or the `EntitySet` in the store's entity arena),
 /// narrowed by its filter, capped by the filter's `max_results` and always by
 /// the policy ceiling. A missing key or a value that is not a list yields no items.
 pub(crate) fn repeater_items(
@@ -1336,7 +1343,7 @@ pub(crate) fn repeater_items_within(
         let cap = crate::constants::SECURITY_MAX_REPEATER_ITEMS;
         let take_limit = window.min(cap);
         let (items, raw_total) = {
-            let arena = crate::entity_arena::GLOBAL_ENTITY_ARENA.read_recover();
+            let arena = state_store.entity_arena().read_recover();
             let set_key = items_key.strip_prefix("entity_sets.").unwrap_or(items_key);
             let Some(set) = arena.get_set(set_key) else {
                 return RepeaterItems::empty();
@@ -1371,10 +1378,15 @@ pub(crate) fn repeater_items_within(
             raw_total
         };
         let kept = (0..items.len()).collect();
-        return RepeaterItems { backing: RepeaterItemsBacking::Entities(items), kept, total };
+        return RepeaterItems {
+            arena: state_store.entity_arena_handle(),
+            backing: RepeaterItemsBacking::Entities(items),
+            kept,
+            total,
+        };
     } else {
         let arena_items = {
-            let arena = crate::entity_arena::GLOBAL_ENTITY_ARENA.read_recover();
+            let arena = state_store.entity_arena().read_recover();
             let set_key = items_key.strip_prefix("entity_sets.").unwrap_or(items_key);
             arena.get_set(set_key).map(|set| {
                 set.item_ids
@@ -1388,7 +1400,12 @@ pub(crate) fn repeater_items_within(
         };
         RepeaterItemsBacking::Owned(items)
     };
-    let mut items = RepeaterItems { backing, kept: Vec::new(), total: 0 };
+    let mut items = RepeaterItems {
+        backing,
+        kept: Vec::new(),
+        total: 0,
+        arena: state_store.entity_arena_handle(),
+    };
 
     let query = binding
         .filter

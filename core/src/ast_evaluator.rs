@@ -1378,7 +1378,7 @@ impl AstEvaluator {
 
     /// A state key's value read directly from `StateStore::get_evaluated_state`
     /// without re-parsing JSON on every AST evaluation, or materialized from
-    /// `GLOBAL_ENTITY_ARENA` when `key` names an `EntitySet` (or `entity_sets.<id>`).
+    /// the store's entity arena when `key` names an `EntitySet` (or `entity_sets.<id>`).
     ///
     /// Every expression read of the store comes through here, so this is where
     /// an untrusted route's `storage.` / `session.` reads are moved into its
@@ -1395,7 +1395,7 @@ impl AstEvaluator {
             return Some(arc);
         }
         let set_key = key.strip_prefix("entity_sets.").unwrap_or(key);
-        let arena = crate::RwLockRecover::read_recover(&*crate::entity_arena::GLOBAL_ENTITY_ARENA);
+        let arena = crate::RwLockRecover::read_recover(self.state_store.entity_arena());
         let set = arena.get_set(set_key)?;
         let items: Vec<EvaluatedValue> = set
             .item_ids

@@ -23,7 +23,57 @@ use std::sync::atomic::{compiler_fence, AtomicU32, Ordering};
 use std::sync::RwLock;
 
 lazy_static::lazy_static! {
+    /// The host app's arena, shared by its screens.
+    ///
+    /// A store that renders another origin's app (an origin session, an MCP
+    /// App guest) never reads or writes it; it has an arena of its own
+    /// ([`crate::StateStore::entity_arena`]).
     pub static ref GLOBAL_ENTITY_ARENA: RwLock<EntityArena> = RwLock::new(EntityArena::new());
+    /// The arenas stores own ([`new_private_arena`]), for the sweeps that
+    /// cover every arena (memory pressure). Dead entries are dropped as they
+    /// are met.
+    static ref PRIVATE_ENTITY_ARENAS: std::sync::Mutex<Vec<std::sync::Weak<RwLock<EntityArena>>>> =
+        std::sync::Mutex::new(Vec::new());
+}
+
+/// The arena a store uses, owned ([`crate::StateStore::entity_arena_handle`]).
+#[derive(Clone)]
+pub(crate) enum ArenaHandle {
+    /// [`GLOBAL_ENTITY_ARENA`].
+    Host,
+    /// A store's own arena ([`new_private_arena`]).
+    Private(std::sync::Arc<RwLock<EntityArena>>),
+}
+
+impl ArenaHandle {
+    pub(crate) fn lock(&self) -> &RwLock<EntityArena> {
+        match self {
+            ArenaHandle::Host => &GLOBAL_ENTITY_ARENA,
+            ArenaHandle::Private(arena) => arena,
+        }
+    }
+}
+
+/// An arena for one store: an origin session's or an MCP App guest's. Nothing
+/// in it is visible from the host's arena or from another store's.
+pub(crate) fn new_private_arena() -> std::sync::Arc<RwLock<EntityArena>> {
+    let arena = std::sync::Arc::new(RwLock::new(EntityArena::new()));
+    let mut all = PRIVATE_ENTITY_ARENAS.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|weak| weak.strong_count() > 0);
+    all.push(std::sync::Arc::downgrade(&arena));
+    arena
+}
+
+/// Runs `f` on every live private arena ([`new_private_arena`]).
+pub(crate) fn for_each_private_arena(mut f: impl FnMut(&mut EntityArena)) {
+    let live: Vec<std::sync::Arc<RwLock<EntityArena>>> = {
+        let mut all = PRIVATE_ENTITY_ARENAS.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|weak| weak.strong_count() > 0);
+        all.iter().filter_map(std::sync::Weak::upgrade).collect()
+    };
+    for arena in live {
+        f(&mut arena.write().unwrap_or_else(|e| e.into_inner()));
+    }
 }
 
 /// Fixed-size 32-byte C-ABI descriptor for zero-copy memory-mapped JNI / Swift buffer reads.
