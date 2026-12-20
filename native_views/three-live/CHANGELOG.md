@@ -1,6 +1,19 @@
 # Changelog — `@aether/three-live`
 
-## Unreleased
+## 2.0.1 - 2026-12-20
+
+*   **Breaking:** Upgraded `@aether/three-live` and pinned engine artifacts to
+    Three-Live `v2.0.1` (npm `three-live@2.0.1`, crates.io
+    `three-live-compiler@2.0.1`, Android JitPack
+    `com.github.google.three-live:{runtime,filament,kernels}:v2.0.1`, and
+    SwiftPM `from: "2.0.1"`).
+*   **Breaking:** Replaced `selectedMesh` (`selected-mesh`) with
+    `selectedMeshes` (`selected-meshes`) across Web, Android, iOS, dialects, and
+    TypeScript types. Accepts a single literal mesh name (preserving spaces and
+    commas) or a JSON array of mesh names when starting with `[`, resolving into
+    `XRSpatialFeatures.selectedNodeIndices` /
+    `XRSpatialRealityKitFeatures.selectedNodeIndices` via
+    `XRLiveRuntimeSession.resolveSelectedNodeIndices`.
 
 *   **Breaking:** Changed the `autoplay` default from `true` to `false` across
     Web, Android, and iOS to match `<model-viewer>` and `<three-live>`.

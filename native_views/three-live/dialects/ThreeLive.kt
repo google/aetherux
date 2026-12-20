@@ -41,7 +41,7 @@ fun ThreeLive(
   minCameraOrbit: String = "",
   maxCameraOrbit: String = "",
   fieldOfView: String = "",
-  selectedMesh: String = "",
+  selectedMeshes: String = "",
   ar: String = "",
   arModes: String = "",
   arScale: String = "",

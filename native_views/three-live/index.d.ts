@@ -39,7 +39,8 @@ export interface ThreeLiveProps {
   fieldOfView?: string;
   /** Viewport-fill target (e.g. `0.72`, `"72%"`, or `"auto"`) for perspective AABB auto-framing when `cameraOrbit` has no explicit radius (web only). */
   cameraFitFill?: number | string;
-  selectedMesh?: string;
+  /** Selected mesh name (literal, preserving spaces/commas) or JSON array of mesh names when starting with `[`. */
+  selectedMeshes?: string;
   ar?: boolean | string;
   arModes?: string;
   arScale?: 'auto' | 'fixed' | string;
@@ -63,7 +64,7 @@ export interface ThreeLiveProps {
   bloomRadius?: number | string;
   /** Silhouette outline pass configuration (e.g. `true`, `'#38bdf8'`, `'#38bdf8 3.5 pulse'`, or `'none'`). */
   outline?: boolean | string;
-  /** Automatically draw a silhouette outline around `selectedMesh` when set. */
+  /** Automatically draw a silhouette outline around `selectedMeshes` when set. */
   outlineSelected?: boolean | string;
   /** Default `#rrggbb` silhouette outline color when `outline` or `outlineSelected` is active. */
   outlineColor?: string;
