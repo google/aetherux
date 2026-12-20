@@ -109,7 +109,7 @@ impl StateStore {
                 _ => None,
             });
             if let Some(items) = items_opt {
-                let mut arena = entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+                let mut arena = self.entity_arena().write_recover();
                 let mut set_keys = Vec::with_capacity(items.len());
                 for item in items {
                     let Some(obj) = item.as_object() else { continue };
@@ -645,7 +645,7 @@ impl StateStore {
                 None
             } else {
                 let key = entity_arena::EntityArena::format_key(&spec.entity_type, &id_str);
-                entity_arena::GLOBAL_ENTITY_ARENA.read_recover().get_entity(&key).cloned()
+                self.entity_arena().read_recover().get_entity(&key).cloned()
             };
 
             match record_opt {
@@ -772,11 +772,11 @@ impl StateStore {
     }
 
     /// Applies one `StatePatchOperation`, routing `set_id` / `entity_id` ops to
-    /// `GLOBAL_ENTITY_ARENA` and state ops to this store.
+    /// this store's arena (`StateStore::entity_arena`) and state ops to this store.
     ///
     /// With `gate_source`, state keys pass the route-trust write gate, and
     /// entity / set ops from a `ServerResponse` on an untrusted route are
-    /// dropped (the arena is global and cannot be sandboxed). Returns whether
+    /// dropped (an untrusted route does not write entities). Returns whether
     /// the op was applied.
     pub(crate) fn apply_single_patch_op(
         &self,
@@ -798,7 +798,7 @@ impl StateStore {
                 return false;
             }
             let (old_len, new_len) = {
-                let mut arena = entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+                let mut arena = self.entity_arena().write_recover();
                 let old_len = arena.get_set(&sid).map_or(0, |s| s.item_ids.len());
                 let _ = arena.apply_patch_op(op);
                 (old_len, arena.get_set(&sid).map_or(0, |s| s.item_ids.len()))
@@ -820,7 +820,7 @@ impl StateStore {
                 return false;
             }
             let containing_sets = {
-                let mut arena = entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+                let mut arena = self.entity_arena().write_recover();
                 let eid = match arena.apply_patch_op(op) {
                     Ok(()) => entity_arena::EntityArena::op_entity_key(&op).unwrap_or_default(),
                     Err(e) => {
@@ -1015,7 +1015,7 @@ impl StateStore {
         if let Some(arc) = delta_arc {
             if !untrusted_response {
                 if let Some((op_count, dirty_sets)) =
-                    entity_arena::GLOBAL_ENTITY_ARENA.read_recover().can_skip_idempotent_delta(arc)
+                    self.entity_arena().read_recover().can_skip_idempotent_delta(arc)
                 {
                     if !dirty_sets.is_empty() {
                         let mut deltas = self.pending_list_deltas.lock_recover();
@@ -1073,7 +1073,7 @@ impl StateStore {
                 }
                 let is_add = op.op() == layout_rust_proto::PatchOpType::PatchOpAdd;
                 let arena = arena_guard.get_or_insert_with(|| {
-                    let mut g = entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+                    let mut g = self.entity_arena().write_recover();
                     if op_count > 64 {
                         g.reserve_entities(op_count);
                     }
@@ -1140,7 +1140,7 @@ impl StateStore {
                     all_idempotent_arena_replace = false;
                 }
                 let arena = arena_guard.get_or_insert_with(|| {
-                    let mut g = entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+                    let mut g = self.entity_arena().write_recover();
                     if op_count > 64 {
                         g.reserve_entities(op_count);
                     }
@@ -1573,6 +1573,9 @@ impl StateStore {
             route_untrusted: std::sync::atomic::AtomicBool::new(
                 self.route_untrusted.load(std::sync::atomic::Ordering::Acquire),
             ),
+            // The fork reads the arena the store reads.
+            arena_isolated: self.arena_isolated.clone(),
+            isolated_arena: self.isolated_arena.clone(),
             platform: std::sync::atomic::AtomicI32::new(
                 self.platform.load(std::sync::atomic::Ordering::Acquire),
             ),

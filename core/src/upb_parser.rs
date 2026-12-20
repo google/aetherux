@@ -303,6 +303,11 @@ fn try_apply_cached_archetype(
     viewport_state: &AetherHostState,
     state_store: &Arc<StateStore>,
 ) -> Option<(String, Vec<String>)> {
+    // An archetype records the host arena's sets it was mounted against. A store with an arena
+    // of its own (`StateStore::entity_arena`) mounts from the layout instead.
+    if !state_store.uses_host_entity_arena() {
+        return None;
+    }
     let archetype = {
         let mut cache = archetype_cache().lock_recover();
         let idx = cache.iter().position(|entry| {
@@ -314,7 +319,8 @@ fn try_apply_cached_archetype(
                         &entry.archetype.overwritten_keys,
                     )
                 && (entry.archetype.external_arena_sets.is_empty()
-                    || crate::entity_arena::GLOBAL_ENTITY_ARENA
+                    || state_store
+                        .entity_arena()
                         .read()
                         .map(|arena| {
                             entry
@@ -668,6 +674,11 @@ fn apply_serialized_layout_unseeded(
     state_store: Arc<StateStore>,
     _cache: Option<&crate::LayoutCache>,
 ) -> Result<(String, Vec<String>), String> {
+    // A viewport tagged with a session's native asset scope renders another origin's app: its
+    // store's entities are that origin's, kept out of the host's arena from the first layout on.
+    if viewport_state.native_asset_scope.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+        state_store.set_entity_arena_isolated();
+    }
     let (bytes_stripped, outer_dev_id) = crate::upb_node_tree::split_dev_marker(bytes);
     let mut is_dev_payload = outer_dev_id.is_some();
     let archetypes_enabled = template_archetypes_enabled();
@@ -1341,7 +1352,7 @@ fn apply_serialized_layout_unseeded(
         ) = batch.into_archetype_maps();
         let mut external_arena_sets = Vec::new();
         if !rep_bindings.is_empty() {
-            if let Ok(arena) = crate::entity_arena::GLOBAL_ENTITY_ARENA.read() {
+            if let Ok(arena) = state_store.entity_arena().read() {
                 let mut seen_sets = HashSet::new();
                 for list in rep_bindings.values() {
                     for b in list {
@@ -1401,13 +1412,17 @@ fn apply_serialized_layout_unseeded(
             env_fingerprint,
         });
         *viewport_state.pending_archetype.lock_recover() = Some(Arc::clone(&archetype));
-        let mut cache = archetype_cache().lock_recover();
-        if let Some(pos) = cache.iter().position(|e| e.key == key) {
-            cache.remove(pos);
-        } else if cache.len() >= MAX_TEMPLATE_ARCHETYPES {
-            cache.remove(0);
+        // Shared across stores, so only what the host's arena backs goes in
+        // (`try_apply_cached_archetype`).
+        if state_store.uses_host_entity_arena() {
+            let mut cache = archetype_cache().lock_recover();
+            if let Some(pos) = cache.iter().position(|e| e.key == key) {
+                cache.remove(pos);
+            } else if cache.len() >= MAX_TEMPLATE_ARCHETYPES {
+                cache.remove(0);
+            }
+            cache.push(TemplateArchetypeCacheEntry { key, archetype });
         }
-        cache.push(TemplateArchetypeCacheEntry { key, archetype });
     } else {
         batch.flush(viewport_state);
     }

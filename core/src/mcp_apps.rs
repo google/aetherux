@@ -1379,6 +1379,8 @@ impl AetherHostState {
             }
         }
         guest_store.set_route_trusted(trusted);
+        // A guest's entities are its own: never the embedding screen's arena.
+        guest_store.set_entity_arena_isolated();
         let ns = if guest_namespace.trim().is_empty() {
             format!("mcp_app:{id}:0")
         } else if guest_namespace.starts_with("mcp_app:") {

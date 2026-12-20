@@ -176,7 +176,7 @@ impl AetherHostState {
                 keys
             };
             let entity_set_aliases: Vec<String> = {
-                let arena = entity_arena::GLOBAL_ENTITY_ARENA.read_recover();
+                let arena = state_store.entity_arena().read_recover();
                 keys.iter()
                     .filter_map(|k| {
                         if let Some(bare) = k.strip_prefix("entity_sets.") {

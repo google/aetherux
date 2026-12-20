@@ -789,6 +789,7 @@ pub extern "C" fn aether_core_trim_memory(level: u32) {
             if let Ok(mut arena) = crate::entity_arena::GLOBAL_ENTITY_ARENA.write() {
                 arena.evict_unpinned_entities();
             }
+            crate::entity_arena::for_each_private_arena(|arena| arena.evict_unpinned_entities());
             crate::boa_runtime::BoaRuntime::shutdown_vm_thread();
             release_freed_pages_to_os();
         }
@@ -801,6 +802,9 @@ pub extern "C" fn aether_core_trim_memory(level: u32) {
             if let Ok(mut arena) = crate::entity_arena::GLOBAL_ENTITY_ARENA.write() {
                 arena.clear_all_unpinned_and_rollback_stack();
             }
+            crate::entity_arena::for_each_private_arena(|arena| {
+                arena.clear_all_unpinned_and_rollback_stack()
+            });
             crate::boa_runtime::BoaRuntime::shutdown_vm_thread();
             release_freed_pages_to_os();
         }
@@ -810,12 +814,18 @@ pub extern "C" fn aether_core_trim_memory(level: u32) {
 
 pub fn collect_memory_stats() -> AetherMemoryStats {
     let cache = global_pre_derived_cache();
-    let (entity_bytes, entity_count, entity_evictions) =
+    let (mut entity_bytes, mut entity_count, mut entity_evictions) =
         if let Ok(arena) = crate::entity_arena::GLOBAL_ENTITY_ARENA.read() {
             (arena.estimated_bytes() as u64, arena.entity_count() as u32, arena.eviction_count())
         } else {
             (0, 0, 0)
         };
+    // Sessions' and guests' arenas count too.
+    crate::entity_arena::for_each_private_arena(|arena| {
+        entity_bytes += arena.estimated_bytes() as u64;
+        entity_count += arena.entity_count() as u32;
+        entity_evictions += arena.eviction_count();
+    });
     AetherMemoryStats {
         active_upb_tree_bytes: crate::upb_node_tree::ACTIVE_UPB_TREE_BYTES
             .load(std::sync::atomic::Ordering::Relaxed),

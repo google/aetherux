@@ -13,7 +13,7 @@
   "source_bundle_ratchets": {
     "core_rust_sources": {
       "min_files": 80,
-      "raw_bytes": 6165259,
+      "raw_bytes": 6225543,
       "tolerance_bytes": 49152
     },
     "android_sdk_sources": {

@@ -39,7 +39,7 @@ pub(crate) enum PathSegment {
 /// (`JsData`) and exposed to JavaScript via a native-trapped `JsProxy`.
 ///
 /// Holds an `Arc` reference to either a parsed `serde_json::Value` tree in
-/// `StateStore` or an `EntityRecord` in `GLOBAL_ENTITY_ARENA`, materializing
+/// `StateStore` or an `EntityRecord` in the store's entity arena, materializing
 /// primitive values or sub-tree views lazily on property access.
 #[cfg(feature = "boa_scripting")]
 #[derive(Debug, Clone)]
@@ -873,18 +873,21 @@ pub(crate) fn native_get_entity(
         crate::entity_arena::EntityArena::format_key(&first, &second)
     };
 
-    let is_trusted = CURRENT_STATE.with(|cell| {
-        cell.borrow_mut().as_mut().map_or(false, |state| {
-            state.touched_state = true;
-            state.is_trusted
-        })
+    // The arena of the store the script runs for.
+    let (is_trusted, arena) = CURRENT_STATE.with(|cell| {
+        cell.borrow_mut().as_mut().map_or(
+            (false, crate::entity_arena::ArenaHandle::Host),
+            |state| {
+                state.touched_state = true;
+                (state.is_trusted, state.state_store.entity_arena_handle())
+            },
+        )
     });
     if !is_trusted && is_untrusted_restricted_key(&key) {
         return Ok(JsValue::undefined());
     }
 
-    let record_opt =
-        crate::entity_arena::GLOBAL_ENTITY_ARENA.read_recover().get_entity(&key).cloned();
+    let record_opt = arena.lock().read_recover().get_entity(&key).cloned();
 
     match record_opt {
         Some(record) => {

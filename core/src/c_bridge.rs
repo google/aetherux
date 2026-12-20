@@ -1961,7 +1961,7 @@ pub unsafe extern "C" fn c_aether_state_store_set_resource_error(
     });
 }
 
-/// Hydrates a registered entity-set resource from `GLOBAL_ENTITY_ARENA` when
+/// Hydrates a registered entity-set resource from the store's entity arena when
 /// already populated (`1` when hydrated, `0` when the caller should fetch).
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_state_store_hydrate_entity_set_from_arena(
