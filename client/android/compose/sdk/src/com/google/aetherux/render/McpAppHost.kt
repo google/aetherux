@@ -980,7 +980,12 @@ internal object McpAppHttp {
    * request carries the user's credentials exactly when a route request to [appBaseUrl] would
    * (`Auth.openAuthorized`, `AuthRequestKind.ROUTE`), as the web resolver call is same-origin.
    */
-  fun get(url: String, appBaseUrl: String? = null, trusted: Boolean = false): Pair<Int, String> {
+  fun get(
+    url: String,
+    appBaseUrl: String? = null,
+    trusted: Boolean = false,
+    inSession: Boolean = false,
+  ): Pair<Int, String> {
     val (status, bytes) =
       getRaw(
         url = url,
@@ -988,6 +993,7 @@ internal object McpAppHttp {
         maxBytes = MAX_BODY_BYTES,
         appBaseUrl = appBaseUrl,
         trusted = trusted,
+        inSession = inSession,
       )
     return status to String(bytes, Charsets.UTF_8)
   }
@@ -1000,6 +1006,7 @@ internal object McpAppHttp {
     appBaseUrl: String? = null,
     trusted: Boolean = false,
     maxBytes: Int = MCP_APP_MAX_PB_BYTES,
+    inSession: Boolean = false,
   ): Pair<Int, ByteArray> =
     getRaw(
       url = url,
@@ -1008,6 +1015,7 @@ internal object McpAppHttp {
       appBaseUrl = appBaseUrl,
       trusted = trusted,
       includeAssetHeaders = true,
+      inSession = inSession,
     )
 
   private fun getRaw(
@@ -1017,6 +1025,7 @@ internal object McpAppHttp {
     appBaseUrl: String?,
     trusted: Boolean,
     includeAssetHeaders: Boolean = false,
+    inSession: Boolean = false,
   ): Pair<Int, ByteArray> {
     val conn =
       Auth.openAuthorized(
@@ -1024,6 +1033,7 @@ internal object McpAppHttp {
         kind = AuthRequestKind.ROUTE,
         appBaseUrl = appBaseUrl,
         trusted = trusted,
+        inSession = inSession,
         open = {
           (opener?.invoke(url)
               ?: (java.net.URL(url).openConnection() as java.net.HttpURLConnection))
@@ -1032,6 +1042,7 @@ internal object McpAppHttp {
               readTimeout = TIMEOUT_MS
               requestMethod = "GET"
               useCaches = false
+              if (!trusted || inSession) instanceFollowRedirects = false
               setRequestProperty("Accept", acceptHeader)
               setRequestProperty("Accept-Language", resolveAcceptLanguageHeader())
               setRequestProperty("X-Aether-Client", "native")
@@ -1082,6 +1093,7 @@ internal fun mcpAppAcceptJsonArray(accept: String): String {
 internal class McpAppResolver(
   private val baseUrl: () -> String,
   private val isTrusted: () -> Boolean,
+  private val inSession: () -> Boolean = { false },
 ) {
   fun resolve(
     server: String,
@@ -1091,7 +1103,9 @@ internal class McpAppResolver(
   ): McpAppResolution {
     val base = baseUrl()
     val normalizedAccept = accept.ifEmpty { "html" }
-    if (HostFunctionRegistry.isRegistered(MCP_APP_READ_RESOURCE_FN)) {
+    val trusted = isTrusted()
+    val isolated = inSession()
+    if (!isolated && HostFunctionRegistry.isCallable(MCP_APP_READ_RESOURCE_FN, trusted)) {
       val call =
         HostFunctionCall(
           functionId = MCP_APP_READ_RESOURCE_FN,
@@ -1106,7 +1120,7 @@ internal class McpAppResolver(
           payload = ByteArray(0),
           payloadType = "",
         )
-      val body = HostFunctionRegistry.invoke(call, isTrusted())?.toString(Charsets.UTF_8)
+      val body = HostFunctionRegistry.invoke(call, trusted)?.toString(Charsets.UTF_8)
       return McpAppCodec.decodeResolutionWithAccept(
         AetherHostState.mcpAppValidateResolutionWithAccept(
           body.orEmpty(),
@@ -1126,7 +1140,7 @@ internal class McpAppResolver(
     }
     val (status, body) =
       try {
-        McpAppHttp.get(url, base, isTrusted())
+        McpAppHttp.get(url, base, trusted, inSession = isolated)
       } catch (e: java.io.IOException) {
         Log.v { "MCP App resolution of $uri failed: ${e.message}" }
         return McpAppResolution.failure("The resolver could not be reached.", MCP_APP_KIND_RESOLVE)
@@ -1145,11 +1159,16 @@ internal class McpAppResolver(
 
 /** The URL [viewportState]'s screen was loaded from, to resolve against; "" when unknown. */
 internal fun mcpAppScreenBaseUrl(viewportState: AetherHostState): String {
-  val configured = viewportState.serverBaseUrl.ifEmpty { null }
+  val configured =
+    viewportState.serverBaseUrl.ifEmpty { viewportState.sessionOrigin?.ifEmpty { null } }
   val route = viewportState.currentRoute.trim().trimStart('/')
   val url =
     if (route.isEmpty()) RuntimeEnv.baseUrlOrNull(configured)?.let { "$it/" }
-    else RuntimeEnv.resolveRoute(route, configured)
+    else if (viewportState.sessionOrigin != null) {
+      RuntimeEnv.resolve(LayoutCache.routeUrl(route, ""), configured)
+    } else {
+      RuntimeEnv.resolveRoute(route, configured)
+    }
   return url.orEmpty()
 }
 
@@ -1165,7 +1184,11 @@ internal class ViewportMcpAppDeps(
   private val onStateChanged: (() -> Unit)?,
   private val suspense: (Boolean) -> Unit = {},
   private val resolver: McpAppResolver =
-    McpAppResolver({ mcpAppScreenBaseUrl(viewportState) }, { viewportState.isTrusted }),
+    McpAppResolver(
+      { mcpAppScreenBaseUrl(viewportState) },
+      { viewportState.isTrusted },
+      { viewportState.sessionOrigin != null || McpAppGuestRegistry.isGuest(stateStore) },
+    ),
 ) : McpAppHostDeps {
   private val main = Handler(Looper.getMainLooper())
 
@@ -1452,7 +1475,7 @@ internal fun McpAppHtmlSlot(
   val theme = if (viewportState.isDarkScheme(isSystemInDarkTheme())) "dark" else "light"
   val currentTheme = rememberUpdatedState(theme)
   val controller =
-    remember(viewportState, embedId, node.handle) {
+    remember(viewportState, stateStore, embedId, node.handle) {
       val embed =
         McpAppCodec.decodeEmbeds(viewportState.mcpAppEmbeds()).firstOrNull { it.id == embedId }
       if (embed == null) {
@@ -1722,9 +1745,14 @@ internal fun McpAppAetherSlot(
   val errorBoundaryId = remember(node.handle, vp) { nearestErrorBoundaryId(vp, node) }
   val suspenseId = remember(node.handle, vp) { nearestSuspenseId(vp, node) }
   val suspenseSource = remember(node.handle, vp, embedId) { "mcp_pb:$vp:$embedId" }
+  val isSlotIsolated = viewportState.sessionOrigin != null || McpAppGuestRegistry.isGuest(stateStore)
   val resolver =
-    remember(viewportState) {
-      McpAppResolver({ mcpAppScreenBaseUrl(viewportState) }, { viewportState.isTrusted })
+    remember(viewportState, stateStore) {
+      McpAppResolver(
+        { mcpAppScreenBaseUrl(viewportState) },
+        { viewportState.isTrusted },
+        { viewportState.sessionOrigin != null || McpAppGuestRegistry.isGuest(stateStore) },
+      )
     }
 
   var activeGuest by remember { mutableStateOf<McpAppAetherGuest?>(null) }
@@ -1842,7 +1870,7 @@ internal fun McpAppAetherSlot(
               onStateChanged = guest.onGuestStateChanged,
               stateStore = guest.guestStore,
               navigationListener = null,
-              layoutCache = if (guest.trusted) context.layoutCache else null,
+              layoutCache = if (!isSlotIsolated && guest.trusted) context.layoutCache else null,
             )
           }
         }
@@ -1981,6 +2009,14 @@ internal fun McpAppAetherSlot(
         }
 
         val screenBase = mcpAppScreenBaseUrl(viewportState)
+        val isIsolated =
+          viewportState.sessionOrigin != null || McpAppGuestRegistry.isGuest(stateStore)
+        // The guest runs under the trust its resolver gave it, as on iOS and Flutter. Only the
+        // payload request is held to the embedding route: a guest embedded by an untrusted route
+        // is fetched without the user's credentials, as iOS sends it with the route's trust.
+        val guestTrusted = res.trusted
+        val fetchTrusted = res.trusted && viewportState.isTrusted
+        val guestLayoutCache = if (!isIsolated && guestTrusted) context.layoutCache else null
         val pbBytes =
           withContext(mcpAppIoDispatcher) {
             val rawBytes =
@@ -1988,15 +2024,20 @@ internal fun McpAppAetherSlot(
                 res.pbBytes
               } else {
                 val (status, fetched) =
-                  McpAppHttp.getBytes(res.url, screenBase, trusted = res.trusted)
+                  McpAppHttp.getBytes(
+                    res.url,
+                    screenBase,
+                    trusted = fetchTrusted,
+                    inSession = isIsolated,
+                  )
                 if (status !in 200..299 || fetched.isEmpty()) {
                   throw java.io.IOException("MCP App .pb fetch returned HTTP $status")
                 }
                 fetched
               }
             val completed =
-              if (res.trusted && context.layoutCache != null) {
-                context.layoutCache.completeLayoutResponse(rawBytes) ?: rawBytes
+              if (guestLayoutCache != null) {
+                guestLayoutCache.completeLayoutResponse(rawBytes) ?: rawBytes
               } else {
                 rawBytes
               }
@@ -2028,7 +2069,7 @@ internal fun McpAppAetherSlot(
         val guestEngine =
           guestViewport.getOrCreateEngine(
             guestStore,
-            if (res.trusted) context.layoutCache else null,
+            guestLayoutCache,
           )
         val guestRouter = guestEngine.getRouter()
         val guestLifecycle =
@@ -2038,7 +2079,7 @@ internal fun McpAppAetherSlot(
               engine = guestEngine,
               scope = guestScope,
               context = androidContext,
-              layoutCache = if (res.trusted) context.layoutCache else null,
+              layoutCache = guestLayoutCache,
               navigationListener = null,
             )
             .also {
@@ -2088,7 +2129,7 @@ internal fun McpAppAetherSlot(
             generation = gen.toInt(),
             uri = nextUri,
             namespace = guestNs,
-            trusted = res.trusted,
+            trusted = guestTrusted,
             prefersBorder = res.prefersBorder,
             guestStore = guestStore,
             guestViewport = guestViewport,
@@ -2107,7 +2148,7 @@ internal fun McpAppAetherSlot(
         try {
           withContext(Dispatchers.IO) {
             guestViewport.nativeAssetScope = viewportState.nativeAssetScope
-            guestViewport.isTrusted = res.trusted
+            guestViewport.isTrusted = guestTrusted
             guestViewport.allowedRpc = emptyList()
             guestViewport.serverBaseUrl = mcpAppHttpOrigin(res.url) ?: viewportState.serverBaseUrl
             guestViewport.currentRoute = ""
@@ -2389,10 +2430,10 @@ internal fun McpAppAetherSlot(
       guest.guestViewport.inheritTextFrom(viewportState, node)
       key(guest.generation, isDark) {
         val guestRunEnv =
-          remember(guest.guestStore, guest.trusted, context.layoutCache) {
+          remember(guest.guestStore, guest.trusted, isSlotIsolated, context.layoutCache) {
             RunActionEnv(
               stateStore = guest.guestStore,
-              layoutCache = if (guest.trusted) context.layoutCache else null,
+              layoutCache = if (!isSlotIsolated && guest.trusted) context.layoutCache else null,
               navigationListener = null,
             )
           }
@@ -2422,7 +2463,7 @@ internal fun McpAppAetherSlot(
             stateStore = guest.guestStore,
             modifier = guestBoundsRoot.modifier,
             parent = null,
-            layoutCache = if (guest.trusted) context.layoutCache else null,
+            layoutCache = if (!isSlotIsolated && guest.trusted) context.layoutCache else null,
             navigationListener = null,
           )
         }

@@ -964,4 +964,176 @@ class McpAppHostTest : AetherHostTestBase() {
       parentVp.close()
     }
   }
+
+  @Test
+  fun resolverIsolatesSessionsAndFallsBackWhenHostFunctionDisallowed() {
+    val sessionOrigin = "https://session.example"
+    val hostOrigin = "https://host.example"
+    val prevPolicy = com.google.aetherux.render.Auth.policy
+    val prevProvider = com.google.aetherux.render.Auth.provider
+    val providerCalls = AtomicInteger(0)
+    val hostFnCalls = AtomicInteger(0)
+    val recorded = mutableListOf<HttpURLConnection>()
+    com.google.aetherux.render.Auth.policy =
+      com.google.aetherux.render.AuthPolicy(
+        enabled = true,
+        mode = 2,
+        origins = listOf(hostOrigin, sessionOrigin),
+      )
+    com.google.aetherux.render.Auth.provider =
+      object : com.google.aetherux.render.CredentialProvider {
+        override fun credentialFor(
+          request: com.google.aetherux.render.CredentialRequest
+        ): com.google.aetherux.render.Credential? {
+          providerCalls.incrementAndGet()
+          return com.google.aetherux.render.Credential.bearer("host-secret")
+        }
+      }
+    HostFunctionRegistry.register("mcp.readResource", allowUntrusted = false) {
+      hostFnCalls.incrementAndGet()
+      """{"format":"html","html":"<p>host</p>"}""".toByteArray(Charsets.UTF_8)
+    }
+    McpAppHttp.opener = { u ->
+      object : HttpURLConnection(URL(u)) {
+        override fun connect() {}
+
+        override fun disconnect() {}
+
+        override fun usingProxy() = false
+
+        override fun getResponseCode() = 200
+
+        override fun getInputStream() =
+          ByteArrayInputStream(
+            """{"format":"html","html":"<p>server</p>"}""".toByteArray(Charsets.UTF_8)
+          )
+      }
+        .also { recorded += it }
+    }
+
+    val sessionVp =
+      trustedViewportState().apply {
+        this.sessionOrigin = sessionOrigin
+        serverBaseUrl = sessionOrigin
+        currentRoute = "/app"
+      }
+    val sessionStore = StateStore()
+    val untrustedVp =
+      AetherHostState().apply {
+        isTrusted = false
+        serverBaseUrl = hostOrigin
+        currentRoute = "/untrusted"
+      }
+    val untrustedStore = StateStore()
+    val hostVp =
+      trustedViewportState().apply {
+        serverBaseUrl = hostOrigin
+        currentRoute = "/trusted"
+      }
+    val hostStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    fun resolveViaDeps(deps: com.google.aetherux.render.ViewportMcpAppDeps): McpAppResolution {
+      val latch = java.util.concurrent.CountDownLatch(1)
+      var result: McpAppResolution? = null
+      deps.resolve("srv", "ui://app/view", "embed") {
+        result = it
+        latch.countDown()
+      }
+      val deadline = System.currentTimeMillis() + 5_000
+      while (latch.count > 0 && System.currentTimeMillis() < deadline) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(10)
+      }
+      assertThat(latch.await(100, java.util.concurrent.TimeUnit.MILLISECONDS)).isTrue()
+      return result!!
+    }
+    try {
+      // 1. In a dev_host origin session (even with isTrusted = true), mcp.readResource must not
+      // be invoked; resolution must go through McpAppHttp with inSession = true (no Authorization).
+      val sessionDeps =
+        com.google.aetherux.render.ViewportMcpAppDeps(
+          viewportState = sessionVp,
+          stateStore = sessionStore,
+          scope = scope,
+          theme = { "light" },
+          dispatcher = { _, _ -> },
+          boundary = { false },
+          opener = {},
+          onStateChanged = null,
+        )
+      val sessionRes = resolveViaDeps(sessionDeps)
+      assertThat(sessionRes.ok).isTrue()
+      assertThat(sessionRes.html).isEqualTo("<p>server</p>")
+      assertThat(hostFnCalls.get()).isEqualTo(0)
+      assertThat(recorded).hasSize(1)
+      assertThat(recorded[0].getRequestProperty("Authorization")).isNull()
+      assertThat(recorded[0].instanceFollowRedirects).isFalse()
+      assertThat(providerCalls.get()).isEqualTo(0)
+
+      // 2. On an untrusted host route when mcp.readResource is registered with allowUntrusted=false,
+      // resolver falls back to server without invoking the host function or attaching auth.
+      val untrustedDeps =
+        com.google.aetherux.render.ViewportMcpAppDeps(
+          viewportState = untrustedVp,
+          stateStore = untrustedStore,
+          scope = scope,
+          theme = { "light" },
+          dispatcher = { _, _ -> },
+          boundary = { false },
+          opener = {},
+          onStateChanged = null,
+        )
+      val untrustedRes = resolveViaDeps(untrustedDeps)
+      assertThat(untrustedRes.ok).isTrue()
+      assertThat(untrustedRes.html).isEqualTo("<p>server</p>")
+      assertThat(hostFnCalls.get()).isEqualTo(0)
+      assertThat(recorded).hasSize(2)
+      assertThat(recorded[1].getRequestProperty("Authorization")).isNull()
+      assertThat(recorded[1].instanceFollowRedirects).isFalse()
+      assertThat(providerCalls.get()).isEqualTo(0)
+
+      // 3. Direct McpAppHttp.getBytes(..., inSession = true) suppresses host credentials.
+      val (status, bytes) =
+        McpAppHttp.getBytes(
+          "$sessionOrigin/app.pb",
+          sessionOrigin,
+          trusted = true,
+          inSession = true,
+        )
+      assertThat(status).isEqualTo(200)
+      assertThat(bytes).isNotEmpty()
+      assertThat(recorded).hasSize(3)
+      assertThat(recorded[2].getRequestProperty("Authorization")).isNull()
+      assertThat(providerCalls.get()).isEqualTo(0)
+
+      // 4. Control: trusted host-owned route still invokes host mcp.readResource.
+      val hostDeps =
+        com.google.aetherux.render.ViewportMcpAppDeps(
+          viewportState = hostVp,
+          stateStore = hostStore,
+          scope = scope,
+          theme = { "light" },
+          dispatcher = { _, _ -> },
+          boundary = { false },
+          opener = {},
+          onStateChanged = null,
+        )
+      val hostRes = resolveViaDeps(hostDeps)
+      assertThat(hostRes.ok).isTrue()
+      assertThat(hostRes.html).isEqualTo("<p>host</p>")
+      assertThat(hostFnCalls.get()).isEqualTo(1)
+    } finally {
+      scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+      HostFunctionRegistry.unregister("mcp.readResource")
+      McpAppHttp.opener = null
+      com.google.aetherux.render.Auth.provider = prevProvider
+      com.google.aetherux.render.Auth.policy = prevPolicy
+      sessionVp.close()
+      untrustedVp.close()
+      hostVp.close()
+      sessionStore.close()
+      untrustedStore.close()
+      hostStore.close()
+    }
+  }
 }

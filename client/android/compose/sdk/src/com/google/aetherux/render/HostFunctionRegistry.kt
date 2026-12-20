@@ -79,6 +79,12 @@ object HostFunctionRegistry {
 
   @JvmStatic fun isRegistered(functionId: String): Boolean = entries.containsKey(functionId)
 
+  @JvmStatic
+  fun isCallable(functionId: String, isTrusted: Boolean): Boolean {
+    val entry = entries[functionId] ?: return false
+    return isTrusted || entry.allowUntrusted
+  }
+
   /** Test hook: drops every registration. */
   @JvmStatic
   fun clear() {
