@@ -112,10 +112,16 @@ import com.google.threelive.gemini.WebSocketLiveTransport
 import com.google.threelive.gemini.XRGeminiLiveController
 import com.google.threelive.launchSceneViewer
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URISyntaxException
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -279,12 +285,19 @@ data class ThreeLiveConfig(
       return firstMode == "scene-viewer"
     }
 
-  /** The GLB to download: `sceneSrc` (or `src`) when it is an `https:` URL that is not USDZ. */
+  /**
+   * The GLB source to load: `sceneSrc` (or `src`) when it is a non-USDZ `https://` URL, loopback
+   * `http://` URL (for example an `adb reverse` local dev server), or `file://` URI.
+   */
   val sceneUrl: String
     get() {
-      val url = sceneSrc.ifEmpty { src }
-      val isUsdz = url.substringBefore('?').lowercase().endsWith(".usdz")
-      return if (url.startsWith("https://") && !isUsdz) url else ""
+      val url = sceneSrc.ifEmpty { src }.trim()
+      if (url.isEmpty() || isUsdzUrl(url)) return ""
+      return if (isAllowedRemoteGlbUrl(url) || url.startsWith("file://", ignoreCase = true)) {
+        url
+      } else {
+        ""
+      }
     }
 
   /** Camera options in the `<three-live>` attribute grammar. */
@@ -618,7 +631,7 @@ private fun ThreeLiveRendererViewport(
     runtime.clear(renderer)
     val bytes =
       try {
-        withContext(Dispatchers.IO) { loadGlbBytes(config, tlCaps) }
+        withContext(Dispatchers.IO) { loadGlbBytes(config, tlCaps, context) }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -1876,10 +1889,113 @@ private fun createRenderer(context: Context): ThreeLiveRenderer? {
   }
 }
 
-/** Compiles `code` or downloads the `sceneSrc` GLB (https only, no redirects, size-capped). */
-private suspend fun loadGlbBytes(
+private fun isUsdzUrl(url: String): Boolean =
+  url.substringBefore('#').substringBefore('?').lowercase(Locale.ROOT).endsWith(".usdz")
+
+/**
+ * True when [url] is an `http://` URL targeting loopback (`localhost`, `127.0.0.1`, `::1`, or
+ * `[::1]`) with no userinfo, matching `ThreeLiveCapabilities.isNetworkUrlPermitted`.
+ */
+internal fun isLoopbackGlbUrl(url: String): Boolean {
+  val uri =
+    try {
+      URI(url.trim())
+    } catch (_: URISyntaxException) {
+      return false
+    }
+  if (!uri.scheme.equals("http", ignoreCase = true)) return false
+  if (uri.rawUserInfo != null) return false
+  val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+  return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
+}
+
+/** True when [url] is a non-USDZ `https://` URL or loopback `http://` URL. */
+internal fun isAllowedRemoteGlbUrl(url: String): Boolean {
+  val trimmed = url.trim()
+  if (trimmed.isEmpty() || isUsdzUrl(trimmed)) return false
+  return trimmed.startsWith("https://", ignoreCase = true) || isLoopbackGlbUrl(trimmed)
+}
+
+/**
+ * Resolves a `file://` URI to a readable regular non-USDZ file strictly inside [context]'s
+ * `cacheDir` or `filesDir` (after canonicalizing symlinks and `..` segments), or `null` when
+ * outside app storage, malformed, missing, or larger than [maxBytes].
+ */
+internal fun resolveAppLocalGlbFile(
+  rawUrl: String,
+  context: Context,
+  maxBytes: Long = MAX_GLB_BYTES,
+): File? {
+  val uri =
+    try {
+      URI(rawUrl.trim())
+    } catch (_: URISyntaxException) {
+      return null
+    }
+  if (!uri.scheme.equals("file", ignoreCase = true)) return null
+  if (!uri.rawAuthority.isNullOrEmpty()) return null
+  val path = uri.path ?: return null
+  if (path.isEmpty() || '\u0000' in path) return null
+  return try {
+    val candidate = File(path).canonicalFile
+    if (candidate.name.lowercase(Locale.ROOT).endsWith(".usdz")) return null
+    val roots =
+      listOfNotNull(
+        context.cacheDir?.canonicalFile,
+        context.filesDir?.canonicalFile,
+      )
+    val insideAppDir =
+      roots.any { root ->
+        val rootPath = root.path
+        val prefix = if (rootPath.endsWith(File.separator)) rootPath else rootPath + File.separator
+        candidate.path.startsWith(prefix)
+      }
+    if (!insideAppDir || !candidate.isFile || !candidate.canRead()) return null
+    if (candidate.length() > maxBytes) return null
+    candidate
+  } catch (_: IOException) {
+    null
+  } catch (_: SecurityException) {
+    null
+  }
+}
+
+internal fun readAppLocalGlbBytes(
+  rawUrl: String,
+  context: Context,
+  maxBytes: Long = MAX_GLB_BYTES,
+): ByteArray? {
+  val file = resolveAppLocalGlbFile(rawUrl, context, maxBytes) ?: return null
+  return try {
+    file.inputStream().use { readCapped(it, maxBytes) }
+  } catch (_: IOException) {
+    null
+  } catch (_: SecurityException) {
+    null
+  }
+}
+
+private fun readCapped(input: InputStream, maxBytes: Long): ByteArray? {
+  val out = ByteArrayOutputStream()
+  val buf = ByteArray(64 * 1024)
+  while (true) {
+    val n = input.read(buf)
+    if (n < 0) break
+    out.write(buf, 0, n)
+    if (out.size() > maxBytes) return null
+  }
+  return out.toByteArray()
+}
+
+/**
+ * Compiles `code` or loads the `sceneSrc` GLB: app-local `file://` URIs (strictly inside
+ * `cacheDir` or `filesDir`, gated on `storage`) or `https://` / loopback `http://` URLs (gated on
+ * `remote_content`, no redirects, size-capped).
+ */
+internal suspend fun loadGlbBytes(
   config: ThreeLiveConfig,
   capabilities: ThreeLiveCapabilities,
+  context: Context,
 ): ByteArray? {
   if (config.code.isNotEmpty()) {
     if (!capabilities.check(ThreeLiveCapability.SCRIPTS, "code")) return null
@@ -1887,30 +2003,27 @@ private suspend fun loadGlbBytes(
   }
   val url = config.sceneUrl
   if (url.isEmpty()) return null
+  if (url.startsWith("file://", ignoreCase = true)) {
+    // Gate app-local reads on `storage` (withheld on untrusted routes) because
+    // `ThreeLiveCapabilities.check(REMOTE_CONTENT, ...)` treats non-network URLs as always allowed.
+    if (!capabilities.check(ThreeLiveCapability.STORAGE, "src", url)) return null
+    return readAppLocalGlbBytes(url, context)
+  }
   if (!capabilities.check(ThreeLiveCapability.REMOTE_CONTENT, "src", url)) return null
   return downloadGlbUrl(url)
 }
 
 private fun downloadGlbUrl(url: String): ByteArray? {
-  if (!url.startsWith("https://")) return null
-  val conn = URL(url).openConnection() as HttpURLConnection
+  val trimmed = url.trim()
+  if (!isAllowedRemoteGlbUrl(trimmed)) return null
+  val conn = URL(trimmed).openConnection() as HttpURLConnection
   conn.connectTimeout = NETWORK_TIMEOUT_MS
   conn.readTimeout = NETWORK_TIMEOUT_MS
   conn.instanceFollowRedirects = false
   try {
     if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
     if (conn.contentLengthLong > MAX_GLB_BYTES) return null
-    conn.inputStream.use { input ->
-      val out = ByteArrayOutputStream()
-      val buf = ByteArray(64 * 1024)
-      while (true) {
-        val n = input.read(buf)
-        if (n < 0) break
-        out.write(buf, 0, n)
-        if (out.size() > MAX_GLB_BYTES) return null
-      }
-      return out.toByteArray()
-    }
+    return conn.inputStream.use { readCapped(it, MAX_GLB_BYTES) }
   } finally {
     conn.disconnect()
   }

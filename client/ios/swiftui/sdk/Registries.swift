@@ -1634,7 +1634,7 @@ func applyWindowMetadataTitle(_ title: String) {
 
 /// One `COMMAND_TYPE_INVOKE_HOST_FUNCTION` call, with its `args` already evaluated to strings (the
 /// store's representation; structured values are JSON text).
-public struct HostFunctionCall: Sendable {
+public struct HostFunctionCall: @unchecked Sendable {
   public let functionID: String
   public let instanceID: String
   public let args: [String: String]
@@ -1648,6 +1648,30 @@ public struct HostFunctionCall: Sendable {
   /// didn't come from a surface. The registry is process-wide, so a host with several surfaces uses
   /// it to tell which one called.
   public var storeID: ObjectIdentifier? = nil
+  /// The store of the surface that dispatched the call, or nil when the call didn't come from a
+  /// surface. Mirrors Android's `HostFunctionCall.stateStore` so async host functions can read and
+  /// update the calling surface's state directly.
+  public var stateStore: StateStore? = nil
+
+  public init(
+    functionID: String,
+    instanceID: String,
+    args: [String: String],
+    payload: Data,
+    payloadType: String,
+    event: Data = Data(),
+    storeID: ObjectIdentifier? = nil,
+    stateStore: StateStore? = nil
+  ) {
+    self.functionID = functionID
+    self.instanceID = instanceID
+    self.args = args
+    self.payload = payload
+    self.payloadType = payloadType
+    self.event = event
+    self.storeID = storeID
+    self.stateStore = stateStore
+  }
 }
 
 /// A function the host app exposes to layouts. Called on the dispatching thread; a handler that
