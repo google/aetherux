@@ -1286,7 +1286,13 @@ export async function executeSingleCommand(
               )
             : titleExpr
           : cmd.title;
-      if (typeof document !== 'undefined' && titleVal !== undefined) {
+      // The tab title is the host app's: an untrusted route does not set it,
+      // as on Android, iOS and Flutter.
+      if (
+        isTrusted &&
+        typeof document !== 'undefined' &&
+        titleVal !== undefined
+      ) {
         document.title = String(titleVal ?? '');
       }
       break;

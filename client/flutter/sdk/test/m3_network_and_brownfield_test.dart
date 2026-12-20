@@ -1024,4 +1024,26 @@ void main() {
       },
     );
   });
+
+  test('SetMetadata sets the screen title from a trusted route only', () async {
+    final controller = RuntimeController();
+    addTearDown(controller.dispose);
+    ClientCommand setTitle(String title) => ClientCommand(
+      commandType: 15,
+      payloadTag: 16,
+      payload: SetMetadataCommandPayload(title: title),
+      once: false,
+    );
+
+    controller.stateStore.isRouteTrusted = true;
+    await controller.actionDispatcher.dispatchCommand(setTitle('Checkout'));
+    expect(controller.title, 'Checkout');
+
+    // An untrusted route keeps its own `sys.screen_title` and leaves the
+    // host's title alone.
+    controller.stateStore.isRouteTrusted = false;
+    await controller.actionDispatcher.dispatchCommand(setTitle('Spoofed'));
+    expect(controller.stateStore.getString('sys.screen_title'), 'Spoofed');
+    expect(controller.title, 'Checkout');
+  });
 }

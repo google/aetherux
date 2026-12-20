@@ -3624,7 +3624,13 @@ private fun dispatchProtoCommand(
         }
       if (title.isNotEmpty()) {
         stateStore.setState("sys.screen_title", title)
-        (context as? android.app.Activity)?.title = title
+        // The host's Activity title belongs to the host: an embedded MCP App guest never sets it
+        // (on the web its iframe cannot), nor does an untrusted route of the host app. An origin
+        // session's app owns its own screen.
+        val ownsHostTitle =
+          !McpAppGuestRegistry.isGuest(stateStore) &&
+            (isTrusted || viewportState?.sessionOrigin != null)
+        if (ownsHostTitle) (context as? android.app.Activity)?.title = title
         onStateChanged?.invoke()
       }
     }

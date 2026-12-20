@@ -1813,8 +1813,16 @@ public func handleProtoCommand(
     if case .setMetadataParams(let params)? = cmd.payload {
       let title = evalExpr(params.titleExpr, params.title)
       stateStore.setState(key: "sys.screen_title", value: title)
-      navigationListener?.onTitleChanged(title: title)
-      applyWindowMetadataTitle(title)
+      // The host's window title belongs to the host: an embedded MCP App guest never sets it (on
+      // the web its iframe cannot), nor does an untrusted route of the host app. An origin
+      // session's app owns its own screen.
+      let ownsHostTitle =
+        !McpAppGuestRegistry.shared.isGuest(stateStore)
+        && (trust.isTrusted || trust.sessionOrigin != nil)
+      if ownsHostTitle {
+        navigationListener?.onTitleChanged(title: title)
+        applyWindowMetadataTitle(title)
+      }
     }
 
   case 16:  // COMMAND_TYPE_HAPTIC
