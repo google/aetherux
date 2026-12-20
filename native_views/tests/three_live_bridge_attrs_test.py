@@ -258,6 +258,17 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     self.assertIn("'wasm-unsafe-eval'", web["csp"]["script-src"])
     self.assertNotIn("'unsafe-eval'", web["csp"]["script-src"])
 
+  def test_webgpu_full_bundle_vendor_and_opt_in_loader(self):
+    web = self.manifest["web"]
+    self.assertIn("three-live-full-webgpu.min.js", web["vendor"])
+    self.assertNotIn("default", self.manifest["props"]["renderer"])
+    with open(
+        os.path.join(_PKG, "web", "three_live_view.js"), encoding="utf-8"
+    ) as f:
+      bridge = f.read()
+    self.assertIn("three-live-full-webgpu.min.js", bridge)
+    self.assertIn("navigator.gpu", bridge)
+
 
 if __name__ == "__main__":
   unittest.main()

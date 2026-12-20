@@ -264,6 +264,7 @@
     "csp": {"connect-src": ["wss:"], "script-src": ["'wasm-unsafe-eval'"]},
     "vendor": {
       "three-live-full.js": ["node_modules/three-live/dist/three-live-full.min.js", "node_modules/three-live/dist/three-live-full.js"],
+      "three-live-full-webgpu.min.js": ["node_modules/three-live/dist/three-live-full-webgpu.min.js"],
       "three-live-ai.min.js": ["node_modules/three-live/dist/three-live-ai.min.js"],
       "three-live-edits.min.js": ["node_modules/three-live/dist/three-live-edits.min.js"],
       "three-live-kit-architecture.min.js": ["node_modules/three-live/dist/three-live-kit-architecture.min.js"],
