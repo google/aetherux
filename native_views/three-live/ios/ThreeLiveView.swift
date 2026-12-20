@@ -38,7 +38,7 @@ import SwiftUI
     public var minCameraOrbit: String
     public var maxCameraOrbit: String
     public var fieldOfView: String
-    public var selectedMesh: String
+    public var selectedMeshes: String
     public var ar: Bool
     public var arModes: String
     public var arScale: String
@@ -176,7 +176,7 @@ import SwiftUI
       minCameraOrbit: String = "",
       maxCameraOrbit: String = "",
       fieldOfView: String = "",
-      selectedMesh: String = "",
+      selectedMeshes: String = "",
       ar: Bool = false,
       arModes: String = "webxr scene-viewer quick-look",
       arScale: String = "auto",
@@ -299,7 +299,7 @@ import SwiftUI
       self.minCameraOrbit = minCameraOrbit
       self.maxCameraOrbit = maxCameraOrbit
       self.fieldOfView = fieldOfView
-      self.selectedMesh = selectedMesh
+      self.selectedMeshes = selectedMeshes
       self.ar = ar
       self.arModes = arModes
       self.arScale = arScale
@@ -1919,9 +1919,8 @@ import SwiftUI
             }
           }
           config.apply(to: features, capabilities: capabilities)
-          features.selectedNodeIndex =
-            config.selectedMesh.isEmpty
-            ? -1 : (live.session.nodeIndex(named: config.selectedMesh) ?? -1)
+          features.selectedNodeIndices =
+            live.session.resolveSelectedNodeIndices(config.selectedMeshes)
           if !config.persistentAnchors.isEmpty && capabilities.storage {
             features.restorePersistedAnchors()
           }
@@ -2009,9 +2008,8 @@ import SwiftUI
       }
       if let features = coordinator.features {
         config.apply(to: features, capabilities: capabilities)
-        features.selectedNodeIndex =
-          config.selectedMesh.isEmpty
-          ? -1 : (coordinator.live?.session.nodeIndex(named: config.selectedMesh) ?? -1)
+        features.selectedNodeIndices =
+          coordinator.live?.session.resolveSelectedNodeIndices(config.selectedMeshes) ?? []
       }
       coordinator.syncOnDeviceDetection()
       // Run loadSceneIfNeeded before applying camera changes so that when the
@@ -2625,7 +2623,7 @@ import SwiftUI
         minCameraOrbit: attrs["minCameraOrbit"] ?? attrs["min-camera-orbit"] ?? "",
         maxCameraOrbit: attrs["maxCameraOrbit"] ?? attrs["max-camera-orbit"] ?? "",
         fieldOfView: attrs["fieldOfView"] ?? attrs["field-of-view"] ?? "",
-        selectedMesh: attrs["selectedMesh"] ?? attrs["selected-mesh"] ?? "",
+        selectedMeshes: attrs["selectedMeshes"] ?? attrs["selected-meshes"] ?? "",
         ar: (attrs["ar"] as NSString?)?.boolValue ?? false,
         arModes: attrs["arModes"] ?? attrs["ar-modes"] ?? "webxr scene-viewer quick-look",
         arScale: attrs["arScale"] ?? attrs["ar-scale"] ?? "auto",

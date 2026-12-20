@@ -37,7 +37,7 @@ _PKG = os.path.join(
 _ELEMENT_OBSERVED = (
     "src ios-src script-src sandbox capabilities allow-client-scripts poster"
     " camera-controls camera-orbit camera-target min-camera-orbit"
-    " max-camera-orbit field-of-view camera-fit-fill selected-mesh ar ar-modes"
+    " max-camera-orbit field-of-view camera-fit-fill selected-meshes ar ar-modes"
     " ar-scale ar-placement exposure shadow-intensity shadow-softness"
     " tone-mapping bloom bloom-threshold bloom-radius outline outline-selected"
     " outline-color environment-image skybox-image autoplay animation-name"
@@ -107,6 +107,7 @@ class ThreeLiveBridgeTest(unittest.TestCase):
         ("renderer", "renderer", ["auto", "webgpu", "webgl2"]),
         ("autoRotateDelay", "auto-rotate-delay", None),
         ("rotationPerSecond", "rotation-per-second", None),
+        ("selectedMeshes", "selected-meshes", None),
         (
             "toneMapping",
             "tone-mapping",

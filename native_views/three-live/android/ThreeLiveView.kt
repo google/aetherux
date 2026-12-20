@@ -143,7 +143,7 @@ data class ThreeLiveConfig(
   val minCameraOrbit: String = "",
   val maxCameraOrbit: String = "",
   val fieldOfView: String = "",
-  val selectedMesh: String = "",
+  val selectedMeshes: String = "",
   val ar: Boolean = false,
   val arModes: String = "webxr scene-viewer quick-look",
   val arScale: String = "auto",
@@ -375,7 +375,7 @@ fun registerThreeLive() {
         minCameraOrbit = attrs["minCameraOrbit"] ?: attrs["min-camera-orbit"] ?: "",
         maxCameraOrbit = attrs["maxCameraOrbit"] ?: attrs["max-camera-orbit"] ?: "",
         fieldOfView = attrs["fieldOfView"] ?: attrs["field-of-view"] ?: "",
-        selectedMesh = attrs["selectedMesh"] ?: attrs["selected-mesh"] ?: "",
+        selectedMeshes = attrs["selectedMeshes"] ?: attrs["selected-meshes"] ?: "",
         ar = attrs["ar"]?.toBoolean() ?: false,
         arModes = attrs["arModes"] ?: attrs["ar-modes"] ?: "webxr scene-viewer quick-look",
         arScale = attrs["arScale"] ?: attrs["ar-scale"] ?: "auto",
@@ -1585,9 +1585,8 @@ private class ViewRuntime(
     f.measureBoundsEnabled = sm == "bounds" || sm == "true" || sm == "both"
     f.tapeMeasureEnabled = sm == "tape" || sm == "both"
     f.measureUnit = cfg.measureUnit.ifEmpty { "auto" }
-    f.selectedNodeIndex =
-      if (cfg.selectedMesh.isNotEmpty()) (binding?.session?.nodeIndexOf(cfg.selectedMesh) ?: -1)
-      else -1
+    f.selectedNodeIndices =
+      binding?.session?.resolveSelectedNodeIndices(cfg.selectedMeshes) ?: emptySet()
     f.gazeDwellMode =
       when (cfg.gazeDwell.trim().lowercase()) {
         "true",

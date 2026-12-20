@@ -1,7 +1,7 @@
 {
   "$schema": "../aether_native_view.schema.json",
   "name": "@aether/three-live",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "contract": "^3",
   "component": "ThreeLive",
   "description": "Interactive 3D / spatial scenes (glTF / ThreeLive scripts) with AR, KHR_interactivity behaviors, spatial plugins, and simulation plugins.",
@@ -22,7 +22,7 @@
     "maxCameraOrbit": {"type": "string"},
     "fieldOfView": {"type": "string"},
     "cameraFitFill": {"type": "string", "reactive": true, "platforms": ["web"], "doc": "Viewport-fill target (e.g. \"0.72\", \"72%\", or \"auto\") for perspective AABB auto-framing when cameraOrbit has no explicit radius."},
-    "selectedMesh": {"type": "string", "reactive": true},
+    "selectedMeshes": {"type": "string", "reactive": true, "doc": "Selected mesh name (literal, preserving spaces/commas) or JSON array of mesh names when starting with \"[\"."},
     "ar": {"type": "boolean", "default": false},
     "arModes": {"type": "string", "default": "webxr scene-viewer quick-look"},
     "arScale": {"type": "enum", "values": ["auto", "fixed"], "default": "auto"},
@@ -39,7 +39,7 @@
     "bloomThreshold": {"type": "number", "default": 0.62, "reactive": true, "doc": "Soft-knee luminance threshold for HDR bloom extraction (default 0.62)."},
     "bloomRadius": {"type": "number", "default": 0.75, "reactive": true, "doc": "Upsample filter spread radius for Dual-Kawase bloom (default 0.75)."},
     "outline": {"type": "string", "default": "", "reactive": true, "doc": "Silhouette outline pass configuration (e.g. \"true\", \"#38bdf8\", \"#38bdf8 3.5 pulse\", or \"none\")."},
-    "outlineSelected": {"type": "boolean", "default": false, "reactive": true, "doc": "Automatically draw a silhouette outline around selectedMesh when set."},
+    "outlineSelected": {"type": "boolean", "default": false, "reactive": true, "doc": "Automatically draw a silhouette outline around selectedMeshes when set."},
     "outlineColor": {"type": "string", "default": "#38bdf8", "reactive": true, "doc": "Default #rrggbb silhouette outline color when outline or outlineSelected is active."},
     "autoplay": {"type": "boolean", "default": false},
     "animationName": {"type": "string", "reactive": true},
@@ -205,9 +205,9 @@
     "sources": ["android/*.kt"],
     "register": "com.google.aetherux.views.threelive.registerThreeLive",
     "maven": [
-      "com.github.google.three-live:runtime:v2.0.0",
-      "com.github.google.three-live:filament:v2.0.0",
-      "com.github.google.three-live:kernels:v2.0.0"
+      "com.github.google.three-live:runtime:v2.0.1",
+      "com.github.google.three-live:filament:v2.0.1",
+      "com.github.google.three-live:kernels:v2.0.1"
     ],
     "maven_repositories": ["https://jitpack.io"],
     "maven_local": {
@@ -224,8 +224,8 @@
     "sources": ["ios/*.swift"],
     "register": "registerThreeLive",
     "spm": [
-      {"url": "https://github.com/google/three-live.git", "from": "2.0.0", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
-      {"url": "https://github.com/google/three-live.git", "from": "2.0.0", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
+      {"url": "https://github.com/google/three-live.git", "from": "2.0.1", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
+      {"url": "https://github.com/google/three-live.git", "from": "2.0.1", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
     ]
   },
   "script_modules": [
