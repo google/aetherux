@@ -17,6 +17,7 @@
 package com.google.aetherux.views.threelive
 
 import android.content.Context
+import android.net.Uri
 import com.google.common.truth.Truth.assertThat
 import com.google.threelive.MiniJson
 import com.google.threelive.SceneEditOp
@@ -30,12 +31,17 @@ import com.google.threelive.ai.AIChatMessage
 import com.google.threelive.ai.AIEditException
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
+import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -274,6 +280,191 @@ class ThreeLiveHostedBackendTest {
       editor.previewNodeEdit(null, SceneEditOptions(target = "Added", op = SceneEditOp.REMOVE))
     assertThat(removed.applied).isTrue()
     assertThat(editor.acceptNodeEdit().applied).isTrue()
+  }
+
+  @Test
+  fun sceneUrlAcceptsHttpsLoopbackHttpAndFileOnly() {
+    val accepted =
+      listOf(
+        "https://example.com/model.glb",
+        "HTTPS://EXAMPLE.COM/model.glb?v=1",
+        "http://127.0.0.1:4310/project/model.glb",
+        "http://localhost/model.glb",
+        "http://localhost:8080/a/b.glb?v=2",
+        "http://[::1]:4310/model.glb",
+        "file:///data/user/0/app/cache/model.glb",
+        "file:///data/user/0/app/files/my%20model.glb?v=3",
+      )
+    for (url in accepted) {
+      assertThat(ThreeLiveConfig(sceneSrc = "  $url  ").sceneUrl).isEqualTo(url)
+    }
+
+    val rejected =
+      listOf(
+        "",
+        "   ",
+        "http://example.com/model.glb",
+        "http://localhost.evil.com/model.glb",
+        "http://127.0.0.1.evil.com/model.glb",
+        "http://user@127.0.0.1:4310/model.glb",
+        "http://localhost:4310@example.com/model.glb",
+        "https://example.com/model.usdz",
+        "https://example.com/model.USDZ?token=1",
+        "http://127.0.0.1:4310/model.usdz#frag",
+        "file:///data/user/0/app/cache/model.usdz",
+        "javascript:alert(1)",
+        "content://com.example.provider/model.glb",
+        "data:model/gltf-binary;base64,AAAA",
+      )
+    for (url in rejected) {
+      assertThat(ThreeLiveConfig(sceneSrc = url).sceneUrl).isEmpty()
+    }
+  }
+
+  @Test
+  fun resolveAppLocalGlbFileConfinesToCacheAndFilesDirs() {
+    val context: Context = RuntimeEnvironment.getApplication()
+    val payload = byteArrayOf(0x67, 0x6C, 0x54, 0x46, 0x02, 0x00)
+
+    val cacheDir = File(context.cacheDir, "studio models").apply { mkdirs() }
+    val cachedFile = File(cacheDir, "my model.glb").apply { writeBytes(payload) }
+    val cachedUri = Uri.fromFile(cachedFile).toString() + "?v=2"
+    assertThat(readAppLocalGlbBytes(cachedUri, context)).isEqualTo(payload)
+
+    val filesFile = File(context.filesDir, "saved.glb").apply { writeBytes(payload) }
+    assertThat(readAppLocalGlbBytes(Uri.fromFile(filesFile).toString(), context)).isEqualTo(payload)
+
+    // Oversized file is rejected.
+    assertThat(resolveAppLocalGlbFile(cachedUri, context, maxBytes = 4)).isNull()
+    assertThat(readAppLocalGlbBytes(cachedUri, context, maxBytes = 4)).isNull()
+
+    // Directory, missing file, .usdz, and non-empty file:// authority are rejected.
+    assertThat(resolveAppLocalGlbFile(Uri.fromFile(context.cacheDir).toString(), context)).isNull()
+    assertThat(
+        resolveAppLocalGlbFile(Uri.fromFile(File(context.cacheDir, "missing.glb")).toString(), context)
+      )
+      .isNull()
+    val usdzFile = File(context.cacheDir, "scene.usdz").apply { writeBytes(payload) }
+    assertThat(resolveAppLocalGlbFile(Uri.fromFile(usdzFile).toString(), context)).isNull()
+    assertThat(resolveAppLocalGlbFile("file://evil/share/model.glb", context)).isNull()
+
+    // Outside directory, sibling prefix, traversal, and escaping symlinks are rejected.
+    val siblingDir =
+      File(context.cacheDir.parentFile, context.cacheDir.name + "_evil").apply { mkdirs() }
+    val siblingFile = File(siblingDir, "secret.glb").apply { writeBytes(payload) }
+    try {
+      assertThat(resolveAppLocalGlbFile(Uri.fromFile(siblingFile).toString(), context)).isNull()
+      val traversal =
+        "file://${context.cacheDir.canonicalPath}/../${siblingDir.name}/secret.glb"
+      assertThat(resolveAppLocalGlbFile(traversal, context)).isNull()
+
+      val escapeLink = File(context.cacheDir, "escape.glb").apply { delete() }
+      Files.createSymbolicLink(escapeLink.toPath(), siblingFile.toPath())
+      assertThat(resolveAppLocalGlbFile(Uri.fromFile(escapeLink).toString(), context)).isNull()
+      escapeLink.delete()
+
+      val usdzLink = File(context.cacheDir, "disguised.glb").apply { delete() }
+      Files.createSymbolicLink(usdzLink.toPath(), usdzFile.toPath())
+      assertThat(resolveAppLocalGlbFile(Uri.fromFile(usdzLink).toString(), context)).isNull()
+      usdzLink.delete()
+    } finally {
+      siblingFile.delete()
+      siblingDir.delete()
+      cachedFile.delete()
+      cacheDir.delete()
+      filesFile.delete()
+      usdzFile.delete()
+    }
+  }
+
+  @Test
+  fun loadGlbBytesEnforcesCapabilitiesForFileAndLoopbackHttp() = runBlocking {
+    val context: Context = RuntimeEnvironment.getApplication()
+    val payload = "glTF-test-bytes".toByteArray(Charsets.UTF_8)
+    val localFile = File(context.cacheDir, "cap_check.glb").apply { writeBytes(payload) }
+    val localUri = Uri.fromFile(localFile).toString()
+
+    try {
+      assertThat(
+          loadGlbBytes(ThreeLiveConfig(sceneSrc = localUri), ThreeLiveCapabilities.parse("all"), context)
+        )
+        .isEqualTo(payload)
+      assertThat(
+          loadGlbBytes(
+            ThreeLiveConfig(sceneSrc = localUri),
+            ThreeLiveCapabilities.parse("storage"),
+            context,
+          )
+        )
+        .isEqualTo(payload)
+      // Untrusted routes hold only `scripts`, and `remote_content` alone must not read app storage.
+      assertThat(
+          loadGlbBytes(
+            ThreeLiveConfig(sceneSrc = localUri),
+            ThreeLiveCapabilities.parse("scripts"),
+            context,
+          )
+        )
+        .isNull()
+      assertThat(
+          loadGlbBytes(
+            ThreeLiveConfig(sceneSrc = localUri),
+            ThreeLiveCapabilities.parse("remote_content"),
+            context,
+          )
+        )
+        .isNull()
+    } finally {
+      localFile.delete()
+    }
+
+    ServerSocket(0, 4, InetAddress.getLoopbackAddress()).use { server ->
+      val worker =
+        thread(isDaemon = true) {
+          repeat(2) {
+            server.accept().use { sock ->
+              val reqLine = sock.getInputStream().bufferedReader().readLine().orEmpty()
+              val out = sock.getOutputStream()
+              if (reqLine.startsWith("GET /redirect")) {
+                out.write(
+                  "HTTP/1.1 302 Found\r\nLocation: http://example.com/x.glb\r\nContent-Length: 0\r\n\r\n"
+                    .toByteArray(Charsets.US_ASCII)
+                )
+              } else {
+                out.write(
+                  "HTTP/1.1 200 OK\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n\r\n"
+                    .toByteArray(Charsets.US_ASCII)
+                )
+                out.write(payload)
+              }
+              out.flush()
+            }
+          }
+        }
+      val okUrl = "http://127.0.0.1:${server.localPort}/model.glb"
+      val redirUrl = "http://127.0.0.1:${server.localPort}/redirect"
+      assertThat(
+          loadGlbBytes(ThreeLiveConfig(sceneSrc = okUrl), ThreeLiveCapabilities.parse("scripts"), context)
+        )
+        .isNull()
+      assertThat(
+          loadGlbBytes(
+            ThreeLiveConfig(sceneSrc = okUrl),
+            ThreeLiveCapabilities.parse("network:https remote_content"),
+            context,
+          )
+        )
+        .isNull()
+      assertThat(
+          loadGlbBytes(ThreeLiveConfig(sceneSrc = okUrl), ThreeLiveCapabilities.parse("all"), context)
+        )
+        .isEqualTo(payload)
+      assertThat(
+          loadGlbBytes(ThreeLiveConfig(sceneSrc = redirUrl), ThreeLiveCapabilities.parse("all"), context)
+        )
+        .isNull()
+      worker.join(5_000)
+    }
   }
 
   private class FakeJsonHttpURLConnection(url: URL, private val responseBody: String) :

@@ -419,11 +419,14 @@ final class FlatNodeActionsTest: XCTestCase {
     let lock = NSLock()
     nonisolated(unsafe) var calls: [[String: String]] = []
     nonisolated(unsafe) var callStores: [ObjectIdentifier?] = []
+    nonisolated(unsafe) var receivedStore: StateStore? = nil
     HostFunctionRegistry.shared.register("test.host", allowUntrusted: true) { call in
       lock.lock()
       calls.append(call.args)
       callStores.append(call.storeID)
+      receivedStore = call.stateStore
       lock.unlock()
+      call.stateStore?.setState(key: "host.written", value: call.args["name"] ?? "")
       return nil
     }
     defer { HostFunctionRegistry.shared.unregister("test.host") }
@@ -439,14 +442,18 @@ final class FlatNodeActionsTest: XCTestCase {
       trust: RouteTrust(
         isTrusted: true, currentRoute: "/x", sessionOrigin: "http://192.168.1.20:8080"))
     XCTAssertTrue(calls.isEmpty)
+    XCTAssertNil(receivedStore)
+    XCTAssertNil(sessionStore.getState(key: "host.written"))
 
     let appStore = StateStore()
     handleProtoCommand(
       callHost, stateStore: appStore, navigationListener: nil,
       trust: RouteTrust(isTrusted: true, currentRoute: "/x"))
     XCTAssertEqual(calls, [["name": "opened"]])
-    // The call names the surface that made it.
+    // The call names and exposes the surface store that made it.
     XCTAssertEqual(callStores, [ObjectIdentifier(appStore)])
+    XCTAssertTrue(receivedStore === appStore)
+    XCTAssertEqual(appStore.getState(key: "host.written"), "opened")
   }
 
   private func itemField(_ field: String) -> Google_Api_Expr_V1alpha1_Expr {

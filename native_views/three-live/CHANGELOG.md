@@ -1,5 +1,12 @@
 # Changelog — `@aether/three-live`
 
+## Unreleased
+
+*   Android: accept loopback `http://` URLs (`localhost`, `127.0.0.1`, `::1`,
+    `[::1]`, no redirects) and app-private `file://` URIs (strictly inside
+    `cacheDir` or `filesDir`, gated on `storage`, size-capped at 64 MiB) in
+    `ThreeLiveConfig.sceneUrl` / `sceneSrc` alongside `https://`.
+
 ## 2.0.1 - 2026-12-20
 
 *   **Breaking:** Upgraded `@aether/three-live` and pinned engine artifacts to
