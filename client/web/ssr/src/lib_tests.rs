@@ -2189,3 +2189,77 @@ fn test_media_session_attributes_and_commands_ssr() {
         );
     }
 }
+
+#[test]
+fn test_set_metadata_command_web_ssr_guards_untrusted_routes() {
+    use layout_rust_proto::{
+        Action, Command, CommandType, NodeType, SetMetadataParams, UINode, UIScreen,
+    };
+
+    let mut screen = UIScreen::new();
+    let mut root = UINode::new();
+    root.set_id("root");
+    root.set_type(NodeType::Stack);
+
+    let mut literal_btn = UINode::new();
+    literal_btn.set_id("set-literal-title");
+    literal_btn.set_type(NodeType::Button);
+    let mut literal_act = Action::new();
+    literal_act.set_trigger("onClick");
+    let mut literal_cmd = Command::new();
+    literal_cmd.set_type(CommandType::SetMetadata);
+    let mut literal_p = SetMetadataParams::new();
+    literal_p.set_title("Spoofed");
+    literal_cmd.set_set_metadata_params(literal_p);
+    literal_act.commands_mut().push(literal_cmd);
+    literal_btn.actions_mut().push(literal_act);
+    root.children_mut().push(literal_btn);
+
+    let mut expr_btn = UINode::new();
+    expr_btn.set_id("set-expr-title");
+    expr_btn.set_type(NodeType::Button);
+    let mut expr_act = Action::new();
+    expr_act.set_trigger("onClick");
+    let mut expr_cmd = Command::new();
+    expr_cmd.set_type(CommandType::SetMetadata);
+    let mut expr_p = SetMetadataParams::new();
+    expr_p.title_expr_mut().ident_expr_mut().set_name("state.heading");
+    expr_cmd.set_set_metadata_params(expr_p);
+    expr_act.commands_mut().push(expr_cmd);
+    expr_btn.actions_mut().push(expr_act);
+    root.children_mut().push(expr_btn);
+
+    screen.set_root(root);
+
+    let pb_bytes = screen.serialize().expect("Protobuf wire serialization failed");
+    let reg = css::AtomicStyleRegistry::new(css::CompilationMode::Development).freeze();
+    let artifacts = html::entry::transcode_protobuf_direct_single_pass(
+        &pb_bytes,
+        "/untrusted_title_test",
+        "/_aether/styles/aether.css",
+        "css123",
+        "{}",
+        false,
+        &reg,
+    )
+    .expect("Transcoding failed");
+    let page_js = &artifacts.route_scripts.page_js;
+    assert!(
+        page_js.contains(
+            r#"(window.Aether?.isCurrentRouteTrusted?.() && (document.title = "Spoofed"))"#
+        ),
+        "Expected literal SetMetadata to be gated by isCurrentRouteTrusted, got: {page_js}"
+    );
+    assert!(
+        page_js.contains(
+            r#"(window.Aether?.isCurrentRouteTrusted?.() && (document.title = String(((s?.heading ?? null)) ?? '')))"#
+        ),
+        "Expected title_expr SetMetadata to be gated by isCurrentRouteTrusted, got: {page_js}"
+    );
+    // Every `document.title =` emitted into an untrusted route's page script must be guarded.
+    assert_eq!(
+        page_js.matches("document.title =").count(),
+        page_js.matches("window.Aether?.isCurrentRouteTrusted?.() && (document.title =").count(),
+        "Found unguarded document.title assignment in SSR page_js: {page_js}"
+    );
+}
