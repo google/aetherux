@@ -1625,6 +1625,43 @@ function hasAllCaps(capsSpec, caps) {
   return caps.every((c) => hasCap(capsSpec, c));
 }
 
+let loadedPrimaryBundle = null;
+let primaryBundlePromise = null;
+
+function loadPrimaryBundle(wantWebGPU) {
+  const isReady = (m) => Boolean(m && m.ThreeLiveElement);
+  if (loadedPrimaryBundle && isReady(window.ThreeLiveBundle)) {
+    return Promise.resolve(
+        {mod: window.ThreeLiveBundle, file: loadedPrimaryBundle});
+  }
+  if (primaryBundlePromise) return primaryBundlePromise;
+  const p = (async () => {
+    if (wantWebGPU) {
+      try {
+        const mod = await loadScriptGlobal(
+            BASE + 'three-live-full-webgpu.min.js', 'ThreeLiveBundle', isReady);
+        loadedPrimaryBundle = 'three-live-full-webgpu.min.js';
+        return {mod, file: loadedPrimaryBundle};
+      } catch (err) {
+        // Fall back to the WebGL2 bundle if the opt-in WebGPU build is absent
+        // (e.g. hosts pinned to three-live@2.0.1 or without three/webgpu).
+        console.warn(
+            '[ThreeLive] WebGPU full bundle unavailable; falling back to three-live-full.js.',
+            err);
+      }
+    }
+    const mod = await loadScriptGlobal(
+        BASE + 'three-live-full.js', 'ThreeLiveBundle', isReady);
+    loadedPrimaryBundle = 'three-live-full.js';
+    return {mod, file: loadedPrimaryBundle};
+  })().catch((err) => {
+    primaryBundlePromise = null;
+    throw err;
+  });
+  primaryBundlePromise = p;
+  return p;
+}
+
 async function bootOne(placeholder) {
   placeholder.setAttribute('data-ae-booted', '');
   const aether = window.Aether;
@@ -1651,16 +1688,27 @@ async function bootOne(placeholder) {
       !hasCap(capsSpec, 'camera')) {
     placeholder.removeAttribute('xr-mode');
   }
+  const requestedWebGPU =
+      String(placeholder.getAttribute('renderer') || '').trim().toLowerCase() ===
+      'webgpu';
+  const hasWebGPU =
+      typeof navigator !== 'undefined' && Boolean(navigator.gpu);
   let loaded = null;
+  let primaryBundle = 'three-live-full.js';
   try {
-    loaded = await loadScriptGlobal(
-        BASE + 'three-live-full.js',
-        'ThreeLiveBundle',
-        (m) => Boolean(m.ThreeLiveElement));
+    const res = await loadPrimaryBundle(requestedWebGPU && hasWebGPU);
+    loaded = res.mod;
+    primaryBundle = res.file;
   } catch (err) {
     // Keep the placeholder and its fallback.
     console.warn('[ThreeLive] three-live bundle unavailable.', err);
     return;
+  }
+  // If WebGPU was requested on a browser without navigator.gpu (or the WebGPU
+  // bundle wasn't staged), switch the materialized element to webgl2 so the
+  // fallback bundle doesn't emit a redundant missing-bundle warning.
+  if (requestedWebGPU && primaryBundle !== 'three-live-full-webgpu.min.js') {
+    placeholder.setAttribute('renderer', 'webgl2');
   }
   const plugins = neededPlugins(placeholder, boundTargets);
   const pluginMods = new Map();
@@ -1680,7 +1728,7 @@ async function bootOne(placeholder) {
   if (ThreeLiveCtor) {
     const baseHref = document.baseURI || window.location.href;
     ThreeLiveCtor.sandboxEngineSrc =
-        new URL(BASE + 'three-live-full.js', baseHref).href;
+        new URL(BASE + primaryBundle, baseHref).href;
     ThreeLiveCtor.sandboxIframeSrc = new URL(
                                          BASE + 'web/three-live-sandbox.html',
                                          baseHref,
