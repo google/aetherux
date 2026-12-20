@@ -1965,6 +1965,123 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
   }
 
   @Test
+  fun applyResolvedRouteIsolatesUntrustedInitialEntitiesEvenBeforeSetStateStore() {
+    val entityType = "android_trust_order_prod"
+    fun routeBytes(rootId: String, entityId: String, price: String?): ByteArray {
+      val root =
+        com.google.aetherux.protocol.UINode.newBuilder()
+          .setId(rootId)
+          .setType(com.google.aetherux.protocol.NodeType.NODE_TYPE_BOX)
+          .build()
+      val binding =
+        com.google.aetherux.protocol.EntityBinding.newBuilder()
+          .setStateKey("entities.prod")
+          .setEntityType(entityType)
+          .setEntityIdExpr(
+            com.google.api.expr.v1alpha1.Expr.newBuilder()
+              .setConstExpr(
+                com.google.api.expr.v1alpha1.Constant.newBuilder().setStringValue(entityId)
+              )
+          )
+          .build()
+      val screen =
+        com.google.aetherux.protocol.UIScreen.newBuilder()
+          .setScreenId("screen_$rootId")
+          .setRoot(root)
+          .addEntityBindings(binding)
+          .build()
+      val resp =
+        com.google.aetherux.protocol.LayoutResponse.newBuilder()
+          .setVisualTree(screen.toByteString())
+      if (price != null) {
+        val entOp =
+          com.google.aetherux.protocol.StatePatchOperation.newBuilder()
+            .setOp(com.google.aetherux.protocol.PatchOpType.PATCH_OP_REPLACE)
+            .setEntityType(entityType)
+            .setEntityId(entityId)
+            .putEntityProperties(
+              "price",
+              com.google.aetherux.protocol.LiteralValue.newBuilder().setStringValue(price).build(),
+            )
+            .build()
+        val delta = com.google.aetherux.protocol.StateDelta.newBuilder().addOperations(entOp).build()
+        resp.setInitialEntities(delta.toByteString())
+      }
+      return resp.build().toByteArray()
+    }
+
+    val hostVp = AetherHostState()
+    val hostStore = StateStore()
+    val untrustedVp = AetherHostState()
+    val untrustedStore = StateStore()
+    // Deliberately omit `untrustedVp.setStateStore(untrustedStore)` to prove `applyResolvedRoute`
+    // pushes trust to `stateStore` before `applySerializedLayout`.
+    try {
+      applyResolvedRoute(
+        ResolvedRoute(
+          "/trusted",
+          "/trusted",
+          routeBytes("host_seed", "sku_1", "$10"),
+          true,
+          emptyList(),
+          ResolvedRoute.Source.SERVER,
+        ),
+        hostVp,
+        hostStore,
+      )
+      assertThat(hostStore.getState("entities.prod.price")).isEqualTo("$10")
+
+      // Untrusted route with no initial_entities must not read the host arena's entity.
+      applyResolvedRoute(
+        ResolvedRoute(
+          "/untrusted-read",
+          "/untrusted-read",
+          routeBytes("untrusted_read", "sku_1", null),
+          false,
+          emptyList(),
+          ResolvedRoute.Source.SERVER,
+        ),
+        untrustedVp,
+        untrustedStore,
+      )
+      assertThat(untrustedStore.getState("entities.prod.price")).isNull()
+
+      // Untrusted route with initial_entities under the same id must not overwrite the host arena.
+      applyResolvedRoute(
+        ResolvedRoute(
+          "/untrusted-write",
+          "/untrusted-write",
+          routeBytes("untrusted_write", "sku_1", "$999"),
+          false,
+          emptyList(),
+          ResolvedRoute.Source.SERVER,
+        ),
+        untrustedVp,
+        untrustedStore,
+      )
+      assertThat(untrustedStore.getState("entities.prod.price")).isEqualTo("$999")
+
+      // Re-reading on a trusted host route sees "$10" untouched.
+      applyResolvedRoute(
+        ResolvedRoute(
+          "/trusted-check",
+          "/trusted-check",
+          routeBytes("host_check", "sku_1", null),
+          true,
+          emptyList(),
+          ResolvedRoute.Source.SERVER,
+        ),
+        hostVp,
+        hostStore,
+      )
+      assertThat(hostStore.getState("entities.prod.price")).isEqualTo("$10")
+    } finally {
+      hostVp.close()
+      untrustedVp.close()
+    }
+  }
+
+  @Test
   fun trustedRouteRemountPreservesAndReadsStorageInApplyResolvedRoute() {
     val vs = AetherHostState()
     val store = StateStore()

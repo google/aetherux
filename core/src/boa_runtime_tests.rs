@@ -1179,8 +1179,17 @@ export default function TableBench() {
     fn native_view_exposes_entity_arena_records_zero_copy() {
         let _worker = script_worker_guard();
         let store = Arc::new(StateStore::new());
+        // Seed a host-only entity in GLOBAL_ENTITY_ARENA; an untrusted script must not see it.
+        {
+            let mut host_arena = crate::entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+            let mut host_fields = std::collections::HashMap::new();
+            host_fields.insert("title".to_string(), "Host Secret".to_string());
+            host_arena.set_entity("product", "host-only-99", host_fields);
+        }
+        // Seed the untrusted route's own entity in `store`'s untrusted arena.
+        store.set_route_trusted(false);
         let rec = {
-            let mut arena = crate::entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+            let mut arena = store.entity_arena().write_recover();
             let mut fields = std::collections::HashMap::new();
             fields.insert("title".to_string(), "Quantum Widget".to_string());
             fields.insert("price".to_string(), "199.5".to_string());
@@ -1192,6 +1201,7 @@ export default function TableBench() {
         let out = BoaRuntime::execute_sandboxed(
             r#"
                 const p = Aether.getEntity('product', 'p-99');
+                const hostOnly = Aether.getEntity('product', 'host-only-99');
                 return JSON.stringify({
                     id: p.id,
                     type: p.entity_type,
@@ -1199,7 +1209,8 @@ export default function TableBench() {
                     title: p.title,
                     price: p.price,
                     weight: p.specs.weightKg,
-                    secretHidden: p['session.secret'] === undefined
+                    secretHidden: p['session.secret'] === undefined,
+                    hostHidden: hostOnly === undefined
                 });
             "#,
             store,
@@ -1218,6 +1229,7 @@ export default function TableBench() {
         assert_eq!(parsed["price"], 199.5);
         assert_eq!(parsed["weight"], 1.25);
         assert_eq!(parsed["secretHidden"], true);
+        assert_eq!(parsed["hostHidden"], true);
     }
 
     #[test]
@@ -2355,11 +2367,8 @@ export default function TableBench() {
         assert_eq!(store.get_state("kept".to_string()).as_deref(), Some("v"));
 
         // A row variable named `Object` doesn't break the copy.
-        let mut object_scope = layout_proto::LiteralStruct::parse(&event_scope(vec![(
-            "value",
-            string("o"),
-        )]))
-        .unwrap();
+        let mut object_scope =
+            layout_proto::LiteralStruct::parse(&event_scope(vec![("value", string("o"))])).unwrap();
         object_scope.fields_mut().insert("Object", string("shadowed"));
         run("Aether.write('object', event.value);", object_scope.serialize().unwrap());
         assert_eq!(store.get_state("object".to_string()).as_deref(), Some("o"));

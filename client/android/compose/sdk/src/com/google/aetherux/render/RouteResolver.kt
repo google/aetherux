@@ -401,15 +401,18 @@ fun applyResolvedRoute(
   ScreenTimers.cancelAll(stateStore)
   viewportState.isTrusted = false
   viewportState.allowedRpc = emptyList()
+  stateStore.setRouteTrusted(false)
   stateStore.resetRouteState()
   viewportState.restoreRouteTrust(
     AetherHostState.RouteTrust(route.isTrusted, route.allowedRpc, route.path)
   )
+  stateStore.setRouteTrusted(viewportState.isTrusted)
   try {
     applySerializedLayout(route.layoutBytes, viewportState, stateStore, layoutCache)
   } catch (t: Throwable) {
     viewportState.isTrusted = false
     viewportState.allowedRpc = emptyList()
+    stateStore.setRouteTrusted(false)
     throw t
   }
   viewportState.currentLayoutBytes = route.layoutBytes

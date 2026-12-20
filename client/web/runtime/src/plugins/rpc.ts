@@ -614,7 +614,9 @@ async function replayOfflineAction(entry: OutboxEntry): Promise<ReplayOutcome> {
           initialEntities?: unknown;
         };
         const entities = body.initial_entities || body.initialEntities;
-        if (entities) win?.Aether?.entities?.setInitialEntities?.(entities);
+        if (entities && entry.trusted) {
+          win?.Aether?.entities?.setInitialEntities?.(entities);
+        }
       }
     }
     for (const tag of entry.invalidateTags ?? []) invalidateResources(tag);

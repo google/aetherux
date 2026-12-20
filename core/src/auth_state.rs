@@ -372,8 +372,8 @@ impl StateStore {
         next_account_id: Option<&str>,
         layout_cache: Option<Arc<LayoutCache>>,
     ) {
-        // 1. Clear this store's entity arena + rollback stack and collect set IDs.
-        let cleared_set_ids = self.entity_arena().write_recover().clear_all();
+        // 1. Clear this store's entity arenas (trusted and untrusted) + rollback stacks and collect set IDs.
+        let cleared_set_ids = self.clear_all_entity_arenas();
 
         // 2. Collect `session.*`, `resource.*`, declared `ResourceSpec` keys, and entity set IDs.
         let mut keys_to_remove: HashSet<String> = {

@@ -311,6 +311,7 @@ fun AetherHost(
       if (trust != null) {
         viewportState.isTrusted = false
         viewportState.allowedRpc = emptyList()
+        stateStore.setRouteTrusted(false)
         stateStore.resetRouteState()
       }
       stateApplyMutex.lock()
@@ -318,6 +319,7 @@ fun AetherHost(
         if (trust != null) {
           viewportState.restoreRouteTrust(trust)
         }
+        stateStore.setRouteTrusted(viewportState.isTrusted)
         // The new generation reaches Compose only after step 2a: the first frame of the new tree
         // shows its derived state and what its lifecycle scopes' mount actions wrote, never the
         // bare initial state (STATE_SEMANTICS.md §11.1).
@@ -327,6 +329,7 @@ fun AetherHost(
           if (trust != null) {
             viewportState.isTrusted = false
             viewportState.allowedRpc = emptyList()
+            stateStore.setRouteTrusted(false)
           }
           throw t
         }

@@ -529,9 +529,13 @@ public struct AetherHost: View {
     self.scriptModule = scriptModule
     self.router = router
     // Registered now rather than on appear: commands are dispatched against the store, and the
-    // first can run before SwiftUI reports the canvas on screen.
+    // first can run before SwiftUI reports the canvas on screen. Only fail closed on init so a
+    // SwiftUI body re-evaluation never re-trusts a store downgraded after a failed layout apply.
     RouterRegistry.shared.register(router, for: stateStore)
     ViewportOverlayRegistry.shared.register(viewportState, for: stateStore)
+    if !trust.isTrusted {
+      stateStore.setRouteTrusted(trusted: false)
+    }
   }
 
   /// The trust in effect for actions dispatched from this canvas: the host supplied trust with
@@ -640,15 +644,19 @@ public struct AetherHost: View {
   /// synchronously and with `userInitiated: false`, each pass followed by derivation. Returns
   /// whether a scope was mounted or unmounted.
   @discardableResult
-  private func settleLifecycleScopes() -> Bool {
-    attachAgentTools()
+  private func settleLifecycleScopes(
+    namespace: String? = nil, trust overrideTrust: RouteTrust? = nil
+  ) -> Bool {
+    let resolvedNamespace = namespace ?? navigationStack.last?.path ?? "default_static"
+    let resolvedTrust = overrideTrust ?? effectiveTrust
+    attachAgentTools(namespace: resolvedNamespace, trust: resolvedTrust)
     return LifecycleScopes.settle(
       viewportState: viewportState,
       stateStore: stateStore,
       navigationListener: navigationListener,
       layoutCache: layoutCache,
-      namespace: navigationStack.last?.path ?? "default_static",
-      trust: effectiveTrust,
+      namespace: resolvedNamespace,
+      trust: resolvedTrust,
       scheduler: actionScheduler
     )
   }
@@ -657,12 +665,14 @@ public struct AetherHost: View {
   /// or an in-app agent; their actions dispatch as the lifecycle scopes' do. Re-attaches only when
   /// the viewport, layout generation, namespace, or trust changes; guard flips refresh from
   /// `StateChangeDrain`.
-  private func attachAgentTools() {
+  private func attachAgentTools(
+    namespace overrideNamespace: String? = nil, trust overrideTrust: RouteTrust? = nil
+  ) {
     let stateStore = stateStore
     let navigationListener = navigationListener
     let layoutCache = layoutCache
-    let namespace = navigationStack.last?.path ?? "default_static"
-    let trust = effectiveTrust
+    let namespace = overrideNamespace ?? navigationStack.last?.path ?? "default_static"
+    let trust = overrideTrust ?? effectiveTrust
     let scheduler = actionScheduler
     let generation = c_upb_tree_generation(viewportState.getRawPointerOrZero())
     let key = AgentToolsAttachmentTracker.Key(
@@ -701,18 +711,35 @@ public struct AetherHost: View {
 
   /// Installs a router screen: the route's state replaces what the store held
   /// (`resetRouteState`), so it is the layout's `initial_state` plus the state that arrives with
-  /// it, nothing left over from an earlier screen or visit.
-  private func applyLayoutAndDerive(layoutBytes: Data) {
+  /// it, nothing left over from an earlier screen or visit. Returns `false` if applying the
+  /// layout failed (failing closed to untrusted without running lifecycle scopes or pushes).
+  @discardableResult
+  private func applyLayoutAndDerive(layoutBytes: Data, routePath: String) -> Bool {
     let applyStartNs = DispatchTime.now().uptimeNanoseconds
+    let targetTrust = routePath == trust.currentRoute ? trust : trust.withRoute(routePath)
     // The core reads the repeater window when a repeater mounts, so it is set before every mount.
     viewportState.syncRepeaterWindow()
     leaveLifecycleScopes()
+    // Drop trust across the route swap and register the incoming route's trust on `stateStore`
+    // before `applyAetherLayout` (matching Android `AetherHost.kt` / `RouteResolver.kt`), so
+    // `initial_entities` and initial bindings evaluate under the incoming route's trust rather
+    // than the previous route's.
+    stateStore.setRouteTrusted(trusted: false)
     _ = stateStore.resetRouteState()
-    _ = try? applyAetherLayout(
-      bytes: layoutBytes,
-      viewportState: viewportState,
-      stateStore: stateStore
-    )
+    RouteTrustRegistry.shared.register(targetTrust, for: stateStore)
+    do {
+      try applyAetherLayout(
+        bytes: layoutBytes,
+        viewportState: viewportState,
+        stateStore: stateStore
+      )
+    } catch {
+      RouteTrustRegistry.shared.register(
+        .untrusted(route: targetTrust.currentRoute, allowedRpc: []),
+        for: stateStore
+      )
+      return false
+    }
     // The core ingested any styles or tokens the response carried (only sent when the hashes
     // this client reported were stale); drop the Swift-side memos if the active assets moved.
     LfhCache.shared.syncNativeAssets()
@@ -724,7 +751,7 @@ public struct AetherHost: View {
     engine.runStateDerivation(viewportState: viewportState)
     // The screen's lifecycle scopes whose guard holds mount before its first render; what their
     // actions write is polled with the derived batch below.
-    settleLifecycleScopes()
+    settleLifecycleScopes(namespace: routePath, trust: targetTrust)
 
     // The layout's initial state and whatever derivation produced must be in the viewport before
     // the redraw below. The same batch then goes to the drain so the observable wrapper and the
@@ -741,13 +768,14 @@ public struct AetherHost: View {
     let mountResourceIds = stateStore.registeredResourceIdsToFetchOnMount()
     if !mountResourceIds.isEmpty {
       fetchDeclarativeResources(
-        resourceIds: mountResourceIds, stateStore: stateStore, trust: effectiveTrust)
+        resourceIds: mountResourceIds, stateStore: stateStore, trust: targetTrust)
     }
     if let rootId = viewportState.getRootNodeId() {
       RenderTelemetry.shared.begin(
         surfaceId: rootId, startUptimeNs: applyStartNs, overwrite: true)
     }
     redrawTrigger = UUID()
+    return true
   }
 
   public var body: some View {
@@ -1285,7 +1313,7 @@ public struct AetherHost: View {
         ScreenTransitionRegistry.shared.setActiveTransition(token, for: stateStore)
         activeScreenTransition = resolveScreenTransition(transition)
         hasActiveScreenTransition = token != "none"
-        applyLayoutAndDerive(layoutBytes: layoutBytes)
+        guard applyLayoutAndDerive(layoutBytes: layoutBytes, routePath: path) else { continue }
         if let rootId = viewportState.getRootNodeId() {
           let title = viewportState.getTitle()
           navigationListener?.onTitleChanged(title: title)
@@ -1308,7 +1336,7 @@ public struct AetherHost: View {
         ScreenTransitionRegistry.shared.setActiveTransition(token, for: stateStore)
         activeScreenTransition = resolveScreenTransition(transition)
         hasActiveScreenTransition = token != "none"
-        applyLayoutAndDerive(layoutBytes: layoutBytes)
+        guard applyLayoutAndDerive(layoutBytes: layoutBytes, routePath: path) else { continue }
         if let rootId = viewportState.getRootNodeId() {
           let title = viewportState.getTitle()
           navigationListener?.onTitleChanged(title: title)
@@ -1343,8 +1371,9 @@ public struct AetherHost: View {
         if let topFrame = navigationStack.last ?? frameHistory.frames.last,
           let topBytes = topFrame.layoutBytes
         {
-          applyLayoutAndDerive(layoutBytes: topBytes)
-          navigationListener?.onTitleChanged(title: viewportState.getTitle())
+          if applyLayoutAndDerive(layoutBytes: topBytes, routePath: topFrame.path) {
+            navigationListener?.onTitleChanged(title: viewportState.getTitle())
+          }
         }
       case .reloadScreen(let path):
         RuntimeEnv.shared.logger.debug(

@@ -634,8 +634,16 @@ impl StateStore {
             eval_store.bind_persistent_storage(Some(cache), ns);
         }
         let mut evaluator = ast_evaluator::AstEvaluator::new(eval_store);
+        let is_trusted = self.is_route_trusted();
 
         for spec in specs {
+            let Some(effective_key) =
+                gated_state_key_str(&spec.state_key, is_trusted, StateWriteSource::LayoutCommand)
+            else {
+                continue;
+            };
+            let record_sandbox = !is_trusted
+                && effective_key.starts_with(aether_common::constants::SECURITY_SANDBOX_PREFIX);
             let id_str = match evaluator.evaluate_view(spec.entity_id_expr.as_view()) {
                 Ok(ast_evaluator::EvaluatedValue::Null) => String::new(),
                 Ok(val) => val.coerce_to_string(),
@@ -659,34 +667,38 @@ impl StateStore {
                         typed_map.keys().cloned().collect();
                     let stale_fields: Vec<String> = {
                         let mut proj = self.projected_entity_fields.lock_recover();
-                        let prev = proj.insert(spec.state_key.clone(), new_fields.clone());
+                        let prev = proj.insert(effective_key.clone(), new_fields.clone());
                         prev.map(|old| old.difference(&new_fields).cloned().collect())
                             .unwrap_or_default()
                     };
                     for stale in stale_fields {
-                        self.remove_state(format!("{}.{stale}", spec.state_key));
+                        self.remove_state(format!("{effective_key}.{stale}"));
                     }
                     for (field_k, field_v) in &typed_map {
-                        self.set_evaluated_state(
-                            format!("{}.{field_k}", spec.state_key),
-                            field_v.clone(),
-                        );
+                        let fk = format!("{effective_key}.{field_k}");
+                        self.set_evaluated_state(fk.clone(), field_v.clone());
+                        if record_sandbox {
+                            self.record_sandbox_key(fk);
+                        }
                     }
                     self.set_evaluated_state(
-                        spec.state_key.clone(),
+                        effective_key.clone(),
                         ast_evaluator::EvaluatedValue::Object(typed_map),
                     );
+                    if record_sandbox {
+                        self.record_sandbox_key(effective_key);
+                    }
                 }
                 None => {
                     let prev_fields = self
                         .projected_entity_fields
                         .lock_recover()
-                        .remove(&spec.state_key)
+                        .remove(&effective_key)
                         .unwrap_or_default();
                     for field in prev_fields {
-                        self.remove_state(format!("{}.{field}", spec.state_key));
+                        self.remove_state(format!("{effective_key}.{field}"));
                     }
-                    self.remove_state(spec.state_key);
+                    self.remove_state(effective_key);
                 }
             }
         }
@@ -1576,6 +1588,7 @@ impl StateStore {
             // The fork reads the arena the store reads.
             arena_isolated: self.arena_isolated.clone(),
             isolated_arena: self.isolated_arena.clone(),
+            untrusted_arena: self.untrusted_arena.clone(),
             platform: std::sync::atomic::AtomicI32::new(
                 self.platform.load(std::sync::atomic::Ordering::Acquire),
             ),

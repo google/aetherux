@@ -409,6 +409,7 @@ describeDom('navigation URLs under sys.base_path / sys.url_style', () => {
       urlStyle: 'html',
     });
     const fetched: string[] = [];
+    (globalThis as any).window.Aether.isCurrentRouteTrusted = () => true;
     (globalThis as any).window.Aether.fetch = async (u: string) => {
       fetched.push(u);
       return {ok: true, status: 200, json: async () => []};
