@@ -840,9 +840,12 @@ def run_integration_tests(
                        "require-trusted-types-for 'script'", "trusted-types aether"):
           if needed not in csp_hdr:
             violations.append(f"Content-Security-Policy lacks {needed!r}")
-        for banned in ("unsafe-inline", "unsafe-eval", "strict-dynamic"):
-          if banned in csp_hdr:
-            violations.append(f"Content-Security-Policy allows {banned!r}")
+        csp_tokens = {
+            tok.strip(";") for tok in csp_hdr.split() if tok.strip(";")
+        }
+        for banned in ("'unsafe-inline'", "'unsafe-eval'", "'strict-dynamic'"):
+          if banned in csp_tokens:
+            violations.append(f"Content-Security-Policy allows {banned}")
 
         if violations:
           for v in violations:

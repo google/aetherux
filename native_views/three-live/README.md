@@ -67,7 +67,7 @@ runtime/XR plugin bundles (`three-live-xr.min.js`, `three-live-xr-sensors.min.js
 `three-live-spatial.min.js`, `three-live-sim.min.js`,
 `three-live-splat-webgpu.min.js`, `three-live-walkthrough.min.js`,
 `three-live-layers.min.js`, `three-live-lighting.min.js`,
-`three-live-mirrors.min.js`, `three-live-procedural.min.js`,
+`three-live-meshopt.min.js`, `three-live-mirrors.min.js`, `three-live-procedural.min.js`,
 `three-live-edits.min.js`, `three-live-ai.min.js`), and the domain kit bundles
 for the web `kits` prop and hosted compiler
 (`node_modules/three-live/dist/three-live-kit-*.min.js`,

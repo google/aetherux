@@ -137,6 +137,7 @@ THREE_LIVE_TARGETS = {
         "compile_three_live_kits_min": "three-live-kits.min.js",
         "compile_three_live_layers_min": "three-live-layers.min.js",
         "compile_three_live_lighting_min": "three-live-lighting.min.js",
+        "compile_three_live_meshopt_min": "three-live-meshopt.min.js",
         "compile_three_live_mirrors_min": "three-live-mirrors.min.js",
         "compile_three_live_procedural_min": "three-live-procedural.min.js",
         "compile_three_live_sim_min": "three-live-sim.min.js",

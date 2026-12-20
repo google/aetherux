@@ -18,8 +18,11 @@
 //! Aether pages are hash-based: every executable inline `<script>` in a page is
 //! allowed by its SHA-256 hash, and everything else must be a same-origin script
 //! file. There is no nonce, no `'unsafe-inline'`, no `'unsafe-eval'` and no
-//! `'strict-dynamic'`. Trusted Types are required for script sinks, through the
-//! single `aether` policy the runtime creates.
+//! `'strict-dynamic'`. Pages rendering a native view whose manifest explicitly
+//! lists `'wasm-unsafe-eval'` in `web.csp.script-src` receive that token so
+//! bundled WebAssembly modules (such as meshopt decoders) can instantiate
+//! without permitting JavaScript `eval`. Trusted Types are required for script
+//! sinks, through the single `aether` policy the runtime creates.
 //!
 //! `worker-src 'self' blob:` lets the sandbox frame (which inherits the page's
 //! policy) run untrusted route code in a dedicated worker started from a blob

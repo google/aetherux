@@ -261,7 +261,7 @@
       "web/three_live_view.js",
       "web/three-live-sandbox.html"
     ],
-    "csp": {"connect-src": ["wss:"]},
+    "csp": {"connect-src": ["wss:"], "script-src": ["'wasm-unsafe-eval'"]},
     "vendor": {
       "three-live-full.js": ["node_modules/three-live/dist/three-live-full.min.js", "node_modules/three-live/dist/three-live-full.js"],
       "three-live-ai.min.js": ["node_modules/three-live/dist/three-live-ai.min.js"],
@@ -276,6 +276,7 @@
       "three-live-kits.min.js": ["node_modules/three-live/dist/three-live-kits.min.js"],
       "three-live-layers.min.js": ["node_modules/three-live/dist/three-live-layers.min.js"],
       "three-live-lighting.min.js": ["node_modules/three-live/dist/three-live-lighting.min.js"],
+      "three-live-meshopt.min.js": ["node_modules/three-live/dist/three-live-meshopt.min.js"],
       "three-live-mirrors.min.js": ["node_modules/three-live/dist/three-live-mirrors.min.js"],
       "three-live-procedural.min.js": ["node_modules/three-live/dist/three-live-procedural.min.js"],
       "three-live-sim.min.js": ["node_modules/three-live/dist/three-live-sim.min.js"],
