@@ -500,7 +500,7 @@ class MainActivity : ComponentActivity() {
     initialLoad: Boolean = false,
   ) {
     layoutExecutor.execute {
-      val route = RouteResolver.fetch(path, session.origin, layoutCache = null)
+      val route = RouteResolver.fetch(path, session.origin, layoutCache = null, inSession = true)
       if (route != null) {
         LayoutCache.fetchMissingNativeAssets(
           route.layoutBytes,

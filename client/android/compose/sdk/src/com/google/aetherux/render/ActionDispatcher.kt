@@ -942,8 +942,9 @@ internal fun navigateToRoute(
 ) {
   scope.launch(jsDispatcher) {
     try {
+      val inSession = viewportState?.sessionOrigin != null
       val hasLocaleOverride = !getAppCompatApplicationLocales().isEmpty
-      if (!hasLocaleOverride && router.hasRoute(path)) {
+      if (!inSession && !hasLocaleOverride && router.hasRoute(path)) {
         // A registered template runs under the trust it was registered with, or untrusted.
         viewportState?.putPendingRouteTrust(
           path,
@@ -955,7 +956,12 @@ internal fun navigateToRoute(
       } else {
         val route =
           withContext(Dispatchers.IO) {
-            RouteResolver.resolve(path, layoutCache, viewportState?.serverBaseUrl)
+            RouteResolver.resolve(
+              path,
+              layoutCache,
+              viewportState?.serverBaseUrl,
+              inSession = inSession,
+            )
           }
         if (route == null) {
           Log.w("Navigation failed: no installed or served layout for the route")

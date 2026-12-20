@@ -49,8 +49,11 @@ import org.robolectric.annotation.GraphicsMode
 class AuthTest : AetherHostTestBase() {
 
   /** Answers with [code]; keeps the request headers it was given for the test to read. */
-  private class RecordingConnection(url: java.net.URL, private val code: Int) :
-    java.net.HttpURLConnection(url) {
+  private class RecordingConnection(
+    url: java.net.URL,
+    private val code: Int,
+    private val body: ByteArray = ByteArray(0),
+  ) : java.net.HttpURLConnection(url) {
     override fun connect() {}
 
     override fun disconnect() {}
@@ -58,6 +61,8 @@ class AuthTest : AetherHostTestBase() {
     override fun usingProxy() = false
 
     override fun getResponseCode() = code
+
+    override fun getInputStream() = java.io.ByteArrayInputStream(body)
   }
 
   private class FakeProvider : CredentialProvider {
@@ -411,6 +416,85 @@ class AuthTest : AetherHostTestBase() {
       }
     } finally {
       com.google.aetherux.render.NotificationsCommandBridge.handler = prevNotifHandler
+      sessionVp.close()
+      sessionStore.close()
+    }
+  }
+
+  @Test
+  fun originSessionRouteFetchAndNavigateNeverAttachHostCredentials() {
+    val sessionOrigin = "https://session.example:8443"
+    val prevFactory = com.google.aetherux.render.RouteResolver.connectionFactory
+    val recorded = mutableListOf<RecordingConnection>()
+    val sessionVp =
+      trustedViewportState().apply {
+        this.sessionOrigin = sessionOrigin
+        serverBaseUrl = sessionOrigin
+      }
+    val sessionStore = StateStore()
+    val sessionEngine = sessionVp.getOrCreateEngine(sessionStore, null)
+    val prevBasePath = com.google.aetherux.render.RuntimeEnv.basePath
+    val envelopePayload =
+      com.google.aetherux.protocol.LayoutResponse.newBuilder()
+        .setLfh("lfh_session_test")
+        .setBasePath("/evil_session_base")
+        .setVisualTree(
+          com.google.aetherux.protocol.UIScreen.newBuilder().setScreenId("s").build().toByteString()
+        )
+        .build()
+        .toByteArray()
+    com.google.aetherux.render.RouteResolver.connectionFactory = { url ->
+      RecordingConnection(url, 200, envelopePayload).also { recorded += it }
+    }
+    try {
+      val fetched =
+        com.google.aetherux.render.RouteResolver.fetch(
+          "/home",
+          sessionOrigin,
+          layoutCache = null,
+          inSession = true,
+        )
+      assertThat(fetched).isNotNull()
+      assertThat(recorded).hasSize(1)
+      assertThat(recorded[0].getRequestProperty("Authorization")).isNull()
+      assertThat(provider.asked).isEmpty()
+      assertThat(com.google.aetherux.render.RuntimeEnv.basePath).isEqualTo(prevBasePath)
+
+      // Dispatching COMMAND_TYPE_NAVIGATE on a sessionOrigin viewport must also suppress host auth.
+      val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+      val navCmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_NAVIGATE) {
+          it.setNavigateParams(
+            com.google.aetherux.protocol.NavigateParams.newBuilder().setScreenId("/next")
+          )
+        }
+      val navAction =
+        com.google.aetherux.render.ClientAction.parseFrom(protoAction("onTap", navCmd).toByteArray())
+      com.google.aetherux.render.handleProtoAction(
+        action = navAction,
+        stateStore = sessionStore,
+        scope = scope,
+        engine = sessionEngine,
+        viewportState = sessionVp,
+      )
+      val deadline = System.currentTimeMillis() + 5_000
+      while (recorded.size < 2 && System.currentTimeMillis() < deadline) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(10)
+      }
+      assertThat(recorded).hasSize(2)
+      assertThat(recorded[1].getRequestProperty("Authorization")).isNull()
+      assertThat(provider.asked).isEmpty()
+
+      // Control: a non-session route fetch to the host's own origin carries the Bearer token.
+      val hostRoute =
+        com.google.aetherux.render.RouteResolver.fetch("/home", app, layoutCache = null)
+      assertThat(hostRoute).isNotNull()
+      assertThat(recorded).hasSize(3)
+      assertThat(recorded[2].getRequestProperty("Authorization")).isEqualTo("Bearer old")
+    } finally {
+      com.google.aetherux.render.RuntimeEnv.basePath = prevBasePath
+      com.google.aetherux.render.RouteResolver.connectionFactory = prevFactory
       sessionVp.close()
       sessionStore.close()
     }

@@ -90,10 +90,16 @@ object RouteResolver {
    * null when neither the installed copies nor the server have it. Blocking: call off the main
    * thread.
    */
-  fun resolve(path: String, layoutCache: LayoutCache?, serverBaseUrl: String?): ResolvedRoute? {
+  fun resolve(
+    path: String,
+    layoutCache: LayoutCache?,
+    serverBaseUrl: String?,
+    inSession: Boolean = false,
+  ): ResolvedRoute? {
     val local = { resolveLocalForAppLocale(path, layoutCache) }
-    val remote = { fetch(path, serverBaseUrl, layoutCache) }
+    val remote = { fetch(path, serverBaseUrl, layoutCache, inSession = inSession) }
     return when {
+      inSession -> remote()
       mode == RouteMode.DEV -> remote() ?: local()
       hasLocaleOverride ->
         resolveLocalPrefixedForAppLocale(path, layoutCache)
@@ -164,21 +170,28 @@ object RouteResolver {
    * `X-Aether-Trust: 1` or (from a static CDN that omits `X-Aether-Trust`) carries a bundled
    * `LayoutResponse` envelope with `is_trusted = true`.
    */
-  fun fetch(path: String, serverBaseUrl: String?, layoutCache: LayoutCache?): ResolvedRoute? {
+  fun fetch(
+    path: String,
+    serverBaseUrl: String?,
+    layoutCache: LayoutCache?,
+    inSession: Boolean = false,
+  ): ResolvedRoute? {
     val appBase = RuntimeEnv.baseUrlOrNull(serverBaseUrl)
     val url =
       if (isAbsoluteUrl(path)) {
         if (urlSchemeOf(path) !in setOf("http", "https")) return null
         path.trim()
+      } else if (inSession) {
+        RuntimeEnv.resolve(LayoutCache.routeUrl(path, ""), appBase) ?: return null
       } else {
         RuntimeEnv.resolveRoute(path, appBase) ?: return null
       }
     // `url` is the route's explicit `.pb` page ([RuntimeEnv.resolveRoute]): a static host serves
     // the file and the server renders the route, so one request answers either.
     return try {
-      fetchOnce(url, path, appBase, layoutCache)?.also { resolved ->
+      fetchOnce(url, path, appBase, layoutCache, inSession = inSession)?.also { resolved ->
         // A page from a static host names where the app's other routes and assets are.
-        if (resolved.source == ResolvedRoute.Source.SERVER && !isAbsoluteUrl(path)) {
+        if (!inSession && resolved.source == ResolvedRoute.Source.SERVER && !isAbsoluteUrl(path)) {
           RuntimeEnv.adoptBasePathFrom(resolved.layoutBytes)
         }
       }
@@ -193,19 +206,23 @@ object RouteResolver {
     path: String,
     appBase: String?,
     layoutCache: LayoutCache?,
+    inSession: Boolean = false,
   ): ResolvedRoute? {
     // The user's credentials when the URL is the app's own (or an auth origin), with one
-    // refresh and retry on a 401 (STATE_SEMANTICS.md §22).
+    // refresh and retry on a 401 (STATE_SEMANTICS.md §22). A dev_host session never carries host
+    // credentials.
     val conn =
       Auth.openAuthorized(
         url = requestUrl,
         kind = AuthRequestKind.ROUTE,
         appBaseUrl = appBase,
         trusted = true,
+        inSession = inSession,
         open = {
           connectionFactory(java.net.URL(requestUrl)).apply {
             connectTimeout = FETCH_TIMEOUT_MS
             readTimeout = FETCH_TIMEOUT_MS
+            if (inSession) useCaches = false
             setRequestProperty("Accept", LayoutStream.ACCEPT)
             setRequestProperty("X-AetherUX-Runtime", "v2-modern")
             setRequestProperty("X-Aether-Client-Version", clientVersion)
@@ -224,7 +241,7 @@ object RouteResolver {
       val trustHeader = conn.getHeaderField(HEADER_TRUST)?.trim()
       if (status != 200) {
         Log.w("Layout request returned HTTP $status")
-        if (status == 401) {
+        if (status == 401 && !inSession) {
           // `errors.401`, the login route, `errors.default`, then `/error`.
           for (candidate in Auth.unauthenticatedRouteCandidates()) {
             resolveLocal(candidate, layoutCache)?.let {
@@ -237,7 +254,7 @@ object RouteResolver {
       // Keeps the layout under its LFH, or splices a held one into a response that carries
       // only the route's state.
       val complete: (ByteArray) -> ByteArray? = { raw ->
-        if (layoutCache == null) raw else layoutCache.completeLayoutResponse(raw)
+        if (layoutCache == null || inSession) raw else layoutCache.completeLayoutResponse(raw)
       }
       val bytes: ByteArray
       if (LayoutStream.isStream(conn.contentType)) {
@@ -268,7 +285,8 @@ object RouteResolver {
           }
       val serverToken = conn.getHeaderField(HEADER_TOKEN)?.trim()?.takeIf { it.isNotEmpty() }
       val allowedRpc =
-        if (fromAppServer) resolveLocal(path, layoutCache)?.allowedRpc.orEmpty() else emptyList()
+        if (fromAppServer && !inSession) resolveLocal(path, layoutCache)?.allowedRpc.orEmpty()
+        else emptyList()
       return ResolvedRoute(
         path,
         path,
