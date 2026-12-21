@@ -645,6 +645,43 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     dom?.window.close();
     dom = null;
 
+    // Simulate the runtime applying ar="false" to the placeholder while the
+    // bundle script is still loading (between clean() and materialize()).
+    const {JSDOM} = require('jsdom');
+    dom = new JSDOM(
+      `<!doctype html><html><body><ae-three-live id="tl" data-ae-capabilities="all" ar="false" ${DEFAULTS}></ae-three-live></body></html>`,
+      {url: 'https://aether.example/studio', runScripts: 'dangerously', pretendToBeVisual: true},
+    );
+    const raceWin = dom.window;
+    if (!raceWin.TextDecoder) raceWin.TextDecoder = TextDecoder;
+    const origAppend = raceWin.document.head.appendChild.bind(raceWin.document.head);
+    let resolveBundle: (() => void) | null = null;
+    raceWin.document.head.appendChild = (node: any) => {
+      const res = origAppend(node);
+      if (node && node.tagName === 'SCRIPT' && String(node.src).endsWith('three-live-full.js')) {
+        resolveBundle = () => {
+          raceWin.eval(`
+            class RaceStubLive extends HTMLElement {}
+            customElements.define('three-live', RaceStubLive);
+            window.ThreeLiveBundle = {ThreeLiveElement: RaceStubLive};
+          `);
+          node.onload && node.onload();
+        };
+      }
+      return res;
+    };
+    raceWin.eval(viewJs());
+    // While the bundle is still pending, Aether runtime writes ar="false" on the placeholder.
+    raceWin.document.getElementById('tl').setAttribute('ar', 'false');
+    expect(resolveBundle).not.toBeNull();
+    resolveBundle!();
+    await flush(raceWin);
+    const raceEl = raceWin.document.getElementById('tl');
+    expect(raceEl.localName).toBe('three-live');
+    expect(raceEl.hasAttribute('ar')).toBe(false);
+    dom?.window.close();
+    dom = null;
+
     const denied = await boot(
       `<ae-three-live id="tl" data-ae-capabilities="scripts" ar="false" ${DEFAULTS}></ae-three-live>`,
       'https://aether.example/guest',

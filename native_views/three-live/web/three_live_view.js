@@ -1750,11 +1750,9 @@ async function bootOne(placeholder) {
     placeholder.removeAttribute('allow-client-scripts');
   }
   // The AR button is shown when `ar` is present and `camera` capability is
-  // granted. Spatial modes also need it to enter XR.
-  const xrMode = placeholder.getAttribute('xr-mode');
-  const arWanted = (placeholder.hasAttribute('ar') || xrMode === 'ar' ||
-                    xrMode === 'vr' || xrMode === 'auto') &&
-      (xrMode === 'vr' || hasCap(capsSpec, 'camera'));
+  // granted. Spatial modes also need it to enter XR. Evaluate after
+  // `forwardReactiveProps(el)` normalizes any reactive `ar="false"` written
+  // while the bundle was loading.
   const el = materialize(placeholder, 'three-live');
   wireEvents(el);
   forwardReactiveProps(el);
@@ -1762,6 +1760,12 @@ async function bootOne(placeholder) {
   wireScenarioReset(el, simMod);
   wireStudioTriggers(el, mod);
   await customElements.whenDefined('three-live');
+  const liveAr = el.getAttribute('ar');
+  const liveXrMode = el.getAttribute('xr-mode');
+  const arWanted =
+      (liveAr !== null && liveAr !== 'false' && hasCap(capsSpec, 'camera')) ||
+      ((liveXrMode === 'ar' || liveXrMode === 'vr' || liveXrMode === 'auto') &&
+       (liveXrMode === 'vr' || hasCap(capsSpec, 'camera')));
   if (arWanted)
     el.setAttribute('ar', '');
   else
