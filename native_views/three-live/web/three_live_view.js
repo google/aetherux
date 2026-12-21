@@ -194,6 +194,8 @@ const OPTIONAL_ATTRS = [
   'procedural-textures',
   'data-edit-payload',
   'data-edit-revision',
+  'data-photo-capture-options',
+  'data-photo-capture-revision',
 ];
 const XR_ENGINE_ATTRS = [
   'xr-mode',
