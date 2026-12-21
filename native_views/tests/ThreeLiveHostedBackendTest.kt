@@ -467,6 +467,22 @@ class ThreeLiveHostedBackendTest {
     }
   }
 
+  @Test
+  fun parsesNumericAndBooleanBloomAttributes() {
+    assertThat(parseBloomAttr(null)).isEqualTo(ParsedBloom(false, 0f, false))
+    assertThat(parseBloomAttr("")).isEqualTo(ParsedBloom(false, 0f, false))
+    assertThat(parseBloomAttr("0")).isEqualTo(ParsedBloom(false, 0f, false))
+    assertThat(parseBloomAttr("0.0")).isEqualTo(ParsedBloom(false, 0f, false))
+    assertThat(parseBloomAttr("false")).isEqualTo(ParsedBloom(false, 0f, true))
+    assertThat(parseBloomAttr("off")).isEqualTo(ParsedBloom(false, 0f, true))
+    assertThat(parseBloomAttr("none")).isEqualTo(ParsedBloom(false, 0f, true))
+    assertThat(parseBloomAttr("true")).isEqualTo(ParsedBloom(true, 0.35f, false))
+    assertThat(parseBloomAttr("on")).isEqualTo(ParsedBloom(true, 0.35f, false))
+    assertThat(parseBloomAttr("0.02")).isEqualTo(ParsedBloom(true, 0.02f, false))
+    assertThat(parseBloomAttr("0.75")).isEqualTo(ParsedBloom(true, 0.75f, false))
+    assertThat(parseBloomAttr("9.5")).isEqualTo(ParsedBloom(true, 5f, false))
+  }
+
   private class FakeJsonHttpURLConnection(url: URL, private val responseBody: String) :
     HttpURLConnection(url) {
     private val requestBytes = ByteArrayOutputStream()
