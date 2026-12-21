@@ -284,6 +284,10 @@ export interface ThreeLiveProps {
   editPayload?: string;
   /** Change this value to execute `editPayload` without a full scene reload. */
   editRevision?: number | string;
+  /** Optional JSON photo capture options (`{scale, maxDimension, mimeType}`). */
+  photoCaptureOptions?: string;
+  /** Change this value to capture a clean HUD-free viewport photo snapshot. */
+  photoCaptureRevision?: number | string;
   /** Fired once a scene loads with flat metadata summaries for progressive-disclosure controls. */
   onSceneLoaded?: (event: {
     hasWalkable: boolean;
@@ -309,6 +313,16 @@ export interface ThreeLiveProps {
   onBookmarkChange?: (event: {index: number; name: string}) => void;
   /** Fired when scene layer visibility or solo state changes (`layersJson` is JSON `LayerInfo[]`). */
   onLayersChange?: (event: {layersJson: string; solo: string}) => void;
+  /** Fired after a reactive `photoCaptureRevision` snapshot finishes or fails. */
+  onPhotoCaptured?: (event: {
+    revision: number;
+    filePath: string;
+    width: number;
+    height: number;
+    fovDeg: number;
+    visibleNamesJson: string;
+    error: string;
+  }) => void;
   /** Fired after `editRevision` executes `editPayload`. */
   onEditResult?: (event: {
     revision: number;

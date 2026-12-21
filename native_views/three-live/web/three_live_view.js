@@ -444,6 +444,8 @@ const REACTIVE_ATTRS = {
   proceduraltextures: 'procedural-textures',
   editpayload: 'data-edit-payload',
   editrevision: 'data-edit-revision',
+  photocaptureoptions: 'data-photo-capture-options',
+  photocapturerevision: 'data-photo-capture-revision',
 };
 const BOOL_SET = new Set(BOOL_ATTRS);
 const MAX_FIELD_CHARS = 4096;
@@ -1537,10 +1539,105 @@ async function runSceneEdit(node, bundleMod, rawPayload) {
   }
 }
 
+async function runPhotoCapture(node, revStr, rawOptions) {
+  const rev = Number(revStr) || 0;
+  let opts = {};
+  if (rawOptions && String(rawOptions).trim()) {
+    try {
+      const parsed = JSON.parse(String(rawOptions));
+      if (parsed && typeof parsed === 'object') opts = parsed;
+    } catch {
+      // Ignore malformed options JSON and use defaults.
+    }
+  }
+  try {
+    const v = node.viewer;
+    if (v && typeof v.flushDaylightIbl === 'function') {
+      try {
+        v.flushDaylightIbl();
+      } catch {
+        // Ignore.
+      }
+    }
+    if (typeof node.toBlob !== 'function') {
+      throw new Error('Viewport photo capture unavailable');
+    }
+    const scale = Number(opts.scale) > 0 ? Number(opts.scale) : 2;
+    const maxDimension = Number(opts.maxDimension) > 0 ? Number(opts.maxDimension) : 4096;
+    const mimeType = typeof opts.mimeType === 'string' && opts.mimeType ? opts.mimeType : 'image/png';
+    const blob = await node.toBlob({
+      mimeType,
+      scale,
+      supersample: scale,
+      maxDimension,
+    });
+    const filePath = URL.createObjectURL(blob);
+    let width = 0;
+    let height = 0;
+    try {
+      if (typeof createImageBitmap === 'function') {
+        const bmp = await createImageBitmap(blob);
+        width = bmp.width;
+        height = bmp.height;
+        if (typeof bmp.close === 'function') bmp.close();
+      }
+    } catch {
+      // Ignore dimension probe errors.
+    }
+    const fovDeg =
+      (v && v.camera && Number.isFinite(v.camera.fov) ? Number(v.camera.fov) : 0) ||
+      (typeof node.getFieldOfView === 'function' ? Number(node.getFieldOfView()) : 30) ||
+      30;
+    const visibleNames = [];
+    const seen = new Set();
+    const pushName = (raw) => {
+      const s = String(raw || '').trim();
+      if (!s || s.startsWith('__') || s.startsWith('Batch_') || seen.has(s)) return;
+      seen.add(s);
+      visibleNames.push(s);
+    };
+    const meshes = v && Array.isArray(v.meshes) ? v.meshes : [];
+    for (let i = 0; i < meshes.length && visibleNames.length < 32; i++) {
+      const m = meshes[i];
+      const obj = m && m.object3d;
+      if (!obj || obj.visible === false) continue;
+      if (m.name) pushName(m.name);
+      const mat = obj.material;
+      if (Array.isArray(mat)) {
+        for (let j = 0; j < mat.length && visibleNames.length < 32; j++) {
+          if (mat[j] && mat[j].name) pushName(mat[j].name);
+        }
+      } else if (mat && mat.name) {
+        pushName(mat.name);
+      }
+    }
+    dispatchViewEvent(node, 'ae-on-photo-captured', {
+      revision: rev,
+      filePath,
+      width,
+      height,
+      fovDeg,
+      visibleNamesJson: safeJson(visibleNames, '[]'),
+      error: '',
+    });
+  } catch (err) {
+    dispatchViewEvent(node, 'ae-on-photo-captured', {
+      revision: rev,
+      filePath: '',
+      width: 0,
+      height: 0,
+      fovDeg: 0,
+      visibleNamesJson: '[]',
+      error: clip(err && err.message ? err.message : String(err || 'Photo capture failed')),
+    });
+  }
+}
+
 function wireStudioTriggers(node, bundleMod) {
   let lastReset = node.getAttribute('data-camera-reset-key');
   let lastBookmark = node.getAttribute('data-bookmark-name');
   let lastEditRev = node.getAttribute('data-edit-revision');
+  let lastPhotoRev = node.getAttribute('data-photo-capture-revision');
   new MutationObserver((records) => {
     for (const r of records) {
       if (r.attributeName === 'data-camera-reset-key') {
@@ -1561,6 +1658,14 @@ function wireStudioTriggers(node, bundleMod) {
           lastEditRev = v;
           if (v) runSceneEdit(node, bundleMod, node.getAttribute('data-edit-payload'));
         }
+      } else if (r.attributeName === 'data-photo-capture-revision') {
+        const v = node.getAttribute('data-photo-capture-revision');
+        if (v !== lastPhotoRev) {
+          lastPhotoRev = v;
+          if (v && v !== '0') {
+            void runPhotoCapture(node, v, node.getAttribute('data-photo-capture-options'));
+          }
+        }
       }
     }
   }).observe(node, {
@@ -1569,6 +1674,7 @@ function wireStudioTriggers(node, bundleMod) {
       'data-camera-reset-key',
       'data-bookmark-name',
       'data-edit-revision',
+      'data-photo-capture-revision',
     ],
   });
 }

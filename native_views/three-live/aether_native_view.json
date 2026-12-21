@@ -145,7 +145,9 @@
     "maxLocalShadowLights": {"type": "number", "reactive": true, "doc": "Maximum number of shadow-casting local punctual lights."},
     "proceduralTextures": {"type": "enum", "values": ["embed", "defer"], "reactive": true, "doc": "Procedural preset texture mode when compiling scripts (embed or defer)."},
     "editPayload": {"type": "string", "reactive": true, "doc": "JSON scene edit command ({op: \"replace\"|\"append\"|\"remove\"|\"accept\"|\"reject\"|\"undo\"|\"compact\", target, targets, parent, glbBase64, glbUrl, code, replacementTarget, copyMaterialFrom, preserveTransform, preserveTargetName, transform, autoAccept})."},
-    "editRevision": {"type": "number", "reactive": true, "doc": "Change this value to execute editPayload against the loaded scene without full reload."}
+    "editRevision": {"type": "number", "reactive": true, "doc": "Change this value to execute editPayload against the loaded scene without full reload."},
+    "photoCaptureOptions": {"type": "string", "reactive": true, "doc": "Optional JSON photo capture options ({scale, maxDimension, mimeType}) applied when photoCaptureRevision changes."},
+    "photoCaptureRevision": {"type": "number", "reactive": true, "doc": "Change this value to capture a clean HUD-free viewport photo snapshot and emit onPhotoCaptured."}
   },
   "events": {
     "onSceneLoaded": {"hasWalkable": "boolean", "hasBookmarks": "boolean", "bookmarkNamesJson": "string", "hasSolar": "boolean", "solarMetaJson": "string", "layerNamesJson": "string", "meshCount": "integer", "triCount": "integer"},
@@ -154,6 +156,7 @@
     "onBookmarkChange": {"index": "integer", "name": "string"},
     "onLayersChange": {"layersJson": "string", "solo": "string"},
     "onEditResult": {"revision": "integer", "op": "string", "status": "string", "applied": "boolean", "undoDepth": "integer", "reclaimedBytes": "integer", "error": "string", "warningsJson": "string"},
+    "onPhotoCaptured": {"revision": "integer", "filePath": "string", "width": "integer", "height": "integer", "fovDeg": "number", "visibleNamesJson": "string", "error": "string"},
     "onCameraChange": {"orbit": "string", "theta": "number", "phi": "number", "distance": "number", "zoom": "number"},
     "onVariantApplied": {"variantName": "string"},
     "onInteractivityEvent": {"event": "string", "payload": "string"},

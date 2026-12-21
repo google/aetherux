@@ -71,7 +71,9 @@ public struct ThreeLive: View {
     maxLocalShadowLights: String = "",
     proceduralTextures: String = "",
     editPayload: String = "",
-    editRevision: String = ""
+    editRevision: String = "",
+    photoCaptureOptions: String = "",
+    photoCaptureRevision: String = ""
   ) {}
 
   public var body: some View { Color.clear }
