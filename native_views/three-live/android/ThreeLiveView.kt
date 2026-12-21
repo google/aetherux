@@ -161,6 +161,8 @@ data class ThreeLiveConfig(
   val shadowSoftness: Float = 0.5f,
   val toneMapping: String = "neutral",
   val bloom: Boolean = false,
+  val bloomStrength: Float = 0.0f,
+  val bloomExplicitlyDisabled: Boolean = false,
   val bloomThreshold: Float = 0.85f,
   val bloomRadius: Float = 0.4f,
   val outline: Boolean = false,
@@ -314,6 +316,31 @@ data class ThreeLiveConfig(
       )
 }
 
+internal data class ParsedBloom(
+  val enabled: Boolean,
+  val strength: Float,
+  val explicitlyDisabled: Boolean,
+)
+
+internal fun parseBloomAttr(raw: String?): ParsedBloom {
+  val trimmed = raw?.trim().orEmpty()
+  if (trimmed.isEmpty()) return ParsedBloom(enabled = false, strength = 0f, explicitlyDisabled = false)
+  return when (trimmed.lowercase()) {
+    "false", "off", "none" ->
+      ParsedBloom(enabled = false, strength = 0f, explicitlyDisabled = true)
+    "true", "on" ->
+      ParsedBloom(enabled = true, strength = 0.35f, explicitlyDisabled = false)
+    else -> {
+      val v = trimmed.toFloatOrNull()
+      if (v != null && v.isFinite() && v > 0f) {
+        ParsedBloom(enabled = true, strength = v.coerceIn(0f, 5f), explicitlyDisabled = false)
+      } else {
+        ParsedBloom(enabled = false, strength = 0f, explicitlyDisabled = false)
+      }
+    }
+  }
+}
+
 private val THREE_LIVE_POLICY =
   NativeViewPolicy(
     declaredCapabilities =
@@ -370,6 +397,7 @@ fun registerThreeLive() {
     val attrs = props.raw
     val tlCaps = ThreeLiveCapabilities.parse(capabilitySpec())
     val src = attrs["src"] ?: ""
+    val parsedBloom = parseBloomAttr(attrs["bloom"])
     val config =
       ThreeLiveConfig(
         id = nodeId,
@@ -403,7 +431,9 @@ fun registerThreeLive() {
         shadowSoftness =
           (attrs["shadowSoftness"] ?: attrs["shadow-softness"])?.toFloatOrNull() ?: 0.5f,
         toneMapping = attrs["toneMapping"] ?: attrs["tone-mapping"] ?: "neutral",
-        bloom = attrs["bloom"]?.toBoolean() ?: false,
+        bloom = parsedBloom.enabled,
+        bloomStrength = parsedBloom.strength,
+        bloomExplicitlyDisabled = parsedBloom.explicitlyDisabled,
         bloomThreshold =
           (attrs["bloomThreshold"] ?: attrs["bloom-threshold"])?.toFloatOrNull() ?: 0.85f,
         bloomRadius = (attrs["bloomRadius"] ?: attrs["bloom-radius"])?.toFloatOrNull() ?: 0.4f,
@@ -705,7 +735,7 @@ private class ViewRuntime(
     config = next
     capabilities = nextCaps
     renderer?.let { r ->
-      applyRendererPostProcess(r, next)
+      applyRendererPostProcess(r, next, prev, force = false)
       if (resetCamera) {
         appliedCameraResetKey = next.cameraResetKey
         r.setCameraOptions(next.cameraOptions)
@@ -835,7 +865,7 @@ private class ViewRuntime(
     clear(renderer, preserveEditor = preserveEditor)
     inlineArActive = isInlineARActive
     capabilities = caps
-    applyRendererPostProcess(renderer, config)
+    applyRendererPostProcess(renderer, config, prev = null, force = true)
     syncOnDeviceDetection()
     if (bytes == null) return
     val glb = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.LITTLE_ENDIAN).put(bytes)
@@ -843,6 +873,7 @@ private class ViewRuntime(
     try {
       renderer.setCameraOptions(config.cameraOptions)
       renderer.load(glb)
+      applyRendererPostProcess(renderer, config, prev = null, force = true)
       renderer.setArSurfacePreviewEnabled(isInlineARActive)
       val b = ThreeLiveRuntimeBinding(renderer, glb)
       b.capabilities = caps
@@ -1193,14 +1224,37 @@ private class ViewRuntime(
       }
     }
 
-  private fun applyRendererPostProcess(r: ThreeLiveRenderer, cfg: ThreeLiveConfig) {
-    r.setToneMapping(cfg.toneMapping)
-    try {
-      r.javaClass
-        .getMethod("setBloomOptions", java.lang.Boolean.TYPE, java.lang.Float.TYPE)
-        .invoke(r, cfg.bloom, cfg.bloomRadius)
-    } catch (_: Exception) {}
-    if (cfg.ambientOcclusion.isNotEmpty()) {
+  private fun applyRendererPostProcess(
+    r: ThreeLiveRenderer,
+    cfg: ThreeLiveConfig,
+    prev: ThreeLiveConfig?,
+    force: Boolean,
+  ) {
+    if (force || prev == null || cfg.toneMapping != prev.toneMapping) {
+      r.setToneMapping(cfg.toneMapping)
+    }
+    val bloomChanged =
+      prev == null ||
+        cfg.bloom != prev.bloom ||
+        cfg.bloomStrength != prev.bloomStrength ||
+        cfg.bloomExplicitlyDisabled != prev.bloomExplicitlyDisabled
+    if ((force && (cfg.bloom || cfg.bloomExplicitlyDisabled)) || (!force && bloomChanged)) {
+      try {
+        r.javaClass
+          .getMethod("setBloomOptions", java.lang.Boolean.TYPE, java.lang.Float.TYPE)
+          .invoke(r, cfg.bloom, cfg.bloomStrength)
+      } catch (_: Exception) {}
+    }
+    if (force || prev == null || cfg.exposure != prev.exposure) {
+      invokeOptional(r, "setExposure", java.lang.Float.TYPE, cfg.exposure)
+    }
+    val aoChanged =
+      prev == null ||
+        cfg.ambientOcclusion != prev.ambientOcclusion ||
+        cfg.ambientOcclusionIntensity != prev.ambientOcclusionIntensity ||
+        cfg.ambientOcclusionRadius != prev.ambientOcclusionRadius ||
+        cfg.ambientOcclusionQuality != prev.ambientOcclusionQuality
+    if (cfg.ambientOcclusion.isNotEmpty() && (force || aoChanged)) {
       r.setAmbientOcclusion(
         mode = cfg.ambientOcclusion,
         intensity = cfg.ambientOcclusionIntensity ?: 1.0f,

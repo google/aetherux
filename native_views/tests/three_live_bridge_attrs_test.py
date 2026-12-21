@@ -269,6 +269,31 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     self.assertIn("three-live-full-webgpu.min.js", bridge)
     self.assertIn("navigator.gpu", bridge)
 
+  def test_ar_exposure_and_auto_rotate_are_reactive_and_native_postprocess_wired(
+      self,
+  ):
+    props = self.manifest["props"]
+    for prop, attr in [
+        ("ar", "ar"),
+        ("exposure", "exposure"),
+        ("autoRotate", "auto-rotate"),
+    ]:
+      with self.subTest(prop=prop):
+        self.assertTrue(props[prop].get("reactive"), props[prop])
+        self.assertEqual(self.template_attrs.get(attr), prop)
+        self.assertEqual(self.reactive.get(prop.lower()), attr)
+
+    kt = _read("android", "ThreeLiveView.kt")
+    self.assertIn("parseBloomAttr", kt)
+    self.assertIn("cfg.bloomStrength", kt)
+    self.assertIn('"setExposure"', kt)
+
+    swift = _read("ios", "ThreeLiveView.swift")
+    self.assertIn("parseBloomAttr", swift)
+    self.assertIn("enablePostProcessing", swift)
+    self.assertIn("applyPostProcessing", swift)
+    self.assertIn("wt.getBookmarks().isEmpty", swift)
+
 
 if __name__ == "__main__":
   unittest.main()

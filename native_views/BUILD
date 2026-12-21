@@ -148,6 +148,8 @@ py_test(
     srcs = ["tests/three_live_bridge_attrs_test.py"],
     data = [
         "three-live/aether_native_view.json",
+        "three-live/android/ThreeLiveView.kt",
+        "three-live/ios/ThreeLiveView.swift",
         "three-live/web/three_live_view.js",
         "three-live/web/web.html",
     ],

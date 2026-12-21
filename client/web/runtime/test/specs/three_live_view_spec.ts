@@ -624,4 +624,34 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       zoom: 1.25,
     });
   });
+
+  it('handles reactive ar (camera-gated boolean) and exposure updates', async () => {
+    const trusted = await boot(
+      `<ae-three-live id="tl" data-ae-capabilities="all" ar="false" exposure="1.0" ${DEFAULTS}></ae-three-live>`,
+    );
+    const el = trusted.win.document.getElementById('tl');
+    expect(el.hasAttribute('ar')).toBe(false);
+    expect(el.getAttribute('exposure')).toBe('1.0');
+
+    el.setAttribute('ar', 'true');
+    el.setAttribute('exposure', '1.6');
+    await flush(trusted.win);
+    expect(el.getAttribute('ar')).toBe('');
+    expect(el.getAttribute('exposure')).toBe('1.6');
+
+    el.setAttribute('ar', 'false');
+    await flush(trusted.win);
+    expect(el.hasAttribute('ar')).toBe(false);
+    dom?.window.close();
+    dom = null;
+
+    const denied = await boot(
+      `<ae-three-live id="tl" data-ae-capabilities="scripts" ar="false" ${DEFAULTS}></ae-three-live>`,
+      'https://aether.example/guest',
+    );
+    const deniedEl = denied.win.document.getElementById('tl');
+    deniedEl.setAttribute('ar', 'true');
+    await flush(denied.win);
+    expect(deniedEl.hasAttribute('ar')).toBe(false);
+  });
 });

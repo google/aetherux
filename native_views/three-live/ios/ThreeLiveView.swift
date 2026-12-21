@@ -50,6 +50,8 @@ import SwiftUI
     public var shadowSoftness: Double
     public var toneMapping: String
     public var bloom: Bool
+    public var bloomStrength: Double
+    public var bloomExplicitlyDisabled: Bool
     public var bloomThreshold: Double
     public var bloomRadius: Double
     public var outline: Bool
@@ -188,6 +190,8 @@ import SwiftUI
       shadowSoftness: Double = 0.5,
       toneMapping: String = "neutral",
       bloom: Bool = false,
+      bloomStrength: Double = 0.0,
+      bloomExplicitlyDisabled: Bool = false,
       bloomThreshold: Double = 0.85,
       bloomRadius: Double = 0.4,
       outline: Bool = false,
@@ -311,6 +315,8 @@ import SwiftUI
       self.shadowSoftness = shadowSoftness
       self.toneMapping = toneMapping
       self.bloom = bloom
+      self.bloomStrength = bloomStrength
+      self.bloomExplicitlyDisabled = bloomExplicitlyDisabled
       self.bloomThreshold = bloomThreshold
       self.bloomRadius = bloomRadius
       self.outline = outline
@@ -944,6 +950,7 @@ import SwiftUI
       var walkthrough: WalkthroughController?
       var editor: SceneEditor?
       var editTask: Task<Void, Never>?
+      private var postProcessor: AnyObject?
       var appliedHiddenLayers = ""
       var appliedSoloLayer = ""
       var appliedBookmarkName = ""
@@ -1011,6 +1018,14 @@ import SwiftUI
         features = nil
         live?.stop()
         live = nil
+        #if os(iOS) && canImport(CoreImage)
+          if #available(iOS 15.0, *), let proc = postProcessor as? XRLivePostProcessor,
+            let arView = arView
+          {
+            proc.detach(from: arView)
+          }
+        #endif
+        postProcessor = nil
         holdToAsk?.cancel()
         gemini?.disconnect()
         gemini = nil
@@ -1470,6 +1485,12 @@ import SwiftUI
         detachSim()
         live?.stop()
         live = nil
+        #if os(iOS) && canImport(CoreImage)
+          if #available(iOS 15.0, *), let proc = postProcessor as? XRLivePostProcessor {
+            proc.detach(from: arView)
+          }
+        #endif
+        postProcessor = nil
         let stale = arView.scene.anchors.filter { $0 !== cameraAnchor }
         for anchor in stale { arView.scene.removeAnchor(anchor) }
         pivot.children.removeAll()
@@ -1478,9 +1499,65 @@ import SwiftUI
       func applyStudioConfig(
         live: XRLiveRealityKitSession, prev: ThreeLiveConfig, force: Bool
       ) {
+        applyPostProcessing(live: live, prev: prev, force: force)
         applyDaylightAndQuality(live: live, prev: prev, force: force)
         applyLayers(force: force)
         applyWalkthrough(prev: prev, force: force)
+      }
+
+      private func applyPostProcessing(
+        live: XRLiveRealityKitSession, prev: ThreeLiveConfig, force: Bool
+      ) {
+        #if os(iOS) && canImport(CoreImage)
+          if #available(iOS 15.0, *) {
+            guard let arView = arView else { return }
+            let normalizedTone = XRLivePostProcessing.normalizeToneMapping(config.toneMapping)
+            let bloomChanged =
+              force || config.bloom != prev.bloom
+              || config.bloomStrength != prev.bloomStrength
+              || config.bloomThreshold != prev.bloomThreshold
+              || config.bloomRadius != prev.bloomRadius
+              || config.bloomExplicitlyDisabled != prev.bloomExplicitlyDisabled
+            let sceneHasBloom =
+              XRLivePostProcessing.strongestBloom(
+                [live.session.sceneBloom]
+                  + (0..<live.session.nodeCount).map { live.session.traits(at: $0)?.bloom }
+              ) != nil
+            let needsProcessor =
+              postProcessor != nil
+              || normalizedTone != "neutral"
+              || abs(config.exposure - 1.0) > 1e-4
+              || config.bloom
+              || (sceneHasBloom && !config.bloomExplicitlyDisabled)
+            guard needsProcessor else { return }
+            if let proc = postProcessor as? XRLivePostProcessor, !bloomChanged {
+              proc.toneMapping = normalizedTone
+              proc.exposure = config.exposure
+              return
+            }
+            let bloomArg: XRLiveBloom?
+            if config.bloom {
+              bloomArg = XRLiveBloom(
+                enabled: true,
+                strength: Float(config.bloomStrength),
+                threshold: Float(config.bloomThreshold),
+                radius: Float(config.bloomRadius))
+            } else if config.bloomExplicitlyDisabled || (!force && prev.bloom) {
+              bloomArg = XRLiveBloom(enabled: false, strength: 0)
+            } else {
+              bloomArg = nil
+            }
+            postProcessor = live.enablePostProcessing(
+              on: arView,
+              toneMapping: normalizedTone,
+              exposure: config.exposure,
+              bloom: bloomArg)
+            return
+          }
+        #endif
+        if !force && config.exposure != prev.exposure && !isAR {
+          live.installStudioLights(exposure: Float(config.exposure))
+        }
       }
 
       private func applyDaylightAndQuality(
@@ -1609,7 +1686,7 @@ import SwiftUI
           if let dist = config.interactDistance { attrs["interact-distance"] = String(dist) }
           let wasOrbit = (wt.mode == .orbit)
           wt.applyAttributes(attrs)
-          if wasOrbit && wt.mode != .orbit && !isAR {
+          if wasOrbit && wt.mode != .orbit && !isAR && wt.getBookmarks().isEmpty {
             wt.seedFromOrbit(orbit, includePitch: wt.mode == .fly)
           }
           let flying = (wt.mode == .fly)
@@ -1800,7 +1877,15 @@ import SwiftUI
               orbit.apply(config.cameraOptions)
               orbit.setBounds(center: sb.center, radius: sb.radius)
             }
-            live.installStudioLights(exposure: Float(config.exposure))
+            #if os(iOS) && canImport(CoreImage)
+              if #available(iOS 15.0, *) {
+                live.installStudioLights(exposure: 1.0)
+              } else {
+                live.installStudioLights(exposure: Float(config.exposure))
+              }
+            #else
+              live.installStudioLights(exposure: Float(config.exposure))
+            #endif
           }
           live.capabilities = capabilities
           // Read the latest sink each time: updateUIView refreshes it per render.
@@ -2587,6 +2672,24 @@ import SwiftUI
     ]
   )
 
+  private func parseBloomAttr(
+    _ raw: String?
+  ) -> (enabled: Bool, strength: Double, explicitlyDisabled: Bool) {
+    let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return (false, 0.0, false) }
+    switch trimmed.lowercased() {
+    case "false", "off", "none":
+      return (false, 0.0, true)
+    case "true", "on":
+      return (true, 0.35, false)
+    default:
+      if let v = Double(trimmed), v.isFinite, v > 0 {
+        return (true, min(5.0, v), false)
+      }
+      return (false, 0.0, false)
+    }
+  }
+
   /// Registers `@aether/three-live` (`component: "ThreeLive"`). Called by the generated registry.
   public func registerThreeLive() {
     installHostedThreeCompilerBackend()
@@ -2605,6 +2708,7 @@ import SwiftUI
         ?? attrs["environmentIntensity"]
         ?? attrs["environment-intensity"]
         ?? ""
+      let parsedBloom = parseBloomAttr(attrs["bloom"])
       var config = ThreeLiveConfig(
         id: scope.nodeId,
         src: src,
@@ -2634,7 +2738,9 @@ import SwiftUI
         shadowIntensity: Double(attrs["shadowIntensity"] ?? attrs["shadow-intensity"] ?? "") ?? 0.0,
         shadowSoftness: Double(attrs["shadowSoftness"] ?? attrs["shadow-softness"] ?? "") ?? 0.5,
         toneMapping: attrs["toneMapping"] ?? attrs["tone-mapping"] ?? "neutral",
-        bloom: (attrs["bloom"] as NSString?)?.boolValue ?? false,
+        bloom: parsedBloom.enabled,
+        bloomStrength: parsedBloom.strength,
+        bloomExplicitlyDisabled: parsedBloom.explicitlyDisabled,
         bloomThreshold: Double(attrs["bloomThreshold"] ?? attrs["bloom-threshold"] ?? "") ?? 0.85,
         bloomRadius: Double(attrs["bloomRadius"] ?? attrs["bloom-radius"] ?? "") ?? 0.4,
         outline: (attrs["outline"] as NSString?)?.boolValue ?? false,
