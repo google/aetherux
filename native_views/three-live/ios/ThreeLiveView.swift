@@ -159,6 +159,9 @@ import SwiftUI
     // Fast-patch scene edit hook.
     public var editPayload: String
     public var editRevision: String
+    // Photo snapshot capture hook.
+    public var photoCaptureOptions: String
+    public var photoCaptureRevision: String
     /// The node's CSS `background-color`, which the non-AR viewport clears to; nil for black.
     public var backgroundColor: UIColor?
 
@@ -286,6 +289,8 @@ import SwiftUI
       proceduralTextures: String = "",
       editPayload: String = "",
       editRevision: String = "",
+      photoCaptureOptions: String = "",
+      photoCaptureRevision: String = "",
       backgroundColor: UIColor? = nil
     ) {
       self.id = id
@@ -411,6 +416,8 @@ import SwiftUI
       self.proceduralTextures = proceduralTextures
       self.editPayload = editPayload
       self.editRevision = editRevision
+      self.photoCaptureOptions = photoCaptureOptions
+      self.photoCaptureRevision = photoCaptureRevision
       self.backgroundColor = backgroundColor
     }
 
@@ -569,6 +576,35 @@ import SwiftUI
     }
   }
 
+  /// Flat receipt emitted after capturing a viewport photo snapshot.
+  public struct ThreeLivePhotoCaptureResult: Sendable, Equatable {
+    public var revision: Int
+    public var filePath: String
+    public var width: Int
+    public var height: Int
+    public var fovDeg: Double
+    public var visibleNamesJson: String
+    public var error: String
+
+    public init(
+      revision: Int,
+      filePath: String,
+      width: Int,
+      height: Int,
+      fovDeg: Double,
+      visibleNamesJson: String,
+      error: String
+    ) {
+      self.revision = revision
+      self.filePath = filePath
+      self.width = width
+      self.height = height
+      self.fovDeg = fovDeg
+      self.visibleNamesJson = visibleNamesJson
+      self.error = error
+    }
+  }
+
   /// Events the representable reports back to the Aether node (web-compatible payloads).
   public struct ThreeLiveEventSink {
     /// Called with the glTF node index, mesh name, and world-space hit point `(x, y, z)` of a tap.
@@ -583,6 +619,8 @@ import SwiftUI
     public var layersChange: (String, String) -> Void
     /// Result of a reactive `editPayload` / `editRevision` scene edit.
     public var editResult: (ThreeLiveEditResult) -> Void
+    /// Result of a reactive `photoCaptureRevision` viewport snapshot.
+    public var photoCaptured: (ThreeLivePhotoCaptureResult) -> Void
     /// Called for every `KHR_interactivity` `event/send` (id, JSON payload).
     public var interactivityEvent: (String, String) -> Void
     /// Called once the orbit camera settles (150 ms), like the web view.
@@ -633,6 +671,7 @@ import SwiftUI
       bookmarkChange: @escaping (Int, String) -> Void = { _, _ in },
       layersChange: @escaping (String, String) -> Void = { _, _ in },
       editResult: @escaping (ThreeLiveEditResult) -> Void = { _ in },
+      photoCaptured: @escaping (ThreeLivePhotoCaptureResult) -> Void = { _ in },
       interactivityEvent: @escaping (String, String) -> Void = { _, _ in },
       cameraChange: @escaping (XRCameraChange) -> Void = { _ in },
       handlesChange: @escaping (String, Float, Float) -> Void = { _, _, _ in },
@@ -665,6 +704,7 @@ import SwiftUI
       self.bookmarkChange = bookmarkChange
       self.layersChange = layersChange
       self.editResult = editResult
+      self.photoCaptured = photoCaptured
       self.interactivityEvent = interactivityEvent
       self.cameraChange = cameraChange
       self.handlesChange = handlesChange
@@ -934,6 +974,7 @@ import SwiftUI
       private var holdToAsk: HoldToAskController?
       private var frames: ARViewFrameSource?
       private var detectionFrames: ARViewFrameSource?
+      private var photoFrameSource: ARViewFrameSource?
       private var detectionLoop: XRObjectDetectionLoop?
       private var lifecycleObservers: [NSObjectProtocol] = []
       private var detectionsJSON = ""
@@ -956,6 +997,8 @@ import SwiftUI
       var appliedBookmarkName = ""
       var appliedCameraResetKey = ""
       var appliedEditRevision = ""
+      var appliedPhotoCaptureRevision = ""
+      var lastSceneCueNames: [String] = []
       var appliedNavMode: WalkthroughNavigationMode = .orbit
       var appliedNavFlying = false
 
@@ -2011,6 +2054,7 @@ import SwiftUI
           }
           self.features = features
           attachSim(live: live, glb: glb)
+          lastSceneCueNames = extractSceneCueNamesFromGLB(glb)
           if !preserveEditor {
             events.sceneLoaded(extractSceneMetadataFromGLB(glb))
             if !config.editRevision.isEmpty && config.editRevision != appliedEditRevision {
@@ -2020,6 +2064,71 @@ import SwiftUI
           }
           // Like web, detections are located again for every loaded scene.
           updateDetections(force: true)
+        }
+      }
+
+      func triggerPhotoCapture(revStr: String, rawOptions: String, in arView: ARView) {
+        let rev = Int(Double(revStr) ?? 0)
+        var scale: Double = 2.0
+        var maxDim: Int = 2048
+        if let data = rawOptions.data(using: .utf8),
+          let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
+          if let s = jsonDouble(parsed["scale"]), s > 0 { scale = s }
+          if let m = jsonInt(parsed["maxDimension"]), m > 0 { maxDim = m }
+        }
+        let fovDeg: Double
+        if appliedNavMode != .orbit {
+          let stripped = config.walkFov.replacingOccurrences(of: "deg", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+          fovDeg = Double(stripped) ?? 70.0
+        } else {
+          fovDeg = Double(orbit.fieldOfViewDeg)
+        }
+        let hidden = Set(
+          config.hiddenLayers.split(separator: ",").map {
+            String($0).trimmingCharacters(in: .whitespacesAndNewlines)
+          }.filter { !$0.isEmpty })
+        let cues = hidden.isEmpty ? lastSceneCueNames : lastSceneCueNames.filter { !hidden.contains($0) }
+        let cuesJson = encodeJSONString(cues, fallback: "[]")
+        let source = ARViewFrameSource(arView: arView) { [weak self] in
+          self?.orbit.fieldOfViewDeg ?? 30
+        }
+        // Non-AR 3D viewport capture does not access the hardware camera feed.
+        source.capabilities =
+          isAR ? capabilities : ThreeLiveCapabilities(camera: true)
+        photoFrameSource = source
+        let opts = XRCapturePhotoOptions(
+          scale: scale, maxDimension: maxDim, format: .png)
+        source.capturePhoto(options: opts) { [weak self] captured in
+          Task { @MainActor in
+            guard let self = self else { return }
+            self.photoFrameSource = nil
+            guard let captured = captured, !captured.data.isEmpty else {
+              self.events.photoCaptured(
+                ThreeLivePhotoCaptureResult(
+                  revision: rev, filePath: "", width: 0, height: 0, fovDeg: fovDeg,
+                  visibleNamesJson: cuesJson, error: "Photo capture unavailable"))
+              return
+            }
+            do {
+              let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("studio_photos", isDirectory: true)
+              try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+              let stamp = Int64(Date().timeIntervalSince1970 * 1000.0)
+              let url = dir.appendingPathComponent("photo_\(stamp)_\(rev).png")
+              try captured.data.write(to: url, options: .atomic)
+              self.events.photoCaptured(
+                ThreeLivePhotoCaptureResult(
+                  revision: rev, filePath: url.path, width: captured.width, height: captured.height,
+                  fovDeg: fovDeg, visibleNamesJson: cuesJson, error: ""))
+            } catch {
+              self.events.photoCaptured(
+                ThreeLivePhotoCaptureResult(
+                  revision: rev, filePath: "", width: 0, height: 0, fovDeg: fovDeg,
+                  visibleNamesJson: cuesJson, error: error.localizedDescription))
+            }
+          }
         }
       }
     }
@@ -2080,6 +2189,10 @@ import SwiftUI
         !config.cameraResetKey.isEmpty && config.cameraResetKey != coordinator.appliedCameraResetKey
       let runEdit =
         !config.editRevision.isEmpty && config.editRevision != coordinator.appliedEditRevision
+      let runPhoto =
+        !config.photoCaptureRevision.isEmpty
+        && config.photoCaptureRevision != "0"
+        && config.photoCaptureRevision != coordinator.appliedPhotoCaptureRevision
       coordinator.config = config
       coordinator.capabilities = capabilities
       coordinator.simController = sim
@@ -2120,6 +2233,13 @@ import SwiftUI
         if runEdit {
           coordinator.appliedEditRevision = config.editRevision
           coordinator.triggerSceneEdit(rawPayload: config.editPayload, caps: capabilities)
+        }
+        if runPhoto {
+          coordinator.appliedPhotoCaptureRevision = config.photoCaptureRevision
+          coordinator.triggerPhotoCapture(
+            revStr: config.photoCaptureRevision,
+            rawOptions: config.photoCaptureOptions,
+            in: arView)
         }
       }
       coordinator.updateDetections()
@@ -2290,6 +2410,19 @@ import SwiftUI
               ("reclaimedBytes", .number(Double(r.reclaimedBytes))),
               ("error", .string(clip(r.error))),
               ("warningsJson", .string(clip(r.warningsJson))),
+            ])
+        },
+        photoCaptured: { p in
+          scope.dispatch(
+            "onPhotoCaptured",
+            [
+              ("revision", .number(Double(p.revision))),
+              ("filePath", .string(clip(p.filePath))),
+              ("width", .number(Double(p.width))),
+              ("height", .number(Double(p.height))),
+              ("fovDeg", .number(p.fovDeg)),
+              ("visibleNamesJson", .string(clip(p.visibleNamesJson))),
+              ("error", .string(clip(p.error))),
             ])
         },
             interactivityEvent: { id, payload in
@@ -2888,6 +3021,8 @@ import SwiftUI
 
     config.editPayload = str("editPayload", "edit-payload")
     config.editRevision = str("editRevision", "edit-revision")
+    config.photoCaptureOptions = str("photoCaptureOptions", "photo-capture-options")
+    config.photoCaptureRevision = str("photoCaptureRevision", "photo-capture-revision")
   }
 
   private func jsonBool(_ value: Any?) -> Bool? {
@@ -2960,6 +3095,27 @@ import SwiftUI
       return false
     }
     return check(extras) || check(extras["xr"] as? [String: Any])
+  }
+
+  func extractSceneCueNamesFromGLB(_ data: Data, limit: Int = 32) -> [String] {
+    guard let gltf = XRLiveGLB.jsonRoot(fromGLB: data) else { return [] }
+    var out: [String] = []
+    var seen = Set<String>()
+    func add(_ raw: Any?) {
+      guard out.count < limit,
+        let s = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !s.isEmpty, !s.hasPrefix("__"), !s.hasPrefix("Batch_")
+      else { return }
+      if seen.insert(s).inserted { out.append(s) }
+    }
+    for m in gltf["materials"] as? [Any] ?? [] {
+      add((m as? [String: Any])?["name"])
+    }
+    for n in gltf["nodes"] as? [Any] ?? [] {
+      guard let nm = n as? [String: Any], nm["mesh"] != nil else { continue }
+      add(nm["name"])
+    }
+    return out
   }
 
   func extractSceneMetadataFromGLB(_ data: Data) -> ThreeLiveSceneMetadata {

@@ -65,6 +65,8 @@ import com.google.aetherux.render.NativeViewPolicy
 import com.google.aetherux.render.NativeViewScope
 import com.google.aetherux.render.NativeViews
 import com.google.aetherux.render.isRobolectric
+import com.google.threelive.CapturePhotoFormat
+import com.google.threelive.CapturePhotoOptions
 import com.google.threelive.DaylightController
 import com.google.threelive.FogOptions
 import com.google.threelive.HitZones
@@ -265,6 +267,9 @@ data class ThreeLiveConfig(
   // Fast-patch scene edit hook.
   val editPayload: String = "",
   val editRevision: String = "",
+  // Photo snapshot capture hook.
+  val photoCaptureOptions: String = "",
+  val photoCaptureRevision: String = "",
   /** The node's CSS `background-color` as sRGB RGBA in 0..1, or null for the default backdrop. */
   val backgroundRgba: List<Float>? = null,
 ) {
@@ -555,6 +560,10 @@ fun registerThreeLive() {
         proceduralTextures = attrs["proceduralTextures"] ?: attrs["procedural-textures"] ?: "",
         editPayload = attrs["editPayload"] ?: attrs["edit-payload"] ?: "",
         editRevision = attrs["editRevision"] ?: attrs["edit-revision"] ?: "",
+        photoCaptureOptions =
+          attrs["photoCaptureOptions"] ?: attrs["photo-capture-options"] ?: "",
+        photoCaptureRevision =
+          attrs["photoCaptureRevision"] ?: attrs["photo-capture-revision"] ?: "",
         backgroundRgba = backgroundColor?.let { listOf(it.red, it.green, it.blue, it.alpha) },
       )
 
@@ -710,6 +719,8 @@ private class ViewRuntime(
   private var appliedBookmarkName = ""
   private var appliedCameraResetKey = ""
   private var appliedEditRevision = ""
+  private var appliedPhotoCaptureRevision = ""
+  private var lastSceneCueNames: List<String> = emptyList()
   private var appliedNavMode = WalkthroughNavigationMode.ORBIT
   private var appliedNavFlying = false
   private var inlineArActive = false
@@ -731,6 +742,10 @@ private class ViewRuntime(
     val resetCamera =
       next.cameraResetKey.isNotEmpty() && next.cameraResetKey != appliedCameraResetKey
     val runEdit = next.editRevision.isNotEmpty() && next.editRevision != appliedEditRevision
+    val runPhoto =
+      next.photoCaptureRevision.isNotEmpty() &&
+        next.photoCaptureRevision != "0" &&
+        next.photoCaptureRevision != appliedPhotoCaptureRevision
     val prev = config
     config = next
     capabilities = nextCaps
@@ -757,6 +772,10 @@ private class ViewRuntime(
     if (runEdit) {
       appliedEditRevision = next.editRevision
       triggerSceneEdit(next.editPayload, nextCaps)
+    }
+    if (runPhoto) {
+      appliedPhotoCaptureRevision = next.photoCaptureRevision
+      triggerPhotoCapture(next.photoCaptureRevision, next.photoCaptureOptions)
     }
     if (geminiChanged) {
       holdToAsk?.cancel()
@@ -937,6 +956,7 @@ private class ViewRuntime(
             }
           }
       attachSim(b, bytes, isInlineARActive)
+      lastSceneCueNames = extractSceneCueNamesFromGlb(bytes)
       if (!preserveEditor) {
         dispatchSceneLoaded(extractSceneMetadataFromGlb(bytes))
         if (config.editRevision.isNotEmpty() && config.editRevision != appliedEditRevision) {
@@ -1515,6 +1535,93 @@ private class ViewRuntime(
         "reclaimedBytes" to (receipt.reclaimedBytes ?: 0),
         "error" to clip(receipt.errors.joinToString("; ")),
         "warningsJson" to clip(MiniJson.stringify(receipt.warnings)),
+      )
+  }
+
+  private fun triggerPhotoCapture(revStr: String, rawOptions: String) {
+    val rev = revStr.toDoubleOrNull()?.toInt() ?: 0
+    val r = renderer
+    if (r == null) {
+      dispatchPhotoCaptured(rev, "", 0, 0, 30.0, emptyList(), "3D renderer is not ready")
+      return
+    }
+    val parsed = if (rawOptions.isNotBlank()) MiniJson.parseObjectOrNull(rawOptions) else null
+    val scale = (parsed?.get("scale") as? Number)?.toDouble()?.takeIf { it > 0.0 } ?: 2.0
+    val maxDim = (parsed?.get("maxDimension") as? Number)?.toInt()?.takeIf { it > 0 } ?: 2048
+    val opts =
+      CapturePhotoOptions(
+        scale = scale,
+        maxDimension = maxDim,
+        format = CapturePhotoFormat.PNG,
+      )
+    val fovDeg =
+      if (appliedNavMode != WalkthroughNavigationMode.ORBIT) {
+        config.walkFov.removeSuffix("deg").trim().toDoubleOrNull() ?: 70.0
+      } else {
+        config.fieldOfView.removeSuffix("deg").trim().toDoubleOrNull() ?: 30.0
+      }
+    val hidden =
+      config.hiddenLayers
+        .split(",")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toSet()
+    val cues =
+      if (hidden.isEmpty()) lastSceneCueNames
+      else lastSceneCueNames.filterNot { it in hidden }
+    r.capturePhoto(opts) { photo ->
+      if (photo == null || photo.bytes.isEmpty()) {
+        main.post {
+          dispatchPhotoCaptured(rev, "", 0, 0, fovDeg, cues, "Photo capture unavailable")
+        }
+        return@capturePhoto
+      }
+      val pathResult =
+        runCatching {
+          val dir = java.io.File(context.cacheDir, "studio_photos").apply { mkdirs() }
+          val out = java.io.File(dir, "photo_${System.currentTimeMillis()}_$rev.png")
+          out.writeBytes(photo.bytes)
+          out.absolutePath
+        }
+      main.post {
+        pathResult
+          .onSuccess { path ->
+            dispatchPhotoCaptured(rev, path, photo.width, photo.height, fovDeg, cues, "")
+          }
+          .onFailure { err ->
+            dispatchPhotoCaptured(
+              rev,
+              "",
+              0,
+              0,
+              fovDeg,
+              cues,
+              err.message ?: "Failed to save captured photo",
+            )
+          }
+      }
+    }
+  }
+
+  private fun dispatchPhotoCaptured(
+    revision: Int,
+    filePath: String,
+    width: Int,
+    height: Int,
+    fovDeg: Double,
+    visibleNames: List<String>,
+    error: String,
+  ) {
+    scopeRef()
+      .dispatch(
+        "onPhotoCaptured",
+        "revision" to revision,
+        "filePath" to clip(filePath),
+        "width" to width,
+        "height" to height,
+        "fovDeg" to fovDeg,
+        "visibleNamesJson" to clip(MiniJson.stringify(visibleNames)),
+        "error" to clip(error),
       )
   }
 
@@ -2130,6 +2237,32 @@ private fun isWalkableExtras(extras: Map<*, *>?): Boolean {
     return false
   }
   return check(extras) || check(extras["xr"] as? Map<*, *>)
+}
+
+internal fun extractSceneCueNamesFromGlb(bytes: ByteArray, limit: Int = 32): List<String> {
+  if (bytes.size < 20) return emptyList()
+  val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+  if (bb.getInt(0) != 0x46546c67) return emptyList()
+  val jsonLen = bb.getInt(12)
+  if (jsonLen <= 0 || bb.getInt(16) != 0x4e4f534a || 20L + jsonLen > bytes.size) return emptyList()
+  val gltf =
+    MiniJson.parseObjectOrNull(String(bytes, 20, jsonLen, Charsets.UTF_8)) ?: return emptyList()
+  val out = ArrayList<String>()
+  val seen = HashSet<String>()
+  fun add(raw: Any?) {
+    if (out.size >= limit) return
+    val s = (raw as? String)?.trim() ?: return
+    if (s.isEmpty() || s.startsWith("__") || s.startsWith("Batch_")) return
+    if (seen.add(s)) out.add(s)
+  }
+  val materials = gltf["materials"] as? List<*> ?: emptyList<Any?>()
+  for (m in materials) add((m as? Map<*, *>)?.get("name"))
+  val nodes = gltf["nodes"] as? List<*> ?: emptyList<Any?>()
+  for (n in nodes) {
+    val nm = n as? Map<*, *> ?: continue
+    if (nm["mesh"] != null) add(nm["name"])
+  }
+  return out
 }
 
 internal fun extractSceneMetadataFromGlb(bytes: ByteArray): ThreeLiveSceneMetadata {
