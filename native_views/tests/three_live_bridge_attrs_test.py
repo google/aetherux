@@ -322,7 +322,7 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     self.assertIn("measureClearRevision", swift)
     self.assertIn("features.clearMeasurements()", swift)
     self.assertIn("applySelectionAndOutline", swift)
-    self.assertIn("XRLiveRealityKit.applyOutline", swift)
+    self.assertIn("RealityKitHelper.applyOutline", swift)
 
 
 if __name__ == "__main__":
