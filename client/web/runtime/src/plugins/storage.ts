@@ -1,4 +1,4 @@
-import {isForbiddenStateKey} from '../constants';
+import {isForbiddenStateKey, stripStatePrefix} from '../constants';
 import {isRuntimeRouteTrusted} from './common';
 // Copyright 2026 Google LLC
 //
@@ -422,12 +422,14 @@ export function initStorage(): void {
     win.Aether.storage = createStorageProxy(localBackend, 'storage.');
     win.Aether.session = createStorageProxy(sessionBackend, 'session.');
     // `storage.*` / `session.*` keys read and write these stores first.
-    const storeFor = (key: string): Record<string, any> | undefined =>
-      key.startsWith('session.')
+    const storeFor = (key: string): Record<string, any> | undefined => {
+      const k = stripStatePrefix(key);
+      return k.startsWith('session.')
         ? win.Aether.session
-        : key.startsWith('storage.')
+        : k.startsWith('storage.')
           ? win.Aether.storage
           : undefined;
+    };
     const PREFIX_LEN = 'storage.'.length; // = 'session.'.length
     const read = win.Aether.read;
     const write = win.Aether.write;
@@ -435,11 +437,12 @@ export function initStorage(): void {
       win.Aether.read = Object.assign(
         (rawKey: string): any => {
           const key = String(rawKey);
-          const store = storeFor(key);
+          const clean = stripStatePrefix(key);
+          const store = storeFor(clean);
           if (!isRuntimeRouteTrusted() && store) {
-            return store[key.slice(PREFIX_LEN)];
+            return store[clean.slice(PREFIX_LEN)];
           }
-          const stored = store?.[key.slice(PREFIX_LEN)];
+          const stored = store?.[clean.slice(PREFIX_LEN)];
           return stored !== undefined ? stored : read(key);
         },
         {__aeStorage: true},
@@ -449,11 +452,12 @@ export function initStorage(): void {
       win.Aether.write = Object.assign(
         (rawKey: string, value: any): any => {
           const key = String(rawKey);
-          const store = storeFor(key);
+          const clean = stripStatePrefix(key);
+          const store = storeFor(clean);
           if (!store || isForbiddenStateKey(key)) return write(key, value);
           const next =
             typeof value === 'function' ? value(win.Aether.read(key)) : value;
-          store[key.slice(PREFIX_LEN)] = next;
+          store[clean.slice(PREFIX_LEN)] = next;
           return next;
         },
         {__aeStorage: true},

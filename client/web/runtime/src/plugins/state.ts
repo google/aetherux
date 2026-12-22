@@ -7,6 +7,9 @@ import {
   isReservedStateKey,
   StateWriteSource,
 } from '../constants';
+
+const isClientStorageKey = (rawKey: string): boolean =>
+  /^(?:state\.)?(?:storage|session)(?:\.|$)/.test(rawKey);
 import {typedEntityKey} from '../entity_key';
 export {
   isReadOnlyAuthStateKey,
@@ -185,14 +188,20 @@ function unwrapEntityProperties(
   return result;
 }
 
-export function purgeSandboxState(liveStateTarget?: Record<string, any>): void {
+export function purgeSandboxState(
+  liveStateTarget?: Record<string, any>,
+  includeStorage = false,
+): void {
   const win = typeof window !== 'undefined' ? (window as any) : null;
   const liveState =
     liveStateTarget ?? win?.Aether?._liveState ?? win?.Aether?.state;
   if (!liveState) return;
 
   for (const k of Object.keys(liveState)) {
-    if (k.startsWith('sandbox.')) {
+    if (
+      k.startsWith('sandbox.') ||
+      (includeStorage && isClientStorageKey(k))
+    ) {
       delete liveState[k];
     }
   }
@@ -489,9 +498,10 @@ export function staleRouteStateKeys(
   const liveState =
     options?.liveState ?? win?.Aether?._liveState ?? win?.Aether?.state ?? {};
   const next = routeStateObject(routeState);
+  const trusted = isRouteTrusted();
   return Object.keys(liveState).filter(
     (k) =>
-      !isClientOwnedStateKey(k) &&
+      (!isClientOwnedStateKey(k) || (!trusted && isClientStorageKey(k))) &&
       !Object.prototype.hasOwnProperty.call(next, k),
   );
 }
@@ -930,12 +940,9 @@ export function createStateProxy(
   const normalizeCleanKey = (propStr: string): string =>
     !path && propStr.startsWith('state.') ? propStr.slice(6) : propStr;
   const isUntrustedScoped = (fullPath: string): boolean =>
-    !isRouteTrusted() &&
-    (fullPath.startsWith('storage.') || fullPath.startsWith('session.'));
+    !isRouteTrusted() && isClientStorageKey(fullPath);
   const isDirectNsKey = (fullPath: string): boolean =>
-    isNamespaceProxy ||
-    (!path &&
-      (fullPath.startsWith('storage.') || fullPath.startsWith('session.')));
+    isNamespaceProxy || (!path && isClientStorageKey(fullPath));
   const rootStorageKey = (fullPath: string): string =>
     isUntrustedScoped(fullPath) ? `sandbox.${fullPath}` : fullPath;
   const hasShadowedObjectAncestor = (
@@ -960,7 +967,7 @@ export function createStateProxy(
       const cleanKey = normalizeCleanKey(String(prop));
       const fullPath = path ? `${path}.${cleanKey}` : cleanKey;
       const scopedKey = rootStorageKey(fullPath);
-      if (!isNamespaceProxy && cleanKey in target) return true;
+      if (!isDirectNsKey(fullPath) && cleanKey in target) return true;
       if (scopedKey in rootTarget) return true;
       if (isRouteTrusted()) {
         if (fullPath.startsWith('storage.') && win?.Aether?.storage) {
@@ -986,7 +993,7 @@ export function createStateProxy(
 
       const scopedKey = rootStorageKey(fullPath);
       let val =
-        !isNamespaceProxy && target[cleanKey] !== undefined
+        !isDirectNsKey(fullPath) && target[cleanKey] !== undefined
           ? target[cleanKey]
           : rootTarget[scopedKey];
 
@@ -1080,7 +1087,12 @@ export function createStateProxy(
     },
     ownKeys(target) {
       if (!isNamespaceProxy) {
-        return Reflect.ownKeys(target);
+        const keys = Reflect.ownKeys(target);
+        return isRouteTrusted()
+          ? keys
+          : keys.filter(
+              (k) => typeof k !== 'string' || !isClientStorageKey(k),
+            );
       }
       const trusted = isRouteTrusted();
       const prefix = `${trusted ? '' : 'sandbox.'}${path}.`;
@@ -1121,7 +1133,7 @@ export function createStateProxy(
       // not own; the Proxy invariants allow reporting it only as configurable.
       const borrowed = (d: PropertyDescriptor | undefined) =>
         d ? {...d, configurable: true} : undefined;
-      if (!isNamespaceProxy) {
+      if (!isDirectNsKey(fullPath)) {
         const own = Reflect.getOwnPropertyDescriptor(target, cleanKey);
         if (own) return own;
       }

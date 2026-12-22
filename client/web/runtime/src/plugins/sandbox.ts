@@ -16,6 +16,9 @@
 // Secure JavaScript Sandbox plugin for isolating untrusted route scripts & handlers.
 
 import {AE, SANDBOX_NODE_METHODS, isForbiddenStateKey} from '../constants';
+
+const isClientStorageKey = (rawKey: string): boolean =>
+  /^(?:state\.)?(?:storage|session)(?:\.|$)/.test(rawKey);
 import {isValidBcp47Tag} from '../i18n_format';
 import {trustedHTML} from '../trusted_types';
 import {
@@ -243,6 +246,7 @@ function watchStateForSandbox(win: HostWindow): void {
     const picked: Record<string, unknown> = {};
     const deleted: string[] = [];
     for (const key of keys) {
+      if (isClientStorageKey(key)) continue;
       if (Object.prototype.hasOwnProperty.call(live, key)) {
         picked[key] = live[key];
       } else {
@@ -255,9 +259,11 @@ function watchStateForSandbox(win: HostWindow): void {
   };
   A.watch('*', (_value: unknown, rawKey: string) => {
     if (applyingSandboxDelta > 0) return;
+    const raw = String(rawKey || '');
+    if (!raw || isSandboxOwnedKey(raw) || isClientStorageKey(raw)) return;
     // A path (`chart.points`) changes its top-level key's value.
-    const key = String(rawKey || '').split('.')[0];
-    if (!key || isSandboxOwnedKey(key)) return;
+    const key = raw.split('.')[0];
+    if (!key || isSandboxOwnedKey(key) || isClientStorageKey(key)) return;
     if (!changed.size) queueMicrotask(flush);
     changed.add(key);
   });
@@ -744,7 +750,7 @@ export class IframeSandbox {
       const req = this.postRequest({
         type: 'LOAD_ROUTE',
         src,
-        state,
+        state: sandboxStateSnapshot(state),
         sysInfo: sysInfo(),
         activate,
       });
@@ -763,11 +769,12 @@ export class IframeSandbox {
     };
 
     this.callHandler = (id, state, guestEvent, props, flags) => {
-      ensureRoutes(state);
+      const safeState = sandboxStateSnapshot(state);
+      ensureRoutes(safeState);
       return this.postRequest({
         type: 'CALL_HANDLER',
         id,
-        state,
+        state: safeState,
         guestEvent,
         props,
         flags,
@@ -889,6 +896,16 @@ export function toCloneable(value: unknown): Record<string, unknown> {
   return out;
 }
 
+function sandboxStateSnapshot(value: unknown): Record<string, unknown> {
+  const snap = toCloneable(value);
+  for (const k of Object.keys(snap)) {
+    if (isClientStorageKey(k)) {
+      delete snap[k];
+    }
+  }
+  return snap;
+}
+
 /** Options for invoking a sandboxed handler (`prevent`/`stop` flags and target). */
 export interface SandboxRunOptions {
   prevent?: boolean;
@@ -918,7 +935,7 @@ export async function callSandboxHandler(
     props === A._liveState;
   const res = await A.sandbox.callHandler(
     id,
-    toCloneable(stateTarget),
+    sandboxStateSnapshot(stateTarget),
     snapshotEvent(event, opts?.currentTarget),
     isState ? undefined : toCloneable(props),
     {prevent: !!opts?.prevent, stop: !!opts?.stop},
@@ -949,7 +966,7 @@ export async function loadSandboxRouteScript(
   if (win) watchStateForSandbox(win);
   const res = await A.sandbox.loadRoute(
     new URL(src, document.baseURI).href,
-    toCloneable(A._liveState || A.state || {}),
+    sandboxStateSnapshot(A._liveState || A.state || {}),
   );
   if (res?.stateDelta) applyDelta(win, res.stateDelta);
   return res;

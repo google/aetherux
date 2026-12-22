@@ -564,14 +564,18 @@ export async function applyStylesheetAndLayout(
           data.resources;
         const pendingScripts: HTMLScriptElement[] = [];
 
-        // Purge ephemeral sandbox state unconditionally on navigation (identical to live screen state reset)
+        // Purge ephemeral sandbox state unconditionally on navigation, and purge
+        // stale host storage/session entries when entering an untrusted route so
+        // `_liveState` never carries them across trust transitions (and restore
+        // persisted host keys when returning to a trusted route).
         const win = typeof window !== 'undefined' ? (window as any) : null;
-        if (
-          typeof win?.AetherPlugins?.state?.purgeSandboxState === 'function'
-        ) {
-          win.AetherPlugins.state.purgeSandboxState();
-        } else if (typeof win?.Aether?.purgeSandboxState === 'function') {
-          win.Aether.purgeSandboxState();
+        const wasTrusted =
+          (win?.Aether?.isCurrentRouteTrusted?.() ?? true) !== false;
+        const purgeFn =
+          win?.AetherPlugins?.state?.purgeSandboxState ??
+          win?.Aether?.purgeSandboxState;
+        if (typeof purgeFn === 'function') {
+          purgeFn(undefined, !wasTrusted || !payloadTrusted);
         }
         // Command-table entries a delta installed (`command_key`) belong to the
         // screen that received them, as the core replaces its table per screen
@@ -600,6 +604,9 @@ export async function applyStylesheetAndLayout(
             typeof win[AE.ID_SYSTEM] === 'object'
           ) {
             win[AE.ID_SYSTEM].is_trusted = payloadTrusted;
+          }
+          if (payloadTrusted) {
+            win?.Aether?.applyStorageState?.();
           }
         };
 
