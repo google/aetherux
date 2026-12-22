@@ -781,6 +781,7 @@ class AetherHostCommandTest : AetherHostTestBase() {
   fun testProtoSetMetadataRetitlesTheActivity() {
     val context = composeTestRule.activity
     val stateStore = StateStore()
+    val viewportState = trustedViewportState()
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
 
     handleProtoCommand(
@@ -793,10 +794,61 @@ class AetherHostCommandTest : AetherHostTestBase() {
       stateStore = stateStore,
       scope = scope,
       context = context,
+      viewportState = viewportState,
     )
 
     // `sys.screen_title` has no production reader; the Activity title does.
     assertThat(context.title.toString()).isEqualTo("Checkout")
+    viewportState.close()
+  }
+
+  /**
+   * The host's Activity title is the host's: an untrusted route of the host app keeps its own
+   * `sys.screen_title` but does not retitle the Activity, while an origin session's app (which owns
+   * its screen) does.
+   */
+  @Test
+  fun testProtoSetMetadataFromUntrustedRouteLeavesTheActivityTitle() {
+    val context = composeTestRule.activity
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    fun setTitle(title: String) =
+      cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_METADATA) {
+        it.setSetMetadataParams(
+          com.google.aetherux.protocol.SetMetadataParams.newBuilder().setTitle(title)
+        )
+      }
+    context.title = "Host"
+
+    val untrustedStore = StateStore()
+    val untrusted = com.google.aetherux.render.AetherHostState()
+    handleProtoCommand(
+      cmd = setTitle("Spoofed"),
+      stateStore = untrustedStore,
+      scope = scope,
+      context = context,
+      viewportState = untrusted,
+    )
+    assertThat(untrustedStore.getState("sys.screen_title")).isEqualTo("Spoofed")
+    assertThat(context.title.toString()).isEqualTo("Host")
+
+    val sessionStore = StateStore()
+    val session =
+      com.google.aetherux.render.AetherHostState().apply {
+        sessionOrigin = "https://session.example"
+      }
+    handleProtoCommand(
+      cmd = setTitle("Session App"),
+      stateStore = sessionStore,
+      scope = scope,
+      context = context,
+      viewportState = session,
+    )
+    assertThat(context.title.toString()).isEqualTo("Session App")
+
+    untrusted.close()
+    session.close()
+    untrustedStore.close()
+    sessionStore.close()
   }
 
   @Test

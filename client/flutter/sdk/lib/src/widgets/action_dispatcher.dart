@@ -1145,7 +1145,9 @@ final class ActionDispatcher {
             ? evaluateExpr(p.titleExpr, scope)
             : p.title;
         stateStore.setString('sys.screen_title', title);
-        if (!isMcpAppGuest) {
+        // The screen title is the host app's: neither an MCP App guest nor an
+        // untrusted route sets it, as on Android and iOS.
+        if (!isMcpAppGuest && trusted) {
           onTitleChanged?.call(title);
         }
       case final HapticCommandPayload p:

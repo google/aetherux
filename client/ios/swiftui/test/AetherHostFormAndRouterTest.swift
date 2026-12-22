@@ -498,6 +498,26 @@ extension AetherHostTests {
     XCTAssertEqual(stateStore.getState(key: "sys.screen_title"), "Checkout — Step 2")
   }
 
+  /// An untrusted route of the host app keeps its own `sys.screen_title` but does not retitle the
+  /// host: `NavigationListener.onTitleChanged` is not called.
+  func testProtoSetMetadataFromUntrustedRouteDoesNotNotifyTitleChanged() {
+    let stateStore = StateStore()
+    let nav = MockNavigationListener()
+
+    var p = Aetherux_Protocol_SetMetadataParams()
+    p.title = "Spoofed"
+
+    handleProtoCommand(
+      cmd(.setMetadata, .setMetadataParams(p)),
+      stateStore: stateStore,
+      navigationListener: nav,
+      trust: .untrusted(route: "/third-party", allowedRpc: [])
+    )
+
+    XCTAssertNil(nav.lastTitle)
+    XCTAssertEqual(stateStore.getState(key: "sys.screen_title"), "Spoofed")
+  }
+
   /// On an untrusted route a modal `alert` / `confirm` must never reach a system `UIAlertController`
   /// (it renders outside the Aether viewport and is indistinguishable from a host-app prompt). It is
   /// routed to the in-canvas, badged `UntrustedDialogPresenter` notice instead -- and because that

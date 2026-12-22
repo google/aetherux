@@ -1088,7 +1088,15 @@ class AetherHostLayoutParityTest : AetherHostTestBase() {
             .build()
         )
         .build()
-    handleProtoCommand(setMetaCmd, stateStore, scope, context = activity)
+    val titleViewport = trustedViewportState()
+    handleProtoCommand(
+      setMetaCmd,
+      stateStore,
+      scope,
+      context = activity,
+      viewportState = titleViewport,
+    )
+    titleViewport.close()
     assertThat(stateStore.getState("sys.screen_title")).isEqualTo("Aether Dashboard")
     assertThat(activity.title.toString()).isEqualTo("Aether Dashboard")
   }

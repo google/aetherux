@@ -1157,6 +1157,45 @@ describe('§8 command_key delta operations', () => {
     }
   });
 
+  it('sets the document title from a trusted route only', async () => {
+    const win = page.window as any;
+    const doc = win.document as Document;
+    const wasTrusted = win.Aether.isCurrentRouteTrusted;
+    const wasTitle = doc.title;
+    const titleCommand = (key: string, title: string) => ({
+      op: 'add',
+      command_key: key,
+      commands: {
+        commands: [
+          {
+            type: 'COMMAND_TYPE_SET_METADATA',
+            set_metadata_params: {title},
+          },
+        ],
+      },
+    });
+    try {
+      win.Aether.isCurrentRouteTrusted = () => true;
+      page.Aether.applyStateDelta({
+        operations: [
+          titleCommand('title_trusted', 'Checkout'),
+          titleCommand('title_untrusted', 'Spoofed'),
+        ],
+      });
+      win.Aether.runCommandsRef('title_trusted');
+      await page.settle();
+      expect(doc.title).toBe('Checkout');
+
+      win.Aether.isCurrentRouteTrusted = () => false;
+      win.Aether.runCommandsRef('title_untrusted');
+      await page.settle();
+      expect(doc.title).toBe('Checkout');
+    } finally {
+      win.Aether.isCurrentRouteTrusted = wasTrusted;
+      doc.title = wasTitle;
+    }
+  });
+
   it('rejects command_key delta operations on untrusted routes', async () => {
     const win = page.window as any;
     resetState(page, {pwned: false});

@@ -1277,12 +1277,15 @@ pub(in crate::html) fn extract_single_command_js_inner(
         let p = cmd.set_metadata_params();
         if p.has_title_expr() {
             Some(format!(
-                "document.title = String(({}) ?? '')",
+                "(window.Aether?.isCurrentRouteTrusted?.() && (document.title = String(({}) ?? '')))",
                 crate::expr::proto_ast_to_js_body(&p.title_expr())
             ))
         } else {
             let title = p.title().to_str().unwrap_or("");
-            Some(format!("document.title = {}", crate::js::quote(&title)))
+            Some(format!(
+                "(window.Aether?.isCurrentRouteTrusted?.() && (document.title = {}))",
+                crate::js::quote(&title)
+            ))
         }
     } else if t == layout_rust_proto::CommandType::Haptic {
         let p = cmd.haptic_params();
