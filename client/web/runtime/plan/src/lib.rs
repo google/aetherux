@@ -140,7 +140,10 @@ impl Manifest {
             }
             for o in &p.optional {
                 if self.rank(o).is_none() {
-                    return Err(format!("plugin manifest: {:?} lists unknown optional {o:?}", p.name));
+                    return Err(format!(
+                        "plugin manifest: {:?} lists unknown optional {o:?}",
+                        p.name
+                    ));
                 }
             }
             if p.dev && !p.can(Load::Bundle) {
@@ -261,6 +264,9 @@ pub struct Plan {
     pub head: BTreeMap<String, PluginDetails>,
     /// Plugins present without being enabled in `web.plugins`, with why.
     pub auto_added: BTreeMap<String, String>,
+    /// Whether every route of the app is trusted (`sandbox.trusted_routes` has `"*"`).
+    #[serde(default)]
+    pub all_routes_trusted: bool,
 }
 
 impl Plan {
@@ -285,7 +291,12 @@ pub struct PlanError {
 impl fmt::Display for PlanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let n = self.problems.len();
-        write!(f, "{}: {n} web runtime plugin problem{}:", self.config, if n == 1 { "" } else { "s" })?;
+        write!(
+            f,
+            "{}: {n} web runtime plugin problem{}:",
+            self.config,
+            if n == 1 { "" } else { "s" }
+        )?;
         for p in &self.problems {
             write!(f, "\n  - {p}")?;
         }
@@ -478,9 +489,8 @@ pub fn resolve(
         None | Some(serde_json::Value::Null) => None,
         Some(serde_json::Value::Object(obj)) => Some(obj),
         Some(other) => {
-            problems.push(format!(
-                "web.plugins: expected an object of plugin settings; got {other}"
-            ));
+            problems
+                .push(format!("web.plugins: expected an object of plugin settings; got {other}"));
             None
         }
     };
@@ -518,7 +528,9 @@ pub fn resolve(
             continue;
         };
         if spec.internal {
-            problems.push(format!("{key}: {name:?} is internal to the runtime and can't be configured"));
+            problems.push(format!(
+                "{key}: {name:?} is internal to the runtime and can't be configured"
+            ));
             continue;
         }
         match setting {
@@ -555,7 +567,8 @@ pub fn resolve(
 
     // What the app's settings need.
     let mut needed: Vec<(&str, String)> = Vec::new();
-    if !all_routes_trusted(config) {
+    let trusted_only = all_routes_trusted(config);
+    if !trusted_only {
         needed.push((
             "sandbox",
             "the app has untrusted routes (not every route is in `sandbox.trusted_routes`)"
@@ -657,7 +670,7 @@ pub fn resolve(
             Load::Lazy => lazy.push(spec.name.clone()),
         }
     }
-    Ok(Plan { mode, bundled, lazy, head, auto_added })
+    Ok(Plan { mode, bundled, lazy, head, auto_added, all_routes_trusted: trusted_only })
 }
 
 /// What a page uses but the plan leaves out: one message per missing plugin.
@@ -697,7 +710,9 @@ pub fn entry_source(plan: &Plan, src_dir: &std::path::Path, entry_dir: &std::pat
     for name in &plan.bundled {
         let path = rel(src_dir.join("plugins").join(format!("{name}.ts")));
         match manifest().get(name).and_then(|s| s.init.as_deref()) {
-            Some(init) => out.push_str(&format!("import {{ {init} }} from \"{path}\";\n{init}();\n")),
+            Some(init) => {
+                out.push_str(&format!("import {{ {init} }} from \"{path}\";\n{init}();\n"))
+            }
             None => out.push_str(&format!("import \"{path}\";\n")),
         }
     }

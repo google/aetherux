@@ -90,13 +90,13 @@ exports_files([
 _BUILD_MODES = {
     "": {
         "dist": "dist",
-        "flags": "--define:IS_DEV=true",
+        "flags": "--define:IS_DEV=true --define:ALL_ROUTES_TRUSTED=false",
         "is_prod": "false",
         "mode": "development",
     },
     "_prod": {
         "dist": "dist_prod",
-        "flags": "--drop:console --drop:debugger --define:IS_DEV=false",
+        "flags": "--drop:console --drop:debugger --define:IS_DEV=false --define:ALL_ROUTES_TRUSTED=false",
         "is_prod": "true",
         "mode": "production",
     },
