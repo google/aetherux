@@ -2685,4 +2685,65 @@ describeDom('StateWriteSource trust-gate enforcement (STATE_SEMANTICS.md §5)', 
       p.close();
     }
   });
+
+  it('isolates Aether.storage, Aether.session, read/write, and clearStorage/clearSession on untrusted routes', () => {
+    const p = bootPage(false);
+    try {
+      expect(p.Aether.isCurrentRouteTrusted()).toBe(false);
+      p.window.localStorage.setItem('storage.hostSecret', JSON.stringify('host-ls'));
+      p.window.sessionStorage.setItem(
+        'session.hostToken',
+        JSON.stringify('host-ss'),
+      );
+      p.Aether._liveState['storage.hostSecret'] = 'host-ls';
+      p.Aether._liveState['session.hostToken'] = 'host-ss';
+
+      expect(p.Aether.storage.hostSecret).toBeUndefined();
+      expect(p.Aether.session.hostToken).toBeUndefined();
+      expect('hostSecret' in p.Aether.storage).toBeFalse();
+      expect(Object.keys(p.Aether.storage)).toEqual([]);
+      expect(p.Aether.read('storage.hostSecret')).toBeUndefined();
+      expect(p.Aether.read('session.hostToken')).toBeUndefined();
+      expect(p.Aether.applyStorageState()).toEqual({});
+      expect(p.Aether.getStorageDelta()).toEqual({});
+
+      p.Aether.storage.hostSecret = 'guest-pref';
+      p.Aether.write('session.hostToken', 'guest-tok');
+
+      expect(JSON.parse(p.window.localStorage.getItem('storage.hostSecret')!)).toBe(
+        'host-ls',
+      );
+      expect(JSON.parse(p.window.sessionStorage.getItem('session.hostToken')!)).toBe(
+        'host-ss',
+      );
+      expect(p.Aether._liveState['storage.hostSecret']).toBe('host-ls');
+      expect(p.Aether._liveState['session.hostToken']).toBe('host-ss');
+      expect(p.Aether._liveState['sandbox.storage.hostSecret']).toBe('guest-pref');
+      expect(p.Aether._liveState['sandbox.session.hostToken']).toBe('guest-tok');
+      expect(p.Aether.storage.hostSecret).toBe('guest-pref');
+      expect(p.Aether.read('storage.hostSecret')).toBe('guest-pref');
+      expect(p.Aether.read('session.hostToken')).toBe('guest-tok');
+      expect('hostSecret' in p.Aether.storage).toBeTrue();
+      expect(Object.keys(p.Aether.storage)).toEqual(['storage.hostSecret']);
+
+      p.Aether.storage.hostSecret = null;
+      expect(p.Aether.storage.hostSecret).toBeUndefined();
+      expect('hostSecret' in p.Aether.storage).toBeFalse();
+      expect(Object.keys(p.Aether.storage)).toEqual([]);
+      expect(p.Aether.storage.hostSecret = 'guest-pref').toBe('guest-pref');
+
+      p.Aether.clearStorage();
+      p.Aether.clearSession();
+      expect(p.Aether.storage.hostSecret).toBeUndefined();
+      expect(p.Aether.session.hostToken).toBeUndefined();
+      expect(p.window.localStorage.getItem('storage.hostSecret')).toBe('"host-ls"');
+      expect(p.window.sessionStorage.getItem('session.hostToken')).toBe(
+        '"host-ss"',
+      );
+      expect(p.Aether._liveState['storage.hostSecret']).toBe('host-ls');
+      expect(p.Aether._liveState['session.hostToken']).toBe('host-ss');
+    } finally {
+      p.close();
+    }
+  });
 });
