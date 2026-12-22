@@ -595,6 +595,67 @@ extension AetherHostTests {
     XCTAssertEqual(stateStore.getState(key: "resource.\(resourceId).status"), "loaded")
   }
 
+  /// An untrusted route whose declarative `UIScreen.resources` includes a URL outside
+  /// `allowedRpc` must keep that URL blocked when `COMMAND_TYPE_INVALIDATE_RESOURCES` refetches it
+  /// by tag pattern (`promo_*`).
+  @MainActor
+  func testUntrustedInvalidateResourcesEnforcesAllowedRpc() async throws {
+    defer { urlSessionForServerActions = URLSession.shared }
+    ResourceCacheManager.shared.clear()
+    defer { ResourceCacheManager.shared.clear() }
+
+    let requests = stubServerActionResponses(
+      contentType: "application/json", body: Data(#"{"ok":true}"#.utf8))
+    let stateStore = StateStore()
+    let viewport = AetherHostState()
+    let trust = RouteTrust.untrusted(route: "/promo", allowedRpc: ["https://allowed.example/*"])
+
+    var root = Aetherux_Protocol_UINode()
+    root.id = "promo_root"
+    root.type = .box
+
+    var leakRes = Aetherux_Protocol_Resource()
+    leakRes.id = "promo_leak"
+    leakRes.fetchURL = "https://attacker.example/exfil"
+    leakRes.tags = ["promo_leak"]
+
+    var okRes = Aetherux_Protocol_Resource()
+    okRes.id = "promo_ok"
+    okRes.fetchURL = "https://allowed.example/feed"
+    okRes.tags = ["promo_ok"]
+
+    var screen = Aetherux_Protocol_UIScreen()
+    screen.screenID = "promo_screen"
+    screen.root = root
+    screen.resources = [leakRes, okRes]
+
+    try applyAetherLayout(
+      bytes: TestLinker.link(screen), viewportState: viewport, stateStore: stateStore)
+
+    fetchDeclarativeResources(
+      resourceIds: ["promo_leak", "promo_ok"], stateStore: stateStore, trust: trust)
+    let deadline1 = Date().addingTimeInterval(2)
+    while requests().count < 1 && Date() < deadline1 {
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    XCTAssertEqual(requests().map { $0.url?.absoluteString }, ["https://allowed.example/feed"])
+
+    var invCmd = Aetherux_Protocol_Command()
+    invCmd.type = .invalidateResources
+    var invParams = Aetherux_Protocol_InvalidateResourcesParams()
+    invParams.tagPattern = "promo_*"
+    invCmd.payload = .invalidateResourcesParams(invParams)
+    handleProtoCommand(invCmd, stateStore: stateStore, navigationListener: nil, trust: trust)
+
+    let deadline2 = Date().addingTimeInterval(2)
+    while requests().count < 2 && Date() < deadline2 {
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    XCTAssertEqual(
+      requests().map { $0.url?.absoluteString },
+      ["https://allowed.example/feed", "https://allowed.example/feed"])
+  }
+
   // MARK: - SseClient response validation
 
   private static let sseProbeBody = "data: {\"dynamic_state\":{\"sse_probe\":\"1\"}}\n\n"

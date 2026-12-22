@@ -610,6 +610,17 @@ internal fun inPageBackTarget(
  * gate. A body the core cannot decode (non-UTF-8 text, or protobuf without a `StateDelta`) fails
  * like an HTTP error: `status = "error"`, nothing cached.
  */
+private fun isResourceRpcAllowed(
+  url: String,
+  targetUrl: String?,
+  trusted: Boolean,
+  isGuest: Boolean,
+  viewportState: AetherHostState?,
+  stateStore: StateStore,
+): Boolean =
+  if (!isGuest && viewportState == null) trusted
+  else McpAppGuestRegistry.isOutboundRpcAllowed(url, targetUrl, viewportState, stateStore)
+
 internal fun executeFetchResource(
   resourceId: String,
   url: String,
@@ -623,12 +634,12 @@ internal fun executeFetchResource(
   onSuccess: (() -> Unit)? = null,
   onError: (() -> Unit)? = null,
   configuredBaseUrl: String? = null,
-  inSession: Boolean = false,
+  viewportState: AetherHostState? = null,
 ) {
   if (resourceId.isEmpty()) return
-  val baseUrl = configuredBaseUrl?.ifEmpty { null }
+  val baseUrl = (configuredBaseUrl ?: viewportState?.serverBaseUrl)?.ifEmpty { null }
   val isGuest = McpAppGuestRegistry.isGuest(stateStore)
-  val isolatedSession = inSession || isGuest
+  val isolatedSession = isGuest || viewportState?.sessionOrigin != null
   stateStore.setState("resource.$resourceId.url", url)
   stateStore.setState("resource.$resourceId.forceRefetch", forceRefetch.toString())
   if (!isolatedSession) {
@@ -690,37 +701,28 @@ internal fun executeFetchResource(
   scope.launch(kotlinx.coroutines.Dispatchers.IO) {
     var succeeded = false
     var errorMsg = ""
+    suspend fun fail(msg: String) {
+      stateStore.setResourceError(resourceId, msg)
+      withContext(kotlinx.coroutines.Dispatchers.Main) {
+        finishError(msg)
+        onStateChanged?.invoke()
+      }
+    }
     try {
       val targetUrl = RuntimeEnv.resolve(url, baseUrl)
       if (targetUrl == null) {
-        // Used to `return@launch`, leaving the resource in `loading` forever.
         Log.w("No Aether server base URL is configured for resource $resourceId")
-        errorMsg = INVALID_URL_MESSAGE
-        stateStore.setResourceError(resourceId, errorMsg)
-        withContext(kotlinx.coroutines.Dispatchers.Main) {
-          finishError(errorMsg)
-          onStateChanged?.invoke()
-        }
+        fail(INVALID_URL_MESSAGE)
         return@launch
       }
-      if (isGuest && !McpAppGuestRegistry.isOutboundRpcAllowed(url, targetUrl, null, stateStore)) {
-        Log.w("MCP App guest blocked from a non-allowlisted resource fetch")
-        errorMsg = "Blocked by connectDomains"
-        stateStore.setResourceError(resourceId, errorMsg)
-        withContext(kotlinx.coroutines.Dispatchers.Main) {
-          finishError(errorMsg)
-          onStateChanged?.invoke()
-        }
+      if (!isResourceRpcAllowed(url, targetUrl, trusted, isGuest, viewportState, stateStore)) {
+        Log.w("Blocked resource fetch for '$resourceId'")
+        fail(if (isGuest) "Blocked by connectDomains" else "Blocked by allowedRpc")
         return@launch
       }
       if (isInsecureUntrustedRequest(targetUrl, trusted && !isGuest)) {
         Log.w("Untrusted route blocked from a plain-http resource fetch")
-        errorMsg = INSECURE_URL_MESSAGE
-        stateStore.setResourceError(resourceId, errorMsg)
-        withContext(kotlinx.coroutines.Dispatchers.Main) {
-          finishError(errorMsg)
-          onStateChanged?.invoke()
-        }
+        fail(INSECURE_URL_MESSAGE)
         return@launch
       }
       val connection =
@@ -800,8 +802,8 @@ internal fun fetchDeclarativeResources(
   if (resourceIds.isEmpty()) return
   // Fail closed like FETCH_RESOURCE: with no viewport to vouch for the route, it is untrusted.
   val isTrusted = viewportState?.isTrusted ?: false
-  val inSession = viewportState?.sessionOrigin != null
-  val isolatedSession = inSession || McpAppGuestRegistry.isGuest(stateStore)
+  val isGuest = McpAppGuestRegistry.isGuest(stateStore)
+  val isolatedSession = isGuest || viewportState?.sessionOrigin != null
   val configuredBaseUrl = viewportState?.serverBaseUrl?.ifEmpty { null }
   for (resId in resourceIds) {
     val url = stateStore.resolveRegisteredResourceUrl(resId) ?: ""
@@ -846,8 +848,7 @@ internal fun fetchDeclarativeResources(
       scope = scope,
       trusted = isTrusted,
       onStateChanged = onStateChanged,
-      configuredBaseUrl = configuredBaseUrl,
-      inSession = inSession,
+      viewportState = viewportState,
     )
   }
 }
@@ -866,7 +867,7 @@ internal fun executeInvalidateResources(
   currentRoute: String = "",
   onStateChanged: (() -> Unit)? = null,
   configuredBaseUrl: String? = null,
-  inSession: Boolean = false,
+  viewportState: AetherHostState? = null,
 ) {
   if (tagPattern.isEmpty()) return
   if (!trusted && !isUntrustedInvalidationAllowed(tagPattern, currentRoute)) {
@@ -874,7 +875,8 @@ internal fun executeInvalidateResources(
     Log.v { "Blocked invalidation '$tagPattern' on route '$currentRoute'" }
     return
   }
-  val isolatedSession = inSession || McpAppGuestRegistry.isGuest(stateStore)
+  val isGuest = McpAppGuestRegistry.isGuest(stateStore)
+  val isolatedSession = isGuest || viewportState?.sessionOrigin != null
   // The same records as iOS and web.
   stateStore.setState("sys.resources.invalidated", tagPattern)
   stateStore.setState("resource.invalidated.$tagPattern", System.currentTimeMillis().toString())
@@ -896,6 +898,10 @@ internal fun executeInvalidateResources(
         ?: stateStore.getState("resource.$resId.url")
         ?: stateStore.resolveRegisteredResourceUrl(resId)
         ?: ""
+    if (url.isNotEmpty() && !isResourceRpcAllowed(url, null, trusted, isGuest, viewportState, stateStore)) {
+      Log.w("INVALIDATE_RESOURCES refetch '$resId' blocked: not on allowlist.")
+      continue
+    }
     if (!isolatedSession) {
       ResourceCacheManager.evict(resId)
     }
@@ -909,7 +915,7 @@ internal fun executeInvalidateResources(
         trusted = trusted,
         onStateChanged = onStateChanged,
         configuredBaseUrl = configuredBaseUrl,
-        inSession = inSession,
+        viewportState = viewportState,
       )
     }
   }
@@ -1022,9 +1028,8 @@ internal fun triggerRoutePrefetch(
 ) {
   if (targetUrl.isEmpty()) return
   val isTrusted = viewportState?.isTrusted ?: false
-  val inSession = viewportState?.sessionOrigin != null
   val isGuest = McpAppGuestRegistry.isGuest(stateStore)
-  val isolatedSession = inSession || isGuest
+  val isolatedSession = isGuest || viewportState?.sessionOrigin != null
   val configuredBaseUrl = viewportState?.serverBaseUrl?.ifEmpty { null }
   stateStore.setState("prefetch.route.$targetUrl", "true")
   scope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -3112,8 +3117,8 @@ private fun dispatchProtoCommand(
     CommandType.COMMAND_TYPE_FETCH_RESOURCE -> {
       if (!cmd.hasFetchResourceParams()) return
       val frp = cmd.fetchResourceParams
-      val inSession = viewportState?.sessionOrigin != null
-      val isolatedSession = inSession || McpAppGuestRegistry.isGuest(stateStore)
+      val isGuest = McpAppGuestRegistry.isGuest(stateStore)
+      val isolatedSession = isGuest || viewportState?.sessionOrigin != null
       val rawUrl =
         if (frp.urlExpr != null && frp.urlExpr.rawBytes.isNotEmpty()) {
           evaluateExprAst(frp.urlExpr, stateStore, engine, viewportState, rowScope)
@@ -3173,8 +3178,7 @@ private fun dispatchProtoCommand(
         onSuccess =
           if (frp.onSuccessList.isNotEmpty()) ({ runSubCommands(frp.onSuccessList) }) else null,
         onError = if (frp.onErrorList.isNotEmpty()) ({ runSubCommands(frp.onErrorList) }) else null,
-        configuredBaseUrl = viewportState?.serverBaseUrl?.ifEmpty { null },
-        inSession = inSession,
+        viewportState = viewportState,
       )
     }
     CommandType.COMMAND_TYPE_INVALIDATE_RESOURCES -> {
@@ -3193,8 +3197,7 @@ private fun dispatchProtoCommand(
         trusted = isTrusted,
         currentRoute = viewportState?.currentRoute ?: "",
         onStateChanged = onStateChanged,
-        configuredBaseUrl = viewportState?.serverBaseUrl?.ifEmpty { null },
-        inSession = viewportState?.sessionOrigin != null,
+        viewportState = viewportState,
       )
     }
     CommandType.COMMAND_TYPE_FOCUS_NODE -> {

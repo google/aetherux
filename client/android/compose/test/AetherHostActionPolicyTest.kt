@@ -1347,6 +1347,114 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
     }
   }
 
+  /**
+   * An untrusted route whose declarative `UIScreen.resources` includes a URL excluded by
+   * `allowedRpc` must keep that URL blocked when `COMMAND_TYPE_INVALIDATE_RESOURCES` refetches it
+   * by tag pattern (`promo_*`).
+   */
+  @Test
+  fun untrustedInvalidateResourcesEnforcesAllowedRpc() {
+    val prevFactory = urlConnectionFactory
+    val requested = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    class RecordingConn(url: java.net.URL) : java.net.HttpURLConnection(url) {
+      private var recorded = false
+
+      override fun connect() {}
+
+      override fun disconnect() {}
+
+      override fun usingProxy() = false
+
+      override fun getContentType(): String = "application/json"
+
+      override fun getResponseCode(): Int {
+        if (!recorded) {
+          recorded = true
+          requested.add(url.toString())
+        }
+        return 200
+      }
+
+      override fun getInputStream() =
+        java.io.ByteArrayInputStream("""{"ok":true}""".toByteArray(Charsets.UTF_8))
+    }
+
+    urlConnectionFactory = { url -> RecordingConn(url) }
+    val store = StateStore()
+    val untrustedVp =
+      trustedViewportState().apply {
+        isTrusted = false
+        currentRoute = "/promo"
+        allowedRpc = listOf("https://allowed.example/*")
+      }
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    fun awaitUntil(condition: () -> Boolean) {
+      val deadline = System.currentTimeMillis() + 5_000
+      while (!condition() && System.currentTimeMillis() < deadline) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(20)
+      }
+      assertThat(condition()).isTrue()
+    }
+
+    try {
+      com.google.aetherux.render.ResourceCacheManager.clear()
+      val screen =
+        com.google.aetherux.protocol.UIScreen.newBuilder()
+          .setScreenId("promo_screen")
+          .setRoot(
+            com.google.aetherux.protocol.UINode.newBuilder()
+              .setId("promo_root")
+              .setType(com.google.aetherux.protocol.NodeType.NODE_TYPE_BOX)
+              .build()
+          )
+          .addResources(
+            com.google.aetherux.protocol.Resource.newBuilder()
+              .setId("promo_leak")
+              .setFetchUrl("https://attacker.example/exfil")
+              .addTags("promo_leak")
+              .build()
+          )
+          .addResources(
+            com.google.aetherux.protocol.Resource.newBuilder()
+              .setId("promo_ok")
+              .setFetchUrl("https://allowed.example/feed")
+              .addTags("promo_ok")
+              .build()
+          )
+          .build()
+      com.google.aetherux.render.applySerializedLayout(TestLinker.linked(screen), untrustedVp, store)
+
+      com.google.aetherux.render.fetchDeclarativeResources(
+        listOf("promo_leak", "promo_ok"),
+        store,
+        untrustedVp,
+        scope,
+      )
+      awaitUntil { requested.size == 1 && store.getState("promo_ok") != null }
+      assertThat(requested).containsExactly("https://allowed.example/feed")
+
+      val invCmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_INVALIDATE_RESOURCES) {
+          it.setInvalidateResourcesParams(
+            com.google.aetherux.protocol.InvalidateResourcesParams.newBuilder()
+              .setTagPattern("promo_*")
+          )
+        }
+      handleProtoCommand(invCmd, store, scope, viewportState = untrustedVp)
+      awaitUntil { requested.size == 2 }
+      assertThat(requested)
+        .containsExactly("https://allowed.example/feed", "https://allowed.example/feed")
+    } finally {
+      scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+      com.google.aetherux.render.ResourceCacheManager.clear()
+      urlConnectionFactory = prevFactory
+      untrustedVp.close()
+      store.close()
+    }
+  }
+
   @Test
   fun testSimpleCanvasDrawing() {
     val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
