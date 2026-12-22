@@ -64,7 +64,8 @@ fn options(out: &Path) -> BuildOptions {
 }
 
 fn tmp(name: &str) -> PathBuf {
-    let dir = std::env::var("TEST_TMPDIR").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
+    let dir =
+        std::env::var("TEST_TMPDIR").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
     let d = dir.join(name);
     let _ = std::fs::remove_dir_all(&d);
     d
@@ -187,10 +188,16 @@ fn lazy_chunks_and_the_sandbox_runner_are_built_and_hashed_into_the_head() {
         assert_eq!(built.head[name].hash.as_deref(), Some(chunk.hash.as_str()));
     }
     // A rebuild with a different plan removes the files it no longer ships.
-    let core = resolve(&serde_json::json!({"sandbox": {"trusted_routes": ["*"]}}), Mode::Production, "t").unwrap();
+    let core =
+        resolve(&serde_json::json!({"sandbox": {"trusted_routes": ["*"]}}), Mode::Production, "t")
+            .unwrap();
     let rebuilt = build(&core, &options(&out)).unwrap();
     assert!(rebuilt.chunks.is_empty() && rebuilt.sandbox_runner.is_none());
     assert!(!out.join(&built.chunks["canvas2d"].file).exists());
     assert!(!out.join(&runner.file).exists());
     assert!(!out.join(&built.runtime.file).exists() || built.runtime.file == rebuilt.runtime.file);
+    assert!(core.all_routes_trusted);
+    assert!(!plan.all_routes_trusted);
+    let rebuilt_code = std::fs::read_to_string(out.join(&rebuilt.runtime.file)).unwrap();
+    assert!(!rebuilt_code.contains("ALL_ROUTES_TRUSTED"));
 }

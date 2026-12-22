@@ -244,23 +244,27 @@ function buildSandboxAetherContext(stateSnapshot) {
     back: () => postHostRpc('NAVIGATE', {target: -1}),
     forward: () => postHostRpc('NAVIGATE', {target: 1}),
   };
+  const stripStatePrefix = (p) => (p.startsWith('state.') ? p.slice(6) : p);
+  const isStorageKey = (p) =>
+    typeof p === 'string' && /^(?:state\.)?(?:storage|session)(?:\.|$)/.test(p);
+  const scopedStorageKey = (p) =>
+    isStorageKey(p) ? 'sandbox.' + stripStatePrefix(p) : p;
   const stateProxy = new Proxy(stateSnapshot, {
     get(t, p) {
-      if (
-        typeof p === 'string' &&
-        (p.startsWith('storage.') || p.startsWith('session.'))
-      ) {
-        const sk = 'sandbox.' + p;
-        if (sk in t) return t[sk];
-      }
-      return t[p];
+      return t[scopedStorageKey(p)];
+    },
+    has(t, p) {
+      return scopedStorageKey(p) in t;
+    },
+    ownKeys(t) {
+      return Reflect.ownKeys(t).filter((p) => !isStorageKey(p));
+    },
+    getOwnPropertyDescriptor(t, p) {
+      return Reflect.getOwnPropertyDescriptor(t, scopedStorageKey(p));
     },
     set(t, p, v) {
       if (typeof p === 'string') {
-        const tk =
-          p.startsWith('storage.') || p.startsWith('session.')
-            ? 'sandbox.' + p
-            : p;
+        const tk = scopedStorageKey(p);
         t[tk] = v;
         postHostRpc('STATE_MUTATE', {key: tk, value: v});
         return true;

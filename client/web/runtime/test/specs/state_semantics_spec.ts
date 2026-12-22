@@ -2850,4 +2850,116 @@ describeDom('StateWriteSource trust-gate enforcement (STATE_SEMANTICS.md §5)', 
       p.close();
     }
   });
+
+  it('purges host storage/session and redirects flat Aether.state/read reads after trusted -> untrusted SPA navigation', async () => {
+    const p = bootPage(true);
+    const origFetch = p.Aether.fetch;
+    try {
+      p.window.localStorage.setItem(
+        'storage.hostSecret',
+        JSON.stringify('host-ls-val'),
+      );
+      p.window.sessionStorage.setItem(
+        'session.hostToken',
+        JSON.stringify('host-ss-val'),
+      );
+      expect(p.Aether.isCurrentRouteTrusted()).toBe(true);
+      p.Aether.applyStorageState();
+      expect(p.Aether._liveState['storage.hostSecret']).toBe('host-ls-val');
+      expect(p.Aether._liveState['session.hostToken']).toBe('host-ss-val');
+      expect(p.Aether.state['storage.hostSecret']).toBe('host-ls-val');
+
+      const untrustedHtml =
+        '<!DOCTYPE html><html><head><title>Untrusted</title></head><body>' +
+        '<div id="ae-root" class="aether-screen" ae-route="/untrusted" ae-trusted="false">' +
+        '<p>Untrusted</p>' +
+        '</div>' +
+        '<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":false}</script>' +
+        '<script id="__AE_STATE__" type="application/json">{"routeVar":"ok","storage.injected":"evil","state.storage.injected2":"evil2"}</script>' +
+        '</body></html>';
+      const trustedHtml =
+        '<!DOCTYPE html><html><head><title>Trusted</title></head><body>' +
+        '<div id="ae-root" class="aether-screen" ae-route="/trusted" ae-trusted="true">' +
+        '<p>Trusted</p>' +
+        '</div>' +
+        '<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":true}</script>' +
+        '<script id="__AE_STATE__" type="application/json">{"routeVar":"trusted"}</script>' +
+        '</body></html>';
+      let nextHtml = untrustedHtml;
+      let nextRoute = '/untrusted';
+      let nextTrust = '0';
+      p.Aether.fetch = async () => {
+        const headers: Record<string, string> = {
+          'content-type': 'text/html; charset=utf-8',
+          'x-aether-trust': nextTrust,
+          'x-aether-route': nextRoute,
+        };
+        return {
+          ok: true,
+          status: 200,
+          type: 'basic',
+          url: '',
+          headers: {get: (k: string) => headers[k.toLowerCase()] ?? null},
+          text: async () => nextHtml,
+        } as any;
+      };
+
+      await p.window.AetherPlugins.spa.navigate('/untrusted');
+      await p.settle();
+
+      expect(p.Aether.isCurrentRouteTrusted()).toBe(false);
+      // Host storage/session keys must be purged from _liveState on untrusted nav,
+      // while untrusted __AE_STATE__ storage.* entries are sandboxed by
+      // post-assign gating and purged before any untrusted -> trusted return.
+      expect('storage.hostSecret' in p.Aether._liveState).toBeFalse();
+      expect('session.hostToken' in p.Aether._liveState).toBeFalse();
+      expect(p.Aether._liveState['sandbox.storage.injected']).toBe('evil');
+      expect(p.Aether._liveState['sandbox.storage.injected2']).toBe('evil2');
+      expect(p.Aether.state['storage.injected']).toBe('evil');
+      expect(p.Aether.state['state.storage.injected2']).toBe('evil2');
+      expect(p.Aether.read('storage.injected')).toBe('evil');
+
+      // Even if a host storage/session entry is present in _liveState, flat
+      // Aether.state / Aether.read / SSR fallbacks must redirect to sandbox.*.
+      p.Aether._liveState['storage.hostSecret'] = 'stale-host-ls';
+      p.Aether._liveState['session.hostToken'] = 'stale-host-ss';
+      const ssrFallback =
+        p.Aether?.storage?.hostSecret ??
+        p.Aether.state?.['storage.hostSecret'] ??
+        null;
+      expect(ssrFallback).toBeNull();
+      expect(p.Aether.state['storage.hostSecret']).toBeUndefined();
+      expect(p.Aether.state['state.storage.hostSecret']).toBeUndefined();
+      expect(p.Aether.state['session.hostToken']).toBeUndefined();
+      expect('storage.hostSecret' in p.Aether.state).toBeFalse();
+      expect('session.hostToken' in p.Aether.state).toBeFalse();
+      expect(Object.keys(p.Aether.state)).not.toContain('storage.hostSecret');
+      expect(p.Aether.read('storage.hostSecret')).toBeUndefined();
+      expect(p.Aether.read('state.storage.hostSecret')).toBeUndefined();
+      expect(p.Aether.read('session.hostToken')).toBeUndefined();
+
+      p.Aether.state['storage.hostSecret'] = 'guest-ls';
+      expect(p.Aether._liveState['storage.hostSecret']).toBe('stale-host-ls');
+      expect(p.Aether._liveState['sandbox.storage.hostSecret']).toBe('guest-ls');
+      expect(p.Aether.state['storage.hostSecret']).toBe('guest-ls');
+      expect(p.Aether.read('storage.hostSecret')).toBe('guest-ls');
+
+      // Navigating untrusted -> trusted drops untrusted storage.*/sandbox.*
+      // entries and rehydrates genuine host storage/session state.
+      nextHtml = trustedHtml;
+      nextRoute = '/trusted';
+      nextTrust = '1';
+      await p.window.AetherPlugins.spa.navigate('/trusted');
+      await p.settle();
+      expect(p.Aether.isCurrentRouteTrusted()).toBe(true);
+      expect('storage.injected' in p.Aether._liveState).toBeFalse();
+      expect('state.storage.injected2' in p.Aether._liveState).toBeFalse();
+      expect('sandbox.storage.hostSecret' in p.Aether._liveState).toBeFalse();
+      expect(p.Aether.state['storage.hostSecret']).toBe('host-ls-val');
+      expect(p.Aether.state['session.hostToken']).toBe('host-ss-val');
+    } finally {
+      p.Aether.fetch = origFetch;
+      p.close();
+    }
+  });
 });

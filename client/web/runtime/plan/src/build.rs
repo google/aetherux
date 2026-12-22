@@ -219,10 +219,16 @@ pub fn gzip_size(bytes: &[u8]) -> u64 {
     gzip(bytes).len() as u64
 }
 
-fn write_file(opts: &BuildOptions, mode: Mode, rel: &str, code: &[u8]) -> Result<BuiltFile, String> {
+fn write_file(
+    opts: &BuildOptions,
+    mode: Mode,
+    rel: &str,
+    code: &[u8],
+) -> Result<BuiltFile, String> {
     let path = opts.out_dir.join(rel);
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
     std::fs::write(&path, code).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     let gz_bytes = if mode == Mode::Production {
@@ -234,12 +240,7 @@ fn write_file(opts: &BuildOptions, mode: Mode, rel: &str, code: &[u8]) -> Result
     } else {
         None
     };
-    Ok(BuiltFile {
-        file: rel.to_string(),
-        hash: String::new(),
-        bytes: code.len() as u64,
-        gz_bytes,
-    })
+    Ok(BuiltFile { file: rel.to_string(), hash: String::new(), bytes: code.len() as u64, gz_bytes })
 }
 
 fn hashed(name: &str, code: &[u8]) -> (String, String) {
@@ -307,7 +308,8 @@ pub fn build(plan: &Plan, opts: &BuildOptions) -> Result<BuiltRuntime, String> {
     let json = serde_json::to_string_pretty(&built).map_err(|e| e.to_string())?;
     let path = opts.out_dir.join(RUNTIME_MANIFEST);
     let tmp = opts.out_dir.join(format!(".{RUNTIME_MANIFEST}.tmp"));
-    std::fs::write(&tmp, json + "\n").map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+    std::fs::write(&tmp, json + "\n")
+        .map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, &path).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     let keep: BTreeSet<String> = built.files().into_iter().map(str::to_string).collect();
     remove_stale(opts, &keep);
@@ -322,10 +324,18 @@ fn build_in(
 ) -> Result<BuiltRuntime, String> {
     let src = std::path::absolute(&opts.runtime_src).unwrap_or_else(|_| opts.runtime_src.clone());
     if !src.join("aether.ts").is_file() {
-        return Err(format!("{} has no aether.ts (pass the runtime's src directory)", src.display()));
+        return Err(format!(
+            "{} has no aether.ts (pass the runtime's src directory)",
+            src.display()
+        ));
     }
     let base = opts.scripts_base.trim_end_matches('/').to_string();
-    let flags: Vec<String> = mode_flags(plan.mode).iter().map(|s| s.to_string()).collect();
+    let mut flags: Vec<String> = mode_flags(plan.mode).iter().map(|s| s.to_string()).collect();
+    let all_trusted = plan.mode == crate::Mode::Production
+        && plan.all_routes_trusted
+        && !opts.all_lazy_chunks
+        && !plan.has("sandbox");
+    flags.push(format!("--define:ALL_ROUTES_TRUSTED={all_trusted}"));
 
     // The sandbox runner, when the app can load the sandbox.
     let mut runner_define = Vec::new();
@@ -334,7 +344,8 @@ fn build_in(
     if wants_sandbox {
         let mut args = vec!["--format=iife".to_string()];
         args.extend(flags.iter().cloned());
-        let built = esbuild(opts, &src.join("sandbox_runner.ts"), &args, scratch, "sandbox_runner")?;
+        let built =
+            esbuild(opts, &src.join("sandbox_runner.ts"), &args, scratch, "sandbox_runner")?;
         let (file, hash) = hashed("sandbox_runner", &built.code);
         runner_define.push(format!("--define:SANDBOX_RUNNER_URL=\"{base}/{file}\""));
         let mut f = write_file(opts, plan.mode, &file, &built.code)?;

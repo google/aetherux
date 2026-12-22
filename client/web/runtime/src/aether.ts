@@ -21,7 +21,7 @@ import {
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-declare const IS_DEV: boolean;
+declare const IS_DEV: boolean, ALL_ROUTES_TRUSTED: boolean;
 
 /**
  * An untrusted route's script handler as its route script names it: the id
@@ -80,14 +80,10 @@ function isSandboxMarker(v: any): v is SandboxMarker {
   const microStateProxy: Record<string, any> = new Proxy(liveState, {
     get(target, prop: string | symbol) {
       if (typeof prop === 'symbol') return (target as any)[prop];
-      const propStr = String(prop);
-      const cleanKey = stripStatePrefix(propStr);
-      const val =
-        target[cleanKey] !== undefined ? target[cleanKey] : target[propStr];
-      if (cleanKey === 'sys' && val && typeof val === 'object') {
-        return isCurrentRouteTrusted() ? val : {...val};
-      }
-      return val;
+      const propStr = String(prop), cleanKey = stripStatePrefix(propStr);
+      const readK = (typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED) ? cleanKey : (!isCurrentRouteTrusted() && gateKey(cleanKey)) || cleanKey;
+      const val = target[readK] !== undefined ? target[readK] : (typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED) || readK === cleanKey ? target[propStr] : undefined;
+      return cleanKey === 'sys' && val && typeof val === 'object' ? (isCurrentRouteTrusted() ? val : {...val}) : val;
     },
     set(target, prop: string | symbol, value: any, receiver: any) {
       if (typeof prop === 'symbol') {
@@ -182,7 +178,8 @@ function isSandboxMarker(v: any): v is SandboxMarker {
   // previous one, written through the state. The storage plugin routes
   // `storage.*` / `session.*` keys to its stores.
   const readKey = (rawKey: string): any => {
-    const key = String(rawKey);
+    const raw = String(rawKey);
+    const key = (typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED) ? raw : (!isCurrentRouteTrusted() && gateKey(raw)) || stripStatePrefix(raw);
     const value = liveState[key];
     if (value === undefined && key.startsWith('sys.'))
       return win.Aether.sys?.[key.slice('sys.'.length)];
@@ -1080,10 +1077,10 @@ function isSandboxMarker(v: any): v is SandboxMarker {
         if (!key) continue;
         if (val === undefined) {
           delete liveState[key];
-          if (key !== rawKey) delete liveState[rawKey];
+          if (key !== rawKey && ((typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED) || key === stripStatePrefix(rawKey))) delete liveState[rawKey];
         } else {
           liveState[key] = val;
-          if (key !== rawKey) liveState[rawKey] = val;
+          if (key !== rawKey && ((typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED) || key === stripStatePrefix(rawKey))) liveState[rawKey] = val;
         }
         // The `system` plugin mirrors these into the document.
         if (key === AE.KEY_SYS_THEME) win.Aether._applyTheme?.(String(val));

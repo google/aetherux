@@ -147,6 +147,33 @@ describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
     expect(Aether._liveState['safe_key']).toBe('ok');
   });
 
+  it('strips storage.*/session.* from sandbox handler snapshots and redirects flat worker reads', async () => {
+    const {Aether} = page;
+    const own = frameWindow();
+    const sent: jasmine.Spy = spyOn(own, 'postMessage');
+    post({type: AE.IPC_SANDBOX_READY}, own);
+    sent.calls.reset();
+
+    Aether._liveState['storage.secret'] = 'host-secret';
+    Aether._liveState['session.token'] = 'host-session';
+    Aether._liveState['sandbox.storage.guest'] = 'guest-val';
+
+    const pending = Aether.callSandboxHandler(
+      'h1',
+      undefined,
+      undefined,
+      undefined,
+    );
+    await page.settle();
+    const msg = sent.calls.allArgs().map((a) => a[0]).find((m) => m?.type === 'CALL_HANDLER');
+    expect(msg).toBeDefined();
+    expect('storage.secret' in msg.state).toBeFalse();
+    expect('session.token' in msg.state).toBeFalse();
+    expect(msg.state['sandbox.storage.guest']).toBe('guest-val');
+    post({reqId: msg.reqId, success: true}, own);
+    await pending;
+  });
+
   it('starts sending only when its own frame says it is ready', () => {
     const own = frameWindow();
     const sent: jasmine.Spy = spyOn(own, 'postMessage');
@@ -266,6 +293,15 @@ describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
   it('forwards nothing to a route that does not derive state', async () => {
     const sent = await loadRoute(frameWindow(), false);
     changeOnPage('count', 5);
+    await page.settle();
+    expect(syncs(sent)).toEqual([]);
+  });
+
+  it('does not forward storage.*/session.* deltas to a route that derives state', async () => {
+    const sent = await loadRoute(frameWindow(), true);
+    changeOnPage('storage.secret', 'host-ls');
+    changeOnPage('session.token', 'host-ss');
+    changeOnPage('sandbox.storage.local', 'sand-val');
     await page.settle();
     expect(syncs(sent)).toEqual([]);
   });

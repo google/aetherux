@@ -55,7 +55,7 @@ _CONFORMANCE_TESTDATA = os.path.join(_PROJECT_ROOT, "conformance", "testdata")
 # Mirrors the `compile_preview_runtime` genrule in client/web/runtime/BUILD.
 _RUNTIME_ESBUILD_FLAGS = [
     "--bundle", "--preserve-symlinks", "--loader:.ts=ts", "--loader:.tsx=tsx",
-    "--minify", "--define:IS_DEV=true", "--target=es2020",
+    "--minify", "--define:IS_DEV=true", "--define:ALL_ROUTES_TRUSTED=false", "--target=es2020",
     "--external:react", "--external:react-dom",
 ]
 _SPEC_ESBUILD_FLAGS = [
