@@ -52,11 +52,11 @@ interface StyleSwitchApi {
   flag(el: Element, attrName: string): void;
 }
 
+const hostWin = (): any => (typeof window !== 'undefined' ? window : null);
+
 /** The `style_switch` plugin, when it is loaded. */
 function styleSwitch(): StyleSwitchApi | undefined {
-  return typeof window !== 'undefined'
-    ? (window as any).AetherPlugins?.style_switch
-    : undefined;
+  return hostWin()?.AetherPlugins?.style_switch;
 }
 
 /** Whether `el` has style cases the `style_switch` plugin has yet to apply:
@@ -163,48 +163,13 @@ export interface AttrSpecContext {
  * The style keys whose bare-number values are lengths: the `StyleField`s with
  * `length: true` in `aether_style_kv` (`protocol/style_kv/src/style_field.rs`).
  */
-const LENGTH_STYLE_PROPS: ReadonlySet<string> = new Set([
-  'width',
-  'height',
-  'minWidth',
-  'minHeight',
-  'maxWidth',
-  'maxHeight',
-  'gap',
-  'padding',
-  'paddingTop',
-  'paddingBottom',
-  'paddingLeft',
-  'paddingRight',
-  'margin',
-  'marginTop',
-  'marginBottom',
-  'marginLeft',
-  'marginRight',
-  'top',
-  'bottom',
-  'left',
-  'right',
-  'borderWidth',
-  'fontSize',
-  'letterSpacing',
-  'borderRadius',
-]);
+const LENGTH_STYLE_PROPS =
+  /^(?:(?:min|max)(?:Width|Height)|width|height|gap|(?:padding|margin)(?:Top|Bottom|Left|Right)?|top|bottom|left|right|border(?:Width|Radius)|fontSize|letterSpacing)$/;
 
 function isFiniteNumber(text: string): boolean {
   const trimmed = text.trim();
   return trimmed !== '' && Number.isFinite(Number(trimmed));
 }
-
-/**
- * The specs only a plugin's `attributeHandlers` entry can apply (the
- * rich_text plugin's): never written out as attributes.
- */
-const HANDLER_ONLY_SPECS: ReadonlySet<string> = new Set<string>([
-  AE.SPEC_RUN_PREFIX as string,
-  AE.SPEC_FIT_INDICATOR as string,
-  AE.SPEC_ATTRIBUTED as string,
-]);
 
 /**
  * Applies one already-evaluated `ae-attr` spec to `el`.
@@ -230,7 +195,13 @@ export function applyAttrSpec(
     return;
   }
   if (!spec) return;
-  if (HANDLER_ONLY_SPECS.has(handlerKey)) return true;
+  if (
+    handlerKey === AE.SPEC_RUN_PREFIX ||
+    handlerKey === AE.SPEC_FIT_INDICATOR ||
+    handlerKey === AE.SPEC_ATTRIBUTED
+  ) {
+    return true;
+  }
 
   const eq = spec.indexOf('=');
   const rawAttrName = eq === -1 ? spec : spec.slice(0, eq);
@@ -272,7 +243,7 @@ export function applyAttrSpec(
     // (`css_override_value`) and React assigns it. CSSOM drops a unitless
     // length, which would leave the previous value on the element.
     if (
-      LENGTH_STYLE_PROPS.has(prop) &&
+      LENGTH_STYLE_PROPS.test(prop) &&
       cssVal !== '0' &&
       isFiniteNumber(cssVal)
     ) {
@@ -321,29 +292,28 @@ export function applyAttrSpec(
   // whole point. Presence for the attributes that work that way, text for the
   // rest.
   if (typeof value === 'boolean' && HTML_BOOLEAN_ATTRIBUTE.test(attrName)) {
-    if (value) {
-      el.setAttribute(attrName, '');
-    } else {
-      el.removeAttribute(attrName);
+    if (value) el.setAttribute(attrName, '');
+    else el.removeAttribute(attrName);
+  } else {
+    let strVal =
+      typeof value === 'object' && value !== null
+        ? JSON.stringify(value)
+        : String(value ?? '');
+    if (SECURITY_URL_ATTRIBUTES.test(attrName)) {
+      const resolveUrl = ctx?.resolveUrl;
+      if (!isSafeBoundUrl(el, attrName, strVal)) {
+        strVal = AE.SECURITY_URL_INVALID;
+      } else if (resolveUrl) {
+        strVal = resolveUrl(attrName, strVal);
+      }
     }
-    styleSwitch()?.flag(el, attrName);
-    return;
-  }
-
-  let strVal =
-    typeof value === 'object' && value !== null
-      ? JSON.stringify(value)
-      : String(value ?? '');
-  if (SECURITY_URL_ATTRIBUTES.test(attrName)) {
-    const resolveUrl = ctx?.resolveUrl;
-    if (!isSafeBoundUrl(el, attrName, strVal)) strVal = AE.SECURITY_URL_INVALID;
-    else if (resolveUrl) strVal = resolveUrl(attrName, strVal);
-  }
-  // An empty value does not clear an attribute that is already there: a
-  // binding that momentarily evaluates to nothing should not strip markup the
-  // server rendered.
-  if (strVal !== '' || !el.hasAttribute(attrName)) {
-    if (el.getAttribute(attrName) !== strVal) {
+    // An empty value does not clear an attribute that is already there: a
+    // binding that momentarily evaluates to nothing should not strip markup the
+    // server rendered.
+    if (
+      (strVal !== '' || !el.hasAttribute(attrName)) &&
+      el.getAttribute(attrName) !== strVal
+    ) {
       el.setAttribute(attrName, strVal);
     }
   }
@@ -367,15 +337,12 @@ function isTruthy(value: unknown): boolean {
 /** Shows or hides `el`, opening a `<dialog>` properly rather than unhiding it. */
 function applyVisibility(el: HTMLElement, value: unknown): void {
   const on = isTruthy(value);
-  if (el.tagName === 'DIALOG') {
+  if (el.localName === 'dialog') {
     const dialog = el as HTMLDialogElement;
     if (on !== Boolean(dialog.open)) {
       try {
         if (on) {
-          if (
-            dialog.getAttribute(AE.ATTR_MODAL) === 'false' &&
-            typeof dialog.show === 'function'
-          ) {
+          if (dialog.getAttribute(AE.ATTR_MODAL) === 'false' && dialog.show) {
             dialog.show();
           } else {
             dialog.showModal();
@@ -387,19 +354,14 @@ function applyVisibility(el: HTMLElement, value: unknown): void {
         if (on) dialog.setAttribute('open', '');
         else dialog.removeAttribute('open');
       }
-      if (typeof window !== 'undefined') {
-        (window as any).Aether?.overlays?.notifyDialogState?.(dialog);
-      }
+      hostWin()?.Aether?.overlays?.notifyDialogState?.(dialog);
     }
     return;
   }
   // The transitions plugin (a lazy chunk, on pages with `ae-tx`) replays the
   // `@starting-style` mount transition when `display: none` is lifted, cancels
   // a running exit, and retains an exiting node (STATE_SEMANTICS.md §17.4).
-  const tx =
-    typeof window !== 'undefined'
-      ? (window as any).AetherPlugins?.transitions
-      : undefined;
+  const tx = hostWin()?.AetherPlugins?.transitions;
   if (on) {
     const wasHidden = el.style.display === 'none';
     el.style.display = '';
