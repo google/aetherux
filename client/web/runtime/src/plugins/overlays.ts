@@ -373,8 +373,14 @@ export function renderInViewportDialogOverlay(
     }
   };
 
+  const trusted = isRouteTrusted();
   const executeAction = (actionName?: string) => {
-    if (!actionName || actionName === 'cancel' || actionName === 'dismiss') {
+    if (
+      !isRouteTrusted() ||
+      !actionName ||
+      actionName === 'cancel' ||
+      actionName === 'dismiss'
+    ) {
       return;
     }
     const win = window as any;
@@ -392,7 +398,7 @@ export function renderInViewportDialogOverlay(
     }
   };
 
-  if (buttons && Array.isArray(buttons) && buttons.length > 0) {
+  if (trusted && buttons && Array.isArray(buttons) && buttons.length > 0) {
     buttons.forEach((btn: any, idx: number) => {
       const b = document.createElement('button');
       b.textContent = btn.text || (idx === 0 ? 'OK' : 'Cancel');
@@ -451,7 +457,7 @@ export function showSystemDialog(
     console.debug(
       `🛡️ [Aether Security] Downgrading modal dialog on untrusted route to in-viewport card overlay: "${title}"`,
     );
-    renderInViewportDialogOverlay(title, message, buttons);
+    renderInViewportDialogOverlay(title, message);
     return;
   }
 

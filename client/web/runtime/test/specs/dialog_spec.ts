@@ -251,6 +251,54 @@ describeDom('Aether.dialog.present on an untrusted route', () => {
     expect(Aether.state.answer).toBeUndefined();
     expect(Aether.state.note).toBeUndefined();
   });
+
+  it('renderInViewportDialogOverlay and overlays.showDialog stay inert Dismiss-only notices on untrusted routes', () => {
+    const op = bootGoldenPage('aetherux/debug', {plugins: ['overlays']});
+    try {
+      const {Aether, document} = op;
+      const win = op.window as any;
+      expect(Aether.isCurrentRouteTrusted()).toBe(false);
+      let calls = 0;
+      Aether.helpers = Aether.helpers || {};
+      Aether.helpers.pwnHelper = () => {
+        calls++;
+      };
+      win.pwnGlobal = () => {
+        calls++;
+      };
+
+      const firstOverlay = win.AetherPlugins.overlays.renderInViewportDialogOverlay(
+        'Notice',
+        'Msg',
+        [
+          {text: 'RunHelper', action: 'pwnHelper'},
+          {text: 'RunGlobal', action: 'pwnGlobal'},
+        ],
+      );
+      expect(firstOverlay).not.toBeNull();
+      expect(firstOverlay.textContent).toContain('Untrusted Route Notice');
+      let btns = Array.from(firstOverlay.querySelectorAll('button')) as any[];
+      expect(btns.length).toBe(1);
+      expect(btns[0].textContent).toBe('Dismiss');
+      btns[0].click();
+      expect(calls).toBe(0);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+      win.AetherPlugins.overlays.showDialog('Confirm', 'Steal', [
+        {text: 'Approve', action: 'pwnGlobal'},
+      ]);
+      const overlay = document.querySelector('[role="dialog"]');
+      expect(overlay).not.toBeNull();
+      btns = Array.from(overlay.querySelectorAll('button')) as any[];
+      expect(btns.length).toBe(1);
+      expect(btns[0].textContent).toBe('Dismiss');
+      btns[0].click();
+      expect(calls).toBe(0);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    } finally {
+      op.close();
+    }
+  });
 });
 
 describe('sheet detent vectors (conformance/testdata/sheet_detent_vectors.json)', () => {
