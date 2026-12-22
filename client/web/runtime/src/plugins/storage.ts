@@ -1,4 +1,5 @@
 import {isForbiddenStateKey} from '../constants';
+import {isRuntimeRouteTrusted} from './common';
 // Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -180,12 +181,22 @@ export function createStorageProxy(
   const toCanonicalKey = (prop: string): string =>
     prop.startsWith(prefix) ? prop : `${prefix}${prop}`;
 
+  const isTrusted = (): boolean => isRuntimeRouteTrusted();
+  const winRef = (): any =>
+    typeof window !== 'undefined' ? (window as any) : null;
+  const untrustedLive = () => winRef()?.Aether?._liveState;
+
   return new Proxy(
     {},
     {
       get(_, prop: string | symbol) {
         if (typeof prop === 'symbol') return undefined;
         const canonicalKey = toCanonicalKey(String(prop));
+        if (!isTrusted()) {
+          const sk = `sandbox.${canonicalKey}`;
+          const live = untrustedLive();
+          return live ? live[sk] : memoryFallback.get(sk);
+        }
         if (backend) {
           try {
             const raw = backend.getItem(canonicalKey);
@@ -207,53 +218,82 @@ export function createStorageProxy(
       },
       set(_, prop: string | symbol, val: any) {
         if (typeof prop === 'symbol') return false;
-        const canonicalKey = toCanonicalKey(String(prop));
-        if (val === undefined || val === null) {
-          if (backend) {
-            try {
-              backend.removeItem(canonicalKey);
-            } catch {}
-          } else {
-            memoryFallback.delete(canonicalKey);
-          }
-        } else if (backend) {
+        const propStr = String(prop);
+        const canonicalKey = toCanonicalKey(propStr);
+        if (
+          isForbiddenStateKey(propStr) ||
+          isForbiddenStateKey(canonicalKey)
+        ) {
+          return false;
+        }
+        const trusted = isTrusted();
+        const del = val === undefined || val === null;
+        const stateKey = trusted ? canonicalKey : `sandbox.${canonicalKey}`;
+        const st = trusted ? backend : null;
+        if (st) {
           try {
-            backend.setItem(canonicalKey, JSON.stringify(val));
+            if (del) st.removeItem(canonicalKey);
+            else st.setItem(canonicalKey, JSON.stringify(val));
           } catch {}
         } else {
-          memoryFallback.set(canonicalKey, val);
+          if (del) memoryFallback.delete(stateKey);
+          else memoryFallback.set(stateKey, val);
         }
-        const win = typeof window !== 'undefined' ? (window as any) : null;
-        if (win?.Aether?.state) {
-          win.Aether.state[canonicalKey] = val;
+        const state = winRef()?.Aether?.state;
+        if (state) {
+          if (del && !trusted) delete state[stateKey];
+          else state[stateKey] = val;
         }
         return true;
       },
       deleteProperty(_, prop: string | symbol) {
         if (typeof prop === 'symbol') return false;
         const canonicalKey = toCanonicalKey(String(prop));
-        if (backend) {
+        const trusted = isTrusted();
+        const stateKey = trusted ? canonicalKey : `sandbox.${canonicalKey}`;
+        if (trusted && backend) {
           try {
             backend.removeItem(canonicalKey);
           } catch {}
         } else {
-          memoryFallback.delete(canonicalKey);
+          memoryFallback.delete(stateKey);
         }
-        const win = typeof window !== 'undefined' ? (window as any) : null;
-        if (win?.Aether?.state) {
-          delete win.Aether.state[canonicalKey];
+        const state = winRef()?.Aether?.state;
+        if (state) {
+          delete state[stateKey];
         }
         return true;
       },
       has(_, prop: string | symbol) {
         if (typeof prop === 'symbol') return false;
         const canonicalKey = toCanonicalKey(String(prop));
+        if (!isTrusted()) {
+          const sk = `sandbox.${canonicalKey}`;
+          const live = untrustedLive();
+          return live
+            ? sk in live && live[sk] !== undefined
+            : memoryFallback.has(sk);
+        }
         if (backend) {
           return backend.getItem(canonicalKey) !== null;
         }
         return memoryFallback.has(canonicalKey);
       },
       ownKeys() {
+        if (!isTrusted()) {
+          const sandboxPrefix = `sandbox.${prefix}`;
+          const live = untrustedLive();
+          if (live) {
+            return Object.keys(live)
+              .filter(
+                (k) => k.startsWith(sandboxPrefix) && live[k] !== undefined,
+              )
+              .map((k) => k.slice('sandbox.'.length));
+          }
+          return Array.from(memoryFallback.keys())
+            .filter((k) => k.startsWith(sandboxPrefix))
+            .map((k) => k.slice('sandbox.'.length));
+        }
         if (backend) {
           const keys: string[] = [];
           for (let i = 0; i < backend.length; i++) {
@@ -311,12 +351,14 @@ function extractStorageDeltas(
 export function applySessionState(
   root: Element | Document = document,
 ): Record<string, any> {
+  if (!isRuntimeRouteTrusted()) return {};
   return extractStorageDeltas(safeSessionStorage(), 'session.');
 }
 
 export function getStorageDelta(
   root: Element | Document = document,
 ): Record<string, any> {
+  if (!isRuntimeRouteTrusted()) return {};
   const sessionDeltas = applySessionState(root);
   const storageDeltas = extractStorageDeltas(safeLocalStorage(), 'storage.');
   return {...storageDeltas, ...sessionDeltas};
@@ -337,44 +379,36 @@ export function applyStorageState(
   return allDeltas;
 }
 
-export function clearStorage(): void {
-  const clear = (st: Storage | undefined) => {
-    if (!st) return;
+function clearPrefixBucket(
+  prefix: string,
+  st: Storage | undefined,
+  force = false,
+): void {
+  const trusted = force || isRuntimeRouteTrusted();
+  if (trusted && st) {
     try {
       Object.keys(st)
-        .filter((k) => k.startsWith('storage.'))
+        .filter((k) => k.startsWith(prefix))
         .forEach((k) => st.removeItem(k));
     } catch (_) {}
-  };
-  clear(safeLocalStorage());
+  }
+  const statePrefix = trusted ? prefix : `sandbox.${prefix}`;
   const win = typeof window !== 'undefined' ? (window as any) : null;
   if (win?.Aether?.state) {
     for (const k of Object.keys(win.Aether.state)) {
-      if (k.startsWith('storage.')) {
+      if (k.startsWith(statePrefix)) {
         delete win.Aether.state[k];
       }
     }
   }
 }
 
+export function clearStorage(): void {
+  clearPrefixBucket('storage.', safeLocalStorage());
+}
+
 export function clearSession(): void {
-  const clear = (st: Storage | undefined) => {
-    if (!st) return;
-    try {
-      Object.keys(st)
-        .filter((k) => k.startsWith('session.'))
-        .forEach((k) => st.removeItem(k));
-    } catch (_) {}
-  };
-  clear(safeSessionStorage());
-  const win = typeof window !== 'undefined' ? (window as any) : null;
-  if (win?.Aether?.state) {
-    for (const k of Object.keys(win.Aether.state)) {
-      if (k.startsWith('session.')) {
-        delete win.Aether.state[k];
-      }
-    }
-  }
+  clearPrefixBucket('session.', safeSessionStorage());
 }
 
 export function initStorage(): void {
@@ -401,7 +435,11 @@ export function initStorage(): void {
       win.Aether.read = Object.assign(
         (rawKey: string): any => {
           const key = String(rawKey);
-          const stored = storeFor(key)?.[key.slice(PREFIX_LEN)];
+          const store = storeFor(key);
+          if (!isRuntimeRouteTrusted() && store) {
+            return store[key.slice(PREFIX_LEN)];
+          }
+          const stored = store?.[key.slice(PREFIX_LEN)];
           return stored !== undefined ? stored : read(key);
         },
         {__aeStorage: true},
@@ -468,8 +506,8 @@ export function initStorage(): void {
         }
         if (rawEpoch > lastResetEpoch) {
           lastResetEpoch = rawEpoch;
-          clearStorage();
-          clearSession();
+          clearPrefixBucket('storage.', safeLocalStorage(), true);
+          clearPrefixBucket('session.', safeSessionStorage(), true);
           try {
             win.location?.reload?.();
           } catch (_) {}
