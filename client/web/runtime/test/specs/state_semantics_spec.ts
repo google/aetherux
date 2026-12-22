@@ -2556,6 +2556,110 @@ describeDom('StateWriteSource trust-gate enforcement (STATE_SEMANTICS.md §5)', 
     }
   });
 
+  it('blocks untrusted routes from reading or overwriting host entities via bindings, DOM scans, initEntities, and patchEntities', async () => {
+    const p = bootPage(false);
+    try {
+      const win = p.window as any;
+      const store = win.AetherPlugins.entities.store;
+      // Seed a host entity as if an earlier trusted route loaded it before SPA navigation.
+      store.setEntity('product', 'host_1', {id: 'host_1', price: '$10'});
+
+      // 1. Entity bindings must not project host entities onto an untrusted route.
+      win.__ae_expr_manifest = win.__ae_expr_manifest || {};
+      win.__ae_expr_manifest.e_host_id = () => 'host_1';
+      win.Aether.registerEntityBindings([
+        {stateKey: 'entities.prod', entityType: 'product', idExpr: 'e_host_id'},
+      ]);
+      await p.settle();
+      expect(p.Aether._liveState['entities.prod']).toBeNull();
+      expect(p.Aether._liveState['entities.prod.price']).toBeUndefined();
+
+      // 2. scanAndBindEntities must not populate DOM from host entities on an untrusted route.
+      const el = p.document.createElement('span');
+      el.setAttribute('ae-bind', 'text:entity:product:host_1.price');
+      el.textContent = 'untouched';
+      p.document.body.appendChild(el);
+      win.Aether.scanAndBindEntities(p.document.body);
+      expect(el.textContent).toBe('untouched');
+
+      // 3. initEntities must not ingest __AE_ENTITIES__ on an untrusted route.
+      win.__AE_ENTITIES__ = {'product:host_1': {id: 'host_1', price: '$999'}};
+      win.AetherPlugins.entities.init();
+      expect(store.getEntity('product', 'host_1').fields.price).toBe('$10');
+
+      // 4. patchEntities command (actions.ts) and direct applyPatches drop writes on untrusted routes.
+      const btn = p.document.createElement('button');
+      p.document.body.appendChild(btn);
+      const applySpy = spyOn(store, 'applyPatches').and.callThrough();
+      win.Aether.setCommandTableEntry('patch_host', [
+        {
+          type: 'COMMAND_TYPE_PATCH_ENTITIES',
+          patch_entities_params: {
+            patches: [
+              {
+                kind: 'KIND_MERGE',
+                entity_type: 'product',
+                entity_id: 'host_1',
+                fields: [{name: 'price', value: {string_value: '$777'}}],
+              },
+            ],
+          },
+        },
+      ]);
+      win.Aether.runCommandsRef('patch_host', btn);
+      await p.settle();
+      expect(applySpy).not.toHaveBeenCalled();
+      expect(
+        store.applyPatches([
+          {
+            kind: 'merge',
+            entityType: 'product',
+            id: 'host_1',
+            fields: {price: '$888'},
+          },
+        ]),
+      ).toBe(0);
+      expect(store.getEntity('product', 'host_1').fields.price).toBe('$10');
+
+      // 5. applyStateDelta (even with LayoutCommand/default options) drops entity/set writes and hydration.
+      store.setSet('host_catalog', {item_ids: ['product:host_1']});
+      p.Aether.applyStateDelta({
+        key: 'host_catalog',
+        operations: [
+          {
+            op: 'replace',
+            entity_type: 'product',
+            entity_id: 'host_1',
+            entity_properties: {price: '$666'},
+          },
+          {op: 'replace', set_id: 'host_catalog', entity_ids: []},
+        ],
+      });
+      await p.settle();
+      expect(store.getEntity('product', 'host_1').fields.price).toBe('$10');
+      expect(store.getSet('host_catalog').item_ids).toEqual(['product:host_1']);
+      expect(p.Aether._liveState['entity_sets.host_catalog']).toBeUndefined();
+      expect(p.Aether._liveState.host_catalog).toBeUndefined();
+
+      // 6. useEntity and useEntitySet fail closed on untrusted routes.
+      const [ent, updateEnt, removeEnt] = win.Aether.useEntity(
+        'product',
+        'host_1',
+      );
+      expect(ent).toBeNull();
+      updateEnt({price: '$555'});
+      removeEnt();
+      expect(store.getEntity('product', 'host_1').fields.price).toBe('$10');
+
+      const [setItems] = win.Aether.useEntitySet('host_catalog', {
+        entityType: 'product',
+      });
+      expect(setItems).toEqual([]);
+    } finally {
+      p.close();
+    }
+  });
+
   it('allows internal runtime sys.* updates (allowSys, languagechange, invalidateResources, experiments) on untrusted routes', async () => {
     const p = bootPage(false);
     try {

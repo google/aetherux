@@ -1322,6 +1322,9 @@ export async function executeSingleCommand(
     }
     case 'patchEntities':
     case 'patch_entities': {
+      if (!isTrusted) {
+        break;
+      }
       const patches = Array.isArray(cmd.patches) ? cmd.patches : [];
       win.Aether?.entities?.applyPatches?.(patches);
       break;

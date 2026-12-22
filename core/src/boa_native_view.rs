@@ -873,16 +873,16 @@ pub(crate) fn native_get_entity(
         crate::entity_arena::EntityArena::format_key(&first, &second)
     };
 
-    // The arena of the store the script runs for.
-    let (is_trusted, arena) = CURRENT_STATE.with(|cell| {
-        cell.borrow_mut().as_mut().map_or(
-            (false, crate::entity_arena::ArenaHandle::Host),
-            |state| {
-                state.touched_state = true;
-                (state.is_trusted, state.state_store.entity_arena_handle())
-            },
-        )
-    });
+    // The arena of the store the script runs for, clamped to the script's own
+    // trust (fails closed when no script state is active).
+    let Some((is_trusted, arena)) = CURRENT_STATE.with(|cell| {
+        cell.borrow_mut().as_mut().map(|state| {
+            state.touched_state = true;
+            (state.is_trusted, state.state_store.entity_arena_handle_for_trust(state.is_trusted))
+        })
+    }) else {
+        return Ok(JsValue::undefined());
+    };
     if !is_trusted && is_untrusted_restricted_key(&key) {
         return Ok(JsValue::undefined());
     }

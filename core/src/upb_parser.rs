@@ -343,13 +343,18 @@ fn try_apply_cached_archetype(
     }
     viewport_state.set_script_module(archetype.script_module.clone());
 
+    let (gate_source, is_trusted) = if state_store.is_route_trusted() {
+        (None, true)
+    } else {
+        (Some(crate::StateWriteSource::LayoutCommand), false)
+    };
     if let Some(ref init_ent) = archetype.initial_entities_delta {
-        state_store.apply_state_delta_arc_internal(init_ent, None, true);
+        state_store.apply_state_delta_arc_internal(init_ent, gate_source, is_trusted);
     }
     state_store.seed_initial_state_batch(&archetype.initial_state);
     state_store.set_command_table(archetype.command_table.clone());
     if let Some(ref delta) = archetype.deferred_state_delta {
-        state_store.apply_state_delta_arc_internal(delta, None, true);
+        state_store.apply_state_delta_arc_internal(delta, gate_source, is_trusted);
     }
     if let Some(ref locale) = archetype.effective_locale {
         state_store.set_state(aether_common::constants::KEY_SYS_LOCALE.to_string(), locale.clone());
@@ -882,13 +887,25 @@ fn apply_serialized_layout_unseeded(
                         layout_resp.icon_bundle(),
                     );
                 }
-                // Ingest LayoutResponse.initial_entities if present
+                // Ingest LayoutResponse.initial_entities if present. On an untrusted route
+                // `state_store.entity_arena()` routes entity/set ops into the store's
+                // untrusted-route arena (cleared on route reset) and non-entity state ops
+                // pass the untrusted LayoutCommand gate.
                 if layout_resp.has_initial_entities() && !layout_resp.initial_entities().is_empty()
                 {
                     let init_bytes = layout_resp.initial_entities();
                     if let Ok(delta) = crate::ProtoStateDelta::parse(init_bytes) {
                         let delta_arc = Arc::new(delta);
-                        state_store.apply_state_delta_arc_internal(&delta_arc, None, true);
+                        let (gate_source, is_trusted) = if state_store.is_route_trusted() {
+                            (None, true)
+                        } else {
+                            (Some(crate::StateWriteSource::LayoutCommand), false)
+                        };
+                        state_store.apply_state_delta_arc_internal(
+                            &delta_arc,
+                            gate_source,
+                            is_trusted,
+                        );
                         initial_entities_delta = Some(delta_arc);
                     } else {
                         initial_entities_parse_ok = false;
@@ -1022,6 +1039,7 @@ fn apply_serialized_layout_unseeded(
     viewport_state.set_script_module(script_module_str.clone());
 
     // 3. Extract and populate initial state variables from UIScreen
+    let trusted = state_store.is_route_trusted();
     let mut initial_state_entries: Vec<InitialStateEntry> = Vec::new();
     if archetypes_enabled {
         initial_state_entries.reserve(screen.initial_state().len());
@@ -1074,9 +1092,16 @@ fn apply_serialized_layout_unseeded(
     state_store.set_command_table(command_table.clone());
 
     // 3a. Route state from the server (`LayoutResponse.state_delta`) overrides
-    // the compiled defaults above.
+    // the compiled defaults above. On untrusted routes, run through the same
+    // `LayoutCommand` gate as `initial_entities` above so reserved keys drop
+    // and `storage.*` / `session.*` isolate under `sandbox.*`.
     if let Some(ref delta) = deferred_state_delta {
-        state_store.apply_state_delta_arc_internal(delta, None, true);
+        let (gate_source, is_trusted) = if trusted {
+            (None, true)
+        } else {
+            (Some(crate::StateWriteSource::LayoutCommand), false)
+        };
+        state_store.apply_state_delta_arc_internal(delta, gate_source, is_trusted);
     }
 
     // 3aa. Server-negotiated locale and root layout direction (`LayoutResponse.locale`

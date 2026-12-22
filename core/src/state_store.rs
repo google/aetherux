@@ -130,6 +130,12 @@ pub struct StateStore {
     pub(crate) isolated_arena: std::sync::Arc<
         std::sync::OnceLock<std::sync::Arc<std::sync::RwLock<entity_arena::EntityArena>>>,
     >,
+    /// Per-store arena used while [`StateStore::is_route_trusted`] is false so an untrusted
+    /// route never reads or overwrites the host's (or an origin session's trusted) arena.
+    /// Cleared on [`StateStore::reset_route_state`] and [`StateStore::purge_sandbox_state`].
+    pub(crate) untrusted_arena: std::sync::Arc<
+        std::sync::OnceLock<std::sync::Arc<std::sync::RwLock<entity_arena::EntityArena>>>,
+    >,
     /// Strongly-typed target platform (`aether_style_kv::Platform` enum tag).
     pub(crate) platform: std::sync::atomic::AtomicI32,
     /// Optional SQLite-backed `(LayoutCache, namespace)` bound to this store so
@@ -353,6 +359,7 @@ impl StateStore {
             route_untrusted: std::sync::atomic::AtomicBool::new(false),
             arena_isolated: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             isolated_arena: std::sync::Arc::new(std::sync::OnceLock::new()),
+            untrusted_arena: std::sync::Arc::new(std::sync::OnceLock::new()),
             platform: std::sync::atomic::AtomicI32::new(0),
             persistent_storage: std::sync::RwLock::new(None),
             active_storage_namespace: std::sync::RwLock::new("default".to_string()),
@@ -977,8 +984,10 @@ impl StateStore {
         self.sandbox_keys.lock_recover().iter().cloned().collect()
     }
 
-    /// Clears all `sandbox.*` keys recorded on this store by setting them to `""`.
+    /// Clears all `sandbox.*` keys recorded on this store by setting them to `""`,
+    /// and drops any entities written into this store's untrusted-route arena.
     pub fn purge_sandbox_state(&self) {
+        self.clear_untrusted_arena();
         let keys: Vec<String> = self.sandbox_keys.lock_recover().drain().collect();
         for key in keys {
             self.set_state(key, String::new());
@@ -994,6 +1003,9 @@ impl StateStore {
     /// server `state_delta` is restored.
     /// Returns the removed keys, so a host mirroring values can clear them.
     pub fn reset_route_state(&self) -> Vec<String> {
+        self.clear_untrusted_arena();
+        self.entity_bindings.lock_recover().clear();
+        self.projected_entity_fields.lock_recover().clear();
         self.derived_bindings.lock_recover().clear();
         self.dirty_derived_keys.lock_recover().clear();
         let device_exps = self.device_experiments.read_recover().clone();
@@ -1988,38 +2000,86 @@ impl StateStore {
 
     /// Whether this store uses the host app's arena; see [`StateStore::entity_arena`].
     pub(crate) fn uses_host_entity_arena(&self) -> bool {
-        !self.arena_isolated.load(std::sync::atomic::Ordering::Acquire)
+        self.is_route_trusted() && !self.arena_isolated.load(std::sync::atomic::Ordering::Acquire)
     }
 
-    /// The entity arena this store reads and writes, partitioned by whose app
-    /// the store renders:
+    /// The entity arena this store reads and writes, partitioned by route trust
+    /// and origin:
     ///
-    /// * the host app's: the host's arena
-    ///   ([`entity_arena::GLOBAL_ENTITY_ARENA`]), shared by its screens;
-    /// * an origin session's or an MCP App guest's
+    /// * an untrusted route (`!is_route_trusted()`): a route-scoped arena only
+    ///   this store holds (`untrusted_arena`), cleared on route reset / sandbox
+    ///   purge, so an untrusted route never reads or overwrites the host's (or
+    ///   an origin session's trusted) entities;
+    /// * a trusted route in an origin session or MCP App guest
     ///   ([`StateStore::set_entity_arena_isolated`]): an arena only this store
     ///   has, so one origin never reads or overwrites another's entities, nor
-    ///   the host's.
+    ///   the host's;
+    /// * a trusted route of the host app: the host's arena
+    ///   ([`entity_arena::GLOBAL_ENTITY_ARENA`]), shared by its screens.
     ///
     /// Every entity read or write made for a store goes through here.
     pub(crate) fn entity_arena(&self) -> &std::sync::RwLock<entity_arena::EntityArena> {
-        if self.uses_host_entity_arena() {
-            &entity_arena::GLOBAL_ENTITY_ARENA
-        } else {
+        if !self.is_route_trusted() {
+            self.untrusted_arena.get_or_init(entity_arena::new_private_arena)
+        } else if self.arena_isolated.load(std::sync::atomic::Ordering::Acquire) {
             self.isolated_arena.get_or_init(entity_arena::new_private_arena)
+        } else {
+            &entity_arena::GLOBAL_ENTITY_ARENA
         }
     }
 
     /// [`StateStore::entity_arena`] as an owned handle, for readers that
     /// outlive the borrow of the store (a repeater's lazily read items).
     pub(crate) fn entity_arena_handle(&self) -> entity_arena::ArenaHandle {
-        if self.uses_host_entity_arena() {
-            entity_arena::ArenaHandle::Host
-        } else {
+        self.entity_arena_handle_for_trust(self.is_route_trusted())
+    }
+
+    /// [`StateStore::entity_arena_handle`] clamped to `caller_trusted`: a
+    /// background worker (such as a Boa script) that captured `is_trusted = false`
+    /// never reads the host or isolated trusted arena even if the UI thread
+    /// navigates the store to a trusted route before the script runs.
+    pub(crate) fn entity_arena_handle_for_trust(
+        &self,
+        caller_trusted: bool,
+    ) -> entity_arena::ArenaHandle {
+        if !caller_trusted || !self.is_route_trusted() {
+            entity_arena::ArenaHandle::Private(
+                self.untrusted_arena.get_or_init(entity_arena::new_private_arena).clone(),
+            )
+        } else if self.arena_isolated.load(std::sync::atomic::Ordering::Acquire) {
             entity_arena::ArenaHandle::Private(
                 self.isolated_arena.get_or_init(entity_arena::new_private_arena).clone(),
             )
+        } else {
+            entity_arena::ArenaHandle::Host
         }
+    }
+
+    /// Clears this store's untrusted-route arena if it has been allocated.
+    pub(crate) fn clear_untrusted_arena(&self) {
+        if let Some(arena) = self.untrusted_arena.get() {
+            arena.write_recover().clear_all();
+        }
+    }
+
+    /// Clears both this store's trusted arena (host or isolated) and its
+    /// untrusted-route arena, returning the union of cleared set IDs. Used on
+    /// account changes so signing out while an untrusted route is mounted still
+    /// wipes the signed-out account's trusted entities.
+    pub(crate) fn clear_all_entity_arenas(&self) -> Vec<String> {
+        let mut cleared = if self.arena_isolated.load(std::sync::atomic::Ordering::Acquire) {
+            self.isolated_arena.get().map(|a| a.write_recover().clear_all()).unwrap_or_default()
+        } else {
+            entity_arena::GLOBAL_ENTITY_ARENA.write_recover().clear_all()
+        };
+        if let Some(untrusted) = self.untrusted_arena.get() {
+            for sid in untrusted.write_recover().clear_all() {
+                if !cleared.contains(&sid) {
+                    cleared.push(sid);
+                }
+            }
+        }
+        cleared
     }
 }
 
@@ -2284,6 +2344,298 @@ mod resource_lifecycle_tests {
         .unwrap();
         assert!(!std::ptr::eq(session_store.entity_arena(), host_arena));
         assert!(!std::ptr::eq(session_store.entity_arena(), guest.entity_arena()));
+    }
+
+    /// An untrusted route cannot read or overwrite the host app's (or an origin session's
+    /// trusted) entity arena via expressions, repeaters, hydration, or `LayoutResponse.initial_entities`,
+    /// and its untrusted-route arena is wiped on `reset_route_state` / `purge_sandbox_state`.
+    #[test]
+    fn test_untrusted_route_entities_are_isolated_from_trusted_arenas() {
+        use protobuf::Serialize;
+
+        const SET_ID: &str = "untrusted_iso_catalog";
+        const ENTITY_TYPE: &str = "untrusted_iso_product";
+        let key = entity_arena::EntityArena::format_key(ENTITY_TYPE, "sku_1");
+
+        let make_layout_with_initial_entities = |price: &str, smuggle_state_ops: bool| -> Vec<u8> {
+            let mut delta = layout_rust_proto::StateDelta::new();
+            let mut ent_op = layout_rust_proto::StatePatchOperation::new();
+            ent_op.set_op(layout_rust_proto::PatchOpType::PatchOpReplace);
+            ent_op.set_entity_type(ENTITY_TYPE);
+            ent_op.set_entity_id("sku_1");
+            let mut price_val = layout_rust_proto::LiteralValue::new();
+            price_val.set_string_value(price);
+            ent_op.entity_properties_mut().insert("price", price_val);
+            delta.operations_mut().push(ent_op);
+
+            let mut set_op = layout_rust_proto::StatePatchOperation::new();
+            set_op.set_op(layout_rust_proto::PatchOpType::PatchOpReplace);
+            set_op.set_set_id(SET_ID);
+            set_op.entity_ids_mut().push(key.as_str());
+            delta.operations_mut().push(set_op);
+
+            if smuggle_state_ops {
+                // Attempt to smuggle restricted state writes inside initial_entities.
+                let mut sys_op = layout_rust_proto::StatePatchOperation::new();
+                sys_op.set_op(layout_rust_proto::PatchOpType::PatchOpReplace);
+                sys_op.set_state_path("sys.theme");
+                sys_op.value_mut().set_string_value("spoofed");
+                delta.operations_mut().push(sys_op);
+
+                let mut storage_op = layout_rust_proto::StatePatchOperation::new();
+                storage_op.set_op(layout_rust_proto::PatchOpType::PatchOpReplace);
+                storage_op.set_state_path("storage.token");
+                storage_op.value_mut().set_string_value("stolen");
+                delta.operations_mut().push(storage_op);
+            }
+
+            let mut screen = layout_rust_proto::UIScreen::new();
+            screen.set_screen_id("untrusted_ent_screen");
+            let mut root = layout_rust_proto::UINode::new();
+            root.set_id("untrusted_ent_root");
+            let mut repeater = layout_rust_proto::UINode::new();
+            repeater.set_id("rep");
+            repeater.set_type(layout_rust_proto::NodeType::Each);
+            let mut rep_info = layout_rust_proto::RepeaterInfo::new();
+            rep_info.set_items_state_key(SET_ID);
+            rep_info.set_item_variable_name("item");
+            repeater.set_repeater(rep_info);
+            let mut tmpl = layout_rust_proto::UINode::new();
+            tmpl.set_id("row");
+            tmpl.set_type(layout_rust_proto::NodeType::Text);
+            repeater.children_mut().push(tmpl);
+            root.children_mut().push(repeater);
+            screen.set_root(root);
+
+            let mut resp = layout_rust_proto::LayoutResponse::new();
+            resp.set_visual_tree(screen.serialize().unwrap());
+            resp.set_initial_entities(delta.serialize().unwrap());
+            resp.serialize().unwrap()
+        };
+
+        let price_in =
+            |store: &StateStore| {
+                store.entity_arena().read_recover().get_entity(&key).and_then(|rec| {
+                    rec.typed_field_map().get("price").map(|v| v.coerce_to_string())
+                })
+            };
+
+        // 1. Seed the host arena on a trusted store.
+        let host = std::sync::Arc::new(StateStore::new());
+        host.set_state("sys.theme".to_string(), "light".to_string());
+        host.set_state("storage.token".to_string(), "host-secret".to_string());
+        let host_vp = crate::AetherHostState::new();
+        crate::upb_parser::apply_serialized_layout(
+            &make_layout_with_initial_entities("$10", false),
+            &host_vp,
+            host.clone(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(price_in(&host).as_deref(), Some("$10"));
+
+        // 2. Switch to an untrusted route: host entities are invisible to expressions and repeaters.
+        host.set_route_trusted(false);
+        assert!(!host.uses_host_entity_arena());
+        assert!(
+            ast_evaluator::AstEvaluator::new(host.clone()).state_value(SET_ID).is_none(),
+            "untrusted route expression must not read host entity sets"
+        );
+        assert_eq!(price_in(&host), None);
+        assert_eq!(price_in(&host.fork_detached()), None);
+
+        // Mount an untrusted layout with NO initial_entities that binds a repeater to the host set:
+        // the repeater must see 0 items, not the host arena's set.
+        let mut bare_screen = layout_rust_proto::UIScreen::new();
+        bare_screen.set_screen_id("bare_rep_screen");
+        let mut bare_root = layout_rust_proto::UINode::new();
+        bare_root.set_id("bare_rep_root");
+        let mut bare_rep = layout_rust_proto::UINode::new();
+        bare_rep.set_id("bare_rep");
+        bare_rep.set_type(layout_rust_proto::NodeType::Each);
+        let mut bare_rep_info = layout_rust_proto::RepeaterInfo::new();
+        bare_rep_info.set_items_state_key(SET_ID);
+        bare_rep_info.set_item_variable_name("item");
+        bare_rep.set_repeater(bare_rep_info);
+        let mut bare_tmpl = layout_rust_proto::UINode::new();
+        bare_tmpl.set_id("bare_row");
+        bare_tmpl.set_type(layout_rust_proto::NodeType::Text);
+        bare_rep.children_mut().push(bare_tmpl);
+        bare_root.children_mut().push(bare_rep);
+        bare_screen.set_root(bare_root);
+        let untrusted_vp = crate::AetherHostState::new();
+        crate::upb_parser::apply_serialized_layout(
+            &bare_screen.serialize().unwrap(),
+            &untrusted_vp,
+            host.clone(),
+            None,
+        )
+        .unwrap();
+        {
+            let guard = untrusted_vp.render_tree.load();
+            let tree = guard.as_ref().expect("tree loaded");
+            let rep_h = tree.find_by_id("bare_rep");
+            assert_eq!(
+                tree.child_count(rep_h),
+                0,
+                "untrusted repeater must not expand host arena sets"
+            );
+        }
+
+        // 3. Apply an untrusted layout carrying initial_entities under the same id + smuggled state ops:
+        // must land in untrusted_arena, never overwrite host entities, and gate state ops.
+        let untrusted_vp2 = crate::AetherHostState::new();
+        crate::upb_parser::apply_serialized_layout(
+            &make_layout_with_initial_entities("$999", true),
+            &untrusted_vp2,
+            host.clone(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(price_in(&host).as_deref(), Some("$999"));
+        assert_eq!(price_in(&host.fork_detached()).as_deref(), Some("$999"));
+        assert_eq!(host.get_state("sys.theme".to_string()).as_deref(), Some("light"));
+        assert_eq!(host.get_state("storage.token".to_string()).as_deref(), Some("host-secret"));
+        assert_eq!(host.get_state("sandbox.storage.token".to_string()).as_deref(), Some("stolen"));
+
+        // Host's trusted entity arena is completely untouched.
+        let other_host = std::sync::Arc::new(StateStore::new());
+        assert_eq!(price_in(&other_host).as_deref(), Some("$10"));
+
+        // A worker that captured `is_trusted = false` cannot read the host arena even if the
+        // store itself is trusted (`entity_arena_handle_for_trust`).
+        assert!(
+            other_host
+                .entity_arena_handle_for_trust(false)
+                .lock()
+                .read_recover()
+                .get_entity(&key)
+                .is_none(),
+            "untrusted caller must not read host arena even on a trusted store"
+        );
+
+        // An untrusted EntityBinding targeting restricted or storage keys cannot delete or
+        // overwrite host `sys.*` / `storage.*` values.
+        let mut bad_sys_binding = layout_rust_proto::EntityBinding::new();
+        bad_sys_binding.set_state_key("sys.theme");
+        bad_sys_binding.set_entity_type(ENTITY_TYPE);
+        bad_sys_binding.entity_id_expr_mut().const_expr_mut().set_string_value("missing_id");
+        let mut bad_storage_binding = layout_rust_proto::EntityBinding::new();
+        bad_storage_binding.set_state_key("storage.token");
+        bad_storage_binding.set_entity_type(ENTITY_TYPE);
+        bad_storage_binding.entity_id_expr_mut().const_expr_mut().set_string_value("missing_id");
+        host.clear_entity_bindings();
+        host.register_entity_binding(
+            EntityBindingSpec::from_proto(bad_sys_binding.as_view()).unwrap(),
+        );
+        host.register_entity_binding(
+            EntityBindingSpec::from_proto(bad_storage_binding.as_view()).unwrap(),
+        );
+        host.refresh_entity_bindings();
+        assert_eq!(host.get_state("sys.theme".to_string()).as_deref(), Some("light"));
+        assert_eq!(host.get_state("storage.token".to_string()).as_deref(), Some("host-secret"));
+
+        // 4. reset_route_state clears the untrusted arena so the next untrusted route sees nothing.
+        host.reset_route_state();
+        assert_eq!(price_in(&host), None);
+        assert!(ast_evaluator::AstEvaluator::new(host.clone()).state_value(SET_ID).is_none());
+
+        // Switching back to trusted sees the original host arena intact.
+        host.set_route_trusted(true);
+        assert!(host.uses_host_entity_arena());
+        assert_eq!(price_in(&host).as_deref(), Some("$10"));
+
+        // 5. Within an isolated origin session: an untrusted route cannot read/write the session's
+        // trusted arena, purge_sandbox_state wipes untrusted entities, and an account sign-out
+        // while an untrusted route is mounted still clears both arenas.
+        let session = std::sync::Arc::new(StateStore::new());
+        session.set_entity_arena_isolated();
+        let session_vp = crate::AetherHostState::new();
+        session_vp.set_native_asset_scope(42);
+        crate::upb_parser::apply_serialized_layout(
+            &make_layout_with_initial_entities("$20", false),
+            &session_vp,
+            session.clone(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(price_in(&session).as_deref(), Some("$20"));
+
+        session.set_route_trusted(false);
+        assert_eq!(price_in(&session), None);
+        crate::upb_parser::apply_serialized_layout(
+            &make_layout_with_initial_entities("$777", false),
+            &session_vp,
+            session.clone(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(price_in(&session).as_deref(), Some("$777"));
+        session.purge_sandbox_state();
+        assert_eq!(price_in(&session), None);
+
+        // Re-populate untrusted arena, then trigger account sign-out while untrusted:
+        // BOTH the session's trusted arena and untrusted arena must be cleared.
+        crate::upb_parser::apply_serialized_layout(
+            &make_layout_with_initial_entities("$888", false),
+            &session_vp,
+            session.clone(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(price_in(&session).as_deref(), Some("$888"));
+        let _ = session.clear_all_entity_arenas();
+        assert_eq!(price_in(&session), None);
+        session.set_route_trusted(true);
+        assert_eq!(price_in(&session), None, "trusted session arena must also be cleared");
+    }
+
+    #[test]
+    fn test_untrusted_layout_response_gates_state_delta() {
+        let store = std::sync::Arc::new(StateStore::new());
+        store.set_state("sys.theme".to_string(), "light".to_string());
+        store.set_state("storage.token".to_string(), "host-tok".to_string());
+        store.set_state("session.secret".to_string(), "host-sec".to_string());
+        store.set_route_trusted(false);
+
+        let mut screen = layout_rust_proto::UIScreen::new();
+        screen.set_screen_id("untrusted_delta_screen");
+        let mut root = layout_rust_proto::UINode::new();
+        root.set_id("root");
+        screen.set_root(root);
+
+        let mut resp = layout_rust_proto::LayoutResponse::new();
+        resp.set_visual_tree(::protobuf::Serialize::serialize(&screen).unwrap());
+
+        let mut delta = layout_rust_proto::StateDelta::new();
+        for (k, v) in [
+            ("storage.token", "evil-tok"),
+            ("session.secret", "evil-sec"),
+            ("sys.theme", "evil-theme"),
+            ("_aether_flag", "evil-flag"),
+            ("count", "42"),
+        ] {
+            let mut op = layout_rust_proto::StatePatchOperation::new();
+            op.set_op(layout_rust_proto::PatchOpType::PatchOpReplace);
+            op.set_state_path(format!("/{k}"));
+            let mut lv = layout_rust_proto::LiteralValue::new();
+            lv.set_string_value(v);
+            op.set_value(lv);
+            delta.operations_mut().push(op);
+        }
+        resp.set_state_delta(delta);
+
+        let bytes = ::protobuf::Serialize::serialize(&resp).unwrap();
+        let vp = crate::AetherHostState::new();
+        crate::upb_parser::apply_serialized_layout(&bytes, &vp, store.clone(), None).unwrap();
+
+        assert_eq!(store.get_state("sys.theme".to_string()).as_deref(), Some("light"));
+        assert_eq!(store.get_state("storage.token".to_string()).as_deref(), Some("host-tok"));
+        assert_eq!(store.get_state("session.secret".to_string()).as_deref(), Some("host-sec"));
+        assert_eq!(store.get_state("_aether_flag".to_string()), None);
+        assert_eq!(store.get_state("sandbox.storage.token".to_string()).as_deref(), Some("evil-tok"));
+        assert_eq!(store.get_state("sandbox.session.secret".to_string()).as_deref(), Some("evil-sec"));
+        assert_eq!(store.get_state("count".to_string()).as_deref(), Some("42"));
     }
 
     #[test]

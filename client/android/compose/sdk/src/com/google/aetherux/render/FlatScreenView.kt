@@ -867,6 +867,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
         store.setState("sys.platform", "android")
       }
       val bytes = screenBytes ?: screenBytesSupplier!!.invoke()
+      store.setRouteTrusted(vs.isTrusted)
       applySerializedLayout(bytes, vs, store)
       bindViewport(vs, store, nodeId, layoutCache, navigationListener)
       // The screen's lifecycle scopes mount before its first scene is built.
@@ -956,6 +957,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
         }
         android.os.Trace.beginSection(PARSE_LAYOUT_TRACE_SECTION)
         try {
+          store.setRouteTrusted(vs.isTrusted)
           applySerializedLayout(bytes, vs, store)
         } finally {
           android.os.Trace.endSection()
@@ -1602,6 +1604,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
     if (stateStore.getState("sys.platform").isNullOrEmpty()) {
       stateStore.setState("sys.platform", "android")
     }
+    viewportState.setStateStore(stateStore)
     this.viewportState = viewportState
     this.stateStore = stateStore
     this.nodeId = nodeId
@@ -1674,6 +1677,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
     if (stateStore.getState("sys.platform").isNullOrEmpty()) {
       stateStore.setState("sys.platform", "android")
     }
+    viewportState.setStateStore(stateStore)
     this.viewportState = viewportState
     this.stateStore = stateStore
     this.nodeId = nodeId

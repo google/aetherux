@@ -275,11 +275,12 @@ export function applyStateDelta(
 
       // Target Scope 1 & 2: Global Entity Arena & EntitySet. An entity is
       // addressed by its explicit (entity_type, entity_id); an op missing
-      // either is rejected, never given an inferred type.
+      // either is rejected, never given an inferred type. Untrusted routes
+      // never read or write the host's entity store.
       if (opItem.entity_id || opItem.entity_type) {
-        if (untrustedResponse) {
+        if (!trusted) {
           console.warn(
-            '[Aether State] entity operation dropped from untrusted server response.',
+            '[Aether State] entity operation dropped on untrusted route.',
           );
           continue;
         }
@@ -299,9 +300,9 @@ export function applyStateDelta(
       }
 
       if (opItem.set_id) {
-        if (untrustedResponse) {
+        if (!trusted) {
           console.warn(
-            '[Aether State] set_id operation dropped from untrusted server response.',
+            '[Aether State] set_id operation dropped on untrusted route.',
           );
           continue;
         }
@@ -397,14 +398,11 @@ export function applyStateDelta(
       }
     }
 
-    if (!untrustedResponse && (delta as any).key) {
+    if (trusted && (delta as any).key) {
       affectedSetIds.add((delta as any).key);
     }
 
-    if (
-      !untrustedResponse &&
-      win.AetherPlugins?.entities?.normalizedEntityStore
-    ) {
+    if (trusted && win.AetherPlugins?.entities?.normalizedEntityStore) {
       for (const setId of affectedSetIds) {
         const cleanSetId = setId.replace(/^(?:state|entity_sets)\./, '');
         const hydrated =

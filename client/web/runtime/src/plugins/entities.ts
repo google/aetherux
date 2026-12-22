@@ -9,6 +9,7 @@ import {splitEntityKey, typedEntityKey} from '../entity_key';
 import {installAetherFetch} from '../fetch';
 import {actionFailure, httpError} from '../http_errors';
 import {trustedAttrValue} from '../trusted_types';
+import {isRuntimeRouteTrusted} from './common';
 
 // The client-header `Aether.fetch` this plugin's requests go through.
 installAetherFetch();
@@ -439,16 +440,11 @@ export class NormalizedEntityStore implements EntityStoreDriver {
   }
 
   public applyPatches(patches: EntityPatchSpec[]): number {
+    if (!isRuntimeRouteTrusted()) {
+      return 0;
+    }
     if (this.customDriver?.applyPatches) {
       return this.customDriver.applyPatches(patches);
-    }
-    const win = typeof window !== 'undefined' ? (window as any) : null;
-    const isTrusted =
-      typeof win?.Aether?.isCurrentRouteTrusted === 'function'
-        ? win.Aether.isCurrentRouteTrusted()
-        : (win?.[AE.ID_SYSTEM]?.is_trusted ?? false);
-    if (!isTrusted) {
-      return 0;
     }
     const MAX_ACTION_BATCH_TRUSTED = 64;
     if (
@@ -847,7 +843,7 @@ export class NormalizedEntityStore implements EntityStoreDriver {
     }
 
     const win = typeof window !== 'undefined' ? (window as any) : null;
-    if (win?.Aether?.applyStateUpdate) {
+    if (win?.Aether?.applyStateUpdate && isRuntimeRouteTrusted(win)) {
       const hydrated = this.getHydratedSetItems(setId);
       win.Aether.applyStateUpdate({
         [`entity_sets.${setId}`]: hydrated,
@@ -1143,6 +1139,7 @@ export class NormalizedEntityStore implements EntityStoreDriver {
     if (!win?.Aether) return;
     this.refreshingBindings = true;
     try {
+      const trusted = isRuntimeRouteTrusted(win);
       const liveState = win.Aether._liveState ?? win.Aether.state ?? {};
       const manifest = win[AE.EXPANDO_EXPR_MANIFEST] || {};
       const updates: Record<string, unknown> = {};
@@ -1152,19 +1149,21 @@ export class NormalizedEntityStore implements EntityStoreDriver {
           continue;
         }
         let resolvedId = '';
-        const fn = manifest[b.idExpr];
-        if (typeof fn === 'function') {
-          try {
-            const raw = fn(win.Aether.state ?? liveState, {}, win.Aether);
-            if (raw !== undefined && raw !== null) {
-              resolvedId = String(raw);
+        if (trusted) {
+          const fn = manifest[b.idExpr];
+          if (typeof fn === 'function') {
+            try {
+              const raw = fn(win.Aether.state ?? liveState, {}, win.Aether);
+              if (raw !== undefined && raw !== null) {
+                resolvedId = String(raw);
+              }
+            } catch (_) {
+              resolvedId = '';
             }
-          } catch (_) {
-            resolvedId = '';
           }
         }
         const rec =
-          resolvedId && !resolvedId.includes(':')
+          trusted && resolvedId && !resolvedId.includes(':')
             ? this.getEntity(b.entityType, resolvedId)
             : undefined;
         const prevFields =
@@ -1429,7 +1428,7 @@ export function useEntity<T extends Record<string, any> = Record<string, any>>(
   const entityKey = typedEntityKey(entityType, id);
   const noopUpdater: EntityUpdaterFn<T> = () => {};
   const noopRemover: EntityRemoverFn = () => {};
-  if (entityKey === null) {
+  if (entityKey === null || !isRuntimeRouteTrusted()) {
     return [null, noopUpdater, noopRemover];
   }
 
@@ -1439,6 +1438,7 @@ export function useEntity<T extends Record<string, any> = Record<string, any>>(
     fieldsOrUpdater: Partial<T> | ((prev: T) => Partial<T>),
     options?: {rollbackId?: string},
   ) => {
+    if (!isRuntimeRouteTrusted()) return;
     const currentRec = normalizedEntityStore.getEntity<T>(entityType, id);
     const resolvedFields =
       typeof fieldsOrUpdater === 'function'
@@ -1457,6 +1457,7 @@ export function useEntity<T extends Record<string, any> = Record<string, any>>(
   };
 
   const removeEntity: EntityRemoverFn = (options?: {rollbackId?: string}) => {
+    if (!isRuntimeRouteTrusted()) return;
     normalizedEntityStore.applyPatches([
       {
         kind: 'delete',
@@ -1475,6 +1476,7 @@ export function useEntity<T extends Record<string, any> = Record<string, any>>(
   const readOnlyProxy = new Proxy({} as T & {readonly version: number}, {
     get(_target, prop: string | symbol) {
       if (typeof prop === 'symbol') return undefined;
+      if (!isRuntimeRouteTrusted()) return undefined;
       const propStr = String(prop);
 
       if (propStr === '__entity_key') return entityKey;
@@ -1535,10 +1537,11 @@ export function useEntitySet(
     );
   }
   const win = typeof window !== 'undefined' ? (window as any) : {};
-  let s = normalizedEntityStore.getSet(setId);
+  const trusted = isRuntimeRouteTrusted(win);
+  let s = trusted ? normalizedEntityStore.getSet(setId) : undefined;
 
   const performFetch = async () => {
-    if (!options.fetchUrl) return;
+    if (!options.fetchUrl || !isRuntimeRouteTrusted(win)) return;
     console.debug(
       '🧬 [Aether Entities]',
       `Fetching remote dataset for "${setId}" from: ${options.fetchUrl}`,
@@ -1602,7 +1605,7 @@ export function useEntitySet(
     }
   };
 
-  if (!s) {
+  if (trusted && !s) {
     if (options.initialIds) {
       s = normalizedEntityStore.setSet(setId, {item_ids: options.initialIds});
     } else if (options.fetchUrl) {
@@ -1611,11 +1614,12 @@ export function useEntitySet(
     }
   }
 
-  const itemKeys: string[] =
-    s?.item_ids ||
-    (Array.isArray(win.Aether?.state?.[setId])
-      ? win.Aether.state[setId].map((x: any) => `${entityType}:${x.id || x}`)
-      : []);
+  const itemKeys: string[] = !trusted
+    ? []
+    : s?.item_ids ||
+      (Array.isArray(win.Aether?.state?.[setId])
+        ? win.Aether.state[setId].map((x: any) => `${entityType}:${x.id || x}`)
+        : []);
   const items = itemKeys.map((key: string) => {
     const id = key.slice(key.indexOf(':') + 1);
     const rec = normalizedEntityStore.getEntityByKey(key);
@@ -1644,6 +1648,7 @@ export function useEntitySet(
  * or `ae-entity` and binds them directly to NormalizedEntityStore with zero virtual DOM overhead.
  */
 export function scanAndBindEntities(root: Element | Document = document): void {
+  if (!isRuntimeRouteTrusted()) return;
   // 1. Scan standard ae-bind attributes referencing entity:
   const boundElements = root.querySelectorAll?.(`[${AE.ATTR_BIND}]`) ?? [];
   boundElements.forEach((el) => {
@@ -1695,7 +1700,9 @@ function bindElementField(
   targetProp: string,
 ): void {
   if (SECURITY_HANDLER_ATTRIBUTE.test(targetProp)) return;
+  if (!isRuntimeRouteTrusted()) return;
   const updateDom = (val: any) => {
+    if (!isRuntimeRouteTrusted()) return;
     let displayVal = val !== undefined && val !== null ? String(val) : '';
     if (targetProp === 'text' || targetProp === 'value') {
       if (
@@ -1767,25 +1774,27 @@ export function initEntities(ctx?: any): void {
   }
 
   // Bootstrap initial entities from window.__AE_ENTITIES__ or <script id="__AE_ENTITIES__">
-  const initEntitiesEl =
-    typeof document !== 'undefined'
-      ? document.getElementById(AE.ID_ENTITIES) ||
-        (ctx as Element)?.querySelector?.(`#${AE.ID_ENTITIES}`)
-      : null;
-  const initialEntities =
-    win[AE.ID_ENTITIES] ||
-    (initEntitiesEl?.textContent
-      ? JSON.parse(initEntitiesEl.textContent)
-      : null);
+  if (isRuntimeRouteTrusted(win)) {
+    const initEntitiesEl =
+      typeof document !== 'undefined'
+        ? document.getElementById(AE.ID_ENTITIES) ||
+          (ctx as Element)?.querySelector?.(`#${AE.ID_ENTITIES}`)
+        : null;
+    const initialEntities =
+      win[AE.ID_ENTITIES] ||
+      (initEntitiesEl?.textContent
+        ? JSON.parse(initEntitiesEl.textContent)
+        : null);
 
-  if (initialEntities) {
-    normalizedEntityStore.setInitialEntities(initialEntities);
-    const count = Object.keys(initialEntities).length;
-    if (count > 0) {
-      console.debug(
-        '🧬 [Aether Entities]',
-        `Ingested ${count} initial normalized entities from payload`,
-      );
+    if (initialEntities) {
+      normalizedEntityStore.setInitialEntities(initialEntities);
+      const count = Object.keys(initialEntities).length;
+      if (count > 0) {
+        console.debug(
+          '🧬 [Aether Entities]',
+          `Ingested ${count} initial normalized entities from payload`,
+        );
+      }
     }
   }
 

@@ -1184,9 +1184,13 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       route: String = "default_static",
       scriptModule: String? = nil,
       layoutCache: LayoutCache = LayoutCache(),
-      nativeAssetScope: UInt64 = 0
+      nativeAssetScope: UInt64 = 0,
+      trust: RouteTrust? = nil
     ) -> PrebuiltScreenLayout? {
       guard !payload.isEmpty else { return nil }
+      if let trust {
+        RouteTrustRegistry.shared.register(trust.withRoute(route), for: stateStore)
+      }
       FastTextFontRegistry.ensureInitialized()
       ensureFoundationLocaleFormatter(in: stateStore)
       ensureDeviceAndFallbackLocale(in: stateStore)
@@ -1379,11 +1383,19 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
 
       viewportState.syncRepeaterWindow()
       leaveLifecycleScopes()
-      _ = try? applyAetherLayout(
-        bytes: layoutBytes,
-        viewportState: viewportState,
-        stateStore: stateStore
-      )
+      trust = trust.withRoute(route)
+      RouteTrustRegistry.shared.register(trust, for: stateStore)
+      do {
+        try applyAetherLayout(
+          bytes: layoutBytes,
+          viewportState: viewportState,
+          stateStore: stateStore
+        )
+      } catch {
+        RouteTrustRegistry.shared.register(
+          .untrusted(route: route, allowedRpc: []), for: stateStore)
+        return
+      }
       LfhCache.shared.syncNativeAssets()
       let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
       if let script = scriptModule, !script.isEmpty {
@@ -1665,17 +1677,22 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
         loadedScriptModule = script
       }
       guard !layoutBytes.isEmpty else { return }
+      viewportState.syncRepeaterWindow()
+      leaveLifecycleScopes()
       appliedRoute = route
       trust = trust.withRoute(route)
       RouteTrustRegistry.shared.register(trust, for: stateStore)
-
-      viewportState.syncRepeaterWindow()
-      leaveLifecycleScopes()
-      _ = try? applyAetherLayout(
-        bytes: layoutBytes,
-        viewportState: viewportState,
-        stateStore: stateStore
-      )
+      do {
+        try applyAetherLayout(
+          bytes: layoutBytes,
+          viewportState: viewportState,
+          stateStore: stateStore
+        )
+      } catch {
+        RouteTrustRegistry.shared.register(
+          .untrusted(route: route, allowedRpc: []), for: stateStore)
+        return
+      }
       LfhCache.shared.syncNativeAssets()
       ensureDeviceAndFallbackLocale(in: stateStore)
       MediaPrewarm.shared.prewarmIfNeeded(vp: viewportState.getRawPointerOrZero())

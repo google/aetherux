@@ -1219,6 +1219,134 @@ extension AetherHostTests {
     XCTAssertNotNil(untrustedVp.findNodeById("sandboxed_root"))
   }
 
+  /// `applyLayoutAndDerive` registers the incoming route's trust on `stateStore` before calling
+  /// `applyAetherLayout`, so untrusted routes cannot read or overwrite the host's entity arena
+  /// and a trusted route mounted after an untrusted route still writes into the host arena.
+  func testApplyLayoutAndDeriveRegistersTrustBeforeApplyingInitialEntities() throws {
+    let entityType = "ios_trust_order_prod"
+    let setID = "ios_trust_order_set"
+
+    func screenWithEntity(
+      rootId: String,
+      entityId: String,
+      price: String?
+    ) throws -> Data {
+      var root = Aetherux_Protocol_UINode()
+      root.id = rootId
+      root.type = .box
+      var screen = Aetherux_Protocol_UIScreen()
+      screen.screenID = "screen_\(rootId)"
+      screen.root = root
+      var binding = Aetherux_Protocol_EntityBinding()
+      binding.stateKey = "entities.prod"
+      binding.entityType = entityType
+      binding.entityIDExpr.constExpr.stringValue = entityId
+      screen.entityBindings = [binding]
+
+      var envelope = Aetherux_Protocol_LayoutResponse()
+      envelope.lfh = "lfh_\(rootId)"
+      envelope.visualTree = TestLinker.link(screen)
+      if let price {
+        var delta = Aetherux_Protocol_StateDelta()
+        var entOp = Aetherux_Protocol_StatePatchOperation()
+        entOp.op = .patchOpReplace
+        entOp.entityType = entityType
+        entOp.entityID = entityId
+        var priceLit = Aetherux_Protocol_LiteralValue()
+        priceLit.stringValue = price
+        entOp.entityProperties["price"] = priceLit
+        delta.operations.append(entOp)
+
+        var setOp = Aetherux_Protocol_StatePatchOperation()
+        setOp.op = .patchOpReplace
+        setOp.setID = setID
+        setOp.entityIds = ["\(entityType):\(entityId)"]
+        delta.operations.append(setOp)
+        envelope.initialEntities = try delta.serializedData()
+      }
+      return try envelope.serializedData()
+    }
+
+    // 1. Trusted host route seeds `sku_1 = "$10"` in the host entity arena.
+    let hostVp = AetherHostState()
+    let hostStore = StateStore()
+    try applySerializedLayout(
+      bytes: try screenWithEntity(rootId: "host_seed", entityId: "sku_1", price: "$10"),
+      viewportState: hostVp,
+      stateStore: hostStore
+    )
+    XCTAssertEqual(hostStore.getState(key: "entities.prod.price"), "$10")
+
+    // 2. Untrusted AetherHost drains a pushed route carrying initialEntities under the same id
+    // before `.onAppear`: trust must become false before apply, leaving the host arena untouched.
+    let untrustedVp = AetherHostState()
+    let untrustedStore = StateStore()
+    let untrustedCanvas = AetherHost(
+      viewportState: untrustedVp,
+      stateStore: untrustedStore,
+      trust: .untrusted(route: "/", allowedRpc: [])
+    )
+    XCTAssertFalse(untrustedStore.isRouteTrusted())
+    let untrustedRouter = getOrCreateAotEngine(for: untrustedStore).getRouter()
+    untrustedRouter.registerRoute(
+      path: "/untrusted-ent",
+      layoutBytes: try screenWithEntity(rootId: "untrusted_ent", entityId: "sku_1", price: "$999")
+    )
+    try untrustedRouter.push(path: "/untrusted-ent", params: [], transition: 0)
+    untrustedCanvas.drainRouterCommands()
+    XCTAssertFalse(untrustedStore.isRouteTrusted())
+    XCTAssertEqual(
+      RouteTrustRegistry.shared.trust(for: untrustedStore).currentRoute, "/untrusted-ent")
+    XCTAssertEqual(untrustedStore.getState(key: "entities.prod.price"), "$999")
+
+    // Re-reading from a trusted host store confirms the host arena still holds "$10".
+    let checkVp = AetherHostState()
+    let checkStore = StateStore()
+    try applySerializedLayout(
+      bytes: try screenWithEntity(rootId: "host_check", entityId: "sku_1", price: nil),
+      viewportState: checkVp,
+      stateStore: checkStore
+    )
+    XCTAssertEqual(checkStore.getState(key: "entities.prod.price"), "$10")
+
+    // 3. A store previously left untrusted, now mounted in a trusted AetherHost, must flip to
+    // trusted BEFORE applyAetherLayout so its `initialEntities` land in the host arena.
+    let recoveredVp = AetherHostState()
+    let recoveredStore = StateStore()
+    RouteTrustRegistry.shared.register(
+      .untrusted(route: "/old-untrusted", allowedRpc: []), for: recoveredStore)
+    XCTAssertFalse(recoveredStore.isRouteTrusted())
+    let trustedCanvas = AetherHost(
+      viewportState: recoveredVp,
+      stateStore: recoveredStore,
+      trust: .hostOwned
+    )
+    // Simulate a store flipped back to untrusted before drain (e.g. reused across route swaps).
+    recoveredStore.setRouteTrusted(trusted: false)
+    let trustedRouter = getOrCreateAotEngine(for: recoveredStore).getRouter()
+    trustedRouter.registerRoute(
+      path: "/trusted-ent",
+      layoutBytes: try screenWithEntity(rootId: "trusted_ent", entityId: "sku_2", price: "$25")
+    )
+    RouteTrustRegistry.shared.registerTemplate(
+      path: "/trusted-ent", trusted: true, for: recoveredStore)
+    try trustedRouter.push(path: "/trusted-ent", params: [], transition: 0)
+    trustedCanvas.drainRouterCommands()
+    XCTAssertTrue(recoveredStore.isRouteTrusted())
+    XCTAssertEqual(
+      RouteTrustRegistry.shared.trust(for: recoveredStore).currentRoute, "/trusted-ent")
+
+    // Another trusted host store can read `sku_2 = "$25"` from the host arena.
+    let verifyVp = AetherHostState()
+    let verifyStore = StateStore()
+    try applySerializedLayout(
+      bytes: try screenWithEntity(rootId: "host_verify_2", entityId: "sku_2", price: nil),
+      viewportState: verifyVp,
+      stateStore: verifyStore
+    )
+    XCTAssertEqual(verifyStore.getState(key: "entities.prod.price"), "$25")
+  }
+
   /// F3 parity with Android (AetherHost.kt:5349-5350): `system.refresh` queues
   /// `RefreshViewport` on the shared engine and the canvas drain turns it into the host's
   /// `onRefreshRequired` for the screen on show; it no longer re-navigates through the
