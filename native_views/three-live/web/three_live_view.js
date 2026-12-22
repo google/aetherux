@@ -1746,6 +1746,25 @@ async function runPhotoCapture(node, revStr, rawOptions) {
         pushName(mat.name);
       }
     }
+    let walkPoseJson = '';
+    try {
+      const wt = node.walkthroughController;
+      const mode = typeof node.getNavigationMode === 'function' ? node.getNavigationMode() : 'orbit';
+      if (wt && mode !== 'orbit' && typeof wt.getPose === 'function') {
+        const p = wt.getPose();
+        if (p && Array.isArray(p.position) && p.position.length >= 3) {
+          const eh = Number.isFinite(p.eyeHeight) ? Number(p.eyeHeight) : 1.65;
+          walkPoseJson = safeJson({
+            eyePosition: [Number(p.position[0]), Number(p.position[1]) + eh, Number(p.position[2])],
+            ...(Number.isFinite(p.yawDeg) ? {yawDeg: Number(p.yawDeg)} : {}),
+            ...(Number.isFinite(p.pitchDeg) ? {pitchDeg: Number(p.pitchDeg)} : {}),
+            eyeHeight: eh,
+          }, '');
+        }
+      }
+    } catch {
+      walkPoseJson = '';
+    }
     dispatch(node, 'photo-captured', {
       revision: rev,
       filePath,
@@ -1753,6 +1772,7 @@ async function runPhotoCapture(node, revStr, rawOptions) {
       height,
       fovDeg,
       visibleNamesJson: safeJson(visibleNames, '[]'),
+      walkPoseJson,
       error: '',
     });
   } catch (err) {
@@ -1763,6 +1783,7 @@ async function runPhotoCapture(node, revStr, rawOptions) {
       height: 0,
       fovDeg: 0,
       visibleNamesJson: '[]',
+      walkPoseJson: '',
       error: clip(err && err.message ? err.message : String(err || 'Photo capture failed')),
     });
   }
@@ -1787,37 +1808,53 @@ function parseMeshNameSet(raw) {
 }
 
 function applyHiddenMeshes(node, raw) {
-  const prev = hiddenMeshesByNode.get(node) || new Set();
+  const prev = hiddenMeshesByNode.get(node) || new Map();
   const names = parseMeshNameSet(raw);
-  const next = new Set();
+  const next = new Map();
   const v = node.viewer;
   let changed = false;
   if (v && names.size > 0) {
-    const visit = (obj, meshName) => {
-      if (!obj || typeof obj !== 'object') return;
+    const visit = (obj, meshName, entry) => {
+      if (!obj || typeof obj !== 'object' || next.has(obj)) return;
       const n1 = typeof meshName === 'string' ? meshName.trim() : '';
       const n2 = typeof obj.name === 'string' ? obj.name.trim() : '';
       if (!((n1 && names.has(n1)) || (n2 && names.has(n2)))) return;
       if (prev.has(obj)) {
-        next.add(obj);
-      } else if (obj.visible !== false) {
+        const tracked = entry || prev.get(obj) || null;
+        next.set(obj, tracked);
+        if (tracked && tracked.visible !== false) {
+          tracked.visible = false;
+          changed = true;
+        }
+        if (obj.visible !== false) {
+          obj.visible = false;
+          changed = true;
+        }
+      } else if ((!entry || entry.visible !== false) && obj.visible !== false) {
+        // Update `entry.visible` on `v.meshes[i]` alongside `obj.visible` so
+        // `ThreeJsView.syncMeshesToThree()` preserves the hidden state across frames.
+        if (entry) entry.visible = false;
         obj.visible = false;
-        next.add(obj);
+        next.set(obj, entry || null);
         changed = true;
       }
     };
     const meshes = Array.isArray(v.meshes) ? v.meshes : [];
     for (let i = 0; i < meshes.length; i++) {
       const m = meshes[i];
-      if (m && m.object3d) visit(m.object3d, m.name);
+      if (m && m.object3d) visit(m.object3d, m.name, m);
     }
     if (v.scene && typeof v.scene.traverse === 'function') {
-      v.scene.traverse((obj) => visit(obj, obj.name));
+      v.scene.traverse((obj) => visit(obj, obj.name, null));
     }
   }
-  for (const obj of prev) {
+  for (const [obj, entry] of prev.entries()) {
     if (!next.has(obj)) {
-      if (obj && typeof obj === 'object') {
+      if (entry && typeof entry === 'object' && entry.visible === false) {
+        entry.visible = true;
+        changed = true;
+      }
+      if (obj && typeof obj === 'object' && obj.visible === false) {
         obj.visible = true;
         changed = true;
       }
@@ -1825,8 +1862,9 @@ function applyHiddenMeshes(node, raw) {
   }
   if (next.size > 0) hiddenMeshesByNode.set(node, next);
   else hiddenMeshesByNode.delete(node);
-  if (changed && v && typeof v.requestRender === 'function') {
-    v.requestRender();
+  if (changed && v) {
+    if (typeof v.requestRender === 'function') v.requestRender();
+    else if (typeof v.render === 'function') v.render();
   }
 }
 

@@ -344,9 +344,14 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     ev = self.manifest["events"]["onMeshClick"]
     for coord in ("hitNX", "hitNY", "hitNZ"):
       self.assertEqual(ev.get(coord), "number")
+    self.assertEqual(
+        self.manifest["events"]["onPhotoCaptured"].get("walkPoseJson"), "string"
+    )
 
     self.assertIn("applyCameraAction", self.js)
     self.assertIn("applyHiddenMeshes", self.js)
+    self.assertIn("entry.visible = false", self.js)
+    self.assertIn("walkPoseJson", self.js)
     self.assertIn("hitNX:", self.js)
 
     kt = _read("android", "ThreeLiveView.kt")

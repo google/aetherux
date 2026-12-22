@@ -987,6 +987,15 @@ private class ViewRuntime(
         }
       walkthrough =
         WalkthroughController(b.session).also { wt ->
+          wt.onWalkFovChanged = { fov ->
+            val opts =
+              if (fov != null && fov.isFinite()) {
+                config.cameraOptions.copy(fieldOfView = "${fov}deg", maxFieldOfView = "110deg")
+              } else {
+                config.cameraOptions
+              }
+            renderer.setCameraOptions(opts)
+          }
           wt.setBookmarks(b.session.cameraBookmarks)
           wt.applyAttributes(mapOf("navigation" to "orbit"))
         }
@@ -1907,10 +1916,31 @@ private class ViewRuntime(
     val cues =
       if (hidden.isEmpty()) lastSceneCueNames
       else lastSceneCueNames.filterNot { it in hidden }
+    val walkPoseJson =
+      walkthrough?.takeIf { it.mode != WalkthroughNavigationMode.ORBIT }?.let { wt ->
+        val eye = wt.pose.eyePosition()
+        MiniJson.stringify(
+          mapOf(
+            "eyePosition" to listOf(eye[0], eye[1], eye[2]),
+            "yawDeg" to wt.pose.yawDeg,
+            "pitchDeg" to wt.pose.pitchDeg,
+            "eyeHeight" to wt.config.eyeHeight,
+          ),
+        )
+      } ?: ""
     r.capturePhoto(opts) { photo ->
       if (photo == null || photo.bytes.isEmpty()) {
         main.post {
-          dispatchPhotoCaptured(rev, "", 0, 0, fovDeg, cues, "Photo capture unavailable")
+          dispatchPhotoCaptured(
+            rev,
+            "",
+            0,
+            0,
+            fovDeg,
+            cues,
+            "Photo capture unavailable",
+            walkPoseJson,
+          )
         }
         return@capturePhoto
       }
@@ -1924,7 +1954,16 @@ private class ViewRuntime(
       main.post {
         pathResult
           .onSuccess { path ->
-            dispatchPhotoCaptured(rev, path, photo.width, photo.height, fovDeg, cues, "")
+            dispatchPhotoCaptured(
+              rev,
+              path,
+              photo.width,
+              photo.height,
+              fovDeg,
+              cues,
+              "",
+              walkPoseJson,
+            )
           }
           .onFailure { err ->
             dispatchPhotoCaptured(
@@ -1935,6 +1974,7 @@ private class ViewRuntime(
               fovDeg,
               cues,
               err.message ?: "Failed to save captured photo",
+              walkPoseJson,
             )
           }
       }
@@ -1949,6 +1989,7 @@ private class ViewRuntime(
     fovDeg: Double,
     visibleNames: List<String>,
     error: String,
+    walkPoseJson: String = "",
   ) {
     scopeRef()
       .dispatch(
@@ -1959,6 +2000,7 @@ private class ViewRuntime(
         "height" to height,
         "fovDeg" to fovDeg,
         "visibleNamesJson" to clip(MiniJson.stringify(visibleNames)),
+        "walkPoseJson" to clip(walkPoseJson),
         "error" to clip(error),
       )
   }
