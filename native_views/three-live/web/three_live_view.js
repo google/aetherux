@@ -1969,6 +1969,23 @@ function wireStudioTriggers(node, bundleMod) {
   let lastMeasureClearRev = node.getAttribute('data-measure-clear-revision');
   let lastCameraAction = node.getAttribute('data-camera-action') || '';
   let lastHiddenMeshes = node.getAttribute('data-hidden-meshes') || '';
+  let lastHiddenLayers = node.getAttribute('hidden-layers') || '';
+  let lastSoloLayer = node.getAttribute('solo-layer') || '';
+  const scheduleHiddenMeshesReapply = () => {
+    if (hiddenMeshesReapplying.has(node)) return;
+    const raw = node.getAttribute('data-hidden-meshes') || '';
+    if (!raw || raw === '[]') return;
+    const run = () => {
+      if (hiddenMeshesReapplying.has(node)) return;
+      const cur = node.getAttribute('data-hidden-meshes') || '';
+      if (cur && cur !== '[]') applyHiddenMeshes(node, cur);
+    };
+    // Defer one microtask so `LayersController`'s MutationObserver finishes
+    // `syncAttributes -> applyVisibility` first (even when loaded lazily after
+    // `wireStudioTriggers`), then re-enforce `data-hidden-meshes` before paint.
+    if (typeof queueMicrotask === 'function') queueMicrotask(run);
+    else Promise.resolve().then(run);
+  };
   new MutationObserver((records) => {
     for (const r of records) {
       if (r.attributeName === 'data-camera-reset-key') {
@@ -2020,6 +2037,18 @@ function wireStudioTriggers(node, bundleMod) {
           lastHiddenMeshes = v;
           applyHiddenMeshes(node, v);
         }
+      } else if (r.attributeName === 'hidden-layers') {
+        const v = node.getAttribute('hidden-layers') || '';
+        if (v !== lastHiddenLayers) {
+          lastHiddenLayers = v;
+          scheduleHiddenMeshesReapply();
+        }
+      } else if (r.attributeName === 'solo-layer') {
+        const v = node.getAttribute('solo-layer') || '';
+        if (v !== lastSoloLayer) {
+          lastSoloLayer = v;
+          scheduleHiddenMeshesReapply();
+        }
       }
     }
   }).observe(node, {
@@ -2032,6 +2061,8 @@ function wireStudioTriggers(node, bundleMod) {
       'data-measure-clear-revision',
       'data-camera-action',
       'data-hidden-meshes',
+      'hidden-layers',
+      'solo-layer',
     ],
   });
 }

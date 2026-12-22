@@ -382,6 +382,9 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       hitX: 1.5,
       hitY: 0,
       hitZ: -2.25,
+      hitNX: 0,
+      hitNY: 0,
+      hitNZ: 0,
     });
 
     el.dispatchEvent(
@@ -400,7 +403,12 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       }),
     );
     expect(events[3].payload).toEqual({type: 'navigation-change', mode: 'fly', flying: true});
-    expect(events[4].payload).toEqual({type: 'bookmark-change', index: 1, name: 'Kitchen'});
+    expect(events[4].payload).toEqual({
+      type: 'bookmark-change',
+      index: 1,
+      name: 'Kitchen',
+      lensShift: 0,
+    });
     expect(events[5].payload).toEqual({
       type: 'layers-change',
       layersJson: '[{"name":"Structure","visible":true,"meshCount":1}]',
