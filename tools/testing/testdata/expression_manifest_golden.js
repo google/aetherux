@@ -13,7 +13,8 @@
 // limitations under the License.
 
 window.__ae_expr_err = window.__ae_expr_err || function(id, e) {
-  console.error("[Aether Expressions] " + ((e && e.name) ? e.name : "Error") + " in " + id + ": " + ((e && e.message) ? e.message : e));
+  if (window.Aether && window.Aether._exprErr) window.Aether._exprErr(id, e);
+  else console.error("[Aether Expressions] " + ((e && e.name) ? e.name : "Error") + " in " + id + ": " + ((e && e.message) ? e.message : e));
 };
 window.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {
   "Arithmetic Subtraction": function(__ae_state, __ae_props, Aether, __ae_event) {

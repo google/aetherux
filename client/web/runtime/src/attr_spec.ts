@@ -291,14 +291,24 @@ export function applyAttrSpec(
   // the other direction for `aria-expanded`, where the text "false" is the
   // whole point. Presence for the attributes that work that way, text for the
   // rest.
-  if (typeof value === 'boolean' && HTML_BOOLEAN_ATTRIBUTE.test(attrName)) {
-    if (value) el.setAttribute(attrName, '');
-    else el.removeAttribute(attrName);
+  // Match React/JSX attribute semantics: `null`/`undefined` removes the
+  // attribute, `""` sets an empty attribute (overwriting any previous value),
+  // and HTML boolean attributes reflect presence (removing on `false`,
+  // `null`/`undefined`, or `""`).
+  const isBoolAttr = HTML_BOOLEAN_ATTRIBUTE.test(attrName);
+  if (value == null || (isBoolAttr && (value === false || value === ''))) {
+    el.removeAttribute(attrName);
   } else {
     let strVal =
-      typeof value === 'object' && value !== null
-        ? JSON.stringify(value)
-        : String(value ?? '');
+      isBoolAttr && value === true
+        ? ''
+        : typeof value === 'object'
+          ? JSON.stringify(value)
+          : String(value);
+    // Empty `src=""` on `<img>`/`<iframe>` triggers a spurious request to the
+    // current document URL; ignore it to match `handleIframeSrcAttribute`
+    // (clear `src` with `null`/`undefined` instead).
+    if (!strVal && lowerAttr === 'src') return;
     if (SECURITY_URL_ATTRIBUTES.test(attrName)) {
       const resolveUrl = ctx?.resolveUrl;
       if (!isSafeBoundUrl(el, attrName, strVal)) {
@@ -307,13 +317,7 @@ export function applyAttrSpec(
         strVal = resolveUrl(attrName, strVal);
       }
     }
-    // An empty value does not clear an attribute that is already there: a
-    // binding that momentarily evaluates to nothing should not strip markup the
-    // server rendered.
-    if (
-      (strVal !== '' || !el.hasAttribute(attrName)) &&
-      el.getAttribute(attrName) !== strVal
-    ) {
+    if (el.getAttribute(attrName) !== strVal) {
       el.setAttribute(attrName, strVal);
     }
   }

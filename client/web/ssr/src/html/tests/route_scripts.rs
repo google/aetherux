@@ -340,6 +340,17 @@ fn production_manifest_is_compact_and_unwrapped() {
 }
 
 #[test]
+fn development_manifest_expr_err_marks_aether_flag() {
+    let mut entries = std::collections::HashMap::new();
+    entries.insert("e_1".to_string(), "(__ae_state?.x ?? null)".to_string());
+    let js = crate::html::manifest_js::generate_manifest_js_from_entries(&entries, true);
+    assert!(
+        js.contains("if (window.Aether && window.Aether._exprErr) window.Aether._exprErr(id, e);"),
+        "{js}"
+    );
+}
+
+#[test]
 fn production_manifest_keeps_long_parameter_names_when_a_rename_is_unsafe() {
     let page = compact_route_js(
         &[
