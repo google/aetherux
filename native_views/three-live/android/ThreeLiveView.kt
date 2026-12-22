@@ -75,6 +75,7 @@ import com.google.threelive.LayersController
 import com.google.threelive.MiniJson
 import com.google.threelive.ObjectDetectionLoop
 import com.google.threelive.Objectives
+import com.google.threelive.PlanarMirrorOccluderCullMode
 import com.google.threelive.SceneEditOp
 import com.google.threelive.SceneEditOptions
 import com.google.threelive.SceneEditReceipt
@@ -104,6 +105,7 @@ import com.google.threelive.XRLiveSceneCoreHelper
 import com.google.threelive.XRSimRenderBridge
 import com.google.threelive.XRSimWorld
 import com.google.threelive.XRSpatialFeatures
+import com.google.threelive.XRSpatialMath
 import com.google.threelive.gemini.AudioTrackPcmSink
 import com.google.threelive.gemini.GeminiLiveEndpoints
 import com.google.threelive.gemini.GeminiLiveOptions
@@ -724,6 +726,8 @@ private class ViewRuntime(
   private var appliedNavMode = WalkthroughNavigationMode.ORBIT
   private var appliedNavFlying = false
   private var inlineArActive = false
+  private var tapeMeasureActive = false
+  private var tapePendingStart: DoubleArray? = null
   private val detectionFlush = Runnable { locateDetections() }
   private val cameraFlush = Runnable {
     pendingCamera?.let { dispatchCamera(it) }
@@ -865,6 +869,7 @@ private class ViewRuntime(
     }
     simBridge?.dispose()
     simBridge = null
+    tapePendingStart = null
     features?.dispose()
     binding?.dispose()
     features = null
@@ -982,6 +987,7 @@ private class ViewRuntime(
     walkthroughFrameListener = null
     detectionLoop?.stop()
     detectionLoop = null
+    tapePendingStart = null
     features?.dispose()
     binding?.dispose()
     holdToAsk?.cancel()
@@ -1177,6 +1183,20 @@ private class ViewRuntime(
         meshName: String?,
         point: FloatArray?,
       ) {
+        if (tapeMeasureActive) {
+          val f = features ?: return
+          val pt = refineTapeSurfacePoint(nodeIndex, point) ?: return
+          if (tapePendingStart == null) {
+            tapePendingStart = pt
+            f.beginTape(pt)
+            scopeRef().dispatch("onMeasureStart", "x" to pt[0], "y" to pt[1], "z" to pt[2])
+          } else {
+            tapePendingStart = null
+            f.updateTape(pt)
+            f.endTape()
+          }
+          return
+        }
         ensureGemini()
         sim?.select(
           nodeIndex,
@@ -1757,7 +1777,15 @@ private class ViewRuntime(
     f.paintColor = parseColor(cfg.spatialPaint)
     val sm = cfg.spatialMeasure.trim().lowercase()
     f.measureBoundsEnabled = sm == "bounds" || sm == "true" || sm == "both"
-    f.tapeMeasureEnabled = sm == "tape" || sm == "both"
+    // Keep 1-finger orbit unlocked by handling two-tap surface picking in onMeshClick instead of
+    // letting v2.0.1 pointerDown capture ACTION_DOWN drags.
+    f.tapeMeasureEnabled = false
+    val nextTape = sm == "tape" || sm == "both"
+    if (!nextTape && tapePendingStart != null) {
+      tapePendingStart = null
+      f.endTape()
+    }
+    tapeMeasureActive = nextTape
     f.measureUnit = cfg.measureUnit.ifEmpty { "auto" }
     f.selectedNodeIndices =
       binding?.session?.resolveSelectedNodeIndices(cfg.selectedMeshes) ?: emptySet()
@@ -1781,6 +1809,91 @@ private class ViewRuntime(
     f.comfortVignetteEnabled = cfg.comfortVignette
     if (cfg.peerName.isNotEmpty()) f.peerName = cfg.peerName
     if (cfg.peerColor.isNotEmpty()) f.peerColor = cfg.peerColor
+  }
+
+  private fun refineTapeSurfacePoint(pickedNode: Int, rawPoint: FloatArray?): DoubleArray? {
+    val fallback =
+      if (
+        rawPoint != null &&
+          rawPoint.size >= 3 &&
+          rawPoint[0].isFinite() &&
+          rawPoint[1].isFinite() &&
+          rawPoint[2].isFinite()
+      ) {
+        doubleArrayOf(rawPoint[0].toDouble(), rawPoint[1].toDouble(), rawPoint[2].toDouble())
+      } else {
+        null
+      }
+    val b = binding ?: return fallback
+    val r = renderer ?: return fallback
+    if (fallback == null) return null
+    val camWorld = FloatArray(16)
+    val camProj = FloatArray(16)
+    if (!r.cameraMatrices(camWorld, camProj)) return fallback
+    val origin =
+      doubleArrayOf(camWorld[12].toDouble(), camWorld[13].toDouble(), camWorld[14].toDouble())
+    val dir =
+      XRSpatialMath.normalizeRayDir(
+        doubleArrayOf(
+          fallback[0] - origin[0],
+          fallback[1] - origin[1],
+          fallback[2] - origin[2],
+        )
+      ) ?: return fallback
+    val scene = b.scene
+    val session = b.session
+    val world = DoubleArray(16)
+    val invWorld = DoubleArray(16)
+    var bestT = Double.POSITIVE_INFINITY
+    var bestPoint: DoubleArray? = null
+
+    fun testNode(node: Int) {
+      if (node !in 0 until scene.nodeCount) return
+      val bvh = scene.collisionBvhForNode(node) ?: return
+      if (!session.isEffectivelyVisible(node) || !session.nodeWorldMatrix(node, world)) return
+      if (!XRSpatialMath.mat4Invert(world, invWorld)) return
+      val lo =
+        XRSpatialMath.transformPoint(invWorld, origin[0], origin[1], origin[2], DoubleArray(3))
+      val lf =
+        XRSpatialMath.transformPoint(
+          invWorld,
+          origin[0] + dir[0],
+          origin[1] + dir[1],
+          origin[2] + dir[2],
+          DoubleArray(3),
+        )
+      val hit =
+        bvh.raycastClosest(
+          lo[0],
+          lo[1],
+          lo[2],
+          lf[0] - lo[0],
+          lf[1] - lo[1],
+          lf[2] - lo[2],
+          tMin = 1e-4,
+          tMax = if (bestT.isFinite()) bestT else 200.0,
+          cull = PlanarMirrorOccluderCullMode.DOUBLE,
+        ) ?: return
+      if (hit.distance < bestT) {
+        bestT = hit.distance
+        bestPoint =
+          doubleArrayOf(
+            origin[0] + dir[0] * bestT,
+            origin[1] + dir[1] * bestT,
+            origin[2] + dir[2] * bestT,
+          )
+      }
+    }
+
+    if (pickedNode in 0 until scene.nodeCount) {
+      testNode(pickedNode)
+    }
+    if (bestPoint == null) {
+      for (n in 0 until scene.nodeCount) {
+        if (n != pickedNode) testNode(n)
+      }
+    }
+    return bestPoint ?: fallback
   }
 
   private fun nodeLabel(nodeIndex: Int?): String {

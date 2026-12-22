@@ -166,6 +166,7 @@
     "onHoldToAsk": {"mesh": "string", "transcript": "string", "prompt": "string"},
     "onHandlesChange": {"mesh": "string", "scale": "number", "yawDeg": "number"},
     "onPaintStroke": {"index": "integer", "points": "integer", "lengthMeters": "number"},
+    "onMeasureStart": {"x": "number", "y": "number", "z": "number"},
     "onMeasureComplete": {"distanceMeters": "number", "formatted": "string", "startX": "number", "startY": "number", "startZ": "number", "endX": "number", "endY": "number", "endZ": "number"},
     "onSnap": {"node": "string", "socket": "string", "mode": "string", "x": "number", "y": "number", "z": "number"},
     "onUnsnap": {"node": "string", "socket": "string"},

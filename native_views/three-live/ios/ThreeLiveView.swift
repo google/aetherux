@@ -489,7 +489,9 @@ import SwiftUI
       features.paintColor = paintColor
       let sm = spatialMeasure.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       features.measureBoundsEnabled = (sm == "bounds" || sm == "true" || sm == "both")
-      features.tapeMeasureEnabled = (sm == "tape" || sm == "both")
+      // Two-tap surface picking is driven by Coordinator.handleTap so 1-finger pan keeps orbiting
+      // even when linked against pinned v2.0.1 runtime where pointerDown captures tape drags.
+      features.tapeMeasureEnabled = false
       features.measureUnit = measureUnit.isEmpty ? "auto" : measureUnit
       switch gazeDwell.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
       case "true", "on": features.gazeDwellMode = "on"
@@ -637,6 +639,8 @@ import SwiftUI
     public var objectDetected: (String, Float, Float, Float) -> Void
     /// `{hand, gesture, confidence}` when a hand's gesture changes (`xrHands != "none"`).
     public var gesture: (String, String, Double) -> Void
+    /// `{point}` when the first tape-measure endpoint is anchored.
+    public var measureStart: (SIMD3<Float>) -> Void
     /// `{start, end, distanceMeters, formatted}` after a tape segment ends.
     public var measureComplete: (SIMD3<Float>, SIMD3<Float>, Float, String) -> Void
     /// `{node, socket, mode, position}` when a node snaps.
@@ -680,6 +684,7 @@ import SwiftUI
       transcript: @escaping (TranscriptEvent) -> Void = { _ in },
       objectDetected: @escaping (String, Float, Float, Float) -> Void = { _, _, _, _ in },
       gesture: @escaping (String, String, Double) -> Void = { _, _, _ in },
+      measureStart: @escaping (SIMD3<Float>) -> Void = { _ in },
       measureComplete: @escaping (SIMD3<Float>, SIMD3<Float>, Float, String) -> Void = {
         _, _, _, _ in
       },
@@ -713,6 +718,7 @@ import SwiftUI
       self.transcript = transcript
       self.objectDetected = objectDetected
       self.gesture = gesture
+      self.measureStart = measureStart
       self.measureComplete = measureComplete
       self.snap = snap
       self.unsnap = unsnap
@@ -1001,6 +1007,8 @@ import SwiftUI
       var lastSceneCueNames: [String] = []
       var appliedNavMode: WalkthroughNavigationMode = .orbit
       var appliedNavFlying = false
+      var tapeMeasureActive = false
+      var tapePendingStart: SIMD3<Float>? = nil
 
       init(events: ThreeLiveEventSink) {
         self.events = events
@@ -1350,10 +1358,111 @@ import SwiftUI
         gestureRecognizer is UIPinchGestureRecognizer || other is UIPinchGestureRecognizer
       }
 
+      func syncTapeMeasureState() {
+        let sm = config.spatialMeasure.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let active = (sm == "tape" || sm == "both")
+        tapeMeasureActive = active
+        if !active, tapePendingStart != nil {
+          tapePendingStart = nil
+          features?.endTape()
+        }
+      }
+
+      private func raycastTapeSurface(
+        at point: CGPoint, in arView: ARView, live: XRLiveRealityKitSession
+      ) -> SIMD3<Float>? {
+        if let ray = arView.ray(through: point) {
+          let len = simd_length(ray.direction)
+          if len.isFinite, len > 1e-6 {
+            let origin = ray.origin
+            let dir = ray.direction / len
+            let session = live.session
+            var bestT: Float = 200.0
+            var bestPoint: SIMD3<Float>? = nil
+            for node in 0..<session.nodeCount {
+              guard session.isEffectivelyVisible(node),
+                let lb = session.localBounds(forNode: node)
+              else { continue }
+              let world = session.worldMatrix(of: node)
+              let det = world.determinant
+              guard det.isFinite, abs(det) > 1e-8 else { continue }
+              let inv = world.inverse
+              let lo4 = inv * SIMD4<Float>(origin.x, origin.y, origin.z, 1)
+              let lf4 = inv * SIMD4<Float>(origin.x + dir.x, origin.y + dir.y, origin.z + dir.z, 1)
+              let lo = SIMD3<Float>(lo4.x, lo4.y, lo4.z)
+              let ld = SIMD3<Float>(lf4.x - lo4.x, lf4.y - lo4.y, lf4.z - lo4.z)
+              var tMin: Float = 0
+              var tMax = Float.infinity
+              var miss = false
+              for k in 0..<3 {
+                if abs(ld[k]) < 1e-8 {
+                  if lo[k] < lb.min[k] || lo[k] > lb.max[k] {
+                    miss = true
+                    break
+                  }
+                } else {
+                  let invD = 1 / ld[k]
+                  var t1 = (lb.min[k] - lo[k]) * invD
+                  var t2 = (lb.max[k] - lo[k]) * invD
+                  if t1 > t2 { swap(&t1, &t2) }
+                  if t1 > tMin { tMin = t1 }
+                  if t2 < tMax { tMax = t2 }
+                  if tMin > tMax {
+                    miss = true
+                    break
+                  }
+                }
+              }
+              if miss || tMax < 1e-4 || tMin >= bestT { continue }
+              if let bvh = session.collisionBvh(forNode: node) {
+                if let hit = bvh.raycastClosest(
+                  origin: SIMD3<Double>(Double(lo.x), Double(lo.y), Double(lo.z)),
+                  direction: SIMD3<Double>(Double(ld.x), Double(ld.y), Double(ld.z)),
+                  tMin: 1e-4,
+                  tMax: Double(bestT),
+                  cull: .double
+                ) {
+                  let t = Float(hit.distance)
+                  if t < bestT {
+                    bestT = t
+                    bestPoint = origin + dir * t
+                  }
+                }
+              } else {
+                let tLocal = tMin >= 1e-4 ? tMin : tMax
+                let lp = lo + ld * tLocal
+                let wp4 = world * SIMD4<Float>(lp.x, lp.y, lp.z, 1)
+                let wp = SIMD3<Float>(wp4.x, wp4.y, wp4.z)
+                let dist = simd_length(wp - origin)
+                if dist < bestT {
+                  bestT = dist
+                  bestPoint = wp
+                }
+              }
+            }
+            if let hit = bestPoint { return hit }
+          }
+        }
+        return arView.hitTest(point, query: .nearest, mask: .all).first?.position
+      }
+
       @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard let arView = arView else { return }
         orbit.touch(now: ProcessInfo.processInfo.systemUptime)
         let point = recognizer.location(in: arView)
+        if tapeMeasureActive, let features = features, let live = live {
+          guard let pt = raycastTapeSurface(at: point, in: arView, live: live) else { return }
+          if tapePendingStart == nil {
+            tapePendingStart = pt
+            features.beginTape(pt)
+            events.measureStart(pt)
+          } else {
+            tapePendingStart = nil
+            features.updateTape(pt)
+            features.endTape()
+          }
+          return
+        }
         guard let hit = arView.hitTest(point, query: .nearest, mask: .all).first else { return }
         ensureGemini()
         if let world = sim {
@@ -1525,6 +1634,7 @@ import SwiftUI
         }
         features?.dispose()
         features = nil
+        tapePendingStart = nil
         detachSim()
         live?.stop()
         live = nil
@@ -2047,6 +2157,7 @@ import SwiftUI
             }
           }
           config.apply(to: features, capabilities: capabilities)
+          syncTapeMeasureState()
           features.selectedNodeIndices =
             live.session.resolveSelectedNodeIndices(config.selectedMeshes)
           if !config.persistentAnchors.isEmpty && capabilities.storage {
@@ -2206,6 +2317,7 @@ import SwiftUI
       }
       if let features = coordinator.features {
         config.apply(to: features, capabilities: capabilities)
+        coordinator.syncTapeMeasureState()
         features.selectedNodeIndices =
           coordinator.live?.session.resolveSelectedNodeIndices(config.selectedMeshes) ?? []
       }
@@ -2486,6 +2598,15 @@ import SwiftUI
                 [
                   ("hand", .string(clip(hand))), ("gesture", .string(clip(gesture))),
                   ("confidence", .number(confidence)),
+                ])
+            },
+            measureStart: { pt in
+              scope.dispatch(
+                "onMeasureStart",
+                [
+                  ("x", .number(Double(pt.x))),
+                  ("y", .number(Double(pt.y))),
+                  ("z", .number(Double(pt.z))),
                 ])
             },
             measureComplete: { start, end, dist, formatted in

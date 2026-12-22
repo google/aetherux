@@ -908,6 +908,14 @@ function wireEvents(node) {
                         }));
   const nodeLabel = (v) =>
       clip(typeof v === 'string' ? v : (v && v.name ? v.name : ''));
+  on('measurestart', (d) => {
+    const p = Array.isArray(d.point) ? d.point : [];
+    dispatch(node, 'measure-start', {
+      x: finite(p[0]),
+      y: finite(p[1]),
+      z: finite(p[2]),
+    });
+  });
   on('measurecomplete', (d) => {
     const s = Array.isArray(d.start) ? d.start : [];
     const e = Array.isArray(d.end) ? d.end : [];
