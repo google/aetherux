@@ -336,6 +336,7 @@ export interface ThreeLiveProps {
     height: number;
     fovDeg: number;
     visibleNamesJson: string;
+    walkPoseJson?: string;
     error: string;
   }) => void;
   /** Fired after `editRevision` executes `editPayload`. */

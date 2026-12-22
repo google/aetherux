@@ -612,6 +612,7 @@ import SwiftUI
     public var height: Int
     public var fovDeg: Double
     public var visibleNamesJson: String
+    public var walkPoseJson: String
     public var error: String
 
     public init(
@@ -621,7 +622,8 @@ import SwiftUI
       height: Int,
       fovDeg: Double,
       visibleNamesJson: String,
-      error: String
+      error: String,
+      walkPoseJson: String = ""
     ) {
       self.revision = revision
       self.filePath = filePath
@@ -629,6 +631,7 @@ import SwiftUI
       self.height = height
       self.fovDeg = fovDeg
       self.visibleNamesJson = visibleNamesJson
+      self.walkPoseJson = walkPoseJson
       self.error = error
     }
   }
@@ -2500,6 +2503,19 @@ import SwiftUI
           }.filter { !$0.isEmpty })
         let cues = hidden.isEmpty ? lastSceneCueNames : lastSceneCueNames.filter { !hidden.contains($0) }
         let cuesJson = encodeJSONString(cues, fallback: "[]")
+        let walkPoseJson: String
+        if let wt = walkthrough, wt.mode != .orbit {
+          let eye = wt.pose.eyePosition
+          walkPoseJson = encodeJSONString(
+            [
+              "eyePosition": [eye.x, eye.y, eye.z],
+              "yawDeg": wt.pose.yawDeg,
+              "pitchDeg": wt.pose.pitchDeg,
+              "eyeHeight": wt.config.eyeHeight,
+            ], fallback: "")
+        } else {
+          walkPoseJson = ""
+        }
         let source = ARViewFrameSource(arView: arView) { [weak self] in
           self?.orbit.fieldOfViewDeg ?? 30
         }
@@ -2517,7 +2533,8 @@ import SwiftUI
               self.events.photoCaptured(
                 ThreeLivePhotoCaptureResult(
                   revision: rev, filePath: "", width: 0, height: 0, fovDeg: fovDeg,
-                  visibleNamesJson: cuesJson, error: "Photo capture unavailable"))
+                  visibleNamesJson: cuesJson, error: "Photo capture unavailable",
+                  walkPoseJson: walkPoseJson))
               return
             }
             do {
@@ -2530,12 +2547,14 @@ import SwiftUI
               self.events.photoCaptured(
                 ThreeLivePhotoCaptureResult(
                   revision: rev, filePath: url.path, width: captured.width, height: captured.height,
-                  fovDeg: fovDeg, visibleNamesJson: cuesJson, error: ""))
+                  fovDeg: fovDeg, visibleNamesJson: cuesJson, error: "",
+                  walkPoseJson: walkPoseJson))
             } catch {
               self.events.photoCaptured(
                 ThreeLivePhotoCaptureResult(
                   revision: rev, filePath: "", width: 0, height: 0, fovDeg: fovDeg,
-                  visibleNamesJson: cuesJson, error: error.localizedDescription))
+                  visibleNamesJson: cuesJson, error: error.localizedDescription,
+                  walkPoseJson: walkPoseJson))
             }
           }
         }
@@ -2844,6 +2863,7 @@ import SwiftUI
               ("height", .number(Double(p.height))),
               ("fovDeg", .number(p.fovDeg)),
               ("visibleNamesJson", .string(clip(p.visibleNamesJson))),
+              ("walkPoseJson", .string(clip(p.walkPoseJson))),
               ("error", .string(clip(p.error))),
             ])
         },
