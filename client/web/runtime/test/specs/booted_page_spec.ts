@@ -2397,3 +2397,87 @@ describeDom('aetherux/jsx/04_navigation_routing golden page on a static host, bo
     });
   }
 });
+
+describeDom('spa.navigate untrusted-route gate', () => {
+  let page: BootedPage | undefined;
+
+  afterEach(() => {
+    page?.close();
+    page = undefined;
+  });
+
+  it('blocks restricted host routes and opens external https URLs via _blank without mutating location', async () => {
+    const p = (page = bootGoldenPage('aetherux/debug', {
+      url: 'https://cdn.example/apps/demo/aetherux/debug',
+      beforeBoot(win) {
+        const sysEl = win.document.getElementById('__AE_SYSTEM__');
+        const sys = JSON.parse(sysEl.textContent);
+        sysEl.textContent = JSON.stringify({
+          ...sys,
+          base_path: '/apps/demo',
+          locale_prefix: {
+            locales: ['en', 'es'],
+            default: 'en',
+            prefix_default: false,
+          },
+        });
+      },
+    }));
+    const {window, Aether} = p;
+    expect(Aether.isCurrentRouteTrusted()).toBe(false);
+
+    const fetched: string[] = [];
+    const opened: Array<{url: string; target?: string; features?: string}> = [];
+    const navEvents: string[] = [];
+    const prevHref = window.location.href;
+    const origFetch = window.fetch;
+    const origOpen = window.open;
+    window.fetch = (async (input: any) => {
+      fetched.push(String(input));
+      return new Response('', {status: 404});
+    }) as any;
+    window.open = ((url: any, target?: string, features?: string) => {
+      opened.push({url: String(url), target, features});
+      return null;
+    }) as any;
+    window.addEventListener('aether:navigation', (e: any) => {
+      navEvents.push(e.detail?.target ?? '');
+    });
+
+    try {
+      await Aether.router.push('/admin/users');
+      await Aether.router.push('/settings');
+      await Aether.router.push('/es/admin');
+      await Aether.router.push('/apps/demo/admin');
+      await Aether.router.push('/apps/demo/es/admin');
+      await Aether.router.push('/%2561dmin');
+      await (Aether.router.push as any)('/admin', {isPopState: true});
+      await Aether.router.push('javascript:alert(1)');
+      await p.settle();
+
+      expect(fetched).toEqual([]);
+      expect(navEvents).toEqual([]);
+      expect(window.location.href).toBe(prevHref);
+
+      await Aether.router.push('https://evil.example/phish');
+      await Aether.router.push('HTTPS://evil.example/upper');
+      await p.settle();
+      expect(opened).toEqual([
+        {
+          url: 'https://evil.example/phish',
+          target: '_blank',
+          features: 'noopener,noreferrer',
+        },
+        {
+          url: 'HTTPS://evil.example/upper',
+          target: '_blank',
+          features: 'noopener,noreferrer',
+        },
+      ]);
+      expect(window.location.href).toBe(prevHref);
+    } finally {
+      window.fetch = origFetch;
+      window.open = origOpen;
+    }
+  });
+});
