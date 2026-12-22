@@ -1089,11 +1089,101 @@ function wireScenarioReset(node, mod) {
   });
 }
 
+const HANDLERS_INSTALLED_KEY = Symbol.for('aether.threeLive.attrHandlers');
+
+function isThreeLiveElement(el) {
+  return Boolean(
+      el && (el.localName === 'three-live' || el.localName === 'ae-three-live'));
+}
+
+/**
+ * Clears the canonical kebab-case attribute for a lowercased reactive prop.
+ * `hidden-layers` and `solo-layer` write `""` when present because
+ * `three-live-layers` ignores a removed (`null`) `hidden-layers` attribute
+ * instead of restoring hidden layers.
+ */
+function clearReactiveTarget(node, lower, skipSceneClear) {
+  const target = REACTIVE_ATTRS[lower];
+  if (!target || target === lower) return;
+  if (target === 'hidden-layers' || target === 'solo-layer') {
+    if (node.hasAttribute(target) && node.getAttribute(target) !== '') {
+      node.setAttribute(target, '');
+    }
+    return;
+  }
+  const hadScene =
+      (lower === 'scenesrc' &&
+       (node.hasAttribute('src') || node.hasAttribute('scene-src'))) ||
+      (lower === 'scriptsrc' && node.hasAttribute('script-src'));
+  if (hadScene && !skipSceneClear && node.viewer &&
+      typeof node.viewer.clearScene === 'function') {
+    node.viewer.clearScene();
+  }
+  if (node.hasAttribute(target)) node.removeAttribute(target);
+  if (lower === 'scenesrc' && node.hasAttribute('scene-src')) {
+    node.removeAttribute('scene-src');
+  }
+}
+
+/**
+ * Registers `Aether.attributeHandlers` entries for lowercased reactive props
+ * whose canonical attribute differs (e.g. `selectedmeshes` ->
+ * `selected-meshes`). On `null`/`undefined`, `applyAttrSpec` calls
+ * `removeAttribute(lower)`, which emits no `MutationObserver` record when SSR
+ * only rendered the kebab-case attribute; handling it here clears the target
+ * attribute directly while preserving unbound SSR defaults and non-ThreeLive
+ * elements.
+ */
+function installAttributeHandlers() {
+  if (typeof window === 'undefined') return;
+  const aether = (window.Aether = window.Aether || {});
+  const handlers = (aether.attributeHandlers = aether.attributeHandlers || {});
+  if (handlers[HANDLERS_INSTALLED_KEY]) return;
+  handlers[HANDLERS_INSTALLED_KEY] = true;
+  for (const [lower, target] of Object.entries(REACTIVE_ATTRS)) {
+    if (lower === target) continue;
+    const prev = handlers[lower];
+    handlers[lower] = (el, value, evalExpr, spec) => {
+      if (!isThreeLiveElement(el)) {
+        if (typeof prev === 'function') {
+          prev(el, value, evalExpr, spec);
+          return;
+        }
+        if (el) {
+          if (value == null) {
+            el.removeAttribute(lower);
+          } else {
+            const strVal = typeof value === 'object' ? JSON.stringify(value) :
+                                                       String(value);
+            if (el.getAttribute(lower) !== strVal) {
+              el.setAttribute(lower, strVal);
+            }
+          }
+        }
+        return;
+      }
+      if (value == null) {
+        if (el.hasAttribute(lower)) el.removeAttribute(lower);
+        clearReactiveTarget(el, lower, false);
+      } else {
+        const strVal =
+            typeof value === 'object' ? JSON.stringify(value) : String(value);
+        if (el.getAttribute(lower) !== strVal) {
+          el.setAttribute(lower, strVal);
+        }
+      }
+    };
+  }
+}
+
 /** Forwards SSR reactive updates (lowercased names) to element attributes. */
 function forwardReactiveProps(node) {
-  const sync = (lower) => {
+  const sync = (lower, allowClear, skipSceneClear) => {
     const v = node.getAttribute(lower);
-    if (v === null) return;
+    if (v === null) {
+      if (allowClear) clearReactiveTarget(node, lower, skipSceneClear);
+      return;
+    }
     const target = REACTIVE_ATTRS[lower];
     // `explode`, `objectives`, ... are their own reactive names: writing the
     // same attribute queues another mutation, so write only real changes, and
@@ -1142,15 +1232,20 @@ function forwardReactiveProps(node) {
     }
   };
   const keys = Object.keys(REACTIVE_ATTRS);
-  keys.forEach(sync);
+  keys.forEach((k) => sync(k, false, false));
   let lastCode = node.getAttribute('code');
   new MutationObserver((records) => {
     // If a scene source (`code`, `scenesrc`, `scriptsrc`) changed in this batch,
     // blank the viewer immediately before syncing camera attributes so the
     // previous scene never jumps or resizes before the new scene loads.
     const sceneChanged = records.some(
-        (r) => r.attributeName === 'code' || r.attributeName === 'scenesrc' ||
-            r.attributeName === 'scriptsrc');
+        (r) => r.attributeName === 'code' ||
+            (r.attributeName === 'scenesrc' &&
+             (node.hasAttribute('scenesrc') || node.hasAttribute('src') ||
+              node.hasAttribute('scene-src'))) ||
+            (r.attributeName === 'scriptsrc' &&
+             (node.hasAttribute('scriptsrc') ||
+              node.hasAttribute('script-src'))));
     if (sceneChanged && node.viewer &&
         typeof node.viewer.clearScene === 'function') {
       node.viewer.clearScene();
@@ -1170,7 +1265,7 @@ function forwardReactiveProps(node) {
           node.executeScript(nextCode);
         }
       } else if (r.attributeName in REACTIVE_ATTRS) {
-        sync(r.attributeName);
+        sync(r.attributeName, true, sceneChanged);
       }
     }
   }).observe(node, {attributes: true, attributeFilter: keys.concat(['code'])});
@@ -1913,10 +2008,14 @@ function bootAll() {
   }
 }
 
+installAttributeHandlers();
 bootAll();
 if (!window.__aetherThreeLiveBootInstalled) {
   window.__aetherThreeLiveBootInstalled = true;
-  window.addEventListener('aether:init-complete', bootAll);
+  window.addEventListener('aether:init-complete', () => {
+    installAttributeHandlers();
+    bootAll();
+  });
   if (typeof MutationObserver !== 'undefined' && document.documentElement) {
     new MutationObserver(bootAll).observe(document.documentElement, {
       childList: true,
