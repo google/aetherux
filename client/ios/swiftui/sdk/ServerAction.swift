@@ -991,6 +991,22 @@ func fetchResource(
   resolvedURL: String? = nil
 ) async {
   let isMcpGuest = McpAppGuestRegistry.shared.isGuest(stateStore)
+  if isMcpGuest {
+    let checkUrl =
+      McpAppGuestRegistry.shared.resolveUrl(urlStr, for: stateStore)?.absoluteString ?? urlStr
+    if !stateStore.mcpAppIsConnectAllowed(url: checkUrl) {
+      await MainActor.run {
+        stateStore.setResourceError(
+          resourceId: resourceId, errorMessage: "Blocked by MCP App connectDomains")
+      }
+      return
+    }
+  } else if !trust.isTrusted && !isRpcAllowed(endpoint: urlStr, allowedRpc: trust.allowedRpc) {
+    await MainActor.run {
+      stateStore.setResourceError(resourceId: resourceId, errorMessage: "Blocked by allowedRpc")
+    }
+    return
+  }
   let result = await performServerRequest(
     urlStr: urlStr, kind: .resourceFetch, params: [:], trust: trust, stateStore: stateStore)
   await MainActor.run {

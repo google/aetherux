@@ -1392,6 +1392,21 @@ public func handleProtoCommand(
       }
       let refetched: [(resourceId: String, url: String)] = orderedIds.compactMap { resId in
         guard let url = urlById[resId], !url.isEmpty else { return nil }
+        if isMcpGuest {
+          let checkUrl =
+            McpAppGuestRegistry.shared.resolveUrl(url, for: stateStore)?.absoluteString ?? url
+          guard stateStore.mcpAppIsConnectAllowed(url: checkUrl) else {
+            RuntimeEnv.shared.logger.warning(
+              "[Aether Security] MCP App guest blocked from invalidating/refetching resource outside connectDomains: \(url, privacy: .private)"
+            )
+            return nil
+          }
+        } else if !trust.isTrusted && !isRpcAllowed(endpoint: url, allowedRpc: trust.allowedRpc) {
+          RuntimeEnv.shared.logger.warning(
+            "[Aether Security] Untrusted route blocked from invalidating/refetching unallowed resource URL: \(url, privacy: .private)"
+          )
+          return nil
+        }
         return (resourceId: resId, url: url)
       }
       stateStore.beginBatch()
