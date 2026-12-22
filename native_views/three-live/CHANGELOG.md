@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+*   Web: code edits (`editPayload` with `code`) run again. The view now passes
+    `allowClientScripts: true` to the engine's script runner when the element
+    holds the `scripts` capability; before, every `append` / `replace` edit with
+    `code` failed with `SecurityError: client-side scripts require
+    ThreeLiveElement.allowClientScripts = true`.
 *   Android: accept loopback `http://` URLs (`localhost`, `127.0.0.1`, `::1`,
     `[::1]`, no redirects) and app-private `file://` URIs (strictly inside
     `cacheDir` or `filesDir`, gated on `storage`, size-capped at 64 MiB) in
