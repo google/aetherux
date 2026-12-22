@@ -127,6 +127,7 @@ const OPTIONAL_ATTRS = [
   'detections',
   'spatial-measure',
   'measure-unit',
+  'data-measure-clear-revision',
   'magnetic-snap',
   'snap-grid',
   'snap-angle',
@@ -221,6 +222,7 @@ const SPATIAL_ATTRS = [
   'detections',
   'spatial-measure',
   'measure-unit',
+  'data-measure-clear-revision',
   'magnetic-snap',
   'snap-grid',
   'snap-angle',
@@ -368,6 +370,7 @@ const REACTIVE_ATTRS = {
   allowremotesplats: 'allow-remote-splats',
   spatialmeasure: 'spatial-measure',
   measureunit: 'measure-unit',
+  measureclearrevision: 'data-measure-clear-revision',
   magneticsnap: 'magnetic-snap',
   snapgrid: 'snap-grid',
   snapangle: 'snap-angle',
@@ -1721,7 +1724,7 @@ async function runPhotoCapture(node, revStr, rawOptions) {
         pushName(mat.name);
       }
     }
-    dispatchViewEvent(node, 'ae-on-photo-captured', {
+    dispatch(node, 'photo-captured', {
       revision: rev,
       filePath,
       width,
@@ -1731,7 +1734,7 @@ async function runPhotoCapture(node, revStr, rawOptions) {
       error: '',
     });
   } catch (err) {
-    dispatchViewEvent(node, 'ae-on-photo-captured', {
+    dispatch(node, 'photo-captured', {
       revision: rev,
       filePath: '',
       width: 0,
@@ -1748,6 +1751,7 @@ function wireStudioTriggers(node, bundleMod) {
   let lastBookmark = node.getAttribute('data-bookmark-name');
   let lastEditRev = node.getAttribute('data-edit-revision');
   let lastPhotoRev = node.getAttribute('data-photo-capture-revision');
+  let lastMeasureClearRev = node.getAttribute('data-measure-clear-revision');
   new MutationObserver((records) => {
     for (const r of records) {
       if (r.attributeName === 'data-camera-reset-key') {
@@ -1776,6 +1780,17 @@ function wireStudioTriggers(node, bundleMod) {
             void runPhotoCapture(node, v, node.getAttribute('data-photo-capture-options'));
           }
         }
+      } else if (r.attributeName === 'data-measure-clear-revision') {
+        const v = node.getAttribute('data-measure-clear-revision');
+        if (v !== lastMeasureClearRev) {
+          lastMeasureClearRev = v;
+          if (v && v !== '0') {
+            if (typeof node.clearMeasurements === 'function') node.clearMeasurements();
+            if (node.viewer && typeof node.viewer.requestRender === 'function') {
+              node.viewer.requestRender();
+            }
+          }
+        }
       }
     }
   }).observe(node, {
@@ -1785,6 +1800,7 @@ function wireStudioTriggers(node, bundleMod) {
       'data-bookmark-name',
       'data-edit-revision',
       'data-photo-capture-revision',
+      'data-measure-clear-revision',
     ],
   });
 }

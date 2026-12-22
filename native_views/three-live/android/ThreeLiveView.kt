@@ -170,6 +170,7 @@ data class ThreeLiveConfig(
   val bloomThreshold: Float = 0.85f,
   val bloomRadius: Float = 0.4f,
   val outline: Boolean = false,
+  val outlineSpec: String = "",
   val outlineSelected: Boolean = false,
   val outlineColor: String = "#38bdf8",
   val autoplay: Boolean = false,
@@ -190,6 +191,7 @@ data class ThreeLiveConfig(
   val xrHands: String = "none",
   val spatialMeasure: String = "none",
   val measureUnit: String = "auto",
+  val measureClearRevision: String = "",
   val magneticSnap: String = "",
   val snapGrid: Float = 0.0f,
   val snapAngle: Float = 0.0f,
@@ -348,6 +350,29 @@ internal fun parseBloomAttr(raw: String?): ParsedBloom {
   }
 }
 
+internal fun parseOutlineAttrEnabled(raw: String?): Boolean {
+  val t = raw?.trim()?.lowercase().orEmpty()
+  if (t.isEmpty() || t == "false" || t == "0" || t == "none" || t == "off") return false
+  return true
+}
+
+internal fun parseHexColorRgba(hex: String, fallback: FloatArray): FloatArray {
+  val clean = hex.trim().removePrefix("#")
+  if (clean.length == 3) {
+    val r = clean[0].digitToIntOrNull(16) ?: return fallback
+    val g = clean[1].digitToIntOrNull(16) ?: return fallback
+    val b = clean[2].digitToIntOrNull(16) ?: return fallback
+    return floatArrayOf((r * 17) / 255f, (g * 17) / 255f, (b * 17) / 255f, 1f)
+  }
+  if (clean.length == 6) {
+    val r = clean.substring(0, 2).toIntOrNull(16) ?: return fallback
+    val g = clean.substring(2, 4).toIntOrNull(16) ?: return fallback
+    val b = clean.substring(4, 6).toIntOrNull(16) ?: return fallback
+    return floatArrayOf(r / 255f, g / 255f, b / 255f, 1f)
+  }
+  return fallback
+}
+
 private val THREE_LIVE_POLICY =
   NativeViewPolicy(
     declaredCapabilities =
@@ -444,7 +469,8 @@ fun registerThreeLive() {
         bloomThreshold =
           (attrs["bloomThreshold"] ?: attrs["bloom-threshold"])?.toFloatOrNull() ?: 0.85f,
         bloomRadius = (attrs["bloomRadius"] ?: attrs["bloom-radius"])?.toFloatOrNull() ?: 0.4f,
-        outline = attrs["outline"]?.toBoolean() ?: false,
+        outline = parseOutlineAttrEnabled(attrs["outline"]),
+        outlineSpec = attrs["outline"] ?: "",
         outlineSelected =
           (attrs["outlineSelected"] ?: attrs["outline-selected"])?.toBoolean() ?: false,
         outlineColor = attrs["outlineColor"] ?: attrs["outline-color"] ?: "#38bdf8",
@@ -469,6 +495,8 @@ fun registerThreeLive() {
         xrHands = attrs["xrHands"] ?: attrs["xr-hands"] ?: "none",
         spatialMeasure = attrs["spatialMeasure"] ?: attrs["spatial-measure"] ?: "none",
         measureUnit = attrs["measureUnit"] ?: attrs["measure-unit"] ?: "auto",
+        measureClearRevision =
+          attrs["measureClearRevision"] ?: attrs["measure-clear-revision"] ?: "",
         magneticSnap = attrs["magneticSnap"] ?: attrs["magnetic-snap"] ?: "",
         snapGrid = (attrs["snapGrid"] ?: attrs["snap-grid"])?.toFloatOrNull() ?: 0.0f,
         snapAngle = (attrs["snapAngle"] ?: attrs["snap-angle"])?.toFloatOrNull() ?: 0.0f,
@@ -722,6 +750,9 @@ private class ViewRuntime(
   private var appliedCameraResetKey = ""
   private var appliedEditRevision = ""
   private var appliedPhotoCaptureRevision = ""
+  private var appliedMeasureClearRevision = ""
+  private var appliedSelectionOutlineKey = ""
+  private val fallbackSelectionMeshIds = mutableListOf<Int>()
   private var lastSceneCueNames: List<String> = emptyList()
   private var appliedNavMode = WalkthroughNavigationMode.ORBIT
   private var appliedNavFlying = false
@@ -745,6 +776,10 @@ private class ViewRuntime(
     val resetSim = next.scenarioResetKey != config.scenarioResetKey
     val resetCamera =
       next.cameraResetKey.isNotEmpty() && next.cameraResetKey != appliedCameraResetKey
+    val clearMeasure =
+      next.measureClearRevision.isNotEmpty() &&
+        next.measureClearRevision != "0" &&
+        next.measureClearRevision != appliedMeasureClearRevision
     val runEdit = next.editRevision.isNotEmpty() && next.editRevision != appliedEditRevision
     val runPhoto =
       next.photoCaptureRevision.isNotEmpty() &&
@@ -757,7 +792,13 @@ private class ViewRuntime(
       applyRendererPostProcess(r, next, prev, force = false)
       if (resetCamera) {
         appliedCameraResetKey = next.cameraResetKey
-        r.setCameraOptions(next.cameraOptions)
+        if (!invokeOptionalNoArgBool(r, "resetCamera")) {
+          val opts = next.cameraOptions
+          val effective =
+            if (opts.cameraOrbit.isNullOrBlank()) opts.copy(cameraOrbit = "auto auto auto")
+            else opts
+          r.setCameraOptions(effective)
+        }
       }
     }
     binding?.let { b ->
@@ -766,9 +807,17 @@ private class ViewRuntime(
       renderer?.let { r ->
         applyVariantIfNeeded(b, r, next.variantName)
         applyStudioConfig(b, r, next, prev, force = false)
+        applySelectionAndOutline(b, r, next, force = false)
       }
     }
-    features?.let { applyFeatureConfig(it, next) }
+    features?.let { f ->
+      applyFeatureConfig(f, next)
+      if (clearMeasure) {
+        appliedMeasureClearRevision = next.measureClearRevision
+        tapePendingStart = null
+        f.clearMeasurements()
+      }
+    }
     sim?.let {
       applySimConfig(it, next)
       if (resetSim) it.reset()
@@ -869,6 +918,8 @@ private class ViewRuntime(
     }
     simBridge?.dispose()
     simBridge = null
+    clearFallbackSelectionOutlines(renderer)
+    appliedSelectionOutlineKey = ""
     tapePendingStart = null
     features?.dispose()
     binding?.dispose()
@@ -945,6 +996,7 @@ private class ViewRuntime(
           }
       }
       applyStudioConfig(b, renderer, config, ThreeLiveConfig(), force = true)
+      applySelectionAndOutline(b, renderer, config, force = true)
       features =
         XRSpatialFeatures(
             b,
@@ -987,6 +1039,8 @@ private class ViewRuntime(
     walkthroughFrameListener = null
     detectionLoop?.stop()
     detectionLoop = null
+    renderer?.let { clearFallbackSelectionOutlines(it) }
+    appliedSelectionOutlineKey = ""
     tapePendingStart = null
     features?.dispose()
     binding?.dispose()
@@ -1314,6 +1368,150 @@ private class ViewRuntime(
     try {
       target.javaClass.getMethod(name).invoke(target)
     } catch (_: Exception) {}
+  }
+
+  private fun invokeOptionalNoArgBool(target: Any, name: String): Boolean {
+    return try {
+      target.javaClass.getMethod(name).invoke(target)
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  private fun clearFallbackSelectionOutlines(r: ThreeLiveRenderer) {
+    for (id in fallbackSelectionMeshIds) {
+      r.removeDynamicMesh(id)
+    }
+    fallbackSelectionMeshIds.clear()
+  }
+
+  private fun applySelectionAndOutline(
+    b: ThreeLiveRuntimeBinding,
+    r: ThreeLiveRenderer,
+    cfg: ThreeLiveConfig,
+    force: Boolean,
+  ) {
+    val outlineSpec =
+      cfg.outlineSpec.ifEmpty { if (cfg.outline) "true" else "" }
+    val key = "${cfg.selectedMeshes}|$outlineSpec|${cfg.outlineSelected}|${cfg.outlineColor}"
+    if (!force && key == appliedSelectionOutlineKey) return
+    appliedSelectionOutlineKey = key
+    val indices = b.session.resolveSelectedNodeIndices(cfg.selectedMeshes).sorted().toIntArray()
+    val nativeHandled =
+      try {
+        r.javaClass
+          .getMethod("setSelectedNodes", IntArray::class.java)
+          .invoke(r, indices)
+        r.javaClass
+          .getMethod(
+            "setOutlineOptions",
+            String::class.java,
+            java.lang.Boolean.TYPE,
+            String::class.java,
+          )
+          .invoke(r, outlineSpec, cfg.outlineSelected, cfg.outlineColor)
+        true
+      } catch (_: Exception) {
+        false
+      }
+    clearFallbackSelectionOutlines(r)
+    if (nativeHandled || indices.isEmpty()) return
+    val lowerOutline = outlineSpec.trim().lowercase()
+    if (lowerOutline == "false" || lowerOutline == "0" || lowerOutline == "none") return
+    val colorHex =
+      Regex("#[0-9a-fA-F]{3,6}").find(outlineSpec)?.value ?: cfg.outlineColor
+    val rgba = parseHexColorRgba(colorHex, floatArrayOf(0.22f, 0.74f, 0.97f, 1f))
+    val world = DoubleArray(16)
+    val corners = Array(8) { DoubleArray(3) }
+    val edges =
+      intArrayOf(
+        0, 1, 1, 3, 3, 2, 2, 0,
+        4, 5, 5, 7, 7, 6, 6, 4,
+        0, 4, 1, 5, 2, 6, 3, 7,
+      )
+    for (nodeIdx in indices) {
+      val meshIdx = b.scene.nodeMesh.getOrNull(nodeIdx) ?: continue
+      val mb = b.scene.meshBounds.getOrNull(meshIdx) ?: continue
+      if (mb.size < 6 || !b.session.nodeWorldMatrix(nodeIdx, world)) continue
+      var ci = 0
+      for (dx in 0..1) {
+        val x = if (dx == 0) mb[0] else mb[3]
+        for (dy in 0..1) {
+          val y = if (dy == 0) mb[1] else mb[4]
+          for (dz in 0..1) {
+            val z = if (dz == 0) mb[2] else mb[5]
+            XRSpatialMath.transformPoint(world, x, y, z, corners[ci++])
+          }
+        }
+      }
+      val diag =
+        Math.sqrt(
+          (corners[7][0] - corners[0][0]).let { it * it } +
+            (corners[7][1] - corners[0][1]).let { it * it } +
+            (corners[7][2] - corners[0][2]).let { it * it }
+        )
+      val halfW = (diag * 0.008).coerceIn(0.004, 0.04)
+      val pos = FloatArray(12 * 8 * 3)
+      val idxArr = IntArray(12 * 36)
+      var vp = 0
+      var ip = 0
+      for (e in 0 until 12) {
+        val a = corners[edges[e * 2]]
+        val c = corners[edges[e * 2 + 1]]
+        val ex = c[0] - a[0]
+        val ey = c[1] - a[1]
+        val ez = c[2] - a[2]
+        val elen = Math.sqrt(ex * ex + ey * ey + ez * ez)
+        if (elen < 1e-6) continue
+        val ux = ex / elen
+        val uy = ey / elen
+        val uz = ez / elen
+        var rx = -uz
+        var ry = 0.0
+        var rz = ux
+        var rlen = Math.sqrt(rx * rx + rz * rz)
+        if (rlen < 1e-4) {
+          rx = 1.0
+          ry = 0.0
+          rz = 0.0
+          rlen = 1.0
+        }
+        rx = (rx / rlen) * halfW
+        rz = (rz / rlen) * halfW
+        val bx = (uy * rz - uz * ry)
+        val by = (uz * rx - ux * rz)
+        val bz = (ux * ry - uy * rx)
+        val blen = Math.sqrt(bx * bx + by * by + bz * bz).coerceAtLeast(1e-6)
+        val sx = (bx / blen) * halfW
+        val sy = (by / blen) * halfW
+        val sz = (bz / blen) * halfW
+        val baseV = vp / 3
+        val endPts = arrayOf(a, c)
+        val signs = arrayOf(doubleArrayOf(-1.0, -1.0), doubleArrayOf(1.0, -1.0), doubleArrayOf(1.0, 1.0), doubleArrayOf(-1.0, 1.0))
+        for (ep in endPts) {
+          for (sg in signs) {
+            pos[vp++] = (ep[0] + rx * sg[0] + sx * sg[1]).toFloat()
+            pos[vp++] = (ep[1] + ry * sg[0] + sy * sg[1]).toFloat()
+            pos[vp++] = (ep[2] + rz * sg[0] + sz * sg[1]).toFloat()
+          }
+        }
+        val tris =
+          intArrayOf(
+            0, 1, 5, 0, 5, 4,
+            1, 2, 6, 1, 6, 5,
+            2, 3, 7, 2, 7, 6,
+            3, 0, 4, 3, 4, 7,
+            0, 3, 2, 0, 2, 1,
+            4, 5, 6, 4, 6, 7,
+          )
+        for (t in tris) idxArr[ip++] = baseV + t
+      }
+      if (ip > 0) {
+        val meshId = r.addDynamicMesh(pos.copyOf(vp), null, idxArr.copyOf(ip), rgba)
+        if (meshId >= 0) fallbackSelectionMeshIds.add(meshId)
+      }
+    }
   }
 
   private fun applyStudioConfig(
@@ -1781,9 +1979,9 @@ private class ViewRuntime(
     // letting v2.0.1 pointerDown capture ACTION_DOWN drags.
     f.tapeMeasureEnabled = false
     val nextTape = sm == "tape" || sm == "both"
-    if (!nextTape && tapePendingStart != null) {
+    if (!nextTape && (tapeMeasureActive || tapePendingStart != null)) {
       tapePendingStart = null
-      f.endTape()
+      f.clearMeasurements()
     }
     tapeMeasureActive = nextTape
     f.measureUnit = cfg.measureUnit.ifEmpty { "auto" }

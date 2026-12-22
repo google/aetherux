@@ -294,6 +294,36 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     self.assertIn("applyPostProcessing", swift)
     self.assertIn("wt.getBookmarks().isEmpty", swift)
 
+  def test_measure_clear_outline_and_android_reset_camera_parity(self):
+    props = self.manifest["props"]
+    spec = props["measureClearRevision"]
+    self.assertTrue(spec.get("reactive"), spec)
+    self.assertEqual(
+        self.template_attrs.get("data-measure-clear-revision"),
+        "measureClearRevision",
+    )
+    self.assertEqual(
+        self.reactive.get("measureclearrevision"),
+        "data-measure-clear-revision",
+    )
+    self.assertIn("clearMeasurements", self.js)
+    self.assertNotIn("dispatchViewEvent", self.js)
+
+    kt = _read("android", "ThreeLiveView.kt")
+    self.assertIn("measureClearRevision", kt)
+    self.assertIn("f.clearMeasurements()", kt)
+    self.assertIn('"resetCamera"', kt)
+    self.assertIn('"auto auto auto"', kt)
+    self.assertIn('"setSelectedNodes"', kt)
+    self.assertIn('"setOutlineOptions"', kt)
+    self.assertIn("applySelectionAndOutline", kt)
+
+    swift = _read("ios", "ThreeLiveView.swift")
+    self.assertIn("measureClearRevision", swift)
+    self.assertIn("features.clearMeasurements()", swift)
+    self.assertIn("applySelectionAndOutline", swift)
+    self.assertIn("RealityKitHelper.applyOutline", swift)
+
 
 if __name__ == "__main__":
   unittest.main()

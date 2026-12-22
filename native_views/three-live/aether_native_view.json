@@ -68,6 +68,7 @@
     "detections": {"type": "string", "reactive": true, "doc": "JSON [{label, box: [ymin, xmin, ymax, xmax]}] (0-1 or Gemini 0-1000; box_2d accepted). Each update locates the boxes in 3D from the current camera and fires onObjectDetected. Max 16 KB / 32 boxes. On web, pass \"[]\" initially if detections arrive later."},
     "spatialMeasure": {"type": "enum", "values": ["none", "bounds", "tape", "both", "true", "false"], "default": "none", "reactive": true, "doc": "Bounding-box dimension callouts and/or interactive point-to-point tape measure."},
     "measureUnit": {"type": "enum", "values": ["auto", "m", "cm", "mm", "in", "ft-in"], "default": "auto", "reactive": true, "doc": "Display unit for spatial-measure callouts and tape segments."},
+    "measureClearRevision": {"type": "number", "reactive": true, "doc": "Change this value to clear active and locked tape-measure segments without toggling spatialMeasure."},
     "magneticSnap": {"type": "string", "reactive": true, "doc": "Grid, surface, and socket snapping mode (e.g. \"true\", \"grid\", \"surface\", \"socket\")."},
     "snapGrid": {"type": "number", "reactive": true, "doc": "Grid snap increment in meters (e.g. 0.05 for 5 cm)."},
     "snapAngle": {"type": "number", "reactive": true, "doc": "Rotation snap increment in degrees (e.g. 15)."},
