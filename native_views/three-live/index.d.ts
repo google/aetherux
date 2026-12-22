@@ -37,10 +37,20 @@ export interface ThreeLiveProps {
   minCameraOrbit?: string;
   maxCameraOrbit?: string;
   fieldOfView?: string;
+  /** Minimum vertical field of view (e.g. `"12deg"`). */
+  minFieldOfView?: string;
+  /** Maximum vertical field of view (e.g. `"100deg"`; engine default is `30deg`). */
+  maxFieldOfView?: string;
+  /** Vertical architectural lens shift (rise/fall) as a fraction of viewport height in `[-0.35, 0.35]`. */
+  cameraLensShift?: number | string;
+  /** JSON one-shot camera framing command deduplicated by `rev`. */
+  cameraAction?: string;
   /** Viewport-fill target (e.g. `0.72`, `"72%"`, or `"auto"`) for perspective AABB auto-framing when `cameraOrbit` has no explicit radius (web only). */
   cameraFitFill?: number | string;
   /** Selected mesh name (literal, preserving spaces/commas) or JSON array of mesh names when starting with `[`. */
   selectedMeshes?: string;
+  /** Temporarily hidden mesh name (literal) or JSON array of mesh names when starting with `[`; empty restores meshes hidden via this prop. */
+  hiddenMeshes?: string;
   ar?: boolean | string;
   arModes?: string;
   arScale?: 'auto' | 'fixed' | string;
@@ -144,7 +154,7 @@ export interface ThreeLiveProps {
   sectionCap?: 'none' | 'solid';
   /** Matte poché `#rrggbb` / `#rgb` color for back-faces a `sectionPlane` exposes (web only). */
   sectionCapColor?: string;
-  /** Dollhouse cutaway for `userData.xr.cutaway` meshes: `"auto"` (default) hides them while the camera is outside, `"off"` always draws them (web only). */
+  /** Dollhouse cutaway for `userData.xr.cutaway` meshes: `"auto"` (default) hides them while the camera is outside, `"off"` always draws them. */
   cutaway?: 'auto' | 'off';
   /** Persistence namespace for saving and restoring manipulated object poses across reloads. */
   persistentAnchors?: string;
@@ -301,13 +311,16 @@ export interface ThreeLiveProps {
     meshCount: number;
     triCount: number;
   }) => void;
-  /** `mesh` is the glTF mesh name (node name when unnamed); `hitX/Y/Z` are world-space hit meters. */
+  /** `mesh` is the glTF mesh name (node name when unnamed); `hitX/Y/Z` are world-space hit meters and `hitNX/Y/Z` are the unit hit normal when available (else `0`). */
   onMeshClick?: (event: {
     mesh: string;
     nodeIndex: number;
     hitX: number;
     hitY: number;
     hitZ: number;
+    hitNX: number;
+    hitNY: number;
+    hitNZ: number;
   }) => void;
   /** Fired when navigation mode changes (e.g. orbit, walkthrough, fly). */
   onNavigationChange?: (event: {mode: string; flying: boolean}) => void;
