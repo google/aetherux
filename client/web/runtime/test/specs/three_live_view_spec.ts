@@ -556,6 +556,73 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     expect(results[results.length - 1].error).toContain('Invalid editPayload JSON');
   });
 
+  it('lets code edits run author scripts only with the scripts capability', async () => {
+    const {win} = await boot(
+      `<ae-three-live id="tl" data-ae-capabilities="scripts" ae-on-edit-result="h_edit" ` +
+        `kits="arch furniture" ${DEFAULTS}></ae-three-live>`,
+    );
+    const results: any[] = [];
+    win.Aether = {
+      executeAction: (_h: string, _n: any, payload: any) => results.push(payload),
+    };
+    const el = win.document.getElementById('tl');
+    el.previewNodeEdit = jasmine.createSpy('previewNodeEdit').and.resolveTo({
+      revision: 1,
+      op: 'append',
+      status: 'preview',
+      applied: true,
+      undoDepth: 1,
+      warnings: [],
+      errors: [],
+    });
+    // Behaves like the engine's runner: without `allowClientScripts` it
+    // refuses (`ThreeLiveElement.allowClientScripts` defaults to false).
+    const execute = jasmine.createSpy('execute').and.callFake(
+      (_code: string, _sb: string, cbs: any, opts: any) => {
+        if (!opts || opts.allowClientScripts !== true) {
+          cbs.onError(
+            new Error(
+              'SecurityError: client-side scripts require ' +
+                'ThreeLiveElement.allowClientScripts = true',
+            ),
+          );
+        } else {
+          cbs.onModelReady(new Uint8Array([1, 2, 3, 4]));
+        }
+        return Promise.resolve();
+      },
+    );
+    win.ThreeLiveBundle.authorScriptRunner = {execute};
+
+    el.setAttribute(
+      'editpayload',
+      JSON.stringify({op: 'append', parent: 'Room', code: 'scene.add(box);'}),
+    );
+    el.setAttribute('editrevision', '1');
+    await flush(win);
+    expect(execute).toHaveBeenCalledTimes(1);
+    const [code, sandbox, , opts] = execute.calls.mostRecent().args;
+    expect(code).toBe('scene.add(box);');
+    expect(sandbox).toBe('worker');
+    expect(opts.allowClientScripts).toBe(true);
+    expect(opts.kits).toEqual(['arch', 'furniture']);
+    expect(el.previewNodeEdit).toHaveBeenCalledTimes(1);
+    expect(results[results.length - 1].status).toBe('preview');
+
+    // Without `scripts` the edit is refused before the runner is reached.
+    el.setAttribute('capabilities', 'viewer');
+    el.setAttribute(
+      'editpayload',
+      JSON.stringify({op: 'append', parent: 'Room', code: 'scene.add(box);'}),
+    );
+    el.setAttribute('editrevision', '2');
+    await flush(win);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(el.previewNodeEdit).toHaveBeenCalledTimes(1);
+    expect(results[results.length - 1].status).toBe('error');
+    expect(results[results.length - 1].error).toContain('scripts');
+  });
+
   it('preloads three-live-meshopt.min.js for src, bound sceneSrc, and reactive sceneSrc', async () => {
     const withSrc = await boot(
       `<ae-three-live id="tl" src="/models/house.glb" ${DEFAULTS}></ae-three-live>`,

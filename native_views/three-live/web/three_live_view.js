@@ -1369,7 +1369,12 @@ function decodeBase64Bytes(b64) {
   return out;
 }
 
-function compileEditCode(node, bundleMod, code) {
+function compileEditCode(node, bundleMod, code, capsSpec) {
+  // `allowClientScripts` below lets the engine run author code; it is granted
+  // only with the element's `scripts` capability.
+  if (!hasCap(capsSpec, 'scripts')) {
+    return Promise.reject(new Error('Capability scripts required for code edit'));
+  }
   const runner = bundleMod && bundleMod.authorScriptRunner;
   if (!runner || typeof runner.execute !== 'function') {
     return Promise.reject(
@@ -1404,7 +1409,7 @@ function compileEditCode(node, bundleMod, code) {
                 }
               },
             },
-            {kits, proceduralTextures})
+            {kits, proceduralTextures, allowClientScripts: true})
         .catch((err) => {
           if (!settled) {
             settled = true;
@@ -1508,7 +1513,7 @@ async function runSceneEdit(node, bundleMod, rawPayload) {
         if (!hasCap(capsSpec, 'scripts')) {
           throw new Error('Capability scripts required for code edit');
         }
-        replacement = await compileEditCode(node, bundleMod, req.code);
+        replacement = await compileEditCode(node, bundleMod, req.code, capsSpec);
       } else {
         throw new Error(op + ' edit requires glbBase64, glbUrl, or code');
       }
