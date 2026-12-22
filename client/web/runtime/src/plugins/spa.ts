@@ -23,6 +23,8 @@ import {
   applyStateDeltaViaStatePlugin,
   isBackgroundActivityPermitted,
   isLocaleSwitchPending,
+  isRouteBlocked,
+  isRuntimeRouteTrusted,
   localizeHref,
   normalizeRouteKey,
   resolveBasePathTarget,
@@ -1036,6 +1038,18 @@ function restoreOrResetScroll(
   resetAllScrollContainers();
 }
 
+function isUntrustedRouteBlocked(target: string): boolean {
+  const path = target.split(/[?#]/)[0];
+  const stripped = stripAppBase(path);
+  const [, rest] = splitLocalePrefix(stripped);
+  return (
+    isRouteBlocked(target) ||
+    isRouteBlocked(path) ||
+    isRouteBlocked(stripped) ||
+    isRouteBlocked(rest)
+  );
+}
+
 export async function navigate(
   targetUrl: string | number,
   options?: {
@@ -1044,6 +1058,21 @@ export async function navigate(
     transition?: string;
     // Refetch even when the target is the page already shown (revalidation,
     // locale switches) instead of treating it as a scroll-to-top.
+    force?: boolean;
+  },
+): Promise<void> {
+  return navigateInternal(
+    targetUrl,
+    options ? {...options, isPopState: false} : options,
+  );
+}
+
+async function navigateInternal(
+  targetUrl: string | number,
+  options?: {
+    replace?: boolean;
+    isPopState?: boolean;
+    transition?: string;
     force?: boolean;
   },
 ): Promise<void> {
@@ -1079,6 +1108,38 @@ export async function navigate(
   // path and locale prefix rewrites, so it never becomes a page URL
   // (`/site/es/details.html`) that the app does not have.
   const rawTarget = String(targetUrl).trim();
+  const trustedRoute = isRuntimeRouteTrusted();
+  const isPop = Boolean(options?.isPopState);
+  const cleanPath = localizeHref(resolveBasePathTarget(rawTarget));
+  if (!cleanPath) return;
+
+  if (/^(https?:\/\/|mailto:|tel:)/i.test(cleanPath)) {
+    if (typeof window !== 'undefined') {
+      if (!trustedRoute && !isPop) {
+        if (/^https?:\/\//i.test(cleanPath)) {
+          window.open(cleanPath, '_blank', 'noopener,noreferrer');
+        }
+        return;
+      }
+      window.location.href = cleanPath;
+    }
+    return;
+  }
+
+  if (
+    (!cleanPath.startsWith('#') &&
+      /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleanPath)) ||
+    (!isPop &&
+      !trustedRoute &&
+      (isUntrustedRouteBlocked(rawTarget) ||
+        isUntrustedRouteBlocked(cleanPath)))
+  ) {
+    console.debug(
+      `🛡️ [Aether SPA] Blocked unsafe or restricted navigation: "${rawTarget}"`,
+    );
+    return;
+  }
+
   const rawRoute = rawTarget.split(/[?#]/)[0];
   if (
     rawRoute &&
@@ -1089,17 +1150,15 @@ export async function navigate(
     switchInPageRoute(rawRoute, options?.replace, options?.isPopState);
     return;
   }
-  const cleanPath = localizeHref(resolveBasePathTarget(rawTarget));
-  if (!cleanPath) return;
+
+  const hashIdx = cleanPath.indexOf('#');
+  const targetHash = hashIdx !== -1 ? cleanPath.substring(hashIdx) : '';
+  const pathOnly = hashIdx !== -1 ? cleanPath.substring(0, hashIdx) : cleanPath;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('aether:navigation', {detail: {target: cleanPath}}),
     );
   }
-
-  const hashIdx = cleanPath.indexOf('#');
-  const targetHash = hashIdx !== -1 ? cleanPath.substring(hashIdx) : '';
-  const pathOnly = hashIdx !== -1 ? cleanPath.substring(0, hashIdx) : cleanPath;
 
   if (
     cleanPath.startsWith('#') ||
@@ -1173,11 +1232,6 @@ export async function navigate(
       }
       return;
     }
-  }
-
-  if (/^(https?:\/\/|mailto:|tel:)/.test(cleanPath)) {
-    if (typeof window !== 'undefined') window.location.href = cleanPath;
-    return;
   }
 
   const isOpaque =
@@ -1950,7 +2004,7 @@ if (typeof window !== 'undefined') {
         window.location.pathname +
           window.location.search +
           window.location.hash;
-      navigate(targetRoute, {replace: true, isPopState: true});
+      navigateInternal(targetRoute, {replace: true, isPopState: true});
     });
 
     if (window.location.hash) {
