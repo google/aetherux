@@ -55,6 +55,7 @@ import SwiftUI
     public var bloomThreshold: Double
     public var bloomRadius: Double
     public var outline: Bool
+    public var outlineSpec: String
     public var outlineSelected: Bool
     public var outlineColor: String
     public var autoplay: Bool
@@ -76,6 +77,7 @@ import SwiftUI
     public var xrHands: String
     public var spatialMeasure: String
     public var measureUnit: String
+    public var measureClearRevision: String
     public var magneticSnap: String
     public var snapGrid: Double
     public var snapAngle: Double
@@ -198,6 +200,7 @@ import SwiftUI
       bloomThreshold: Double = 0.85,
       bloomRadius: Double = 0.4,
       outline: Bool = false,
+      outlineSpec: String = "",
       outlineSelected: Bool = false,
       outlineColor: String = "#38bdf8",
       autoplay: Bool = false,
@@ -216,6 +219,7 @@ import SwiftUI
       xrHands: String = "none",
       spatialMeasure: String = "none",
       measureUnit: String = "auto",
+      measureClearRevision: String = "",
       magneticSnap: String = "",
       snapGrid: Double = 0,
       snapAngle: Double = 0,
@@ -325,6 +329,7 @@ import SwiftUI
       self.bloomThreshold = bloomThreshold
       self.bloomRadius = bloomRadius
       self.outline = outline
+      self.outlineSpec = outlineSpec
       self.outlineSelected = outlineSelected
       self.outlineColor = outlineColor
       self.autoplay = autoplay
@@ -343,6 +348,7 @@ import SwiftUI
       self.xrHands = xrHands
       self.spatialMeasure = spatialMeasure
       self.measureUnit = measureUnit
+      self.measureClearRevision = measureClearRevision
       self.magneticSnap = magneticSnap
       self.snapGrid = snapGrid
       self.snapAngle = snapAngle
@@ -1004,6 +1010,10 @@ import SwiftUI
       var appliedCameraResetKey = ""
       var appliedEditRevision = ""
       var appliedPhotoCaptureRevision = ""
+      var appliedMeasureClearRevision = ""
+      var appliedSelectionOutlineKey = ""
+      var selectionSavedMaterials: [ObjectIdentifier: (Entity, [Material])] = [:]
+      var selectionOutlinedNodes: Set<Int> = []
       var lastSceneCueNames: [String] = []
       var appliedNavMode: WalkthroughNavigationMode = .orbit
       var appliedNavFlying = false
@@ -1361,10 +1371,11 @@ import SwiftUI
       func syncTapeMeasureState() {
         let sm = config.spatialMeasure.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let active = (sm == "tape" || sm == "both")
+        let wasActive = tapeMeasureActive
         tapeMeasureActive = active
-        if !active, tapePendingStart != nil {
+        if !active && (wasActive || tapePendingStart != nil) {
           tapePendingStart = nil
-          features?.endTape()
+          features?.clearMeasurements()
         }
       }
 
@@ -1635,6 +1646,9 @@ import SwiftUI
         features?.dispose()
         features = nil
         tapePendingStart = nil
+        selectionSavedMaterials.removeAll()
+        selectionOutlinedNodes.removeAll()
+        appliedSelectionOutlineKey = ""
         detachSim()
         live?.stop()
         live = nil
@@ -1653,9 +1667,143 @@ import SwiftUI
         live: XRLiveRealityKitSession, prev: ThreeLiveConfig, force: Bool
       ) {
         applyPostProcessing(live: live, prev: prev, force: force)
+        applySelectionAndOutline(live: live, force: force)
         applyDaylightAndQuality(live: live, prev: prev, force: force)
         applyLayers(force: force)
         applyWalkthrough(prev: prev, force: force)
+      }
+
+      private static func parseHostOutlineSpec(
+        _ raw: String, fallbackColor: String
+      ) -> XRLiveOutline? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return nil }
+        let lower = trimmed.lowercased()
+        if lower == "false" || lower == "0" || lower == "none" || lower == "off" {
+          return nil
+        }
+        var color = fallbackColor.isEmpty ? "#38bdf8" : fallbackColor
+        var thickness: Float = 3.0
+        var pulse = false
+        for tok in trimmed.split(whereSeparator: { $0.isWhitespace }) {
+          let s = String(tok)
+          let sl = s.lowercased()
+          if sl == "true" || sl == "on" {
+            continue
+          } else if sl == "pulse" {
+            pulse = true
+          } else if s.hasPrefix("#") && (s.count == 4 || s.count == 7) {
+            color = s
+          } else if let n = Float(s), n.isFinite, n > 0 {
+            thickness = n
+          }
+        }
+        return XRLiveOutline(enabled: true, color: color, thickness: thickness, pulse: pulse)
+      }
+
+      private static func isStagingOutlineMeshName(_ name: String) -> Bool {
+        let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.isEmpty || lower.hasPrefix("__") { return true }
+        for prefix in ["ground", "floor", "stage", "backdrop", "sky", "grid"] {
+          if lower == prefix || lower.hasPrefix(prefix + "_") || lower.hasPrefix(prefix + "-") {
+            return true
+          }
+        }
+        return false
+      }
+
+      private func clearSelectionHighlightMaterials() {
+        for (_, pair) in selectionSavedMaterials {
+          let (entity, saved) = pair
+          if var model = entity.components[ModelComponent.self] {
+            model.materials = saved
+            entity.components[ModelComponent.self] = model
+          }
+        }
+        selectionSavedMaterials.removeAll()
+      }
+
+      private func applySelectionHighlight(to entity: Entity) {
+        let highlightColor = UIColor(red: 0.15, green: 0.35, blue: 0.6, alpha: 1.0)
+        func visit(_ e: Entity) {
+          if e.name == "__xr_outline_shell" { return }
+          if var model = e.components[ModelComponent.self] {
+            let key = ObjectIdentifier(e)
+            if selectionSavedMaterials[key] == nil {
+              selectionSavedMaterials[key] = (e, model.materials)
+            }
+            model.materials = model.materials.map { mat in
+              if var pbr = mat as? PhysicallyBasedMaterial {
+                pbr.emissiveColor = PhysicallyBasedMaterial.EmissiveColor(
+                  color: highlightColor, texture: pbr.emissiveColor.texture)
+                pbr.emissiveIntensity = 1.0
+                return pbr
+              }
+              return mat
+            }
+            e.components[ModelComponent.self] = model
+          }
+          for child in e.children { visit(child) }
+        }
+        visit(entity)
+      }
+
+      func applySelectionAndOutline(live: XRLiveRealityKitSession, force: Bool) {
+        let spec = config.outlineSpec.isEmpty ? (config.outline ? "true" : "") : config.outlineSpec
+        let key =
+          "\(config.selectedMeshes)|\(spec)|\(config.outlineSelected)|\(config.outlineColor)"
+        if !force && key == appliedSelectionOutlineKey { return }
+        appliedSelectionOutlineKey = key
+
+        clearSelectionHighlightMaterials()
+        let selectedIndices = live.session.resolveSelectedNodeIndices(config.selectedMeshes)
+        for idx in selectedIndices {
+          if let entity = live.entitiesByNode[idx] {
+            applySelectionHighlight(to: entity)
+          }
+        }
+
+        let lowerSpec = spec.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let explicitlyDisabled =
+          lowerSpec == "false" || lowerSpec == "0" || lowerSpec == "none" || lowerSpec == "off"
+        let hostTrait =
+          explicitlyDisabled
+          ? nil
+          : Self.parseHostOutlineSpec(spec, fallbackColor: config.outlineColor)
+
+        var nextOutlined = Set<Int>()
+        for (idx, entity) in live.entitiesByNode {
+          var targetOutline: XRLiveOutline? = nil
+          if !explicitlyDisabled {
+            if let traitOutline = live.session.traits(at: idx)?.outline, traitOutline.enabled {
+              targetOutline = traitOutline
+            } else if !selectedIndices.isEmpty {
+              if selectedIndices.contains(idx) {
+                if let ht = hostTrait {
+                  targetOutline = ht
+                } else if config.outlineSelected {
+                  targetOutline = XRLiveOutline(
+                    enabled: true,
+                    color: config.outlineColor.isEmpty ? "#38bdf8" : config.outlineColor,
+                    thickness: 3.0,
+                    pulse: false)
+                }
+              }
+            } else if let ht = hostTrait {
+              let nodeName = live.session.nodeName(at: idx) ?? entity.name
+              if !Self.isStagingOutlineMeshName(nodeName) {
+                targetOutline = ht
+              }
+            }
+          }
+          if let outline = targetOutline {
+            XRLiveRealityKit.applyOutline(outline, to: entity)
+            nextOutlined.insert(idx)
+          } else if selectionOutlinedNodes.contains(idx) || explicitlyDisabled {
+            XRLiveRealityKit.removeOutline(from: entity)
+          }
+        }
+        selectionOutlinedNodes = nextOutlined
       }
 
       private func applyPostProcessing(
@@ -2298,6 +2446,10 @@ import SwiftUI
       let previousResetKey = prev.scenarioResetKey
       let resetCamera =
         !config.cameraResetKey.isEmpty && config.cameraResetKey != coordinator.appliedCameraResetKey
+      let clearMeasure =
+        !config.measureClearRevision.isEmpty
+        && config.measureClearRevision != "0"
+        && config.measureClearRevision != coordinator.appliedMeasureClearRevision
       let runEdit =
         !config.editRevision.isEmpty && config.editRevision != coordinator.appliedEditRevision
       let runPhoto =
@@ -2318,6 +2470,11 @@ import SwiftUI
       if let features = coordinator.features {
         config.apply(to: features, capabilities: capabilities)
         coordinator.syncTapeMeasureState()
+        if clearMeasure {
+          coordinator.appliedMeasureClearRevision = config.measureClearRevision
+          coordinator.tapePendingStart = nil
+          features.clearMeasurements()
+        }
         features.selectedNodeIndices =
           coordinator.live?.session.resolveSelectedNodeIndices(config.selectedMeshes) ?? []
       }
@@ -2997,7 +3154,12 @@ import SwiftUI
         bloomExplicitlyDisabled: parsedBloom.explicitlyDisabled,
         bloomThreshold: Double(attrs["bloomThreshold"] ?? attrs["bloom-threshold"] ?? "") ?? 0.85,
         bloomRadius: Double(attrs["bloomRadius"] ?? attrs["bloom-radius"] ?? "") ?? 0.4,
-        outline: (attrs["outline"] as NSString?)?.boolValue ?? false,
+        outline: {
+          let raw = (attrs["outline"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+          return !raw.isEmpty && raw != "false" && raw != "0" && raw != "none" && raw != "off"
+        }(),
+        outlineSpec: attrs["outline"] ?? "",
         outlineSelected: ((attrs["outlineSelected"] ?? attrs["outline-selected"]) as NSString?)?
           .boolValue ?? false,
         outlineColor: attrs["outlineColor"] ?? attrs["outline-color"] ?? "#38bdf8",
@@ -3144,6 +3306,7 @@ import SwiftUI
     config.editRevision = str("editRevision", "edit-revision")
     config.photoCaptureOptions = str("photoCaptureOptions", "photo-capture-options")
     config.photoCaptureRevision = str("photoCaptureRevision", "photo-capture-revision")
+    config.measureClearRevision = str("measureClearRevision", "measure-clear-revision")
   }
 
   private func jsonBool(_ value: Any?) -> Bool? {

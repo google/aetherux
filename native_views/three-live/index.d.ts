@@ -112,6 +112,8 @@ export interface ThreeLiveProps {
   spatialMeasure?: 'none' | 'bounds' | 'tape' | 'both' | boolean | string;
   /** Display unit for `spatialMeasure` callouts and tape segments. */
   measureUnit?: 'auto' | 'm' | 'cm' | 'mm' | 'in' | 'ft-in' | string;
+  /** Change this value to clear active and locked tape-measure segments without toggling `spatialMeasure`. */
+  measureClearRevision?: number | string;
   /** Grid, surface, and socket snapping mode (`true`, `"grid"`, `"surface"`, `"socket"`). */
   magneticSnap?: boolean | string;
   /** Grid snap increment in meters (e.g. `0.05` for 5 cm). */
