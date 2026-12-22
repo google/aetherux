@@ -1153,6 +1153,200 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
     }
   }
 
+  /**
+   * `executeFetchResource` and `executeInvalidateResources` must suppress credentials in an
+   * `originSession` (even when `Auth.policy.origins` lists the session origin), isolate the host's
+   * `ResourceCacheManager` from session reads/writes/evictions, and always disconnect HTTP
+   * connections.
+   */
+  @Test
+  fun executeFetchResourceIsolatesOriginSessionAndDisconnectsConnection() {
+    val prevPolicy = com.google.aetherux.render.Auth.policy
+    val prevProvider = com.google.aetherux.render.Auth.provider
+    val prevBaseUrl = com.google.aetherux.render.RuntimeEnv.baseUrl
+    val prevFactory = urlConnectionFactory
+    val requested =
+      java.util.concurrent.CopyOnWriteArrayList<Triple<String, String?, Pair<Boolean, Boolean>>>()
+    val disconnects = java.util.concurrent.atomic.AtomicInteger(0)
+
+    class RecordingResourceConn(url: java.net.URL) : java.net.HttpURLConnection(url) {
+      private var recorded = false
+
+      override fun connect() {}
+
+      override fun disconnect() {
+        disconnects.incrementAndGet()
+      }
+
+      override fun usingProxy() = false
+
+      override fun getContentType(): String = "application/json"
+
+      override fun getResponseCode(): Int {
+        if (!recorded) {
+          recorded = true
+          requested.add(
+            Triple(
+              url.toString(),
+              getRequestProperty("Authorization"),
+              useCaches to instanceFollowRedirects,
+            )
+          )
+        }
+        return if (url.toString().contains("fail")) 500 else 200
+      }
+
+      override fun getInputStream() =
+        java.io.ByteArrayInputStream("""{"source":"${url.host}"}""".toByteArray(Charsets.UTF_8))
+    }
+
+    com.google.aetherux.render.Auth.policy =
+      com.google.aetherux.render.AuthPolicy(
+        enabled = true,
+        mode = 2,
+        origins = listOf("https://session.example"),
+      )
+    com.google.aetherux.render.Auth.provider =
+      object : com.google.aetherux.render.CredentialProvider {
+        override fun credentialFor(request: com.google.aetherux.render.CredentialRequest) =
+          com.google.aetherux.render.Credential.bearer("host_secret_token")
+      }
+    com.google.aetherux.render.RuntimeEnv.baseUrl = "https://host.example"
+    urlConnectionFactory = { url -> RecordingResourceConn(url) }
+
+    val hostStore = StateStore()
+    val hostVp =
+      trustedViewportState().apply {
+        isTrusted = true
+        serverBaseUrl = "https://host.example"
+      }
+    val sessionStore = StateStore()
+    val sessionVp =
+      trustedViewportState().apply {
+        isTrusted = true
+        sessionOrigin = "https://session.example"
+        serverBaseUrl = "https://session.example"
+      }
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    fun awaitUntil(condition: () -> Boolean) {
+      val deadline = System.currentTimeMillis() + 5_000
+      while (!condition() && System.currentTimeMillis() < deadline) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(20)
+      }
+      assertThat(condition()).isTrue()
+    }
+
+    try {
+      com.google.aetherux.render.ResourceCacheManager.clear()
+      val hostCacheBody = """{"source":"host-cache"}""".toByteArray(Charsets.UTF_8)
+      com.google.aetherux.render.ResourceCacheManager.put(
+        "users",
+        "/api/users",
+        "application/json",
+        hostCacheBody,
+        resolvedUrl = "https://host.example/api/users",
+      )
+
+      val fetchUsers =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_FETCH_RESOURCE) {
+          it.setFetchResourceParams(
+            com.google.aetherux.protocol.FetchResourceParams.newBuilder()
+              .setResourceId("users")
+              .setUrl("/api/users")
+          )
+        }
+      val fetchFail =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_FETCH_RESOURCE) {
+          it.setFetchResourceParams(
+            com.google.aetherux.protocol.FetchResourceParams.newBuilder()
+              .setResourceId("fail_res")
+              .setUrl("/api/fail")
+          )
+        }
+      val invalidateUsers =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_INVALIDATE_RESOURCES) {
+          it.setInvalidateResourcesParams(
+            com.google.aetherux.protocol.InvalidateResourcesParams.newBuilder()
+              .setTagPattern("users")
+          )
+        }
+
+      // Session must not replay host cache, attach host credentials, or overwrite host cache.
+      handleProtoCommand(fetchUsers, sessionStore, scope, viewportState = sessionVp)
+      awaitUntil {
+        sessionStore.getState("resource.users.status") == "loaded" && disconnects.get() >= 1
+      }
+      handleProtoCommand(fetchFail, sessionStore, scope, viewportState = sessionVp)
+      awaitUntil {
+        sessionStore.getState("resource.fail_res.status") == "error" && disconnects.get() >= 2
+      }
+      // Session invalidation must not evict host ResourceCacheManager entries.
+      handleProtoCommand(invalidateUsers, sessionStore, scope, viewportState = sessionVp)
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+      assertThat(sessionStore.getState("users")).isEqualTo("""{"source":"session.example"}""")
+      assertThat(requested)
+        .containsExactly(
+          Triple(
+            "https://session.example/api/users",
+            null,
+            false to false,
+          ),
+          Triple(
+            "https://session.example/api/fail",
+            null,
+            false to false,
+          ),
+        )
+      assertThat(disconnects.get()).isEqualTo(2)
+      assertThat(com.google.aetherux.render.ResourceCacheManager.get("users")?.body)
+        .isEqualTo(hostCacheBody)
+
+      // Host route still replays cache and, on forceRefetch, attaches host credentials + disconnects.
+      handleProtoCommand(fetchUsers, hostStore, scope, viewportState = hostVp)
+      assertThat(hostStore.getState("users")).isEqualTo("""{"source":"host-cache"}""")
+      assertThat(disconnects.get()).isEqualTo(2)
+
+      val hostRefetch =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_FETCH_RESOURCE) {
+          it.setFetchResourceParams(
+            com.google.aetherux.protocol.FetchResourceParams.newBuilder()
+              .setResourceId("users")
+              .setUrl("/api/users")
+              .setForceRefetch(true)
+          )
+        }
+      handleProtoCommand(hostRefetch, hostStore, scope, viewportState = hostVp)
+      awaitUntil {
+        hostStore.getState("users") == """{"source":"host.example"}""" && disconnects.get() >= 3
+      }
+      assertThat(requested).hasSize(3)
+      assertThat(requested[2])
+        .isEqualTo(
+          Triple(
+            "https://host.example/api/users",
+            "Bearer host_secret_token",
+            true to true,
+          )
+        )
+      assertThat(disconnects.get()).isEqualTo(3)
+      assertThat(com.google.aetherux.render.ResourceCacheManager.get("users")?.body)
+        .isEqualTo("""{"source":"host.example"}""".toByteArray(Charsets.UTF_8))
+    } finally {
+      scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+      com.google.aetherux.render.ResourceCacheManager.clear()
+      urlConnectionFactory = prevFactory
+      com.google.aetherux.render.RuntimeEnv.baseUrl = prevBaseUrl
+      com.google.aetherux.render.Auth.provider = prevProvider
+      com.google.aetherux.render.Auth.policy = prevPolicy
+      hostVp.close()
+      sessionVp.close()
+      hostStore.close()
+      sessionStore.close()
+    }
+  }
+
   @Test
   fun testSimpleCanvasDrawing() {
     val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
