@@ -1750,7 +1750,7 @@ import SwiftUI
         if camera.components[PerspectiveCameraComponent.self] == nil {
           camera.components.set(
             PerspectiveCameraComponent(
-              near: 0.01, fieldOfViewInDegrees: clampedFov, far: 1000.0))
+              near: 0.01, far: 1000.0, fieldOfViewInDegrees: clampedFov))
         } else {
           camera.camera.fieldOfViewInDegrees = clampedFov
         }
