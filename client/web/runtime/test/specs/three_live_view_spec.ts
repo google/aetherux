@@ -20,6 +20,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import {applyAttrSpec} from '../../src/attr_spec';
 import {describeDom, specEnv} from '../harness';
 
 describeDom('three-live web view: element choice and plugin loading', () => {
@@ -757,5 +758,173 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     deniedEl.setAttribute('ar', 'true');
     await flush(denied.win);
     expect(deniedEl.hasAttribute('ar')).toBe(false);
+  });
+
+  it('clears canonical kebab-case attributes on null/undefined without clobbering unbound SSR defaults', async () => {
+    const {win} = await boot(
+      `<ae-three-live id="tl" selected-meshes="Chair" hidden-layers="Roof,Walls" ` +
+        `solo-layer="Furniture" section-plane="x:0.2" auto-rotate="true" ` +
+        `tone-mapping="aces" section-gizmo="always" ${DEFAULTS.replace('section-plane="" ', '')}></ae-three-live>` +
+        `<div id="other"></div>`,
+    );
+    const el = win.document.getElementById('tl');
+    const ctx = {attributeHandlers: win.Aether.attributeHandlers};
+
+    // Unbound / initial SSR attributes survive boot without lowercased attrs.
+    expect(el.getAttribute('selected-meshes')).toBe('Chair');
+    expect(el.getAttribute('hidden-layers')).toBe('Roof,Walls');
+    expect(el.getAttribute('solo-layer')).toBe('Furniture');
+    expect(el.getAttribute('section-plane')).toBe('x:0.2');
+    expect(el.getAttribute('auto-rotate')).toBe('true');
+    expect(el.getAttribute('tone-mapping')).toBe('aces');
+    expect(el.getAttribute('section-gizmo')).toBe('always');
+
+    // First-time clears to null/undefined (no lowercased attr ever existed).
+    applyAttrSpec(el, 'selectedmeshes', null, ctx);
+    applyAttrSpec(el, 'hiddenlayers', null, ctx);
+    applyAttrSpec(el, 'sololayer', undefined, ctx);
+    applyAttrSpec(el, 'sectionplane', null, ctx);
+    applyAttrSpec(el, 'autorotate', undefined, ctx);
+    await flush(win, 2);
+    expect(el.hasAttribute('selected-meshes')).toBe(false);
+    expect(el.hasAttribute('selectedmeshes')).toBe(false);
+    expect(el.getAttribute('hidden-layers')).toBe('');
+    expect(el.hasAttribute('hiddenlayers')).toBe(false);
+    expect(el.getAttribute('solo-layer')).toBe('');
+    expect(el.hasAttribute('sololayer')).toBe(false);
+    expect(el.hasAttribute('section-plane')).toBe(false);
+    expect(el.hasAttribute('auto-rotate')).toBe(false);
+    // Unbound SSR attributes remain untouched.
+    expect(el.getAttribute('tone-mapping')).toBe('aces');
+    expect(el.getAttribute('section-gizmo')).toBe('always');
+
+    // Subsequent set -> clear to undefined / null via applyAttrSpec.
+    applyAttrSpec(el, 'selectedmeshes', 'Table', ctx);
+    applyAttrSpec(el, 'hiddenlayers', 'Walls', ctx);
+    applyAttrSpec(el, 'sololayer', 'Lighting', ctx);
+    await flush(win, 2);
+    expect(el.getAttribute('selected-meshes')).toBe('Table');
+    expect(el.getAttribute('hidden-layers')).toBe('Walls');
+    expect(el.getAttribute('solo-layer')).toBe('Lighting');
+
+    applyAttrSpec(el, 'selectedmeshes', undefined, ctx);
+    applyAttrSpec(el, 'hiddenlayers', undefined, ctx);
+    applyAttrSpec(el, 'sololayer', null, ctx);
+    await flush(win, 2);
+    expect(el.hasAttribute('selected-meshes')).toBe(false);
+    expect(el.getAttribute('hidden-layers')).toBe('');
+    expect(el.getAttribute('solo-layer')).toBe('');
+
+    // Direct DOM removeAttribute on a lowercased attr also clears the target.
+    el.setAttribute('selectedmeshes', 'Lamp');
+    el.setAttribute('hiddenlayers', 'Roof');
+    el.setAttribute('sololayer', 'Floor');
+    await flush(win, 2);
+    expect(el.getAttribute('selected-meshes')).toBe('Lamp');
+    el.removeAttribute('selectedmeshes');
+    el.removeAttribute('hiddenlayers');
+    el.removeAttribute('sololayer');
+    await flush(win, 2);
+    expect(el.hasAttribute('selected-meshes')).toBe(false);
+    expect(el.getAttribute('hidden-layers')).toBe('');
+    expect(el.getAttribute('solo-layer')).toBe('');
+
+    // Non-ThreeLive elements fall back to standard set/remove without rewriting to kebab-case.
+    const other = win.document.getElementById('other');
+    applyAttrSpec(other, 'autorotate', 'fast', ctx);
+    expect(other.getAttribute('autorotate')).toBe('fast');
+    expect(other.hasAttribute('auto-rotate')).toBe(false);
+    applyAttrSpec(other, 'autorotate', null, ctx);
+    expect(other.hasAttribute('autorotate')).toBe(false);
+
+    dom?.window.close();
+    dom = null;
+
+    // Unset hidden-layers/solo-layer stay absent when cleared on boot, and
+    // clears before bundle load/materialization are preserved on <three-live>.
+    const {JSDOM} = require('jsdom');
+    dom = new JSDOM(
+      `<!doctype html><html><body>` +
+        `<ae-three-live id="unset" hidden-layers="" solo-layer="" ${DEFAULTS}></ae-three-live>` +
+        `<ae-three-live id="race" selected-meshes="Sofa" hidden-layers="Ceiling" scene-src="/models/a.glb" ${DEFAULTS}></ae-three-live>` +
+        `</body></html>`,
+      {url: 'https://aether.example/studio', runScripts: 'dangerously', pretendToBeVisual: true},
+    );
+    const raceWin = dom.window;
+    if (!raceWin.TextDecoder) raceWin.TextDecoder = TextDecoder;
+    const prevSpy = jasmine.createSpy('prevHandler');
+    raceWin.Aether = {attributeHandlers: {sectiongizmo: prevSpy}};
+    const origAppend = raceWin.document.head.appendChild.bind(raceWin.document.head);
+    let resolveBundle: (() => void) | null = null;
+    raceWin.document.head.appendChild = (node: any) => {
+      const res = origAppend(node);
+      if (node && node.tagName === 'SCRIPT') {
+        const src = String(node.src);
+        if (src.endsWith('three-live-full.js')) {
+          resolveBundle = () => {
+            raceWin.eval(`
+              class ClearStubLive extends HTMLElement {}
+              customElements.define('three-live', ClearStubLive);
+              window.ThreeLiveBundle = {ThreeLiveElement: ClearStubLive};
+            `);
+            node.onload && node.onload();
+          };
+        } else if (src.endsWith('three-live-meshopt.min.js')) {
+          raceWin.ThreeLiveMeshopt = {};
+          raceWin.setTimeout(() => node.onload && node.onload(), 0);
+        } else if (src.endsWith('three-live-layers.min.js')) {
+          raceWin.ThreeLiveLayers = {};
+          raceWin.setTimeout(() => node.onload && node.onload(), 0);
+        }
+      }
+      return res;
+    };
+    raceWin.eval(viewJs());
+    const raceCtx = {attributeHandlers: raceWin.Aether.attributeHandlers};
+
+    // Existing handler is preserved for non-ThreeLive elements.
+    const plain = raceWin.document.createElement('div');
+    applyAttrSpec(plain, 'sectiongizmo', 'none', raceCtx);
+    expect(prevSpy).toHaveBeenCalledWith(plain, 'none', undefined, 'sectiongizmo');
+
+    // Clear while still <ae-three-live> placeholder (before materialize).
+    const unsetPlaceholder = raceWin.document.getElementById('unset');
+    applyAttrSpec(unsetPlaceholder, 'hiddenlayers', null, raceCtx);
+    applyAttrSpec(unsetPlaceholder, 'sololayer', undefined, raceCtx);
+    const racePlaceholder = raceWin.document.getElementById('race');
+    applyAttrSpec(racePlaceholder, 'selectedmeshes', null, raceCtx);
+    applyAttrSpec(racePlaceholder, 'hiddenlayers', null, raceCtx);
+
+    expect(resolveBundle).not.toBeNull();
+    resolveBundle!();
+    await flush(raceWin);
+
+    const unsetEl = raceWin.document.getElementById('unset');
+    expect(unsetEl.hasAttribute('hidden-layers')).toBe(false);
+    expect(unsetEl.hasAttribute('solo-layer')).toBe(false);
+
+    const raceEl = raceWin.document.getElementById('race');
+    expect(raceEl.hasAttribute('selected-meshes')).toBe(false);
+    expect(raceEl.getAttribute('hidden-layers')).toBe('');
+
+    // First-time and subsequent sceneSrc clears drop src/scene-src and invoke clearScene once.
+    const clearScene = jasmine.createSpy('clearScene');
+    raceEl.viewer = {clearScene};
+    applyAttrSpec(raceEl, 'scenesrc', null, raceCtx);
+    await flush(raceWin, 2);
+    expect(raceEl.hasAttribute('src')).toBe(false);
+    expect(raceEl.hasAttribute('scene-src')).toBe(false);
+    expect(clearScene).toHaveBeenCalledTimes(1);
+
+    raceWin.ThreeLiveMeshopt = {};
+    applyAttrSpec(raceEl, 'scenesrc', '/models/b.glb', raceCtx);
+    await flush(raceWin, 2);
+    expect(raceEl.getAttribute('src')).toBe('/models/b.glb');
+    clearScene.calls.reset();
+    applyAttrSpec(raceEl, 'scenesrc', undefined, raceCtx);
+    await flush(raceWin, 2);
+    expect(raceEl.hasAttribute('src')).toBe(false);
+    expect(raceEl.hasAttribute('scenesrc')).toBe(false);
+    expect(clearScene).toHaveBeenCalledTimes(1);
   });
 });
