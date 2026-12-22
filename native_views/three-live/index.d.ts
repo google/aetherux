@@ -376,6 +376,11 @@ export interface ThreeLiveProps {
     points: number;
     lengthMeters: number;
   }) => void;
+  onMeasureStart?: (event: {
+    x: number;
+    y: number;
+    z: number;
+  }) => void;
   onMeasureComplete?: (event: {
     distanceMeters: number;
     formatted: string;
