@@ -347,10 +347,14 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     self.assertEqual(
         self.manifest["events"]["onPhotoCaptured"].get("walkPoseJson"), "string"
     )
+    self.assertEqual(
+        self.manifest["events"]["onBookmarkChange"].get("lensShift"), "number"
+    )
 
     self.assertIn("applyCameraAction", self.js)
     self.assertIn("applyHiddenMeshes", self.js)
     self.assertIn("entry.visible = false", self.js)
+    self.assertIn("layersController.refresh", self.js)
     self.assertIn("walkPoseJson", self.js)
     self.assertIn("hitNX:", self.js)
 

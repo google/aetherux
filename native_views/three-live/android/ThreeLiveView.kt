@@ -705,7 +705,9 @@ private fun ThreeLiveRendererViewport(
     runtime.clear(renderer)
   }
 
-  LaunchedEffect(renderer, config.cameraOptions) { renderer.setCameraOptions(config.cameraOptions) }
+  LaunchedEffect(renderer, config.cameraOptions) {
+    renderer.setCameraOptions(runtime.effectiveCameraOptions(config.cameraOptions))
+  }
   LaunchedEffect(renderer, config.backgroundRgba) {
     renderer.setClearColor(config.backgroundRgba?.toFloatArray())
   }
@@ -953,6 +955,17 @@ private class ViewRuntime(
     renderer.clear()
   }
 
+  fun effectiveCameraOptions(opts: ThreeLiveCameraOptions): ThreeLiveCameraOptions {
+    val wt = walkthrough
+    if (wt != null && wt.mode != WalkthroughNavigationMode.ORBIT && !wt.inheritsOrbitFov) {
+      val fov = wt.walkFov
+      if (fov.isFinite() && fov > 0.0) {
+        return opts.copy(fieldOfView = "${fov}deg", maxFieldOfView = "110deg")
+      }
+    }
+    return opts
+  }
+
   fun attach(
     renderer: ThreeLiveRenderer,
     bytes: ByteArray?,
@@ -995,6 +1008,19 @@ private class ViewRuntime(
                 config.cameraOptions
               }
             renderer.setCameraOptions(opts)
+          }
+          runCatching {
+            val setter =
+              wt.javaClass.methods.firstOrNull {
+                it.name == "setOnLensShiftChanged" && it.parameterCount == 1
+              }
+            if (setter != null) {
+              val cb: (Double) -> Unit = { shift ->
+                val clamped = if (shift.isFinite()) shift.coerceIn(-0.35, 0.35) else 0.0
+                invokeOptional(renderer, "setCameraLensShift", java.lang.Float.TYPE, clamped.toFloat())
+              }
+              setter.invoke(wt, cb)
+            }
           }
           wt.setBookmarks(b.session.cameraBookmarks)
           wt.applyAttributes(mapOf("navigation" to "orbit"))
@@ -1679,7 +1705,7 @@ private class ViewRuntime(
       val enabled = cut != "off" && cut != "false" && cut != "none"
       b.session.cutawayEnabled = enabled
     }
-    applyHiddenMeshes(b, cfg.hiddenMeshes, force)
+    var layersChanged = false
     layers?.let { lc ->
       if (
         cfg.hiddenLayers != appliedHiddenLayers ||
@@ -1689,8 +1715,10 @@ private class ViewRuntime(
         appliedHiddenLayers = cfg.hiddenLayers
         appliedSoloLayer = cfg.soloLayer
         lc.applyAttributes(hiddenLayers = cfg.hiddenLayers, soloLayer = cfg.soloLayer)
+        layersChanged = true
       }
     }
+    applyHiddenMeshes(b, cfg.hiddenMeshes, force || layersChanged)
     walkthrough?.let { wt ->
       val wtChanged =
         force ||
@@ -1733,8 +1761,26 @@ private class ViewRuntime(
           val bms = wt.getBookmarks()
           val idx = bms.indexOfFirst { it.name.equals(cfg.bookmarkName, ignoreCase = true) }
           val resolvedName = if (idx >= 0) bms[idx].name else cfg.bookmarkName
+          val bmShift =
+            if (idx >= 0) {
+              runCatching {
+                val getter =
+                  bms[idx].javaClass.methods.firstOrNull {
+                    it.name == "getLensShift" && it.parameterCount == 0
+                  }
+                (getter?.invoke(bms[idx]) as? Number)?.toDouble()?.takeIf { it.isFinite() }
+              }.getOrNull()?.coerceIn(-0.35, 0.35) ?: 0.0
+            } else {
+              0.0
+            }
+          invokeOptional(r, "setCameraLensShift", java.lang.Float.TYPE, bmShift.toFloat())
           scopeRef()
-            .dispatch("onBookmarkChange", "index" to idx, "name" to clip(resolvedName))
+            .dispatch(
+              "onBookmarkChange",
+              "index" to idx,
+              "name" to clip(resolvedName),
+              "lensShift" to bmShift,
+            )
         }
       }
     }
@@ -1748,12 +1794,20 @@ private class ViewRuntime(
     val next =
       if (trimmed.isEmpty() || trimmed == "[]") emptySet()
       else b.session.resolveSelectedNodeIndices(trimmed)
+    var restoredAny = false
     for (idx in appliedHiddenMeshIndices) {
-      if (idx !in next) b.session.setNodeVisible(idx, true)
+      if (idx !in next) {
+        b.session.setNodeVisible(idx, true)
+        restoredAny = true
+      }
+    }
+    if (restoredAny) {
+      layers?.applyAttributes(hiddenLayers = config.hiddenLayers, soloLayer = config.soloLayer)
     }
     val kept = mutableSetOf<Int>()
     for (idx in next) {
       if (idx in appliedHiddenMeshIndices) {
+        b.session.setNodeVisible(idx, false)
         kept.add(idx)
       } else if (b.session.isNodeVisible(idx)) {
         b.session.setNodeVisible(idx, false)
@@ -1792,7 +1846,7 @@ private class ViewRuntime(
       var opts = cfg.cameraOptions
       if (orbitStr.isNotEmpty()) opts = opts.copy(cameraOrbit = orbitStr)
       if (targetStr.isNotEmpty()) opts = opts.copy(cameraTarget = targetStr)
-      r.setCameraOptions(opts)
+      r.setCameraOptions(effectiveCameraOptions(opts))
     }
     val eyeArr = obj.optJSONArray("eyePosition")
     val level = obj.optBoolean("level", false)

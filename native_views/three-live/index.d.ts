@@ -325,7 +325,7 @@ export interface ThreeLiveProps {
   /** Fired when navigation mode changes (e.g. orbit, walkthrough, fly). */
   onNavigationChange?: (event: {mode: string; flying: boolean}) => void;
   /** Fired when the active camera bookmark changes. */
-  onBookmarkChange?: (event: {index: number; name: string}) => void;
+  onBookmarkChange?: (event: {index: number; name: string; lensShift?: number}) => void;
   /** Fired when scene layer visibility or solo state changes (`layersJson` is JSON `LayerInfo[]`). */
   onLayersChange?: (event: {layersJson: string; solo: string}) => void;
   /** Fired after a reactive `photoCaptureRevision` snapshot finishes or fails. */

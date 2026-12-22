@@ -821,20 +821,27 @@ function wireEvents(node) {
                             flying: d.flying === true,
                           }));
   on('bookmark-change', (d) => {
-    const name =
-        d.bookmark && typeof d.bookmark === 'object' && d.bookmark.name ?
-        d.bookmark.name :
-        d.name;
+    const bm = d.bookmark && typeof d.bookmark === 'object' ? d.bookmark : null;
+    const name = bm && bm.name ? bm.name : d.name;
+    const rawShift = bm && typeof bm.lensShift === 'number' && Number.isFinite(bm.lensShift)
+        ? bm.lensShift : 0;
+    const lensShift = Math.max(-0.35, Math.min(0.35, rawShift));
     dispatch(node, 'bookmark-change', {
       index: Number.isInteger(d.index) ? d.index : -1,
       name: clip(name),
+      lensShift,
     });
   });
-  on('layers-change', (d) => dispatch(node, 'layers-change', {
-                        layersJson: safeJson(
-                            Array.isArray(d.layers) ? d.layers : [], '[]'),
-                        solo: clip(d.solo || ''),
-                      }));
+  on('layers-change', (d) => {
+    if (!hiddenMeshesReapplying.has(node)) {
+      const raw = node.getAttribute('data-hidden-meshes') || '';
+      if (raw && raw !== '[]') applyHiddenMeshes(node, raw);
+    }
+    dispatch(node, 'layers-change', {
+      layersJson: safeJson(Array.isArray(d.layers) ? d.layers : [], '[]'),
+      solo: clip(d.solo || ''),
+    });
+  });
   let cameraTimer = 0;
   on('camera-change', (d) => {
     clearTimeout(cameraTimer);
@@ -1790,6 +1797,7 @@ async function runPhotoCapture(node, revStr, rawOptions) {
 }
 
 const hiddenMeshesByNode = new WeakMap();
+const hiddenMeshesReapplying = new WeakSet();
 
 function parseMeshNameSet(raw) {
   const s = String(raw || '').trim();
@@ -1848,20 +1856,37 @@ function applyHiddenMeshes(node, raw) {
       v.scene.traverse((obj) => visit(obj, obj.name, null));
     }
   }
+  let restoredAny = false;
   for (const [obj, entry] of prev.entries()) {
     if (!next.has(obj)) {
       if (entry && typeof entry === 'object' && entry.visible === false) {
         entry.visible = true;
+        restoredAny = true;
         changed = true;
       }
       if (obj && typeof obj === 'object' && obj.visible === false) {
         obj.visible = true;
+        restoredAny = true;
         changed = true;
       }
     }
   }
   if (next.size > 0) hiddenMeshesByNode.set(node, next);
   else hiddenMeshesByNode.delete(node);
+  if (restoredAny && node.layersController && typeof node.layersController.refresh === 'function') {
+    // Re-apply layer visibility so restoring a mesh does not unhide meshes on a hidden layer.
+    hiddenMeshesReapplying.add(node);
+    try {
+      node.layersController.refresh(v);
+      for (const [obj, entry] of next.entries()) {
+        if (entry && typeof entry === 'object') entry.visible = false;
+        if (obj && typeof obj === 'object') obj.visible = false;
+      }
+    } finally {
+      hiddenMeshesReapplying.delete(node);
+    }
+    changed = true;
+  }
   if (changed && v) {
     if (typeof v.requestRender === 'function') v.requestRender();
     else if (typeof v.render === 'function') v.render();
