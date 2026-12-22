@@ -1804,10 +1804,11 @@ function normalizeRoutePath(path: string): string {
 }
 
 export function handleIframeSrcAttribute(el: HTMLElement, val: any): void {
-  let strVal =
-    typeof val === 'object' && val !== null
-      ? JSON.stringify(val)
-      : String(val ?? '');
+  if (val == null) {
+    el.removeAttribute('src');
+    return;
+  }
+  let strVal = typeof val === 'object' ? JSON.stringify(val) : String(val);
   if (!strVal) return;
   // This handler owns the `src` spec for every element, so it is the one
   // place a bound frame or image source is written; the URL policy applies
@@ -1855,10 +1856,11 @@ export function handleIframeSrcdocAttribute(
   el: HTMLElement,
   val: unknown,
 ): void {
-  const strVal =
-    typeof val === 'object' && val !== null
-      ? JSON.stringify(val)
-      : String(val ?? '');
+  if (val == null) {
+    el.removeAttribute('srcdoc');
+    return;
+  }
+  const strVal = typeof val === 'object' ? JSON.stringify(val) : String(val);
   if (el.getAttribute('srcdoc') !== strVal) {
     el.setAttribute('srcdoc', trustedAttrValue(el, 'srcdoc', strVal));
   }

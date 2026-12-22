@@ -45,8 +45,7 @@ function isSandboxMarker(v: any): v is SandboxMarker {
   const win = window as any;
   win.Aether = win.Aether ?? {};
   win.Aether.registerPlugin = (name: string, instance: any) => {
-    if (win.AetherPlugins) win.AetherPlugins[name] = instance;
-    else (win.AetherPlugins = win.AetherPlugins ?? {})[name] = instance;
+    (win.AetherPlugins ??= {})[name] = instance;
   };
   console.debug('⚡ [Aether Engine] Micro-runtime engine active');
 
@@ -469,11 +468,7 @@ function isSandboxMarker(v: any): v is SandboxMarker {
           const id = parts[1];
           const key = parts.slice(2).join(':');
           let node = commentNode.nextSibling;
-          const richEl =
-            commentNode.parentElement?.hasAttribute?.(AE.ATTR_RICH) ||
-            commentNode.parentElement?.hasAttribute?.(AE.ATTR_RUNS)
-              ? commentNode.parentElement
-              : null;
+          const richEl = richHost(commentNode);
           if (richEl) {
             node = richEl;
           } else if (!node || node.nodeType !== Node.TEXT_NODE) {
@@ -648,7 +643,9 @@ function isSandboxMarker(v: any): v is SandboxMarker {
 
   /** Reports a manifest entry that threw, as the development `__ae_expr_err`
    * wrapper the SSR compiler emits does. */
+  let exprErr = false;
   function reportExprError(expr: string, err: unknown): void {
+    exprErr = true;
     const e = err as {name?: unknown; message?: unknown} | null | undefined;
     console.error(
       `[Aether Expressions] ${e?.name ? String(e.name) : 'Error'} in ${expr}: ${
@@ -1016,6 +1013,7 @@ function isSandboxMarker(v: any): v is SandboxMarker {
         node = live;
       }
     }
+    exprErr = false;
     const v = b.expr ? evalSlotExpr(b, node) : val;
     if (b.prop === 'text') {
       const host = richHost(node);
@@ -1029,6 +1027,7 @@ function isSandboxMarker(v: any): v is SandboxMarker {
         win.Aether._renderRichText(host, text);
       else updateTextNode(node, v);
     } else if (
+      !exprErr &&
       node?.nodeType === Node.ELEMENT_NODE &&
       applyAttrSpec(node as HTMLElement, b.spec || '', v, {
         attributeHandlers: win.Aether?.attributeHandlers,
@@ -1318,19 +1317,15 @@ function isSandboxMarker(v: any): v is SandboxMarker {
   };
 
   let booted = false;
-  const existingHandlers = win.Aether?.attributeHandlers ?? {};
-  win.Aether = Object.assign(win.Aether ?? {}, {
+  Object.assign(win.Aether, {
     ready: false,
     init,
     boot: boot,
     state: stateProxy,
-    sys: win.Aether.sys,
-    _liveState: liveState,
     errors: win.Aether.errors ?? {},
     touched: win.Aether.touched ?? {},
     helpers: win.Aether.helpers ?? {},
-    _slotRegistry: slotRegistry,
-    attributeHandlers: existingHandlers,
+    attributeHandlers: win.Aether.attributeHandlers ?? {},
     navigate,
     router: routerInstance,
     getCurrentRoute,
@@ -1358,6 +1353,7 @@ function isSandboxMarker(v: any): v is SandboxMarker {
     applyStateUpdate: applyStateUpdateImmediate,
     watch,
     _applyBinding: applyBinding,
+    _exprErr: reportExprError,
     _notifyWatchers: notifyWatchers,
     _runDerive: runDerive,
     _beforeUpdate: () => updateHook('beforeUpdate'),

@@ -16,6 +16,7 @@
 // one bundle carries the whole suite (see tools/testing/run_web_specs.py).
 
 import './aria_state_spec';
+import './attr_spec_spec';
 import './attributed_spec';
 import './auth_spec';
 import './booted_page_spec';

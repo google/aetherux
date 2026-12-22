@@ -380,7 +380,7 @@ pub(in crate::html) fn render_manifest_js(
     }
 
     format!(
-        "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {{\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n}};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {{}}, {{\n  {}\n}});",
+        "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {{\n  if (window.Aether && window.Aether._exprErr) window.Aether._exprErr(id, e);\n  else console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n}};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {{}}, {{\n  {}\n}});",
         entries_js.join(",\n  ")
     )
 }

@@ -770,7 +770,7 @@ export function applyStateUpdateImmediate(
             }
           }
           for (let i = 0; i < sBindings.length; i++) {
-            targets.push({binding: sBindings[i], val: childVal ?? ''});
+            targets.push({binding: sBindings[i], val: childVal});
           }
         }
       }
