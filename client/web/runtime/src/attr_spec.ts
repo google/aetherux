@@ -40,8 +40,8 @@
 
 import {
   AE,
+  isSafeBoundUrl,
   SECURITY_HANDLER_ATTRIBUTE,
-  SECURITY_SAFE_URL,
   SECURITY_URL_ATTRIBUTES,
 } from './constants';
 
@@ -336,7 +336,7 @@ export function applyAttrSpec(
       : String(value ?? '');
   if (SECURITY_URL_ATTRIBUTES.test(attrName)) {
     const resolveUrl = ctx?.resolveUrl;
-    if (!SECURITY_SAFE_URL.test(strVal)) strVal = AE.SECURITY_URL_INVALID;
+    if (!isSafeBoundUrl(el, attrName, strVal)) strVal = AE.SECURITY_URL_INVALID;
     else if (resolveUrl) strVal = resolveUrl(attrName, strVal);
   }
   // An empty value does not clear an attribute that is already there: a

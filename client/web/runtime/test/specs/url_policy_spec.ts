@@ -252,6 +252,47 @@ describeDom('attribute bindings on a booted page', () => {
     ).toBe(false);
   });
 
+  it('allows raster base64 data:image URLs on <img> src while still rejecting them on links/iframes and blocking SVG/HTML data URLs', async () => {
+    const {Aether, document} = page;
+    const pngDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
+    Aether.state.userName = pngDataUrl;
+    await page.settle();
+    expect(document.getElementById('spec_img').getAttribute('src')).toBe(
+      pngDataUrl,
+    );
+    expect(document.getElementById('spec_link').getAttribute('href')).toBe(
+      AE.SECURITY_URL_INVALID,
+    );
+    expect(document.getElementById('spec_frame').getAttribute('src')).toBe(
+      AE.SECURITY_URL_INVALID,
+    );
+
+    Aether.state.userName = 'data:image/svg+xml,<svg onload=alert(1)>';
+    await page.settle();
+    expect(document.getElementById('spec_img').getAttribute('src')).toBe(
+      AE.SECURITY_URL_INVALID,
+    );
+
+    Aether.state.userName = 'data:image/svg+xml;base64,PHN2Zy8+';
+    await page.settle();
+    expect(document.getElementById('spec_img').getAttribute('src')).toBe(
+      AE.SECURITY_URL_INVALID,
+    );
+
+    Aether.state.userName = 'data:text/html,<script>alert(1)</script>';
+    await page.settle();
+    expect(document.getElementById('spec_img').getAttribute('src')).toBe(
+      AE.SECURITY_URL_INVALID,
+    );
+
+    Aether.state.userName = 'blob:https://example.com/uuid';
+    await page.settle();
+    expect(document.getElementById('spec_img').getAttribute('src')).toBe(
+      AE.SECURITY_URL_INVALID,
+    );
+    expect(page.errors).toEqual([]);
+  });
+
   it('the iframe src handler applies the same policy', () => {
     const {document} = page;
     const frame = document.createElement('iframe');

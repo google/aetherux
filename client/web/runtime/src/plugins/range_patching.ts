@@ -6,8 +6,8 @@ import {
 } from '../attr_spec';
 import {
   AE,
+  isSafeBoundUrl,
   SECURITY_HANDLER_ATTRIBUTE,
-  SECURITY_SAFE_URL,
   SECURITY_URL_ATTRIBUTES,
 } from '../constants';
 import {trustedAttrValue} from '../trusted_types';
@@ -249,8 +249,12 @@ function claimRangeEnd(commentNode: Comment, parts: string[]): void {
 /** The value to write for `attr`: unchanged unless `attr` is one the browser
  * navigates to or loads from and `value` fails the URL policy, in which case
  * the inert `SECURITY_URL_INVALID` is written instead (see constants.ts). */
-function safeAttributeValue(attr: string, value: string): string {
-  return SECURITY_URL_ATTRIBUTES.test(attr) && !SECURITY_SAFE_URL.test(value)
+function safeAttributeValue(
+  el: Element | null | undefined,
+  attr: string,
+  value: string,
+): string {
+  return SECURITY_URL_ATTRIBUTES.test(attr) && !isSafeBoundUrl(el, attr, value)
     ? AE.SECURITY_URL_INVALID
     : value;
 }
@@ -478,7 +482,7 @@ function applyBind(el: HTMLElement, bindAttr: string, val: unknown): void {
     if ((el as any).value !== strVal) (el as any).value = strVal;
   } else if (!SECURITY_HANDLER_ATTRIBUTE.test(bindAttr)) {
     // prettier-ignore
-    el.setAttribute(bindAttr, trustedAttrValue(el, bindAttr, safeAttributeValue(bindAttr, String(val ?? ''))));
+    el.setAttribute(bindAttr, trustedAttrValue(el, bindAttr, safeAttributeValue(el, bindAttr, String(val ?? ''))));
   }
 }
 

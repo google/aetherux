@@ -44,7 +44,31 @@ export const SECURITY_URL_ATTRIBUTES =
   /^(?:href|src|action|formaction|poster|xlink:href|ae-to|ae-src|ae-poster|ae-full-res|ae-lazy)$/i;
 export const SECURITY_SAFE_URL =
   /^(?:(?:https?|mailto|tel):|[^&:/?#]*(?:[/?#]|$))/i;
+export const SECURITY_IMAGE_URL_ATTRIBUTES =
+  /^(?:src|poster|ae-src|ae-poster|ae-full-res|ae-lazy)$/i;
+// Strictly raster base64 image data URLs allowed on `<img>` (or `<video poster>`)
+// reactive bindings, matching SSR `safe_image_url` and Android/iOS `<Image>`
+// decoders while rejecting `data:image/svg+xml`, `data:text/html`, and `blob:`.
+export const SECURITY_SAFE_IMAGE_DATA_URL =
+  /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon);base64,[A-Za-z0-9+/=\s]+$/i;
 export const SECURITY_HANDLER_ATTRIBUTE = /^on/i;
+
+export function isSafeBoundUrl(
+  el: Element | null | undefined,
+  attrName: string,
+  url: string,
+): boolean {
+  if (SECURITY_SAFE_URL.test(url)) return true;
+  const tag = (el?.localName || el?.tagName || '').toLowerCase();
+  const isImageHost =
+    tag === 'img' ||
+    (tag === 'video' && attrName.toLowerCase().endsWith('poster'));
+  return (
+    isImageHost &&
+    SECURITY_IMAGE_URL_ATTRIBUTES.test(attrName) &&
+    SECURITY_SAFE_IMAGE_DATA_URL.test(url)
+  );
+}
 
 // State key policy, shared by every path that writes a key into the state
 // store (core kernel, state plugin proxies, RPC, form and action handlers).
