@@ -1012,7 +1012,7 @@ import SwiftUI
       var appliedPhotoCaptureRevision = ""
       var appliedMeasureClearRevision = ""
       var appliedSelectionOutlineKey = ""
-      var selectionSavedMaterials: [ObjectIdentifier: (Entity, [Material])] = [:]
+      var selectionSavedMaterials: [ObjectIdentifier: (Entity, [RealityKit.Material])] = [:]
       var selectionOutlinedNodes: Set<Int> = []
       var lastSceneCueNames: [String] = []
       var appliedNavMode: WalkthroughNavigationMode = .orbit
@@ -1797,10 +1797,10 @@ import SwiftUI
             }
           }
           if let outline = targetOutline {
-            XRLiveRealityKit.applyOutline(outline, to: entity)
+            RealityKitHelper.applyOutline(outline, to: entity)
             nextOutlined.insert(idx)
           } else if selectionOutlinedNodes.contains(idx) || explicitlyDisabled {
-            XRLiveRealityKit.removeOutline(from: entity)
+            RealityKitHelper.removeOutline(from: entity)
           }
         }
         selectionOutlinedNodes = nextOutlined
