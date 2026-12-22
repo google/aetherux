@@ -41,10 +41,30 @@
 // attribute names are never written at all. `srcdoc` is deliberately not
 // listed: the Html node binds it, and a sandboxed frame's document is not a URL.
 export const SECURITY_URL_ATTRIBUTES =
-  /^(?:href|src|action|formaction|poster|xlink:href|ae-to|ae-src|ae-poster|ae-full-res|ae-lazy)$/i;
+  /^(?:(?:xlink:)?href|(?:form)?action|(?:ae-)?(?:src|poster)|ae-(?:to|full-res|lazy))$/i;
 export const SECURITY_SAFE_URL =
   /^(?:(?:https?|mailto|tel):|[^&:/?#]*(?:[/?#]|$))/i;
+// Strictly raster base64 image data URLs allowed on `<img>` (or `<video poster>`)
+// reactive bindings, matching SSR `safe_image_url` and Android/iOS `<Image>`
+// decoders while rejecting `data:image/svg+xml`, `data:text/html`, and `blob:`.
+// Prefix-only match avoids O(N) regex scanning of multi-MB base64 captures.
+const SAFE_IMG_DATA =
+  /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,/i;
 export const SECURITY_HANDLER_ATTRIBUTE = /^on/i;
+
+export function isSafeBoundUrl(
+  el: Element | null | undefined,
+  attr: string,
+  url: string,
+): boolean {
+  return (
+    SECURITY_SAFE_URL.test(url) ||
+    (SAFE_IMG_DATA.test(url) &&
+      /^(?:img:(?:(?:ae-)?src|ae-(?:full-res|lazy))|video:(?:ae-)?poster)$/i.test(
+        `${el?.localName}:${attr}`,
+      ))
+  );
+}
 
 // State key policy, shared by every path that writes a key into the state
 // store (core kernel, state plugin proxies, RPC, form and action handlers).

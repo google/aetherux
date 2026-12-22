@@ -1,8 +1,8 @@
 import {appAssetUrl} from '../app_base';
 import {
   AE,
+  isSafeBoundUrl,
   SECURITY_HANDLER_ATTRIBUTE,
-  SECURITY_SAFE_URL,
   SECURITY_URL_ATTRIBUTES,
 } from '../constants';
 import {splitEntityKey, typedEntityKey} from '../entity_key';
@@ -1723,7 +1723,7 @@ function bindElementField(
       if (
         SECURITY_URL_ATTRIBUTES.test(targetProp) &&
         displayVal &&
-        !SECURITY_SAFE_URL.test(displayVal)
+        !isSafeBoundUrl(el, targetProp, displayVal)
       ) {
         displayVal = AE.SECURITY_URL_INVALID;
       }
