@@ -135,6 +135,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** Complete cross-platform configuration model for ThreeLive Native Views on Android. */
 data class ThreeLiveConfig(
@@ -153,7 +154,12 @@ data class ThreeLiveConfig(
   val minCameraOrbit: String = "",
   val maxCameraOrbit: String = "",
   val fieldOfView: String = "",
+  val minFieldOfView: String = "",
+  val maxFieldOfView: String = "",
+  val cameraLensShift: Float = 0.0f,
+  val cameraAction: String = "",
   val selectedMeshes: String = "",
+  val hiddenMeshes: String = "",
   val ar: Boolean = false,
   val arModes: String = "webxr scene-viewer quick-look",
   val arScale: String = "auto",
@@ -274,6 +280,7 @@ data class ThreeLiveConfig(
   // Photo snapshot capture hook.
   val photoCaptureOptions: String = "",
   val photoCaptureRevision: String = "",
+  val cutaway: String = "",
   /** The node's CSS `background-color` as sRGB RGBA in 0..1, or null for the default backdrop. */
   val backgroundRgba: List<Float>? = null,
 ) {
@@ -320,6 +327,8 @@ data class ThreeLiveConfig(
         minCameraOrbit = minCameraOrbit.ifEmpty { null },
         maxCameraOrbit = maxCameraOrbit.ifEmpty { null },
         fieldOfView = fieldOfView.ifEmpty { null },
+        minFieldOfView = minFieldOfView.ifEmpty { null },
+        maxFieldOfView = maxFieldOfView.ifEmpty { null },
         cameraControls = cameraControls,
         autoRotate = autoRotate,
       )
@@ -448,7 +457,14 @@ fun registerThreeLive() {
         minCameraOrbit = attrs["minCameraOrbit"] ?: attrs["min-camera-orbit"] ?: "",
         maxCameraOrbit = attrs["maxCameraOrbit"] ?: attrs["max-camera-orbit"] ?: "",
         fieldOfView = attrs["fieldOfView"] ?: attrs["field-of-view"] ?: "",
+        minFieldOfView = attrs["minFieldOfView"] ?: attrs["min-field-of-view"] ?: "",
+        maxFieldOfView = attrs["maxFieldOfView"] ?: attrs["max-field-of-view"] ?: "",
+        cameraLensShift =
+          ((attrs["cameraLensShift"] ?: attrs["camera-lens-shift"])?.toFloatOrNull() ?: 0.0f)
+            .let { if (it.isFinite()) it.coerceIn(-0.35f, 0.35f) else 0.0f },
+        cameraAction = attrs["cameraAction"] ?: attrs["camera-action"] ?: "",
         selectedMeshes = attrs["selectedMeshes"] ?: attrs["selected-meshes"] ?: "",
+        hiddenMeshes = attrs["hiddenMeshes"] ?: attrs["hidden-meshes"] ?: "",
         ar = attrs["ar"]?.toBoolean() ?: false,
         arModes = attrs["arModes"] ?: attrs["ar-modes"] ?: "webxr scene-viewer quick-look",
         arScale = attrs["arScale"] ?: attrs["ar-scale"] ?: "auto",
@@ -594,6 +610,7 @@ fun registerThreeLive() {
           attrs["photoCaptureOptions"] ?: attrs["photo-capture-options"] ?: "",
         photoCaptureRevision =
           attrs["photoCaptureRevision"] ?: attrs["photo-capture-revision"] ?: "",
+        cutaway = attrs["cutaway"] ?: "",
         backgroundRgba = backgroundColor?.let { listOf(it.red, it.green, it.blue, it.alpha) },
       )
 
@@ -751,6 +768,9 @@ private class ViewRuntime(
   private var appliedEditRevision = ""
   private var appliedPhotoCaptureRevision = ""
   private var appliedMeasureClearRevision = ""
+  private var appliedCameraActionRev = ""
+  private var appliedHiddenMeshesRaw = ""
+  private val appliedHiddenMeshIndices = mutableSetOf<Int>()
   private var appliedSelectionOutlineKey = ""
   private val fallbackSelectionMeshIds = mutableListOf<Int>()
   private var lastSceneCueNames: List<String> = emptyList()
@@ -905,6 +925,9 @@ private class ViewRuntime(
     appliedVariantName = ""
     appliedHiddenLayers = ""
     appliedSoloLayer = ""
+    appliedHiddenMeshesRaw = ""
+    appliedHiddenMeshIndices.clear()
+    appliedCameraActionRev = ""
     appliedBookmarkName = ""
     appliedNavMode = WalkthroughNavigationMode.ORBIT
     appliedNavFlying = false
@@ -1264,6 +1287,9 @@ private class ViewRuntime(
             "hitX" to (point?.getOrNull(0)?.toDouble() ?: 0.0),
             "hitY" to (point?.getOrNull(1)?.toDouble() ?: 0.0),
             "hitZ" to (point?.getOrNull(2)?.toDouble() ?: 0.0),
+            "hitNX" to 0.0,
+            "hitNY" to 0.0,
+            "hitNZ" to 0.0,
           )
       }
 
@@ -1341,6 +1367,9 @@ private class ViewRuntime(
     }
     if (force || prev == null || cfg.exposure != prev.exposure) {
       invokeOptional(r, "setExposure", java.lang.Float.TYPE, cfg.exposure)
+    }
+    if (force || prev == null || cfg.cameraLensShift != prev.cameraLensShift) {
+      invokeOptional(r, "setCameraLensShift", java.lang.Float.TYPE, cfg.cameraLensShift)
     }
     val aoChanged =
       prev == null ||
@@ -1636,6 +1665,12 @@ private class ViewRuntime(
         invokeOptionalNoArg(r, "applyDaylight")
       }
     }
+    if (force || cfg.cutaway != prev.cutaway) {
+      val cut = cfg.cutaway.trim().lowercase()
+      val enabled = cut != "off" && cut != "false" && cut != "none"
+      b.session.cutawayEnabled = enabled
+    }
+    applyHiddenMeshes(b, cfg.hiddenMeshes, force)
     layers?.let { lc ->
       if (
         cfg.hiddenLayers != appliedHiddenLayers ||
@@ -1693,6 +1728,91 @@ private class ViewRuntime(
             .dispatch("onBookmarkChange", "index" to idx, "name" to clip(resolvedName))
         }
       }
+    }
+    applyCameraAction(r, cfg, cfg.cameraAction)
+  }
+
+  private fun applyHiddenMeshes(b: ThreeLiveRuntimeBinding, raw: String, force: Boolean) {
+    val trimmed = raw.trim()
+    if (!force && trimmed == appliedHiddenMeshesRaw) return
+    appliedHiddenMeshesRaw = trimmed
+    val next =
+      if (trimmed.isEmpty() || trimmed == "[]") emptySet()
+      else b.session.resolveSelectedNodeIndices(trimmed)
+    for (idx in appliedHiddenMeshIndices) {
+      if (idx !in next) b.session.setNodeVisible(idx, true)
+    }
+    val kept = mutableSetOf<Int>()
+    for (idx in next) {
+      if (idx in appliedHiddenMeshIndices) {
+        kept.add(idx)
+      } else if (b.session.isNodeVisible(idx)) {
+        b.session.setNodeVisible(idx, false)
+        kept.add(idx)
+      }
+    }
+    appliedHiddenMeshIndices.clear()
+    appliedHiddenMeshIndices.addAll(kept)
+  }
+
+  private fun applyCameraAction(r: ThreeLiveRenderer, cfg: ThreeLiveConfig, raw: String) {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return
+    val obj =
+      try {
+        JSONObject(trimmed)
+      } catch (_: Exception) {
+        return
+      }
+    val rev = obj.opt("rev")?.takeUnless { it == JSONObject.NULL }?.toString() ?: ""
+    if (rev.isEmpty() || rev == appliedCameraActionRev) return
+    appliedCameraActionRev = rev
+    val wt = walkthrough
+    val eyeHeight =
+      if (obj.has("eyeHeight") && !obj.isNull("eyeHeight")) {
+        obj.optDouble("eyeHeight", Double.NaN).takeIf { it.isFinite() }?.coerceIn(0.4, 4.0)
+      } else {
+        null
+      }
+    if (eyeHeight != null && wt != null) {
+      wt.applyAttributes(mapOf("eye-height" to "${eyeHeight}m"))
+    }
+    val orbitStr = obj.optString("orbit", "").trim()
+    val targetStr = obj.optString("target", "").trim()
+    if (orbitStr.isNotEmpty() || targetStr.isNotEmpty()) {
+      var opts = cfg.cameraOptions
+      if (orbitStr.isNotEmpty()) opts = opts.copy(cameraOrbit = orbitStr)
+      if (targetStr.isNotEmpty()) opts = opts.copy(cameraTarget = targetStr)
+      r.setCameraOptions(opts)
+    }
+    val eyeArr = obj.optJSONArray("eyePosition")
+    val level = obj.optBoolean("level", false)
+    if (eyeArr != null && eyeArr.length() >= 3 && wt != null) {
+      val ex = eyeArr.optDouble(0, Double.NaN)
+      val ey = eyeArr.optDouble(1, Double.NaN)
+      val ez = eyeArr.optDouble(2, Double.NaN)
+      if (ex.isFinite() && ey.isFinite() && ez.isFinite()) {
+        val eh = eyeHeight ?: wt.config.eyeHeight
+        val yaw =
+          if (obj.has("yawDeg") && !obj.isNull("yawDeg")) {
+            obj.optDouble("yawDeg", Double.NaN).takeIf { it.isFinite() }
+          } else {
+            null
+          }
+        val pitch =
+          if (obj.has("pitchDeg") && !obj.isNull("pitchDeg")) {
+            obj.optDouble("pitchDeg", Double.NaN).takeIf { it.isFinite() }
+          } else {
+            null
+          }
+        wt.teleportTo(ex, ey - eh, ez, yaw, pitch)
+        if (level) wt.levelPitch()
+      }
+    } else if (level && wt != null && wt.mode != WalkthroughNavigationMode.ORBIT) {
+      wt.levelPitch()
+    }
+    if (obj.optBoolean("jump", false)) {
+      invokeOptionalNoArg(r, "jumpCameraToGoal")
     }
   }
 

@@ -38,7 +38,12 @@ import SwiftUI
     public var minCameraOrbit: String
     public var maxCameraOrbit: String
     public var fieldOfView: String
+    public var minFieldOfView: String
+    public var maxFieldOfView: String
+    public var cameraLensShift: Double
+    public var cameraAction: String
     public var selectedMeshes: String
+    public var hiddenMeshes: String
     public var ar: Bool
     public var arModes: String
     public var arScale: String
@@ -164,6 +169,7 @@ import SwiftUI
     // Photo snapshot capture hook.
     public var photoCaptureOptions: String
     public var photoCaptureRevision: String
+    public var cutaway: String
     /// The node's CSS `background-color`, which the non-AR viewport clears to; nil for black.
     public var backgroundColor: UIColor?
 
@@ -183,7 +189,12 @@ import SwiftUI
       minCameraOrbit: String = "",
       maxCameraOrbit: String = "",
       fieldOfView: String = "",
+      minFieldOfView: String = "",
+      maxFieldOfView: String = "",
+      cameraLensShift: Double = 0.0,
+      cameraAction: String = "",
       selectedMeshes: String = "",
+      hiddenMeshes: String = "",
       ar: Bool = false,
       arModes: String = "webxr scene-viewer quick-look",
       arScale: String = "auto",
@@ -295,6 +306,7 @@ import SwiftUI
       editRevision: String = "",
       photoCaptureOptions: String = "",
       photoCaptureRevision: String = "",
+      cutaway: String = "",
       backgroundColor: UIColor? = nil
     ) {
       self.id = id
@@ -312,7 +324,12 @@ import SwiftUI
       self.minCameraOrbit = minCameraOrbit
       self.maxCameraOrbit = maxCameraOrbit
       self.fieldOfView = fieldOfView
+      self.minFieldOfView = minFieldOfView
+      self.maxFieldOfView = maxFieldOfView
+      self.cameraLensShift = cameraLensShift
+      self.cameraAction = cameraAction
       self.selectedMeshes = selectedMeshes
+      self.hiddenMeshes = hiddenMeshes
       self.ar = ar
       self.arModes = arModes
       self.arScale = arScale
@@ -424,6 +441,7 @@ import SwiftUI
       self.editRevision = editRevision
       self.photoCaptureOptions = photoCaptureOptions
       self.photoCaptureRevision = photoCaptureRevision
+      self.cutaway = cutaway
       self.backgroundColor = backgroundColor
     }
 
@@ -470,7 +488,9 @@ import SwiftUI
         maxCameraOrbit: maxCameraOrbit.isEmpty ? nil : maxCameraOrbit,
         fieldOfView: fieldOfView.isEmpty ? nil : fieldOfView,
         cameraControls: cameraControls,
-        autoRotate: autoRotate)
+        autoRotate: autoRotate,
+        minFieldOfView: minFieldOfView.isEmpty ? nil : minFieldOfView,
+        maxFieldOfView: maxFieldOfView.isEmpty ? nil : maxFieldOfView)
     }
 
     /// Paint color from `spatialPaint` (`#rrggbb`, any other non-empty value → pink), or `nil`.
@@ -615,8 +635,8 @@ import SwiftUI
 
   /// Events the representable reports back to the Aether node (web-compatible payloads).
   public struct ThreeLiveEventSink {
-    /// Called with the glTF node index, mesh name, and world-space hit point `(x, y, z)` of a tap.
-    public var meshClick: (Int, String, Float, Float, Float) -> Void
+    /// Called with the glTF node index, mesh name, world-space hit point `(x, y, z)`, and normal `(nx, ny, nz)` of a tap.
+    public var meshClick: (Int, String, Float, Float, Float, Float, Float, Float) -> Void
     /// Called once a GLB finishes loading with flat scene capability/stats metadata.
     public var sceneLoaded: (ThreeLiveSceneMetadata) -> Void
     /// `{mode, flying}` when walkthrough/fly/orbit navigation changes.
@@ -675,7 +695,9 @@ import SwiftUI
     public var simEvent: (String, [(String, InteractionEvent.Value)]) -> Void
 
     public init(
-      meshClick: @escaping (Int, String, Float, Float, Float) -> Void = { _, _, _, _, _ in },
+      meshClick: @escaping (Int, String, Float, Float, Float, Float, Float, Float) -> Void = {
+        _, _, _, _, _, _, _, _ in
+      },
       sceneLoaded: @escaping (ThreeLiveSceneMetadata) -> Void = { _ in },
       navigationChange: @escaping (String, Bool) -> Void = { _, _ in },
       bookmarkChange: @escaping (Int, String) -> Void = { _, _ in },
@@ -1011,6 +1033,11 @@ import SwiftUI
       var appliedEditRevision = ""
       var appliedPhotoCaptureRevision = ""
       var appliedMeasureClearRevision = ""
+      var appliedCameraActionRev = ""
+      var appliedHiddenMeshesRaw = ""
+      var appliedHiddenMeshIndices: Set<Int> = []
+      private var lensShiftActive = false
+      private var lastLensShiftKey = ""
       var appliedSelectionOutlineKey = ""
       var selectionSavedMaterials: [ObjectIdentifier: (Entity, [RealityKit.Material])] = [:]
       var selectionOutlinedNodes: Set<Int> = []
@@ -1106,7 +1133,8 @@ import SwiftUI
             camera.look(
               at: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)),
               from: SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z)), relativeTo: nil)
-            camera.camera.fieldOfViewInDegrees = Float(wt.walkFov)
+            let activeFov = Float(wt.walkFov)
+            applyLensShift(fovDeg: activeFov)
             pivot.transform = .identity
           } else {
             let now = ProcessInfo.processInfo.systemUptime
@@ -1118,7 +1146,8 @@ import SwiftUI
             camera.look(
               at: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)),
               from: SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z)), relativeTo: nil)
-            camera.camera.fieldOfViewInDegrees = Float(orbit.fieldOfViewDeg)
+            let activeFov = Float(orbit.fieldOfViewDeg)
+            applyLensShift(fovDeg: activeFov)
             pivot.setTransformMatrix(orbit.turntableMatrix, relativeTo: nil)
           }
         }
@@ -1490,7 +1519,9 @@ import SwiftUI
         _ = live?.handleTap(on: hit.entity, hitPoint: hit.position)
         let index = live?.nodeIndex(for: hit.entity) ?? -1
         let mesh = live?.session.meshName(forNode: index) ?? hit.entity.name
-        events.meshClick(index, mesh, hit.position.x, hit.position.y, hit.position.z)
+        events.meshClick(
+          index, mesh, hit.position.x, hit.position.y, hit.position.z,
+          hit.normal.x, hit.normal.y, hit.normal.z)
       }
 
       @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
@@ -1632,6 +1663,9 @@ import SwiftUI
         appliedVariantName = ""
         appliedHiddenLayers = ""
         appliedSoloLayer = ""
+        appliedHiddenMeshesRaw = ""
+        appliedHiddenMeshIndices.removeAll()
+        appliedCameraActionRev = ""
         layers?.dispose()
         layers = nil
         walkthrough = nil
@@ -1671,6 +1705,122 @@ import SwiftUI
         applyDaylightAndQuality(live: live, prev: prev, force: force)
         applyLayers(force: force)
         applyWalkthrough(prev: prev, force: force)
+        if force || config.cutaway != prev.cutaway {
+          let cut = config.cutaway.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+          live.session.cutawayEnabled = (cut != "off" && cut != "false" && cut != "none")
+        }
+        applyHiddenMeshes(live: live, force: force)
+        applyCameraAction(config.cameraAction)
+      }
+
+      private func applyLensShift(fovDeg: Float) {
+        let clampedFov = min(179.0, max(1.0, fovDeg.isFinite ? fovDeg : 30.0))
+        let rawShift = Float(config.cameraLensShift)
+        let shiftY = rawShift.isFinite ? min(0.35, max(-0.35, rawShift)) : 0.0
+        #if compiler(>=6.0)
+          if #available(iOS 18.0, visionOS 2.0, *), abs(shiftY) > 1e-4 {
+            let bounds = arView?.bounds ?? .zero
+            let aspect: Float =
+              (bounds.height > 1 && bounds.width > 1)
+              ? Float(bounds.width / bounds.height) : 1.0
+            let key = "\(shiftY)|\(clampedFov)|\(aspect)"
+            if !lensShiftActive || key != lastLensShiftKey {
+              let nearZ: Float = 0.01
+              let farZ: Float = 1000.0
+              let f = 1.0 / tan(clampedFov * .pi / 360.0)
+              var m = simd_float4x4(0)
+              m.columns.0 = SIMD4<Float>(f / max(0.01, aspect), 0, 0, 0)
+              m.columns.1 = SIMD4<Float>(0, f, 0, 0)
+              // Positive shiftY shifts the view upward (matches Three.js/Filament +2*shiftY).
+              m.columns.2 = SIMD4<Float>(0, 2.0 * shiftY, nearZ / (farZ - nearZ), -1.0)
+              m.columns.3 = SIMD4<Float>(0, 0, (farZ * nearZ) / (farZ - nearZ), 0)
+              camera.components.remove(PerspectiveCameraComponent.self)
+              camera.components.set(ProjectiveTransformCameraComponent(projectionMatrix: m))
+              lensShiftActive = true
+              lastLensShiftKey = key
+            }
+            return
+          }
+          if #available(iOS 18.0, visionOS 2.0, *), lensShiftActive {
+            camera.components.remove(ProjectiveTransformCameraComponent.self)
+            lensShiftActive = false
+            lastLensShiftKey = ""
+          }
+        #endif
+        if camera.components[PerspectiveCameraComponent.self] == nil {
+          camera.components.set(
+            PerspectiveCameraComponent(
+              near: 0.01, fieldOfViewInDegrees: clampedFov, far: 1000.0))
+        } else {
+          camera.camera.fieldOfViewInDegrees = clampedFov
+        }
+      }
+
+      private func applyHiddenMeshes(live: XRLiveRealityKitSession, force: Bool) {
+        let trimmed = config.hiddenMeshes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !force && trimmed == appliedHiddenMeshesRaw { return }
+        appliedHiddenMeshesRaw = trimmed
+        let next: Set<Int> =
+          (trimmed.isEmpty || trimmed == "[]")
+          ? [] : live.session.resolveSelectedNodeIndices(trimmed)
+        for idx in appliedHiddenMeshIndices where !next.contains(idx) {
+          _ = live.session.setNodeVisible(idx, true)
+        }
+        var kept: Set<Int> = []
+        for idx in next {
+          if appliedHiddenMeshIndices.contains(idx) {
+            kept.insert(idx)
+          } else if live.session.isNodeVisible(at: idx) {
+            _ = live.session.setNodeVisible(idx, false)
+            kept.insert(idx)
+          }
+        }
+        appliedHiddenMeshIndices = kept
+      }
+
+      private func applyCameraAction(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return }
+        guard let data = trimmed.data(using: .utf8),
+          let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { return }
+        let rev: String
+        if let s = obj["rev"] as? String {
+          rev = s
+        } else if let n = obj["rev"] as? NSNumber {
+          rev = n.stringValue
+        } else {
+          return
+        }
+        if rev.isEmpty || rev == appliedCameraActionRev { return }
+        appliedCameraActionRev = rev
+        let eyeHeight = jsonDouble(obj["eyeHeight"]).map { min(4.0, max(0.4, $0)) }
+        if let eh = eyeHeight, let wt = walkthrough {
+          wt.applyAttributes(["eye-height": "\(eh)m"])
+        }
+        let orbitStr =
+          (obj["orbit"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let targetStr =
+          (obj["target"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !orbitStr.isEmpty || !targetStr.isEmpty {
+          var opts = config.cameraOptions
+          if !orbitStr.isEmpty { opts.cameraOrbit = orbitStr }
+          if !targetStr.isEmpty { opts.cameraTarget = targetStr }
+          orbit.apply(opts)
+        }
+        let level = jsonBool(obj["level"]) ?? false
+        if let arr = obj["eyePosition"] as? [Any], arr.count >= 3,
+          let ex = jsonDouble(arr[0]), let ey = jsonDouble(arr[1]), let ez = jsonDouble(arr[2]),
+          let wt = walkthrough
+        {
+          let eh = eyeHeight ?? wt.config.eyeHeight
+          let yaw = jsonDouble(obj["yawDeg"])
+          let pitch = jsonDouble(obj["pitchDeg"])
+          wt.teleportTo(x: ex, y: ey - eh, z: ez, yawDeg: yaw, pitchDeg: pitch)
+          if level { wt.levelPitch() }
+        } else if level, let wt = walkthrough, wt.mode != .orbit {
+          wt.levelPitch()
+        }
       }
 
       private static func parseHostOutlineSpec(
@@ -2627,7 +2777,7 @@ import SwiftUI
 
     private var eventSink: ThreeLiveEventSink {
       ThreeLiveEventSink(
-        meshClick: { index, name, hitX, hitY, hitZ in
+        meshClick: { index, name, hitX, hitY, hitZ, hitNX, hitNY, hitNZ in
           scope.dispatch(
             "onMeshClick",
             [
@@ -2636,6 +2786,9 @@ import SwiftUI
               ("hitX", .number(Double(hitX))),
               ("hitY", .number(Double(hitY))),
               ("hitZ", .number(Double(hitZ))),
+              ("hitNX", .number(Double(hitNX))),
+              ("hitNY", .number(Double(hitNY))),
+              ("hitNZ", .number(Double(hitNZ))),
             ])
         },
         sceneLoaded: { meta in
@@ -3138,7 +3291,16 @@ import SwiftUI
         minCameraOrbit: attrs["minCameraOrbit"] ?? attrs["min-camera-orbit"] ?? "",
         maxCameraOrbit: attrs["maxCameraOrbit"] ?? attrs["max-camera-orbit"] ?? "",
         fieldOfView: attrs["fieldOfView"] ?? attrs["field-of-view"] ?? "",
+        minFieldOfView: attrs["minFieldOfView"] ?? attrs["min-field-of-view"] ?? "",
+        maxFieldOfView: attrs["maxFieldOfView"] ?? attrs["max-field-of-view"] ?? "",
+        cameraLensShift: {
+          let v =
+            Double(attrs["cameraLensShift"] ?? attrs["camera-lens-shift"] ?? "") ?? 0.0
+          return v.isFinite ? min(0.35, max(-0.35, v)) : 0.0
+        }(),
+        cameraAction: attrs["cameraAction"] ?? attrs["camera-action"] ?? "",
         selectedMeshes: attrs["selectedMeshes"] ?? attrs["selected-meshes"] ?? "",
+        hiddenMeshes: attrs["hiddenMeshes"] ?? attrs["hidden-meshes"] ?? "",
         ar: (attrs["ar"] as NSString?)?.boolValue ?? false,
         arModes: attrs["arModes"] ?? attrs["ar-modes"] ?? "webxr scene-viewer quick-look",
         arScale: attrs["arScale"] ?? attrs["ar-scale"] ?? "auto",
@@ -3307,6 +3469,7 @@ import SwiftUI
     config.photoCaptureOptions = str("photoCaptureOptions", "photo-capture-options")
     config.photoCaptureRevision = str("photoCaptureRevision", "photo-capture-revision")
     config.measureClearRevision = str("measureClearRevision", "measure-clear-revision")
+    config.cutaway = attrs["cutaway"] ?? ""
   }
 
   private func jsonBool(_ value: Any?) -> Bool? {

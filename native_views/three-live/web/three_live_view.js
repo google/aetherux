@@ -74,6 +74,7 @@ const OFF_VALUES = {
   'section-gizmo': 'auto',
   'section-cap': 'none',
   'camera-fit-fill': 'auto',
+  'camera-lens-shift': '0',
   'cutaway': 'auto',
   'shadow-maps': 'auto',
   'renderer': 'auto',
@@ -100,8 +101,13 @@ const OPTIONAL_ATTRS = [
   'min-camera-orbit',
   'max-camera-orbit',
   'field-of-view',
+  'min-field-of-view',
+  'max-field-of-view',
+  'camera-lens-shift',
+  'data-camera-action',
   'camera-fit-fill',
   'selected-meshes',
+  'data-hidden-meshes',
   'exposure',
   'environment-intensity',
   'environment-image',
@@ -331,8 +337,13 @@ const REACTIVE_ATTRS = {
   mincameraorbit: 'min-camera-orbit',
   maxcameraorbit: 'max-camera-orbit',
   fieldofview: 'field-of-view',
+  minfieldofview: 'min-field-of-view',
+  maxfieldofview: 'max-field-of-view',
+  cameralensshift: 'camera-lens-shift',
+  cameraaction: 'data-camera-action',
   camerafitfill: 'camera-fit-fill',
   selectedmeshes: 'selected-meshes',
+  hiddenmeshes: 'data-hidden-meshes',
   ar: 'ar',
   armodes: 'ar-modes',
   arscale: 'ar-scale',
@@ -785,15 +796,24 @@ function wireEvents(node) {
     dispatch(node, 'scene-loaded', extractSceneMetadata(gltfJsonFromModel(model)));
     const pendingBm = (node.getAttribute('data-bookmark-name') || '').trim();
     if (pendingBm) jumpToBookmark(node, pendingBm);
+    hiddenMeshesByNode.delete(node);
+    const pendingHidden = node.getAttribute('data-hidden-meshes') || '';
+    if (pendingHidden && pendingHidden !== '[]') {
+      applyHiddenMeshes(node, pendingHidden);
+    }
   });
   on('meshclick', (d) => {
     const hp = Array.isArray(d.hitPoint) ? d.hitPoint : [];
+    const hn = Array.isArray(d.normal) ? d.normal : [];
     dispatch(node, 'mesh-click', {
       mesh: clip(d.meshName),
       nodeIndex: Number.isInteger(d.nodeIndex) ? d.nodeIndex : -1,
       hitX: finite(hp[0]),
       hitY: finite(hp[1]),
       hitZ: finite(hp[2]),
+      hitNX: finite(hn[0]),
+      hitNY: finite(hn[1]),
+      hitNZ: finite(hn[2]),
     });
   });
   on('navigation-change', (d) => dispatch(node, 'navigation-change', {
@@ -1108,7 +1128,8 @@ function isThreeLiveElement(el) {
 function clearReactiveTarget(node, lower, skipSceneClear) {
   const target = REACTIVE_ATTRS[lower];
   if (!target || target === lower) return;
-  if (target === 'hidden-layers' || target === 'solo-layer') {
+  if (target === 'hidden-layers' || target === 'solo-layer' ||
+      target === 'data-hidden-meshes') {
     if (node.hasAttribute(target) && node.getAttribute(target) !== '') {
       node.setAttribute(target, '');
     }
@@ -1196,8 +1217,9 @@ function forwardReactiveProps(node) {
     if (target === 'spatial-measure' &&
         (v === 'none' || v === 'false' || v === 'off')) {
       next = 'none';
-    } else if (target === 'hidden-layers' || target === 'solo-layer') {
-      // Empty string explicitly restores all layers / clears solo mode.
+    } else if (target === 'hidden-layers' || target === 'solo-layer' ||
+        target === 'data-hidden-meshes') {
+      // Empty string explicitly restores all layers / clears solo / hidden meshes.
       next = v;
     } else if (BOOL_SET.has(target)) {
       next = v === 'false' || (v === '' && !sameName) ? null : '';
@@ -1746,12 +1768,144 @@ async function runPhotoCapture(node, revStr, rawOptions) {
   }
 }
 
+const hiddenMeshesByNode = new WeakMap();
+
+function parseMeshNameSet(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s === '[]') return new Set();
+  if (s.startsWith('[')) {
+    try {
+      const arr = JSON.parse(s);
+      if (Array.isArray(arr)) {
+        return new Set(arr.map((x) => String(x || '').trim()).filter(Boolean));
+      }
+    } catch (_) {
+      return new Set();
+    }
+  }
+  return new Set([s]);
+}
+
+function applyHiddenMeshes(node, raw) {
+  const prev = hiddenMeshesByNode.get(node) || new Set();
+  const names = parseMeshNameSet(raw);
+  const next = new Set();
+  const v = node.viewer;
+  let changed = false;
+  if (v && names.size > 0) {
+    const visit = (obj, meshName) => {
+      if (!obj || typeof obj !== 'object') return;
+      const n1 = typeof meshName === 'string' ? meshName.trim() : '';
+      const n2 = typeof obj.name === 'string' ? obj.name.trim() : '';
+      if (!((n1 && names.has(n1)) || (n2 && names.has(n2)))) return;
+      if (prev.has(obj)) {
+        next.add(obj);
+      } else if (obj.visible !== false) {
+        obj.visible = false;
+        next.add(obj);
+        changed = true;
+      }
+    };
+    const meshes = Array.isArray(v.meshes) ? v.meshes : [];
+    for (let i = 0; i < meshes.length; i++) {
+      const m = meshes[i];
+      if (m && m.object3d) visit(m.object3d, m.name);
+    }
+    if (v.scene && typeof v.scene.traverse === 'function') {
+      v.scene.traverse((obj) => visit(obj, obj.name));
+    }
+  }
+  for (const obj of prev) {
+    if (!next.has(obj)) {
+      if (obj && typeof obj === 'object') {
+        obj.visible = true;
+        changed = true;
+      }
+    }
+  }
+  if (next.size > 0) hiddenMeshesByNode.set(node, next);
+  else hiddenMeshesByNode.delete(node);
+  if (changed && v && typeof v.requestRender === 'function') {
+    v.requestRender();
+  }
+}
+
+const cameraActionRevByNode = new WeakMap();
+
+function applyCameraAction(node, raw) {
+  const s = String(raw || '').trim();
+  if (!s) return;
+  let act;
+  try {
+    act = JSON.parse(s);
+  } catch (_) {
+    return;
+  }
+  if (!act || typeof act !== 'object') return;
+  const rev = act.rev != null ? String(act.rev) : '';
+  if (!rev || cameraActionRevByNode.get(node) === rev) return;
+  cameraActionRevByNode.set(node, rev);
+  const eyeH = (typeof act.eyeHeight === 'number' && Number.isFinite(act.eyeHeight))
+      ? Math.max(0.4, Math.min(4.0, act.eyeHeight))
+      : null;
+  if (eyeH !== null) {
+    node.setAttribute('eye-height', eyeH.toFixed(3) + 'm');
+  }
+  if (typeof act.target === 'string' && act.target.trim()) {
+    node.setAttribute('camera-target', act.target.trim());
+  }
+  if (typeof act.orbit === 'string' && act.orbit.trim()) {
+    node.setAttribute('camera-orbit', act.orbit.trim());
+  }
+  const hasEyePos = Array.isArray(act.eyePosition) && act.eyePosition.length >= 3 &&
+      act.eyePosition.every((n) => typeof n === 'number' && Number.isFinite(n));
+  if (hasEyePos) {
+    const yaw = (typeof act.yawDeg === 'number' && Number.isFinite(act.yawDeg))
+        ? act.yawDeg : undefined;
+    const pitch = (typeof act.pitchDeg === 'number' && Number.isFinite(act.pitchDeg))
+        ? act.pitchDeg : undefined;
+    const curEyeH = eyeH !== null ? eyeH :
+        (parseFloat(node.getAttribute('eye-height') || '') || 1.68);
+    const ex = act.eyePosition[0];
+    const ey = act.eyePosition[1] - curEyeH;
+    const ez = act.eyePosition[2];
+    loadPluginById('walkthrough').then(() => {
+      if (typeof node.teleportTo === 'function') {
+        node.teleportTo(ex, ey, ez, yaw, pitch);
+      }
+      if (act.level === true && typeof node.levelPitch === 'function') {
+        node.levelPitch();
+      }
+    });
+  } else if (act.level === true) {
+    const navMode = typeof node.getNavigationMode === 'function'
+        ? node.getNavigationMode() : 'orbit';
+    if (navMode && navMode !== 'orbit') {
+      if (typeof node.levelPitch === 'function') node.levelPitch();
+    } else if (!(typeof act.orbit === 'string' && act.orbit.trim()) &&
+        typeof node.getCameraOrbit === 'function') {
+      const o = node.getCameraOrbit();
+      if (o && Number.isFinite(o.theta) && Number.isFinite(o.radius)) {
+        node.setAttribute('camera-orbit', o.theta + 'rad 90deg ' + o.radius + 'm');
+      }
+    }
+  }
+  if (act.jump === true && typeof node.jumpCameraToGoal === 'function') {
+    node.jumpCameraToGoal();
+  }
+  if (node.viewer && typeof node.viewer.requestRender === 'function') {
+    node.viewer.requestRender();
+  }
+}
+
 function wireStudioTriggers(node, bundleMod) {
   let lastReset = node.getAttribute('data-camera-reset-key');
   let lastBookmark = node.getAttribute('data-bookmark-name');
   let lastEditRev = node.getAttribute('data-edit-revision');
   let lastPhotoRev = node.getAttribute('data-photo-capture-revision');
   let lastMeasureClearRev = node.getAttribute('data-measure-clear-revision');
+  let lastCameraAction = node.getAttribute('data-camera-action') || '';
+  let lastHiddenMeshes = node.getAttribute('data-hidden-meshes') || '';
   new MutationObserver((records) => {
     for (const r of records) {
       if (r.attributeName === 'data-camera-reset-key') {
@@ -1791,6 +1945,18 @@ function wireStudioTriggers(node, bundleMod) {
             }
           }
         }
+      } else if (r.attributeName === 'data-camera-action') {
+        const v = node.getAttribute('data-camera-action') || '';
+        if (v !== lastCameraAction) {
+          lastCameraAction = v;
+          if (v) applyCameraAction(node, v);
+        }
+      } else if (r.attributeName === 'data-hidden-meshes') {
+        const v = node.getAttribute('data-hidden-meshes') || '';
+        if (v !== lastHiddenMeshes) {
+          lastHiddenMeshes = v;
+          applyHiddenMeshes(node, v);
+        }
       }
     }
   }).observe(node, {
@@ -1801,6 +1967,8 @@ function wireStudioTriggers(node, bundleMod) {
       'data-edit-revision',
       'data-photo-capture-revision',
       'data-measure-clear-revision',
+      'data-camera-action',
+      'data-hidden-meshes',
     ],
   });
 }

@@ -324,6 +324,62 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     self.assertIn("applySelectionAndOutline", swift)
     self.assertIn("RealityKitHelper.applyOutline", swift)
 
+  def test_camera_framing_props_and_hit_normals(self):
+    props = self.manifest["props"]
+    for prop, attr in [
+        ("fieldOfView", "field-of-view"),
+        ("minFieldOfView", "min-field-of-view"),
+        ("maxFieldOfView", "max-field-of-view"),
+        ("cameraLensShift", "camera-lens-shift"),
+        ("cameraAction", "data-camera-action"),
+        ("hiddenMeshes", "data-hidden-meshes"),
+        ("cutaway", "cutaway"),
+    ]:
+      with self.subTest(prop=prop):
+        self.assertTrue(props[prop].get("reactive"), props[prop])
+        self.assertNotIn("platforms", props[prop], props[prop])
+        self.assertEqual(self.template_attrs.get(attr), prop)
+        self.assertEqual(self.reactive.get(prop.lower()), attr)
+
+    ev = self.manifest["events"]["onMeshClick"]
+    for coord in ("hitNX", "hitNY", "hitNZ"):
+      self.assertEqual(ev.get(coord), "number")
+
+    self.assertIn("applyCameraAction", self.js)
+    self.assertIn("applyHiddenMeshes", self.js)
+    self.assertIn("hitNX:", self.js)
+
+    kt = _read("android", "ThreeLiveView.kt")
+    for needle in (
+        "cameraLensShift",
+        "cameraAction",
+        "hiddenMeshes",
+        "minFieldOfView",
+        "maxFieldOfView",
+        "cutawayEnabled",
+        "applyHiddenMeshes",
+        "applyCameraAction",
+        '"setCameraLensShift"',
+        '"hitNX"',
+    ):
+      self.assertIn(needle, kt)
+
+    swift = _read("ios", "ThreeLiveView.swift")
+    for needle in (
+        "cameraLensShift",
+        "cameraAction",
+        "hiddenMeshes",
+        "minFieldOfView",
+        "maxFieldOfView",
+        "cutawayEnabled",
+        "applyLensShift",
+        "applyHiddenMeshes",
+        "applyCameraAction",
+        "ProjectiveTransformCameraComponent",
+        '"hitNX"',
+    ):
+      self.assertIn(needle, swift)
+
 
 if __name__ == "__main__":
   unittest.main()
