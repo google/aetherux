@@ -1046,9 +1046,10 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
 
   /**
    * `triggerRoutePrefetch` must fall back to `RuntimeEnv.baseUrl` when `serverBaseUrl` is empty,
-   * attach route credentials for host routes (per STATE_SEMANTICS §22 Rule 1.3), suppress
-   * credentials in `originSession`, resolve against `serverBaseUrl`, avoid populating the host's
-   * `ResourceCacheManager` from a session, and always disconnect its HTTP connection.
+   * attach route credentials only for a trusted host route (STATE_SEMANTICS §22 Rule 1.3), never
+   * for an untrusted route or in an `originSession`, resolve against `serverBaseUrl`, avoid
+   * populating the host's `ResourceCacheManager` from either, and always disconnect its HTTP
+   * connection.
    */
   @Test
   fun triggerRoutePrefetchRespectsOriginSessionAndConnectionLifecycle() {
@@ -1101,6 +1102,7 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
     val hostStore = StateStore()
     // Leave serverBaseUrl empty ("") to verify fallback to RuntimeEnv.baseUrl.
     val hostUntrustedVp = trustedViewportState().apply { isTrusted = false }
+    val hostTrustedVp = trustedViewportState()
     val sessionStore = StateStore()
     val sessionVp =
       trustedViewportState().apply {
@@ -1116,6 +1118,13 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
           stateStore = hostStore,
           layoutCache = null,
           scope = scope,
+          viewportState = hostTrustedVp,
+        )
+        com.google.aetherux.render.triggerRoutePrefetch(
+          targetUrl = "/untrusted_prefetch_page",
+          stateStore = hostStore,
+          layoutCache = null,
+          scope = scope,
           viewportState = hostUntrustedVp,
         )
         com.google.aetherux.render.triggerRoutePrefetch(
@@ -1128,10 +1137,15 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       }
       assertThat(requested)
         .containsExactly(
-          Triple("https://host.example/host_prefetch_page.pb", "Bearer host_secret_token", false),
+          Triple("https://host.example/host_prefetch_page.pb", "Bearer host_secret_token", true),
+          Triple("https://host.example/untrusted_prefetch_page.pb", null, false),
           Triple("https://session.example/session_prefetch_page.pb", null, false),
         )
-      assertThat(disconnects).isEqualTo(2)
+      assertThat(disconnects).isEqualTo(3)
+      assertThat(
+          com.google.aetherux.render.ResourceCacheManager.get("prefetch:/untrusted_prefetch_page")
+        )
+        .isNull()
       assertThat(
           com.google.aetherux.render.ResourceCacheManager.get("prefetch:/host_prefetch_page")
         )
@@ -1146,6 +1160,7 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       com.google.aetherux.render.RuntimeEnv.baseUrl = prevBaseUrl
       com.google.aetherux.render.Auth.provider = prevProvider
       com.google.aetherux.render.Auth.policy = prevPolicy
+      hostTrustedVp.close()
       hostUntrustedVp.close()
       sessionVp.close()
       hostStore.close()
