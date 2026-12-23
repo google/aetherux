@@ -631,18 +631,33 @@ public enum NativeAssetSessions {
   private static let lock = NSLock()
   /// Guarded by `lock`.
   nonisolated(unsafe) private static var _activeScope: UInt64 = 0
+  /// The host's base URL while a session is open. Guarded by `lock`.
+  nonisolated(unsafe) private static var _hostBaseURL: URL?
 
   /// The open session's scope id, or 0 when none is open. Fetches the SDK starts on its own
   /// (prefetch) capture it when they start, so a session's late response is refused once the
   /// session has closed.
   public static var activeScope: UInt64 { lock.withLock { _activeScope } }
 
+  /// `activeScope`, with the base URL the host had when it opened that session (nil when none is
+  /// open).
+  static var active: (scope: UInt64, hostBaseURL: URL?) {
+    lock.withLock { (_activeScope, _hostBaseURL) }
+  }
+
   /// Begins a session's scope and returns its id, to tag the session's viewports with
   /// (`AetherHostState.setNativeAssetScope(scope:)`) and pass to `NativeAssetFetcher`. 0 means it
-  /// failed and the session must not open.
+  /// failed and the session must not open. Call it before pointing `RuntimeEnv.baseURL` at the
+  /// session's server, and point that back before `end()`, so no image of one app is cached as the
+  /// other's.
   public static func begin() -> UInt64 {
+    let base = RuntimeEnv.shared.baseURL
     let scope = aetherNativeAssetsBeginSession()
-    lock.withLock { _activeScope = scope }
+    lock.withLock {
+      // A second call replaces the open session; the host's base URL stays the first one's.
+      if _activeScope == 0 || scope == 0 { _hostBaseURL = scope == 0 ? nil : base }
+      _activeScope = scope
+    }
     LfhCache.shared.syncNativeAssets()
     return scope
   }
@@ -650,7 +665,10 @@ public enum NativeAssetSessions {
   /// Ends the open session's scope and restores the host's. Returns false when none was open.
   @discardableResult
   public static func end() -> Bool {
-    lock.withLock { _activeScope = 0 }
+    lock.withLock {
+      _activeScope = 0
+      _hostBaseURL = nil
+    }
     let ended = aetherNativeAssetsEndSession()
     LfhCache.shared.syncNativeAssets()
     return ended
