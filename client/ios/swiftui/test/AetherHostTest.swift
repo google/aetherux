@@ -48,6 +48,7 @@ class AetherHostTests: XCTestCase {
   /// injected session is also invalidated so any still-running server-action task is cancelled
   /// before the next test begins.
   override func tearDown() {
+    PrefetchManager.shared.clear()
     MockURLProtocol.requestHandler = nil
     let injected = urlSessionForServerActions
     urlSessionForServerActions = URLSession.shared
@@ -62,6 +63,7 @@ class AetherHostTests: XCTestCase {
   override func setUp() {
     super.setUp()
     RuntimeEnv.shared.isDevMode = true
+    PrefetchManager.shared.clear()
     // Start every test with no handler so a request leaked by a previous test's server action
     // can never be answered by (or attributed to) a handler this test installs later.
     MockURLProtocol.requestHandler = nil
@@ -590,11 +592,18 @@ class AetherHostTests: XCTestCase {
     config.protocolClasses = [MockURLProtocol.self]
     let mockSession = URLSession(configuration: config)
     urlSessionForServerActions = mockSession
+    defer {
+      MockURLProtocol.requestHandler = nil
+      urlSessionForServerActions = URLSession.shared
+      mockSession.invalidateAndCancel()
+    }
 
     let expectedResponse = "TRANSLATED: HELLO"
 
     MockURLProtocol.requestHandler = { request in
-      XCTAssertEqual(request.url?.path, "/api/translate")
+      // `MockURLProtocol.requestHandler` is process-wide; ignore any leftover request from an
+      // earlier test (such as an in-flight route prefetch) so assertions only run on this call.
+      guard request.url?.path == "/api/translate" else { throw URLError(.cancelled) }
       XCTAssertEqual(request.httpMethod, "POST")
       // The request Android's `executeServerAction` sends: JSON both ways over HTTP, and the
       // client identification the layout requests carry.
