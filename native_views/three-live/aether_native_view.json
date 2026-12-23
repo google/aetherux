@@ -159,7 +159,7 @@
     "onSceneLoaded": {"hasWalkable": "boolean", "hasBookmarks": "boolean", "bookmarkNamesJson": "string", "hasSolar": "boolean", "solarMetaJson": "string", "layerNamesJson": "string", "meshCount": "integer", "triCount": "integer"},
     "onMeshClick": {"mesh": "string", "nodeIndex": "integer", "hitX": "number", "hitY": "number", "hitZ": "number", "hitNX": "number", "hitNY": "number", "hitNZ": "number"},
     "onNavigationChange": {"mode": "string", "flying": "boolean"},
-    "onBookmarkChange": {"index": "integer", "name": "string"},
+    "onBookmarkChange": {"index": "integer", "name": "string", "lensShift": "number"},
     "onLayersChange": {"layersJson": "string", "solo": "string"},
     "onEditResult": {"revision": "integer", "op": "string", "status": "string", "applied": "boolean", "undoDepth": "integer", "reclaimedBytes": "integer", "error": "string", "warningsJson": "string"},
     "onPhotoCaptured": {"revision": "integer", "filePath": "string", "width": "integer", "height": "integer", "fovDeg": "number", "visibleNamesJson": "string", "walkPoseJson": "string", "error": "string"},

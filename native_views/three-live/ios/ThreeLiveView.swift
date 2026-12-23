@@ -644,8 +644,8 @@ import SwiftUI
     public var sceneLoaded: (ThreeLiveSceneMetadata) -> Void
     /// `{mode, flying}` when walkthrough/fly/orbit navigation changes.
     public var navigationChange: (String, Bool) -> Void
-    /// `{index, name}` when navigating to a named camera bookmark.
-    public var bookmarkChange: (Int, String) -> Void
+    /// `{index, name, lensShift}` when navigating to a named camera bookmark.
+    public var bookmarkChange: (Int, String, Double) -> Void
     /// `{layersJson, solo}` when layer visibility changes.
     public var layersChange: (String, String) -> Void
     /// Result of a reactive `editPayload` / `editRevision` scene edit.
@@ -703,7 +703,7 @@ import SwiftUI
       },
       sceneLoaded: @escaping (ThreeLiveSceneMetadata) -> Void = { _ in },
       navigationChange: @escaping (String, Bool) -> Void = { _, _ in },
-      bookmarkChange: @escaping (Int, String) -> Void = { _, _ in },
+      bookmarkChange: @escaping (Int, String, Double) -> Void = { _, _, _ in },
       layersChange: @escaping (String, String) -> Void = { _, _ in },
       editResult: @escaping (ThreeLiveEditResult) -> Void = { _ in },
       photoCaptured: @escaping (ThreeLivePhotoCaptureResult) -> Void = { _ in },
@@ -1041,6 +1041,7 @@ import SwiftUI
       var appliedHiddenMeshIndices: Set<Int> = []
       private var lensShiftActive = false
       private var lastLensShiftKey = ""
+      private var bookmarkLensShift: Double? = nil
       var appliedSelectionOutlineKey = ""
       var selectionSavedMaterials: [ObjectIdentifier: (Entity, [RealityKit.Material])] = [:]
       var selectionOutlinedNodes: Set<Int> = []
@@ -1705,20 +1706,23 @@ import SwiftUI
       ) {
         applyPostProcessing(live: live, prev: prev, force: force)
         applySelectionAndOutline(live: live, force: force)
+        if force || config.cameraLensShift != prev.cameraLensShift {
+          bookmarkLensShift = nil
+        }
         applyDaylightAndQuality(live: live, prev: prev, force: force)
-        applyLayers(force: force)
+        let layersChanged = applyLayers(force: force)
         applyWalkthrough(prev: prev, force: force)
         if force || config.cutaway != prev.cutaway {
           let cut = config.cutaway.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
           live.session.cutawayEnabled = (cut != "off" && cut != "false" && cut != "none")
         }
-        applyHiddenMeshes(live: live, force: force)
+        applyHiddenMeshes(live: live, force: force || layersChanged)
         applyCameraAction(config.cameraAction)
       }
 
       private func applyLensShift(fovDeg: Float) {
         let clampedFov = min(179.0, max(1.0, fovDeg.isFinite ? fovDeg : 30.0))
-        let rawShift = Float(config.cameraLensShift)
+        let rawShift = Float(bookmarkLensShift ?? config.cameraLensShift)
         let shiftY = rawShift.isFinite ? min(0.35, max(-0.35, rawShift)) : 0.0
         #if compiler(>=6.0)
           if #available(iOS 18.0, visionOS 2.0, *), abs(shiftY) > 1e-4 {
@@ -1766,12 +1770,18 @@ import SwiftUI
         let next: Set<Int> =
           (trimmed.isEmpty || trimmed == "[]")
           ? [] : live.session.resolveSelectedNodeIndices(trimmed)
+        var restoredAny = false
         for idx in appliedHiddenMeshIndices where !next.contains(idx) {
           _ = live.session.setNodeVisible(idx, true)
+          restoredAny = true
+        }
+        if restoredAny, let lc = layers {
+          lc.applyAttributes(hiddenLayers: config.hiddenLayers, soloLayer: config.soloLayer)
         }
         var kept: Set<Int> = []
         for idx in next {
           if appliedHiddenMeshIndices.contains(idx) {
+            _ = live.session.setNodeVisible(idx, false)
             kept.insert(idx)
           } else if live.session.isNodeVisible(at: idx) {
             _ = live.session.setNodeVisible(idx, false)
@@ -2108,15 +2118,18 @@ import SwiftUI
         }
       }
 
-      private func applyLayers(force: Bool) {
-        guard let lc = layers else { return }
+      @discardableResult
+      private func applyLayers(force: Bool) -> Bool {
+        guard let lc = layers else { return false }
         if config.hiddenLayers != appliedHiddenLayers || config.soloLayer != appliedSoloLayer
           || (force && (!config.hiddenLayers.isEmpty || !config.soloLayer.isEmpty))
         {
           appliedHiddenLayers = config.hiddenLayers
           appliedSoloLayer = config.soloLayer
           lc.applyAttributes(hiddenLayers: config.hiddenLayers, soloLayer: config.soloLayer)
+          return true
         }
+        return false
       }
 
       private func applyWalkthrough(prev: ThreeLiveConfig, force: Bool) {
@@ -2158,7 +2171,17 @@ import SwiftUI
             let bms = wt.getBookmarks()
             let idx = bms.firstIndex(where: { $0.name.lowercased() == needle }) ?? -1
             let resolved = (idx >= 0) ? bms[idx].name : config.bookmarkName
-            events.bookmarkChange(idx, resolved)
+            var bmShift = 0.0
+            if idx >= 0 {
+              for child in Mirror(reflecting: bms[idx]).children where child.label == "lensShift" {
+                if let val = child.value as? Double, val.isFinite {
+                  bmShift = max(-0.35, min(0.35, val))
+                }
+                break
+              }
+            }
+            bookmarkLensShift = bmShift
+            events.bookmarkChange(idx, resolved, bmShift)
           }
         }
       }
@@ -2829,10 +2852,14 @@ import SwiftUI
             "onNavigationChange",
             [("mode", .string(clip(mode))), ("flying", .bool(flying))])
         },
-        bookmarkChange: { index, name in
+        bookmarkChange: { index, name, lensShift in
           scope.dispatch(
             "onBookmarkChange",
-            [("index", .number(Double(index))), ("name", .string(clip(name)))])
+            [
+              ("index", .number(Double(index))),
+              ("name", .string(clip(name))),
+              ("lensShift", .number(lensShift)),
+            ])
         },
         layersChange: { layersJson, solo in
           scope.dispatch(
