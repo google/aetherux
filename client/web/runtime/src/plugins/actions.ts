@@ -28,7 +28,12 @@ import {
   filterActionRequestHeaders,
   hasTransientUserActivation,
   isRpcAllowed,
+  isRuntimeRouteTrusted,
+  navigateSafe,
 } from './common';
+
+// Build define: true only in production builds where every route is trusted.
+declare const ALL_ROUTES_TRUSTED: boolean;
 
 // The client-header `Aether.fetch` this plugin's requests go through.
 installAetherFetch();
@@ -3607,6 +3612,27 @@ function dispatchSvgHitRegion(
     domEvent.stopPropagation();
   }
   const navAttr = navEl.getAttribute(AE.ATTR_TO) || navEl.getAttribute('href');
+  // Untrusted routes: every target goes through navigateSafe (external URLs
+  // open in a new tab, blocked routes are refused). Dropped from fully
+  // trusted builds.
+  if (
+    navAttr &&
+    !(typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED) &&
+    !isRuntimeRouteTrusted(win)
+  ) {
+    const go = () =>
+      navigateSafe(
+        navAttr,
+        {
+          transition: navEl.getAttribute(AE.ATTR_TRANSITION) || undefined,
+          replace: navEl.getAttribute(AE.ATTR_REPLACE) === 'true',
+        },
+        (r, opts) => win.Aether?.navigate?.(String(r), opts),
+        false,
+      );
+    if (!runRateLimited(navEl, navAttr, 'click', go)) go();
+    return;
+  }
   if (navAttr && !/^https?:\/\//.test(navAttr)) {
     const go = () =>
       win.Aether?.navigate?.(navAttr, {
