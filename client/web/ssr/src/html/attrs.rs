@@ -103,6 +103,18 @@ pub(in crate::html) fn html_comment(payload: &str) -> String {
     s
 }
 
+/// The class on a button rendered as a link (an external target; see `emit_button`),
+/// so the web stylesheets lay it out like a `<button>` without restyling other links.
+pub(in crate::html) const CLASS_LINK_BUTTON: &str = "ae-link-button";
+
+/// Whether `url` is an absolute `http://` / `https://` URL: a target outside the app's
+/// routes. Lowercase only, the same test the runtime uses to leave a target to the
+/// browser (`aether.ts`); anything else it routes itself.
+#[inline]
+pub(in crate::html) fn is_external_http_url(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
 /// ` name="url"` for an attribute the browser navigates to or loads from
 /// (`href`, `src`, `action`, `formaction`, `poster`, `ae-to`, ...). The URL
 /// goes through [`crate::safe_url`] -- relative, `http(s):`, `mailto:` and

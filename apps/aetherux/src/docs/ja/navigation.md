@@ -69,6 +69,12 @@ src/
     `Navigator.of(context).pushNamed('/products/42')`、
     `pushReplacementNamed`、および `pop`。
 
+ルートはアプリ自身の画面のためのものです。Web では、タップで絶対 URL
+（`http://` または `https://`）へ移動するボタンは、新しいタブで開くリンク
+（`target="_blank"`、`rel="noopener noreferrer"`）として描画されます。
+ターゲットや `rel` を自分で指定した場合はそちらが使われます。Android と
+iOS では、アプリの外部リンクのポリシーに従います。
+
 サポートされている `transition` の値は
 `"slide-left"`、`"slide-right"`、`"fade"`、
 `"zoom"`、`"none"` です（省略した場合、

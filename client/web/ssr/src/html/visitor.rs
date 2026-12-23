@@ -25,6 +25,8 @@ use super::attrs::has_required_rule;
 use super::attrs::html_comment;
 use super::attrs::image_url_attr;
 use super::attrs::is_chip_node;
+use super::attrs::is_external_http_url;
+use super::attrs::CLASS_LINK_BUTTON;
 use super::attrs::is_truthy_text;
 use super::attrs::is_truthy_value;
 use super::attrs::open_tag_end;

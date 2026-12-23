@@ -59,6 +59,12 @@ programática en cada dialecto:
 *   **Flutter**: `Navigator.of(context).pushNamed('/products/42')`,
     `pushReplacementNamed` y `pop`.
 
+Las rutas son para las pantallas de la propia app. En la web, un botón cuyo
+toque navega a una URL absoluta `http://` o `https://` se renderiza como un enlace que se
+abre en una pestaña nueva (`target="_blank"`, `rel="noopener noreferrer"`),
+salvo que tú mismo definas un destino o un `rel`. En Android e iOS decide la
+política de enlaces externos de la app.
+
 Los valores admitidos de `transition` son `"slide-left"`,
 `"slide-right"`, `"fade"`, `"zoom"` y `"none"` (si se omite, los
 clientes infieren la dirección a partir de la jerarquía de rutas).

@@ -24,8 +24,10 @@
    bar and video with the platform's own controls (Material 3, SwiftUI). A web `button` is
    laid out like theirs (a centered, non-wrapping row); its size, weight and shape are the
    theme's (`styles/theme.web.css`). These rules sit in `@layer components` with the rest of
-   this file, so any theme or app stylesheet rule overrides them. */
-button {
+   this file, so any theme or app stylesheet rule overrides them. A button with an external
+   target renders as `<a class="ae-link-button">` (the browser opens it), laid out the same. */
+button,
+a.ae-link-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -42,6 +44,13 @@ button {
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* A link button takes its label color from its variant, or inherits it like a `button`:
+   not the link color. Same specificity as `a {}` in aether-components.css, which this
+   file follows in the layer, so it wins there and still loses to `.ae-button-*`. */
+a:where(.ae-link-button) {
+  color: inherit;
 }
 
 input, textarea, select {
