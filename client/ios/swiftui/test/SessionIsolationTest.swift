@@ -125,6 +125,113 @@ final class SessionIsolationTest: XCTestCase {
     }
   }
 
+  private final class RecordedURLs: @unchecked Sendable {
+    private let lock = NSLock()
+    private var urls: [String] = []
+
+    func append(_ url: String) { lock.withLock { urls.append(url) } }
+    var values: [String] { lock.withLock { urls } }
+  }
+
+  /// An origin session (`trust.sessionOrigin != nil`) must never overwrite, replay, evict, or
+  /// trigger refetches for entries in the host's shared `ResourceCacheManager`, even when
+  /// `trust.isTrusted == true` and the `resourceId` or absolute URL matches (parity with Android).
+  func testOriginSessionFetchAndInvalidatePreserveHostResourceCache() async throws {
+    let cache = ResourceCacheManager.shared
+    let savedBase = RuntimeEnv.shared.baseURL
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockURLProtocol.self]
+    let mockSession = URLSession(configuration: config)
+    let recorded = RecordedURLs()
+
+    cache.clear()
+    PrefetchManager.shared.clear()
+    urlSessionForServerActions = mockSession
+    MockURLProtocol.requestHandler = { request in
+      // `MockURLProtocol.requestHandler` is process-wide, and earlier tests leave relative-URL
+      // tasks (such as `/api/users` or `/*.pb` prefetches) that resolve lazily against
+      // `RuntimeEnv.shared.baseURL`; match only this test's exact URLs.
+      guard let url = request.url,
+        url.absoluteString == "https://session-iso.example/api/profile"
+          || url.absoluteString == "https://host-iso.example/api/profile"
+          || url.absoluteString == "https://host-iso.example/api/abs"
+      else {
+        throw URLError(.cancelled)
+      }
+      recorded.append(url.absoluteString)
+      let body: String =
+        url.path == "/api/abs" ? #"{"owner":"session-abs"}"# : #"{"owner":"session"}"#
+      let response = HTTPURLResponse(
+        url: url, statusCode: 200, httpVersion: nil,
+        headerFields: ["Content-Type": "application/json"])!
+      return (response, Data(body.utf8))
+    }
+    defer {
+      MockURLProtocol.requestHandler = nil
+      urlSessionForServerActions = URLSession.shared
+      mockSession.invalidateAndCancel()
+      RuntimeEnv.shared.baseURL = savedBase
+      PrefetchManager.shared.clear()
+      cache.clear()
+    }
+
+    let hostBody = Data(#"{"owner":"host"}"#.utf8)
+    let hostAbsBody = Data(#"{"owner":"host-abs"}"#.utf8)
+    cache.set(
+      resourceId: "shared_profile", url: "/api/profile",
+      resolvedURL: "https://host-iso.example/api/profile",
+      contentType: "application/json", body: hostBody)
+    cache.set(
+      resourceId: "host_abs", url: "https://host-iso.example/api/abs",
+      resolvedURL: "https://host-iso.example/api/abs",
+      contentType: "application/json", body: hostAbsBody)
+
+    let sessionOrigin = "https://session-iso.example"
+    RuntimeEnv.shared.baseURL = URL(string: sessionOrigin)!
+    let sessionTrust = RouteTrust(isTrusted: true, sessionOrigin: sessionOrigin)
+    let sessionStore = StateStore()
+
+    // 1. Origin-session `fetchResource` with a colliding `resourceId` must not overwrite host cache.
+    await fetchResource(
+      resourceId: "shared_profile", urlStr: "/api/profile",
+      stateStore: sessionStore, trust: sessionTrust)
+    XCTAssertEqual(sessionStore.getState(key: "resource.shared_profile.status"), "loaded")
+    XCTAssertEqual(sessionStore.getState(key: "resource.shared_profile.data"), #"{"owner":"session"}"#)
+    XCTAssertEqual(cache.get(resourceId: "shared_profile")?.body, hostBody)
+    XCTAssertTrue(recorded.values.contains("https://session-iso.example/api/profile"))
+
+    // 2. Origin-session `FETCH_RESOURCE` for the same absolute URL must neither replay nor overwrite.
+    var absParams = Aetherux_Protocol_FetchResourceParams()
+    absParams.resourceID = "host_abs"
+    absParams.url = "https://host-iso.example/api/abs"
+    var absCmd = Aetherux_Protocol_Command()
+    absCmd.type = .fetchResource
+    absCmd.fetchResourceParams = absParams
+    handleProtoCommand(absCmd, stateStore: sessionStore, navigationListener: nil, trust: sessionTrust)
+    XCTAssertNil(sessionStore.getState(key: "host_abs"))
+    XCTAssertEqual(sessionStore.getState(key: "resource.host_abs.status"), "loading")
+    let deadline = Date().addingTimeInterval(5.0)
+    while sessionStore.getState(key: "resource.host_abs.status") != "loaded", Date() < deadline {
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    XCTAssertEqual(sessionStore.getState(key: "resource.host_abs.status"), "loaded")
+    XCTAssertEqual(sessionStore.getState(key: "resource.host_abs.data"), #"{"owner":"session-abs"}"#)
+    XCTAssertEqual(cache.get(resourceId: "host_abs")?.body, hostAbsBody)
+
+    // 3. Origin-session `INVALIDATE_RESOURCES` must not evict host entries or refetch their URLs.
+    let countBeforeInvalidate = recorded.values.count
+    var invParams = Aetherux_Protocol_InvalidateResourcesParams()
+    invParams.tagPattern = "*"
+    var invCmd = Aetherux_Protocol_Command()
+    invCmd.type = .invalidateResources
+    invCmd.payload = .invalidateResourcesParams(invParams)
+    handleProtoCommand(invCmd, stateStore: sessionStore, navigationListener: nil, trust: sessionTrust)
+    try await Task.sleep(nanoseconds: 100_000_000)
+    XCTAssertEqual(cache.get(resourceId: "shared_profile")?.body, hostBody)
+    XCTAssertEqual(cache.get(resourceId: "host_abs")?.body, hostAbsBody)
+    XCTAssertEqual(recorded.values.count, countBeforeInvalidate)
+  }
+
   // MARK: - FlatScreenView
 
   #if canImport(UIKit)
