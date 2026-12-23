@@ -1332,23 +1332,55 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// The value of a signed numeric literal (`-0.35`, `+5`, `-(1)`), written
-    /// in place or reached through a local constant or a prop: JavaScript has no
-    /// negative literal, so the parser hands `-0.35` over as a unary
-    /// expression. `-0` is `0`, as it prints. `None` for any other operator
-    /// (`!flag`) or operand (`-x`), which stays a binding.
-    pub(super) fn static_signed_number(&self, expr: &'a Expression<'a>, view: View) -> Option<f64> {
+    /// The value of a numeric literal, signed or not, written in place or
+    /// reached through a constant (local, module-level or imported) or a prop.
+    /// JavaScript has no negative literal, so the parser hands `-0.35` over as
+    /// a unary expression. `-0` is `0`, as it prints. `None` for any other
+    /// operator (`!flag`) or operand (`-x`), which stays a binding.
+    pub(super) fn static_number(&self, expr: &'a Expression<'a>, view: View) -> Option<f64> {
+        self.static_number_within(expr, view, 8)
+    }
+
+    /// [`Self::static_number`], following at most `depth` names: module
+    /// constants can name each other in a cycle.
+    fn static_number_within(
+        &self,
+        expr: &'a Expression<'a>,
+        view: View,
+        depth: usize,
+    ) -> Option<f64> {
+        if depth == 0 {
+            return None;
+        }
         match expr.get_inner_expression() {
+            Expression::NumericLiteral(n) => Some(n.value),
             Expression::UnaryExpression(_) => {
                 let n = literal_json(expr)?.as_f64()?;
                 Some(if n == 0.0 { 0.0 } else { n })
             }
-            Expression::Identifier(ident) => match self.bound_in(ident.name.as_str(), view)? {
-                Bound { value: BoundValue::Expression(e), view } => {
-                    self.static_signed_number(e, view)
+            Expression::Identifier(ident) => {
+                let name = ident.name.as_str();
+                if let Some(bound) = self.bound_in(name, view) {
+                    return match bound.value {
+                        BoundValue::Number(n) => Some(n),
+                        BoundValue::Expression(e) => {
+                            self.static_number_within(e, bound.view, depth - 1)
+                        }
+                        _ => None,
+                    };
                 }
-                _ => None,
-            },
+                if self.is_callback_local(name, view) {
+                    return None;
+                }
+                match self.binding_named_within(name, view.body)? {
+                    (body, Binding::ModuleValue { init: Some(init) }) => self.static_number_within(
+                        init,
+                        View { frame: None, body: Some(body) },
+                        depth - 1,
+                    ),
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }

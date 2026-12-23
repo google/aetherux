@@ -193,6 +193,14 @@ tagging.
 
 ### Fixed
 
+*   JSX: static values that were dropped without a diagnostic now apply. A style
+    attribute on a primitive (`<Box marginTop={8}>`, `<Text fontWeight="700">`)
+    is the same entry in `style`, and warns (`AE1067`) on a value its property
+    can't carry. `<Slider value={0.5}>` reaches Android and iOS, a number from a
+    module constant (`min={MIN}`) is read, and negative literals are kept in
+    `options` and SVG attributes.
+*   Android: a slider whose maximum is not above its minimum renders with the
+    range iOS uses.
 *   iOS, Android and Flutter: dismissing a dialog or drawer whose `open` is a
     literal or an expression (back, scrim tap, swipe, auto-dismiss) closes it,
     as a browser's `<dialog>` does. It stays closed until its value turns false

@@ -29,6 +29,6 @@ aetherux/jsx/rtl_layout_parity  trusted=true  trusted_elsewhere=false  plugins=-
 aetherux/jsx/style_effects_parity  trusted=true  trusted_elsewhere=false  plugins=-  shell=1761  route_js=0  sandbox_js=0  css=2525  fragments=0  page=8201  page_hash=c60a38cb471f6feb
 blank/debug  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=7002  route_js=3120  sandbox_js=2608  css=3450  fragments=0  page=18013  page_hash=f27c18a99e592863
 blank/error  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=4201  route_js=4481  sandbox_js=0  css=1921  fragments=0  page=14405  page_hash=b01798a27104283a
-blank/index  trusted=true  trusted_elsewhere=false  plugins=-  shell=2824  route_js=281  sandbox_js=0  css=282  fragments=0  page=7062  page_hash=39fe8473a14d7e77
-blank/login  trusted=true  trusted_elsewhere=false  plugins=-  shell=1134  route_js=1371  sandbox_js=0  css=171  fragments=0  page=6325  page_hash=8a9da52cb55d0b84
+blank/index  trusted=true  trusted_elsewhere=false  plugins=-  shell=3288  route_js=281  sandbox_js=0  css=1198  fragments=0  page=8442  page_hash=e129cb70cc00e1ed
+blank/login  trusted=true  trusted_elsewhere=false  plugins=-  shell=1558  route_js=1371  sandbox_js=0  css=1091  fragments=0  page=7669  page_hash=565de5dca6902ed4
 studio/index  trusted=true  trusted_elsewhere=false  plugins=iframe,overlays  shell=49019  route_js=67505  sandbox_js=0  css=8629  fragments=0  page=131768  page_hash=6b253da18433d570

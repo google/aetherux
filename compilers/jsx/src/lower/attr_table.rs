@@ -443,7 +443,7 @@ fn infinite_animation(node: &mut UINodeMut<'_>, value: &str) {
 }
 
 /// `value` is three attributes: a gauge's number on a progress bar or a
-/// meter, the text of an input or a picker, and otherwise a prop -- the
+/// meter, the text of an input, a picker or a slider, and otherwise a prop -- the
 /// component's own on a custom node, the web's on a primitive.
 fn value_attribute(node: &mut UINodeMut<'_>, value: &str, component_props: bool) {
     if node.r#type() == NodeType::Progress
@@ -457,6 +457,7 @@ fn value_attribute(node: &mut UINodeMut<'_>, value: &str, component_props: bool)
     }
     if (node.r#type() == NodeType::Input
         || node.r#type() == NodeType::Picker
+        || node.r#type() == NodeType::Slider
         || node.r#type() == NodeType::Text)
         && node.semantic_tag() != SemanticTag::Option
     {

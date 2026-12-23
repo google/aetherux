@@ -344,6 +344,34 @@ class ComponentRegistryBuilderTest : ComponentRegistryTestBase() {
     assertThat(node.validateInputValue(vp, "-0.35", state, viewport)).isNull()
   }
 
+  @Test
+  fun sliderWithAnInvertedOrEmptyRangeStillRenders() {
+    // `<Slider max={-5} />`: the default minimum of 0 is above the maximum.
+    val bound = { n: Double -> com.google.aetherux.protocol.ValueBound.newBuilder().setNumber(n) }
+    val store =
+      render(
+        uiNode("row", NodeType.NODE_TYPE_STACK) {
+          it.addChildren(
+            uiNode("inverted", NodeType.NODE_TYPE_SLIDER) { s -> s.setMaxValue(bound(-5.0)) }
+          )
+          it.addChildren(
+            uiNode("empty", NodeType.NODE_TYPE_SLIDER) { s ->
+              s.setMinValue(bound(3.0))
+              s.setMaxValue(bound(3.0))
+            }
+          )
+        }
+      )
+    val ranges =
+      composeTestRule
+        .onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+        .fetchSemanticsNodes()
+        .map { it.config[SemanticsProperties.ProgressBarRangeInfo].range }
+    // As iOS's `sanitizeNumericRange`: swapped, and widened by one.
+    assertThat(ranges).containsExactly(-5f..0f, 3f..4f).inOrder()
+    assertThat(store).isNotNull()
+  }
+
   // --- Picker -----------------------------------------------------------------
 
   @Test

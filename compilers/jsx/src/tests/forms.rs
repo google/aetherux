@@ -403,6 +403,9 @@ fn compile_numeric_attrs(body: &str) -> Vec<u8> {
     let tsx = format!(
         r#"
             import {{ Box, Slider, useState }} from 'aetherux';
+            const MIN = -0.35;
+            const ALIAS = MIN;
+            const STEP = 2;
             function Shift({{ low, x }}) {{
                 return <Slider min={{low}} max={{0.35}} step={{0.01}} value={{x}} />;
             }}
@@ -418,7 +421,16 @@ fn compile_numeric_attrs(body: &str) -> Vec<u8> {
 
 #[test]
 fn negative_numeric_attributes_lower_like_positive_ones() {
-    for min in ["{-0.35}", "{(-0.35)}", "{-(0.35)}", "{-0.35 as number}", "{local}", "\"-0.35\""] {
+    for min in [
+        "{-0.35}",
+        "{(-0.35)}",
+        "{-(0.35)}",
+        "{-0.35 as number}",
+        "{local}",
+        "{MIN}",
+        "{ALIAS}",
+        "\"-0.35\"",
+    ] {
         let pb = compile_numeric_attrs(&format!(
             "<Slider min={min} max={{0.35}} step={{0.01}} value={{x}} />"
         ));
@@ -491,7 +503,13 @@ fn negative_literals_render_wherever_they_are_written() {
             "<meter min={-5} max={5} low={-2} high={2} value={-1} />",
             "value=\"-1\" min=\"-5\" max=\"5\" low=\"-2\" high=\"2\"",
         ),
-        // No static home that renders: these stay bindings.
+        ("<Slider min={5 as number} max={9} />", "min=\"5\""),
+        ("<input type=\"number\" step={STEP} />", "step=\"2\""),
+        ("<Slider max={1} value={0.5} />", " value=\"0.5\""),
+        ("<Slider max={1} defaultValue={0.5} />", " value=\"0.5\""),
+        // SVG attributes with no field of their own.
+        ("<svg><text x={1} dx={-4}>a</text></svg>", "dx=\"-4\""),
+        // Bound, or typed from a signed literal.
         ("<Box marginTop={-8} />", "margin-top: -8px"),
         ("<Box zIndex={-1} />", "z-index: -1"),
         ("<Text text={-5} />", "-5<!--"),
@@ -501,4 +519,83 @@ fn negative_literals_render_wherever_they_are_written() {
         let html = ssr_artifacts(&compile_numeric_attrs(body), "/numbers").shell_root_html;
         assert!(html.contains(expected), "{body}: missing {expected} in {html}");
     }
+}
+
+#[test]
+fn a_cycle_of_module_constants_is_reported_not_followed() {
+    let tsx = r#"
+        const A = B;
+        const B = A;
+        export default function Demo() {
+            return <Slider min={A} max={5} />;
+        }
+    "#;
+    assert!(format!("{:?}", compile_str(tsx).unwrap_err()).contains("AE1056"));
+}
+
+/// `marginTop={8}` as an attribute is `style={{ marginTop: 8 }}`: the bound
+/// form always was, and the static one used to reach no renderer.
+#[test]
+fn a_static_style_attribute_is_the_style_entry() {
+    for (attribute, entry) in [
+        ("marginTop={8}", "marginTop: 8"),
+        ("marginTop=\"8px\"", "marginTop: '8px'"),
+        ("zIndex={3}", "zIndex: 3"),
+        ("flex={1}", "flex: 1"),
+        ("opacity={0.5}", "opacity: 0.5"),
+        ("fontWeight=\"700\"", "fontWeight: '700'"),
+        ("backgroundColor=\"#00ff00\"", "backgroundColor: '#00ff00'"),
+        ("paddingHorizontal={12}", "paddingHorizontal: 12"),
+        ("padding=\"4px 8px\"", "padding: '4px 8px'"),
+    ] {
+        let styled = |props: &str| {
+            let pb = compile_numeric_attrs(&format!("<Box id=\"b\" {props} />"));
+            let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb).unwrap();
+            let node = screen.root().children().get(0).unwrap();
+            assert!(node.has_layout_style(), "{props}");
+            assert!(node.component_props().is_empty(), "{props}");
+            pb
+        };
+        assert_eq!(styled(attribute), styled(&format!("style={{{{ {entry} }}}}")), "{attribute}");
+    }
+}
+
+#[test]
+fn names_that_are_not_styles_on_their_element_keep_their_meaning() {
+    let pb = compile_numeric_attrs("<table border=\"1\"><tbody /></table>");
+    assert!(ssr_artifacts(&pb, "/t").shell_root_html.contains(" border=\"1\""));
+
+    // An SVG root's opacity is its own field; a style would apply it again.
+    let pb = compile_numeric_attrs("<svg opacity={0.5} />");
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb).unwrap();
+    let svg = screen.root().children().get(0).unwrap();
+    assert!(svg.svg_element().has_opacity());
+    assert!(!svg.layout_style().has_opacity());
+
+    // A constant `flex` stays the binding the web reads.
+    let pb = compile_numeric_attrs("<Box flex={STEP} />");
+    assert!(ssr_artifacts(&pb, "/f").shell_root_html.contains("flex: 2"));
+}
+
+#[test]
+fn a_name_that_shadows_a_module_constant_wins() {
+    let tsx = r#"
+        const LOW = -5;
+        export default function Demo() {
+            const [LOWS] = useState([1, 2]);
+            return <Box>{LOWS.map((LOW) => <Slider key={LOW} min={LOW} max={9} />)}</Box>;
+        }
+    "#;
+    let pb = compile_str(tsx).unwrap();
+    let html = ssr_artifacts(&pb, "/shadow").shell_root_html;
+    assert!(!html.contains("min=\"-5\""), "{html}");
+}
+
+#[test]
+fn negative_options_are_choices() {
+    let pb = compile_numeric_attrs("<Picker options={[-1, 0, 1]} />");
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb).unwrap();
+    let picker = screen.root().children().get(0).unwrap();
+    let labels: Vec<_> = picker.select_options().iter().map(|o| o.label().to_string()).collect();
+    assert_eq!(labels, ["-1", "0", "1"]);
 }
