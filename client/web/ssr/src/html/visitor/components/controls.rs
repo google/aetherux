@@ -26,7 +26,9 @@ impl<'a> SinglePassVisitor<'a> {
         _node_id: &str,
         frame: NodeFrame<'a>,
     ) {
-        let NodeFrame { mut classes, action_attr, nav_attr, id_attr, style_attr, .. } = frame;
+        let NodeFrame {
+            mut classes, action_attr, nav_attr, nav_target, id_attr, style_attr, ..
+        } = frame;
         // A pressable chip's variant and size are its `ae-chip-*` classes; the button ones
         // would win on hover / active (`.ae-button-primary:hover`).
         let is_chip = is_chip_node(node);
@@ -66,7 +68,7 @@ impl<'a> SinglePassVisitor<'a> {
             .filter(|c| *c != "button" && *c != CLASS_BUTTON)
             .collect();
         let class_attr = if !filtered_classes.is_empty() {
-            format_class_attr(filtered_classes)
+            format_class_attr(filtered_classes.clone())
         } else {
             "".to_string()
         };
@@ -77,11 +79,13 @@ impl<'a> SinglePassVisitor<'a> {
             _ => "button".to_string(),
         };
         let mut disabled = node.disabled();
+        let disabled_binding = node.state_bindings().iter().find(|b| {
+            aether_style_kv::effective_binding_field(*b)
+                == Some(layout_rust_proto::BindingField::Disabled)
+        });
+        let has_disabled_binding = disabled_binding.is_some();
         if !disabled {
-            if let Some(b) = node.state_bindings().iter().find(|b| {
-                aether_style_kv::effective_binding_field(*b)
-                    == Some(layout_rust_proto::BindingField::Disabled)
-            }) {
+            if let Some(b) = disabled_binding {
                 if let Some(val) = self.eval_expr(&b.ast()) {
                     disabled = val == "true" || val == "1";
                 }
@@ -143,6 +147,40 @@ impl<'a> SinglePassVisitor<'a> {
         let type_attr = format!(" type=\"{}\"", crate::escape_html(&btn_type));
         let disabled_attr = if disabled { " disabled" } else { "" };
 
+        // A static external target (`http://` / `https://`) renders as a link the browser
+        // opens itself: `ae-to` is for the app's own routes, and the runtime leaves external
+        // targets to the browser, which does nothing for a `<button>`. A target or `rel` the
+        // author set is already in `action_attr` (`build_frame`), so ours are defaults. A
+        // disabled button (or one whose state can disable it) stays a `<button>`: a link
+        // has no `disabled`.
+        if let Some(href) = nav_target
+            .as_deref()
+            .filter(|t| !disabled && !has_disabled_binding && is_external_http_url(t))
+        {
+            let mut link_classes = filtered_classes;
+            link_classes.push(CLASS_LINK_BUTTON);
+            let target_attr = if target_context_to_html(node.target_context()).is_none() {
+                " target=\"_blank\""
+            } else {
+                ""
+            };
+            let rel_attr =
+                if node.link_relations().is_empty() { " rel=\"noopener noreferrer\"" } else { "" };
+            self.html_buf.push_str(&format!(
+                "<a{}{}{}{}{}{}{}>",
+                id_attr,
+                format_class_attr(link_classes),
+                url_attr("href", href),
+                target_attr,
+                rel_attr,
+                style_attr,
+                action_attr
+            ));
+            self.emit_button_label(node);
+            self.html_buf.push_str("</a>");
+            return;
+        }
+
         self.html_buf.push_str(&format!(
             "<button{}{}{}{}{}{}{}{}>",
             id_attr,
@@ -154,6 +192,12 @@ impl<'a> SinglePassVisitor<'a> {
             action_attr,
             nav_attr
         ));
+        self.emit_button_label(node);
+        self.html_buf.push_str("</button>");
+    }
+
+    /// A button's children, or its static label when it has none.
+    fn emit_button_label(&mut self, node: &layout_rust_proto::UINodeView<'a>) {
         let before_len = self.html_buf.len();
         for child in node.children().iter() {
             self.visit_node_inplace(&child);
@@ -163,7 +207,6 @@ impl<'a> SinglePassVisitor<'a> {
         if self.html_buf.len() == before_len && !node.text_value().is_empty() {
             self.html_buf.push_str(&crate::escape_html(node.text_value().to_str().unwrap_or("")));
         }
-        self.html_buf.push_str("</button>");
     }
 
     /// A switch.
