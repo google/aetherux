@@ -18,6 +18,8 @@ import type {AetherLayoutPayload, CacheEntry} from './common';
 import {
   activeAppLocale,
   isBackgroundActivityPermitted,
+  isRuntimeRouteTrusted,
+  isUntrustedRouteBlocked,
   normalizeRouteKey,
   observeViewport,
   resolveBasePathTarget,
@@ -106,7 +108,7 @@ export function prefetchAsset(url: string, asType?: 'style' | 'script'): void {
   if (!cleanUrl || prefetchedUrlSet.has(cleanUrl)) return;
   prefetchedUrlSet.add(cleanUrl);
 
-  if (document.querySelector(`link[href="${cleanUrl}"]`)) return;
+  if (document.querySelector(`link[href="${CSS.escape(cleanUrl)}"]`)) return;
 
   const link = document.createElement('link');
   link.rel = 'prefetch';
@@ -156,7 +158,7 @@ export function createRouteCachePlugin(
     )
       return;
 
-    const rawTrim = routeStr.trim();
+    const rawTrim = String(routeStr).trim();
     if (
       !rawTrim ||
       rawTrim === '/' ||
@@ -170,6 +172,14 @@ export function createRouteCachePlugin(
       !cleanRoute ||
       cleanRoute === '/' ||
       /^(\/?(router:|#)|https?:|mailto:|tel:|javascript:)/i.test(cleanRoute)
+    ) {
+      return;
+    }
+
+    const isTrusted = isRuntimeRouteTrusted();
+    if (
+      !isTrusted &&
+      (isUntrustedRouteBlocked(rawTrim) || isUntrustedRouteBlocked(cleanRoute))
     ) {
       return;
     }
@@ -194,10 +204,10 @@ export function createRouteCachePlugin(
     if (
       typeof document !== 'undefined' &&
       (document.querySelector(
-        `[${AE.ATTR_ROUTER}] [${AE.ATTR_ROUTE}="${cleanRoute}"]`,
+        `[${AE.ATTR_ROUTER}] [${AE.ATTR_ROUTE}="${CSS.escape(cleanRoute)}"]`,
       ) ||
         document.querySelector(
-          `[${AE.ATTR_ROUTER}] [${AE.ATTR_ROUTE}="${rawTrim}"]`,
+          `[${AE.ATTR_ROUTER}] [${AE.ATTR_ROUTE}="${CSS.escape(rawTrim)}"]`,
         ))
     ) {
       return;
@@ -242,7 +252,7 @@ export function createRouteCachePlugin(
       headers: {Accept: ROUTE_DOCUMENT_ACCEPT},
       signal: controller?.signal,
       // The user's credentials where the page's policy allows (§22).
-      aetherAuth: {kind: 'route', trusted: true},
+      aetherAuth: {kind: 'route', trusted: isTrusted},
     } as RequestInit)
       .then(async (res) => {
         inFlightPrefetches.delete(cleanRoute);
@@ -334,9 +344,11 @@ export function createRouteCachePlugin(
             data.route_style_url,
             ...(data.route_style_urls || []),
           ].forEach((u) => u && prefetchAsset(u, 'style'));
-          (data.script_urls || []).forEach((u: string) =>
-            prefetchAsset(u, 'script'),
-          );
+          if (data.is_trusted === true) {
+            (data.script_urls || []).forEach((u: string) =>
+              prefetchAsset(u, 'script'),
+            );
+          }
           if (data.route_script_url) prefetchRouteScript(data.route_script_url);
         }
       })

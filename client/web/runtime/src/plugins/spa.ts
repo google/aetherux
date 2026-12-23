@@ -23,8 +23,8 @@ import {
   applyStateDeltaViaStatePlugin,
   isBackgroundActivityPermitted,
   isLocaleSwitchPending,
-  isRouteBlocked,
   isRuntimeRouteTrusted,
+  isUntrustedRouteBlocked,
   localizeHref,
   normalizeRouteKey,
   resolveBasePathTarget,
@@ -1045,18 +1045,6 @@ function restoreOrResetScroll(
   resetAllScrollContainers();
 }
 
-function isUntrustedRouteBlocked(target: string): boolean {
-  const path = target.split(/[?#]/)[0];
-  const stripped = stripAppBase(path);
-  const [, rest] = splitLocalePrefix(stripped);
-  return (
-    isRouteBlocked(target) ||
-    isRouteBlocked(path) ||
-    isRouteBlocked(stripped) ||
-    isRouteBlocked(rest)
-  );
-}
-
 export async function navigate(
   targetUrl: string | number,
   options?: {
@@ -1956,6 +1944,13 @@ if (typeof window !== 'undefined') {
   (window as any).Aether.applySlotFragments = applySlotFragments;
   (window as any).Aether.switchInPageRoute = switchInPageRoute;
   (window as any).Aether.revalidate = async (targetRoute?: string) => {
+    if (
+      targetRoute &&
+      !isRuntimeRouteTrusted() &&
+      isUntrustedRouteBlocked(targetRoute)
+    ) {
+      return;
+    }
     const routeToRefresh = normalizeRouteKey(
       targetRoute ||
         document.getElementById(AE.ID_ROOT)?.getAttribute(AE.ATTR_ROUTE) ||
