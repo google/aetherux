@@ -600,12 +600,23 @@ extension AetherHostTests {
   /// by tag pattern (`promo_*`).
   @MainActor
   func testUntrustedInvalidateResourcesEnforcesAllowedRpc() async throws {
-    defer { urlSessionForServerActions = URLSession.shared }
+    defer {
+      urlSessionForServerActions = URLSession.shared
+      MockURLProtocol.requestHandler = nil
+    }
     ResourceCacheManager.shared.clear()
     defer { ResourceCacheManager.shared.clear() }
 
-    let requests = stubServerActionResponses(
+    let rawRequests = stubServerActionResponses(
       contentType: "application/json", body: Data(#"{"ok":true}"#.utf8))
+    // `MockURLProtocol.requestHandler` is process-wide; ignore any in-flight route prefetches
+    // (`http://localhost:8080/*.pb`) left over from earlier tests in the suite.
+    let requests = {
+      rawRequests().filter {
+        let host = $0.url?.host
+        return host == "allowed.example" || host == "attacker.example"
+      }
+    }
     let stateStore = StateStore()
     let viewport = AetherHostState()
     let trust = RouteTrust.untrusted(route: "/promo", allowedRpc: ["https://allowed.example/*"])
