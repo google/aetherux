@@ -256,9 +256,11 @@ const CORPUS_SCENES: &[(&str, &str)] = &[
 
 #[test]
 fn hosted_compiler_with_kernels_matches_native_corpus_and_falls_back_cleanly() {
-    // Bazel compiles `three_live_compiler` without Cargo's `kits` feature; register the standard
-    // kits bundle so the native reference matches the hosted realm (which loads `KITS_JS`).
-    register_compiler_extension("standard-kits", KITS_JS)
+    // The standard kits, so the native reference matches the hosted realm (which loads `KITS_JS`):
+    // Bazel compiles `three_live_compiler` without Cargo's `kits` feature. A compiler built with it
+    // has them already, and a kit can be defined only once.
+    let kits = format!("if (!('Interior' in THREE)) {{\n{KITS_JS}\n}}");
+    register_compiler_extension("standard-kits", &kits)
         .expect("register standard domain kits on native reference compiler");
 
     let mod_kernels = "@aether/three-live/parity-kernels";
