@@ -10,6 +10,11 @@ import type {
 } from '../i18n_format';
 import {displayUrl} from '../route_url';
 
+// Build define: true only in production builds where every route is trusted
+// (see `ALL_ROUTES_TRUSTED` in the runtime build plan). Untrusted-route guards
+// test it inline so those builds drop the guard code entirely.
+declare const ALL_ROUTES_TRUSTED: boolean;
+
 export {appAssetUrl, appBasePath, appUrlStyle};
 export type {
   DateTimeFormatOptions,
@@ -1022,10 +1027,10 @@ export function hasTransientUserActivation(): boolean {
 /**
  * Single authoritative navigation and security dispatcher for Aether.
  * - Relative routes ('/...') are passed to the internal SPA router.
- *   On untrusted routes, internal navigation to privileged routes is gated by isRouteBlocked.
+ *   On untrusted routes, internal navigation to privileged routes is gated by isUntrustedRouteBlocked.
  * - Safe HTTP/HTTPS URLs ('https://...') are opened in a new tab with 'noopener,noreferrer'.
  *   On untrusted routes, window.location redirection is prohibited; external URLs always open in a new tab.
- * - Safe contact schemes ('mailto:', 'tel:') are handed to window.location.href.
+ * - Safe contact schemes ('mailto:', 'tel:') are handed to window.location.href on trusted routes (blocked on untrusted routes).
  * - Unsafe schemes ('javascript:', 'data:', 'vbscript:', 'blob:', 'file:', 'content:') are strictly rejected.
  */
 export function navigateSafe(
@@ -1065,7 +1070,14 @@ export function navigateSafe(
       if (routeTrustKey(clean) === null) {
         return false;
       }
-      if (!routeTrusted && isRouteBlocked(clean)) {
+      if (
+        !routeTrusted &&
+        (isRouteBlocked(clean) ||
+          // Stricter base/locale-aware checks; dropped from fully trusted builds.
+          (!(typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED) &&
+            (isUntrustedRouteBlocked(clean) ||
+              isUntrustedRouteBlocked(localizeHref(resolveBasePathTarget(clean))))))
+      ) {
         console.debug(
           `🛡️ [Aether Security] Blocked untrusted navigation to privileged route: ${clean}`,
         );
@@ -1089,8 +1101,14 @@ export function navigateSafe(
     return true;
   }
 
-  // 3. Safe contact protocols (mailto:, tel:)
+  // 3. Safe contact protocols (mailto:, tel:) — trusted routes only
   if (/^(mailto:|tel:)/i.test(clean)) {
+    if (
+      !routeTrusted &&
+      !(typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED)
+    ) {
+      return false;
+    }
     if (typeof window !== 'undefined') {
       window.location.href = clean;
     }
@@ -1634,6 +1652,76 @@ export function initCommon(_ctx?: any): void {
   win.Aether.isRpcAllowed = isRpcAllowed;
   win.Aether.filterActionRequestHeaders = filterActionRequestHeaders;
   win.Aether.appendQueryParams = appendQueryParams;
+  // Untrusted-route navigation guards; dropped from fully trusted builds.
+  if (
+    !(typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED) &&
+    !win.__ae_common_nav_bound
+  ) {
+    win.__ae_common_nav_bound = true;
+    if (typeof win.Aether.navigate === 'function') {
+      const origNavigate = win.Aether.navigate;
+      win.Aether.navigate = (
+        targetUrl: string | number,
+        options?: {replace?: boolean; transition?: string},
+      ) => {
+        if (!isRuntimeRouteTrusted(win)) {
+          navigateSafe(
+            targetUrl,
+            options,
+            (r, opts) => origNavigate(r, opts),
+            false,
+          );
+          return;
+        }
+        return origNavigate(targetUrl, options);
+      };
+      if (win.Aether.router) {
+        win.Aether.router.push = (t: string, o?: any) =>
+          win.Aether.navigate(t, o);
+        win.Aether.router.replace = (t: string, o?: any) =>
+          win.Aether.navigate(t, {...o, replace: true});
+      }
+    }
+    win.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        if (
+          e.defaultPrevented ||
+          isRuntimeRouteTrusted(win) ||
+          (e.target as HTMLElement | null)?.closest?.(
+            `[${AE.ATTR_SVG_HITS}="true"]`,
+          )
+        ) {
+          return;
+        }
+        const raw = (e.target as HTMLElement | null)?.closest(
+          `[${AE.ATTR_TO}], a[href]`,
+        ) as HTMLElement | null;
+        const navEl = (win.Aether._resolveClick?.(e.target, raw) ??
+          raw) as HTMLElement | null;
+        if (
+          !navEl ||
+          (navEl.tagName === 'INPUT' &&
+            !/^(?:checkbox|radio)$/.test((navEl as HTMLInputElement).type)) ||
+          navEl.tagName === 'TEXTAREA'
+        ) {
+          return;
+        }
+        const toAttr = navEl.getAttribute(AE.ATTR_TO)?.trim() ?? '';
+        const hrefAttr = navEl.getAttribute('href')?.trim() ?? '';
+        const navAttr = toAttr || hrefAttr;
+        if (!navAttr) return;
+        e.preventDefault();
+        const go = () =>
+          win.Aether.navigate?.(navAttr, {
+            transition: navEl.getAttribute(AE.ATTR_TRANSITION) || undefined,
+            replace: navEl.getAttribute(AE.ATTR_REPLACE) === 'true',
+          });
+        if (!win.Aether.runRateLimited?.(navEl, navAttr, 'click', go)) go();
+      },
+      true,
+    );
+  }
   win.AetherPlugins = win.AetherPlugins ?? {};
   if (!win.AetherPlugins.common) {
     win.AetherPlugins.common = {
