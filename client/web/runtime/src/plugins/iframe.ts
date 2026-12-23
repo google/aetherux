@@ -1804,12 +1804,13 @@ function normalizeRoutePath(path: string): string {
 }
 
 export function handleIframeSrcAttribute(el: HTMLElement, val: any): void {
-  if (val == null) {
+  // An empty `src` is removed, as in React and the kernel's own `src` sink:
+  // `src=""` makes the browser request the current document URL.
+  if (val == null || val === '') {
     el.removeAttribute('src');
     return;
   }
   let strVal = typeof val === 'object' ? JSON.stringify(val) : String(val);
-  if (!strVal) return;
   // This handler owns the `src` spec for every element, so it is the one
   // place a bound frame or image source is written; the URL policy applies
   // here exactly as it does in the generic attribute sinks.
