@@ -305,11 +305,8 @@ export function applyAttrSpec(
     el.removeAttribute(attrName);
   } else {
     let strVal =
-      isBoolAttr && value === true
-        ? ''
-        : typeof value === 'object'
-          ? JSON.stringify(value)
-          : String(value);
+      typeof value === 'object' ? JSON.stringify(value) : String(value);
+    if (isBoolAttr && value === true) strVal = '';
     if (SECURITY_URL_ATTRIBUTES.test(attrName)) {
       const resolveUrl = ctx?.resolveUrl;
       if (!isSafeBoundUrl(el, attrName, strVal)) {
