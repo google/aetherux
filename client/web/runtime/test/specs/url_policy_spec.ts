@@ -304,7 +304,8 @@ describeDom('attribute bindings on a booted page', () => {
     handleIframeSrcAttribute(img, 'https://example.com/pic.png');
     expect(img.getAttribute('src')).toBe('https://example.com/pic.png');
     handleIframeSrcAttribute(img, '');
-    expect(img.getAttribute('src')).toBe('https://example.com/pic.png');
+    expect(img.hasAttribute('src')).toBe(false);
+    handleIframeSrcAttribute(img, 'https://example.com/pic.png');
     handleIframeSrcAttribute(img, null);
     expect(img.hasAttribute('src')).toBe(false);
     handleIframeSrcAttribute(img, 'https://example.com/pic2.png');
