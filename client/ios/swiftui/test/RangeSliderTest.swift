@@ -47,6 +47,13 @@ final class RangeSliderTest: XCTestCase {
     return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
   }
 
+  func testNegativeMinimumIsKept() {
+    let range = sanitizeNumericRange(min: -0.35, max: 0.35, step: 0.01)
+    XCTAssertEqual(range.min, -0.35)
+    XCTAssertEqual(range.max, 0.35)
+    XCTAssertEqual(range.step, 0.01)
+  }
+
   func testMatchesSharedVectors() throws {
     let v = try vectors()
     func num(_ any: Any?) -> Double { (any as? NSNumber)?.doubleValue ?? 0 }

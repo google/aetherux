@@ -397,3 +397,108 @@ fn json_text_seed_reaches_the_first_paint_as_a_string() {
     assert!(shown >= 2, "the textarea and the echo must both show the document itself: {html}");
     assert!(!html.contains("[object Object]"), "{html}");
 }
+
+/// Compiles `body` as the root of a screen with a numeric state `x`.
+fn compile_numeric_attrs(body: &str) -> Vec<u8> {
+    let tsx = format!(
+        r#"
+            import {{ Box, Slider, useState }} from 'aetherux';
+            function Shift({{ low, x }}) {{
+                return <Slider min={{low}} max={{0.35}} step={{0.01}} value={{x}} />;
+            }}
+            export default function Demo() {{
+                const [x, setX] = useState(0);
+                const local = -0.35;
+                return <Box>{body}</Box>;
+            }}
+        "#
+    );
+    compile_str(&tsx).unwrap_or_else(|e| panic!("{body}: {e:?}"))
+}
+
+#[test]
+fn negative_numeric_attributes_lower_like_positive_ones() {
+    for min in ["{-0.35}", "{(-0.35)}", "{-(0.35)}", "{-0.35 as number}", "{local}", "\"-0.35\""] {
+        let pb = compile_numeric_attrs(&format!(
+            "<Slider min={min} max={{0.35}} step={{0.01}} value={{x}} />"
+        ));
+        assert_negative_slider(&pb, min);
+    }
+    // Through a component's prop.
+    assert_negative_slider(&compile_numeric_attrs("<Shift low={-0.35} x={x} />"), "prop");
+}
+
+fn assert_negative_slider(pb: &[u8], case: &str) {
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(pb).unwrap();
+    let slider = screen.root().children().get(0).unwrap();
+    assert_eq!(slider.r#type(), layout_rust_proto::NodeType::Slider, "{case}");
+    assert_eq!(slider.min_value().number(), -0.35, "{case}");
+    assert_eq!(slider.max_value().number(), 0.35, "{case}");
+    let rules: Vec<_> =
+        slider.validation_rules().iter().map(|r| r.rule_type().to_string()).collect();
+    assert_eq!(rules, ["min", "max"], "{case}");
+    let html = ssr_artifacts(pb, "/slider").shell_root_html;
+    for attr in ["min=\"-0.35\"", "max=\"0.35\"", "step=\"0.01\"", " value=\"0\""] {
+        assert!(html.contains(attr), "{case}: missing {attr} in {html}");
+    }
+}
+
+#[test]
+fn signed_literals_reach_typed_numeric_fields() {
+    let pb = compile_numeric_attrs(
+        "<Box tabIndex={-1} aria-valuemin={-10} aria-valuenow={-2.5} aria-valuemax={+10} />",
+    );
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb).unwrap();
+    let node = screen.root().children().get(0).unwrap();
+    assert_eq!(node.tab_index(), -1);
+    assert_eq!(node.a11y_value_min(), -10.0);
+    assert_eq!(node.a11y_value_now(), -2.5);
+    assert_eq!(node.a11y_value_max(), 10.0);
+    assert!(node.state_bindings().is_empty());
+}
+
+#[test]
+fn negative_zero_is_zero_and_a_negated_state_stays_a_binding() {
+    let pb = compile_numeric_attrs("<Slider min={-0} max={5} value={x} />");
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb).unwrap();
+    let min = screen.root().children().get(0).unwrap().min_value().number();
+    assert!(min == 0.0 && min.is_sign_positive(), "{min}");
+    assert!(ssr_artifacts(&pb, "/slider").shell_root_html.contains("min=\"0\""));
+
+    // Not literals: bound, never folded into a wrong constant.
+    let pb = compile_numeric_attrs("<Slider min={-x} max={5} value={x} disabled={!x} />");
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb).unwrap();
+    let slider = screen.root().children().get(0).unwrap();
+    assert!(!slider.has_min_value());
+    let bound: Vec<_> = slider
+        .state_bindings()
+        .iter()
+        .map(|b| aether_style_kv::effective_binding_key(b).to_string())
+        .collect();
+    assert!(bound.iter().any(|k| k == "min"), "{bound:?}");
+    assert!(bound.iter().any(|k| k == "disabled"), "{bound:?}");
+}
+
+#[test]
+fn negative_literals_render_wherever_they_are_written() {
+    for (body, expected) in [
+        // Typed or passthrough attributes, written statically.
+        ("<Box tabIndex={-1} />", "tabindex=\"-1\""),
+        ("<Box aria-valuemin={-10} />", "aria-valuemin=\"-10\""),
+        ("<Box data-offset={-5} />", "data-offset=\"-5\""),
+        ("<li value={-3} />", "value=\"-3\""),
+        (
+            "<meter min={-5} max={5} low={-2} high={2} value={-1} />",
+            "value=\"-1\" min=\"-5\" max=\"5\" low=\"-2\" high=\"2\"",
+        ),
+        // No static home that renders: these stay bindings.
+        ("<Box marginTop={-8} />", "margin-top: -8px"),
+        ("<Box zIndex={-1} />", "z-index: -1"),
+        ("<Text text={-5} />", "-5<!--"),
+        ("<Slider min={-1} max={1} value={-0.5} />", "min=\"-1\" max=\"1\" value=\"-0.5\""),
+        ("<Slider min={-1} max={1} defaultValue={-0.5} />", " value=\"-0.5\""),
+    ] {
+        let html = ssr_artifacts(&compile_numeric_attrs(body), "/numbers").shell_root_html;
+        assert!(html.contains(expected), "{body}: missing {expected} in {html}");
+    }
+}

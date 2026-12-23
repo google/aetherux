@@ -30,6 +30,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
@@ -301,6 +302,46 @@ class ComponentRegistryBuilderTest : ComponentRegistryTestBase() {
     assertThat(info.range.start).isEqualTo(0f)
     assertThat(info.range.endInclusive).isEqualTo(100f)
     assertThat(store.getState("sl_val")).isNull()
+  }
+
+  @Test
+  fun sliderSpansANegativeMinimum() {
+    val slider =
+      uiNode("sl", NodeType.NODE_TYPE_SLIDER) {
+        it.setInputStateKey("sl_val")
+        it.setMinValue(com.google.aetherux.protocol.ValueBound.newBuilder().setNumber(-0.35))
+        it.setMaxValue(com.google.aetherux.protocol.ValueBound.newBuilder().setNumber(0.35))
+        it.setValueStep(0.01)
+        for (type in listOf("min", "max")) {
+          it.addValidationRules(
+            com.google.aetherux.protocol.ValidationRule.newBuilder().setRuleType(type)
+          )
+        }
+      }
+    val store = render(slider)
+    store.setState("sl_val", "0")
+    composeTestRule.waitForIdle()
+    val thumb =
+      composeTestRule.onNode(
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+      )
+    val info = thumb.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+    assertThat(info.range.start).isEqualTo(-0.35f)
+    assertThat(info.range.endInclusive).isEqualTo(0.35f)
+    assertThat(info.current).isEqualTo(0f)
+
+    // The new value snaps to the step counted from the negative minimum.
+    thumb.performSemanticsAction(SemanticsActions.SetProgress) {
+      it(-0.204f)
+    }
+    assertThat(store.getState("sl_val")!!.toFloat()).isWithin(1e-4f).of(-0.2f)
+
+    val (vp, node) = arenaNode(slider, "sl")
+    val state = StateStore()
+    val viewport = AetherHostState()
+    assertThat(node.validateInputValue(vp, "-0.36", state, viewport))
+      .isEqualTo("Value must be at least -0.35")
+    assertThat(node.validateInputValue(vp, "-0.35", state, viewport)).isNull()
   }
 
   // --- Picker -----------------------------------------------------------------
