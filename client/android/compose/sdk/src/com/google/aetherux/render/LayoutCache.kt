@@ -459,11 +459,29 @@ class LayoutCache : AutoCloseable {
      * nothing it is sent can restyle the host. Call before the session's first layout request and
      * tag the session's viewports with the returned id ([AetherHostState.nativeAssetScope]); 0
      * means the scope could not be created, so don't open the session. A second call replaces the
-     * open session's scope.
+     * open session's scope. Call before pointing [RuntimeEnv.baseUrl] at the session's server, and
+     * point that back before [endSessionNativeAssets], so no image of one app is cached as the
+     * other's.
      */
     @JvmStatic
-    fun beginSessionNativeAssets(): Long =
-      nativeBeginSessionNativeAssets().also { TokenResolver.syncGeneration() }
+    fun beginSessionNativeAssets(): Long {
+      // A second call replaces the open session; the host's base URL stays the first one's.
+      val hostBase = if (activeSession.scope == 0L) RuntimeEnv.baseUrl else activeSession.hostBase
+      val scope = nativeBeginSessionNativeAssets()
+      activeSession = if (scope == 0L) NO_SESSION else ActiveSession(scope, hostBase)
+      TokenResolver.syncGeneration()
+      return scope
+    }
+
+    /** An open session's scope id and the base URL the host had when it opened it. */
+    internal data class ActiveSession(val scope: Long, val hostBase: String?)
+
+    private val NO_SESSION = ActiveSession(0L, null)
+
+    /** The open session, with scope 0 when none is open (iOS `NativeAssetSessions.active`). */
+    @Volatile
+    internal var activeSession: ActiveSession = NO_SESSION
+      private set
 
     /**
      * Ends the session's native asset scope and restores the host's exactly. Returns false when no
@@ -471,7 +489,10 @@ class LayoutCache : AutoCloseable {
      */
     @JvmStatic
     fun endSessionNativeAssets(): Boolean =
-      nativeEndSessionNativeAssets().also { TokenResolver.syncGeneration() }
+      nativeEndSessionNativeAssets().also {
+        activeSession = NO_SESSION
+        TokenResolver.syncGeneration()
+      }
 
     // Plain native: parses the layout envelope; `kind, hash, path` triples.
     @JvmStatic

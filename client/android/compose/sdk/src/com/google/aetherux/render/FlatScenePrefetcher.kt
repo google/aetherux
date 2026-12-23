@@ -83,7 +83,7 @@ internal class FlatScenePrefetcher {
     val appContext = context.applicationContext ?: context
     imagePrefetcher =
       FlatImagePrefetcher(
-        isCached = { bitmapCache.containsKey(it) },
+        isCached = { bitmapCache.containsKey(ImageCache.cacheKey(it)) },
         loader = { url ->
           val result =
             loadImageSource(
