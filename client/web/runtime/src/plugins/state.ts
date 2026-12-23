@@ -1357,8 +1357,14 @@ export function initStatePlugin(options?: any): void {
     );
   win.Aether.createStateProxy = createStateProxy;
   win.Aether.purgeSandboxState = purgeSandboxState;
-  win.Aether.replaceRouteState = (routeState: unknown) =>
-    replaceRouteState(routeState, options);
+  win.Aether.replaceRouteState = (
+    routeState: unknown,
+    replaceOptions?: any,
+  ) =>
+    replaceRouteState(
+      routeState,
+      replaceOptions ? {...options, ...replaceOptions} : options,
+    );
   win.Aether.beginBatch = beginBatch;
   win.Aether.commitBatch = commitBatch;
   win.Aether.isCurrentRouteTrusted =

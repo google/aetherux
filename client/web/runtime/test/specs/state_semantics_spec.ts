@@ -359,6 +359,34 @@ describeDom('a route state replaces the live state', () => {
     expect('a' in page.Aether._liveState).toBeFalse();
     expect(page.Aether._liveState.b).toBe(5);
   });
+
+  it('honors {isTrusted: false} to isolate storage.*/session.* and drop privileged keys', () => {
+    resetState(page, {
+      'storage.theme': 'host',
+      'session.token': 'host-secret',
+      'sys.theme': 'light',
+      '_aether_orig': 'kept',
+    });
+    page.Aether.replaceRouteState(
+      {
+        title: 'Untrusted',
+        'storage.theme': 'evil',
+        'session.token': 'hijacked',
+        'sys.theme': 'dark',
+        '_aether_evil': true,
+      },
+      {isTrusted: false},
+    );
+    const live = page.Aether._liveState;
+    expect(live.title).toBe('Untrusted');
+    expect(live['storage.theme']).toBe('host');
+    expect(live['session.token']).toBe('host-secret');
+    expect(live['sandbox.storage.theme']).toBe('evil');
+    expect(live['sandbox.session.token']).toBe('hijacked');
+    expect(live['sys.theme']).toBe('light');
+    expect(live['_aether_orig']).toBe('kept');
+    expect('_aether_evil' in live).toBeFalse();
+  });
 });
 
 describeDom('state patch operations (STATE_SEMANTICS.md §2)', () => {

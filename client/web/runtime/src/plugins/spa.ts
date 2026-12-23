@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {AE} from '../constants';
+import {AE, isForbiddenStateKey} from '../constants';
 import {installAetherFetch} from '../fetch';
 import {mountSuspenseContent} from '../suspense';
 import {
@@ -50,6 +50,30 @@ import {
 
 // The client-header `Aether.fetch` this plugin's requests go through.
 installAetherFetch();
+
+declare const ALL_ROUTES_TRUSTED: boolean;
+
+function sandboxUntrustedDynamicState(raw: unknown): unknown {
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return raw;
+    }
+    const out: Record<string, unknown> = Object.create(null);
+    for (const [k, v] of Object.entries(parsed)) {
+      const bare = k.startsWith('state.') ? k.slice(6) : k;
+      if (isForbiddenStateKey(k) || isForbiddenStateKey(bare)) continue;
+      const dest =
+        bare.startsWith('storage.') || bare.startsWith('session.')
+          ? AE.SECURITY_SANDBOX_PREFIX + bare
+          : k;
+      out[dest] = v;
+    }
+    return out;
+  } catch (_) {
+    return raw;
+  }
+}
 
 export interface NavInfo {
   target: string;
@@ -717,14 +741,21 @@ export async function applyStylesheetAndLayout(
           applySlotFragments(data.fragments, root ?? document.body);
         }
 
+        const routeState =
+          !(typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED) &&
+          !payloadTrusted &&
+          data.dynamic_state
+            ? sandboxUntrustedDynamicState(data.dynamic_state)
+            : data.dynamic_state;
+
         const initFn = (window as any).Aether?.init;
         if (initFn) {
           // The page's state replaces the live state: `init` writes every key
           // it carries, so drop the route keys it does not carry first.
-          dropStaleRouteState(data.dynamic_state);
+          dropStaleRouteState(routeState);
           initFn(
             root ?? document.body,
-            data.dynamic_state,
+            routeState,
             renderDurationMs,
             false,
           );
@@ -733,20 +764,34 @@ export async function applyStylesheetAndLayout(
         try {
           const replace = (window as any).Aether?.replaceRouteState;
           if (replace) {
-            replace(data.dynamic_state);
+            if (typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED)
+              replace(data.dynamic_state);
+            else replace(data.dynamic_state, {isTrusted: payloadTrusted});
           } else {
-            const newState =
+            const parsedState =
               typeof data.dynamic_state === 'string'
                 ? JSON.parse(data.dynamic_state)
                 : data.dynamic_state;
-            dropStaleRouteState(newState);
             const initFn = (window as any).Aether?.init;
-            if (initFn)
-              initFn(root ?? document.body, newState, undefined, false);
-            else if ((window as any).Aether?.applyStateDelta)
-              (window as any).Aether.applyStateDelta(newState, {
-                allowExperiments: true,
-              });
+            if (initFn) {
+              const routeState =
+                !(
+                  typeof ALL_ROUTES_TRUSTED !== 'undefined' &&
+                  ALL_ROUTES_TRUSTED
+                ) && !payloadTrusted
+                  ? sandboxUntrustedDynamicState(parsedState)
+                  : parsedState;
+              dropStaleRouteState(routeState);
+              initFn(root ?? document.body, routeState, undefined, false);
+            } else if ((window as any).Aether?.applyStateDelta) {
+              dropStaleRouteState(parsedState);
+              (window as any).Aether.applyStateDelta(
+                parsedState,
+                typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED
+                  ? {allowExperiments: true}
+                  : {allowExperiments: true, isTrusted: payloadTrusted},
+              );
+            }
           }
         } catch (e) {
           console.debug('❌ [Aether SPA] Dynamic state parse failed:', e);
@@ -1796,7 +1841,12 @@ async function revalidateRouteInBackground(
         enableOfflineFallback: false,
         // The user's credentials only where the page asking is trusted (§22), as
         // for a prefetch.
-        aetherAuth: {kind: 'route', trusted: isRuntimeRouteTrusted()},
+        aetherAuth: {
+          kind: 'route',
+          trusted:
+            (typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED) ||
+            isRuntimeRouteTrusted(),
+        },
       },
     );
     if (!verifyRouteResponse(res, ROUTE_DOCUMENT_MEDIA_TYPES)) {
@@ -1855,17 +1905,25 @@ async function revalidateRouteInBackground(
           // The fresh state replaces the stale one: keys it no longer carries
           // are deleted, not left at their old values.
           const Aether = (window as any).Aether;
-          const isTrusted = freshData.is_trusted === true;
           if (!isCurrentRoute) {
             // Cached below.
-          } else if (Aether?.replaceRouteState) {
-            Aether.replaceRouteState(newState, {isTrusted});
-          } else if (Aether?.applyStateDelta) {
-            dropStaleRouteState(newState);
-            Aether.applyStateDelta(newState, {
-              allowExperiments: true,
-              isTrusted,
-            });
+          } else {
+            const stateOpts =
+              typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED
+                ? undefined
+                : {isTrusted: freshData.is_trusted === true};
+            if (Aether?.replaceRouteState) {
+              if (stateOpts) Aether.replaceRouteState(newState, stateOpts);
+              else Aether.replaceRouteState(newState);
+            } else if (Aether?.applyStateDelta) {
+              dropStaleRouteState(newState);
+              Aether.applyStateDelta(
+                newState,
+                stateOpts
+                  ? {allowExperiments: true, isTrusted: stateOpts.isTrusted}
+                  : {allowExperiments: true},
+              );
+            }
           }
         } catch (_) {}
       }
