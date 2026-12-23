@@ -991,6 +991,7 @@ func fetchResource(
   resolvedURL: String? = nil
 ) async {
   let isMcpGuest = McpAppGuestRegistry.shared.isGuest(stateStore)
+  let isIsolatedSession = isMcpGuest || trust.sessionOrigin != nil
   if isMcpGuest {
     let checkUrl =
       McpAppGuestRegistry.shared.resolveUrl(urlStr, for: stateStore)?.absoluteString ?? urlStr
@@ -1024,7 +1025,7 @@ func fetchResource(
         // The core never marks a paginated (append) resource cacheable, whose replay would
         // duplicate a page, nor a protobuf response with no `resourceId` value. The raw response
         // is cached and a hit replays it through the same decoder.
-        if cacheable && !isMcpGuest {
+        if cacheable && !isIsolatedSession {
           ResourceCacheManager.shared.set(
             resourceId: resourceId, url: urlStr, resolvedURL: resolvedURL,
             contentType: response.contentType, body: response.data)
@@ -1048,6 +1049,7 @@ func fetchDeclarativeResources(
 ) {
   guard !resourceIds.isEmpty else { return }
   let isMcpGuest = McpAppGuestRegistry.shared.isGuest(stateStore)
+  let isIsolatedSession = isMcpGuest || trust.sessionOrigin != nil
   for resId in resourceIds {
     guard let urlStr = stateStore.resolveRegisteredResourceUrl(resourceId: resId), !urlStr.isEmpty
     else { continue }
@@ -1080,7 +1082,7 @@ func fetchDeclarativeResources(
     var force = forceRefetch
     if !isMcpGuest && !forceRefetch && stateStore.hydrateEntitySetFromArena(resourceId: resId) {
       let staleTimeMs = stateStore.resourceStaleTimeMs(resourceId: resId)
-      if let cached = ResourceCacheManager.shared.get(resourceId: resId),
+      if !isIsolatedSession, let cached = ResourceCacheManager.shared.get(resourceId: resId),
         cached.answers(url: urlStr), staleTimeMs > 0,
         (Date().timeIntervalSince1970 - cached.timestamp) * 1000 < Double(staleTimeMs)
       {
@@ -1092,7 +1094,7 @@ func fetchDeclarativeResources(
     stateStore.setState(key: prefix + "url", value: urlStr)
     stateStore.setState(key: prefix + "forceRefetch", value: String(force))
     let resolvedURL = cacheResolvedURL(urlStr)
-    if !isMcpGuest, !force, let cached = ResourceCacheManager.shared.get(resourceId: resId),
+    if !isIsolatedSession, !force, let cached = ResourceCacheManager.shared.get(resourceId: resId),
       cached.answers(url: urlStr)
     {
       if (try? stateStore.applyResourceResponse(

@@ -1230,6 +1230,7 @@ public func handleProtoCommand(
         return rawUrlStr
       }()
       let isMcpGuest = McpAppGuestRegistry.shared.isGuest(stateStore)
+      let isIsolatedSession = isMcpGuest || trust.sessionOrigin != nil
       if isMcpGuest {
         let checkUrl =
           McpAppGuestRegistry.shared.resolveUrl(urlStr, for: stateStore)?.absoluteString ?? urlStr
@@ -1303,7 +1304,7 @@ public func handleProtoCommand(
         runList(params.onError)
       }
       let resolvedURL = cacheResolvedURL(urlStr)
-      if !isMcpGuest, !params.forceRefetch,
+      if !isIsolatedSession, !params.forceRefetch,
         let cached = ResourceCacheManager.shared.get(resourceId: resId),
         cached.answers(url: urlStr)
       {
@@ -1348,6 +1349,7 @@ public func handleProtoCommand(
       let pattern = evalExpr(params.tagPatternExpr, params.tagPattern)
       guard !pattern.isEmpty else { return }
       let isMcpGuest = McpAppGuestRegistry.shared.isGuest(stateStore)
+      let isIsolatedSession = isMcpGuest || trust.sessionOrigin != nil
       if !isMcpGuest,
         !trust.isTrusted
           && !isUntrustedInvalidationAllowed(tagPattern: pattern, currentRoute: trust.currentRoute)
@@ -1361,9 +1363,10 @@ public func handleProtoCommand(
       // The core's matcher, shared with Android and mirrored by web: an anchored glob over the
       // resource id and the tags the resource declares. Include both cached resources and
       // registered screen resource specs that are not yet cached (e.g. failed initial fetch).
-      // MCP App guests never evict or inspect the host's shared `ResourceCacheManager`.
+      // MCP App guests and origin sessions never evict or inspect the host's shared
+      // `ResourceCacheManager`.
       let evicted =
-        isMcpGuest
+        isIsolatedSession
         ? []
         : ResourceCacheManager.shared.invalidate(where: {
           stateStore.invalidationMatchesResource(pattern: pattern, resourceId: $0)
@@ -2308,7 +2311,9 @@ public func handleProtoCommand(
         stateStore.commitBatch()
       }
       if isMcpGuest { return }
-      ResourceCacheManager.shared.clear()
+      if trust.sessionOrigin == nil {
+        ResourceCacheManager.shared.clear()
+      }
       getOrCreateAotEngine(for: stateStore).refreshViewport()
       wakeCanvasDrain()
       let currentRoute =
