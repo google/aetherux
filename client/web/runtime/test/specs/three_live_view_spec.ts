@@ -331,6 +331,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       layerNamesJson: '["EspressoBody"]',
       meshCount: 1,
       triCount: 12,
+      cameraTarget: '',
     });
 
     // Rich architectural scene with GLBData (.gltf), walkable, bookmarks, solar, layers.
@@ -368,6 +369,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       layerNamesJson: '["Structure"]',
       meshCount: 1,
       triCount: 6,
+      cameraTarget: '',
     });
 
     el.dispatchEvent(
@@ -698,7 +700,18 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       phi: 75,
       distance: 12.35,
       zoom: 1.25,
+      target: '',
     });
+
+    // When getCameraTarget is exposed, camera-change includes formatted meters.
+    el.getCameraTarget = () => ({x: 0, y: 1.55, z: -2});
+    el.dispatchEvent(
+      new win.CustomEvent('camera-change', {
+        detail: {theta: 0, phi: Math.PI / 2, distance: 5, zoom: 1},
+      }),
+    );
+    await new Promise<void>((r) => win.setTimeout(r, 200));
+    expect(events[1].payload.target).toBe('0.0000m 1.5500m -2.0000m');
   });
 
   it('handles reactive ar (camera-gated boolean) and exposure updates', async () => {

@@ -785,6 +785,23 @@ function dispatch(node, trigger, event) {
   }
 }
 
+/** Formats a node's live `getCameraTarget()` vector as `"x y z"` meters, or `""`. */
+function readNodeCameraTarget(node) {
+  try {
+    const t = node && typeof node.getCameraTarget === 'function' ?
+        node.getCameraTarget() :
+        null;
+    if (t && Number.isFinite(t.x) && Number.isFinite(t.y) &&
+        Number.isFinite(t.z)) {
+      return t.x.toFixed(4) + 'm ' + t.y.toFixed(4) + 'm ' +
+          t.z.toFixed(4) + 'm';
+    }
+  } catch {
+    // Ignore when viewer has not initialized its camera yet.
+  }
+  return '';
+}
+
 /** Maps element DOM events to the manifest's `$event` payloads. */
 function wireEvents(node) {
   const on = (type, fn) =>
@@ -793,7 +810,9 @@ function wireEvents(node) {
     const model = d.model ||
         (typeof node.getLoadedModel === 'function' ? node.getLoadedModel() :
                                                      null);
-    dispatch(node, 'scene-loaded', extractSceneMetadata(gltfJsonFromModel(model)));
+    const meta = extractSceneMetadata(gltfJsonFromModel(model));
+    meta.cameraTarget = readNodeCameraTarget(node);
+    dispatch(node, 'scene-loaded', meta);
     const pendingBm = (node.getAttribute('data-bookmark-name') || '').trim();
     if (pendingBm) jumpToBookmark(node, pendingBm);
     hiddenMeshesByNode.delete(node);
@@ -861,6 +880,7 @@ function wireEvents(node) {
         phi,
         distance,
         zoom: finite(d.zoom),
+        target: readNodeCameraTarget(node),
       });
     }, 150);
   });

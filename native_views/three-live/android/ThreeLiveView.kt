@@ -754,6 +754,8 @@ private class ViewRuntime(
   private var paused = false
   private var holdToAsk: HoldToAskController? = null
   private var pendingCamera: ThreeLiveCameraChange? = null
+  private var pendingWalkPitch: Double? = null
+  private var lastWalkPitchDeg: Double = Double.NaN
   private var detectionsJson = ""
   private var detectionRetries = 0
   private var appliedVariantName = ""
@@ -785,6 +787,21 @@ private class ViewRuntime(
   private val cameraFlush = Runnable {
     pendingCamera?.let { dispatchCamera(it) }
     pendingCamera = null
+  }
+  private val walkPitchFlush = Runnable {
+    val p = pendingWalkPitch ?: return@Runnable
+    pendingWalkPitch = null
+    scopeRef()
+      .dispatch(
+        "onCameraChange",
+        "orbit" to "",
+        "theta" to 0.0,
+        "phi" to (90.0 - p),
+        "distance" to 0.0,
+        "zoom" to 0.0,
+        "target" to "",
+        "pitchDeg" to p,
+      )
   }
 
   fun configure(next: ThreeLiveConfig, nextCaps: ThreeLiveCapabilities) {
@@ -933,6 +950,9 @@ private class ViewRuntime(
     appliedBookmarkName = ""
     appliedNavMode = WalkthroughNavigationMode.ORBIT
     appliedNavFlying = false
+    lastWalkPitchDeg = Double.NaN
+    pendingWalkPitch = null
+    main.removeCallbacks(walkPitchFlush)
     layers = null
     walkthrough = null
     walkthroughFrameListener = null
@@ -1029,6 +1049,13 @@ private class ViewRuntime(
         val wt = walkthrough
         if (wt != null && wt.mode != WalkthroughNavigationMode.ORBIT) {
           wt.step(dt)
+          val p = wt.pose.pitchDeg
+          if (p.isFinite() && (lastWalkPitchDeg.isNaN() || kotlin.math.abs(p - lastWalkPitchDeg) > 0.25)) {
+            lastWalkPitchDeg = p
+            pendingWalkPitch = p
+            main.removeCallbacks(walkPitchFlush)
+            main.postDelayed(walkPitchFlush, CAMERA_SETTLE_MS)
+          }
           val eye = wt.pose.eyePosition()
           val fwd = wt.pose.forwardVector()
           renderer.setCameraFollow(
@@ -1038,6 +1065,10 @@ private class ViewRuntime(
             false,
             wt.pose.yawDeg,
           )
+        } else if (!lastWalkPitchDeg.isNaN()) {
+          lastWalkPitchDeg = Double.NaN
+          pendingWalkPitch = null
+          main.removeCallbacks(walkPitchFlush)
         }
       }
       walkthroughFrameListener = wtListener
@@ -1088,6 +1119,9 @@ private class ViewRuntime(
 
   fun dispose() {
     main.removeCallbacks(cameraFlush)
+    main.removeCallbacks(walkPitchFlush)
+    pendingWalkPitch = null
+    lastWalkPitchDeg = Double.NaN
     main.removeCallbacks(detectionFlush)
     editScope.cancel()
     editJob = null
@@ -1879,6 +1913,21 @@ private class ViewRuntime(
     }
   }
 
+  private fun readOrbitTarget(r: Any?): String {
+    if (r == null) return ""
+    return try {
+      val orbit = r.javaClass.getMethod("getOrbit").invoke(r) ?: return ""
+      val buf = DoubleArray(3)
+      val out =
+        orbit.javaClass.getMethod("target", DoubleArray::class.java).invoke(orbit, buf)
+          as? DoubleArray ?: buf
+      if (out.size < 3 || !out[0].isFinite() || !out[1].isFinite() || !out[2].isFinite()) ""
+      else String.format(java.util.Locale.US, "%.4fm %.4fm %.4fm", out[0], out[1], out[2])
+    } catch (_: Exception) {
+      ""
+    }
+  }
+
   private fun dispatchSceneLoaded(meta: ThreeLiveSceneMetadata) {
     scopeRef()
       .dispatch(
@@ -1891,6 +1940,7 @@ private class ViewRuntime(
         "layerNamesJson" to clip(meta.layerNamesJson),
         "meshCount" to meta.meshCount,
         "triCount" to meta.triCount,
+        "cameraTarget" to readOrbitTarget(renderer),
       )
   }
 
@@ -2474,6 +2524,7 @@ private class ViewRuntime(
         "phi" to c.phi.toDouble(),
         "distance" to c.distance,
         "zoom" to c.zoom,
+        "target" to readOrbitTarget(renderer),
       )
   }
 

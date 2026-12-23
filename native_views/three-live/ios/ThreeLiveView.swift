@@ -550,6 +550,7 @@ import SwiftUI
     public var layerNamesJson: String
     public var meshCount: Int
     public var triCount: Int
+    public var cameraTarget: String
 
     public init(
       hasWalkable: Bool = false,
@@ -559,7 +560,8 @@ import SwiftUI
       solarMetaJson: String = "{}",
       layerNamesJson: String = "[]",
       meshCount: Int = 0,
-      triCount: Int = 0
+      triCount: Int = 0,
+      cameraTarget: String = ""
     ) {
       self.hasWalkable = hasWalkable
       self.hasBookmarks = hasBookmarks
@@ -569,6 +571,7 @@ import SwiftUI
       self.layerNamesJson = layerNamesJson
       self.meshCount = meshCount
       self.triCount = triCount
+      self.cameraTarget = cameraTarget
     }
   }
 
@@ -655,7 +658,9 @@ import SwiftUI
     /// Called for every `KHR_interactivity` `event/send` (id, JSON payload).
     public var interactivityEvent: (String, String) -> Void
     /// Called once the orbit camera settles (150 ms), like the web view.
-    public var cameraChange: (XRCameraChange) -> Void
+    public var cameraChange: (XRCameraChange, String) -> Void
+    /// Called once walkthrough/fly pitch settles (150 ms) with `pitchDeg`.
+    public var walkPitchChange: (Double) -> Void
     /// `{mesh, scale, yawDeg}` after a handle drag.
     public var handlesChange: (String, Float, Float) -> Void
     /// `{index, points, lengthMeters}` after a paint stroke.
@@ -708,7 +713,8 @@ import SwiftUI
       editResult: @escaping (ThreeLiveEditResult) -> Void = { _ in },
       photoCaptured: @escaping (ThreeLivePhotoCaptureResult) -> Void = { _ in },
       interactivityEvent: @escaping (String, String) -> Void = { _, _ in },
-      cameraChange: @escaping (XRCameraChange) -> Void = { _ in },
+      cameraChange: @escaping (XRCameraChange, String) -> Void = { _, _ in },
+      walkPitchChange: @escaping (Double) -> Void = { _ in },
       handlesChange: @escaping (String, Float, Float) -> Void = { _, _, _ in },
       paintStroke: @escaping (Int, Int, Float) -> Void = { _, _, _ in },
       holdToAsk: @escaping (String, String, String) -> Void = { _, _, _ in },
@@ -743,6 +749,7 @@ import SwiftUI
       self.photoCaptured = photoCaptured
       self.interactivityEvent = interactivityEvent
       self.cameraChange = cameraChange
+      self.walkPitchChange = walkPitchChange
       self.handlesChange = handlesChange
       self.paintStroke = paintStroke
       self.holdToAsk = holdToAsk
@@ -1006,6 +1013,8 @@ import SwiftUI
       private var capturingPointer = false
       private var pointerDown = false
       private var pendingCamera: DispatchWorkItem?
+      private var pendingWalkPitch: DispatchWorkItem?
+      private var lastWalkPitchDeg: Double = .nan
       private var gemini: XRGeminiLiveController?
       private var geminiKey = ""
       private var holdToAsk: HoldToAskController?
@@ -1095,6 +1104,9 @@ import SwiftUI
         updateSubscription?.cancel()
         updateSubscription = nil
         pendingCamera?.cancel()
+        pendingWalkPitch?.cancel()
+        pendingWalkPitch = nil
+        lastWalkPitchDeg = .nan
         pendingDetections?.cancel()
         loadTask?.cancel()
         editTask?.cancel()
@@ -1131,6 +1143,11 @@ import SwiftUI
         if !isAR {
           if let wt = walkthrough, wt.mode != .orbit {
             wt.step(dt: dt)
+            let p = wt.pose.pitchDeg
+            if p.isFinite && (lastWalkPitchDeg.isNaN || abs(p - lastWalkPitchDeg) > 0.25) {
+              lastWalkPitchDeg = p
+              scheduleWalkPitch(p)
+            }
             let eye = wt.pose.eyePosition
             let fwd = wt.pose.forwardVector
             let target = eye + fwd
@@ -1141,6 +1158,11 @@ import SwiftUI
             applyLensShift(fovDeg: activeFov)
             pivot.transform = .identity
           } else {
+            if !lastWalkPitchDeg.isNaN {
+              lastWalkPitchDeg = .nan
+              pendingWalkPitch?.cancel()
+              pendingWalkPitch = nil
+            }
             let now = ProcessInfo.processInfo.systemUptime
             if let change = orbit.step(dt: dt, now: now, pointerDown: pointerDown) {
               scheduleCamera(change)
@@ -1266,10 +1288,29 @@ import SwiftUI
           hud: hud)
       }
 
+      private func formatOrbitTarget() -> String {
+        let t = orbit.target
+        guard t.x.isFinite && t.y.isFinite && t.z.isFinite else { return "" }
+        return String(
+          format: "%.4fm %.4fm %.4fm", locale: Locale(identifier: "en_US_POSIX"), t.x, t.y, t.z)
+      }
+
       private func scheduleCamera(_ change: XRCameraChange) {
         pendingCamera?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.events.cameraChange(change) }
+        let work = DispatchWorkItem { [weak self] in
+          guard let self else { return }
+          self.events.cameraChange(change, self.formatOrbitTarget())
+        }
         pendingCamera = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+      }
+
+      private func scheduleWalkPitch(_ pitchDeg: Double) {
+        pendingWalkPitch?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+          self?.events.walkPitchChange(pitchDeg)
+        }
+        pendingWalkPitch = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
       }
 
@@ -1833,6 +1874,9 @@ import SwiftUI
           if level { wt.levelPitch() }
         } else if level, let wt = walkthrough, wt.mode != .orbit {
           wt.levelPitch()
+        }
+        if jsonBool(obj["jump"]) == true {
+          orbit.snap()
         }
       }
 
@@ -2491,7 +2535,9 @@ import SwiftUI
           attachSim(live: live, glb: glb)
           lastSceneCueNames = extractSceneCueNamesFromGLB(glb)
           if !preserveEditor {
-            events.sceneLoaded(extractSceneMetadataFromGLB(glb))
+            var meta = extractSceneMetadataFromGLB(glb)
+            meta.cameraTarget = formatOrbitTarget()
+            events.sceneLoaded(meta)
             if !config.editRevision.isEmpty && config.editRevision != appliedEditRevision {
               appliedEditRevision = config.editRevision
               triggerSceneEdit(rawPayload: config.editPayload, caps: capabilities)
@@ -2845,6 +2891,7 @@ import SwiftUI
               ("layerNamesJson", .string(clip(meta.layerNamesJson))),
               ("meshCount", .number(Double(meta.meshCount))),
               ("triCount", .number(Double(meta.triCount))),
+              ("cameraTarget", .string(meta.cameraTarget)),
             ])
         },
         navigationChange: { mode, flying in
@@ -2899,13 +2946,23 @@ import SwiftUI
                 "onInteractivityEvent",
                 [("event", .string(clip(id))), ("payload", .string(clip(payload)))])
             },
-            cameraChange: { c in
+            cameraChange: { c, target in
               scope.dispatch(
                 "onCameraChange",
                 [
                   ("orbit", .string(c.orbit)), ("theta", .number(Double(c.theta))),
                   ("phi", .number(Double(c.phi))), ("distance", .number(c.distance)),
-                  ("zoom", .number(c.zoom)),
+                  ("zoom", .number(c.zoom)), ("target", .string(target)),
+                ])
+            },
+            walkPitchChange: { pitchDeg in
+              scope.dispatch(
+                "onCameraChange",
+                [
+                  ("orbit", .string("")), ("theta", .number(0)),
+                  ("phi", .number(90.0 - pitchDeg)), ("distance", .number(0)),
+                  ("zoom", .number(0)), ("target", .string("")),
+                  ("pitchDeg", .number(pitchDeg)),
                 ])
             },
             handlesChange: { mesh, scale, yaw in

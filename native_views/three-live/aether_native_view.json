@@ -156,14 +156,14 @@
     "photoCaptureRevision": {"type": "number", "reactive": true, "doc": "Change this value to capture a clean HUD-free viewport photo snapshot and emit onPhotoCaptured."}
   },
   "events": {
-    "onSceneLoaded": {"hasWalkable": "boolean", "hasBookmarks": "boolean", "bookmarkNamesJson": "string", "hasSolar": "boolean", "solarMetaJson": "string", "layerNamesJson": "string", "meshCount": "integer", "triCount": "integer"},
+    "onSceneLoaded": {"hasWalkable": "boolean", "hasBookmarks": "boolean", "bookmarkNamesJson": "string", "hasSolar": "boolean", "solarMetaJson": "string", "layerNamesJson": "string", "meshCount": "integer", "triCount": "integer", "cameraTarget": "string"},
     "onMeshClick": {"mesh": "string", "nodeIndex": "integer", "hitX": "number", "hitY": "number", "hitZ": "number", "hitNX": "number", "hitNY": "number", "hitNZ": "number"},
     "onNavigationChange": {"mode": "string", "flying": "boolean"},
     "onBookmarkChange": {"index": "integer", "name": "string", "lensShift": "number"},
     "onLayersChange": {"layersJson": "string", "solo": "string"},
     "onEditResult": {"revision": "integer", "op": "string", "status": "string", "applied": "boolean", "undoDepth": "integer", "reclaimedBytes": "integer", "error": "string", "warningsJson": "string"},
     "onPhotoCaptured": {"revision": "integer", "filePath": "string", "width": "integer", "height": "integer", "fovDeg": "number", "visibleNamesJson": "string", "walkPoseJson": "string", "error": "string"},
-    "onCameraChange": {"orbit": "string", "theta": "number", "phi": "number", "distance": "number", "zoom": "number"},
+    "onCameraChange": {"orbit": "string", "theta": "number", "phi": "number", "distance": "number", "zoom": "number", "target": "string", "pitchDeg": "number"},
     "onVariantApplied": {"variantName": "string"},
     "onInteractivityEvent": {"event": "string", "payload": "string"},
     "onGesture": {"hand": "string", "gesture": "string", "confidence": "number"},
