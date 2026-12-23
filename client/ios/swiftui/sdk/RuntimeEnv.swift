@@ -209,6 +209,11 @@ public final class RuntimeEnv: @unchecked Sendable {
   /// - Any other scheme (`file:`, `javascript:`, `data:`, ...) and anything whose scheme position
   ///   is not a valid scheme (`java\tscript:`) yields `nil`.
   public func resolve(_ pathOrUrl: String) -> URL? {
+    Self.resolve(pathOrUrl, against: baseURL)
+  }
+
+  /// `resolve(_:)` against `baseURL` rather than the current one.
+  static func resolve(_ pathOrUrl: String, against baseURL: URL) -> URL? {
     let trimmed = pathOrUrl.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return nil }
     let lower = trimmed.lowercased()

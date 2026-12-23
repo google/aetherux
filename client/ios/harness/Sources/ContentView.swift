@@ -1199,6 +1199,10 @@ final class HostModel: ObservableObject {
   func closeSession() {
     guard let session else { return }
     session.close()
+    // Before the scope ends, so an image loading meanwhile is never cached as the other app's.
+    if let baseURL = config.baseURL {
+      RuntimeEnv.shared.baseURL = baseURL
+    }
     // The host's styles and tokens come back before its canvas shows again.
     NativeAssetSessions.end()
     // Nothing the session fetched or warmed outlives it (Android drops the same on close).
@@ -1210,9 +1214,6 @@ final class HostModel: ObservableObject {
     let stale = pendingConsents.filter { $0.origin == session.origin }
     pendingConsents.removeAll { $0.origin == session.origin }
     for request in stale { request.onResult(false) }
-    if let baseURL = config.baseURL {
-      RuntimeEnv.shared.baseURL = baseURL
-    }
     RuntimeEnv.shared.basePath = hostBasePath
     if didStart { startLiveStream() }
   }

@@ -989,6 +989,8 @@ final class RichLayoutManager: NSLayoutManager {
     private var fittedWidth: CGFloat = -1
     private var drawOffsetY: CGFloat = 0
     private var images: [String: UIImage] = [:]
+    /// The app this view belongs to (`ImageCache.source(for:scope:)`).
+    private let imageScope = NativeAssetSessions.activeScope
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -1234,8 +1236,10 @@ final class RichLayoutManager: NSLayoutManager {
 
     private func loadAttachments() {
       guard let model = model else { return }
+      let scope = imageScope
       for (_, url) in model.attachments where images[url] == nil && !url.isEmpty {
-        if let cached = ImageCache.memoryCache.object(forKey: url as NSString) {
+        let key = ImageCache.cacheKey(for: url, scope: imageScope)
+        if let cached = ImageCache.memoryCache.object(forKey: key as NSString) {
           images[url] = cached
           continue
         }
@@ -1247,7 +1251,7 @@ final class RichLayoutManager: NSLayoutManager {
         }
         if ImageCache.isHostSource(url) {
           Task { [weak self] in
-            if let image = await ImageCache.loadHostSource(url) {
+            if let image = await ImageCache.loadHostSource(url, scope: scope) {
               await MainActor.run {
                 guard let self = self else { return }
                 self.images[url] = image
@@ -1263,7 +1267,7 @@ final class RichLayoutManager: NSLayoutManager {
               let (data, _) = try? await ImageCache.session.data(from: remote),
               let image = ImageCache.decodeImage(from: data)
             else { return }
-            ImageCache.memoryCache.setObject(image, forKey: url as NSString)
+            ImageCache.memoryCache.setObject(image, forKey: key as NSString)
             await MainActor.run {
               guard let self = self else { return }
               self.images[url] = image
@@ -1281,7 +1285,7 @@ final class RichLayoutManager: NSLayoutManager {
           guard let (data, _) = try? await ImageCache.session.data(from: remote),
             let image = ImageCache.decodeImage(from: data)
           else { return }
-          ImageCache.memoryCache.setObject(image, forKey: url as NSString)
+          ImageCache.memoryCache.setObject(image, forKey: key as NSString)
           await MainActor.run {
             guard let self = self else { return }
             self.images[url] = image
@@ -1418,6 +1422,8 @@ final class RichLayoutManager: NSLayoutManager {
     private var fittedWidth: CGFloat = -1
     private var drawOffsetY: CGFloat = 0
     private var images: [String: NSImage] = [:]
+    /// The app this view belongs to (`ImageCache.source(for:scope:)`).
+    private let imageScope = NativeAssetSessions.activeScope
 
     override var isFlipped: Bool { true }
 
@@ -1653,8 +1659,10 @@ final class RichLayoutManager: NSLayoutManager {
 
     private func loadAttachments() {
       guard let model = model else { return }
+      let scope = imageScope
       for (_, url) in model.attachments where images[url] == nil && !url.isEmpty {
-        if let cached = ImageCache.memoryCache.object(forKey: url as NSString) {
+        let key = ImageCache.cacheKey(for: url, scope: imageScope)
+        if let cached = ImageCache.memoryCache.object(forKey: key as NSString) {
           images[url] = cached
           continue
         }
@@ -1666,7 +1674,7 @@ final class RichLayoutManager: NSLayoutManager {
         }
         if ImageCache.isHostSource(url) {
           Task { [weak self] in
-            if let image = await ImageCache.loadHostSource(url) {
+            if let image = await ImageCache.loadHostSource(url, scope: scope) {
               await MainActor.run {
                 guard let self = self else { return }
                 self.images[url] = image
@@ -1682,7 +1690,7 @@ final class RichLayoutManager: NSLayoutManager {
               let (data, _) = try? await ImageCache.session.data(from: remote),
               let image = ImageCache.decodeImage(from: data)
             else { return }
-            ImageCache.memoryCache.setObject(image, forKey: url as NSString)
+            ImageCache.memoryCache.setObject(image, forKey: key as NSString)
             await MainActor.run {
               guard let self = self else { return }
               self.images[url] = image
@@ -1700,7 +1708,7 @@ final class RichLayoutManager: NSLayoutManager {
           guard let (data, _) = try? await ImageCache.session.data(from: remote),
             let image = ImageCache.decodeImage(from: data)
           else { return }
-          ImageCache.memoryCache.setObject(image, forKey: url as NSString)
+          ImageCache.memoryCache.setObject(image, forKey: key as NSString)
           await MainActor.run {
             guard let self = self else { return }
             self.images[url] = image
