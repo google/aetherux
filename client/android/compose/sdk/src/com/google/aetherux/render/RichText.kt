@@ -1116,11 +1116,13 @@ private fun isDrawnLineStyle(style: Int): Boolean = style > TEXT_DECORATION_STYL
 @Composable
 private fun AttachmentImage(att: RichAttachment, layoutCache: LayoutCache?) {
   val ctx = LocalContext.current
-  var bitmap by remember(att.url) { mutableStateOf(bitmapCache[att.url]) }
+  val imageScope = remember { LayoutCache.activeSession.scope }
+  var bitmap by
+    remember(att.url) { mutableStateOf(bitmapCache[ImageCache.cacheKey(att.url, imageScope)]) }
   var resourceId by remember(att.url) { mutableIntStateOf(0) }
   LaunchedEffect(att.url) {
     if (bitmap != null || att.url.isEmpty()) return@LaunchedEffect
-    val loaded = loadImageSource(att.url, "attachment", ctx, layoutCache)
+    val loaded = loadImageSource(att.url, "attachment", ctx, layoutCache, scope = imageScope)
     if (loaded.bitmap != null) bitmap = loaded.bitmap
     if (loaded.resourceId != 0) resourceId = loaded.resourceId
   }

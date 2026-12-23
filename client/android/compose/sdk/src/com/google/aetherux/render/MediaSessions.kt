@@ -572,7 +572,7 @@ object MediaSessions {
   /** The cached artwork, or null after starting its download (which refreshes the session). */
   private fun artworkBitmap(owner: String, url: String): Bitmap? {
     if (!(url.startsWith("https://") || url.startsWith("http://"))) return null
-    bitmapCache[url]?.let {
+    bitmapCache[ImageCache.cacheKey(url)]?.let {
       return it
     }
     artworkCache[url]?.let {

@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** Decoded bitmaps by [ImageCache.cacheKey]. */
 internal object BoundedBitmapCache {
   private const val MAX_CACHE_BYTES = 32 * 1024 * 1024 // 32 MB
   private val imageBitmapMap = ConcurrentHashMap<String, ImageBitmap>()
@@ -353,6 +354,44 @@ object ImageCache {
   var cacheExpirationDays: Int = 30
   var maxDiskCacheSizeBytes: Long = 100 * 1024 * 1024 // 100MB
 
+  private const val SESSION_KEY_PREFIX = "aether-session:"
+
+  /**
+   * What [url] is cached under and where it is fetched from, for the app whose native asset scope
+   * is [scope]: 0 for the host, a session's id for a developer host's origin session, or null for
+   * the app showing now.
+   *
+   * `/images/logo.png` names the session's file in a session and the host's elsewhere, so a
+   * session's network URLs are keyed by its scope and the URL they resolve to; a later session on
+   * the same port may be another app. The host's URLs, and sources that name no server, are their
+   * own keys. The host's screens stay composed under a session, so a view passes the scope it was
+   * created in, and a host URL resolves against the host's server even while a session is open.
+   * Mirrors iOS `ImageCache.source(for:scope:)`.
+   */
+  internal fun source(url: String, scope: Long? = null): Pair<String, String?> {
+    while (true) {
+      val active = LayoutCache.activeSession
+      val owner = scope ?: active.scope
+      val hostBase = if (owner == 0L && active.scope != 0L) active.hostBase.orEmpty() else null
+      val resolved = RuntimeEnv.resolve(url, hostBase)
+      // The base URL follows the scope, so a session that opened meanwhile may have moved it.
+      if (LayoutCache.activeSession.scope != active.scope) continue
+      val isNetwork =
+        url.startsWith("/") || url.startsWith("http://") || url.startsWith("https://")
+      if (owner == 0L || !isNetwork) return url to resolved
+      return "$SESSION_KEY_PREFIX$owner:${resolved ?: url}" to resolved
+    }
+  }
+
+  /** The key half of [source]. */
+  internal fun cacheKey(url: String, scope: Long? = null): String = source(url, scope).first
+
+  /**
+   * Whether [key] (from [cacheKey]) is a session's. A session's images stay in memory, so nothing
+   * it fetched outlives it, and this app's bundled files are not its own.
+   */
+  internal fun isSessionKey(key: String): Boolean = key.startsWith(SESSION_KEY_PREFIX)
+
   fun hashUrl(url: String): String {
     return try {
       val md = MessageDigest.getInstance("MD5")
@@ -405,6 +444,8 @@ object ImageCache {
         // point for a cancellation to land on, and the `catch (_: Exception)`
         // would swallow it if it were raised inside.
         ensureActive()
+        // This fills the disk cache only, which a session's images don't use.
+        if (isSessionKey(cacheKey(url))) continue
         try {
           val resolvedUrl = RuntimeEnv.resolve(url, baseUrl) ?: continue
           val urlHash = hashUrl(url)
