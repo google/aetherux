@@ -1043,7 +1043,8 @@ internal fun triggerRoutePrefetch(
           url = httpUrl,
           kind = AuthRequestKind.ROUTE,
           appBaseUrl = RuntimeEnv.baseUrlOrNull(configuredBaseUrl),
-          trusted = !isolatedSession,
+          // The asking route's trust, not the target's (STATE_SEMANTICS.md §22 rule 1).
+          trusted = isTrusted && !isolatedSession,
           inSession = isolatedSession,
           open = {
             urlConnectionFactory(java.net.URL(httpUrl)).apply {
@@ -1061,7 +1062,8 @@ internal fun triggerRoutePrefetch(
       try {
         if (connection.responseCode in 200..299) {
           val body = connection.inputStream.use { it.readBytes() }
-          if (!isolatedSession) {
+          // Bytes fetched without the user's identity are not the host's own response.
+          if (isTrusted && !isolatedSession) {
             ResourceCacheManager.put(
               "prefetch:$targetUrl",
               targetUrl,

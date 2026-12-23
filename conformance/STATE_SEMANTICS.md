@@ -1400,7 +1400,10 @@ or script proxies are rejected across all sources and route-trust levels.
    default for everything else;
 3. the route that issued it is trusted (§5). Route, layout and lazy-view
    requests fetch the app's own screens, not data a route chose, and count as
-   trusted; rule 4 still keeps them to the allowed origins;
+   trusted; rule 4 still keeps them to the allowed origins. A route prefetch
+   does not: the route showing the link chose to send it, apart from any
+   navigation, so a client attaches credentials only when that route is
+   trusted;
 4. its resolved URL is on the app's own origin or on an `auth_origins` entry,
    compared as scheme + host + port (default ports explicit). A bare path is
    the app's own server; a request in a foreign origin's session must be
