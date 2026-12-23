@@ -29,7 +29,8 @@ extension AetherHostTests {
   /// Answers every server-action request with `body` under `contentType` and records the
   /// requests. The caller resets `urlSessionForServerActions` with a `defer`.
   private func stubServerActionResponses(
-    contentType: String?, body: Data, status: Int = 200
+    contentType: String?, body: Data, status: Int = 200,
+    matching: (@Sendable (URLRequest) -> Bool)? = nil
   ) -> () -> [URLRequest] {
     let lock = NSLock()
     var requests: [URLRequest] = []
@@ -37,6 +38,7 @@ extension AetherHostTests {
     config.protocolClasses = [MockURLProtocol.self]
     urlSessionForServerActions = URLSession(configuration: config)
     MockURLProtocol.requestHandler = { request in
+      if let matching, !matching(request) { throw URLError(.cancelled) }
       lock.lock()
       requests.append(request)
       lock.unlock()
@@ -157,7 +159,8 @@ extension AetherHostTests {
   /// Answers every request with `body`, `status` and `headers`, recording the requests (with
   /// their bodies read back from the stream `URLProtocol` hands over).
   private func stubGrpcResponses(
-    status: Int = 200, headers: [String: String], body: Data
+    status: Int = 200, headers: [String: String], body: Data,
+    matching: (@Sendable (URLRequest) -> Bool)? = nil
   ) -> () -> [(URLRequest, Data)] {
     let lock = NSLock()
     var requests: [(URLRequest, Data)] = []
@@ -165,6 +168,7 @@ extension AetherHostTests {
     config.protocolClasses = [MockURLProtocol.self]
     urlSessionForServerActions = URLSession(configuration: config)
     MockURLProtocol.requestHandler = { request in
+      if let matching, !matching(request) { throw URLError(.cancelled) }
       let sent = request.httpBody ?? request.httpBodyStream.map { Data(reading: $0) } ?? Data()
       lock.lock()
       requests.append((request, sent))
@@ -200,13 +204,17 @@ extension AetherHostTests {
   /// in the target key.
   @MainActor
   func testGrpcServerActionUsesTheBuiltInGrpcWebTransport() async throws {
-    defer { urlSessionForServerActions = URLSession.shared }
+    defer {
+      MockURLProtocol.requestHandler = nil
+      urlSessionForServerActions = URLSession.shared
+    }
     let stateStore = StateStore()
     let body =
       grpcFrame(0, try actionResult("Hello, Ada"))
       + grpcFrame(0x80, Data("grpc-status: 0\r\n".utf8))
     let requests = stubGrpcResponses(
-      headers: ["Content-Type": "application/grpc-web+proto"], body: body)
+      headers: ["Content-Type": "application/grpc-web+proto"], body: body,
+      matching: { $0.url?.host == "grpc.example.test" })
 
     let result = await executeServerAction(
       urlStr: "/api/greet", params: ["name": "Ada"], targetKey: "greeting",
@@ -308,9 +316,15 @@ extension AetherHostTests {
   func testGrpcServerActionUsesTheHostTransport() async throws {
     defer {
       RuntimeEnv.shared.grpcTransport = nil
+      MockURLProtocol.requestHandler = nil
       urlSessionForServerActions = URLSession.shared
     }
-    let requests = stubGrpcResponses(headers: [:], body: Data())
+    let requests = stubGrpcResponses(
+      headers: [:], body: Data(),
+      matching: {
+        $0.url?.path == "/acme.Greeter/Greet"
+          || $0.url?.path == "/aetherux.protocol.AetherActionService/SubmitAction"
+      })
     let log = CallLog()
     let reply = try actionResult("from host")
     RuntimeEnv.shared.grpcTransport = FakeGrpcTransport { path, request, headers in
@@ -572,11 +586,16 @@ extension AetherHostTests {
   /// layout-request `X-Aether-*` headers.
   @MainActor
   func testFetchResourceSendsAPlainGet() async {
-    defer { urlSessionForServerActions = URLSession.shared }
+    defer {
+      MockURLProtocol.requestHandler = nil
+      urlSessionForServerActions = URLSession.shared
+    }
     let stateStore = StateStore()
-    let requests = stubServerActionResponses(
-      contentType: "application/json", body: Data(#"{"items":[1,2]}"#.utf8))
     let resourceId = "plain_get_\(UUID().uuidString)"
+    let expectedPath = "/data/\(resourceId).json"
+    let requests = stubServerActionResponses(
+      contentType: "application/json", body: Data(#"{"items":[1,2]}"#.utf8),
+      matching: { $0.url?.host == "example.com" && $0.url?.path == expectedPath })
 
     await fetchResource(
       resourceId: resourceId, urlStr: "https://example.com/data/\(resourceId).json",
