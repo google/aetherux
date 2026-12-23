@@ -358,6 +358,40 @@ public class ImageCache {
     set { configLock.withLock { _sessionOverride = newValue } }
   }
 
+  private static let sessionKeyPrefix = "aether-session:"
+
+  /// What `url` is cached under and where it is fetched from, for the app whose native asset scope
+  /// is `scope`: 0 for the host, a session's id for a developer host's origin session, or nil for
+  /// the app showing now.
+  ///
+  /// `/images/logo.png` names the session's file in a session and the host's elsewhere, so a
+  /// session's network URLs are keyed by its scope and the URL they resolve to; a later session on
+  /// the same port may be another app. The host's URLs, and sources that name no server, are their
+  /// own keys. The host's views stay mounted under a session, so a view passes the scope it was
+  /// created in, and a host URL resolves against the host's server even while a session is open.
+  static func source(for url: String, scope: UInt64? = nil) -> (key: String, resolved: URL?) {
+    while true {
+      let active = NativeAssetSessions.active
+      let base = active.hostBaseURL ?? RuntimeEnv.shared.baseURL
+      let owner = scope ?? active.scope
+      let resolved = RuntimeEnv.resolve(
+        url, against: owner == 0 ? base : RuntimeEnv.shared.baseURL)
+      // The base URL follows the scope, so a session that opened meanwhile may have moved it.
+      guard NativeAssetSessions.activeScope == active.scope else { continue }
+      guard owner != 0, let target = resolved else { return (url, resolved) }
+      return ("\(sessionKeyPrefix)\(owner):\(target.absoluteString)", target)
+    }
+  }
+
+  /// The key half of `source(for:scope:)`.
+  static func cacheKey(for url: String, scope: UInt64? = nil) -> String {
+    source(for: url, scope: scope).key
+  }
+
+  /// Whether `key` (from `cacheKey(for:scope:)`) is the host's: only its images go to the disk
+  /// cache, so nothing a session fetched outlives it, and only it has files in the app bundle.
+  static func isHostKey(_ key: String) -> Bool { !key.hasPrefix(sessionKeyPrefix) }
+
   /// Stable, collision-resistant on-disk name for `url`. `String.hashValue` is randomly seeded per
   /// process, so the previous key never survived a relaunch and the cache silently refilled.
   static func hashUrl(_ url: String) -> String {
@@ -396,7 +430,7 @@ public class ImageCache {
   /// Runs on the caller's thread; callers keep it off main.
   static func loadFromDisk(url: String) -> PlatformImage? {
     let fileManager = FileManager.default
-    guard let folder = cacheFolderURL else { return nil }
+    guard isHostKey(url), let folder = cacheFolderURL else { return nil }
     let hashed = hashUrl(url)
     let fileURL = folder.appendingPathComponent(hashed)
     let metaURL = folder.appendingPathComponent("\(hashed).meta")
@@ -591,8 +625,9 @@ public class ImageCache {
   /// Loads a host image source (`isHostSource`): the host's `ImageSourceResolver` first, then, for
   /// any custom `<scheme>://[<bundle>/]<name>` URI, the asset of that name. Memory-caches the
   /// result under `url`.
-  static func loadHostSource(_ url: String) async -> PlatformImage? {
-    if let cached = memoryCache.object(forKey: url as NSString) { return cached }
+  static func loadHostSource(_ url: String, scope: UInt64? = nil) async -> PlatformImage? {
+    let key = cacheKey(for: url, scope: scope)
+    if let cached = memoryCache.object(forKey: key as NSString) { return cached }
     let canonical = parseHostAssetPath(url) ?? url
     var image: PlatformImage? = nil
     if let resolver = PlatformAdapters.shared.imageSourceResolver {
@@ -615,7 +650,7 @@ public class ImageCache {
       }
     }
     if let image {
-      memoryCache.setObject(image, forKey: url as NSString, cost: pixelCost(for: image))
+      memoryCache.setObject(image, forKey: key as NSString, cost: pixelCost(for: image))
     }
     return image
   }
@@ -685,6 +720,7 @@ public class ImageCache {
   /// showing it. The folder and expiry are resolved now, so the entry lands where the
   /// configuration pointed when the image was fetched.
   static func persistInBackground(url: String, data: Data) {
+    guard isHostKey(url) else { return }
     let folder = cacheFolderURL
     let expirationDays = cacheExpirationDays
     Task.detached(priority: .utility) {
@@ -695,7 +731,7 @@ public class ImageCache {
   // MARK: Prefetch
 
   private static let prefetchLock = NSLock()
-  /// In-flight prefetches by URL, each with the serial that started it. Guarded by
+  /// In-flight prefetches by cache key, each with the serial that started it. Guarded by
   /// `prefetchLock`.
   nonisolated(unsafe) private static var prefetchTasks:
     [String: (serial: UInt64, task: Task<Void, Never>)] = [:]
@@ -721,12 +757,13 @@ public class ImageCache {
   public static func prefetch(urls: [String]) -> Int {
     var started = 0
     for url in urls {
-      guard !url.isEmpty, !url.hasPrefix("asset://"), !url.hasPrefix("data:"),
-        memoryCache.object(forKey: url as NSString) == nil,
-        !failedLoads.failedRecently(url)
+      guard !url.isEmpty, !url.hasPrefix("asset://"), !url.hasPrefix("data:") else { continue }
+      // Now: the session showing may be another by the time the task runs.
+      let (key, resolved) = source(for: url)
+      guard memoryCache.object(forKey: key as NSString) == nil, !failedLoads.failedRecently(key)
       else { continue }
       prefetchLock.lock()
-      if prefetchTasks[url] != nil || prefetchTasks.count >= maxConcurrentPrefetches {
+      if prefetchTasks[key] != nil || prefetchTasks.count >= maxConcurrentPrefetches {
         prefetchLock.unlock()
         continue
       }
@@ -734,22 +771,20 @@ public class ImageCache {
       prefetchSerial &+= 1
       let serial = prefetchSerial
       let task = Task.detached(priority: .utility) {
-        defer { finishPrefetch(url, serial: serial) }
+        defer { finishPrefetch(key, serial: serial) }
         guard !Task.isCancelled else { return }
-        if let bundled = loadBundledRelativeImage(url: url) {
-          memoryCache.setObject(bundled, forKey: url as NSString, cost: pixelCost(for: bundled))
+        if isHostKey(key), let bundled = loadBundledRelativeImage(url: url) {
+          memoryCache.setObject(bundled, forKey: key as NSString, cost: pixelCost(for: bundled))
           return
         }
-        if let image = loadFromDisk(url: url) {
-          memoryCache.setObject(image, forKey: url as NSString, cost: pixelCost(for: image))
+        if let image = loadFromDisk(url: key) {
+          memoryCache.setObject(image, forKey: key as NSString, cost: pixelCost(for: image))
           return
         }
-        guard !Task.isCancelled, let resolved = RuntimeEnv.shared.resolve(url) else {
-          return
-        }
-        _ = await CachedImage.fetchImage(url: resolved, persistAs: url, priority: .utility)
+        guard !Task.isCancelled, let resolved else { return }
+        _ = await CachedImage.fetchImage(url: resolved, persistAs: key, priority: .utility)
       }
-      prefetchTasks[url] = (serial, task)
+      prefetchTasks[key] = (serial, task)
       prefetchLock.unlock()
       started += 1
     }
@@ -775,10 +810,10 @@ public class ImageCache {
     return prefetchTasks.count
   }
 
-  /// Drops `url`'s entry, unless `cancelPrefetch` already did and a newer prefetch took its place.
-  private static func finishPrefetch(_ url: String, serial: UInt64) {
+  /// Drops `key`'s entry, unless `cancelPrefetch` already did and a newer prefetch took its place.
+  private static func finishPrefetch(_ key: String, serial: UInt64) {
     prefetchLock.lock()
-    if prefetchTasks[url]?.serial == serial { prefetchTasks.removeValue(forKey: url) }
+    if prefetchTasks[key]?.serial == serial { prefetchTasks.removeValue(forKey: key) }
     prefetchLock.unlock()
   }
 
@@ -1059,6 +1094,8 @@ struct CachedImage: View {
   /// The `urlString` that `uiImage` was loaded for, so a URL change drops the previous bitmap
   /// instead of showing it under the new URL until the new load lands.
   @State private var loadedUrl: String? = nil
+  /// The app this view belongs to (`ImageCache.source(for:scope:)`), for as long as it lives.
+  @State private var imageScope = NativeAssetSessions.activeScope
   @State private var fullResImage: PlatformImage? = nil
   @State private var loadFailed = false
   @State private var isZoomed = false
@@ -1074,19 +1111,22 @@ struct CachedImage: View {
     for url: String,
     loaded: PlatformImage?,
     loadedUrl: String?,
-    hasPostProcess: Bool = false
+    hasPostProcess: Bool = false,
+    scope: UInt64? = nil
   ) -> PlatformImage? {
     if let loaded, loadedUrl == url { return loaded }
     if hasPostProcess { return nil }
     guard !url.isEmpty, !url.hasPrefix("asset://") else { return nil }
-    return ImageCache.memoryCache.object(forKey: url as NSString)
+    return ImageCache.memoryCache.object(
+      forKey: ImageCache.cacheKey(for: url, scope: scope) as NSString)
   }
 
   var body: some View {
     let hasPostProcess =
       PlatformAdapters.shared.imagePostProcessor != nil && !postProcessProps.isEmpty
     let displayImage = Self.synchronousImage(
-      for: urlString, loaded: uiImage, loadedUrl: loadedUrl, hasPostProcess: hasPostProcess)
+      for: urlString, loaded: uiImage, loadedUrl: loadedUrl, hasPostProcess: hasPostProcess,
+      scope: imageScope)
     Group {
       if let uiImage = displayImage {
         let baseImg = Image(aetherPlatformImage: uiImage)
@@ -1164,7 +1204,7 @@ struct CachedImage: View {
       }
       .task {
         guard fullResImage == nil, let fullUrl = fullResUrl, !fullUrl.isEmpty,
-          let url = RuntimeEnv.shared.resolve(fullUrl)
+          let url = ImageCache.source(for: fullUrl, scope: imageScope).resolved
         else { return }
         if let image = await Self.fetchImage(url: url) {
           fullResImage = image
@@ -1240,7 +1280,7 @@ struct CachedImage: View {
     }
 
     if ImageCache.isHostSource(requested) {
-      let resolved = await ImageCache.loadHostSource(requested)
+      let resolved = await ImageCache.loadHostSource(requested, scope: imageScope)
       if Task.isCancelled { return nil }
       if let image = resolved {
         return image
@@ -1262,7 +1302,8 @@ struct CachedImage: View {
       return resolved
     }
 
-    let cacheKey = requested as NSString
+    let (key, resolvedURL) = ImageCache.source(for: requested, scope: imageScope)
+    let cacheKey = key as NSString
     if let cachedImage = ImageCache.memoryCache.object(forKey: cacheKey) {
       return cachedImage
     }
@@ -1270,7 +1311,7 @@ struct CachedImage: View {
     // Relative paths (`/images/hero.png`, `/images/aetherux_logo_black.svg`) staged into the app
     // bundle resolve locally first when running in the host app, falling back to disk cache and the
     // remote server if the asset is not bundled.
-    if requested.hasPrefix("/"), RuntimeEnv.shared.sessionURLSession == nil {
+    if requested.hasPrefix("/"), ImageCache.isHostKey(key) {
       let bundled = await runDetachedImageLoad {
         ImageCache.loadBundledRelativeImage(url: requested)
       }
@@ -1290,7 +1331,7 @@ struct CachedImage: View {
     }
 
     let diskImage = await runDetachedImageLoad {
-      ImageCache.loadFromDisk(url: requested)
+      ImageCache.loadFromDisk(url: key)
     }
     if Task.isCancelled { return nil }
     if let image = diskImage {
@@ -1299,11 +1340,11 @@ struct CachedImage: View {
       return image
     }
 
-    guard let url = RuntimeEnv.shared.resolve(requested) else {
+    guard let resolvedURL else {
       return nil
     }
     return await Self.fetchImage(
-      url: url, persistAs: requested,
+      url: resolvedURL, persistAs: key,
       priority: ImageFetchPriority.downloadPriority(fetchOptions.fetchPriority, lazy: loadsLazily),
       options: fetchOptions)
   }

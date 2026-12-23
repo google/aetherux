@@ -101,6 +101,8 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
     var layoutCache: LayoutCache?
     private var loaded: [String: FlatLoadedImage] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
+    /// The app this view shows (`ImageCache.source(for:scope:)`), since its images started loading.
+    private var imageScope = NativeAssetSessions.activeScope
 
     init(host: UIView) {
       self.host = host
@@ -127,12 +129,15 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
 
     private func start(_ url: String) {
       if loaded[url] != nil || tasks[url] != nil { return }
-      if let cached = ImageCache.memoryCache.object(forKey: url as NSString) {
+      if let cached = ImageCache.memoryCache.object(
+        forKey: ImageCache.cacheKey(for: url, scope: imageScope) as NSString)
+      {
         loaded[url] = FlatLoadedImage(uiImage: cached)
         return
       }
+      let scope = imageScope
       tasks[url] = Task { @MainActor [weak self] in
-        let image = await Self.resolveImage(url: url)
+        let image = await Self.resolveImage(url: url, scope: scope)
         guard !Task.isCancelled, let self else { return }
         self.tasks.removeValue(forKey: url)
         if let image {
@@ -142,9 +147,10 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
       }
     }
 
-    private static func resolveImage(url: String) async -> UIImage? {
+    private static func resolveImage(url: String, scope: UInt64) async -> UIImage? {
+      let (key, resolved) = ImageCache.source(for: url, scope: scope)
       if ImageCache.isHostSource(url) {
-        if let img = await ImageCache.loadHostSource(url) {
+        if let img = await ImageCache.loadHostSource(url, scope: scope) {
           return img
         }
         if !url.hasPrefix("http://"), !url.hasPrefix("https://"), !url.hasPrefix("/") {
@@ -159,7 +165,7 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
         }.value
         if let img {
           ImageCache.memoryCache.setObject(
-            img, forKey: url as NSString, cost: ImageCache.pixelCost(for: img))
+            img, forKey: key as NSString, cost: ImageCache.pixelCost(for: img))
         }
         return img
       }
@@ -171,35 +177,37 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
         }.value
         if let img {
           ImageCache.memoryCache.setObject(
-            img, forKey: url as NSString, cost: ImageCache.pixelCost(for: img))
+            img, forKey: key as NSString, cost: ImageCache.pixelCost(for: img))
         }
         return img
       }
-      if url.hasPrefix("/"), RuntimeEnv.shared.sessionURLSession == nil {
+      if url.hasPrefix("/"), ImageCache.isHostKey(key) {
         let bundled = await Task.detached(priority: .userInitiated) {
           ImageCache.loadBundledRelativeImage(url: url)
         }.value
         if let bundled {
           ImageCache.memoryCache.setObject(
-            bundled, forKey: url as NSString, cost: ImageCache.pixelCost(for: bundled))
+            bundled, forKey: key as NSString, cost: ImageCache.pixelCost(for: bundled))
           return bundled
         }
       }
       let diskImage = await Task.detached(priority: .userInitiated) {
-        ImageCache.loadFromDisk(url: url)
+        ImageCache.loadFromDisk(url: key)
       }.value
       if let diskImage {
         ImageCache.memoryCache.setObject(
-          diskImage, forKey: url as NSString, cost: ImageCache.pixelCost(for: diskImage))
+          diskImage, forKey: key as NSString, cost: ImageCache.pixelCost(for: diskImage))
         return diskImage
       }
-      guard let resolved = RuntimeEnv.shared.resolve(url) else { return nil }
-      return await CachedImage.fetchImage(url: resolved, persistAs: url)
+      guard let resolved else { return nil }
+      return await CachedImage.fetchImage(url: resolved, persistAs: key)
     }
 
     func image(url: String) -> FlatLoadedImage? {
       if let hit = loaded[url] { return hit }
-      if let cached = ImageCache.memoryCache.object(forKey: url as NSString) {
+      if let cached = ImageCache.memoryCache.object(
+        forKey: ImageCache.cacheKey(for: url, scope: imageScope) as NSString)
+      {
         let wrapped = FlatLoadedImage(uiImage: cached)
         loaded[url] = wrapped
         return wrapped

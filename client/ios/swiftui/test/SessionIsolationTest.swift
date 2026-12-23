@@ -232,6 +232,106 @@ final class SessionIsolationTest: XCTestCase {
     XCTAssertEqual(recorded.values.count, countBeforeInvalidate)
   }
 
+  // MARK: - Images
+
+  /// `/images/logo.png` is the host's file outside a session and the session's inside one: neither
+  /// is served the other's bitmap from memory or disk, and nothing of the session's is left once
+  /// it closes.
+  func testCachedImageIsServedOnlyToTheAppItCameFrom() async throws {
+    let env = RuntimeEnv.shared
+    let savedBase = env.baseURL
+    let savedMemory = ImageCache.memoryCacheOverride
+    let savedFolder = ImageCache.cacheFolderOverride
+    let savedDownloads = ImageCache.sessionOverride
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "session_images_\(UUID().uuidString)", isDirectory: true)
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockURLProtocol.self]
+    let mock = URLSession(configuration: config)
+    let png = try XCTUnwrap(
+      Data(
+        base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+      ))
+    let fetched = RecordedURLs()
+    MockURLProtocol.requestHandler = { request in
+      guard let url = request.url, url.path == "/images/iso_logo.png" else {
+        throw URLError(.cancelled)
+      }
+      fetched.append(url.absoluteString)
+      let response = HTTPURLResponse(
+        url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/png"])!
+      return (response, png)
+    }
+    ImageCache.memoryCacheOverride = DeterministicImageMemoryCache()
+    ImageCache.cacheFolderOverride = folder
+    ImageCache.sessionOverride = mock
+    env.baseURL = Self.host
+    defer {
+      ImageCache.cancelPrefetch()
+      MockURLProtocol.requestHandler = nil
+      ImageCache.memoryCacheOverride = savedMemory
+      ImageCache.cacheFolderOverride = savedFolder
+      ImageCache.sessionOverride = savedDownloads
+      mock.invalidateAndCancel()
+      env.baseURL = savedBase
+      NativeAssetSessions.end()
+      try? FileManager.default.removeItem(at: folder)
+    }
+
+    let url = "/images/iso_logo.png"
+    func shown(scope: UInt64? = nil) -> PlatformImage? {
+      CachedImage.synchronousImage(for: url, loaded: nil, loadedUrl: nil, scope: scope)
+    }
+    let hostImage = try XCTUnwrap(ImageCache.decodeImage(from: png))
+    ImageCache.memoryCache.setObject(hostImage, forKey: ImageCache.cacheKey(for: url) as NSString)
+    XCTAssertTrue(ImageCache.storeToDisk(url: ImageCache.cacheKey(for: url), data: png))
+    XCTAssertTrue(shown() === hostImage)
+
+    // A session opens: its own server's file, not the host's from memory or disk.
+    let scope = NativeAssetSessions.begin()
+    XCTAssertNotEqual(scope, 0)
+    // Before the base URL moves, the host's file is still the host's.
+    XCTAssertEqual(
+      ImageCache.source(for: url, scope: 0).resolved?.absoluteString,
+      "https://host.example/images/iso_logo.png")
+    env.baseURL = Self.session
+    let sessionKey = ImageCache.cacheKey(for: url)
+    XCTAssertNil(shown())
+    XCTAssertNil(ImageCache.loadFromDisk(url: sessionKey))
+    XCTAssertEqual(ImageCache.prefetch(urls: [url]), 1)
+    let deadline = Date().addingTimeInterval(5)
+    while shown() == nil, Date() < deadline {
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    let sessionImage = try XCTUnwrap(shown())
+    XCTAssertFalse(sessionImage === hostImage)
+    XCTAssertEqual(fetched.values, ["http://session.invalid:8080/images/iso_logo.png"])
+    // Disk writes run in the background; the session's never start one.
+    try await Task.sleep(nanoseconds: 100_000_000)
+    XCTAssertEqual(
+      Set(try FileManager.default.contentsOfDirectory(atPath: folder.path)),
+      [ImageCache.hashUrl(url), "\(ImageCache.hashUrl(url)).meta"])
+
+    // The host's views stay mounted under the session, and keep the host's files and server.
+    XCTAssertTrue(shown(scope: 0) === hostImage)
+    let hostSource = ImageCache.source(for: url, scope: 0)
+    XCTAssertEqual(hostSource.key, url)
+    XCTAssertEqual(
+      hostSource.resolved?.absoluteString, "https://host.example/images/iso_logo.png")
+
+    // It closes: the host's image is as it was, and the session's is nobody's.
+    env.baseURL = Self.host
+    XCTAssertTrue(NativeAssetSessions.end())
+    XCTAssertTrue(shown() === hostImage)
+    let next = NativeAssetSessions.begin()
+    env.baseURL = Self.session
+    XCTAssertNotEqual(next, scope)
+    XCTAssertNil(shown(), "another app on the same port starts empty")
+    env.baseURL = Self.host
+    NativeAssetSessions.end()
+    XCTAssertNotNil(ImageCache.loadFromDisk(url: ImageCache.cacheKey(for: url)))
+  }
+
   // MARK: - FlatScreenView
 
   #if canImport(UIKit)
