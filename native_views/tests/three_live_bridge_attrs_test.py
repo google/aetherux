@@ -232,6 +232,7 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     events = self.manifest["events"]
     for ev, attr in [
         ("onSceneLoaded", "ae-on-scene-loaded"),
+        ("onError", "ae-on-error"),
         ("onNavigationChange", "ae-on-navigation-change"),
         ("onBookmarkChange", "ae-on-bookmark-change"),
         ("onLayersChange", "ae-on-layers-change"),

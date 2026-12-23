@@ -418,6 +418,35 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     });
   });
 
+  it('emits onError once for three-error and loadfailure events', async () => {
+    const {win} = await boot(
+      `<ae-three-live id="tl" ae-on-error="h_err" ${DEFAULTS}></ae-three-live>`,
+    );
+    const events: Array<{hash: string; payload: any}> = [];
+    (win as any).Aether = {
+      executeAction: (hash: string, _node: any, payload: any) => events.push({hash, payload}),
+    };
+    const el = win.document.querySelector('three-live')!;
+    el.dispatchEvent(new win.CustomEvent('error', {detail: {error: new Error('dup')}}));
+    el.dispatchEvent(
+      new win.CustomEvent('three-error', {detail: {message: 'ReferenceError: x', stage: 'script'}}),
+    );
+    el.dispatchEvent(
+      new win.CustomEvent('error', {
+        detail: {type: 'loadfailure', sourceError: new Error('404 Not Found')},
+      }),
+    );
+    expect(events.length).toBe(2);
+    expect(events[0]).toEqual({
+      hash: 'h_err',
+      payload: {type: 'error', message: 'ReferenceError: x', stage: 'script'},
+    });
+    expect(events[1]).toEqual({
+      hash: 'h_err',
+      payload: {type: 'error', message: '404 Not Found', stage: 'load'},
+    });
+  });
+
   it('lazy-loads Studio plugins, keeps hover-ring="false", clears layers with "", and handles triggers', async () => {
     const {win, loadedScripts} = await boot(
       `<ae-three-live id="tl" navigation="orbit" hover-ring="true" collision="auto" ` +

@@ -821,6 +821,23 @@ function wireEvents(node) {
       applyHiddenMeshes(node, pendingHidden);
     }
   });
+  on('three-error', (d) => {
+    const msg = d.message || (d.error && d.error.message) || 'Scene error';
+    dispatch(node, 'error', {
+      message: clip(msg),
+      stage: clip(d.stage || 'script'),
+    });
+  });
+  on('error', (d) => {
+    if (!d || d.type !== 'loadfailure') return;
+    const msg =
+        (d.sourceError && d.sourceError.message) || d.message ||
+        'Failed to load scene';
+    dispatch(node, 'error', {
+      message: clip(msg),
+      stage: 'load',
+    });
+  });
   on('meshclick', (d) => {
     const hp = Array.isArray(d.hitPoint) ? d.hitPoint : [];
     const hn = Array.isArray(d.normal) ? d.normal : [];
@@ -1310,6 +1327,12 @@ function forwardReactiveProps(node) {
         const capsSpec = node.getAttribute('capabilities') || 'none';
         if (!hasCap(capsSpec, 'scripts')) {
           node.removeAttribute('allow-client-scripts');
+          if (nextCode) {
+            dispatch(node, 'error', {
+              message: 'Capability scripts required for code',
+              stage: 'script',
+            });
+          }
           continue;
         }
         if (nextCode && typeof node.executeScript === 'function') {

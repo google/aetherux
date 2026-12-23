@@ -123,6 +123,7 @@ fun ThreeLive(
   onBookmarkChange: (() -> Unit)? = null,
   onCameraChange: (() -> Unit)? = null,
   onEditResult: (() -> Unit)? = null,
+  onError: (() -> Unit)? = null,
   onGesture: (() -> Unit)? = null,
   onHandlesChange: (() -> Unit)? = null,
   onHoldToAsk: (() -> Unit)? = null,

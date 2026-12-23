@@ -717,14 +717,27 @@ private fun ThreeLiveRendererViewport(
   LaunchedEffect(config, tlCaps) { runtime.configure(config, tlCaps) }
   LaunchedEffect(renderer, config.code, config.sceneUrl, tlCaps) {
     runtime.clear(renderer)
+    var loadError: Pair<String, String>? = null
     val bytes =
       try {
         withContext(Dispatchers.IO) { loadGlbBytes(config, tlCaps, context) }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
+        val stage = if (config.code.isNotEmpty()) "script" else "load"
+        loadError = (e.message?.takeIf { it.isNotBlank() } ?: "Failed to load scene") to stage
         null
       }
+    val err = loadError
+    if (err != null) {
+      runtime.dispatchError(err.first, err.second)
+    } else if (bytes == null && (config.code.isNotEmpty() || config.sceneUrl.isNotEmpty())) {
+      val stage = if (config.code.isNotEmpty()) "script" else "load"
+      val msg =
+        if (config.code.isNotEmpty()) "Capability scripts required for code"
+        else "Failed to load scene"
+      runtime.dispatchError(msg, stage)
+    }
     runtime.attach(renderer, bytes, isInlineARActive && tlCaps.camera, tlCaps)
   }
   LaunchedEffect(config.detections) { runtime.setDetections(config.detections) }
@@ -1113,7 +1126,8 @@ private class ViewRuntime(
       // Like web, detections are located again for every loaded scene.
       scheduleDetections()
     } catch (e: IllegalArgumentException) {
-      // Not a valid GLB: keep showing the fallback.
+      // Not a valid GLB: report error and keep showing the fallback.
+      dispatchError(e.message?.takeIf { it.isNotBlank() } ?: "Invalid GLB scene", "load")
     }
   }
 
@@ -1926,6 +1940,15 @@ private class ViewRuntime(
     } catch (_: Exception) {
       ""
     }
+  }
+
+  fun dispatchError(message: String, stage: String) {
+    scopeRef()
+      .dispatch(
+        "onError",
+        "message" to clip(message.ifBlank { "Failed to load scene" }),
+        "stage" to clip(stage.ifBlank { "load" }),
+      )
   }
 
   private fun dispatchSceneLoaded(meta: ThreeLiveSceneMetadata) {
