@@ -310,6 +310,7 @@ export interface ThreeLiveProps {
     layerNamesJson: string;
     meshCount: number;
     triCount: number;
+    cameraTarget?: string;
   }) => void;
   /** `mesh` is the glTF mesh name (node name when unnamed); `hitX/Y/Z` are world-space hit meters and `hitNX/Y/Z` are the unit hit normal when available (else `0`). */
   onMeshClick?: (event: {
@@ -357,6 +358,8 @@ export interface ThreeLiveProps {
     phi: number;
     distance: number;
     zoom: number;
+    target?: string;
+    pitchDeg?: number;
   }) => void;
   /** Fired when a `KHR_materials_variants` material variant is applied (`variantName` is `""` for default). */
   onVariantApplied?: (event: {variantName: string}) => void;
