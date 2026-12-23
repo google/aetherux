@@ -572,14 +572,15 @@ object MediaSessions {
   /** The cached artwork, or null after starting its download (which refreshes the session). */
   private fun artworkBitmap(owner: String, url: String): Bitmap? {
     if (!(url.startsWith("https://") || url.startsWith("http://"))) return null
-    bitmapCache[ImageCache.cacheKey(url)]?.let {
+    val key = ImageCache.cacheKey(url)
+    bitmapCache[key]?.let {
       return it
     }
-    artworkCache[url]?.let {
+    artworkCache[key]?.let {
       return it
     }
-    if (Build.FINGERPRINT == "robolectric" || artworkFor == url) return null
-    artworkFor = url
+    if (Build.FINGERPRINT == "robolectric" || artworkFor == key) return null
+    artworkFor = key
     artworkExecutor.execute {
       val bmp =
         try {
@@ -604,7 +605,7 @@ object MediaSessions {
         }
       main.post {
         if (bmp != null) {
-          artworkCache[url] = bmp
+          artworkCache[key] = bmp
           while (artworkCache.size > 8) artworkCache.remove(artworkCache.keys.first())
           if (arbiter.owner == owner) refreshPlatformSession()
         }

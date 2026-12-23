@@ -369,6 +369,10 @@ object ImageCache {
    * Mirrors iOS `ImageCache.source(for:scope:)`.
    */
   internal fun source(url: String, scope: Long? = null): Pair<String, String?> {
+    // Checked first: composition asks for every image's key, and only these name a server.
+    val isNetwork =
+      url.startsWith("/") || url.startsWith("http://") || url.startsWith("https://")
+    if (!isNetwork) return url to null
     while (true) {
       val active = LayoutCache.activeSession
       val owner = scope ?: active.scope
@@ -376,9 +380,7 @@ object ImageCache {
       val resolved = RuntimeEnv.resolve(url, hostBase)
       // The base URL follows the scope, so a session that opened meanwhile may have moved it.
       if (LayoutCache.activeSession.scope != active.scope) continue
-      val isNetwork =
-        url.startsWith("/") || url.startsWith("http://") || url.startsWith("https://")
-      if (owner == 0L || !isNetwork) return url to resolved
+      if (owner == 0L) return url to resolved
       return "$SESSION_KEY_PREFIX$owner:${resolved ?: url}" to resolved
     }
   }
@@ -444,10 +446,11 @@ object ImageCache {
         // point for a cancellation to land on, and the `catch (_: Exception)`
         // would swallow it if it were raised inside.
         ensureActive()
-        // This fills the disk cache only, which a session's images don't use.
-        if (isSessionKey(cacheKey(url))) continue
         try {
           val resolvedUrl = RuntimeEnv.resolve(url, baseUrl) ?: continue
+          // This fills the disk cache only, which a session's images don't use. Checked after the
+          // URL is resolved, since the base URL moves only while a session is open.
+          if (LayoutCache.activeSession.scope != 0L) continue
           val urlHash = hashUrl(url)
           val cacheDir = File(context.cacheDir, "aether_image_cache")
           if (!cacheDir.exists()) cacheDir.mkdirs()
