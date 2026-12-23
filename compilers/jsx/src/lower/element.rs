@@ -199,10 +199,18 @@ pub(super) fn attr_value_to_str<'a>(val: Option<&JSXAttributeValue<'a>>) -> Opti
             JSXExpression::StringLiteral(s) => Some(Cow::Borrowed(s.value.as_str())),
             JSXExpression::NumericLiteral(n) => Some(number_text(n)),
             JSXExpression::BooleanLiteral(b) => Some(bool_text(b.value)),
-            _ => None,
+            other => other.as_expression().and_then(signed_number_text),
         },
         _ => None,
     }
+}
+
+/// The text of a signed numeric literal (`-4`, `+4`): a unary expression to
+/// the parser, a number to the author. `-0` is `0`, as it prints.
+pub(super) fn signed_number_text(expr: &Expression<'_>) -> Option<Cow<'static, str>> {
+    let Expression::UnaryExpression(_) = expr.get_inner_expression() else { return None };
+    let n = literal_json(expr)?.as_f64()?;
+    Some(Cow::Owned(if n == 0.0 { 0.0 } else { n }.to_string()))
 }
 
 /// `true` or `false`, as a boolean renders in text.

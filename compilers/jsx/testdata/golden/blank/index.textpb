@@ -14,22 +14,15 @@ root {
       id: "n_FGGPve"
       type: NODE_TYPE_TEXT
       text_value: "Welcome to {{APP_NAME}}! 🚀"
-      component_props {
-        key: "color"
-        value {
-          string_value: "var(--color-text)"
-        }
-      }
-      component_props {
-        key: "fontSize"
-        value {
-          string_value: "28px"
-        }
-      }
-      component_props {
-        key: "fontWeight"
-        value {
-          string_value: "700"
+      layout_style {
+        text_style {
+          font_size {
+            dp: 28.0
+          }
+          font_weight: 700
+          color {
+            token_key: "color-text"
+          }
         }
       }
     }
@@ -37,23 +30,20 @@ root {
       id: "n_jwo5zH"
       type: NODE_TYPE_TEXT
       text_value: "Your clean, cross-platform Aether application is ready."
-      component_props {
-        key: "color"
-        value {
-          string_value: "var(--color-text-muted)"
-        }
-      }
-      component_props {
-        key: "fontSize"
-        value {
-          string_value: "16px"
+      layout_style {
+        text_style {
+          font_size {
+            dp: 16.0
+          }
+          color {
+            token_key: "color-text-muted"
+          }
         }
       }
     }
-    component_props {
-      key: "gap"
-      value {
-        string_value: "8px"
+    layout_style {
+      gap {
+        dp: 8.0
       }
     }
   }
@@ -90,22 +80,15 @@ root {
         }
         field: BINDING_FIELD_VALUE
       }
-      component_props {
-        key: "color"
-        value {
-          string_value: "var(--color-text)"
-        }
-      }
-      component_props {
-        key: "fontSize"
-        value {
-          string_value: "18px"
-        }
-      }
-      component_props {
-        key: "fontWeight"
-        value {
-          string_value: "600"
+      layout_style {
+        text_style {
+          font_size {
+            dp: 18.0
+          }
+          font_weight: 600
+          color {
+            token_key: "color-text"
+          }
         }
       }
     }
@@ -113,48 +96,62 @@ root {
       id: "n_f1tRN6"
       type: NODE_TYPE_TEXT
       text_value: "Role: Developer"
-      component_props {
-        key: "color"
-        value {
-          string_value: "var(--color-text-muted)"
+      layout_style {
+        text_style {
+          font_size {
+            dp: 14.0
+          }
+          color {
+            token_key: "color-text-muted"
+          }
         }
       }
-      component_props {
-        key: "fontSize"
-        value {
-          string_value: "14px"
+    }
+    lfh: "lfh_9GCBbFrDTc3"
+    layout_style {
+      gap {
+        dp: 8.0
+      }
+      padding {
+        top {
+          dp: 16.0
+        }
+        bottom {
+          dp: 16.0
+        }
+        left {
+          dp: 16.0
+        }
+        right {
+          dp: 16.0
         }
       }
-    }
-    lfh: "lfh_gFsG42VXcYZ"
-    component_props {
-      key: "background"
-      value {
-        string_value: "var(--color-surface)"
+      background_color {
+        token_key: "color-surface"
       }
-    }
-    component_props {
-      key: "border"
-      value {
-        string_value: "1px solid var(--color-border)"
+      border {
+        width: 1.0
+        style: BORDER_STYLE_SOLID
+        color {
+          token_key: "color-border"
+        }
+        width_dim {
+          dp: 1.0
+        }
       }
-    }
-    component_props {
-      key: "borderRadius"
-      value {
-        string_value: "12px"
-      }
-    }
-    component_props {
-      key: "gap"
-      value {
-        string_value: "8px"
-      }
-    }
-    component_props {
-      key: "padding"
-      value {
-        string_value: "16px"
+      radius {
+        top_left {
+          dp: 12.0
+        }
+        top_right {
+          dp: 12.0
+        }
+        bottom_left {
+          dp: 12.0
+        }
+        bottom_right {
+          dp: 12.0
+        }
       }
     }
   }
@@ -164,16 +161,12 @@ root {
       id: "n_flIeMy"
       type: NODE_TYPE_TEXT
       text_value: "Interactive State Demo"
-      component_props {
-        key: "fontSize"
-        value {
-          string_value: "16px"
-        }
-      }
-      component_props {
-        key: "fontWeight"
-        value {
-          string_value: "600"
+      layout_style {
+        text_style {
+          font_size {
+            dp: 16.0
+          }
+          font_weight: 600
         }
       }
     }
@@ -198,16 +191,14 @@ root {
         }
         field: BINDING_FIELD_VALUE
       }
-      component_props {
-        key: "color"
-        value {
-          string_value: "var(--color-text-muted)"
-        }
-      }
-      component_props {
-        key: "fontSize"
-        value {
-          string_value: "14px"
+      layout_style {
+        text_style {
+          font_size {
+            dp: 14.0
+          }
+          color {
+            token_key: "color-text-muted"
+          }
         }
       }
     }
@@ -264,13 +255,10 @@ root {
         }
         form_field_name: "back"
       }
-      component_props {
-        key: "gap"
-        value {
-          string_value: "8px"
-        }
-      }
       layout_style {
+        gap {
+          dp: 8.0
+        }
         direction: STACK_DIRECTION_HORIZONTAL
       }
     }
@@ -309,28 +297,42 @@ root {
           }
         }
         a11y_role: "button"
-        component_props {
-          key: "background"
-          value {
-            string_value: "var(--color-primary)"
+        layout_style {
+          padding {
+            top {
+              dp: 10.0
+            }
+            bottom {
+              dp: 10.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
           }
-        }
-        component_props {
-          key: "borderRadius"
-          value {
-            string_value: "8px"
+          background_color {
+            token_key: "color-primary"
           }
-        }
-        component_props {
-          key: "color"
-          value {
-            string_value: "#FFFFFF"
+          radius {
+            top_left {
+              dp: 8.0
+            }
+            top_right {
+              dp: 8.0
+            }
+            bottom_left {
+              dp: 8.0
+            }
+            bottom_right {
+              dp: 8.0
+            }
           }
-        }
-        component_props {
-          key: "padding"
-          value {
-            string_value: "10px 16px"
+          text_style {
+            color {
+              argb: 4294967295
+            }
           }
         }
       }
@@ -354,75 +356,106 @@ root {
           }
         }
         a11y_role: "button"
-        component_props {
-          key: "background"
-          value {
-            string_value: "var(--color-surface)"
+        layout_style {
+          padding {
+            top {
+              dp: 10.0
+            }
+            bottom {
+              dp: 10.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
           }
-        }
-        component_props {
-          key: "border"
-          value {
-            string_value: "1px solid var(--color-border)"
+          background_color {
+            token_key: "color-surface"
           }
-        }
-        component_props {
-          key: "borderRadius"
-          value {
-            string_value: "8px"
+          border {
+            width: 1.0
+            style: BORDER_STYLE_SOLID
+            color {
+              token_key: "color-border"
+            }
+            width_dim {
+              dp: 1.0
+            }
           }
-        }
-        component_props {
-          key: "color"
-          value {
-            string_value: "var(--color-text)"
+          radius {
+            top_left {
+              dp: 8.0
+            }
+            top_right {
+              dp: 8.0
+            }
+            bottom_left {
+              dp: 8.0
+            }
+            bottom_right {
+              dp: 8.0
+            }
           }
-        }
-        component_props {
-          key: "padding"
-          value {
-            string_value: "10px 16px"
+          text_style {
+            color {
+              token_key: "color-text"
+            }
           }
-        }
-      }
-      component_props {
-        key: "gap"
-        value {
-          string_value: "12px"
         }
       }
       layout_style {
+        gap {
+          dp: 12.0
+        }
         direction: STACK_DIRECTION_HORIZONTAL
       }
     }
-    component_props {
-      key: "background"
-      value {
-        string_value: "var(--color-surface)"
+    layout_style {
+      gap {
+        dp: 16.0
       }
-    }
-    component_props {
-      key: "border"
-      value {
-        string_value: "1px solid var(--color-border)"
+      padding {
+        top {
+          dp: 20.0
+        }
+        bottom {
+          dp: 20.0
+        }
+        left {
+          dp: 20.0
+        }
+        right {
+          dp: 20.0
+        }
       }
-    }
-    component_props {
-      key: "borderRadius"
-      value {
-        string_value: "12px"
+      background_color {
+        token_key: "color-surface"
       }
-    }
-    component_props {
-      key: "gap"
-      value {
-        string_value: "16px"
+      border {
+        width: 1.0
+        style: BORDER_STYLE_SOLID
+        color {
+          token_key: "color-border"
+        }
+        width_dim {
+          dp: 1.0
+        }
       }
-    }
-    component_props {
-      key: "padding"
-      value {
-        string_value: "20px"
+      radius {
+        top_left {
+          dp: 12.0
+        }
+        top_right {
+          dp: 12.0
+        }
+        bottom_left {
+          dp: 12.0
+        }
+        bottom_right {
+          dp: 12.0
+        }
       }
     }
   }
@@ -443,28 +476,29 @@ root {
       }
     }
   }
-  component_props {
-    key: "background"
-    value {
-      string_value: "var(--color-background)"
+  layout_style {
+    min_height {
+      vh: 1.0
     }
-  }
-  component_props {
-    key: "gap"
-    value {
-      string_value: "24px"
+    gap {
+      dp: 24.0
     }
-  }
-  component_props {
-    key: "minHeight"
-    value {
-      string_value: "100vh"
+    padding {
+      top {
+        dp: 32.0
+      }
+      bottom {
+        dp: 32.0
+      }
+      left {
+        dp: 32.0
+      }
+      right {
+        dp: 32.0
+      }
     }
-  }
-  component_props {
-    key: "padding"
-    value {
-      string_value: "32px"
+    background_color {
+      token_key: "color-background"
     }
   }
 }

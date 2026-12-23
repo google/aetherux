@@ -1160,10 +1160,10 @@ internal fun ComponentRegistry.registerFormComponents() {
     val vp = env?.vp ?: LocalViewportHandle.current
     val stateKey = node.inputStateKeyStr(vp) ?: ""
     val isDisabled = node.disabledVal(vp)
-    val minVal = node.minNumberVal(vp)?.toFloat() ?: 0f
     // Web parity (<input type="range">): max defaults to 100 and step to 1 when unset; an
     // explicit `value_step` of 0 means `step="any"` (continuous).
-    val maxVal = node.maxNumberVal(vp)?.toFloat() ?: 100f
+    val (minVal, maxVal) =
+      sanitizeNumericRange(node.minNumberVal(vp)?.toFloat(), node.maxNumberVal(vp)?.toFloat())
     val explicitStep = node.stepVal(vp)?.toFloat()
     val stepVal = explicitStep ?: 1f
     val currentVal =
@@ -2140,6 +2140,18 @@ internal fun ComponentRegistry.registerFormComponents() {
   }
 
   register("DATE_PICKER", datePickerBuilder)
+}
+
+/**
+ * A slider's authored bounds, 0 to 100 when unset: an inverted range is swapped and an empty one
+ * widened by one, because Material refuses both. The iOS runtime's `sanitizeNumericRange`.
+ */
+internal fun sanitizeNumericRange(min: Float?, max: Float?): Pair<Float, Float> {
+  val a = min?.takeIf { it.isFinite() } ?: 0f
+  val b = max?.takeIf { it.isFinite() } ?: 100f
+  val lo = minOf(a, b)
+  val hi = maxOf(a, b)
+  return lo to (if (hi > lo) hi else lo + 1f)
 }
 
 private fun isControlCssSized(node: UpbNode, vp: Long, viewportState: AetherHostState): Boolean {

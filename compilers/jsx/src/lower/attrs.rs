@@ -1031,6 +1031,10 @@ impl<'a> Lowerer<'a> {
                     match expr {
                         Expression::StringLiteral(s) => opt.set_label(s.value.as_str()),
                         Expression::NumericLiteral(n) => opt.set_label(&*number_text(n)),
+                        Expression::UnaryExpression(_) => match signed_number_text(expr) {
+                            Some(n) => opt.set_label(&*n),
+                            None => continue,
+                        },
                         Expression::Identifier(ident) => opt.set_label(ident.name.as_str()),
                         Expression::ObjectExpression(obj) => {
                             for prop in obj.properties.iter() {
@@ -1597,15 +1601,15 @@ impl<'a> Lowerer<'a> {
                     if let Some(expr) = c.expression.as_expression() {
                         self.extract_static_expr_value(expr)
                             .or_else(|| {
-                                if self.binds_signed_number(node.as_view(), canonical_name) {
+                                if self.binds_number(node.as_view(), canonical_name) {
                                     return None;
                                 }
-                                self.static_signed_number(expr, self.scope.view)
+                                self.static_number(expr, self.scope.view)
                                     .map(|n| Cow::Owned(n.to_string()))
                             })
                             .or_else(|| {
                                 // A gesture attribute also takes the other literals
-                                // `literal_json` reads (`45 as number`).
+                                // `literal_json` reads.
                                 aether_style_kv::gesture::is_gesture_attr(canonical_name)
                                     .then(|| literal_json(expr.without_parentheses()))
                                     .flatten()
@@ -1841,15 +1845,33 @@ impl<'a> Lowerer<'a> {
                 || super::styles::quad_edge_style_keys(name).is_some())
     }
 
-    /// Whether a signed number (`-8`) given to `name` on `node` stays a
-    /// binding, because the attribute has no static home that renders: a
-    /// style property (`marginTop`), a `<Text text>`, a slider's `value`, or
-    /// a component's own prop. The binding carries the number to every client.
-    fn binds_signed_number(&self, node: UINodeView<'_>, name: &str) -> bool {
+    /// Whether a static attribute `name` with no typed home on `node` is a
+    /// style property ([`Self::binds_style_field`], or the `flex` shorthand),
+    /// written as the same entry in `style`. Not the names that mean something
+    /// else where they get here: a `direction` its own row did not read as an
+    /// axis, a table's HTML `border`, an SVG root's `opacity` (its own field,
+    /// which a style would apply twice), and an icon's own props.
+    fn is_static_style_attribute(&self, node: UINodeView<'_>, name: &str) -> bool {
+        let names_something_else = match name {
+            "direction" => true,
+            "border" => node.semantic_tag() == SemanticTag::Table,
+            "opacity" => node.r#type() == NodeType::Svg,
+            _ => node.r#type() == NodeType::Icon,
+        };
+        !names_something_else
+            && (self.binds_style_field(node, name)
+                || (name == "flex" && !self.takes_component_props(node)))
+    }
+
+    /// Whether a number that is not a bare literal (`-8`, a module constant)
+    /// given to `name` on `node` stays a binding: a style property
+    /// (`marginTop`) and a component's own prop, which take it either way, and
+    /// a `<Text text>`, which has no static home that renders.
+    fn binds_number(&self, node: UINodeView<'_>, name: &str) -> bool {
         self.takes_component_props(node)
             || self.binds_style_field(node, name)
+            || name == "flex"
             || (name == "text" && node.r#type() == NodeType::Text)
-            || (name == "value" && node.r#type() == NodeType::Slider)
     }
 
     /// `value` is not a value the typed `attribute` takes on this primitive
@@ -2327,6 +2349,10 @@ impl<'a> Lowerer<'a> {
                 let mut ls = node.layout_style_mut();
                 let mut ts = ls.text_style_mut();
                 aether_style_kv::write_color_value(attr.value, || ts.color_mut());
+            }
+            if self.is_static_style_attribute(node.as_view(), attr.name) {
+                self.apply_static_style_attribute(node, attr);
+                return;
             }
             self.report_undeclared_native_view_prop(node, &attr);
             let mut lv = LiteralValue::new();

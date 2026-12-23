@@ -1929,6 +1929,24 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// Applies a style property written as an attribute (`marginTop={8}`), as
+    /// the same entry in a `style` object: the bound form (`marginTop={x}`)
+    /// already is one. A conditional entry for the property in the element's
+    /// `style` still wins, as an override does over any static value.
+    pub(super) fn apply_static_style_attribute(
+        &mut self,
+        node: &mut UINodeMut<'_>,
+        attr: super::attr_table::StaticAttr<'_>,
+    ) {
+        let mut scope = std::mem::take(&mut self.styles.scope);
+        scope.clear();
+        let key: &'a str = self.allocator.alloc_str(attr.name);
+        let span = Span::new(attr.span_start, attr.span_start + attr.name.len() as u32);
+        let value = Cow::Owned(attr.value.to_owned());
+        self.apply_static_style(node, key, value, span, &mut scope);
+        self.styles.scope = scope;
+    }
+
     /// Applies one static style value, retiring a conditional binding this
     /// expression made for the same property earlier (later entries win).
     pub(super) fn apply_static_style(

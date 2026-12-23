@@ -79,7 +79,7 @@ fn style_props_land_in_layout_style_not_in_attribute_maps() {
                             fontSize: 14,
                         }}
                     >
-                        {/* Direct style props that should NOT be parsed as layout styles */}
+                        {/* A style prop is the same entry in `style`, static as bound. */}
                         <Box padding="30px" backgroundColor="#00ff00" id="direct-props-box">
                             <Text>Hello</Text>
                         </Box>
@@ -109,9 +109,10 @@ fn style_props_land_in_layout_style_not_in_attribute_maps() {
     // 2. Child element with direct style props
     let child = root.children().get(0).unwrap();
     assert_eq!(child.id().to_str().unwrap(), "direct-props-box");
-    // direct props go to component_props rather than layout_style
-    assert!(child.component_props().contains_key("padding"));
-    assert!(child.component_props().contains_key("backgroundColor"));
+    assert_eq!(child.layout_style().padding().top().dp(), 30.0);
+    assert_eq!(child.layout_style().padding().left().dp(), 30.0);
+    assert_eq!(child.layout_style().background_color().argb(), 0xFF00FF00);
+    assert!(child.component_props().is_empty());
 }
 
 /// A `StyleSheet.create` block is applied in author order, so overlapping
