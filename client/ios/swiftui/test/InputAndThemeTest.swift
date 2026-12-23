@@ -309,7 +309,7 @@ class InputAndThemeTests: XCTestCase {
     let route = "/iat/prefetch/dedup"
     let body = Data("prefetched-layout".utf8)
     let gate = GatedFetcher()
-    manager.fetch = { request in try await gate.fetch(request, body: body) }
+    manager.fetch = { request, _ in try await gate.fetch(request, body: body) }
 
     manager.prefetch(route: "   ")
     for _ in 0..<5 {
@@ -345,7 +345,7 @@ class InputAndThemeTests: XCTestCase {
     let route = "/iat/prefetch/failing"
     let attempts = GatedFetcher()
     attempts.release()
-    manager.fetch = { request in
+    manager.fetch = { request, _ in
       let attempt = attempts.recordCall()
       let status = attempt == 1 ? 500 : 200
       let response = HTTPURLResponse(

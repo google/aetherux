@@ -75,6 +75,8 @@ struct TapActionModifier: ViewModifier {
   let isEnabled: Bool
   /// Route to prefetch on touch-down; nil when prefetching is off or there is no target.
   let prefetchTarget: String?
+  /// Prefetches `prefetchTarget` for the route showing the node, with that route's trust.
+  let onPrefetch: (String) -> Void
   var hitSlop: EdgeInsets? = nil
   /// The trait VoiceOver announces for the node (`.isButton` for a tap action, `.isLink` for a
   /// link), or nil for a node whose control has accessibility of its own.
@@ -109,7 +111,7 @@ struct TapActionModifier: ViewModifier {
                   if deltaY > 10 || deltaX > 15 {
                     PrefetchManager.shared.cancelPrefetch(route: target)
                   } else if value.translation == .zero {
-                    PrefetchManager.shared.prefetch(route: target)
+                    onPrefetch(target)
                   }
                 }
                 .onEnded { value in

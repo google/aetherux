@@ -39,6 +39,7 @@ import com.google.aetherux.render.SseClient
 import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.TokenResolver
 import com.google.aetherux.render.applySerializedLayout
+import com.google.aetherux.render.bitmapCache
 import com.google.aetherux.render.handleProtoAction
 import com.google.aetherux.render.id
 import com.google.aetherux.render.urlConnectionFactory
@@ -1805,6 +1806,66 @@ class AetherHostServerActionTest : AetherHostTestBase() {
 
     val noStack = RuntimeObserver.buildLogBatch("INFO", "Compose", "hello", null).getEntries(0)
     assertThat(noStack.hasStack()).isFalse()
+  }
+
+  /**
+   * `/images/logo.png` is this app's file outside a developer host's session and the session's
+   * inside one: neither is served the other's bitmap, a later session starts empty, and a session
+   * never fills the disk cache.
+   */
+  @Test
+  fun testCachedImageIsServedOnlyToTheAppItCameFrom() {
+    val context = org.robolectric.RuntimeEnvironment.getApplication()
+    val url = "/images/iso_logo.png"
+    val hostImage =
+      android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+    val sessionImage =
+      android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+    val savedBase = RuntimeEnv.baseUrl
+    val hostKey = ImageCache.cacheKey(url)
+    val hostFile =
+      java.io.File(java.io.File(context.cacheDir, "aether_image_cache"), ImageCache.hashUrl(url))
+    hostFile.delete()
+    var open = false
+    var sessionKey = ""
+    try {
+      assertThat(hostKey).isEqualTo(url)
+      bitmapCache[hostKey] = hostImage
+
+      RuntimeEnv.baseUrl = "http://host.example"
+      assertThat(LayoutCache.beginSessionNativeAssets()).isNotEqualTo(0L)
+      open = true
+      RuntimeEnv.baseUrl = "http://192.168.1.20:3000"
+      sessionKey = ImageCache.cacheKey(url)
+      assertThat(bitmapCache[sessionKey]).isNull()
+      assertThat(sessionKey).endsWith("http://192.168.1.20:3000/images/iso_logo.png")
+      bitmapCache[sessionKey] = sessionImage
+      // The host's screens stay composed under the session, with their own files and server.
+      assertThat(ImageCache.source(url, 0L))
+        .isEqualTo(url to "http://host.example$url")
+      // Sources that name no server are keyed as they are.
+      assertThat(ImageCache.cacheKey("asset://logo")).isEqualTo("asset://logo")
+      ImageCache.prefetchScreenImages(context, listOf(url), baseUrl = "file:///dev")
+      Thread.sleep(200)
+      assertThat(hostFile.exists()).isFalse()
+
+      RuntimeEnv.baseUrl = "http://host.example"
+      LayoutCache.endSessionNativeAssets()
+      open = false
+      assertThat(bitmapCache[ImageCache.cacheKey(url)]).isSameInstanceAs(hostImage)
+
+      // Another app on the same port gets none of the closed session's images.
+      LayoutCache.beginSessionNativeAssets()
+      open = true
+      RuntimeEnv.baseUrl = "http://192.168.1.20:3000"
+      assertThat(ImageCache.cacheKey(url)).isNotEqualTo(sessionKey)
+      assertThat(bitmapCache[ImageCache.cacheKey(url)]).isNull()
+    } finally {
+      if (open) LayoutCache.endSessionNativeAssets()
+      RuntimeEnv.baseUrl = savedBase
+      bitmapCache.remove(hostKey)
+      bitmapCache.remove(sessionKey)
+    }
   }
 
   /** Waits for [file] to appear, then asserts it did. */

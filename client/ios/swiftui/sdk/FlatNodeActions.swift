@@ -572,6 +572,12 @@ internal enum FlatNodeActions {
     }
   #endif
 
+  private static func prefetch(_ route: String, env: FlatActionEnv) {
+    PrefetchManager.shared.prefetch(
+      route: route, trust: env.resolvedTrust,
+      stateStore: env.stateStore)
+  }
+
   /// Starts press-down route warm-up for node `handle`, returning the cancellable route string
   /// (if any) so `cancelPress()` can cancel it when a drag/scroll intercepts the touch.
   static func pressStart(env: FlatActionEnv, vp: Int64, handle: Int64) -> String? {
@@ -587,14 +593,14 @@ internal enum FlatNodeActions {
         let nav = node.linkNavigationVal(vp: vp),
         nav.prefetchesOnPress
       {
-        PrefetchManager.shared.prefetch(route: nav.url)
+        prefetch(nav.url, env: env)
       }
       return nil
     }
     let prefetchStrategy = hasTapOrNav ? node.effectivePrefetchStrategyVal(vp: vp) : .none
     guard prefetchStrategy != .none else { return nil }
     if hasTapOrNav, let attrNav = node.urlStr(vp: vp), !attrNav.isEmpty {
-      PrefetchManager.shared.prefetch(route: attrNav)
+      prefetch(attrNav, env: env)
       return attrNav
     }
     if (flags & RENDER_FLAG_HAS_ACTIONS) != 0,
@@ -602,7 +608,7 @@ internal enum FlatNodeActions {
       let target = typedNavigateTarget(of: protoAct),
       !target.isEmpty
     {
-      PrefetchManager.shared.prefetch(route: target)
+      prefetch(target, env: env)
       return target
     }
     return nil
