@@ -2485,6 +2485,40 @@ describeDom('spa.navigate untrusted-route gate', () => {
           kind: 'route',
           trusted: false,
         });
+
+        // Nor may revalidating it, whose answer refreshes the cache entry but
+        // never the state of the page showing another route.
+        const cache = window.AetherPlugins.route_cache;
+        cache.set('/feed', {
+          route: '/feed',
+          html_content: '<div id="ae-root" ae-route="/feed">old</div>',
+          dynamic_state: {feedOnly: 'old'},
+          is_trusted: false,
+        });
+        Aether.state.pageOnly = 'kept';
+        seenAuthInits.length = 0;
+        Aether.fetch = (async (input: any, init?: any) => {
+          seenAuthInits.push({url: String(input), aetherAuth: init?.aetherAuth});
+          const res = new Response(
+            '<!DOCTYPE html><html><body>' +
+              '<div id="ae-root" ae-route="/feed">new</div>' +
+              '<script id="__AE_STATE__" type="application/json">{"feedOnly":"new"}</script>' +
+              '</body></html>',
+            {status: 200, headers: {'Content-Type': 'text/html'}},
+          );
+          Object.defineProperty(res, 'url', {
+            value: new URL(String(input), window.location.href).href,
+          });
+          return res;
+        }) as any;
+        await Aether.revalidate('/feed');
+        await p.settle();
+        expect(seenAuthInits.map((s: any) => s.aetherAuth)).toEqual([
+          {kind: 'route', trusted: false},
+        ]);
+        expect(cache.get('/feed')?.dynamic_state?.feedOnly).toBe('new');
+        expect(Aether.state.pageOnly).toBe('kept');
+        expect(Aether.state.feedOnly).toBeUndefined();
       } finally {
         Aether.fetch = origAetherFetch;
       }
@@ -2620,6 +2654,69 @@ describeDom('spa.navigate untrusted-route gate', () => {
     } finally {
       window.fetch = origFetch;
       window.open = origOpen;
+    }
+  });
+
+  it('keeps trusted host state isolated when current-route revalidation answers untrusted', async () => {
+    const p = (page = bootGoldenPage('aetherux/dev_menu'));
+    const {window, document, Aether} = p;
+    expect(Aether.isCurrentRouteTrusted()).toBe(true);
+    const rootEl = document.getElementById('ae-root');
+    const currentRoute =
+      rootEl?.getAttribute('ae-route') || window.location.pathname;
+    const sameHtml = rootEl.outerHTML;
+    Aether._liveState['storage.secret'] = 'host-secret';
+    const prevTheme = Aether._liveState['sys.theme'];
+
+    const cache = window.AetherPlugins.route_cache;
+    cache.set(currentRoute, {
+      route: currentRoute,
+      html_content: sameHtml,
+      dynamic_state: {refreshed: 'old'},
+      is_trusted: true,
+    });
+
+    let nextHtml = sameHtml;
+    const origAetherFetch = Aether.fetch;
+    Aether.fetch = (async (input: any) => {
+      const res = new Response(
+        `<!DOCTYPE html><html><body>${nextHtml}` +
+          '<script id="__AE_STATE__" type="application/json">' +
+          '{"refreshed":"new","storage.secret":"poison","sys.theme":"evil","_aetherEvil":true}' +
+          '</script></body></html>',
+        {
+          status: 200,
+          headers: {'Content-Type': 'text/html', 'X-Aether-Trust': '0'},
+        },
+      );
+      Object.defineProperty(res, 'url', {
+        value: new URL(String(input), window.location.href).href,
+      });
+      return res;
+    }) as any;
+    try {
+      // Unchanged HTML: `replaceRouteState(newState, {isTrusted: false})` keeps
+      // host storage intact while sandboxing incoming `storage.*` writes.
+      await Aether.revalidate(currentRoute);
+      await p.settle();
+      expect(Aether._liveState.refreshed).toBe('new');
+      expect(Aether._liveState['storage.secret']).toBe('host-secret');
+      expect(Aether._liveState['sandbox.storage.secret']).toBe('poison');
+      expect(Aether._liveState['sys.theme']).toBe(prevTheme);
+      expect('_aetherEvil' in Aether._liveState).toBeFalse();
+
+      // Changed HTML: live-patching downgrades the route to untrusted and
+      // clears host storage without letting `assignState` re-populate it.
+      nextHtml = `<div id="ae-root" ae-route="${currentRoute}">changed</div>`;
+      await Aether.revalidate(currentRoute);
+      await p.settle();
+      expect(Aether.isCurrentRouteTrusted()).toBe(false);
+      expect('storage.secret' in Aether._liveState).toBeFalse();
+      expect(Aether._liveState['sandbox.storage.secret']).toBe('poison');
+      expect(Aether._liveState['sys.theme']).toBe(prevTheme);
+      expect('_aetherEvil' in Aether._liveState).toBeFalse();
+    } finally {
+      Aether.fetch = origAetherFetch;
     }
   });
 });
