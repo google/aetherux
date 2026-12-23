@@ -1794,7 +1794,9 @@ async function revalidateRouteInBackground(
       {
         headers: extraHeaders,
         enableOfflineFallback: false,
-        aetherAuth: {kind: 'route', trusted: true},
+        // The user's credentials only where the page asking is trusted (§22), as
+        // for a prefetch.
+        aetherAuth: {kind: 'route', trusted: isRuntimeRouteTrusted()},
       },
     );
     if (!verifyRouteResponse(res, ROUTE_DOCUMENT_MEDIA_TYPES)) {
@@ -1828,6 +1830,14 @@ async function revalidateRouteInBackground(
         freshData.html_content !== staleData.html_content,
       );
 
+      // The page may show another route by now (or `Aether.revalidate(route)`
+      // named one it never showed): that route's state and layout only refresh
+      // its cache entry.
+      const isCurrentRoute =
+        normalizeRouteKey(
+          getRootEl()?.getAttribute(AE.ATTR_ROUTE) || window.location.pathname,
+        ) === canonicalRoute;
+
       let isStateChanged = false;
       if (freshData.dynamic_state) {
         try {
@@ -1844,25 +1854,24 @@ async function revalidateRouteInBackground(
           }
           // The fresh state replaces the stale one: keys it no longer carries
           // are deleted, not left at their old values.
-          const replace = (window as any).Aether?.replaceRouteState;
-          if (replace) {
-            replace(newState);
-          } else if ((window as any).Aether?.applyStateDelta) {
+          const Aether = (window as any).Aether;
+          const isTrusted = freshData.is_trusted === true;
+          if (!isCurrentRoute) {
+            // Cached below.
+          } else if (Aether?.replaceRouteState) {
+            Aether.replaceRouteState(newState, {isTrusted});
+          } else if (Aether?.applyStateDelta) {
             dropStaleRouteState(newState);
-            (window as any).Aether.applyStateDelta(newState, {
+            Aether.applyStateDelta(newState, {
               allowExperiments: true,
+              isTrusted,
             });
           }
         } catch (_) {}
       }
 
       if (isHtmlChanged) {
-        const root = getRootEl();
-        const currentDomRoute = normalizeRouteKey(
-          root?.getAttribute(AE.ATTR_ROUTE) ||
-            (typeof window !== 'undefined' ? window.location.pathname : ''),
-        );
-        if (currentDomRoute === canonicalRoute) {
+        if (isCurrentRoute) {
           console.debug(
             `🧭 🔄 [Aether SPA] Server layout updated. Live-patching route "${canonicalRoute}"`,
           );

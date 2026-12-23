@@ -2485,6 +2485,40 @@ describeDom('spa.navigate untrusted-route gate', () => {
           kind: 'route',
           trusted: false,
         });
+
+        // Nor may revalidating it, whose answer refreshes the cache entry but
+        // never the state of the page showing another route.
+        const cache = window.AetherPlugins.route_cache;
+        cache.set('/feed', {
+          route: '/feed',
+          html_content: '<div id="ae-root" ae-route="/feed">old</div>',
+          dynamic_state: {feedOnly: 'old'},
+          is_trusted: false,
+        });
+        Aether.state.pageOnly = 'kept';
+        seenAuthInits.length = 0;
+        Aether.fetch = (async (input: any, init?: any) => {
+          seenAuthInits.push({url: String(input), aetherAuth: init?.aetherAuth});
+          const res = new Response(
+            '<!DOCTYPE html><html><body>' +
+              '<div id="ae-root" ae-route="/feed">new</div>' +
+              '<script id="__AE_STATE__" type="application/json">{"feedOnly":"new"}</script>' +
+              '</body></html>',
+            {status: 200, headers: {'Content-Type': 'text/html'}},
+          );
+          Object.defineProperty(res, 'url', {
+            value: new URL(String(input), window.location.href).href,
+          });
+          return res;
+        }) as any;
+        await Aether.revalidate('/feed');
+        await p.settle();
+        expect(seenAuthInits.map((s: any) => s.aetherAuth)).toEqual([
+          {kind: 'route', trusted: false},
+        ]);
+        expect(cache.get('/feed')?.dynamic_state?.feedOnly).toBe('new');
+        expect(Aether.state.pageOnly).toBe('kept');
+        expect(Aether.state.feedOnly).toBeUndefined();
       } finally {
         Aether.fetch = origAetherFetch;
       }
