@@ -106,7 +106,7 @@ describe('applyAttrSpec React/JSX attribute semantics', () => {
     expect(btn.hasAttribute('disabled')).toBe(false);
   });
 
-  it('ignores empty string on src but removes src on null and undefined (kernel-only path)', () => {
+  it('removes src on empty string, null and undefined (kernel-only path)', () => {
     const img = makeFakeElement('img');
 
     applyAttrSpec(img, 'src', '');
@@ -116,8 +116,9 @@ describe('applyAttrSpec React/JSX attribute semantics', () => {
     expect(img.getAttribute('src')).toBe('https://example.com/a.png');
 
     applyAttrSpec(img, 'src', '');
-    expect(img.getAttribute('src')).toBe('https://example.com/a.png');
+    expect(img.hasAttribute('src')).toBe(false);
 
+    applyAttrSpec(img, 'src', 'https://example.com/a.png');
     applyAttrSpec(img, 'src', null);
     expect(img.hasAttribute('src')).toBe(false);
 
@@ -139,7 +140,7 @@ describe('applyAttrSpec React/JSX attribute semantics', () => {
     expect(link.hasAttribute('href')).toBe(false);
   });
 
-  it('removes src and srcdoc on null/undefined in iframe handlers while ignoring empty src', () => {
+  it('removes src on empty or nullish values and srcdoc on nullish values in iframe handlers', () => {
     const img = makeFakeElement('img');
     handleIframeSrcAttribute(img, '');
     expect(img.hasAttribute('src')).toBe(false);
@@ -148,8 +149,9 @@ describe('applyAttrSpec React/JSX attribute semantics', () => {
     expect(img.getAttribute('src')).toBe('https://example.com/pic.png');
 
     handleIframeSrcAttribute(img, '');
-    expect(img.getAttribute('src')).toBe('https://example.com/pic.png');
+    expect(img.hasAttribute('src')).toBe(false);
 
+    handleIframeSrcAttribute(img, 'https://example.com/pic.png');
     handleIframeSrcAttribute(img, null);
     expect(img.hasAttribute('src')).toBe(false);
 
@@ -210,7 +212,7 @@ describeDom('attribute semantics on a booted page', () => {
     expect(btn.hasAttribute('disabled')).toBe(true);
     expect(img.getAttribute('src')).toBe('https://example.com/ssr.png');
 
-    // Explicit "" overwrites data-selection, removes boolean disabled, and is ignored on src.
+    // Explicit "" overwrites data-selection, and removes boolean disabled and src.
     Aether.state.sel = '';
     Aether.state.locked = '';
     Aether.state.pic = '';
@@ -218,12 +220,14 @@ describeDom('attribute semantics on a booted page', () => {
     expect(box.hasAttribute('data-selection')).toBe(true);
     expect(box.getAttribute('data-selection')).toBe('');
     expect(btn.hasAttribute('disabled')).toBe(false);
-    expect(img.getAttribute('src')).toBe('https://example.com/ssr.png');
+    expect(img.hasAttribute('src')).toBe(false);
 
     // null removes all three attributes (including src).
     Aether.state.sel = 'mesh_1';
     Aether.state.locked = true;
+    Aether.state.pic = 'https://example.com/live.png';
     await page.settle();
+    expect(img.getAttribute('src')).toBe('https://example.com/live.png');
     expect(box.getAttribute('data-selection')).toBe('mesh_1');
     expect(btn.hasAttribute('disabled')).toBe(true);
 
@@ -251,6 +255,37 @@ describeDom('attribute semantics on a booted page', () => {
     expect(box.hasAttribute('data-selection')).toBe(false);
     expect(btn.hasAttribute('disabled')).toBe(false);
     expect(img.hasAttribute('src')).toBe(false);
+    expect(page.errors).toEqual([]);
+  });
+
+  it('never writes an empty src on a hidden image whose SSR markup omits it', async () => {
+    // `{url ? <img src={url} /> : null}` with `url` initially "": the SSR keeps
+    // the hidden <img> and leaves `src` off.
+    page = boot(
+      '<!--ae-attr:cond_img:url:src-->' +
+        '<img id="cond_img" style="display:none" alt="">',
+    );
+    const {Aether, document} = page;
+    const img = document.getElementById('cond_img')!;
+    const writes: string[] = [];
+    const setAttribute = img.setAttribute.bind(img);
+    img.setAttribute = (name: string, value: string) => {
+      if (name === 'src') writes.push(value);
+      setAttribute(name, value);
+    };
+
+    Aether.applyStateUpdate({url: ''});
+    await page.settle();
+    expect(img.hasAttribute('src')).toBe(false);
+
+    Aether.state.url = 'https://example.com/a.png';
+    await page.settle();
+    expect(img.getAttribute('src')).toBe('https://example.com/a.png');
+
+    Aether.state.url = '';
+    await page.settle();
+    expect(img.hasAttribute('src')).toBe(false);
+    expect(writes).toEqual(['https://example.com/a.png']);
     expect(page.errors).toEqual([]);
   });
 
