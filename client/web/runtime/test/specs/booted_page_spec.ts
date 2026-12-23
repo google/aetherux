@@ -2505,6 +2505,118 @@ describeDom('spa.navigate untrusted-route gate', () => {
         },
       ]);
       expect(window.location.href).toBe(prevHref);
+
+      // Clicking <a href="https://..."> or ae-to="https://..." on an untrusted
+      // route must also stay off the host window and open _blank noopener.
+      opened.length = 0;
+      const extLink = window.document.createElement('a');
+      extLink.setAttribute('href', 'https://evil.example/click-link');
+      const extBtn = window.document.createElement('button');
+      extBtn.setAttribute('ae-to', 'https://evil.example/click-btn');
+      window.document.body.appendChild(extLink);
+      window.document.body.appendChild(extBtn);
+      const linkClick = new window.MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+      });
+      extLink.dispatchEvent(linkClick);
+      const btnClick = new window.MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+      });
+      extBtn.dispatchEvent(btnClick);
+
+      const svgNs = 'http://www.w3.org/2000/svg';
+      const svg = window.document.createElementNS(svgNs, 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.setAttribute('data-ae-svg-hits', 'true');
+      svg.setAttribute('href', 'https://evil.example/svg-hit');
+      svg.getBoundingClientRect = () =>
+        ({left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0}) as DOMRect;
+      const hitRect = window.document.createElementNS(svgNs, 'rect');
+      hitRect.setAttribute('x', '0');
+      hitRect.setAttribute('y', '0');
+      hitRect.setAttribute('width', '100');
+      hitRect.setAttribute('height', '100');
+      hitRect.setAttribute('data-ae-hit-id', 'ext');
+      svg.appendChild(hitRect);
+      window.document.getElementById('ae-root').appendChild(svg);
+      const svgClick = new window.MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 10,
+        clientY: 10,
+      });
+      svg.dispatchEvent(svgClick);
+      await p.settle();
+      expect(linkClick.defaultPrevented).toBe(true);
+      expect(btnClick.defaultPrevented).toBe(true);
+      expect(svgClick.defaultPrevented).toBe(true);
+      expect(opened).toEqual([
+        {
+          url: 'https://evil.example/click-link',
+          target: '_blank',
+          features: 'noopener,noreferrer',
+        },
+        {
+          url: 'https://evil.example/click-btn',
+          target: '_blank',
+          features: 'noopener,noreferrer',
+        },
+        {
+          url: 'https://evil.example/svg-hit',
+          target: '_blank',
+          features: 'noopener,noreferrer',
+        },
+      ]);
+      expect(window.location.href).toBe(prevHref);
+
+      // Non-SPA untrusted routes (e.g. aether_studio without spa plugin) must
+      // still enforce untrusted route/scheme gating and _blank noopener.
+      const savedSpa = window.AetherPlugins.spa;
+      delete window.AetherPlugins.spa;
+      opened.length = 0;
+      try {
+        Aether.navigate('/admin/users');
+        Aether.navigate('/apps/demo/es/admin');
+        Aether.router.push('/admin/users');
+        Aether.navigate('javascript:alert(1)');
+        Aether.navigate('mailto:phish@evil.example');
+        const studioLink = window.document.createElement('a');
+        studioLink.setAttribute('href', '  https://evil.example/non-spa  ');
+        window.document.body.appendChild(studioLink);
+        const studioClick = new window.MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+        });
+        studioLink.dispatchEvent(studioClick);
+        expect(studioClick.defaultPrevented).toBe(true);
+        for (const [attr, target] of [
+          ['href', '/admin/users'],
+          ['href', 'mailto:phish@evil.example'],
+          ['href', 'javascript:alert(1)'],
+          ['ae-to', '/admin/users'],
+          ['ae-to', 'javascript:alert(1)'],
+          ['ae-to', 'mailto:phish@evil.example'],
+        ]) {
+          const el = window.document.createElement(attr === 'href' ? 'a' : 'button');
+          el.setAttribute(attr, target);
+          window.document.body.appendChild(el);
+          const ev = new window.MouseEvent('click', {bubbles: true, cancelable: true});
+          el.dispatchEvent(ev);
+          expect(ev.defaultPrevented).withContext(`${attr}=${target}`).toBe(true);
+        }
+        expect(opened).toEqual([
+          {
+            url: 'https://evil.example/non-spa',
+            target: '_blank',
+            features: 'noopener,noreferrer',
+          },
+        ]);
+        expect(window.location.href).toBe(prevHref);
+      } finally {
+        window.AetherPlugins.spa = savedSpa;
+      }
     } finally {
       window.fetch = origFetch;
       window.open = origOpen;
