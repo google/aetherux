@@ -647,7 +647,9 @@ struct NodeRenderer {
       node.effectivePrefetchStrategyVal(vp: vp) == .viewport,
       !linkNav.url.isEmpty
     {
-      PrefetchManager.shared.prefetch(route: linkNav.url)
+      PrefetchManager.shared.prefetch(
+        route: linkNav.url, trust: routeTrust,
+        stateStore: stateStore)
     }
     if (flags & RENDER_FLAG_HAS_ACTIONS) != 0 {
       if let protoAct = node.protoAction(forTrigger: "onAppear", vp: vp) {

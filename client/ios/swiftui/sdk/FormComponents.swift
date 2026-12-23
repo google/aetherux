@@ -1083,8 +1083,13 @@ internal func renderAetherButtonNode(
     .buttonStyle(PlainButtonStyle())
     .disabled(isDisabled)
     .onAppear {
+      let prefetch = { (route: String) in
+        PrefetchManager.shared.prefetch(
+          route: route, trust: context.resolvedTrust,
+          stateStore: context.stateStore)
+      }
       if let nav = nav, nav.prefetchesOnPress || nav.prefetchesInViewport {
-        PrefetchManager.shared.prefetch(route: nav.url)
+        prefetch(nav.url)
         return
       }
       let strategy = node.effectivePrefetchStrategyVal(vp: vp)
@@ -1094,7 +1099,7 @@ internal func renderAetherButtonNode(
         let target = typedNavigateTarget(of: protoAct),
         !target.isEmpty
       {
-        PrefetchManager.shared.prefetch(route: target)
+        prefetch(target)
         return
       }
       let script =
@@ -1108,7 +1113,7 @@ internal func renderAetherButtonNode(
           let raw = String(inner[..<closing]).trimmingCharacters(in: .whitespacesAndNewlines)
           let target = raw.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
           if !target.isEmpty {
-            PrefetchManager.shared.prefetch(route: target)
+            prefetch(target)
           }
         }
       }
