@@ -2429,8 +2429,13 @@ final class ActionDispatcher {
         stateStore
           ..setString('modal.$targetId.open', openStr)
           ..setString('dialog.$targetId.open', openStr)
-          ..setString('${targetId}_visible', openStr)
-          ..setString('dialog.$targetId.modal', p.modal ? 'true' : 'false');
+          ..setString('dialog.$targetId.modal', p.modal ? 'true' : 'false')
+          ..writeGated(
+            key: '${targetId}_visible',
+            value: openStr,
+            source: StateWriteSource.layoutCommand,
+            isTrusted: isTrusted,
+          );
         onCloseNodeDialog?.call(targetId, open: p.open);
       }
       for (final key in <String>{p.targetStateKey, p.targetBinding}) {
@@ -2496,7 +2501,12 @@ final class ActionDispatcher {
     stateStore
       ..setString('modal.${target.nodeId}.open', 'false')
       ..setString('dialog.${target.nodeId}.open', 'false')
-      ..setString('${target.nodeId}_visible', 'false');
+      ..writeGated(
+        key: '${target.nodeId}_visible',
+        value: 'false',
+        source: StateWriteSource.layoutCommand,
+        isTrusted: isTrusted,
+      );
     onCloseNodeDialog?.call(target.nodeId, open: false);
   }
 

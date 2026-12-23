@@ -584,7 +584,12 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
               widget.controller.stateStore
                 ..setString('dialog.$id.open', 'false')
                 ..setString('modal.$id.open', 'false')
-                ..setString('${id}_visible', 'false');
+                ..writeGated(
+                  key: '${id}_visible',
+                  value: 'false',
+                  source: StateWriteSource.layoutCommand,
+                  isTrusted: widget.controller.stateStore.isRouteTrusted,
+                );
             }
           }
           if (hasHandlers) {
@@ -763,7 +768,14 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
                 }
               }
               widget.controller.markPopoverLightDismissed(id);
-              widget.controller.stateStore.setString(entry.visKey, 'false');
+              if (entry.visKey.isNotEmpty) {
+                widget.controller.stateStore.writeGated(
+                  key: entry.visKey,
+                  value: 'false',
+                  source: StateWriteSource.layoutCommand,
+                  isTrusted: widget.controller.stateStore.isRouteTrusted,
+                );
+              }
             },
             child: const SizedBox.expand(),
           ),
@@ -894,7 +906,12 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
           widget.controller.stateStore
             ..setString('dialog.$id.open', 'false')
             ..setString('modal.$id.open', 'false')
-            ..setString('${id}_visible', 'false');
+            ..writeGated(
+              key: '${id}_visible',
+              value: 'false',
+              source: StateWriteSource.layoutCommand,
+              isTrusted: widget.controller.stateStore.isRouteTrusted,
+            );
         }
       }
       if (hasHandlers) {

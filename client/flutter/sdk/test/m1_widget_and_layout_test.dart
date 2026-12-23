@@ -4346,6 +4346,134 @@ void main() {
         expect(tester.getRect(drawerClip).width, closeTo(200.0, 0.5));
       },
     );
+
+    testWidgets(
+      'Untrusted dialog open/dismiss gates <id>_visible through StateWriteGate',
+      (tester) async {
+        final controller = RuntimeController(isTrustedRoute: false);
+        addTearDown(controller.dispose);
+
+        _loadScreenFixture(controller, <String, Object?>{
+          'screen_id': 'untrusted_dlg_gate',
+          'root': <String, Object?>{
+            'id': 'root',
+            'type': 'COLUMN',
+            'children': <Object?>[
+              <String, Object?>{
+                'id': 'storage.pwned',
+                'type': 'DIALOG',
+                'dialog_visible_key': 'false',
+                'children': <Object?>[
+                  <String, Object?>{
+                    'id': 'storage_dlg_txt',
+                    'type': 'TEXT',
+                    'text_value': 'Storage ID Dialog',
+                  },
+                ],
+              },
+              <String, Object?>{
+                'id': 'sys.auth.token',
+                'type': 'DIALOG',
+                'dialog_visible_key': 'false',
+                'children': <Object?>[
+                  <String, Object?>{
+                    'id': 'sys_dlg_txt',
+                    'type': 'TEXT',
+                    'text_value': 'Sys ID Dialog',
+                  },
+                ],
+              },
+            ],
+          },
+        });
+
+        await tester.pumpWidget(
+          _wrapViewport(AetherHost(controller: controller)),
+        );
+        await tester.pump();
+
+        ClientCommand dialogCmd({
+          int? dialogType,
+          String targetNodeId = '',
+          required bool open,
+          int presentation = 0,
+        }) => ClientCommand(
+          commandType: 13,
+          payloadTag: 14,
+          once: false,
+          payload: DialogCommandPayload(
+            dialogType: dialogType,
+            targetNodeId: targetNodeId,
+            open: open,
+            modal: true,
+            message: '',
+            title: '',
+            targetStateKey: '',
+            targetBinding: '',
+            confirmLabel: '',
+            cancelLabel: '',
+            onConfirm: const <ClientCommand>[],
+            onCancel: const <ClientCommand>[],
+            presentation: presentation,
+          ),
+        );
+
+        // Opening and closing via COMMAND_TYPE_DIALOG redirects storage.* to
+        // sandbox.* and drops sys.* rather than writing raw <id>_visible.
+        await controller.actionDispatcher.dispatchCommand(
+          dialogCmd(dialogType: 2, targetNodeId: 'storage.pwned', open: true),
+          isTrusted: false,
+        );
+        await tester.pump();
+        expect(
+          controller.stateStore.getString('storage.pwned_visible'),
+          isNull,
+        );
+        expect(
+          controller.stateStore.getString('sandbox.storage.pwned_visible'),
+          'true',
+        );
+
+        // Dismiss via scrim tap in AetherHost.
+        final storageDlgHandle = controller.tree
+            .findById('storage.pwned')
+            .handle;
+        final scrimFinder = find.byKey(
+          ValueKey<String>('overlay_scrim_$storageDlgHandle'),
+        );
+        await tester.tapAt(tester.getTopLeft(scrimFinder) + const Offset(5, 5));
+        await tester.pump();
+        expect(
+          controller.stateStore.getString('storage.pwned_visible'),
+          isNull,
+        );
+        expect(
+          controller.stateStore.getString('sandbox.storage.pwned_visible'),
+          'false',
+        );
+
+        // Reserved sys.* dialog id never writes <id>_visible.
+        await controller.actionDispatcher.dispatchCommand(
+          dialogCmd(dialogType: 2, targetNodeId: 'sys.auth.token', open: true),
+          isTrusted: false,
+        );
+        await tester.pump();
+        expect(
+          controller.stateStore.getString('sys.auth.token_visible'),
+          isNull,
+        );
+
+        await controller.actionDispatcher.dispatchCommand(
+          dialogCmd(open: false, presentation: 1),
+          isTrusted: false,
+        );
+        await tester.pump();
+        expect(
+          controller.stateStore.getString('sys.auth.token_visible'),
+          isNull,
+        );
+      },
+    );
   });
 }
 
