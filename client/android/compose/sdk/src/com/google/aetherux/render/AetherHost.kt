@@ -92,6 +92,7 @@ import com.google.aetherux.adapter.parseColor
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -359,7 +360,7 @@ fun AetherHost(
           // before resuming to mutate `navigationStack` lets Compose mount a torn intermediate
           // frame (e.g. rendering in the empty-stack branch right before remounting inside
           // `SharedTransitionLayout`).
-          withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main.immediate) {
+          withContext(Dispatchers.Main.immediate + NonCancellable) {
             viewportState.onGenerationChanged()
             if (committed && viewportState.getRawHandleOrZero() != 0L) {
               onPublishOnMain()

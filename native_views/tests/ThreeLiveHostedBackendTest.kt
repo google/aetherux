@@ -418,7 +418,7 @@ class ThreeLiveHostedBackendTest {
       localFile.delete()
     }
 
-    ServerSocket(0, 4, InetAddress.getLoopbackAddress()).use { server ->
+    ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
       val worker =
         thread(isDaemon = true) {
           repeat(2) {
