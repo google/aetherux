@@ -932,7 +932,9 @@ public func handleProtoCommand(
       purgeSandboxState(stateStore: stateStore)
       if params.prefetchStrategy != .none {
         stateStore.setState(key: "prefetch.route.\(targetScreen)", value: "true")
-        PrefetchManager.shared.prefetch(route: targetScreen)
+        PrefetchManager.shared.prefetch(
+          route: targetScreen, trust: trust,
+          stateStore: stateStore)
       }
       // Host-driven history is recorded for both branches below, as Android records its
       // NavigationHistoryStack push/replace before deciding which kind of route this is

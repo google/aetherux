@@ -332,6 +332,119 @@ final class SessionIsolationTest: XCTestCase {
     XCTAssertNotNil(ImageCache.loadFromDisk(url: ImageCache.cacheKey(for: url)))
   }
 
+  // MARK: - Prefetch identity
+
+  /// The provider a host app signs in with, counting how often it is asked for a credential.
+  private final class CountingProvider: CredentialProvider, @unchecked Sendable {
+    private let lock = NSLock()
+    private var asked = 0
+    var requests: Int { lock.withLock { asked } }
+
+    func credential(for request: CredentialRequest) async -> Credential? {
+      lock.withLock { asked += 1 }
+      return .bearer("host-token")
+    }
+  }
+
+  /// A prefetch carries the identity of the route that asked for it: only the host's own trusted
+  /// routes send the host's credentials, and only bytes fetched as the host (or a session's own
+  /// trusted route) are cached.
+  func testPrefetchCarriesOnlyTheIdentityOfTheRouteThatAskedForIt() async throws {
+    let env = RuntimeEnv.shared
+    let auth = Auth.shared
+    let saved = (
+      base: env.baseURL, session: env.sessionURLSession, policy: auth.policy,
+      provider: auth.provider
+    )
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockURLProtocol.self]
+    let mock = URLSession(configuration: config)
+    let sent = RecordedURLs()
+    let provider = CountingProvider()
+    PrefetchManager.shared.clear()
+    urlSessionForServerActions = mock
+    MockURLProtocol.requestHandler = { request in
+      guard let url = request.url, url.path.hasPrefix("/pf_") else { throw URLError(.cancelled) }
+      sent.append("\(url.path) \(request.value(forHTTPHeaderField: "Authorization") ?? "-")")
+      let response = HTTPURLResponse(
+        url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+      return (response, Data("layout".utf8))
+    }
+    auth.policy = ClientAuthPolicy(enabled: true, mode: .bearer, origins: [])
+    auth.provider = provider
+    env.baseURL = Self.host
+    env.sessionURLSession = nil
+    let manager = PrefetchManager()
+    defer {
+      manager.clear()
+      MockURLProtocol.requestHandler = nil
+      urlSessionForServerActions = URLSession.shared
+      mock.invalidateAndCancel()
+      auth.provider = saved.provider
+      auth.policy = saved.policy
+      env.sessionURLSession = saved.session
+      env.baseURL = saved.base
+    }
+
+    func poll(_ done: () -> Bool) async throws {
+      let deadline = Date().addingTimeInterval(10)
+      while !done(), Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+    }
+    func prefetch(_ route: String, trust: RouteTrust) async throws -> String? {
+      manager.prefetch(route: route, trust: trust, stateStore: nil)
+      try await poll { sent.values.contains { $0.hasPrefix("\(route).pb ") } }
+      return sent.values.first { $0.hasPrefix("\(route).pb ") }
+    }
+
+    let own = try await prefetch("/pf_host", trust: .hostOwned)
+    XCTAssertEqual(own, "/pf_host.pb Bearer host-token")
+    try await poll { manager.prefetched(route: "/pf_host") != nil }
+    XCTAssertNotNil(manager.prefetched(route: "/pf_host"))
+    let asked = provider.requests
+
+    let untrusted = try await prefetch(
+      "/pf_untrusted", trust: .untrusted(route: "/promo", allowedRpc: []))
+    XCTAssertEqual(untrusted, "/pf_untrusted.pb -")
+    XCTAssertNil(manager.prefetched(route: "/pf_untrusted"))
+
+    // Trusted by its resolver, and still another app: it prefetches nothing.
+    let guestStore = StateStore()
+    McpAppGuestRegistry.shared.register(
+      McpAppGuestHandle(
+        embedId: "pf", trusted: true, serverOrigin: nil, notifyOutbox: {}, onToolCall: { _, _ in },
+        onOpenLink: { _ in }),
+      for: guestStore)
+    defer { McpAppGuestRegistry.shared.unregister(guestStore) }
+    manager.prefetch(route: "/pf_guest", trust: .hostOwned, stateStore: guestStore)
+    XCTAssertFalse(manager.prefetchedRoutes.contains("/pf_guest"))
+
+    env.baseURL = Self.session
+    env.sessionURLSession = mock
+    let session = try await prefetch(
+      "/pf_session", trust: RouteTrust(isTrusted: true, sessionOrigin: Self.sessionOrigin))
+    XCTAssertEqual(session, "/pf_session.pb -")
+    try await poll { manager.prefetched(route: "/pf_session") != nil }
+    XCTAssertNotNil(manager.prefetched(route: "/pf_session"))
+    // A caller that names no session is the open session's too.
+    let unnamed = try await prefetch("/pf_unnamed", trust: .hostOwned)
+    XCTAssertEqual(unnamed, "/pf_unnamed.pb -")
+
+    XCTAssertEqual(provider.requests, asked, "only the host's own route asked for a credential")
+  }
+
+  /// The `URLSession` each identity's prefetch uses, with no test override installed.
+  func testPrefetchSessionsNeverFallBackToTheHostsCookies() {
+    let env = RuntimeEnv.shared
+    let saved = env.sessionURLSession
+    let own = URLSession(configuration: .ephemeral)
+    env.sessionURLSession = own
+    defer { env.sessionURLSession = saved }
+    let session = RouteTrust(isTrusted: true, sessionOrigin: Self.sessionOrigin)
+    XCTAssertTrue(serverActionSession(trust: session) === own)
+    XCTAssertTrue(
+      serverActionSession(trust: .untrusted(route: "/x", allowedRpc: [])) === untrustedRouteSession)
+  }
+
   // MARK: - FlatScreenView
 
   #if canImport(UIKit)

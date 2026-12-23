@@ -573,6 +573,8 @@ class MainActivity : ComponentActivity() {
     // The host's cookies come back only once nothing of the session's can send a request.
     java.net.CookieHandler.setDefault(hostCookieHandler)
     hostCookieHandler = null
+    // Before the scope ends, so an image loading meanwhile is never cached as the other app's.
+    RuntimeEnv.baseUrl = viewportState.serverBaseUrl
     // Before this app's screens show again, so they never compose with the session's styles.
     LayoutCache.endSessionNativeAssets()
     // Nothing the session fetched or warmed outlives it (iOS drops the same on close).
@@ -585,7 +587,6 @@ class MainActivity : ComponentActivity() {
         pending.onResult(false)
       }
     }
-    RuntimeEnv.baseUrl = viewportState.serverBaseUrl
     RuntimeEnv.basePath = hostBasePath
     session.close()
     if (resumeHostStream) startLiveStreamListener()

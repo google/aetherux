@@ -97,6 +97,8 @@ internal class FlatImageLoader(
   var layoutCache: LayoutCache? = null
   private var loaded: HashMap<String, FlatLoadedImage>? = null
   private var jobs: HashMap<String, Job>? = null
+  /** The app this view belongs to ([ImageCache.source]). */
+  private val imageScope = LayoutCache.activeSession.scope
 
   /** Starts loading every image slot of [scene] not already loaded or loading. */
   fun bind(scene: FlatScene) {
@@ -120,7 +122,7 @@ internal class FlatImageLoader(
     val loadedMap = loaded ?: HashMap<String, FlatLoadedImage>().also { loaded = it }
     val jobsMap = jobs ?: HashMap<String, Job>().also { jobs = it }
     if (loadedMap.containsKey(url) || jobsMap.containsKey(url)) return
-    bitmapCache[url]?.let {
+    bitmapCache[ImageCache.cacheKey(url, imageScope)]?.let {
       loadedMap[url] = FlatLoadedImage(it, null)
       return
     }
@@ -130,7 +132,13 @@ internal class FlatImageLoader(
       scopeProvider().launch {
         val result =
           try {
-            loadImageSource(url, nodeId = "", androidCtx = ctx, layoutCache = cache)
+            loadImageSource(
+              url,
+              nodeId = "",
+              androidCtx = ctx,
+              layoutCache = cache,
+              scope = imageScope,
+            )
           } catch (_: Exception) {
             null
           }

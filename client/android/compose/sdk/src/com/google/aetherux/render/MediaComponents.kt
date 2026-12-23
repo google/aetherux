@@ -619,6 +619,8 @@ internal fun RenderImageNode(
   layoutCache: LayoutCache?,
   env: LeanRenderEnv? = null,
 ) {
+  // The app this node belongs to ([ImageCache.source]), for as long as it is composed.
+  val imageScope = remember { LayoutCache.activeSession.scope }
   val lean = PerfFlags.leanComposeNode
   // Bound `url`/`src` is resolved by the Rust core into `url`; no client-side evaluation.
   val isVideo =
@@ -676,7 +678,7 @@ internal fun RenderImageNode(
     val fastUrl =
       if (srcsetAttr == null) rawUrl else resolveDensityVariant(rawUrl, srcsetAttr, density)
     if (fastUrl.isNotEmpty()) {
-      val cachedImageBitmap = bitmapCache.getImageBitmap(fastUrl)
+      val cachedImageBitmap = bitmapCache.getImageBitmap(ImageCache.cacheKey(fastUrl, imageScope))
       if (cachedImageBitmap != null) {
         var fastModifier = layoutModifier
         if (!lean || env == null) {
@@ -802,7 +804,9 @@ internal fun RenderImageNode(
 
   var bitmap by
     remember(url, hasPostProcess) {
-      mutableStateOf<android.graphics.Bitmap?>(if (hasPostProcess) null else bitmapCache[url])
+      mutableStateOf<android.graphics.Bitmap?>(
+        if (hasPostProcess) null else bitmapCache[ImageCache.cacheKey(url, imageScope)]
+      )
     }
   var svgContent by remember(url) { mutableStateOf<String?>(null) }
   var resourceId by remember(url) { mutableIntStateOf(0) }
@@ -830,6 +834,7 @@ internal fun RenderImageNode(
             layoutCache,
             postProcessProps,
             fetchOptions,
+            imageScope,
           )
         if (!fallbackLoaded.skipped) {
           if (fallbackLoaded.svg != null) svgContent = fallbackLoaded.svg
@@ -844,7 +849,15 @@ internal fun RenderImageNode(
     }
     loadFailed = false
     val loaded =
-      loadImageSource(url, nodeId, androidCtx, layoutCache, postProcessProps, fetchOptions)
+      loadImageSource(
+        url,
+        nodeId,
+        androidCtx,
+        layoutCache,
+        postProcessProps,
+        fetchOptions,
+        imageScope,
+      )
     if (loaded.skipped) return@LaunchedEffect
     if (loaded.failed && !errorPlaceholderVal.isNullOrEmpty() && errorPlaceholderVal != url) {
       val fallbackLoaded =
@@ -855,6 +868,7 @@ internal fun RenderImageNode(
           layoutCache,
           postProcessProps,
           fetchOptions,
+          imageScope,
         )
       if (!fallbackLoaded.skipped) {
         if (fallbackLoaded.svg != null) svgContent = fallbackLoaded.svg
@@ -895,7 +909,8 @@ internal fun RenderImageNode(
     Image(
       bitmap =
         if (hasPostProcess) bitmap!!.asImageBitmap()
-        else (bitmapCache.getImageBitmap(url) ?: bitmap!!.asImageBitmap()),
+        else (bitmapCache.getImageBitmap(ImageCache.cacheKey(url, imageScope))
+            ?: bitmap!!.asImageBitmap()),
       contentDescription = imageContentDescription,
       contentScale = resolveContentScale(contentMode),
       modifier = effectiveModifier,
@@ -969,13 +984,20 @@ internal fun RenderImageNode(
               remember(pageSource) { mutableStateOf<android.graphics.Bitmap?>(null) }
             var pageSvg by remember(pageSource) { mutableStateOf<String?>(null) }
             LaunchedEffect(pageSource) {
-              val loaded = loadImageSource(pageSource, page.nodeId, androidCtx, layoutCache)
+              val loaded = loadImageSource(
+                  pageSource,
+                  page.nodeId,
+                  androidCtx,
+                  layoutCache,
+                  scope = imageScope,
+                )
               if (loaded.bitmap != null) pageBitmap = loaded.bitmap
               if (loaded.svg != null) pageSvg = loaded.svg
             }
             // Until the full-res bytes arrive, show what we already have for this image.
             val shownBitmap =
-              pageBitmap ?: (if (page.nodeId == nodeId) bitmap else bitmapCache[page.url])
+              pageBitmap ?: (if (page.nodeId == nodeId) bitmap
+                  else bitmapCache[ImageCache.cacheKey(page.url, imageScope)])
             val shownSvg = pageSvg ?: (if (page.nodeId == nodeId) svgContent else null)
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
               if (shownBitmap != null) {
@@ -2603,7 +2625,9 @@ internal fun isHostImageSource(url: String): Boolean {
 internal suspend fun loadHostImageSource(
   url: String,
   androidCtx: android.content.Context,
+  scope: Long? = null,
 ): LoadedImageSource {
+  val cacheKey = ImageCache.cacheKey(url, scope)
   val canonicalUrl = parseHostAssetPath(url) ?: url
   val resolver = com.google.aetherux.adapter.PlatformAdapterRegistry.imageSourceResolver
   if (resolver != null) {
@@ -2618,7 +2642,7 @@ internal suspend fun loadHostImageSource(
         }
       }
     if (bitmap != null) {
-      bitmapCache[url] = bitmap
+      bitmapCache[cacheKey] = bitmap
       return LoadedImageSource(bitmap = bitmap)
     }
   }
@@ -2659,7 +2683,8 @@ internal data class LoadedImageSource(
  * memory cache, `asset://` (layout-cache asset, OTA dir, drawable), network (disk cache with
  * expiry, then `java.net.URL`), else a drawable named after the URL. Successful bitmaps are put in
  * [bitmapCache]. A network download is made as [fetchOptions] ask (`fetch_priority`,
- * `cross_origin_mode`, `referrer_policy`; see [fetchImageBytes]).
+ * `cross_origin_mode`, `referrer_policy`; see [fetchImageBytes]). [scope] is the app the image
+ * belongs to ([ImageCache.source]).
  */
 internal suspend fun loadImageSource(
   url: String,
@@ -2668,8 +2693,9 @@ internal suspend fun loadImageSource(
   layoutCache: LayoutCache?,
   postProcessProps: Map<String, String> = emptyMap(),
   fetchOptions: ImageFetchOptions = ImageFetchOptions.DEFAULT,
+  scope: Long? = null,
 ): LoadedImageSource {
-  val rawLoaded = loadRawImageSource(url, nodeId, androidCtx, layoutCache, fetchOptions)
+  val rawLoaded = loadRawImageSource(url, nodeId, androidCtx, layoutCache, fetchOptions, scope)
   val rawBitmap = rawLoaded.bitmap ?: return rawLoaded
   val postProcessor = PlatformAdapterRegistry.imagePostProcessor ?: return rawLoaded
   if (postProcessProps.isEmpty()) return rawLoaded
@@ -2686,13 +2712,17 @@ private suspend fun loadRawImageSource(
   androidCtx: android.content.Context,
   layoutCache: LayoutCache?,
   fetchOptions: ImageFetchOptions,
+  scope: Long?,
 ): LoadedImageSource {
   if (url.isEmpty()) return LoadedImageSource(failed = true)
   if (url.startsWith("data:image")) {
     val bmp = decodeDataUriBitmap(url)
     return if (bmp != null) LoadedImageSource(bitmap = bmp) else LoadedImageSource(failed = true)
   }
-  bitmapCache[url]?.let {
+  // Worked out now: a developer host's session may open or close before the load ends.
+  val (cacheKey, networkUrl) = ImageCache.source(url, scope)
+  val inSession = ImageCache.isSessionKey(cacheKey)
+  bitmapCache[cacheKey]?.let {
     return LoadedImageSource(bitmap = it)
   }
   @Suppress("DiscouragedApi") val resources = androidCtx.applicationContext.resources
@@ -2700,7 +2730,7 @@ private suspend fun loadRawImageSource(
   val isNetwork = url.startsWith("http://") || url.startsWith("https://") || url.startsWith("/")
 
   if (!isAssetScheme && isHostImageSource(url)) {
-    val hostLoaded = loadHostImageSource(url, androidCtx)
+    val hostLoaded = loadHostImageSource(url, androidCtx, scope)
     if (!hostLoaded.failed || !isNetwork) {
       return hostLoaded
     }
@@ -2782,7 +2812,7 @@ private suspend fun loadRawImageSource(
     }
 
     if (decodedBitmap != null) {
-      bitmapCache[url] = decodedBitmap
+      bitmapCache[cacheKey] = decodedBitmap
       return LoadedImageSource(bitmap = decodedBitmap)
     }
     if (svgContent != null) return LoadedImageSource(svg = svgContent)
@@ -2795,7 +2825,7 @@ private suspend fun loadRawImageSource(
     val isRobolectric = android.os.Build.FINGERPRINT == "robolectric"
     if (isRobolectric) return LoadedImageSource(skipped = true)
 
-    if (url.startsWith("/") && !url.startsWith("//")) {
+    if (!inSession && url.startsWith("/") && !url.startsWith("//")) {
       val apkAssetPath = url.removePrefix("/").substringBefore("?").substringBefore("#")
       if (apkAssetPath.isNotEmpty()) {
         val (localBitmap, localSvg) =
@@ -2823,7 +2853,7 @@ private suspend fun loadRawImageSource(
           }
         if (localSvg != null) return LoadedImageSource(svg = localSvg)
         if (localBitmap != null) {
-          bitmapCache[url] = localBitmap
+          bitmapCache[cacheKey] = localBitmap
           return LoadedImageSource(bitmap = localBitmap)
         }
       }
@@ -2839,8 +2869,15 @@ private suspend fun loadRawImageSource(
 
           val cacheFile = java.io.File(cacheDir, urlHash)
           val metaFile = java.io.File(cacheDir, "${urlHash}.meta")
+          fun persist(bytes: ByteArray) {
+            if (inSession) return
+            cacheFile.writeBytes(bytes)
+            val expiresAt =
+              System.currentTimeMillis() + (ImageCache.cacheExpirationDays * 24L * 60 * 60 * 1000)
+            metaFile.writeText(expiresAt.toString())
+          }
 
-          if (cacheFile.exists() && metaFile.exists()) {
+          if (!inSession && cacheFile.exists() && metaFile.exists()) {
             val metaContent = metaFile.readText()
             val expiresAt = metaContent.toLongOrNull() ?: 0L
             if (System.currentTimeMillis() < expiresAt) {
@@ -2861,7 +2898,7 @@ private suspend fun loadRawImageSource(
           }
 
           resolvedUrl =
-            RuntimeEnv.resolve(url)
+            networkUrl
               ?: return@withContext Pair<android.graphics.Bitmap?, String?>(null, null)
           Log.v { "Fetching network image node=$nodeId from: $resolvedUrl" }
           val bytes =
@@ -2870,18 +2907,12 @@ private suspend fun loadRawImageSource(
             }
           val str = String(bytes, Charsets.UTF_8)
           if (str.contains("<svg") || url.endsWith(".svg")) {
-            cacheFile.writeBytes(bytes)
-            val expiresAt =
-              System.currentTimeMillis() + (ImageCache.cacheExpirationDays * 24L * 60 * 60 * 1000)
-            metaFile.writeText(expiresAt.toString())
+            persist(bytes)
             Pair<android.graphics.Bitmap?, String?>(null, str)
           } else {
             val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             if (decoded != null) {
-              cacheFile.writeBytes(bytes)
-              val expiresAt =
-                System.currentTimeMillis() + (ImageCache.cacheExpirationDays * 24L * 60 * 60 * 1000)
-              metaFile.writeText(expiresAt.toString())
+              persist(bytes)
               Pair<android.graphics.Bitmap?, String?>(decoded, null)
             } else {
               Pair<android.graphics.Bitmap?, String?>(null, null)
@@ -2901,7 +2932,7 @@ private suspend fun loadRawImageSource(
     }
     if (decodedBitmap != null) {
       Log.v { "Decoded bitmap for node=$nodeId (${decodedBitmap.width}x${decodedBitmap.height})" }
-      bitmapCache[url] = decodedBitmap
+      bitmapCache[cacheKey] = decodedBitmap
       return LoadedImageSource(bitmap = decodedBitmap)
     }
     Log.v { "Network image produced nothing usable for node=$nodeId" }

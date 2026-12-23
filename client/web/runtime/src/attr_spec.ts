@@ -294,21 +294,19 @@ export function applyAttrSpec(
   // Match React/JSX attribute semantics: `null`/`undefined` removes the
   // attribute, `""` sets an empty attribute (overwriting any previous value),
   // and HTML boolean attributes reflect presence (removing on `false`,
-  // `null`/`undefined`, or `""`).
+  // `null`/`undefined`, or `""`). An empty `src` is removed too, as in React:
+  // `src=""` makes the browser request the current document URL.
   const isBoolAttr = HTML_BOOLEAN_ATTRIBUTE.test(attrName);
-  if (value == null || (isBoolAttr && (value === false || value === ''))) {
+  if (
+    value == null ||
+    (isBoolAttr && value === false) ||
+    (value === '' && (isBoolAttr || lowerAttr === 'src'))
+  ) {
     el.removeAttribute(attrName);
   } else {
     let strVal =
-      isBoolAttr && value === true
-        ? ''
-        : typeof value === 'object'
-          ? JSON.stringify(value)
-          : String(value);
-    // Empty `src=""` on `<img>`/`<iframe>` triggers a spurious request to the
-    // current document URL; ignore it to match `handleIframeSrcAttribute`
-    // (clear `src` with `null`/`undefined` instead).
-    if (!strVal && lowerAttr === 'src') return;
+      typeof value === 'object' ? JSON.stringify(value) : String(value);
+    if (isBoolAttr && value === true) strVal = '';
     if (SECURITY_URL_ATTRIBUTES.test(attrName)) {
       const resolveUrl = ctx?.resolveUrl;
       if (!isSafeBoundUrl(el, attrName, strVal)) {
