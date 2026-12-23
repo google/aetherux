@@ -1460,6 +1460,11 @@ extension NodeRenderer {
         TapActionModifier(
           isEnabled: hasTapHandler,
           prefetchTarget: prefetchStrategy == .hover ? prefetchTarget : nil,
+          onPrefetch: { route in
+            PrefetchManager.shared.prefetch(
+              route: route, trust: routeTrust,
+              stateStore: stateStore)
+          },
           hitSlop: hitSlopInsets,
           accessibility: tapAccessibilityTraits(
             nodeType: ClientNodeType.fromProtoType(node.type(vp: vp)),

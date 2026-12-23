@@ -65,18 +65,24 @@ public final class PrefetchManager: @unchecked Sendable {
     let storedAt: TimeInterval
   }
 
-  /// How `prefetch(route:)` performs its GET: through the session server actions use, so a test
-  /// override of `urlSessionForServerActions` (and the LFH headers) applies to prefetches too.
-  /// The user's credentials go along where the attachment rule allows them (STATE_SEMANTICS.md
-  /// §22), with one refresh and retry on a 401.
-  static let defaultFetch: @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
-    request in
-    try await Auth.shared.data(for: request, kind: .route, trust: .hostOwned) {
-      try await urlSessionForServerActions.data(for: $0)
+  /// Performs one GET with the trust of the route that asked for the prefetch.
+  typealias Fetch =
+    @Sendable (_ request: URLRequest, _ trust: RouteTrust) async throws -> (Data, URLResponse)
+
+  /// How `prefetch(route:)` performs its GET: through the session a server action of the same
+  /// route uses (`serverActionSession`), so an origin session or an untrusted route never sends the
+  /// host's cookies, and a test override of `urlSessionForServerActions` applies to prefetches too.
+  /// The user's credentials go along where the attachment rule allows them for that trust
+  /// (STATE_SEMANTICS.md §22), with one refresh and retry on a 401.
+  static let defaultFetch: Fetch = { request, trust in
+    try await Auth.shared.data(for: request, kind: .route, trust: trust) {
+      try await serverActionSession(trust: trust).data(for: $0)
     }
   }
 
-  /// In-flight fetches and cached entries, both keyed by resolved URL (`cacheResolvedURL`).
+  /// In-flight fetches and cached entries, both keyed by resolved URL (`cacheResolvedURL`). A
+  /// fetch whose bytes are not cached (see `prefetch(route:trust:stateStore:)`) is keyed under
+  /// `uncachedKey`, so it never stands in for one that is.
   private var activeTasks = [String: Task<Void, Never>]()
   private var entries: [String: Entry] = [:]
   /// Keys of `entries`, least recently used first.
@@ -90,7 +96,7 @@ public final class PrefetchManager: @unchecked Sendable {
 
   /// The fetch behind `prefetch(route:)`. Internal so a test can hold a fetch in flight and count
   /// how many the manager starts, which is what the de-duplication guarantee is about.
-  var fetch: @Sendable (URLRequest) async throws -> (Data, URLResponse) {
+  var fetch: Fetch {
     get {
       lock.lock()
       defer { lock.unlock() }
@@ -134,9 +140,35 @@ public final class PrefetchManager: @unchecked Sendable {
     return (clean, key)
   }
 
+  /// Where the in-flight entry of a fetch that is not cached goes: `key` with a fragment, which
+  /// keeps it on the same origin for `evict(origin:)`.
+  private static func uncachedKey(_ key: String) -> String { key + "#uncached" }
+
+  /// Prefetches `route` for the host app itself (or, while a developer host has an origin's
+  /// session open, for that origin).
   public func prefetch(route: String) {
+    prefetch(route: route, trust: .hostOwned, stateStore: nil)
+  }
+
+  /// Prefetches `route` for the route that names it, with no more identity than `trust` gives it.
+  /// Bytes fetched for an untrusted route carry no credentials and are not cached: the host must
+  /// not mistake them for its own response. A layout in `stateStore` that is an MCP App guest
+  /// prefetches nothing: it may only reach its `connectDomains`, and never opens a host route.
+  func prefetch(route: String, trust requested: RouteTrust, stateStore: StateStore?) {
+    if let stateStore, McpAppGuestRegistry.shared.isGuest(stateStore) { return }
     let clean = route.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !clean.isEmpty else { return }
+    let trust: RouteTrust = {
+      // While a session is open relative routes resolve to its server, so a request that names no
+      // session is the session's too, never the host's.
+      guard requested.sessionOrigin == nil, RuntimeEnv.shared.sessionURLSession != nil,
+        let origin = aetherOrigin(of: RuntimeEnv.shared.baseURL)
+      else { return requested }
+      return RouteTrust(
+        isTrusted: requested.isTrusted, allowedRpc: requested.allowedRpc,
+        currentRoute: requested.currentRoute, sessionOrigin: origin)
+    }()
+    let caches = trust.isTrusted
     // Resolved now, so the request and its cache key name the server showing at the tap.
     let key = Self.resolvedRouteKey(clean)
     lock.lock()
@@ -145,11 +177,13 @@ public final class PrefetchManager: @unchecked Sendable {
       lock.unlock()
       return
     }
-    if activeTasks[key] != nil || freshEntryLocked(key) != nil {
+    let taskKey = caches ? key : Self.uncachedKey(key)
+    if activeTasks[taskKey] != nil || freshEntryLocked(key) != nil {
       lock.unlock()
       return
     }
     let fetch = _fetch
+    let base = RuntimeEnv.shared.baseURL
     // The scope of the session showing now, if any: a response that lands after the session
     // closed must not add its styles to the host's.
     let scope = NativeAssetSessions.activeScope
@@ -158,23 +192,28 @@ public final class PrefetchManager: @unchecked Sendable {
     // time the navigation has already paid full price for the layout.
     let task = Task.detached(priority: .utility) { [weak self] in
       defer {
-        self?.finishTask(for: key)
+        self?.finishTask(for: taskKey)
       }
       var req = URLRequest(url: url)
       req.httpMethod = "GET"
       LfhCache.shared.applyHeaders(to: &req)
-      guard let (data, response) = try? await fetch(req),
+      guard let (data, response) = try? await fetch(req, trust),
         let httpResponse = response as? HTTPURLResponse,
         (200...299).contains(httpResponse.statusCode),
         !data.isEmpty,
         !Task.isCancelled
       else { return }
       // A static layout names styles/tokens it does not carry; land them before it can mount.
-      await NativeAssetFetcher.fetchMissing(for: data, scope: scope, load: fetch)
-      guard !Task.isCancelled else { return }
+      await NativeAssetFetcher.fetchMissing(for: data, scope: scope) {
+        // Assets resolve against the current base URL: once a session opens or closes that is
+        // another app's server, which must not be asked with this route's identity.
+        guard RuntimeEnv.shared.baseURL == base else { throw URLError(.cancelled) }
+        return try await fetch($0, trust)
+      }
+      guard caches, !Task.isCancelled else { return }
       self?.store(key: key, route: clean, data: data)
     }
-    activeTasks[key] = task
+    activeTasks[taskKey] = task
     lock.unlock()
   }
 
@@ -269,8 +308,8 @@ public final class PrefetchManager: @unchecked Sendable {
   public func cancelPrefetch(route: String) {
     guard let (_, key) = Self.key(for: route) else { return }
     lock.lock()
-    if let task = activeTasks.removeValue(forKey: key) {
-      task.cancel()
+    for taskKey in [key, Self.uncachedKey(key)] {
+      activeTasks.removeValue(forKey: taskKey)?.cancel()
     }
     lock.unlock()
   }
