@@ -2453,11 +2453,41 @@ describeDom('spa.navigate untrusted-route gate', () => {
       await Aether.router.push('/%2561dmin');
       await (Aether.router.push as any)('/admin', {isPopState: true});
       await Aether.router.push('javascript:alert(1)');
+      // Prefetching blocked routes (directly or via navigate prefetchStrategy)
+      // must also be refused on untrusted routes without network or auth calls.
+      window.AetherPlugins.route_cache?.prefetch?.('/admin/users');
+      window.AetherPlugins.route_cache?.prefetch?.('/apps/demo/es/admin');
+      await Aether.revalidate('/admin/users');
+      window.AetherPlugins.actions?.executeActionImmediate?.({
+        __action_type: 'navigate',
+        screen_id: '/settings',
+        prefetch_strategy: 'hover',
+      });
       await p.settle();
 
       expect(fetched).toEqual([]);
       expect(navEvents).toEqual([]);
       expect(window.location.href).toBe(prevHref);
+
+      // Prefetching an allowed route from an untrusted page must not claim
+      // trusted route auth (`aetherAuth.trusted === false`).
+      const seenAuthInits: Array<unknown> = [];
+      const origAetherFetch = Aether.fetch;
+      Aether.fetch = (async (input: any, init?: any) => {
+        seenAuthInits.push({url: String(input), aetherAuth: init?.aetherAuth});
+        return new Response('', {status: 404});
+      }) as any;
+      try {
+        window.AetherPlugins.route_cache?.prefetch?.('/feed');
+        await p.settle();
+        expect(seenAuthInits.length).toBe(1);
+        expect((seenAuthInits[0] as any).aetherAuth).toEqual({
+          kind: 'route',
+          trusted: false,
+        });
+      } finally {
+        Aether.fetch = origAetherFetch;
+      }
 
       await Aether.router.push('https://evil.example/phish');
       await Aether.router.push('HTTPS://evil.example/upper');

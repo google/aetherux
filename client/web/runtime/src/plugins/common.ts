@@ -945,6 +945,22 @@ export function isRouteBlocked(
 }
 
 /**
+ * Checks whether `target` (raw, path-only, base-stripped, or locale-stripped)
+ * is blocked on an untrusted route.
+ */
+export function isUntrustedRouteBlocked(target: string): boolean {
+  const path = target.split(/[?#]/)[0];
+  const stripped = stripAppBase(path);
+  const [, rest] = splitLocalePrefix(stripped);
+  return (
+    isRouteBlocked(target) ||
+    isRouteBlocked(path) ||
+    isRouteBlocked(stripped) ||
+    isRouteBlocked(rest)
+  );
+}
+
+/**
  * Hands `delta` to the state plugin's `applyStateDelta` (plugins/state.ts),
  * or to the kernel's when the state plugin is not loaded.
  *
