@@ -1332,6 +1332,27 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// The value of a signed numeric literal (`-0.35`, `+5`, `-(1)`), written
+    /// in place or reached through a local constant or a prop: JavaScript has no
+    /// negative literal, so the parser hands `-0.35` over as a unary
+    /// expression. `-0` is `0`, as it prints. `None` for any other operator
+    /// (`!flag`) or operand (`-x`), which stays a binding.
+    pub(super) fn static_signed_number(&self, expr: &'a Expression<'a>, view: View) -> Option<f64> {
+        match expr.get_inner_expression() {
+            Expression::UnaryExpression(_) => {
+                let n = literal_json(expr)?.as_f64()?;
+                Some(if n == 0.0 { 0.0 } else { n })
+            }
+            Expression::Identifier(ident) => match self.bound_in(ident.name.as_str(), view)? {
+                Bound { value: BoundValue::Expression(e), view } => {
+                    self.static_signed_number(e, view)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     pub(super) fn extract_static_template_literal(
         &self,
         tpl: &TemplateLiteral<'a>,

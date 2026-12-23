@@ -1595,13 +1595,22 @@ impl<'a> Lowerer<'a> {
                 JSXExpression::BooleanLiteral(b) => Some(bool_text(b.value)),
                 _ => {
                     if let Some(expr) = c.expression.as_expression() {
-                        self.extract_static_expr_value(expr).or_else(|| {
-                            // A negative gesture limit (`minRotation={-45}`) is a literal too.
-                            aether_style_kv::gesture::is_gesture_attr(canonical_name)
-                                .then(|| literal_json(expr.without_parentheses()))
-                                .flatten()
-                                .map(|v| Cow::Owned(v.to_string()))
-                        })
+                        self.extract_static_expr_value(expr)
+                            .or_else(|| {
+                                if self.binds_signed_number(node.as_view(), canonical_name) {
+                                    return None;
+                                }
+                                self.static_signed_number(expr, self.scope.view)
+                                    .map(|n| Cow::Owned(n.to_string()))
+                            })
+                            .or_else(|| {
+                                // A gesture attribute also takes the other literals
+                                // `literal_json` reads (`45 as number`).
+                                aether_style_kv::gesture::is_gesture_attr(canonical_name)
+                                    .then(|| literal_json(expr.without_parentheses()))
+                                    .flatten()
+                                    .map(|v| Cow::Owned(v.to_string()))
+                            })
                     } else {
                         None
                     }
@@ -1830,6 +1839,17 @@ impl<'a> Lowerer<'a> {
             && (aether_style_kv::style_field_for_key(name).is_some()
                 || super::styles::dual_edge_style_keys(name).is_some()
                 || super::styles::quad_edge_style_keys(name).is_some())
+    }
+
+    /// Whether a signed number (`-8`) given to `name` on `node` stays a
+    /// binding, because the attribute has no static home that renders: a
+    /// style property (`marginTop`), a `<Text text>`, a slider's `value`, or
+    /// a component's own prop. The binding carries the number to every client.
+    fn binds_signed_number(&self, node: UINodeView<'_>, name: &str) -> bool {
+        self.takes_component_props(node)
+            || self.binds_style_field(node, name)
+            || (name == "text" && node.r#type() == NodeType::Text)
+            || (name == "value" && node.r#type() == NodeType::Slider)
     }
 
     /// `value` is not a value the typed `attribute` takes on this primitive

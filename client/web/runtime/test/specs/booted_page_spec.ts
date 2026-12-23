@@ -1445,7 +1445,8 @@ describeDom('M3.2c — Web formatNumber & toFixed', () => {
       `<input id="m37_req" ae-bind="value:m37_req_val" ae-rules='[{"ruleType":"required","errorMessage":""},{"ruleType":"pattern","errorMessage":"","pattern":"^[0-9]+$"}]' />` +
       `<input id="m37_title" title="Enter a five-digit ZIP code" ae-bind="value:m37_title_val" ae-rules='[{"ruleType":"required","errorMessage":""},{"ruleType":"pattern","errorMessage":"","pattern":"^[0-9]{5}$"}]' />` +
       `<input id="m37_len" minlength="3" maxlength="5" ae-bind="value:m37_len_val" ae-rules='[{"ruleType":"minlength","errorMessage":""},{"ruleType":"maxlength","errorMessage":""}]' />` +
-      `<input id="m37_num" min="1" max="9" ae-bind="value:m37_num_val" ae-rules='[{"ruleType":"min","errorMessage":""},{"ruleType":"max","errorMessage":""}]' />`;
+      `<input id="m37_num" min="1" max="9" ae-bind="value:m37_num_val" ae-rules='[{"ruleType":"min","errorMessage":""},{"ruleType":"max","errorMessage":""}]' />` +
+      `<input id="m37_neg" min="-0.35" max="0.35" ae-bind="value:m37_neg_val" ae-rules='[{"ruleType":"min","errorMessage":""},{"ruleType":"max","errorMessage":""}]' />`;
     document.getElementById('ae-root')!.appendChild(container);
     Aether.init(container);
 
@@ -1486,6 +1487,15 @@ describeDom('M3.2c — Web formatNumber & toFixed', () => {
     expect(Aether.errors['m37_num_val']).toBe('Value must not exceed 9');
     fireBlur('m37_num', '5');
     expect(Aether.errors['m37_num_val']).toBeUndefined();
+
+    fireBlur('m37_neg', '-0.36');
+    expect(Aether.errors['m37_neg_val']).toBe(
+      'Value must be at least -0.35',
+    );
+    for (const ok of ['-0.35', '-0.2', '0']) {
+      fireBlur('m37_neg', ok);
+      expect(Aether.errors['m37_neg_val']).toBeUndefined();
+    }
   });
 
   it('defers validation while typing into an untouched field, validates on blur or Enter, and clears errors immediately once valid', () => {
