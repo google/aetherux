@@ -55,6 +55,11 @@ in Compose, `Link` in SwiftUI) or programmatically across dialects:
 *   **Flutter**: `Navigator.of(context).pushNamed('/products/42')`,
     `pushReplacementNamed`, and `pop`.
 
+Routes are for the app's own screens. A button whose tap navigates to an
+absolute `http://` or `https://` URL renders on web as a link that opens in a new tab
+(`target="_blank"`, `rel="noopener noreferrer"`), unless you set a target or
+`rel` yourself. On Android and iOS the app's external-link policy decides.
+
 Supported `transition` values are `"slide-left"`, `"slide-right"`, `"fade"`,
 `"zoom"`, and `"none"` (when omitted, clients infer direction from the route
 hierarchy).

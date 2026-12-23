@@ -58,6 +58,11 @@ src/
 *   **Flutter**: `Navigator.of(context).pushNamed('/products/42')`
     و`pushReplacementNamed` و`pop`.
 
+المسارات مخصّصة لشاشات التطبيق نفسه. على الويب، يُعرض الزر الذي ينتقل عند
+النقر إلى عنوان URL مطلق (`http://` أو `https://`) كرابط يُفتح في علامة تبويب جديدة
+(`target="_blank"` و`rel="noopener noreferrer"`)، ما لم تحدّد أنت هدفًا أو
+`rel`. وعلى Android وiOS تحدّد سياسة الروابط الخارجية في التطبيق السلوك.
+
 قيم `transition` المدعومة هي `"slide-left"` و`"slide-right"` و`"fade"`
 و`"zoom"` و`"none"` (وعند إغفالها، يستنتج العملاء الاتجاه من التسلسل
 الهرمي للمسارات).

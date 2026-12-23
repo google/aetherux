@@ -27,8 +27,10 @@
    with the platform's own (Material 3, SwiftUI) metrics. `:where()` keeps the selector a plain
    tag's, so the theme's button classes (`.ae-button-sm`, `.ae-chip`) refine it, and it leaves
    the buttons the framework draws itself (a switch, a segment) alone: this layer is above
-   theirs. */
-button:where(:not(.ae-switch, .ae-segment-btn)) {
+   theirs. A button with an external target is an `<a class="ae-link-button">`; `:where()`
+   keeps it at zero specificity too. */
+button:where(:not(.ae-switch, .ae-segment-btn)),
+:where(a.ae-link-button) {
   font-size: var(--text-sm);
   font-weight: 600;
   height: 40px;
@@ -91,6 +93,7 @@ meter {
 /* Transitions. Android and iOS take a literal duration (`150ms`), not
    `var(--transition-fast)`, so these animate on web only. */
 button:where(:not(.ae-switch)),
+:where(a.ae-link-button),
 .ae-segment-btn,
 .ae-checkbox,
 .ae-radio {

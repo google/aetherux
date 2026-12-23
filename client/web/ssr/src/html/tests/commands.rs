@@ -246,6 +246,103 @@ fn test_slice2_slice3_action_commands_parity() {
     assert!(hap_js.contains("[10, 30, 20]"), "hap_js: {}", hap_js);
 }
 
+/// A button whose only tap command navigates to an absolute `http(s)://` URL
+/// renders as a link the browser opens: `ae-to` is for the app's own routes,
+/// and the runtime leaves external targets to the browser, which does nothing
+/// for a `<button>`. A target or `rel` the author set wins over the defaults.
+/// An internal target, a disabled button (static or bound) and an uppercase
+/// scheme (which the runtime routes itself) stay a `<button>`.
+#[test]
+fn test_button_with_static_external_navigate_renders_as_link() {
+    fn nav_button(id: &str, target: &str) -> layout_rust_proto::UINode {
+        let mut btn = layout_rust_proto::UINode::new();
+        btn.set_id(id);
+        btn.set_type(layout_rust_proto::NodeType::Button);
+        btn.set_text_value("Docs");
+        let mut act = layout_rust_proto::Action::new();
+        act.set_trigger("onTap");
+        let mut nav = layout_rust_proto::Command::new();
+        nav.set_type(layout_rust_proto::CommandType::Navigate);
+        nav.navigate_params_mut().set_screen_id(target);
+        act.commands_mut().push(nav);
+        btn.actions_mut().push(act);
+        btn
+    }
+    let frozen = crate::FrozenAtomicRegistry::new(crate::css::CompilationMode::Development);
+    let mut screen = layout_rust_proto::UIScreen::new();
+    let mut root = layout_rust_proto::UINode::new();
+    root.set_id("root");
+    root.set_type(layout_rust_proto::NodeType::Stack);
+    root.children_mut().push(nav_button("ext", "https://example.com/docs"));
+    root.children_mut().push(nav_button("ext_plain", "http://example.com/plain"));
+    let mut own = nav_button("ext_own", "https://example.com/own");
+    own.set_target_context(layout_rust_proto::TargetContext::Current);
+    own.set_link_relations("noopener");
+    root.children_mut().push(own);
+    let mut off = nav_button("ext_off", "https://example.com/off");
+    off.set_disabled(true);
+    root.children_mut().push(off);
+    let mut bound_off = nav_button("ext_bound_off", "https://example.com/bound");
+    let mut binding = layout_rust_proto::StateBinding::new();
+    binding.set_field(layout_rust_proto::BindingField::Disabled);
+    let mut busy = expr_rust_proto::Expr::new();
+    let mut busy_ident = expr_rust_proto::expr::Ident::new();
+    busy_ident.set_name("busy");
+    busy.set_ident_expr(busy_ident);
+    binding.set_ast(busy);
+    bound_off.state_bindings_mut().push(binding);
+    root.children_mut().push(bound_off);
+    root.children_mut().push(nav_button("ext_upper", "HTTPS://example.com/up"));
+    root.children_mut().push(nav_button("int", "/settings"));
+    screen.set_root(root);
+    let art = transcode_upb_screen_direct(
+        &screen,
+        "/external_links",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        true,
+        &frozen,
+    )
+    .unwrap();
+    let html = &art.shell_root_html;
+    let element = |id: &str| -> String {
+        let at = html.find(&format!("id=\"{id}\"")).unwrap_or_else(|| panic!("{id}: {html}"));
+        let start = html[..at].rfind('<').unwrap();
+        let end = at + html[at..].find('>').unwrap();
+        html[start..=end].to_string()
+    };
+
+    let ext = element("ext");
+    assert!(ext.starts_with("<a "), "{ext}");
+    assert!(ext.contains("ae-link-button"), "{ext}");
+    assert!(ext.contains(" href=\"https://example.com/docs\""), "{ext}");
+    assert!(ext.contains(" target=\"_blank\""), "{ext}");
+    assert!(ext.contains(" rel=\"noopener noreferrer\""), "{ext}");
+    assert!(!ext.contains("ae-to") && !ext.contains(" type=") && !ext.contains(" role="), "{ext}");
+    assert!(html.contains(">Docs</a>"), "{html}");
+
+    let plain = element("ext_plain");
+    assert!(
+        plain.starts_with("<a ") && plain.contains(" href=\"http://example.com/plain\""),
+        "{plain}"
+    );
+
+    let own = element("ext_own");
+    assert!(own.starts_with("<a "), "{own}");
+    assert_eq!(own.matches(" target=").count(), 1, "{own}");
+    assert!(own.contains(" target=\"_self\""), "{own}");
+    assert_eq!(own.matches(" rel=").count(), 1, "{own}");
+    assert!(own.contains(" rel=\"noopener\""), "{own}");
+
+    for id in ["ext_off", "ext_bound_off", "ext_upper", "int"] {
+        let el = element(id);
+        assert!(el.starts_with("<button "), "{id}: {el}");
+        assert!(el.contains(" ae-to=\""), "{id}: {el}");
+    }
+    assert!(element("ext_off").contains(" disabled"), "{html}");
+}
+
 /// A web-gRPC server action runs through the lazy `grpc` plugin (never a raw JSON
 /// `fetch`) and records the gRPC status code next to the error message.
 #[test]
