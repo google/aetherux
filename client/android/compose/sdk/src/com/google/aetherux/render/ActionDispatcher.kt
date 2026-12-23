@@ -138,7 +138,7 @@ internal object OpenDialogStack {
   fun closeTopMost(
     stateStore: StateStore,
     presentation: Int,
-    isTrusted: Boolean = true,
+    isTrusted: Boolean = false,
     onStateChanged: (() -> Unit)? = null,
   ): Boolean {
     if (presentation == 0) return false
@@ -163,7 +163,12 @@ internal object OpenDialogStack {
     }
     stateStore.setState("modal.${target.nodeId}.open", "false")
     stateStore.setState("dialog.${target.nodeId}.open", "false")
-    stateStore.setState("${target.nodeId}_visible", "false")
+    stateStore.writeGatedState(
+      "${target.nodeId}_visible",
+      "false",
+      StateWriteSource.LAYOUT_COMMAND,
+      isTrusted,
+    )
     target.onDismiss?.invoke()
     onStateChanged?.invoke()
     return true
@@ -3599,7 +3604,12 @@ private fun dispatchProtoCommand(
         }
         stateStore.setState("modal.$targetId.open", isOpen.toString())
         stateStore.setState("dialog.$targetId.open", isOpen.toString())
-        stateStore.setState("${targetId}_visible", isOpen.toString())
+        stateStore.writeGatedState(
+          "${targetId}_visible",
+          isOpen.toString(),
+          StateWriteSource.LAYOUT_COMMAND,
+          isTrusted,
+        )
         stateStore.setState("dialog.$targetId.modal", dp.modal.toString())
         if (dp.targetStateKey.isNotEmpty()) {
           stateStore.writeGatedState(

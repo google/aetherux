@@ -1700,7 +1700,13 @@ public func handleProtoCommand(
           let modalStr = isModal ? "true" : "false"
           stateStore.setState(key: "modal.\(targetNodeId).open", value: openStr)
           stateStore.setState(key: "dialog.\(targetNodeId).open", value: openStr)
-          stateStore.setState(key: "\(targetNodeId)_visible", value: openStr)
+          writeGatedState(
+            key: "\(targetNodeId)_visible",
+            value: openStr,
+            source: .layoutCommand,
+            stateStore: stateStore,
+            trust: trust
+          )
           stateStore.setState(key: "dialog.\(targetNodeId).modal", value: modalStr)
         }
         if !targetStateKey.isEmpty {

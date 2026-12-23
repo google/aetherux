@@ -1280,6 +1280,54 @@ class AetherHostTests: XCTestCase {
     OpenDialogStack.shared.clear()
   }
 
+  func testUntrustedDialogOpenAndCloseGatesVisibleKeyThroughWriteGatedState() {
+    OpenDialogStack.shared.clear()
+    defer { OpenDialogStack.shared.clear() }
+    let store = StateStore()
+    let untrusted = RouteTrust.untrusted(route: "", allowedRpc: [])
+
+    var openStorage = Aetherux_Protocol_DialogParams()
+    openStorage.dialogType = .custom
+    openStorage.targetNodeID = "storage.pwned"
+    openStorage.open = true
+    handleProtoCommand(
+      cmd(.dialog, .dialogParams(openStorage)),
+      stateStore: store,
+      navigationListener: nil,
+      trust: untrusted
+    )
+    XCTAssertNil(store.getState(key: "storage.pwned_visible"))
+    XCTAssertEqual(store.getState(key: "sandbox.storage.pwned_visible"), "true")
+
+    var closeTop = Aetherux_Protocol_DialogParams()
+    closeTop.open = false
+    closeTop.presentation = .modal
+    handleProtoCommand(
+      cmd(.dialog, .dialogParams(closeTop)),
+      stateStore: store,
+      navigationListener: nil,
+      trust: untrusted
+    )
+    XCTAssertNil(store.getState(key: "storage.pwned_visible"))
+    XCTAssertEqual(store.getState(key: "sandbox.storage.pwned_visible"), "false")
+
+    var openSys = Aetherux_Protocol_DialogParams()
+    openSys.dialogType = .custom
+    openSys.targetNodeID = "sys.auth.token"
+    openSys.open = true
+    handleProtoCommand(
+      cmd(.dialog, .dialogParams(openSys)),
+      stateStore: store,
+      navigationListener: nil,
+      trust: untrusted
+    )
+    XCTAssertNil(store.getState(key: "sys.auth.token_visible"))
+
+    XCTAssertTrue(
+      OpenDialogStack.shared.closeTopMost(stateStore: store, presentation: 1, trust: untrusted))
+    XCTAssertNil(store.getState(key: "sys.auth.token_visible"))
+  }
+
   /// `dispatchOverlayDismissActions` fires `onOpenChange` (with `$event.value = false`) and
   /// `onClose`, returning `true` iff at least one handler is declared.
   func testOverlayDismissActionsFireWithFalseEvent() {

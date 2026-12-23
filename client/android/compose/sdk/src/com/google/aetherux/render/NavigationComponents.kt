@@ -483,7 +483,7 @@ internal fun ComponentRegistry.registerNavigationComponents() {
         } else if (node.id.isNotEmpty()) {
           context.stateStore.setState("modal.${node.id}.open", "false")
           context.stateStore.setState("dialog.${node.id}.open", "false")
-          context.stateStore.setState("${node.id}_visible", "false")
+          context.writeControlState("${node.id}_visible", "false")
         }
       }
       if (hasDismissHandlers) {
