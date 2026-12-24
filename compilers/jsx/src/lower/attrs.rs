@@ -1775,6 +1775,7 @@ impl<'a> Lowerer<'a> {
                             push_style_binding(node, style_key, proto_cel);
                         }
                     } else {
+                        self.report_undeclared_bound_prop(node, canonical_name, span_start);
                         let binding_key =
                             if matches!(canonical_name, "href" | "to" | "src" | "source")
                                 || (canonical_name == "lazyTargetUrl"
@@ -2283,45 +2284,6 @@ impl<'a> Lowerer<'a> {
             }
         }
         true
-    }
-
-    /// A name `component`'s manifest doesn't declare reached the untyped
-    /// policy on its `NATIVE_VIEW`: a typo, or a prop the package doesn't have.
-    /// `warning[AE1049]`, naming the declared props; the value is still passed.
-    pub(super) fn report_undeclared_native_view_prop(
-        &mut self,
-        node: &UINodeMut<'_>,
-        attr: &StaticAttr<'_>,
-    ) {
-        if node.r#type() != NodeType::NativeView {
-            return;
-        }
-        let component = node.custom_type().to_str().unwrap_or("").to_string();
-        let Some(schema) = aether_web_ssr::native_views::native_view_schema(&component) else {
-            return;
-        };
-        let mut known: Vec<&str> = schema.props.keys().map(String::as_str).collect();
-        known.sort_unstable();
-        let span = self.resolve_source_span(attr.span_start as usize, 0);
-        let mut diag = AetherDiagnostic::warning_code(
-            DiagnosticCode::UntypedAttributeDropped,
-            &format!(
-                "`{}` is not a prop of <{component}> ({}); its props are {}.",
-                attr.name,
-                schema.package,
-                known.join(", ")
-            ),
-            &*self.walk.file_path.to_string_lossy(),
-        )
-        .with_span(span)
-        .with_explanation(
-            "A native view's props are declared in its package manifest (aether_native_view.json). Android, iOS and web read only those.",
-        );
-        let node_id = node.id().to_string();
-        if !node_id.is_empty() {
-            diag = diag.with_node_id(node_id);
-        }
-        self.push_diagnostic_once(diag);
     }
 
     /// A name with no row in the table. `data-*` is application-owned

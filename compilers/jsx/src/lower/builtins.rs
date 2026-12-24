@@ -528,6 +528,77 @@ impl<'a> Lowerer<'a> {
         );
     }
 
+    /// A name `component`'s manifest doesn't declare reached the untyped
+    /// policy on its `NATIVE_VIEW`: a typo, or a prop the package doesn't have.
+    /// `warning[AE1049]`, naming the declared props; the value is still passed.
+    pub(super) fn report_undeclared_native_view_prop(
+        &mut self,
+        node: &UINodeMut<'_>,
+        attr: &StaticAttr<'_>,
+    ) {
+        if node.r#type() != NodeType::NativeView {
+            return;
+        }
+        let component = node.custom_type().to_str().unwrap_or("").to_string();
+        let Some(schema) = aether_web_ssr::native_views::native_view_schema(&component) else {
+            return;
+        };
+        let mut known: Vec<&str> = schema.props.keys().map(String::as_str).collect();
+        known.sort_unstable();
+        let span = self.resolve_source_span(attr.span_start as usize, 0);
+        let mut diag = AetherDiagnostic::warning_code(
+            DiagnosticCode::UntypedAttributeDropped,
+            &format!(
+                "`{}` is not a prop of <{component}> ({}); its props are {}.",
+                attr.name,
+                schema.package,
+                known.join(", ")
+            ),
+            &*self.walk.file_path.to_string_lossy(),
+        )
+        .with_span(span)
+        .with_explanation(
+            "A native view's props are declared in its package manifest (aether_native_view.json). Android, iOS and web read only those.",
+        );
+        let node_id = node.id().to_string();
+        if !node_id.is_empty() {
+            diag = diag.with_node_id(node_id);
+        }
+        self.push_diagnostic_once(diag);
+    }
+
+    /// [`Self::report_undeclared_native_view_prop`] for a bound attribute
+    /// (`selectedMesh={mesh}`). Names a static attribute isn't reported for are
+    /// skipped here too: declared props, ones the attribute table or an arm of
+    /// its own handles on every node, `data-*`, HTML attributes and reserved
+    /// words; and `props={...}`, an object that couldn't be split by name.
+    pub(super) fn report_undeclared_bound_prop(
+        &mut self,
+        node: &UINodeMut<'_>,
+        name: &str,
+        span_start: u32,
+    ) {
+        if node.r#type() != NodeType::NativeView
+            || attr_table::lookup(name).is_some()
+            || aether_style_kv::gesture::is_gesture_attr(name)
+            || matches!(name, "enterFrom" | "exitTo" | "options" | "placeholderTextColor" | "props")
+            || name.starts_with("data-")
+            || is_html_attribute(name)
+            || is_reserved_word(name)
+        {
+            return;
+        }
+        let component = node.custom_type().to_str().unwrap_or("").to_string();
+        let declared = aether_web_ssr::native_views::native_view_schema(&component)
+            .is_some_and(|schema| schema.props.contains_key(name));
+        if !declared {
+            self.report_undeclared_native_view_prop(
+                node,
+                &StaticAttr { name, value: "", span_start },
+            );
+        }
+    }
+
     /// A native view's `props={{ title, count: 2 }}`: each entry is a prop of
     /// its own, named like an attribute (native_views/README.md §6.1), since
     /// every client reads a native view's props by key. A static value is
