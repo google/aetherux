@@ -1337,7 +1337,7 @@ function forwardReactiveProps(node) {
         }
         if (nextCode && typeof node.executeScript === 'function') {
           node.setAttribute('allow-client-scripts', '');
-          node.executeScript(nextCode);
+          Promise.resolve(node.executeScript(nextCode)).catch(() => {});
         }
       } else if (r.attributeName in REACTIVE_ATTRS) {
         sync(r.attributeName, true, sceneChanged);
