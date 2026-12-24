@@ -2244,4 +2244,84 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
     assertThat(aria.stateParts).containsExactly("Current step", "3 of 5").inOrder()
     assertThat(aria.hintParts).containsExactly("Controls Details")
   }
+
+  @Test
+  fun testUntrustedDialogOpenAndCloseGatesVisibleKeyThroughWriteGatedState() {
+    OpenDialogStack.clear()
+    try {
+      val stateStore = StateStore()
+      val viewportState = com.google.aetherux.render.AetherHostState().apply { isTrusted = false }
+      val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) {
+            it.setDialogParams(
+              com.google.aetherux.protocol.DialogParams.newBuilder()
+                .setDialogType(com.google.aetherux.protocol.DialogParams.DialogType.CUSTOM)
+                .setTargetNodeId("storage.pwned")
+                .setOpen(true)
+            )
+          },
+        stateStore = stateStore,
+        scope = scope,
+        viewportState = viewportState,
+      )
+      assertThat(stateStore.getState("storage.pwned_visible")).isNull()
+      assertThat(stateStore.getState("sandbox.storage.pwned_visible")).isEqualTo("true")
+
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) {
+            it.setDialogParams(
+              com.google.aetherux.protocol.DialogParams.newBuilder()
+                .setOpen(false)
+                .setPresentation(
+                com.google.aetherux.protocol.DialogPresentation.DIALOG_PRESENTATION_MODAL
+              )
+            )
+          },
+        stateStore = stateStore,
+        scope = scope,
+        viewportState = viewportState,
+      )
+      assertThat(stateStore.getState("storage.pwned_visible")).isNull()
+      assertThat(stateStore.getState("sandbox.storage.pwned_visible")).isEqualTo("false")
+
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) {
+            it.setDialogParams(
+              com.google.aetherux.protocol.DialogParams.newBuilder()
+                .setDialogType(com.google.aetherux.protocol.DialogParams.DialogType.CUSTOM)
+                .setTargetNodeId("sys.auth.token")
+                .setOpen(true)
+            )
+          },
+        stateStore = stateStore,
+        scope = scope,
+        viewportState = viewportState,
+      )
+      assertThat(stateStore.getState("sys.auth.token_visible")).isNull()
+
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) {
+            it.setDialogParams(
+              com.google.aetherux.protocol.DialogParams.newBuilder()
+                .setOpen(false)
+                .setPresentation(
+                com.google.aetherux.protocol.DialogPresentation.DIALOG_PRESENTATION_MODAL
+              )
+            )
+          },
+        stateStore = stateStore,
+        scope = scope,
+        viewportState = viewportState,
+      )
+      assertThat(stateStore.getState("sys.auth.token_visible")).isNull()
+    } finally {
+      OpenDialogStack.clear()
+    }
+  }
 }

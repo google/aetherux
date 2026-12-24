@@ -700,7 +700,13 @@ internal final class OpenDialogStack: @unchecked Sendable {
     }
     stateStore.setState(key: "modal.\(target.nodeId).open", value: "false")
     stateStore.setState(key: "dialog.\(target.nodeId).open", value: "false")
-    stateStore.setState(key: "\(target.nodeId)_visible", value: "false")
+    writeGatedState(
+      key: "\(target.nodeId)_visible",
+      value: "false",
+      source: .layoutCommand,
+      stateStore: stateStore,
+      trust: effectiveTrust
+    )
     if let hook = target.onDismiss {
       if Thread.isMainThread {
         MainActor.assumeIsolated { hook() }
@@ -1016,7 +1022,7 @@ internal struct DialogView: View {
         } else if !nodeId.isEmpty {
           context.stateStore.setState(key: "modal.\(nodeId).open", value: "false")
           context.stateStore.setState(key: "dialog.\(nodeId).open", value: "false")
-          context.stateStore.setState(key: "\(nodeId)_visible", value: "false")
+          writeControlState(key: "\(nodeId)_visible", value: "false", context: context)
         }
       }
       if hasDismissHandlers {
