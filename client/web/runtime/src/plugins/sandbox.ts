@@ -428,8 +428,14 @@ export class IframeSandbox {
       if (document.body) {
         document.body.appendChild(iframe);
       } else {
-        document.addEventListener('DOMContentLoaded', () =>
-          document.body.appendChild(iframe),
+        document.addEventListener(
+          'DOMContentLoaded',
+          () => {
+            if (frame === iframe && document.body && !iframe.parentNode) {
+              document.body.appendChild(iframe);
+            }
+          },
+          {once: true},
         );
       }
       frame = iframe;
@@ -663,18 +669,28 @@ export class IframeSandbox {
     };
 
     this.terminate = () => {
-      if (frame?.parentNode) {
+      if (!frame) return;
+      if (frame.parentNode) {
         try {
           frame.parentNode.removeChild(frame);
         } catch {}
-        // Removing the frame also ends its worker, even one stuck in a
-        // loop that never yields.
-        frame = null;
-        isReady = false;
-        this.isolated = false;
-        loadedRoutes.clear();
-        this.derives = false;
-        this.epoch++;
+      }
+      // Removing the frame (or dropping a pre-attach frame) also ends its
+      // session and resets state cleanly, even if it has not mounted yet.
+      frame = null;
+      isReady = false;
+      this.isolated = false;
+      loadedRoutes.clear();
+      this.derives = false;
+      this.epoch++;
+      queue = [];
+      if (pending.size > 0) {
+        const stale = Array.from(pending.values());
+        pending.clear();
+        for (const req of stale) {
+          clearTimeout(req.timer);
+          req.reject(new Error('Sandbox terminated'));
+        }
       }
     };
 
@@ -710,12 +726,13 @@ export class IframeSandbox {
     this.postRequest = (message, transferables) =>
       new Promise((resolve, reject) => {
         const reqId = `sb_${Math.random().toString(36).slice(2)}_${Date.now()}`;
+        const reqEpoch = this.epoch;
         message.reqId = reqId;
         const timer = setTimeout(() => {
           if (!pending.has(reqId)) return;
           pending.delete(reqId);
           const started = isReady;
-          this.terminate();
+          if (this.epoch === reqEpoch) this.terminate();
           reject(
             new Error(
               started
