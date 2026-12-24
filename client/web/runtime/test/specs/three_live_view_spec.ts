@@ -94,6 +94,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
   async function boot(
     body: string,
     url = 'https://aether.example/studio',
+    beforeEval?: (win: any) => void,
   ): Promise<{win: any; loadedScripts: string[]; connectSpy: jasmine.Spy}> {
     const {JSDOM} = require('jsdom');
     dom = new JSDOM(`<!doctype html><html><body>${body}</body></html>`, {
@@ -104,6 +105,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     const win = dom.window;
     if (!win.TextDecoder) win.TextDecoder = TextDecoder;
     const stubs = installStubBundle(win);
+    if (beforeEval) beforeEval(win);
     win.eval(viewJs());
     for (let i = 0; i < 8; i++)
       await new Promise<void>((r) => win.setTimeout(r, 0));
@@ -445,6 +447,113 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       hash: 'h_err',
       payload: {type: 'error', message: '404 Not Found', stage: 'load'},
     });
+  });
+
+  it('swallows rejected initial executeScript promise after emitting three-error', async () => {
+    const events: Array<{hash: string; payload: any}> = [];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      await boot(
+        `<ae-three-live id="tl" data-ae-capabilities="scripts" code="bad(" ae-on-error="h_err" ${DEFAULTS}></ae-three-live>`,
+        'https://aether.example/studio',
+        (win) => {
+          win.Aether = {
+            executeAction: (hash: string, _node: any, payload: any) => events.push({hash, payload}),
+          };
+          win.eval(`
+            window.ThreeLiveBundle.ThreeLiveElement.prototype.executeScript = function(src) {
+              this.executedScripts.push(src);
+              this.dispatchEvent(new CustomEvent('three-error', {
+                detail: {message: 'SyntaxError: bad', stage: 'script'},
+              }));
+              return Promise.reject(new Error('SyntaxError: bad'));
+            };
+          `);
+        },
+      );
+      expect(events).toEqual([
+        {hash: 'h_err', payload: {type: 'error', message: 'SyntaxError: bad', stage: 'script'}},
+      ]);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('emits onError on initial mount when scripts capability is denied for non-empty code', async () => {
+    const events: Array<{hash: string; payload: any}> = [];
+    const {win} = await boot(
+      `<ae-three-live id="tl" data-ae-capabilities="none" code="scene.add(box);" ae-on-error="h_err" ${DEFAULTS}></ae-three-live>`,
+      'https://aether.example/guest',
+      (w) => {
+        w.Aether = {
+          executeAction: (hash: string, _node: any, payload: any) => events.push({hash, payload}),
+        };
+      },
+    );
+    const el = win.document.getElementById('tl');
+    expect(el.executedScripts).toEqual([]);
+    expect(el.hasAttribute('allow-client-scripts')).toBe(false);
+    expect(events).toEqual([
+      {
+        hash: 'h_err',
+        payload: {
+          type: 'error',
+          message: 'Capability scripts required for code',
+          stage: 'script',
+        },
+      },
+    ]);
+  });
+
+  it('does not emit onError on initial mount when code is empty and scripts capability is denied', async () => {
+    const events: Array<{hash: string; payload: any}> = [];
+    await boot(
+      `<ae-three-live id="tl" data-ae-capabilities="none" code="" ae-on-error="h_err" ${DEFAULTS}></ae-three-live>`,
+      'https://aether.example/guest',
+      (w) => {
+        w.Aether = {
+          executeAction: (hash: string, _node: any, payload: any) => events.push({hash, payload}),
+        };
+      },
+    );
+    expect(events).toEqual([]);
+  });
+
+  it('wires events before setting deferred script-src so synchronous security errors fire onError', async () => {
+    const events: Array<{hash: string; payload: any}> = [];
+    const {JSDOM} = require('jsdom');
+    dom = new JSDOM(
+      `<!doctype html><html><body><ae-three-live id="tl" data-ae-capabilities="scripts" ` +
+        `script-src="https://remote.example/scene.js" ae-on-error="h_err" ${DEFAULTS}></ae-three-live></body></html>`,
+      {url: 'https://aether.example/guest', runScripts: 'dangerously', pretendToBeVisual: true},
+    );
+    const win = dom.window;
+    if (!win.TextDecoder) win.TextDecoder = TextDecoder;
+    win.Aether = {
+      executeAction: (hash: string, _node: any, payload: any) => events.push({hash, payload}),
+    };
+    win.eval(`
+      class StubLiveSec extends HTMLElement {
+        static get observedAttributes() { return ['script-src']; }
+        attributeChangedCallback(name, _old, val) {
+          if (name === 'script-src' && val) {
+            this.dispatchEvent(new CustomEvent('three-error', {
+              detail: {message: 'Remote script blocked', stage: 'security'},
+            }));
+          }
+        }
+      }
+      customElements.define('three-live', StubLiveSec);
+      window.ThreeLiveBundle = {ThreeLiveElement: StubLiveSec};
+    `);
+    win.eval(viewJs());
+    await flush(win, 8);
+    expect(events).toEqual([
+      {hash: 'h_err', payload: {type: 'error', message: 'Remote script blocked', stage: 'security'}},
+    ]);
   });
 
   it('lazy-loads Studio plugins, keeps hover-ring="false", clears layers with "", and handles triggers', async () => {

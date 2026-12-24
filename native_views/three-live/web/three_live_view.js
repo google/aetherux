@@ -1421,7 +1421,7 @@ function armGeminiLive(node, blocks) {
 }
 
 /** Replaces the placeholder with `tag`, keeping attributes and children. */
-function materialize(placeholder, tag) {
+function materialize(placeholder, tag, beforeDeferred) {
   const el = document.createElement(tag);
   const deferred = [];
   for (const {name, value} of Array.from(placeholder.attributes)) {
@@ -1434,6 +1434,7 @@ function materialize(placeholder, tag) {
   }
   while (placeholder.firstChild) el.appendChild(placeholder.firstChild);
   placeholder.replaceWith(el);
+  if (typeof beforeDeferred === 'function') beforeDeferred(el);
   for (const [name, value] of deferred) {
     el.setAttribute(name, value);
   }
@@ -2217,9 +2218,15 @@ async function bootOne(placeholder) {
   // plugin bundle even while its initial value is off.
   const boundTargets = boundTargetAttrs(placeholder);
   clean(placeholder);
+  let deniedInitialCode = false;
   for (const [attr, reqCaps] of Object.entries(ATTR_CAPABILITY_GATES)) {
     if (!hasAllCaps(capsSpec, reqCaps)) {
-      if (placeholder.hasAttribute(attr)) placeholder.removeAttribute(attr);
+      if (placeholder.hasAttribute(attr)) {
+        if (attr === 'code' && placeholder.getAttribute(attr)) {
+          deniedInitialCode = true;
+        }
+        placeholder.removeAttribute(attr);
+      }
       boundTargets.delete(attr);
     }
   }
@@ -2281,6 +2288,10 @@ async function bootOne(placeholder) {
     placeholder.setAttribute('sandbox', 'iframe');
   }
   placeholder.setAttribute('capabilities', capsSpec);
+  if (!hasCap(capsSpec, 'scripts') && placeholder.hasAttribute('code')) {
+    if (placeholder.getAttribute('code')) deniedInitialCode = true;
+    placeholder.removeAttribute('code');
+  }
   if (placeholder.hasAttribute('code') && hasCap(capsSpec, 'scripts')) {
     placeholder.setAttribute('allow-client-scripts', '');
   } else {
@@ -2289,9 +2300,16 @@ async function bootOne(placeholder) {
   // The AR button is shown when `ar` is present and `camera` capability is
   // granted. Spatial modes also need it to enter XR. Evaluate after
   // `forwardReactiveProps(el)` normalizes any reactive `ar="false"` written
-  // while the bundle was loading.
-  const el = materialize(placeholder, 'three-live');
-  wireEvents(el);
+  // while the bundle was loading. Wire listeners before deferred `src` /
+  // `script-src` attributes are applied so synchronous security or load errors
+  // are never dropped.
+  const el = materialize(placeholder, 'three-live', wireEvents);
+  if (deniedInitialCode) {
+    dispatch(el, 'error', {
+      message: 'Capability scripts required for code',
+      stage: 'script',
+    });
+  }
   forwardReactiveProps(el);
   wireDetections(el, spatialMod);
   wireScenarioReset(el, simMod);
@@ -2311,7 +2329,7 @@ async function bootOne(placeholder) {
   const inlineCode = el.getAttribute('code');
   if (inlineCode && hasCap(capsSpec, 'scripts') &&
       typeof el.executeScript === 'function') {
-    el.executeScript(inlineCode);
+    Promise.resolve(el.executeScript(inlineCode)).catch(() => {});
   }
   if (hasCap(capsSpec, 'network') && hasCap(capsSpec, 'microphone')) {
     armGeminiLive(el, spatialMod);
