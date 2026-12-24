@@ -16,6 +16,36 @@
 
 use super::*;
 
+/// Neutralizes `</style` (ASCII case-insensitive) inside `<style>...</style>` elements so raw
+/// CSS (e.g. `UIScreen.css_passthrough` or stylesheet text) cannot terminate the tag and inject
+/// arbitrary HTML. Matches the `<\/style` convention in `client/web/runtime/src/plugins/offline.ts`
+/// and `js::escape_inline_script`.
+pub fn escape_inline_style(css: &str) -> std::borrow::Cow<'_, str> {
+    let bytes = css.as_bytes();
+    let mut out: Option<String> = None;
+    let mut copied = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'<'
+            && bytes.len() >= i + 7
+            && bytes[i + 1..i + 7].eq_ignore_ascii_case(b"/style")
+        {
+            let buf = out.get_or_insert_with(|| String::with_capacity(css.len() + 8));
+            buf.push_str(&css[copied..=i]);
+            buf.push('\\');
+            copied = i + 1;
+        }
+        i += 1;
+    }
+    match out {
+        Some(mut buf) => {
+            buf.push_str(&css[copied..]);
+            std::borrow::Cow::Owned(buf)
+        }
+        None => std::borrow::Cow::Borrowed(css),
+    }
+}
+
 pub fn generate_aether_host_bridge_script(host_bridge_js: Option<&str>) -> String {
     if let Some(js) = host_bridge_js {
         let trimmed = js.trim();
@@ -402,12 +432,13 @@ pub fn format_style_tag_with_strategy(
     match strategy {
         crate::css::StyleInlineStrategy::Always => {
             if !css_content.trim().is_empty() {
+                let safe_css = escape_inline_style(css_content);
                 format!(
                     r#"<style id="{id_inline}" {attr_styles}="{css_hash}">{css_content}</style>{dict_tag}"#,
                     id_inline = ID_INLINE_STYLES,
                     attr_styles = ATTR_STYLES,
                     css_hash = css_hash,
-                    css_content = css_content,
+                    css_content = safe_css,
                     dict_tag = dict_tag
                 )
             } else if !css_hash.is_empty() {
@@ -445,13 +476,14 @@ pub fn format_style_tag_with_strategy(
                 // boot. No inline `onload`: a hash-based CSP cannot allow an
                 // inline event handler, and the inline <style> already
                 // renders the page.
+                let safe_css = escape_inline_style(css_content);
                 format!(
                     r#"<style id="{id_inline}" {attr_styles}="{css_hash}">{css_content}</style><link id="{id_styles}" rel="preload" href="{s_url}" as="style" {attr_styles}="{css_hash}">{dict_tag}"#,
                     id_inline = ID_INLINE_STYLES,
                     id_styles = ID_STYLES,
                     attr_styles = ATTR_STYLES,
                     css_hash = css_hash,
-                    css_content = css_content,
+                    css_content = safe_css,
                     s_url = s_url,
                     dict_tag = dict_tag
                 )

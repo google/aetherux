@@ -281,9 +281,9 @@ pub use html::route_scripts::{
 pub use html::tags::{is_block_layout_tag, is_plain_block_div};
 pub use lazy_scroll::{is_crawler_or_no_js_request, SsrRenderOptions};
 pub use web::{
-    format_cache_status, format_cache_status_str, format_media_query_script, format_server_timing,
-    format_styles_url, CanonicalLayoutArtifacts, FragmentTiming, RepeaterSlot, SlotFragment,
-    WebHeadConfig,
+    escape_inline_style, format_cache_status, format_cache_status_str, format_media_query_script,
+    format_server_timing, format_styles_url, CanonicalLayoutArtifacts, FragmentTiming,
+    RepeaterSlot, SlotFragment, WebHeadConfig,
 };
 
 pub extern crate layout_rust_proto;

@@ -132,32 +132,6 @@ fn build_default_tokens_css(tokens_json: &str) -> String {
     out
 }
 
-fn escape_inline_style(css: &str) -> String {
-    let bytes = css.as_bytes();
-    let mut out: Option<String> = None;
-    let mut copied = 0;
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'<'
-            && bytes.len() >= i + 7
-            && bytes[i + 1..i + 7].eq_ignore_ascii_case(b"/style")
-        {
-            let buf = out.get_or_insert_with(|| String::with_capacity(css.len() + 8));
-            buf.push_str(&css[copied..=i]);
-            buf.push('\\');
-            copied = i + 1;
-        }
-        i += 1;
-    }
-    match out {
-        Some(mut buf) => {
-            buf.push_str(&css[copied..]);
-            buf
-        }
-        None => css.to_string(),
-    }
-}
-
 /// Transcodes a serialized `LayoutResponse` or `UIScreen` (`.pb`) into a
 /// self-contained `text/html;profile=mcp-app` document.
 pub fn transcode_pb_to_mcp_app_html(
@@ -197,7 +171,7 @@ pub fn transcode_pb_to_mcp_app_html(
     artifacts.route_style_urls.clear();
     artifacts.script_urls = None;
 
-    let safe_css = escape_inline_style(&combined_css);
+    let safe_css = aether_web_ssr::escape_inline_style(&combined_css);
     let escaped_runtime =
         aether_web_ssr::js::escape_inline_script(aether_web_assets::EMBEDDED_PREVIEW_RUNTIME_JS);
     let styles_cfg = aether_web_ssr::FrameworkStylesConfig {

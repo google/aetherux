@@ -453,6 +453,62 @@ fn test_untrusted_route_suppresses_companion_script_urls() {
 }
 
 #[test]
+fn test_inline_style_blocks_escape_closing_style_tags_and_route_style_urls() {
+    assert_eq!(escape_inline_style("body { color: red; }"), "body { color: red; }");
+    assert_eq!(
+        escape_inline_style(".x { content: '</style><script>alert(1)</STYLE>'; }"),
+        r".x { content: '<\/style><script>alert(1)<\/STYLE>'; }"
+    );
+    assert_eq!(escape_inline_style("</style"), r"<\/style");
+    assert_eq!(escape_inline_style(r"<\/style>"), r"<\/style>");
+
+    let mut artifacts = CanonicalLayoutArtifacts::default();
+    artifacts.shell_root_html = r#"<main id="ae-root">Hi</main>"#.to_string();
+    artifacts.route = "/guest".to_string();
+    artifacts.inlined_css = "body{}</style><script src=\"/trusted.js\"></script>".to_string();
+    artifacts.route_style_urls = vec![r#"/_aether/styles/bad"><script>.css"#.to_string()];
+
+    let fw = crate::css::FrameworkStylesConfig {
+        inline: crate::css::StyleInlineStrategy::Always,
+        ..Default::default()
+    };
+    let (chunk1_full, _, _, _) = build_aether_html_chunks_from_artifacts_with_bridge_and_config(
+        &artifacts,
+        ".app{}</STYLE>",
+        "h",
+        "{}",
+        None,
+        true,
+        None,
+        None,
+        None,
+        None,
+        None,
+        false,
+        None,
+        None,
+        Some(&fw),
+        None,
+        false,
+    );
+    assert!(!chunk1_full.contains("</style><script"), "{chunk1_full}");
+    assert!(!chunk1_full.contains("</STYLE>"), "{chunk1_full}");
+    assert!(chunk1_full.contains(r"<\/style><script"), "{chunk1_full}");
+    assert!(chunk1_full.contains(r".app{}<\/STYLE>"), "{chunk1_full}");
+    assert!(
+        chunk1_full.contains(r#"href="/_aether/styles/bad&quot;&gt;&lt;script&gt;.css""#),
+        "{chunk1_full}"
+    );
+
+    let (chunk1_frag, _, _, _) = build_aether_html_chunks_from_artifacts_with_bridge_and_config(
+        &artifacts, "", "h", "{}", None, false, None, None, None, None, None, false, None, None,
+        None, None, false,
+    );
+    assert!(!chunk1_frag.contains("</style><script"), "{chunk1_frag}");
+    assert!(chunk1_frag.contains(r"<\/style><script"), "{chunk1_frag}");
+}
+
+#[test]
 fn test_icon_links_name_only_served_icons() {
     assert_eq!(
         IconAssets::ALL.link_tags(),
