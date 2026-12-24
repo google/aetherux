@@ -677,6 +677,34 @@ pub mod constants {
     pub const PROP_AUTOFOCUS: &str = "autofocus";
     pub const PROP_PREFETCH: &str = "prefetch";
     pub const PROP_REPLACE: &str = "replace";
+
+    /// Standard HTML `<iframe sandbox>` tokens permitted on untrusted routes.
+    /// Top-navigation, popup-escape, `allow-same-origin`, storage-access, and
+    /// any unknown or future tokens are excluded so untrusted embeds fail closed.
+    pub const UNTRUSTED_SAFE_SANDBOX_TOKENS: [&str; 8] = [
+        "allow-downloads",
+        "allow-forms",
+        "allow-modals",
+        "allow-orientation-lock",
+        "allow-pointer-lock",
+        "allow-popups",
+        "allow-presentation",
+        "allow-scripts",
+    ];
+
+    /// Whether `token` is permitted on untrusted `<Html>` embeds (ASCII case-insensitive).
+    pub fn is_untrusted_safe_sandbox_token(token: &str) -> bool {
+        UNTRUSTED_SAFE_SANDBOX_TOKENS.iter().any(|allowed| token.eq_ignore_ascii_case(allowed))
+    }
+
+    /// Filters a custom `sandbox` attribute for untrusted routes using
+    /// [`UNTRUSTED_SAFE_SANDBOX_TOKENS`], failing closed on escape and unknown tokens.
+    pub fn filter_untrusted_sandbox_tokens(raw: &str) -> String {
+        raw.split_whitespace()
+            .filter(|tok| is_untrusted_safe_sandbox_token(tok))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
 pub use constants::*;

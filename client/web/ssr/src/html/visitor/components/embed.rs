@@ -54,14 +54,11 @@ impl<'a> SinglePassVisitor<'a> {
                 format!(" sandbox=\"{}\"", crate::escape_html(custom))
             }
             Some(custom) if !is_trusted => {
-                // Enforce safe sandbox on untrusted routes: strip
-                // allow-same-origin. Sandbox tokens are ASCII
-                // case-insensitive to a browser, so the comparison is too.
-                let filtered: Vec<&str> = custom
-                    .split_whitespace()
-                    .filter(|tok| !tok.eq_ignore_ascii_case("allow-same-origin"))
-                    .collect();
-                format!(" sandbox=\"{}\"", crate::escape_html(&filtered.join(" ")))
+                // Enforce an explicit safe-token allowlist on untrusted routes:
+                // top-navigation, popup-escape, allow-same-origin, storage-access,
+                // and unknown or future tokens are dropped (fail-closed).
+                let filtered = aether_common::constants::filter_untrusted_sandbox_tokens(custom);
+                format!(" sandbox=\"{}\"", crate::escape_html(&filtered))
             }
             _ => {
                 if is_trusted {

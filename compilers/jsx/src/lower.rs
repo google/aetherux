@@ -2379,8 +2379,8 @@ impl<'a> Lowerer<'a> {
 
     /// The `sandbox` keywords HTML defines, lower-case. The attribute is a
     /// set of ASCII case-insensitive tokens; a browser ignores any other
-    /// token, silently, and the web SSR strips `allow-same-origin` from an
-    /// untrusted route's value by comparing tokens -- so the value is written
+    /// token, silently, and the web SSR enforces a safe-token allowlist on an
+    /// untrusted route by comparing tokens -- so the value is written
     /// in the one spelling everything downstream matches.
     const SANDBOX_TOKENS: [&'static str; 14] = [
         "allow-downloads",

@@ -517,6 +517,95 @@ fn test_html_node_untrusted_custom_sandbox_strips_allow_same_origin() {
 }
 
 #[test]
+fn test_html_node_untrusted_custom_sandbox_enforces_safe_allowlist() {
+    let registry = crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development);
+    let frozen = registry.freeze();
+
+    let make_screen = |sandbox: &str| {
+        let mut screen = layout_rust_proto::UIScreen::new();
+        screen.set_screen_id("sandbox_allowlist");
+        let mut root = layout_rust_proto::UINode::new();
+        root.set_id("root");
+        root.set_type(layout_rust_proto::NodeType::Box);
+
+        let mut html_node = layout_rust_proto::UINode::new();
+        html_node.set_id("frame");
+        html_node.set_type(layout_rust_proto::NodeType::Html);
+        html_node.set_html_source("<p>hi</p>");
+        html_node.set_sandbox(sandbox);
+
+        root.children_mut().push(html_node);
+        screen.set_root(root);
+        screen
+    };
+
+    // Mixed safe tokens + every dangerous escape / storage / future token:
+    let screen = make_screen(
+        "Allow-Scripts allow-top-navigation Allow-Top-Navigation-By-User-Activation \
+         allow-top-navigation-to-custom-protocols allow-popups \
+         allow-popups-to-escape-sandbox allow-same-origin \
+         allow-storage-access-by-user-activation allow-future-cap \
+         allow-forms allow-modals allow-downloads allow-orientation-lock \
+         allow-pointer-lock allow-presentation",
+    );
+    let untrusted = transcode_upb_screen_direct(
+        &screen,
+        "/guest/view",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        false,
+        &frozen,
+    )
+    .unwrap();
+    assert!(
+        untrusted.shell_root_html.contains(
+            r#"sandbox="Allow-Scripts allow-popups allow-forms allow-modals allow-downloads allow-orientation-lock allow-pointer-lock allow-presentation""#
+        ),
+        "Untrusted route must retain only safe allowlisted tokens: {}",
+        untrusted.shell_root_html
+    );
+
+    // Untrusted route with only dangerous/unknown tokens fails closed to empty sandbox="".
+    let only_bad = make_screen(
+        "allow-top-navigation allow-popups-to-escape-sandbox allow-same-origin allow-future-token",
+    );
+    let untrusted_bad = transcode_upb_screen_direct(
+        &only_bad,
+        "/guest/view",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        false,
+        &frozen,
+    )
+    .unwrap();
+    assert!(
+        untrusted_bad.shell_root_html.contains(r#"sandbox="""#),
+        "Untrusted route with no safe tokens must fail closed to sandbox=\"\": {}",
+        untrusted_bad.shell_root_html
+    );
+
+    // Trusted route preserves explicit custom tokens.
+    let trusted = transcode_upb_screen_direct_with_trust(
+        &screen,
+        "/trusted/view",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        false,
+        &frozen,
+        true,
+    )
+    .unwrap();
+    assert!(
+        trusted.shell_root_html.contains("allow-top-navigation"),
+        "Trusted route preserves custom sandbox tokens: {}",
+        trusted.shell_root_html
+    );
+}
+
+#[test]
 fn test_html_node_trusted_sandbox_none() {
     let registry = crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development);
     let frozen = registry.freeze();
