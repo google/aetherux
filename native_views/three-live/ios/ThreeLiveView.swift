@@ -2834,10 +2834,16 @@ import SwiftUI
         } else {
           entity = nil
         }
-        guard !Task.isCancelled else { return }
-        guard let loadedEntity = entity else {
-          // Allow a retry on the next update (e.g. after a network failure).
+        guard !Task.isCancelled else {
           if coordinator.loadedKey == key { coordinator.loadedKey = nil }
+          return
+        }
+        guard let loadedEntity = entity else {
+          // Keep `loadedKey` pinned to `key` on failure (matching Android's
+          // `LaunchedEffect` and Web's `lastCode` guard) so an `onError` state
+          // update or unrelated SwiftUI redraw does not re-run the same failing
+          // compile/fetch. Callers retry explicitly by changing `code`, `src`,
+          // or `capabilities` (e.g. toggling `code` through `""`).
           if let msg = errorMessage {
             coordinator.events.sceneError(
               msg.isEmpty ? "Failed to load scene" : msg, errorStage)
