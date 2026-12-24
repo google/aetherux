@@ -21,7 +21,7 @@
  */
 
 import {appAssetUrl} from '../app_base';
-import {AE, SECURITY_SAFE_URL} from '../constants';
+import {AE, isSafeBoundUrl} from '../constants';
 import {settleSuspense, suspendSuspense, suspenseSourceId} from '../suspense';
 import {trustedAttrValue} from '../trusted_types';
 
@@ -1814,7 +1814,7 @@ export function handleIframeSrcAttribute(el: HTMLElement, val: any): void {
   // This handler owns the `src` spec for every element, so it is the one
   // place a bound frame or image source is written; the URL policy applies
   // here exactly as it does in the generic attribute sinks.
-  if (!SECURITY_SAFE_URL.test(strVal)) {
+  if (!isSafeBoundUrl(el, 'src', strVal)) {
     strVal = AE.SECURITY_URL_INVALID;
   }
 
