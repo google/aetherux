@@ -312,6 +312,8 @@ export interface ThreeLiveProps {
     triCount: number;
     cameraTarget?: string;
   }) => void;
+  /** Fired when script compilation or scene loading fails (`stage` is `"script"` or `"load"`). */
+  onError?: (event: {message: string; stage: string}) => void;
   /** `mesh` is the glTF mesh name (node name when unnamed); `hitX/Y/Z` are world-space hit meters and `hitNX/Y/Z` are the unit hit normal when available (else `0`). */
   onMeshClick?: (event: {
     mesh: string;

@@ -645,6 +645,8 @@ import SwiftUI
     public var meshClick: (Int, String, Float, Float, Float, Float, Float, Float) -> Void
     /// Called once a GLB finishes loading with flat scene capability/stats metadata.
     public var sceneLoaded: (ThreeLiveSceneMetadata) -> Void
+    /// `{message, stage}` when script compilation or scene loading fails.
+    public var sceneError: (String, String) -> Void
     /// `{mode, flying}` when walkthrough/fly/orbit navigation changes.
     public var navigationChange: (String, Bool) -> Void
     /// `{index, name, lensShift}` when navigating to a named camera bookmark.
@@ -707,6 +709,7 @@ import SwiftUI
         _, _, _, _, _, _, _, _ in
       },
       sceneLoaded: @escaping (ThreeLiveSceneMetadata) -> Void = { _ in },
+      sceneError: @escaping (String, String) -> Void = { _, _ in },
       navigationChange: @escaping (String, Bool) -> Void = { _, _ in },
       bookmarkChange: @escaping (Int, String, Double) -> Void = { _, _, _ in },
       layersChange: @escaping (String, String) -> Void = { _, _ in },
@@ -742,6 +745,7 @@ import SwiftUI
     ) {
       self.meshClick = meshClick
       self.sceneLoaded = sceneLoaded
+      self.sceneError = sceneError
       self.navigationChange = navigationChange
       self.bookmarkChange = bookmarkChange
       self.layersChange = layersChange
@@ -2784,30 +2788,66 @@ import SwiftUI
       coordinator.loadTask = Task { @MainActor in
         // Keep the GLB bytes when available so behaviors and XR traits can run.
         var glbData: Data?
+        var errorMessage: String?
+        var errorStage = "load"
         let entity: Entity?
         if !code.isEmpty {
-          if activeCaps.check(.scripts, feature: "code") {
-            glbData = try? await ThreeCompiler.compileGLB(code, capabilities: activeCaps)
+          errorStage = "script"
+          if !activeCaps.check(.scripts, feature: "code") {
+            errorMessage = "Capability scripts required for code"
+          } else {
+            do {
+              glbData = try await ThreeCompiler.compileGLB(code, capabilities: activeCaps)
+            } catch {
+              errorMessage = error.localizedDescription
+            }
           }
           if let glb = glbData {
-            entity = try? await RealityKitHelper.loadEntity(fromGLB: glb)
+            do {
+              entity = try await RealityKitHelper.loadEntity(fromGLB: glb)
+            } catch {
+              errorStage = "load"
+              errorMessage = error.localizedDescription
+              entity = nil
+            }
           } else {
+            if errorMessage == nil { errorMessage = "Script compilation failed" }
             entity = nil
           }
-        } else if let data = await loadSceneData(from: activeUrl, capabilities: activeCaps) {
-          if activeUrl.lowercased().hasSuffix(".usdz") {
-            entity = try? await RealityKitHelper.loadEntity(fromUSDZ: data)
+        } else if !activeUrl.isEmpty {
+          if let data = await loadSceneData(from: activeUrl, capabilities: activeCaps) {
+            do {
+              if activeUrl.lowercased().hasSuffix(".usdz") {
+                entity = try await RealityKitHelper.loadEntity(fromUSDZ: data)
+              } else {
+                glbData = data
+                entity = try await RealityKitHelper.loadEntity(fromGLB: data)
+              }
+            } catch {
+              errorMessage = error.localizedDescription
+              entity = nil
+            }
           } else {
-            glbData = data
-            entity = try? await RealityKitHelper.loadEntity(fromGLB: data)
+            errorMessage = "Failed to load scene"
+            entity = nil
           }
         } else {
           entity = nil
         }
-        guard !Task.isCancelled else { return }
-        guard let loadedEntity = entity else {
-          // Allow a retry on the next update (e.g. after a network failure).
+        guard !Task.isCancelled else {
           if coordinator.loadedKey == key { coordinator.loadedKey = nil }
+          return
+        }
+        guard let loadedEntity = entity else {
+          // Keep `loadedKey` pinned to `key` on failure (matching Android's
+          // `LaunchedEffect` and Web's `lastCode` guard) so an `onError` state
+          // update or unrelated SwiftUI redraw does not re-run the same failing
+          // compile/fetch. Callers retry explicitly by changing `code`, `src`,
+          // or `capabilities` (e.g. toggling `code` through `""`).
+          if let msg = errorMessage {
+            coordinator.events.sceneError(
+              msg.isEmpty ? "Failed to load scene" : msg, errorStage)
+          }
           return
         }
 
@@ -2892,6 +2932,14 @@ import SwiftUI
               ("meshCount", .number(Double(meta.meshCount))),
               ("triCount", .number(Double(meta.triCount))),
               ("cameraTarget", .string(meta.cameraTarget)),
+            ])
+        },
+        sceneError: { message, stage in
+          scope.dispatch(
+            "onError",
+            [
+              ("message", .string(clip(message))),
+              ("stage", .string(clip(stage))),
             ])
         },
         navigationChange: { mode, flying in

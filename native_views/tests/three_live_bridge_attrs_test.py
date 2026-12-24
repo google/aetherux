@@ -232,6 +232,7 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     events = self.manifest["events"]
     for ev, attr in [
         ("onSceneLoaded", "ae-on-scene-loaded"),
+        ("onError", "ae-on-error"),
         ("onNavigationChange", "ae-on-navigation-change"),
         ("onBookmarkChange", "ae-on-bookmark-change"),
         ("onLayersChange", "ae-on-layers-change"),
@@ -388,6 +389,27 @@ class ThreeLiveBridgeTest(unittest.TestCase):
         '"hitNX"',
     ):
       self.assertIn(needle, swift)
+
+  def test_ios_load_scene_pins_loaded_key_on_error(self):
+    swift = _read("ios", "ThreeLiveView.swift")
+    start = swift.index("private func loadSceneIfNeeded(")
+    end = swift.index("coordinator.installScene(", start)
+    body = swift[start:end]
+    cancel_idx = body.index("guard !Task.isCancelled else")
+    fail_idx = body.index("guard let loadedEntity = entity else")
+    fail_block = body[fail_idx:]
+    self.assertIn("coordinator.events.sceneError(", fail_block)
+    self.assertNotIn(
+        "loadedKey = nil",
+        fail_block,
+        "iOS loadSceneIfNeeded must keep loadedKey pinned after failure so "
+        "onError state updates do not re-trigger the failing compile/fetch",
+    )
+    cancel_block = body[cancel_idx:fail_idx]
+    self.assertIn(
+        "if coordinator.loadedKey == key { coordinator.loadedKey = nil }",
+        cancel_block,
+    )
 
 
 if __name__ == "__main__":
