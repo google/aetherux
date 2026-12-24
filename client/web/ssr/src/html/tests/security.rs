@@ -367,3 +367,44 @@ fn hostile_strings_cannot_break_out_of_any_sink() {
         "srcdoc must be escaped:\n{html}"
     );
 }
+
+#[test]
+fn untrusted_screen_drops_companion_script_urls() {
+    use layout_rust_proto::{NodeType, UINode, UIScreen};
+    let mut root = UINode::new();
+    root.set_id("root");
+    root.set_type(NodeType::Box);
+    let mut screen = UIScreen::new();
+    screen.set_root(root);
+    screen.script_urls_mut().push("/_aether/scripts/routes/trusted.js");
+    let frozen = crate::FrozenAtomicRegistry::new(crate::css::CompilationMode::Development);
+
+    let untrusted = transcode_upb_screen_direct_with_trust(
+        &screen,
+        "/guest/view",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        false,
+        &frozen,
+        false,
+    )
+    .unwrap();
+    assert!(untrusted.script_urls.is_none(), "{:?}", untrusted.script_urls);
+
+    let trusted = transcode_upb_screen_direct_with_trust(
+        &screen,
+        "/admin/view",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        false,
+        &frozen,
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        trusted.script_urls.as_deref(),
+        Some(&["/_aether/scripts/routes/trusted.js".to_string()][..])
+    );
+}
