@@ -485,6 +485,70 @@ fn native_view_static_type_props_are_typed_by_the_package_manifest() {
     assert!(warning.message.contains("@acme/typed-host"), "{}", warning.message);
 }
 
+/// A bound prop is checked against the manifest as a static one is: a
+/// renamed prop (`selectedMesh`, now `selectedMeshes`) used to compile clean
+/// and do nothing on every client. The binding is still written.
+#[test]
+fn native_view_bound_props_are_checked_against_the_package_manifest() {
+    aether_web_ssr::native_views::register_native_view_template(
+        "BoundHostView",
+        "<x-bound-host></x-bound-host>",
+        None,
+        None,
+    );
+    aether_web_ssr::native_views::register_native_view_schema(
+        "BoundHostView",
+        &serde_json::json!({
+            "name": "@acme/bound-host",
+            "props": {"selectedMeshes": {"type": "string"}},
+            "events": {"onPick": {}},
+        }),
+    );
+    let compile = |attributes: &str| {
+        let tsx = format!(
+            r#"
+            export default function Demo() {{
+                const [mesh, setMesh] = useState("");
+                const [wide, setWide] = useState(100);
+                return (
+                    <VStack>
+                        <NativeView id="nv" type="BoundHostView" {attributes} />
+                        <Text onTap={{() => {{ setMesh("a"); setWide(2); }}}}>{{mesh}}</Text>
+                    </VStack>
+                );
+            }}
+        "#
+        );
+        let mut sink = aether_web_ssr::DiagnosticSink::new();
+        let pb = compile_tsx_with_sink(&tsx, Path::new("native_view_bound.tsx"), &mut sink)
+            .unwrap_or_else(|e| panic!("{e:?}\n{}", sink.to_text()));
+        let warnings: Vec<_> =
+            sink.diagnostics().iter().filter(|d| d.code == "AE1049").cloned().collect();
+        (pb, warnings)
+    };
+
+    let (pb, warnings) = compile("selectedMesh={mesh}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let message = &warnings[0].message;
+    assert!(message.contains("`selectedMesh` is not a prop of <BoundHostView>"), "{message}");
+    assert!(message.contains("selectedMeshes"), "{message}");
+    let screen = UIScreen::parse(&pb).expect("Protobuf parse failed");
+    let nv = screen.root().children().get(0).unwrap();
+    assert!(nv.state_bindings().iter().any(|b| b.key().to_str() == Ok("selectedMesh")));
+
+    // Declared props, and names every node takes, are not findings.
+    for attributes in [
+        "selectedMeshes={mesh}",
+        "width={wide} aria-label={mesh} data-mesh={mesh} key={mesh}",
+        "style={{ width: wide }}",
+        "maxScale={wide} options={mesh} placeholderTextColor={mesh} props={mesh}",
+        "onPick={() => setMesh('b')}",
+    ] {
+        let (_, warnings) = compile(attributes);
+        assert!(warnings.is_empty(), "{attributes}: {warnings:?}");
+    }
+}
+
 /// A native view's `props={{...}}` is one prop per key, named like an
 /// attribute, as every client reads them: a static value is the literal in
 /// `component_props[key]` (a whole number an int, an object a struct), a

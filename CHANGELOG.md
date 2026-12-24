@@ -38,6 +38,11 @@ tagging.
     (scaffolded Xcode projects, generated Swift packages, the React Native
     example) now target iOS 18.
 
+*   The JSX compiler warns (`AE1049`) when a native view is given a bound prop
+    its package manifest doesn't declare (`<ThreeLive selectedMesh={mesh} />`),
+    as it already did for a literal value. Such a prop used to compile clean and
+    do nothing. A `strict` build with one now fails.
+
 ### Added
 
 *   `<Dialog>` and `<Drawer>` now support `onOpenChange` and `onClose` handlers
