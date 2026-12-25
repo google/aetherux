@@ -1046,4 +1046,44 @@ void main() {
     expect(controller.stateStore.getString('sys.screen_title'), 'Spoofed');
     expect(controller.title, 'Checkout');
   });
+
+  test('untrusted loadScriptModule and action scripts isolate by route path instead of sandbox', () async {
+    final ctrlA = RuntimeController(isTrustedRoute: false);
+    addTearDown(ctrlA.dispose);
+    ctrlA.actionDispatcher.currentRoutePath = '/untrusted/a';
+    await ctrlA.actionDispatcher.loadScriptModule(
+      "globalThis.__flutterRouteA = 'secretA'; "
+      'function getRouteA() { return globalThis.__flutterRouteA; }',
+      isTrusted: false,
+    );
+
+    ClientAction scriptAction(String payload) => ClientAction(
+      trigger: 'onTap',
+      scriptPayload: payload,
+      commands: const <ClientCommand>[],
+      debounceMs: 0,
+      throttleMs: 0,
+      rowScope: Uint8List(0),
+      once: false,
+      intersectionRatio: 0.0,
+      intersectionDirection: 0,
+      dwellMs: 0,
+      visibilityGroup: '',
+    );
+
+    final ctrlB = RuntimeController(isTrustedRoute: false);
+    addTearDown(ctrlB.dispose);
+    ctrlB.actionDispatcher.currentRoutePath = '/untrusted/b';
+    await ctrlB.actionDispatcher.dispatchAction(
+      scriptAction(
+        "Aether.write('sandbox.bSawA', typeof globalThis.__flutterRouteA);",
+      ),
+    );
+    expect(ctrlB.stateStore.getString('sandbox.bSawA'), 'undefined');
+
+    await ctrlA.actionDispatcher.dispatchAction(
+      scriptAction("Aether.write('sandbox.aSawA', getRouteA());"),
+    );
+    expect(ctrlA.stateStore.getString('sandbox.aSawA'), 'secretA');
+  });
 }

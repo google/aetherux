@@ -1113,10 +1113,12 @@ internal fun runActionScript(
       val activeEngine = engine ?: viewportState?.getOrCreateEngine(stateStore) ?: tempEngine!!
       // The script and its result are server-authored and may carry user data, so neither is
       // logged.
+      val effectiveNamespace =
+        namespace.ifEmpty { viewportState?.currentRoute?.takeIf { it.isNotEmpty() } ?: "default_static" }
       val response =
         activeEngine.evaluateScript(
           script = script,
-          namespaceId = namespace,
+          namespaceId = effectiveNamespace,
           isTrusted = viewportState?.isTrusted ?: false,
           allowedRpc = viewportState?.allowedRpc ?: emptyList(),
           rowScope = rowScope,
@@ -1167,10 +1169,12 @@ internal fun runActionScriptInline(
   try {
     val activeEngine = engine ?: viewportState?.getOrCreateEngine(stateStore) ?: tempEngine!!
     // The script and its result are server-authored and may carry user data, so neither is logged.
+    val effectiveNamespace =
+      namespace.ifEmpty { viewportState?.currentRoute?.takeIf { it.isNotEmpty() } ?: "default_static" }
     val response =
       activeEngine.evaluateScript(
         script = script,
-        namespaceId = namespace,
+        namespaceId = effectiveNamespace,
         isTrusted = viewportState?.isTrusted ?: false,
         allowedRpc = viewportState?.allowedRpc ?: emptyList(),
         rowScope = rowScope,

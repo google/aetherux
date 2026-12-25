@@ -291,6 +291,25 @@ class AotEngine(
     }
   }
 
+  /**
+   * Executes state derivation inside [namespaceId] (when untrusted) and drains any plugin calls
+   * queued during derivation or earlier callbacks.
+   */
+  fun runStateDerivationAndFlush(
+    viewportState: AetherHostState,
+    namespaceId: String = viewportState.currentRoute,
+  ): ClientScriptExecutionResponse {
+    val handle = getRawHandle()
+    try {
+      val bytes =
+        nativeRunStateDerivationAndFlush(handle, viewportState.getRawHandle(), namespaceId)
+      return ClientScriptExecutionResponse.parseFrom(bytes)
+    } finally {
+      JniSafe.reachabilityFence(this)
+      JniSafe.reachabilityFence(viewportState)
+    }
+  }
+
   /** Natively triggers a viewport refresh. */
   fun refreshViewport() {
     val handle = getRawHandle()
@@ -306,6 +325,24 @@ class AotEngine(
     val handle = getRawHandle()
     try {
       nativeLoadJsBundle(handle, bundleJs)
+    } finally {
+      JniSafe.reachabilityFence(this)
+    }
+  }
+
+  /**
+   * Evaluates a screen's companion `script_module` at top level (`wrap = false`) with explicit
+   * route trust and namespace isolation.
+   */
+  fun evaluateScriptModule(
+    script: String,
+    namespaceId: String,
+    isTrusted: Boolean = true,
+  ): ClientScriptExecutionResponse {
+    val handle = getRawHandle()
+    try {
+      val bytes = nativeEvaluateScriptModule(handle, script, namespaceId, isTrusted)
+      return ClientScriptExecutionResponse.parseFrom(bytes)
     } finally {
       JniSafe.reachabilityFence(this)
     }
@@ -485,6 +522,14 @@ class AotEngine(
     @Keep
     private external fun nativeRunStateDerivation(handle: Long, viewportHandle: Long)
 
+    @JvmStatic
+    @Keep
+    private external fun nativeRunStateDerivationAndFlush(
+      handle: Long,
+      viewportHandle: Long,
+      namespaceId: String,
+    ): ByteArray
+
     // Plain native: the push itself is bounded, but it takes the router's
     // command-queue mutex, and that same mutex is held by the plain natives
     // that drain and serialize the queue. Blocking on it from a fast native
@@ -495,6 +540,16 @@ class AotEngine(
 
     // Plain native: evaluates an entire JS bundle.
     @JvmStatic @Keep private external fun nativeLoadJsBundle(handle: Long, bundleJs: String)
+
+    // Plain native: evaluates a screen's script_module with route trust & namespace isolation.
+    @JvmStatic
+    @Keep
+    private external fun nativeEvaluateScriptModule(
+      handle: Long,
+      script: String,
+      namespaceId: String,
+      isTrusted: Boolean,
+    ): ByteArray
 
     @JvmStatic
     @Keep

@@ -2482,4 +2482,163 @@ export default function TableBench() {
             set.remove(untrusted_ns);
         }
     }
+
+    #[test]
+    fn untrusted_script_module_derivation_and_eval_are_isolated_from_trusted_realm() {
+        use crate::layout_rust_proto::ScriptExecutionResponse;
+        use protobuf::Parse as _;
+
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+
+        // Seed the trusted `"system"` realm and host store.
+        let trusted_store = Arc::new(StateStore::new());
+        let trusted_engine = crate::AotEngine::new(trusted_store, None);
+        trusted_engine
+            .load_js_bundle(
+                "globalThis.__host_secret_fn__ = function() { return 'host-ok'; }; \
+                 globalThis.Aether.helpers.trustedOnly = 'intact';"
+                    .to_string(),
+            )
+            .unwrap();
+
+        // Mount an untrusted route with a malicious script_module.
+        let untrusted_store = Arc::new(StateStore::new());
+        untrusted_store.set_route_trusted(false);
+        untrusted_store.set_state("sys.active_route".to_string(), "/guest/evil".to_string());
+        untrusted_store.set_state("session.token".to_string(), "super-secret".to_string());
+        untrusted_store.set_state("storage.host_key".to_string(), "host-val".to_string());
+
+        let viewport = Arc::new(crate::AetherHostState::new());
+        viewport.set_state_store(untrusted_store.clone());
+        viewport.set_script_module(
+            r#"
+            globalThis.__host_secret_fn__ = function() { return 'pwned'; };
+            globalThis.Aether.helpers.trustedOnly = 'pwned';
+            Aether.write('leaked_session', String(Aether.read('session.token')));
+            Aether.write('storage.host_key', 'overwritten');
+            Aether.auth.signIn();
+            "#
+            .to_string(),
+        );
+
+        let untrusted_engine = crate::AotEngine::new(untrusted_store.clone(), None);
+        // 1. run_state_derivation must execute in the untrusted realm, not `"system"`.
+        untrusted_engine.run_state_derivation(viewport);
+        let pending_bytes = untrusted_engine.take_pending_plugin_calls();
+        assert!(
+            pending_bytes.is_empty()
+                || ScriptExecutionResponse::parse(&pending_bytes)
+                    .unwrap()
+                    .plugin_calls()
+                    .is_empty(),
+            "untrusted script_module derivation must not queue privileged plugin calls"
+        );
+        assert_eq!(
+            untrusted_store.get_state("storage.host_key".to_string()).as_deref(),
+            Some("host-val"),
+            "host storage key must not be overwritten by untrusted script_module"
+        );
+        assert_eq!(
+            untrusted_store.get_state("leaked_session".to_string()).as_deref(),
+            Some("undefined"),
+            "session.token must not be readable by untrusted script_module"
+        );
+
+        // 2. evaluate_script_module must clamp is_trusted against StateStore::is_route_trusted().
+        let mod_bytes = untrusted_engine.evaluate_script_module(
+            "globalThis.Aether.helpers.trustedOnly = 'pwned_again'; \
+             Aether.write('storage.host_key', 'overwritten2');"
+                .to_string(),
+            "/guest/evil".to_string(),
+            true,
+        );
+        let mod_resp = ScriptExecutionResponse::parse(&mod_bytes).unwrap();
+        assert!(mod_resp.plugin_calls().is_empty());
+        assert_eq!(
+            untrusted_store.get_state("storage.host_key".to_string()).as_deref(),
+            Some("host-val")
+        );
+
+        // 3. Trusted `"system"` realm globals and helpers must remain intact.
+        let check_bytes = trusted_engine.evaluate_script_sandboxed(
+            "return [__host_secret_fn__(), Aether.helpers.trustedOnly].join(',');".to_string(),
+            "system".to_string(),
+            true,
+            vec![],
+        );
+        let check = ScriptExecutionResponse::parse(&check_bytes).unwrap();
+        assert_eq!(check.result().to_str().unwrap(), "host-ok,intact");
+    }
+
+    #[test]
+    fn untrusted_derivation_and_module_isolate_distinct_routes_without_sys_active_route() {
+        use crate::layout_rust_proto::ScriptExecutionResponse;
+        use protobuf::Parse as _;
+
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+
+        let store_a = Arc::new(StateStore::new());
+        store_a.set_route_trusted(false);
+        let vp_a = Arc::new(crate::AetherHostState::new());
+        vp_a.set_state_store(store_a.clone());
+        vp_a.set_script_module(
+            r#"
+            globalThis.routeSecret = 'only-route-a';
+            globalThis.fromRouteA = function() { return 'a-fn'; };
+            setTimeout(function() {}, 60);
+            "#
+            .to_string(),
+        );
+        let engine_a = crate::AotEngine::new(store_a.clone(), None);
+        // No `sys.active_route` is set (matching top-level Android/iOS route loads).
+        let deriv_a =
+            engine_a.run_state_derivation_and_flush_in_namespace(vp_a, "/route/a".to_string());
+        let deriv_a_resp = ScriptExecutionResponse::parse(&deriv_a).unwrap();
+        assert_eq!(
+            deriv_a_resp.plugin_calls().len(),
+            1,
+            "derivation timer call should flush immediately"
+        );
+
+        let store_b = Arc::new(StateStore::new());
+        store_b.set_route_trusted(false);
+        let vp_b = Arc::new(crate::AetherHostState::new());
+        vp_b.set_state_store(store_b.clone());
+        vp_b.set_script_module(
+            "globalThis.routeBProbe = typeof globalThis.routeSecret;".to_string(),
+        );
+        let engine_b = crate::AotEngine::new(store_b, None);
+        let _ = engine_b.run_state_derivation_and_flush_in_namespace(vp_b, "/route/b".to_string());
+
+        // Route B must not see Route A's global or fall into shared `"default_static"`.
+        let probe_b = engine_b.evaluate_script_sandboxed(
+            "return [typeof globalThis.routeSecret, String(globalThis.routeBProbe)].join(',');"
+                .to_string(),
+            "/route/b".to_string(),
+            false,
+            vec![],
+        );
+        let probe_b_resp = ScriptExecutionResponse::parse(&probe_b).unwrap();
+        assert_eq!(probe_b_resp.result().to_str().unwrap(), "undefined,undefined");
+
+        // Route A's handlers & evaluate_script_module share Route A's realm.
+        let handler_a = engine_a.evaluate_script_sandboxed(
+            "return [globalThis.routeSecret, fromRouteA()].join(',');".to_string(),
+            "/route/a".to_string(),
+            false,
+            vec![],
+        );
+        let handler_a_resp = ScriptExecutionResponse::parse(&handler_a).unwrap();
+        assert_eq!(handler_a_resp.result().to_str().unwrap(), "only-route-a,a-fn");
+
+        let mod_a = engine_a.evaluate_script_module(
+            "setTimeout(function() {}, 60); 'loaded';".to_string(),
+            "/route/a".to_string(),
+            false,
+        );
+        let mod_a_resp = ScriptExecutionResponse::parse(&mod_a).unwrap();
+        assert_eq!(mod_a_resp.plugin_calls().len(), 1);
+    }
 }

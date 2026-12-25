@@ -495,7 +495,17 @@ impl AotEngine {
     }
 
     pub fn run_state_derivation(&self, viewport_state: std::sync::Arc<AetherHostState>) {
-        self.run_state_derivation_internal(&viewport_state);
+        self.run_state_derivation_internal(&viewport_state, None);
+    }
+
+    /// Runs the viewport's state-derivation module inside `namespace_id` when the route is
+    /// untrusted so distinct untrusted routes do not collapse into `"default_static"`.
+    pub fn run_state_derivation_in_namespace(
+        &self,
+        viewport_state: std::sync::Arc<AetherHostState>,
+        namespace_id: String,
+    ) {
+        self.run_state_derivation_internal(&viewport_state, Some(&namespace_id));
     }
 
     /// Runs the viewport's state-derivation module and returns a serialized
@@ -508,10 +518,16 @@ impl AotEngine {
         &self,
         viewport_state: std::sync::Arc<AetherHostState>,
     ) -> Vec<u8> {
-        self.run_state_derivation_internal(&viewport_state);
-        let mut resp = ScriptExecutionResponse::new();
-        resp.plugin_calls_mut().extend(self.drain_pending_plugin_calls());
-        resp.serialize().unwrap_or_default()
+        self.flush_derivation_response(&viewport_state, None)
+    }
+
+    /// Like `run_state_derivation_and_flush`, binding untrusted routes to `namespace_id`.
+    pub fn run_state_derivation_and_flush_in_namespace(
+        &self,
+        viewport_state: std::sync::Arc<AetherHostState>,
+        namespace_id: String,
+    ) -> Vec<u8> {
+        self.flush_derivation_response(&viewport_state, Some(&namespace_id))
     }
 
     /// Drains the plugin calls that accumulated outside of a scripted response.
@@ -593,6 +609,7 @@ impl AotEngine {
     ) -> Vec<u8> {
         #[cfg(feature = "boa_scripting")]
         {
+            let effective_trusted = is_trusted && self.state_store.is_route_trusted();
             let res =
                 if let Some((guest_ns, guest_trusted)) = self.state_store.mcp_app_guest_realm() {
                     BoaRuntime::execute_module(
@@ -602,14 +619,22 @@ impl AotEngine {
                         guest_ns,
                         guest_trusted,
                     )
-                } else if is_trusted {
+                } else if effective_trusted {
                     self.load_js_bundle(script).map(|()| String::new()).map_err(|e| format!("{e}"))
                 } else {
+                    let ns = if !namespace_id.is_empty() {
+                        namespace_id
+                    } else {
+                        self.state_store
+                            .get_state("sys.active_route".to_string())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| "default_static".to_string())
+                    };
                     BoaRuntime::execute_module(
                         &script,
                         self.state_store.clone(),
                         self.layout_cache.clone(),
-                        namespace_id,
+                        ns,
                         false,
                     )
                 };
@@ -649,7 +674,21 @@ impl AotEngine {
                         let rpc = if guest_trusted { allowed_rpc } else { Vec::new() };
                         (guest_ns, guest_trusted, rpc)
                     }
-                    None => (namespace_id, is_trusted, allowed_rpc),
+                    None => {
+                        let route_trusted = self.state_store.is_route_trusted();
+                        let effective_trusted = is_trusted && route_trusted;
+                        let rpc =
+                            if is_trusted && !route_trusted { Vec::new() } else { allowed_rpc };
+                        let ns = if !effective_trusted && namespace_id.is_empty() {
+                            self.state_store
+                                .get_state("sys.active_route".to_string())
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| "default_static".to_string())
+                        } else {
+                            namespace_id
+                        };
+                        (ns, effective_trusted, rpc)
+                    }
                 };
             // Run the script; the plugin calls it queued come back with the
             // result rather than through a thread-local.
@@ -1052,7 +1091,24 @@ impl AotEngine {
         self.pending_plugin_calls.lock_recover().extend(calls);
     }
 
-    fn run_state_derivation_internal(&self, viewport_state: &AetherHostState) {
+    fn flush_derivation_response(
+        &self,
+        viewport_state: &AetherHostState,
+        namespace_id: Option<&str>,
+    ) -> Vec<u8> {
+        self.run_state_derivation_internal(viewport_state, namespace_id);
+        let mut resp = ScriptExecutionResponse::new();
+        resp.plugin_calls_mut().extend(self.drain_pending_plugin_calls());
+        #[cfg(feature = "boa_scripting")]
+        resp.plugin_calls_mut().extend(BoaRuntime::flush_plugin_queue());
+        resp.serialize().unwrap_or_default()
+    }
+
+    fn run_state_derivation_internal(
+        &self,
+        viewport_state: &AetherHostState,
+        namespace_id: Option<&str>,
+    ) {
         let script = viewport_state.get_script_module();
         if script.is_empty() {
             viewport_state.has_state_derivation.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -1061,13 +1117,26 @@ impl AotEngine {
 
         #[cfg(feature = "boa_scripting")]
         {
-            // The `input` proxy is part of the runtime bootstrap, so a host
-            // screen's module runs as-is in the trusted realm while an MCP App
-            // guest screen runs in its isolated per-embed realm.
-            let (namespace_id, is_trusted) = self
-                .state_store
-                .mcp_app_guest_realm()
-                .unwrap_or_else(|| ("system".to_string(), true));
+            // The `input` proxy is part of the runtime bootstrap, so a trusted host
+            // screen's module runs in the trusted realm while an MCP App guest or an
+            // untrusted route runs in its isolated untrusted realm.
+            let (namespace_id, is_trusted) =
+                if let Some((guest_ns, guest_trusted)) = self.state_store.mcp_app_guest_realm() {
+                    (guest_ns, guest_trusted)
+                } else if self.state_store.is_route_trusted() {
+                    ("system".to_string(), true)
+                } else {
+                    let ns = namespace_id
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .or_else(|| {
+                            self.state_store
+                                .get_state("sys.active_route".to_string())
+                                .filter(|s| !s.is_empty())
+                        })
+                        .unwrap_or_else(|| "default_static".to_string());
+                    (ns, false)
+                };
             match BoaRuntime::execute_sandboxed_collect_with_state_access(
                 &script,
                 self.state_store.clone(),

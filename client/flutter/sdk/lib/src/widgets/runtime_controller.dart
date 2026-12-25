@@ -1582,6 +1582,12 @@ final class RuntimeController extends ChangeNotifier {
       _drainLayoutStream(rest);
     }
 
+    final activeRoute = stateStore.getString('sys.active_route');
+    final activeNamespace = _currentPath.isNotEmpty
+        ? _currentPath
+        : (activeRoute != null && activeRoute.isNotEmpty
+              ? activeRoute
+              : 'default_static');
     final nextScript = tree.scriptModule;
     if (nextScript.isNotEmpty && nextScript != _loadedScriptModule) {
       _loadedScriptModule = nextScript;
@@ -1589,6 +1595,7 @@ final class RuntimeController extends ChangeNotifier {
         actionDispatcher.loadScriptModule(
           nextScript,
           isTrusted: stateStore.isRouteTrusted,
+          namespace: activeNamespace,
         ),
       );
     } else if (nextScript.isEmpty) {
@@ -1597,7 +1604,10 @@ final class RuntimeController extends ChangeNotifier {
 
     if (_aotEnginePtr != 0 &&
         c_upb_viewport_has_state_derivation(_viewportPtr) != 0) {
-      core.c_aether_aot_run_state_derivation(_aotEnginePtr, _viewportPtr);
+      actionDispatcher.dispatchStateDerivation(
+        viewportPtr: _viewportPtr,
+        namespace: activeNamespace,
+      );
       actionDispatcher.onAfterGuestScript?.call();
     }
 
@@ -2530,7 +2540,16 @@ final class RuntimeController extends ChangeNotifier {
         _runLifecycleTransitions(transitions);
         if (_aotEnginePtr != 0 &&
             c_upb_viewport_has_state_derivation(_viewportPtr) != 0) {
-          core.c_aether_aot_run_state_derivation(_aotEnginePtr, _viewportPtr);
+          final activeRoute = stateStore.getString('sys.active_route');
+          final derivNamespace = _currentPath.isNotEmpty
+              ? _currentPath
+              : (activeRoute != null && activeRoute.isNotEmpty
+                    ? activeRoute
+                    : 'default_static');
+          actionDispatcher.dispatchStateDerivation(
+            viewportPtr: _viewportPtr,
+            namespace: derivNamespace,
+          );
         }
       }
       debugPrint(
@@ -2729,7 +2748,16 @@ final class RuntimeController extends ChangeNotifier {
       }
       if (_aotEnginePtr != 0 &&
           c_upb_viewport_has_state_derivation(_viewportPtr) != 0) {
-        core.c_aether_aot_run_state_derivation(_aotEnginePtr, _viewportPtr);
+        final activeRoute = stateStore.getString('sys.active_route');
+        final derivNamespace = _currentPath.isNotEmpty
+            ? _currentPath
+            : (activeRoute != null && activeRoute.isNotEmpty
+                  ? activeRoute
+                  : 'default_static');
+        actionDispatcher.dispatchStateDerivation(
+          viewportPtr: _viewportPtr,
+          namespace: derivNamespace,
+        );
       }
       final changed = tree.applyChangedKey(key);
       if (changed == null) {

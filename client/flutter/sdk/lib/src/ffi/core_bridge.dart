@@ -976,6 +976,25 @@ external void c_aether_aot_run_state_derivation(int enginePtr, int viewportPtr);
 @ffi.Native<
   ffi.IntPtr Function(
     ffi.Int64,
+    ffi.Int64,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+  )
+>(symbol: 'c_aether_aot_run_state_derivation_in_namespace')
+external int c_aether_aot_run_state_derivation_in_namespace(
+  int enginePtr,
+  int viewportPtr,
+  ffi.Pointer<ffi.Uint8> nsPtr,
+  int nsLen,
+  ffi.Pointer<ffi.Uint8> outBuf,
+  int bufCap,
+);
+
+@ffi.Native<
+  ffi.IntPtr Function(
+    ffi.Int64,
     ffi.Pointer<ffi.Uint8>,
     ffi.Size,
     ffi.Pointer<ffi.Uint8>,

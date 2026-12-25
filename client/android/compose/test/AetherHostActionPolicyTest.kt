@@ -1491,4 +1491,66 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
     }
     println("[Debug Simple Canvas] Saved to: ${localFile.absolutePath}")
   }
+
+  @Test
+  fun testUntrustedRunStateDerivationAndModuleIsolateRoutesAndFlushPlugins() {
+    val storeA = StateStore()
+    val storeB = StateStore()
+    val vpA = com.google.aetherux.render.AetherHostState()
+    val vpB = com.google.aetherux.render.AetherHostState()
+    try {
+      storeA.setRouteTrusted(false)
+      storeB.setRouteTrusted(false)
+      val rootNode =
+        com.google.aetherux.protocol.UINode.newBuilder()
+          .setId("root")
+          .setType(com.google.aetherux.protocol.NodeType.NODE_TYPE_BOX)
+          .build()
+      val screenA =
+        com.google.aetherux.protocol.UIScreen.newBuilder()
+          .setScreenId("route_a")
+          .setRoot(rootNode)
+          .setScriptModule(
+            "globalThis.__auditRouteA = 'secretA'; setTimeout(function() {}, 60);"
+          )
+          .build()
+      val screenB =
+        com.google.aetherux.protocol.UIScreen.newBuilder()
+          .setScreenId("route_b")
+          .setRoot(rootNode)
+          .setScriptModule("globalThis.__auditRouteB = typeof globalThis.__auditRouteA;")
+          .build()
+      com.google.aetherux.render.applySerializedLayout(TestLinker.linked(screenA), vpA, storeA)
+      com.google.aetherux.render.applySerializedLayout(TestLinker.linked(screenB), vpB, storeB)
+      val engineA = vpA.getOrCreateEngine(storeA)
+      val engineB = vpB.getOrCreateEngine(storeB)
+
+      // No sys.active_route is set; explicit namespace must keep /route/a and /route/b separate
+      // and flush plugin calls from both runStateDerivationAndFlush and evaluateScriptModule.
+      val derivA = engineA.runStateDerivationAndFlush(vpA, "/route/a")
+      assertThat(derivA.pluginCallsList).hasSize(1)
+
+      engineB.runStateDerivationAndFlush(vpB, "/route/b")
+      val probeB =
+        engineB.evaluateScript(
+          script = "return String(globalThis.__auditRouteB);",
+          namespaceId = "/route/b",
+          isTrusted = false,
+        )
+      assertThat(probeB.result).isEqualTo("undefined")
+
+      val modA =
+        engineA.evaluateScriptModule(
+          script = "setTimeout(function() {}, 60);",
+          namespaceId = "/route/a",
+          isTrusted = true,
+        )
+      assertThat(modA.pluginCallsList).hasSize(1)
+    } finally {
+      vpA.close()
+      vpB.close()
+      storeA.close()
+      storeB.close()
+    }
+  }
 }

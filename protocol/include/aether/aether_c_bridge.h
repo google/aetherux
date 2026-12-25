@@ -226,6 +226,9 @@ size_t c_aether_aot_row_scopes_for_each(
     uint8_t* out_buf, size_t buf_cap);
 void c_aether_aot_run_state_derivation(int64_t engine_ptr,
                                        int64_t viewport_ptr);
+ssize_t c_aether_aot_run_state_derivation_in_namespace(
+    int64_t engine_ptr, int64_t viewport_ptr, const uint8_t* ns_ptr,
+    size_t ns_len, uint8_t* out_buf, size_t buf_cap);
 ssize_t c_aether_aot_evaluate_script_sandboxed(
     int64_t engine_ptr, const uint8_t* script_ptr, size_t script_len,
     const uint8_t* ns_ptr, size_t ns_len, uint8_t is_trusted,

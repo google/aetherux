@@ -753,14 +753,15 @@ final class OriginSession: ObservableObject {
     let newViewportState = AetherHostState()
     newViewportState.setNativeAssetScope(scope: nativeAssetScope)
     if hasRoot {
+      let leaveNs = viewportTrust.currentRoute.isEmpty ? "default_static" : viewportTrust.currentRoute
       LifecycleScopes.leave(
         viewportState: viewportState,
         stateStore: stateStore,
         navigationListener: navigationDelegate,
         layoutCache: nil,
-        namespace: "default_static",
+        namespace: leaveNs,
         trust: viewportTrust,
-        scheduler: ActionScheduler()
+        scheduler: nil
       )
     }
     _ = stateStore.resetRouteState()
@@ -774,18 +775,39 @@ final class OriginSession: ObservableObject {
     LfhCache.shared.syncNativeAssets()
     let script = newViewportState.getScriptModule()
     let engine = getOrCreateAotEngine(for: stateStore, layoutCache: nil)
+    let ns = trust.currentRoute.isEmpty ? "default_static" : trust.currentRoute
     if !script.isEmpty {
-      try? engine.loadJsBundle(bundleJs: script)
+      let modBytes = engine.evaluateScriptModule(
+        script: script, namespaceId: ns, isTrusted: trust.isTrusted)
+      dispatchScriptExecutionPluginCalls(
+        responseBytes: modBytes,
+        engine: engine,
+        trust: trust,
+        stateStore: stateStore,
+        navigationListener: navigationDelegate,
+        layoutCache: nil,
+        namespace: ns,
+        scheduler: nil)
     }
-    engine.runStateDerivation(viewportState: newViewportState)
+    let derivBytes = engine.runStateDerivationAndFlushInNamespace(
+      viewportState: newViewportState, namespaceId: ns)
+    dispatchScriptExecutionPluginCalls(
+      responseBytes: derivBytes,
+      engine: engine,
+      trust: trust,
+      stateStore: stateStore,
+      navigationListener: navigationDelegate,
+      layoutCache: nil,
+      namespace: ns,
+      scheduler: nil)
     _ = LifecycleScopes.settle(
       viewportState: newViewportState,
       stateStore: stateStore,
       navigationListener: navigationDelegate,
       layoutCache: nil,
-      namespace: "default_static",
+      namespace: ns,
       trust: trust,
-      scheduler: ActionScheduler()
+      scheduler: nil
     )
     let initialChanges = stateStore.pollStateChanges()
     if !initialChanges.isEmpty {
@@ -1724,14 +1746,15 @@ final class HostModel: ObservableObject {
     let newViewportState = AetherHostState()
     newViewportState.setLayoutCache(cache: layoutCache)
     if hasRoot {
+      let leaveNs = viewportTrust.currentRoute.isEmpty ? "default_static" : viewportTrust.currentRoute
       LifecycleScopes.leave(
         viewportState: viewportState,
         stateStore: stateStore,
         navigationListener: navigationDelegate,
         layoutCache: layoutCache,
-        namespace: "default_static",
+        namespace: leaveNs,
         trust: viewportTrust,
-        scheduler: ActionScheduler()
+        scheduler: nil
       )
     }
     _ = stateStore.resetRouteState()
@@ -1742,18 +1765,39 @@ final class HostModel: ObservableObject {
     LfhCache.shared.syncNativeAssets()
     let script = newViewportState.getScriptModule()
     let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
+    let ns = trust.currentRoute.isEmpty ? "default_static" : trust.currentRoute
     if !script.isEmpty {
-      try? engine.loadJsBundle(bundleJs: script)
+      let modBytes = engine.evaluateScriptModule(
+        script: script, namespaceId: ns, isTrusted: trust.isTrusted)
+      dispatchScriptExecutionPluginCalls(
+        responseBytes: modBytes,
+        engine: engine,
+        trust: trust,
+        stateStore: stateStore,
+        navigationListener: navigationDelegate,
+        layoutCache: layoutCache,
+        namespace: ns,
+        scheduler: nil)
     }
-    engine.runStateDerivation(viewportState: newViewportState)
+    let derivBytes = engine.runStateDerivationAndFlushInNamespace(
+      viewportState: newViewportState, namespaceId: ns)
+    dispatchScriptExecutionPluginCalls(
+      responseBytes: derivBytes,
+      engine: engine,
+      trust: trust,
+      stateStore: stateStore,
+      navigationListener: navigationDelegate,
+      layoutCache: layoutCache,
+      namespace: ns,
+      scheduler: nil)
     _ = LifecycleScopes.settle(
       viewportState: newViewportState,
       stateStore: stateStore,
       navigationListener: navigationDelegate,
       layoutCache: layoutCache,
-      namespace: "default_static",
+      namespace: ns,
       trust: trust,
-      scheduler: ActionScheduler()
+      scheduler: nil
     )
     let initialChanges = stateStore.pollStateChanges()
     if !initialChanges.isEmpty {

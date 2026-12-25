@@ -237,13 +237,23 @@ fun AetherHost(
       )
     }
   lifecycle.currentPath = activePath
+  val latestRouteActivePath = androidx.compose.runtime.rememberUpdatedState(activePath)
+  val latestActiveNamespaceRef = remember { arrayOfNulls<() -> String>(1) }
+  val latestPluginDispatcher = remember { arrayOfNulls<(List<ClientPluginCall>) -> Unit>(1) }
 
   // Synchronize initial nodes and run initial state derivation upon startup (critical for tests!)
   LaunchedEffect(viewportState) {
     // Execute initial JS state derivation inside Rust core on the dedicated dispatcher
     if (viewportState.hasScriptModule()) {
       try {
-        kotlinx.coroutines.withContext(jsDispatcher) { engine.runStateDerivation(viewportState) }
+        val derivNs = latestActiveNamespaceRef[0]?.invoke() ?: "default_static"
+        val derivResp =
+          kotlinx.coroutines.withContext(jsDispatcher) {
+            engine.runStateDerivationAndFlush(viewportState, derivNs)
+          }
+        if (derivResp.pluginCallsList.isNotEmpty()) {
+          latestPluginDispatcher[0]?.invoke(derivResp.pluginCallsList)
+        }
       } catch (e: Exception) {
         Log.e("Initial state derivation failed", e)
       }
@@ -315,6 +325,7 @@ fun AetherHost(
         stateStore.setRouteTrusted(false)
         stateStore.resetRouteState()
       }
+      var derivPluginCalls: List<ClientPluginCall> = emptyList()
       stateApplyMutex.lock()
       try {
         if (trust != null) {
@@ -335,6 +346,10 @@ fun AetherHost(
           throw t
         }
         var committed = false
+        val routeNamespace =
+          trust?.route?.takeIf { it.isNotEmpty() }
+            ?: latestActiveNamespaceRef[0]?.invoke()
+            ?: "default_static"
         try {
           if (trust != null) {
             viewportState.currentLayoutBytes = layoutBytes
@@ -345,12 +360,19 @@ fun AetherHost(
 
           // 2. Execute JS state derivation on the dedicated single-threaded dispatcher when present
           if (viewportState.hasScriptModule()) {
-            withContext(jsDispatcher) { engine.runStateDerivation(viewportState) }
+            derivPluginCalls =
+              withContext(jsDispatcher) {
+                engine.runStateDerivationAndFlush(viewportState, routeNamespace).pluginCallsList
+              }
           }
 
           // 2a. Mount the screen's lifecycle scopes whose guard holds, before its state reaches the
           // tree; what their actions write is polled with the derived changes below.
           if (viewportState.lifecycleHasScopes()) {
+            lifecycle.namespace = routeNamespace
+            if (trust != null) {
+              lifecycle.currentPath = routeNamespace
+            }
             withContext(jsDispatcher) { lifecycle.settle() }
           }
           committed = true
@@ -390,6 +412,9 @@ fun AetherHost(
         }
       } finally {
         stateApplyMutex.unlock()
+      }
+      if (derivPluginCalls.isNotEmpty()) {
+        withContext(Dispatchers.Main) { latestPluginDispatcher[0]?.invoke(derivPluginCalls) }
       }
       prewarmUpbTreeTextCache(viewportState.getRawHandle())
     }
@@ -564,6 +589,12 @@ fun AetherHost(
     onDispose {}
   }
   val navigationStack = remember { androidx.compose.runtime.mutableStateListOf<ScreenFrame>() }
+  latestActiveNamespaceRef[0] = {
+    navigationStack.lastOrNull()?.path?.takeIf { it.isNotEmpty() }
+      ?: viewportState.currentRoute.takeIf { it.isNotEmpty() }
+      ?: latestRouteActivePath.value.takeIf { it.isNotEmpty() }
+      ?: "default_static"
+  }
   val retainedFrames = remember { mutableListOf<ScreenFrame>() }
   DisposableEffect(viewportState) {
     onDispose {
@@ -920,6 +951,23 @@ fun AetherHost(
       }
     }
 
+  val dispatchPluginCalls: (List<ClientPluginCall>) -> Unit = { calls ->
+    for (call in calls) {
+      dispatchNativePluginCall(
+        call = call,
+        engine = engine,
+        viewportState = viewportState,
+        scope = scope,
+        context = context,
+        onStateChanged = onStateStoreChanged,
+        stateStore = stateStore,
+        navigationListener = navigationListener,
+        layoutCache = layoutCache,
+      )
+    }
+  }
+  latestPluginDispatcher[0] = dispatchPluginCalls
+
   DisposableEffect(viewportState, onStateStoreChanged) {
     viewportState.stateStoreChangedWakeup = onStateStoreChanged
     onDispose {
@@ -1001,6 +1049,7 @@ fun AetherHost(
 
         for (wakeup in stateChangeChannel) {
           if (viewportState.getRawHandleOrZero() == 0L) break
+          var derivedPluginCalls: List<ClientPluginCall> = emptyList()
           // A. Poll and apply state changes (plus any batch the main thread deferred), holding
           // `stateApplyMutex` so the main-thread fast path cannot apply a newer batch first.
           stateApplyMutex.lock()
@@ -1047,12 +1096,16 @@ fun AetherHost(
               }
               val drainedChanges =
                 if (viewportState.getRawHandleOrZero() != 0L && viewportState.hasScriptModule()) {
+                  val derivNs = latestActiveNamespaceRef[0]?.invoke() ?: "default_static"
                   // Switch to jsDispatcher to serialize JS executions thread-safely!
-                  withContext(jsDispatcher) {
-                    if (viewportState.getRawHandleOrZero() != 0L) {
-                      engine.runStateDerivation(viewportState)
+                  derivedPluginCalls =
+                    withContext(jsDispatcher) {
+                      if (viewportState.getRawHandleOrZero() != 0L) {
+                        engine.runStateDerivationAndFlush(viewportState, derivNs).pluginCallsList
+                      } else {
+                        emptyList()
+                      }
                     }
-                  }
 
                   // Poll derived changes. `changes + derivedChanges` copies both
                   // lists into a third; a derivation that wrote nothing is the
@@ -1138,6 +1191,9 @@ fun AetherHost(
           } finally {
             stateApplyMutex.unlock()
           }
+          if (derivedPluginCalls.isNotEmpty()) {
+            dispatchPluginCalls(derivedPluginCalls)
+          }
 
           // B. Poll and process navigation commands
           val navCommands = router.pollNavigationCommands()
@@ -1187,26 +1243,35 @@ fun AetherHost(
 
   LaunchedEffect(Unit) { syncSharedJsBundle(engine, context, scope) }
 
+  val activeNamespace =
+    navigationStack.lastOrNull()?.path?.takeIf { it.isNotEmpty() }
+      ?: viewportState.currentRoute.takeIf { it.isNotEmpty() }
+      ?: activePath.takeIf { it.isNotEmpty() }
+      ?: "default_static"
+  lifecycle.namespace = activeNamespace
+
   val script = viewportState.getScriptModule()
-  LaunchedEffect(script) {
+  LaunchedEffect(script, activeNamespace, viewportState.isTrusted) {
     Log.v { "Script module length = ${script.length}" }
     if (script.isNotEmpty()) {
       try {
-        withContext(jsDispatcher) { engine.loadJsBundle(script) }
-        Log.v { "Loaded screen companion script module successfully." }
+        val resp =
+          withContext(jsDispatcher) {
+            engine.evaluateScriptModule(script, activeNamespace, viewportState.isTrusted)
+          }
+        if (resp.result.startsWith("Boa Exception:")) {
+          Log.e("Failed to load companion script: ${resp.result}")
+        } else {
+          Log.v { "Loaded screen companion script module successfully." }
+        }
+        if (resp.pluginCallsList.isNotEmpty()) {
+          dispatchPluginCalls(resp.pluginCallsList)
+        }
       } catch (e: Exception) {
         Log.e("Failed to load companion script", e)
       }
     }
   }
-
-  val activeNamespace =
-    if (navigationStack.isNotEmpty()) {
-      navigationStack.lastOrNull()?.path ?: "default"
-    } else {
-      "default_static"
-    }
-  lifecycle.namespace = activeNamespace
 
   val rawVp = viewportState.getRawHandleOrZero()
   val sysDirStr =
@@ -1255,7 +1320,11 @@ fun AetherHost(
             scope.launch(jsDispatcher) {
               try {
                 stateStore.setState("_error.sandbox", "")
-                engine.runStateDerivation(viewportState)
+                val retryCalls =
+                  engine.runStateDerivationAndFlush(viewportState, activeNamespace).pluginCallsList
+                if (retryCalls.isNotEmpty()) {
+                  dispatchPluginCalls(retryCalls)
+                }
               } catch (e: Exception) {
                 Log.e("Failed to recover from sandbox error", e)
               }

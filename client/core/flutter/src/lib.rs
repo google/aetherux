@@ -268,6 +268,8 @@ pub unsafe extern "C" fn c_aether_flutter_state_store_unsubscribe_port(store_ptr
 pub extern "C" fn c_aether_flutter_abi_anchor() -> usize {
     (aether_client_core_c_abi::c_bridge::c_aether_viewport_new as usize)
         ^ (aether_client_core_c_abi::c_bridge::c_aether_aot_load_js_bundle as usize)
+        ^ (aether_client_core_c_abi::c_bridge::c_aether_aot_run_state_derivation_in_namespace
+            as usize)
         ^ (aether_client_core_c_abi::c_bridge::c_aether_viewport_mcp_app_has_embeds as usize)
         ^ (aether_client_core_c_abi::c_bridge::c_aether_viewport_mcp_app_accept as usize)
         ^ (aether_client_core_c_abi::c_bridge::c_aether_mcp_app_resolve_request_url_with_accept
