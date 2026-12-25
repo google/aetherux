@@ -2085,6 +2085,34 @@ impl<'a> Lowerer<'a> {
             );
         }
         if !kept.is_empty() {
+            let dangerous: Vec<&str> = kept
+                .iter()
+                .map(|t| t.as_str())
+                .filter(|t| {
+                    !aether_common::constants::is_untrusted_safe_sandbox_token(t)
+                        && (!self.opts.trusted || *t != "allow-same-origin")
+                })
+                .collect();
+            if !dangerous.is_empty() {
+                let span = self.resolve_source_span(span_start as usize, "sandbox".len());
+                let file = self.walk.file_path.to_string_lossy();
+                let node_id = node.id().to_string();
+                let safe_list = aether_common::constants::UNTRUSTED_SAFE_SANDBOX_TOKENS.join(" ");
+                let msg = format!(
+                    "Attribute 'sandbox' includes unsafe/restricted token(s) ({}); untrusted routes allow only {}.",
+                    dangerous.join(", "),
+                    safe_list
+                );
+                self.sink.push(
+                    AetherDiagnostic::warning_code(DiagnosticCode::UnsafeSandboxToken, &msg, &*file)
+                        .with_span(span)
+                        .with_node_id(&node_id)
+                        .with_explanation("Top-navigation, popup-escape, storage-access, and untrusted `allow-same-origin` tokens weaken frame isolation and are stripped on untrusted routes.")
+                        .with_suggested_fix(&format!(
+                            "Restrict `sandbox` to safe tokens ({safe_list}) or ensure the route is marked trusted."
+                        )),
+                );
+            }
             node.set_sandbox(&kept.join(" "));
         }
     }

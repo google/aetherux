@@ -149,6 +149,58 @@ fn sandbox_tokens_are_checked_against_the_html_list() {
     )
     .expect_err("an unknown sandbox token aborts parity");
     assert!(err.contains("error[AE1064]"), "{err}");
+
+    // Dangerous / frame-escape sandbox tokens emit AE1110 warning.
+    let (sandbox, ae1064, sink) = compile(
+        r#"sandbox="allow-scripts allow-top-navigation allow-popups-to-escape-sandbox allow-storage-access-by-user-activation allow-same-origin""#,
+    );
+    assert!(ae1064.is_empty(), "{ae1064:?}");
+    assert_eq!(
+        sandbox,
+        "allow-scripts allow-top-navigation allow-popups-to-escape-sandbox allow-storage-access-by-user-activation allow-same-origin"
+    );
+    let ae1110: Vec<_> = sink.diagnostics().iter().filter(|d| d.code == "AE1110").collect();
+    assert_eq!(ae1110.len(), 1, "{}", sink.to_text());
+    assert_eq!(ae1110[0].severity, aether_web_ssr::DiagnosticSeverity::Warning);
+    assert!(ae1110[0].message.contains("allow-top-navigation"), "{}", ae1110[0].message);
+    assert!(ae1110[0].message.contains("allow-popups-to-escape-sandbox"), "{}", ae1110[0].message);
+    assert!(
+        ae1110[0].message.contains("allow-storage-access-by-user-activation"),
+        "{}",
+        ae1110[0].message
+    );
+    // Under trusted compile, `allow-same-origin` alone does not warn.
+    let (_, _, trusted_same_origin_sink) = compile(r#"sandbox="allow-scripts allow-same-origin""#);
+    assert!(
+        !trusted_same_origin_sink.diagnostics().iter().any(|d| d.code == "AE1110"),
+        "{}",
+        trusted_same_origin_sink.to_text()
+    );
+    // Under untrusted compile, `allow-same-origin` also warns because SSR strips it.
+    let mut untrusted_sink = DiagnosticSink::new();
+    let _ = compile_tsx_with_sink_profile_scripting_and_trust(
+        "export default function App() {\n    return <iframe id=\"f\" src=\"https://example.com/embed\" sandbox=\"allow-scripts allow-same-origin\" />;\n}\n",
+        Path::new("frame.tsx"),
+        &mut untrusted_sink,
+        CompilerProfile::Permissive,
+        true,
+        false,
+    )
+    .expect("permissive compiles");
+    let untrusted_ae1110: Vec<_> =
+        untrusted_sink.diagnostics().iter().filter(|d| d.code == "AE1110").collect();
+    assert_eq!(untrusted_ae1110.len(), 1, "{}", untrusted_sink.to_text());
+    assert!(
+        untrusted_ae1110[0].message.contains("allow-same-origin"),
+        "{}",
+        untrusted_ae1110[0].message
+    );
+
+    // Safe tokens do not trigger AE1110.
+    let (_, _, safe_sink) = compile(
+        r#"sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-orientation-lock allow-pointer-lock allow-presentation""#,
+    );
+    assert!(!safe_sink.diagnostics().iter().any(|d| d.code == "AE1110"), "{}", safe_sink.to_text());
 }
 
 #[test]

@@ -385,6 +385,10 @@ diagnostic_codes! {
     // cannot lower: an unknown property, a non-numeric value, or an effect closure outside the
     // supported forms (STATE_SEMANTICS.md §13, scroll transition). It is dropped.
     ScrollTransitionInvalid => "AE1109", "Scroll Transition Invalid", "components";
+    // A `sandbox` attribute declares frame-escape tokens (`allow-top-navigation*`,
+    // `allow-popups-to-escape-sandbox`, `allow-storage-access-by-user-activation`)
+    // or `allow-same-origin` on an untrusted route.
+    UnsafeSandboxToken => "AE1110", "Unsafe Sandbox Token", "web";
 
     // 2xxx: scripting, actions, helpers and the Kotlin FIR compiler.
     KotlinCompilerError => "AE2001", "Kotlin Compiler Error", "android";
