@@ -790,8 +790,8 @@ export default function TableBench() {
         cache.initialize_internal(recorder.clone(), None, None, None).expect("initialized");
         let store = Arc::new(StateStore::new());
 
-        // The untrusted script writes `storage.*` via `Aether.write` and
-        // `Aether.storage`; both land in the host-bound `route-a` namespace.
+        // Untrusted writes to `storage.*` stay ephemeral (`sandbox.storage.*` in
+        // StateStore, purged on leave) and never persist to SQLite.
         BoaRuntime::execute_sandboxed(
             "Aether.write('storage.k', 'v'); Aether.storage.k2 = 'v2'; 'ok'",
             store.clone(),
@@ -801,6 +801,9 @@ export default function TableBench() {
             &[],
         )
         .expect("runs");
+        assert_eq!(store.get_state("sandbox.storage.k".to_string()).as_deref(), Some("v"));
+        assert_eq!(store.get_state("sandbox.storage.k2".to_string()).as_deref(), Some("v2"));
+        assert_eq!(store.get_state("storage.k".to_string()), None);
         // A trusted script running under a reserved namespace is refused
         // storage persistence; a plain namespace is honoured.
         BoaRuntime::execute_sandboxed(
@@ -824,22 +827,15 @@ export default function TableBench() {
 
         let writes: Vec<(String, String)> =
             recorder.0.lock_recover().iter().map(|(n, k, _)| (n.clone(), k.clone())).collect();
-        assert_eq!(
-            writes,
-            vec![
-                ("route-a".to_string(), "k".to_string()),
-                ("route-a".to_string(), "k2".to_string()),
-                ("other".to_string(), "o".to_string()),
-            ],
-            "{writes:?}"
-        );
+        assert_eq!(writes, vec![("other".to_string(), "o".to_string())], "{writes:?}");
     }
 
     /// (b2) On a store bound to a persistent namespace (`bind_persistent_storage`),
     /// a trusted script's `storage.*` lives only in the bound namespace: it is not
     /// also written under the invocation's namespace, and a stale copy left there
     /// by an older build never reads back (so a deleted key stays deleted). An
-    /// untrusted script keeps its own per-route namespace, as on an unbound store.
+    /// untrusted script's `storage.*` writes remain ephemeral in `sandbox.storage.*`
+    /// and never write through to SQLite or the bound store.
     #[test]
     fn bound_store_owns_trusted_storage_and_untrusted_keeps_its_namespace() {
         let _worker = script_worker_guard();
@@ -917,22 +913,28 @@ export default function TableBench() {
             &[],
         )
         .expect("runs");
-        assert!(has("route-a", "k"), "an untrusted write keeps its per-route namespace");
+        assert!(!has("route-a", "k"), "untrusted storage.* never persists to SQLite");
         assert!(!has("default", "k"), "and never reaches the bound one");
         assert_eq!(store.get_state("storage.k".to_string()), None);
+        assert_eq!(store.get_state("sandbox.storage.k".to_string()).as_deref(), Some("v"));
+        store.purge_sandbox_state();
+        assert_eq!(store.get_state("sandbox.storage.k".to_string()).as_deref(), Some(""));
     }
 
     /// (c) An untrusted read cannot see `session.*`, `sys.*` or `_aether*`,
-    /// and `storage.*` is redirected to the sandbox prefix its writes use.
+    /// `storage.*` redirects once to `sandbox.storage.*` (matching
+    /// `StateStore::gated_state_key_str`), and route-local writes like `count`
+    /// round-trip through both `Aether.read('count')` and `<Text>{count}</Text>`.
     #[test]
     fn untrusted_reads_are_confined() {
         let _worker = script_worker_guard();
         let store = Arc::new(StateStore::new());
+        store.set_route_trusted(false);
         store.set_state("session.user".to_string(), "ada".to_string());
         store.set_state("sys.platform".to_string(), "ios".to_string());
         store.set_state("_aether_secret".to_string(), "x".to_string());
         store.set_state("storage.theme".to_string(), "host-theme".to_string());
-        store.set_state("sandbox.storage.storage.theme".to_string(), "sandbox-theme".to_string());
+        store.set_state("sandbox.storage.theme".to_string(), "sandbox-theme".to_string());
         store.set_state("count".to_string(), "four".to_string());
 
         let script = "JSON.stringify([Aether.read('session.user'), __aether_read_value__('sys.platform'), \
@@ -944,11 +946,33 @@ export default function TableBench() {
             Ok(r#"[null,null,null,"sandbox-theme","four"]"#),
             "{untrusted:?}"
         );
+        // Untrusted writes to `count` and `storage.theme` round-trip via Aether.read
+        // and reject writes to reserved sys.*/session.*/_aether* keys.
+        let roundtrip = BoaRuntime::execute_sandboxed(
+            "Aether.write('count', 'five'); \
+             Aether.write('storage.theme', 'sepia'); \
+             Aether.write('session.user', 'mallory'); \
+             Aether.write('sys.platform', 'fake'); \
+             return JSON.stringify([Aether.read('count'), Aether.read('storage.theme')]);",
+            store.clone(),
+            None,
+            "u".to_string(),
+            false,
+            &[],
+        );
+        assert_eq!(roundtrip.as_deref(), Ok(r#"["five","sepia"]"#), "{roundtrip:?}");
+        assert_eq!(store.get_state("count".to_string()).as_deref(), Some("five"));
+        assert_eq!(store.get_state("sandbox.storage.theme".to_string()).as_deref(), Some("sepia"));
+        assert_eq!(store.get_state("storage.theme".to_string()).as_deref(), Some("host-theme"));
+        assert_eq!(store.get_state("session.user".to_string()).as_deref(), Some("ada"));
+        assert_eq!(store.get_state("sys.platform".to_string()).as_deref(), Some("ios"));
+
+        store.set_route_trusted(true);
         let trusted =
             BoaRuntime::execute_sandboxed(script, store, None, "system".to_string(), true, &[]);
         assert_eq!(
             trusted.as_deref(),
-            Ok(r#"["ada","ios","x","host-theme","four"]"#),
+            Ok(r#"["ada","ios","x","host-theme","five"]"#),
             "{trusted:?}"
         );
     }
@@ -1053,10 +1077,7 @@ export default function TableBench() {
         clip.set_text("resolved");
         res.set_clipboard_text(clip);
         let calls = BoaRuntime::resolve_callback(res, store.clone(), None).expect("resolves");
-        assert_eq!(
-            store.get_state("sandbox.storage.cb.result".to_string()).as_deref(),
-            Some("resolved")
-        );
+        assert_eq!(store.get_state("cb.result".to_string()).as_deref(), Some("resolved"));
         assert_eq!(calls.len(), 1, "the callback's refresh call is returned: {calls:?}");
         assert_eq!(plugin_call_capability(&calls[0]), ("system", "refresh"));
     }
@@ -1166,8 +1187,7 @@ export default function TableBench() {
 
         // Verify outUser written by untrusted script has restricted keys stripped even on
         // pass-through
-        let out_user_raw =
-            store.get_state("sandbox.storage.outUser".to_string()).expect("sandboxed write");
+        let out_user_raw = store.get_state("outUser".to_string()).expect("untrusted write");
         let out_user_json: serde_json::Value = serde_json::from_str(&out_user_raw).unwrap();
         assert!(out_user_json.get("session.token").is_none());
         assert!(out_user_json.get("_aether_internal").is_none());
@@ -2453,7 +2473,7 @@ export default function TableBench() {
         let calls = BoaRuntime::resolve_callback(cb_res, store.clone(), None)
             .expect("resolve_callback skips poisoned realm cleanly");
         assert!(calls.is_empty());
-        assert_eq!(store.get_state("sandbox.storage.ran".to_string()), None);
+        assert_eq!(store.get_state("ran".to_string()), None);
 
         // Verify `"system"` still executes normally.
         let sys_res = BoaRuntime::execute_raw("1 + 1", store, None, "system".to_string());

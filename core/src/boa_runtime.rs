@@ -404,49 +404,47 @@ fn arg_string(args: &[JsValue], idx: usize, context: &mut Context) -> JsResult<O
 
 /// The state key an untrusted read is allowed to see, or `None` if denied.
 ///
-/// Mirrors the write confinement in `confine_state_key`: `session.*`, `sys.*`
-/// and the engine's own `_aether*` keys are invisible, and a `storage.*` read
-/// is redirected to the sandbox prefix the write would have landed under, so
-/// a script's own writes round-trip.
+/// Matches [`crate::gated_state_key_str`] / [`StateStore::expression_read_key`]:
+/// `sys.*`, `_aether*`, `__aether*`, `mcp_apps*`, bare `storage`/`session` are hidden; `session.*`
+/// is hidden outside MCP App guest embeds (redirected to `sandbox.session.*` inside them);
+/// `storage.*` redirects once to `sandbox.storage.*`; all other route-local keys remain readable
+/// under their own key.
 #[cfg(feature = "boa_scripting")]
 fn visible_state_key(key: &str, is_trusted: bool, is_mcp_guest: bool) -> Option<String> {
     if is_trusted {
         return Some(key.to_string());
     }
-    if key == "sys"
+    if key.is_empty()
+        || key == "sys"
         || key.starts_with("sys.")
         || key.starts_with("_aether")
         || key.starts_with("__aether")
         || key == "mcp_apps"
         || key.starts_with(crate::mcp_apps::MCP_APPS_STATE_PREFIX)
+        || key == "storage"
+        || key == "session"
     {
         return None;
     }
-    if is_mcp_guest {
-        if key == "storage" || key == "session" {
-            return None;
-        }
-        if key.starts_with("storage.") || key.starts_with("session.") {
-            return Some(format!("{}{}", aether_common::constants::SECURITY_SANDBOX_PREFIX, key));
-        }
-        return Some(key.to_string());
-    }
     if key.starts_with("session.") {
-        return None;
+        return is_mcp_guest
+            .then(|| format!("{}{}", aether_common::constants::SECURITY_SANDBOX_PREFIX, key));
     }
     if key.starts_with("storage.") {
-        return Some(format!("sandbox.storage.{}", key));
+        return Some(format!("{}{}", aether_common::constants::SECURITY_SANDBOX_PREFIX, key));
     }
     Some(key.to_string())
 }
 
-/// The state key an untrusted write lands under.
+/// The state key an untrusted write lands under, matching [`crate::gated_state_key_str`].
 #[cfg(feature = "boa_scripting")]
 fn confine_state_key(key: String, is_trusted: bool) -> String {
-    if is_trusted || key.starts_with("sandbox.") {
+    if is_trusted || key.starts_with(aether_common::constants::SECURITY_SANDBOX_PREFIX) {
         key
+    } else if key.starts_with("storage.") || key.starts_with("session.") {
+        format!("{}{}", aether_common::constants::SECURITY_SANDBOX_PREFIX, key)
     } else {
-        format!("sandbox.storage.{}", key)
+        key
     }
 }
 
@@ -468,12 +466,12 @@ fn resolve_storage_namespace(state: &ActiveState) -> Option<String> {
 ///
 /// A store bound with `StateStore::bind_persistent_storage` persists its trusted `storage.*`
 /// keys itself, so a trusted script must neither write a second copy elsewhere nor read one back:
-/// a stale copy there would resurrect a key deleted through the store. An untrusted script's
-/// writes are confined to `sandbox.storage.*`, which the store never persists, so they keep
-/// their per-route namespace whether or not the store is bound.
+/// a stale copy there would resurrect a key deleted through the store. Untrusted routes never
+/// persist to SQLite (`STATE_SEMANTICS.md` §5): their `storage.*` writes are ephemeral under
+/// `sandbox.storage.*` and cleared on route leave.
 #[cfg(feature = "boa_scripting")]
 fn uses_invocation_storage(state: &ActiveState) -> bool {
-    !state.is_trusted || state.state_store.persistent_storage().is_none()
+    state.is_trusted && state.state_store.persistent_storage().is_none()
 }
 
 /// Builds the script engine context.

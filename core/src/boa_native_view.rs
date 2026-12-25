@@ -808,22 +808,26 @@ pub(crate) fn native_write_value(
     CURRENT_STATE.with(|cell| {
         if let Some(ref mut state) = *cell.borrow_mut() {
             state.touched_state = true;
-            if !state.is_trusted && state.state_store.is_mcp_app_guest() {
-                if key == "sys"
+            if !state.is_trusted {
+                let is_mcp_guest = state.state_store.is_mcp_app_guest();
+                if key.is_empty()
+                    || key == "sys"
                     || key.starts_with("sys.")
                     || key.starts_with("_aether")
                     || key.starts_with("__aether")
+                    || key == "mcp_apps"
+                    || key.starts_with(crate::mcp_apps::MCP_APPS_STATE_PREFIX)
                     || key == "storage"
                     || key == "session"
+                    || (!is_mcp_guest && key.starts_with("session."))
                 {
                     return;
                 }
-                let guest_key = if key.starts_with("storage.") || key.starts_with("session.") {
-                    format!("{}{}", aether_common::constants::SECURITY_SANDBOX_PREFIX, key)
-                } else {
-                    key
-                };
-                state.state_store.set_state_with_parsed(guest_key, raw_str, parsed_arc);
+                let safe_key = confine_state_key(key, false);
+                if safe_key.starts_with(aether_common::constants::SECURITY_SANDBOX_PREFIX) {
+                    state.state_store.record_sandbox_key(safe_key.clone());
+                }
+                state.state_store.set_state_with_parsed(safe_key, raw_str, parsed_arc);
                 return;
             }
             if let Some(storage_key) = key.strip_prefix("storage.") {
