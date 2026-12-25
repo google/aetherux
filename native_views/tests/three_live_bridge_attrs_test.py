@@ -38,7 +38,8 @@ _ELEMENT_OBSERVED = (
     "src ios-src script-src sandbox capabilities allow-client-scripts poster"
     " camera-controls camera-orbit camera-target min-camera-orbit"
     " max-camera-orbit field-of-view camera-fit-fill selected-meshes ar ar-modes"
-    " ar-scale ar-placement exposure shadow-intensity shadow-softness"
+    " ar-scale ar-placement exposure exposure-min exposure-max exposure-speed"
+    " shadow-intensity shadow-softness"
     " tone-mapping bloom bloom-threshold bloom-radius outline outline-selected"
     " outline-color environment-image skybox-image autoplay animation-name"
     " variant-name auto-rotate auto-rotate-delay rotation-per-second renderer"
@@ -277,23 +278,37 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     for prop, attr in [
         ("ar", "ar"),
         ("exposure", "exposure"),
+        ("exposureMin", "exposure-min"),
+        ("exposureMax", "exposure-max"),
+        ("exposureSpeed", "exposure-speed"),
         ("autoRotate", "auto-rotate"),
     ]:
       with self.subTest(prop=prop):
         self.assertTrue(props[prop].get("reactive"), props[prop])
         self.assertEqual(self.template_attrs.get(attr), prop)
         self.assertEqual(self.reactive.get(prop.lower()), attr)
+    self.assertEqual(props["exposure"].get("type"), "string")
 
     kt = _read("android", "ThreeLiveView.kt")
     self.assertIn("parseBloomAttr", kt)
     self.assertIn("cfg.bloomStrength", kt)
     self.assertIn('"setExposure"', kt)
+    self.assertIn('"setAutoExposure"', kt)
+    self.assertIn("Double::class.javaObjectType", kt)
+    self.assertIn('"stepAdaptiveExposure"', kt)
+    self.assertIn('"setFixedExposure"', kt)
+    self.assertIn('"applyDaylight"', kt)
+    self.assertIn("cameraWorld.size >= 16", kt)
 
     swift = _read("ios", "ThreeLiveView.swift")
     self.assertIn("parseBloomAttr", swift)
     self.assertIn("enablePostProcessing", swift)
     self.assertIn("applyPostProcessing", swift)
     self.assertIn("wt.getBookmarks().isEmpty", swift)
+    self.assertIn("live.setAutoExposure(", swift)
+    self.assertIn("live.stepAdaptiveExposure(", swift)
+    self.assertIn("setFixedExposure(", swift)
+    self.assertIn("lastAutoSkyProbeTime", swift)
 
   def test_measure_clear_outline_and_android_reset_camera_parity(self):
     props = self.manifest["props"]

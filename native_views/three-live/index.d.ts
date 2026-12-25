@@ -55,7 +55,14 @@ export interface ThreeLiveProps {
   arModes?: string;
   arScale?: 'auto' | 'fixed' | string;
   arPlacement?: 'floor' | 'wall' | string;
-  exposure?: number | string;
+  /** Tone-mapping exposure scalar (e.g. `1.2`) or `"auto"` for adaptive eye exposure. */
+  exposure?: number | 'auto' | string;
+  /** Minimum linear exposure bound when `exposure="auto"` (default `0.35`). */
+  exposureMin?: number | string;
+  /** Maximum linear exposure bound when `exposure="auto"` (default `2.5`). */
+  exposureMax?: number | string;
+  /** Adaptive exposure eye-adaptation speed when `exposure="auto"` (default `1.5`). */
+  exposureSpeed?: number | string;
   environmentIntensity?: number | string;
   environmentImage?: string;
   skyboxImage?: string;

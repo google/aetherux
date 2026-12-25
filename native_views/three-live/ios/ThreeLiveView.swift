@@ -49,6 +49,10 @@ import SwiftUI
     public var arScale: String
     public var arPlacement: String
     public var exposure: Double
+    public var exposureAuto: Bool
+    public var exposureMin: Double?
+    public var exposureMax: Double?
+    public var exposureSpeed: Double?
     public var environmentImage: String
     public var skyboxImage: String
     public var shadowIntensity: Double
@@ -200,6 +204,10 @@ import SwiftUI
       arScale: String = "auto",
       arPlacement: String = "floor",
       exposure: Double = 1.0,
+      exposureAuto: Bool = false,
+      exposureMin: Double? = nil,
+      exposureMax: Double? = nil,
+      exposureSpeed: Double? = nil,
       environmentImage: String = "",
       skyboxImage: String = "",
       shadowIntensity: Double = 0.0,
@@ -335,6 +343,10 @@ import SwiftUI
       self.arScale = arScale
       self.arPlacement = arPlacement
       self.exposure = exposure
+      self.exposureAuto = exposureAuto
+      self.exposureMin = exposureMin
+      self.exposureMax = exposureMax
+      self.exposureSpeed = exposureSpeed
       self.environmentImage = environmentImage
       self.skyboxImage = skyboxImage
       self.shadowIntensity = shadowIntensity
@@ -1019,6 +1031,9 @@ import SwiftUI
       private var pendingCamera: DispatchWorkItem?
       private var pendingWalkPitch: DispatchWorkItem?
       private var lastWalkPitchDeg: Double = .nan
+      private var lastAutoStudioExposure: Double = .nan
+      private var lastAutoSkyProbeTime: TimeInterval = 0
+      private var cachedAutoSkyVisibility: Double = 1.0
       private var gemini: XRGeminiLiveController?
       private var geminiKey = ""
       private var holdToAsk: HoldToAskController?
@@ -1111,6 +1126,9 @@ import SwiftUI
         pendingWalkPitch?.cancel()
         pendingWalkPitch = nil
         lastWalkPitchDeg = .nan
+        lastAutoStudioExposure = .nan
+        lastAutoSkyProbeTime = 0
+        cachedAutoSkyVisibility = 1.0
         pendingDetections?.cancel()
         loadTask?.cancel()
         editTask?.cancel()
@@ -1144,6 +1162,7 @@ import SwiftUI
       }
 
       private func step(dt: TimeInterval) {
+        var autoExpCamPos: SIMD3<Float>? = nil
         if !isAR {
           if let wt = walkthrough, wt.mode != .orbit {
             wt.step(dt: dt)
@@ -1155,9 +1174,11 @@ import SwiftUI
             let eye = wt.pose.eyePosition
             let fwd = wt.pose.forwardVector
             let target = eye + fwd
+            let eyeF = SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z))
+            if config.exposureAuto { autoExpCamPos = eyeF }
             camera.look(
               at: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)),
-              from: SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z)), relativeTo: nil)
+              from: eyeF, relativeTo: nil)
             let activeFov = Float(wt.walkFov)
             applyLensShift(fovDeg: activeFov)
             pivot.transform = .identity
@@ -1173,12 +1194,56 @@ import SwiftUI
             }
             let eye = orbit.eye
             let target = orbit.target
+            let eyeF = SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z))
+            if config.exposureAuto { autoExpCamPos = eyeF }
             camera.look(
               at: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)),
-              from: SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z)), relativeTo: nil)
+              from: eyeF, relativeTo: nil)
             let activeFov = Float(orbit.fieldOfViewDeg)
             applyLensShift(fovDeg: activeFov)
             pivot.setTransformMatrix(orbit.turntableMatrix, relativeTo: nil)
+          }
+        } else if config.exposureAuto {
+          autoExpCamPos = arView?.cameraTransform.translation
+        }
+        if config.exposureAuto, let live = live {
+          var appliedToProcessor = false
+          #if os(iOS) && canImport(CoreImage)
+            if #available(iOS 15.0, *), let proc = postProcessor as? XRLivePostProcessor {
+              // Step adaptiveExposureController directly so XRLiveRealityKitSession.stepAdaptiveExposure
+              // (which writes lastStudioExposure on v2.0.1) does not double-expose against proc.exposure.
+              if let camPos = autoExpCamPos {
+                let now = ProcessInfo.processInfo.systemUptime
+                if now - lastAutoSkyProbeTime >= 0.2 {
+                  lastAutoSkyProbeTime = now
+                  cachedAutoSkyVisibility = live.sampleSkyVisibility(cameraPosition: camPos)
+                }
+              }
+              let ambient = Double(live.daylightController.evaluate()?.ambientIntensity ?? 1.0)
+              _ = live.adaptiveExposureController.updateAnalytic(
+                ambientIntensity: ambient, skyVisibility: cachedAutoSkyVisibility)
+              let nextD = live.adaptiveExposureController.step(dtSec: dt)
+              if abs(nextD - proc.exposure) > 0.005
+                || (live.adaptiveExposureController.isSettled && abs(nextD - proc.exposure) > 1e-6)
+              {
+                proc.exposure = nextD
+              }
+              appliedToProcessor = true
+            }
+          #endif
+          if !appliedToProcessor {
+            let nextExp = live.stepAdaptiveExposure(dtSec: dt, cameraPosition: autoExpCamPos)
+            if !isAR {
+              let nextD = Double(nextExp)
+              if lastAutoStudioExposure.isNaN || abs(nextD - lastAutoStudioExposure) > 0.01 {
+                lastAutoStudioExposure = nextD
+                if live.daylightController.evaluate() != nil {
+                  live.applyDaylight()
+                } else {
+                  live.installStudioLights(exposure: nextExp)
+                }
+              }
+            }
           }
         }
         features?.step(dt: dt)
@@ -1710,6 +1775,9 @@ import SwiftUI
 
       func clearScene(in arView: ARView, preserveEditor: Bool = false) {
         appliedVariantName = ""
+        lastAutoStudioExposure = .nan
+        lastAutoSkyProbeTime = 0
+        cachedAutoSkyVisibility = 1.0
         appliedHiddenLayers = ""
         appliedSoloLayer = ""
         appliedHiddenMeshesRaw = ""
@@ -2020,6 +2088,30 @@ import SwiftUI
       private func applyPostProcessing(
         live: XRLiveRealityKitSession, prev: ThreeLiveConfig, force: Bool
       ) {
+        let autoExposureChanged =
+          force || config.exposureAuto != prev.exposureAuto
+          || config.exposureMin != prev.exposureMin
+          || config.exposureMax != prev.exposureMax
+          || config.exposureSpeed != prev.exposureSpeed
+        if autoExposureChanged {
+          live.setAutoExposure(
+            enabled: config.exposureAuto,
+            min: config.exposureMin ?? 0.35,
+            max: config.exposureMax ?? 2.5,
+            speed: config.exposureSpeed ?? 1.5)
+          if !config.exposureAuto {
+            lastAutoStudioExposure = .nan
+            lastAutoSkyProbeTime = 0
+            cachedAutoSkyVisibility = 1.0
+          }
+        }
+        if !config.exposureAuto && (force || prev.exposureAuto || config.exposure != prev.exposure) {
+          live.adaptiveExposureController.setFixedExposure(config.exposure)
+        }
+        let effectiveExposure =
+          config.exposureAuto
+          ? Double(live.adaptiveExposureController.currentExposure)
+          : config.exposure
         #if os(iOS) && canImport(CoreImage)
           if #available(iOS 15.0, *) {
             guard let arView = arView else { return }
@@ -2038,13 +2130,14 @@ import SwiftUI
             let needsProcessor =
               postProcessor != nil
               || normalizedTone != "neutral"
-              || abs(config.exposure - 1.0) > 1e-4
+              || config.exposureAuto
+              || abs(effectiveExposure - 1.0) > 1e-4
               || config.bloom
               || (sceneHasBloom && !config.bloomExplicitlyDisabled)
             guard needsProcessor else { return }
             if let proc = postProcessor as? XRLivePostProcessor, !bloomChanged {
               proc.toneMapping = normalizedTone
-              proc.exposure = config.exposure
+              proc.exposure = effectiveExposure
               return
             }
             let bloomArg: XRLiveBloom?
@@ -2062,13 +2155,18 @@ import SwiftUI
             postProcessor = live.enablePostProcessing(
               on: arView,
               toneMapping: normalizedTone,
-              exposure: config.exposure,
+              exposure: effectiveExposure,
               bloom: bloomArg)
             return
           }
         #endif
-        if !force && config.exposure != prev.exposure && !isAR {
+        if !config.exposureAuto && !force && (config.exposure != prev.exposure || prev.exposureAuto)
+          && !isAR
+        {
           live.installStudioLights(exposure: Float(config.exposure))
+          if live.daylightController.evaluate() != nil {
+            live.applyDaylight()
+          }
         }
       }
 
@@ -3419,11 +3517,29 @@ import SwiftUI
         ?? attrs["camera-orbit"]
         ?? attrs["camera"]
         ?? ""
-      let exposureStr =
-        attrs["exposure"]
-        ?? attrs["environmentIntensity"]
-        ?? attrs["environment-intensity"]
-        ?? ""
+      let exposureStr: String = {
+        for key in ["exposure", "environmentIntensity", "environment-intensity"] {
+          if let v = attrs[key]?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+            return v
+          }
+        }
+        return ""
+      }()
+      let exposureAuto = exposureStr.lowercased() == "auto"
+      let parsedExposure: Double = {
+        if let v = Double(exposureStr), v.isFinite { return max(0.0, v) }
+        return 1.0
+      }()
+      let parseOptFiniteDouble = { (camel: String, kebab: String) -> Double? in
+        for key in [camel, kebab] {
+          if let raw = attrs[key]?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !raw.isEmpty, let v = Double(raw), v.isFinite
+          {
+            return v
+          }
+        }
+        return nil
+      }
       let parsedBloom = parseBloomAttr(attrs["bloom"])
       var config = ThreeLiveConfig(
         id: scope.nodeId,
@@ -3457,7 +3573,11 @@ import SwiftUI
         arModes: attrs["arModes"] ?? attrs["ar-modes"] ?? "webxr scene-viewer quick-look",
         arScale: attrs["arScale"] ?? attrs["ar-scale"] ?? "auto",
         arPlacement: attrs["arPlacement"] ?? attrs["ar-placement"] ?? "floor",
-        exposure: Double(exposureStr) ?? 1.0,
+        exposure: parsedExposure,
+        exposureAuto: exposureAuto,
+        exposureMin: parseOptFiniteDouble("exposureMin", "exposure-min"),
+        exposureMax: parseOptFiniteDouble("exposureMax", "exposure-max"),
+        exposureSpeed: parseOptFiniteDouble("exposureSpeed", "exposure-speed"),
         environmentImage: attrs["environmentImage"] ?? attrs["environment-image"] ?? "",
         skyboxImage: attrs["skyboxImage"] ?? attrs["skybox-image"] ?? "",
         shadowIntensity: Double(attrs["shadowIntensity"] ?? attrs["shadow-intensity"] ?? "") ?? 0.0,
