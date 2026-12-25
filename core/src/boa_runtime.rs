@@ -1051,7 +1051,7 @@ impl BoaRuntime {
         }
         let req = CallbackRequest { result, state_store, layout_cache };
         let rx = post(move |tx| Job::ResolveCallback(req, tx))?;
-        wait(rx, Some("system")).map(|(_, calls, _)| calls)
+        wait(rx, WaitTarget::ActiveCallback).map(|(_, calls, _)| calls)
     }
 
     #[cfg(not(feature = "boa_scripting"))]
@@ -1090,7 +1090,7 @@ impl BoaRuntime {
             return;
         }
         if let Ok(rx) = post(Job::Reset) {
-            let _ = wait(rx, None);
+            let _ = wait(rx, WaitTarget::Maintenance);
         }
         BOA_VM_RESIDENT.store(false, Ordering::Relaxed);
     }
@@ -1110,7 +1110,7 @@ impl BoaRuntime {
         let key = realm_key(namespace, is_trusted);
         let ns = namespace.to_string();
         if let Ok(rx) = post(move |tx| Job::RetireRealm(key, ns, tx)) {
-            let _ = wait(rx, None);
+            let _ = wait(rx, WaitTarget::Maintenance);
         }
     }
 
@@ -1198,7 +1198,7 @@ impl BoaRuntime {
             prelude: prelude.to_string(),
         };
         let rx = post(move |tx| Job::Run(req, tx))?;
-        wait(rx, Some(&namespace))
+        wait(rx, WaitTarget::Namespace(&namespace))
     }
 }
 
