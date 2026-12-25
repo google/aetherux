@@ -484,15 +484,21 @@ fn test_sse_subscribe_and_unsubscribe_lifecycle() {
 
     // Callback must persist across multiple SSE frames.
     deliver(r#"{"kind":"event","event":"connected","data":"{\"ok\":true}"}"#);
-    deliver(r#"{"kind":"event","event":"state_delta","data":"{\"dynamic_state\":{\"count\":42}}"}"#);
+    deliver(
+        r#"{"kind":"event","event":"state_delta","data":"{\"dynamic_state\":{\"count\":42}}"}"#,
+    );
     deliver(r#"{"kind":"error","error":"boom"}"#);
     assert_eq!(store.get_state("sse_connected".to_string()), Some("true".to_string()));
-    assert_eq!(store.get_state("sse_events".to_string()), Some("connected,state_delta".to_string()));
+    assert_eq!(
+        store.get_state("sse_events".to_string()),
+        Some("connected,state_delta".to_string())
+    );
     assert_eq!(store.get_state("sse_delta".to_string()), Some("42".to_string()));
     assert_eq!(store.get_state("sse_err".to_string()), Some("boom".to_string()));
 
     // Unsubscribe emits SseUnsubscribe and suppresses subsequent frames.
-    let unsub_bytes = engine.evaluate_script("globalThis.__unsub();".to_string(), "system".to_string());
+    let unsub_bytes =
+        engine.evaluate_script("globalThis.__unsub();".to_string(), "system".to_string());
     let unsub_resp = layout_proto::ScriptExecutionResponse::parse(&unsub_bytes).unwrap();
     assert_eq!(unsub_resp.plugin_calls().len(), 1);
     let ucall = unsub_resp.plugin_calls().get(0).unwrap();
@@ -503,7 +509,10 @@ fn test_sse_subscribe_and_unsubscribe_lifecycle() {
     assert_eq!(ucall.sse_unsubscribe().subscription_id(), cb_id.as_str());
 
     deliver(r#"{"kind":"event","event":"late","data":"{}"}"#);
-    assert_eq!(store.get_state("sse_events".to_string()), Some("connected,state_delta".to_string()));
+    assert_eq!(
+        store.get_state("sse_events".to_string()),
+        Some("connected,state_delta".to_string())
+    );
 
     // Unsubscribe by channel key & unsubscribeAll.
     let bytes2 = engine.evaluate_script(
@@ -696,18 +705,90 @@ fn test_set_interval_and_clear_interval_in_boa_runtime() {
     let response = layout_proto::ScriptExecutionResponse::parse(&res_bytes).unwrap();
     let interval_id = response.result().to_str().unwrap().to_string();
     assert!(interval_id.starts_with("interval_"), "unexpected interval id: {interval_id}");
+    assert_eq!(response.plugin_calls().len(), 1);
+    let call_1 = response.plugin_calls().get(0).unwrap();
+    let timer_1_id = call_1.callback_id().to_string();
+    assert!(timer_1_id.starts_with("timer_"), "unexpected timer id: {timer_1_id}");
+    let layout_proto::plugin_call::RequestOneof::TimerSet(ts1) = call_1.request() else {
+        panic!("expected TimerSet request");
+    };
+    assert_eq!(ts1.delay_ms(), 250);
 
-    // Tick 1 and Tick 2 should both invoke the registered callback without deleting it.
-    let tick_script =
-        format!("_aether_resolve_callback({interval_id:?}, true, {{}}); return 'ok';");
-    engine.evaluate_script(tick_script.clone(), "system".to_string());
+    // Tick 1 executes the interval callback and reschedules a fresh timer.
+    let mut pr1 = layout_proto::PluginResult::new();
+    pr1.set_callback_id(timer_1_id.clone());
+    pr1.set_timer_fired(layout_proto::TimerFired::new());
+    let flush_1 = layout_proto::ScriptExecutionResponse::parse(
+        &engine.resolve_plugin_result_and_flush(pr1.serialize().unwrap().to_vec()),
+    )
+    .unwrap();
     assert_eq!(store.get_state("ticks".to_string()), Some("1".to_string()));
-    engine.evaluate_script(tick_script.clone(), "system".to_string());
+    assert_eq!(flush_1.plugin_calls().len(), 1);
+    let timer_2_id = flush_1.plugin_calls().get(0).unwrap().callback_id().to_string();
+    assert_ne!(timer_2_id, timer_1_id);
+
+    // Tick 2 executes again and reschedules a third timer.
+    let mut pr2 = layout_proto::PluginResult::new();
+    pr2.set_callback_id(timer_2_id.clone());
+    pr2.set_timer_fired(layout_proto::TimerFired::new());
+    let flush_2 = layout_proto::ScriptExecutionResponse::parse(
+        &engine.resolve_plugin_result_and_flush(pr2.serialize().unwrap().to_vec()),
+    )
+    .unwrap();
+    assert_eq!(store.get_state("ticks".to_string()), Some("2".to_string()));
+    assert_eq!(flush_2.plugin_calls().len(), 1);
+    let timer_3_id = flush_2.plugin_calls().get(0).unwrap().callback_id().to_string();
+
+    // clearInterval cancels the active timer via timer.clearTimeout and stops rescheduling.
+    let clear_script = format!("clearInterval({interval_id:?}); return 'cleared';");
+    let clear_res = layout_proto::ScriptExecutionResponse::parse(
+        &engine.evaluate_script(clear_script, "system".to_string()),
+    )
+    .unwrap();
+    assert_eq!(clear_res.plugin_calls().len(), 1);
+    let layout_proto::plugin_call::RequestOneof::TimerClear(tc) =
+        clear_res.plugin_calls().get(0).unwrap().request()
+    else {
+        panic!("expected TimerClear request");
+    };
+    assert_eq!(tc.timer_id(), timer_3_id.as_str());
+
+    let mut stale_pr = layout_proto::PluginResult::new();
+    stale_pr.set_callback_id(timer_3_id);
+    stale_pr.set_timer_fired(layout_proto::TimerFired::new());
+    let stale_flush = layout_proto::ScriptExecutionResponse::parse(
+        &engine.resolve_plugin_result_and_flush(stale_pr.serialize().unwrap().to_vec()),
+    )
+    .unwrap();
+    assert!(stale_flush.plugin_calls().is_empty());
     assert_eq!(store.get_state("ticks".to_string()), Some("2".to_string()));
 
-    // After clearInterval, resolving the callback should be a no-op.
-    let clear_script = format!("clearInterval({interval_id:?}); return 'cleared';");
-    engine.evaluate_script(clear_script, "system".to_string());
-    engine.evaluate_script(tick_script, "system".to_string());
-    assert_eq!(store.get_state("ticks".to_string()), Some("2".to_string()));
+    // Untrusted intervals are clamped to SECURITY_MIN_DELAY_MS_UNTRUSTED.
+    let untrusted_store = std::sync::Arc::new(StateStore::new());
+    untrusted_store.set_route_trusted(false);
+    let untrusted_engine = AotEngine::new(untrusted_store, None);
+    let untrusted_res =
+        layout_proto::ScriptExecutionResponse::parse(&untrusted_engine.evaluate_script_sandboxed(
+            "const id = setInterval(function() { clearInterval(id); }, 1); return id;".to_string(),
+            "/guest/timer".to_string(),
+            false,
+            vec![],
+        ))
+        .unwrap();
+    assert_eq!(untrusted_res.plugin_calls().len(), 1);
+    let u_call = untrusted_res.plugin_calls().get(0).unwrap();
+    let layout_proto::plugin_call::RequestOneof::TimerSet(u_ts) = u_call.request() else {
+        panic!("expected TimerSet");
+    };
+    assert_eq!(u_ts.delay_ms(), aether_common::constants::SECURITY_MIN_DELAY_MS_UNTRUSTED as i64);
+
+    // Self-cancelling callback must not schedule another TimerSet.
+    let mut u_pr = layout_proto::PluginResult::new();
+    u_pr.set_callback_id(u_call.callback_id());
+    u_pr.set_timer_fired(layout_proto::TimerFired::new());
+    let u_flush = layout_proto::ScriptExecutionResponse::parse(
+        &untrusted_engine.resolve_plugin_result_and_flush(u_pr.serialize().unwrap().to_vec()),
+    )
+    .unwrap();
+    assert!(u_flush.plugin_calls().is_empty());
 }
