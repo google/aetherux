@@ -867,8 +867,22 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     expect(el.getAttribute('exposure')).toBe('1.6');
 
     el.setAttribute('ar', 'false');
+    el.setAttribute('exposure', 'auto');
+    el.setAttribute('exposuremin', '0.5');
+    el.setAttribute('exposuremax', '4.0');
+    el.setAttribute('exposurespeed', '2.0');
     await flush(trusted.win);
     expect(el.hasAttribute('ar')).toBe(false);
+    expect(el.getAttribute('exposure')).toBe('auto');
+    expect(el.getAttribute('exposure-min')).toBe('0.5');
+    expect(el.getAttribute('exposure-max')).toBe('4.0');
+    expect(el.getAttribute('exposure-speed')).toBe('2.0');
+
+    el.setAttribute('exposure', '1.1');
+    el.setAttribute('exposuremin', '');
+    await flush(trusted.win);
+    expect(el.getAttribute('exposure')).toBe('1.1');
+    expect(el.hasAttribute('exposure-min')).toBe(false);
     dom?.window.close();
     dom = null;
 

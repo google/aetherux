@@ -165,6 +165,10 @@ data class ThreeLiveConfig(
   val arScale: String = "auto",
   val arPlacement: String = "floor",
   val exposure: Float = 1.0f,
+  val exposureAuto: Boolean = false,
+  val exposureMin: Double? = null,
+  val exposureMax: Double? = null,
+  val exposureSpeed: Double? = null,
   val environmentImage: String = "",
   val skyboxImage: String = "",
   val shadowIntensity: Float = 0.0f,
@@ -439,6 +443,20 @@ fun registerThreeLive() {
     val tlCaps = ThreeLiveCapabilities.parse(capabilitySpec())
     val src = attrs["src"] ?: ""
     val parsedBloom = parseBloomAttr(attrs["bloom"])
+    val rawExposure =
+      attrs["exposure"]?.takeIf { it.isNotBlank() }
+        ?: attrs["environmentIntensity"]?.takeIf { it.isNotBlank() }
+        ?: attrs["environment-intensity"]
+    val exposureAuto = rawExposure?.trim()?.equals("auto", ignoreCase = true) == true
+    val parsedExposure =
+      rawExposure?.trim()?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 1.0f
+    val parseOptFiniteDouble: (String, String) -> Double? = { camel, kebab ->
+      val raw = attrs[camel]?.takeIf { it.isNotBlank() } ?: attrs[kebab]
+      raw?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }
+    }
+    val parsedExposureMin = parseOptFiniteDouble("exposureMin", "exposure-min")
+    val parsedExposureMax = parseOptFiniteDouble("exposureMax", "exposure-max")
+    val parsedExposureSpeed = parseOptFiniteDouble("exposureSpeed", "exposure-speed")
     val config =
       ThreeLiveConfig(
         id = nodeId,
@@ -469,9 +487,11 @@ fun registerThreeLive() {
         arModes = attrs["arModes"] ?: attrs["ar-modes"] ?: "webxr scene-viewer quick-look",
         arScale = attrs["arScale"] ?: attrs["ar-scale"] ?: "auto",
         arPlacement = attrs["arPlacement"] ?: attrs["ar-placement"] ?: "floor",
-        exposure =
-          (attrs["exposure"] ?: attrs["environmentIntensity"] ?: attrs["environment-intensity"])
-            ?.toFloatOrNull() ?: 1.0f,
+        exposure = parsedExposure,
+        exposureAuto = exposureAuto,
+        exposureMin = parsedExposureMin,
+        exposureMax = parsedExposureMax,
+        exposureSpeed = parsedExposureSpeed,
         environmentImage = attrs["environmentImage"] ?: attrs["environment-image"] ?: "",
         skyboxImage = attrs["skyboxImage"] ?: attrs["skybox-image"] ?: "",
         shadowIntensity =
@@ -769,6 +789,8 @@ private class ViewRuntime(
   private var pendingCamera: ThreeLiveCameraChange? = null
   private var pendingWalkPitch: Double? = null
   private var lastWalkPitchDeg: Double = Double.NaN
+  private var stepAutoExposureRenderer: ThreeLiveRenderer? = null
+  private var stepAutoExposureMethod: java.lang.reflect.Method? = null
   private var detectionsJson = ""
   private var detectionRetries = 0
   private var appliedVariantName = ""
@@ -965,6 +987,8 @@ private class ViewRuntime(
     appliedNavFlying = false
     lastWalkPitchDeg = Double.NaN
     pendingWalkPitch = null
+    stepAutoExposureRenderer = null
+    stepAutoExposureMethod = null
     main.removeCallbacks(walkPitchFlush)
     layers = null
     walkthrough = null
@@ -1058,8 +1082,9 @@ private class ViewRuntime(
           wt.setBookmarks(b.session.cameraBookmarks)
           wt.applyAttributes(mapOf("navigation" to "orbit"))
         }
-      val wtListener: (Double, FloatArray) -> Unit = { dt, _ ->
+      val wtListener: (Double, FloatArray) -> Unit = { dt, cameraWorld ->
         val wt = walkthrough
+        var autoExpCamPos: FloatArray? = null
         if (wt != null && wt.mode != WalkthroughNavigationMode.ORBIT) {
           wt.step(dt)
           val p = wt.pose.pitchDeg
@@ -1071,6 +1096,9 @@ private class ViewRuntime(
           }
           val eye = wt.pose.eyePosition()
           val fwd = wt.pose.forwardVector()
+          if (config.exposureAuto) {
+            autoExpCamPos = floatArrayOf(eye[0].toFloat(), eye[1].toFloat(), eye[2].toFloat())
+          }
           renderer.setCameraFollow(
             doubleArrayOf(eye[0] + fwd[0], eye[1] + fwd[1], eye[2] + fwd[2]),
             90.0 - wt.pose.pitchDeg,
@@ -1078,10 +1106,25 @@ private class ViewRuntime(
             false,
             wt.pose.yawDeg,
           )
-        } else if (!lastWalkPitchDeg.isNaN()) {
-          lastWalkPitchDeg = Double.NaN
-          pendingWalkPitch = null
-          main.removeCallbacks(walkPitchFlush)
+        } else {
+          if (!lastWalkPitchDeg.isNaN()) {
+            lastWalkPitchDeg = Double.NaN
+            pendingWalkPitch = null
+            main.removeCallbacks(walkPitchFlush)
+          }
+          if (
+            config.exposureAuto &&
+              cameraWorld.size >= 16 &&
+              cameraWorld[15] != 0f &&
+              cameraWorld[12].isFinite() &&
+              cameraWorld[13].isFinite() &&
+              cameraWorld[14].isFinite()
+          ) {
+            autoExpCamPos = floatArrayOf(cameraWorld[12], cameraWorld[13], cameraWorld[14])
+          }
+        }
+        if (config.exposureAuto) {
+          stepRendererAutoExposure(renderer, dt, autoExpCamPos)
         }
       }
       walkthroughFrameListener = wtListener
@@ -1136,6 +1179,8 @@ private class ViewRuntime(
     main.removeCallbacks(walkPitchFlush)
     pendingWalkPitch = null
     lastWalkPitchDeg = Double.NaN
+    stepAutoExposureRenderer = null
+    stepAutoExposureMethod = null
     main.removeCallbacks(detectionFlush)
     editScope.cancel()
     editJob = null
@@ -1448,8 +1493,47 @@ private class ViewRuntime(
           .invoke(r, cfg.bloom, cfg.bloomStrength)
       } catch (_: Exception) {}
     }
-    if (force || prev == null || cfg.exposure != prev.exposure) {
-      invokeOptional(r, "setExposure", java.lang.Float.TYPE, cfg.exposure)
+    val autoExposureChanged =
+      prev == null ||
+        cfg.exposureAuto != prev.exposureAuto ||
+        cfg.exposureMin != prev.exposureMin ||
+        cfg.exposureMax != prev.exposureMax ||
+        cfg.exposureSpeed != prev.exposureSpeed
+    if (force || autoExposureChanged) {
+      try {
+        r.javaClass
+          .getMethod(
+            "setAutoExposure",
+            java.lang.Boolean.TYPE,
+            Double::class.javaObjectType,
+            Double::class.javaObjectType,
+            Double::class.javaObjectType,
+          )
+          .invoke(
+            r,
+            cfg.exposureAuto,
+            cfg.exposureMin ?: 0.35,
+            cfg.exposureMax ?: 2.5,
+            cfg.exposureSpeed ?: 1.5,
+          )
+      } catch (_: Exception) {}
+    }
+    if (
+      !cfg.exposureAuto &&
+        (force || prev == null || cfg.exposure != prev.exposure || prev.exposureAuto)
+    ) {
+      try {
+        val ctrl = r.javaClass.getMethod("getAdaptiveExposureController").invoke(r)
+        ctrl?.javaClass
+          ?.getMethod("setFixedExposure", java.lang.Double.TYPE)
+          ?.invoke(ctrl, cfg.exposure.toDouble())
+      } catch (_: Exception) {}
+      if (
+        !invokeOptionalBool(r, "setExposure", java.lang.Float.TYPE, cfg.exposure) &&
+          prev?.exposureAuto == true
+      ) {
+        invokeOptionalNoArg(r, "applyDaylight")
+      }
     }
     if (force || prev == null || cfg.cameraLensShift != prev.cameraLensShift) {
       invokeOptional(r, "setCameraLensShift", java.lang.Float.TYPE, cfg.cameraLensShift)
@@ -1470,10 +1554,41 @@ private class ViewRuntime(
     }
   }
 
-  private fun invokeOptional(target: Any, name: String, paramType: Class<*>, arg: Any?) {
+  private fun stepRendererAutoExposure(r: ThreeLiveRenderer, dt: Double, camPos: FloatArray?) {
+    if (stepAutoExposureRenderer !== r) {
+      stepAutoExposureRenderer = r
+      stepAutoExposureMethod =
+        try {
+          r.javaClass.getMethod(
+            "stepAdaptiveExposure",
+            java.lang.Double.TYPE,
+            FloatArray::class.java,
+          )
+        } catch (_: Exception) {
+          null
+        }
+    }
     try {
-      target.javaClass.getMethod(name, paramType).invoke(target, arg)
+      stepAutoExposureMethod?.invoke(r, dt, camPos)
     } catch (_: Exception) {}
+  }
+
+  private fun invokeOptional(target: Any, name: String, paramType: Class<*>, arg: Any?) {
+    invokeOptionalBool(target, name, paramType, arg)
+  }
+
+  private fun invokeOptionalBool(
+    target: Any,
+    name: String,
+    paramType: Class<*>,
+    arg: Any?,
+  ): Boolean {
+    return try {
+      target.javaClass.getMethod(name, paramType).invoke(target, arg)
+      true
+    } catch (_: Exception) {
+      false
+    }
   }
 
   private fun invokeOptionalNoArg(target: Any, name: String) {
