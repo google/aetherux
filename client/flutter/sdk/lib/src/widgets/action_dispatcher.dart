@@ -1513,6 +1513,95 @@ final class ActionDispatcher {
     );
   }
 
+  String _effectiveScriptNamespace({
+    bool? isTrustedOverride,
+    String namespaceOverride = '',
+  }) {
+    if (isMcpAppGuest && guestNamespace.isNotEmpty) {
+      return guestNamespace;
+    }
+    final effectiveTrusted =
+        (isTrustedOverride ?? stateStore.isRouteTrusted) &&
+        stateStore.isRouteTrusted;
+    if (effectiveTrusted) {
+      if (namespaceOverride.isNotEmpty && namespaceOverride != 'sandbox') {
+        return namespaceOverride;
+      }
+      return 'system';
+    }
+    if (namespaceOverride.isNotEmpty && namespaceOverride != 'sandbox') {
+      return namespaceOverride;
+    }
+    if (currentRoutePath.isNotEmpty) {
+      return currentRoutePath;
+    }
+    final activeRoute = stateStore.getString('sys.active_route');
+    if (activeRoute != null && activeRoute.isNotEmpty) {
+      return activeRoute;
+    }
+    return 'default_static';
+  }
+
+  Future<void> _dispatchScriptResponseCursorBytes(
+    Uint8List? cursorBytes, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    if (cursorBytes == null || cursorBytes.isEmpty) {
+      _drainRouterCommands();
+      onAfterGuestScript?.call();
+      return;
+    }
+    final resp = ClientScriptExecutionResponse.read(
+      UpbBinaryCursor(cursorBytes),
+    );
+    for (final call in resp.pluginCalls) {
+      await _dispatchPluginCall(call, isTrusted: isTrusted, context: context);
+    }
+    _drainRouterCommands();
+    onAfterGuestScript?.call();
+  }
+
+  /// Synchronously executes state derivation inside [namespace] (when untrusted)
+  /// and dispatches any plugin calls queued during derivation asynchronously.
+  void dispatchStateDerivation({
+    required int viewportPtr,
+    String namespace = '',
+    BuildContext? context,
+  }) {
+    if (_disposed || aotEnginePtr == 0 || viewportPtr == 0) {
+      return;
+    }
+    final routeTrusted = stateStore.isRouteTrusted;
+    final effectiveNamespace = _effectiveScriptNamespace(
+      isTrustedOverride: routeTrusted,
+      namespaceOverride: namespace,
+    );
+    final cursorBytes = withUtf8Bytes(
+      effectiveNamespace,
+      (nsPtr, nsLen) => cBridgeReadOptionalBytes(
+        (ob, bc) => core.c_aether_aot_run_state_derivation_in_namespace(
+          aotEnginePtr,
+          viewportPtr,
+          nsPtr,
+          nsLen,
+          ob,
+          bc,
+        ),
+        core.c_aether_read_result_bytes,
+      ),
+    );
+    if (cursorBytes != null && cursorBytes.isNotEmpty) {
+      unawaited(
+        _dispatchScriptResponseCursorBytes(
+          cursorBytes,
+          isTrusted: routeTrusted,
+          context: context,
+        ),
+      );
+    }
+  }
+
   /// Evaluates a screen's companion `script_module` (`c_aether_viewport_script_module`)
   /// at top level (`wrap = false`, `c_aether_aot_load_js_bundle`) on `AotEngine`
   /// so top-level `function` declarations register on the realm global object,
@@ -1520,18 +1609,20 @@ final class ActionDispatcher {
   Future<void> loadScriptModule(
     String scriptModule, {
     bool isTrusted = true,
+    String namespace = '',
     BuildContext? context,
   }) async {
     if (_disposed || aotEnginePtr == 0 || scriptModule.isEmpty) {
       return;
     }
-    final namespace = isMcpAppGuest && guestNamespace.isNotEmpty
-        ? guestNamespace
-        : (isTrusted ? 'system' : 'sandbox');
+    final effectiveNamespace = _effectiveScriptNamespace(
+      isTrustedOverride: isTrusted,
+      namespaceOverride: namespace,
+    );
     final cursorBytes = withUtf8Bytes(
       scriptModule,
       (scriptPtr, scriptLen) => withUtf8Bytes(
-        namespace,
+        effectiveNamespace,
         (nsPtr, nsLen) => cBridgeReadOptionalBytes(
           (ob, bc) => core.c_aether_aot_load_js_bundle(
             aotEnginePtr,
@@ -1547,19 +1638,11 @@ final class ActionDispatcher {
         ),
       ),
     );
-    if (cursorBytes == null || cursorBytes.isEmpty) {
-      _drainRouterCommands();
-      onAfterGuestScript?.call();
-      return;
-    }
-    final resp = ClientScriptExecutionResponse.read(
-      UpbBinaryCursor(cursorBytes),
+    await _dispatchScriptResponseCursorBytes(
+      cursorBytes,
+      isTrusted: isTrusted && stateStore.isRouteTrusted,
+      context: context,
     );
-    for (final call in resp.pluginCalls) {
-      await _dispatchPluginCall(call, isTrusted: isTrusted, context: context);
-    }
-    _drainRouterCommands();
-    onAfterGuestScript?.call();
   }
 
   /// Resolves or rejects a pending `Aether.mcpApp.*` Promise [callbackId] in
@@ -3515,14 +3598,15 @@ final class ActionDispatcher {
   Future<void> _evaluateSandboxedScript(
     String scriptPayload, {
     required bool isTrusted,
-    String namespace = 'sandbox',
+    String namespace = '',
     BuildContext? context,
     Uint8List? rowScope,
   }) async {
     final rpcJoined = allowedRpcs.map((r) => r.pattern).join('\x00');
-    final effectiveNamespace = isMcpAppGuest && guestNamespace.isNotEmpty
-        ? guestNamespace
-        : namespace;
+    final effectiveNamespace = _effectiveScriptNamespace(
+      isTrustedOverride: isTrusted,
+      namespaceOverride: namespace,
+    );
     final cursorBytes = withUtf8Bytes(
       scriptPayload,
       (scriptPtr, scriptLen) => withUtf8Bytes(

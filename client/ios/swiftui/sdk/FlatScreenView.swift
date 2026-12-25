@@ -523,7 +523,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
         stateStore: stateStore,
         navigationListener: navigationListener,
         layoutCache: layoutCache,
-        namespace: appliedRoute ?? "default_static",
+        namespace: activeDerivationRoute,
         trust: trust,
         scheduler: nil
       )
@@ -537,7 +537,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
         stateStore: stateStore,
         navigationListener: navigationListener,
         layoutCache: layoutCache,
-        namespace: appliedRoute ?? "default_static",
+        namespace: activeDerivationRoute,
         trust: trust,
         scheduler: nil
       )
@@ -806,12 +806,35 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       }
     }
 
+    private func runDerivation(engine: AotEngine, route: String) {
+      let ns = route.isEmpty ? "default_static" : route
+      let bytes = engine.runStateDerivationAndFlushInNamespace(
+        viewportState: viewportState, namespaceId: ns)
+      dispatchScriptExecutionPluginCalls(
+        responseBytes: bytes, engine: engine, trust: trust, stateStore: stateStore,
+        navigationListener: navigationListener, layoutCache: layoutCache, namespace: ns)
+    }
+
+    private func evalScriptModule(_ script: String, engine: AotEngine, route: String) {
+      let ns = route.isEmpty ? "default_static" : route
+      let bytes = engine.evaluateScriptModule(
+        script: script, namespaceId: ns, isTrusted: trust.isTrusted)
+      dispatchScriptExecutionPluginCalls(
+        responseBytes: bytes, engine: engine, trust: trust, stateStore: stateStore,
+        navigationListener: navigationListener, layoutCache: layoutCache, namespace: ns)
+    }
+
+    private var activeDerivationRoute: String {
+      (appliedRoute?.isEmpty == false ? appliedRoute! : nil)
+        ?? (!trust.currentRoute.isEmpty ? trust.currentRoute : "default_static")
+    }
+
     private func handleDrainedStateEvent(_ event: StateChangeDrain.Event) {
       guard showingFlat else { return }
       let eventKeys = event.changes.map(\.key)
       let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
       if viewportState.hasStateDerivation && !event.isDerived {
-        engine.runStateDerivation(viewportState: viewportState)
+        runDerivation(engine: engine, route: activeDerivationRoute)
         let derived = stateStore.pollStateChanges()
         let allKeys = Array(Set(eventKeys + derived.map(\.key) + settleLifecycleScopes()))
         if !allKeys.isEmpty {
@@ -833,7 +856,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       guard !changes.isEmpty else { return }
       let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
       if viewportState.hasStateDerivation {
-        engine.runStateDerivation(viewportState: viewportState)
+        runDerivation(engine: engine, route: activeDerivationRoute)
       }
       let derived = stateStore.pollStateChanges()
       let keys = Array(Set((changes + derived).map(\.key) + settleLifecycleScopes()))
@@ -1188,9 +1211,10 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       trust: RouteTrust? = nil
     ) -> PrebuiltScreenLayout? {
       guard !payload.isEmpty else { return nil }
-      if let trust {
-        RouteTrustRegistry.shared.register(trust.withRoute(route), for: stateStore)
-      }
+      let effectiveTrust = (trust ?? RouteTrustRegistry.shared.trust(for: stateStore)).withRoute(
+        route)
+      stateStore.setRouteTrusted(trusted: effectiveTrust.isTrusted)
+      RouteTrustRegistry.shared.register(effectiveTrust, for: stateStore)
       FastTextFontRegistry.ensureInitialized()
       ensureFoundationLocaleFormatter(in: stateStore)
       ensureDeviceAndFallbackLocale(in: stateStore)
@@ -1229,10 +1253,29 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       )
       LfhCache.shared.syncNativeAssets()
       let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
+      let ns = route.isEmpty ? "default_static" : route
       if let script = scriptModule, !script.isEmpty {
-        try? engine.loadJsBundle(bundleJs: script)
+        let modBytes = engine.evaluateScriptModule(
+          script: script, namespaceId: ns, isTrusted: effectiveTrust.isTrusted)
+        dispatchScriptExecutionPluginCalls(
+          responseBytes: modBytes,
+          engine: engine,
+          trust: effectiveTrust,
+          stateStore: stateStore,
+          navigationListener: nil,
+          layoutCache: layoutCache,
+          namespace: ns)
       }
-      engine.runStateDerivation(viewportState: viewport)
+      let derivBytes = engine.runStateDerivationAndFlushInNamespace(
+        viewportState: viewport, namespaceId: ns)
+      dispatchScriptExecutionPluginCalls(
+        responseBytes: derivBytes,
+        engine: engine,
+        trust: effectiveTrust,
+        stateStore: stateStore,
+        navigationListener: nil,
+        layoutCache: layoutCache,
+        namespace: ns)
       let derived = stateStore.pollStateChanges()
       if !derived.isEmpty {
         _ = viewport.applyChangedKeysFast(derived.map(\.key))
@@ -1383,6 +1426,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
 
       viewportState.syncRepeaterWindow()
       leaveLifecycleScopes()
+      appliedRoute = route
       trust = trust.withRoute(route)
       RouteTrustRegistry.shared.register(trust, for: stateStore)
       do {
@@ -1399,9 +1443,9 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       LfhCache.shared.syncNativeAssets()
       let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
       if let script = scriptModule, !script.isEmpty {
-        try? engine.loadJsBundle(bundleJs: script)
+        evalScriptModule(script, engine: engine, route: route)
       }
-      engine.runStateDerivation(viewportState: viewportState)
+      runDerivation(engine: engine, route: route)
       // The screen's lifecycle scopes mount before its first scene is built (§11.1).
       let derivedKeys = stateStore.pollStateChanges().map(\.key) + settleLifecycleScopes()
       if !derivedKeys.isEmpty {
@@ -1672,10 +1716,6 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
 
     private func applyRouteLayout(route: String, layoutBytes: Data) {
       let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
-      if let script = scriptModule, !script.isEmpty, script != loadedScriptModule {
-        try? engine.loadJsBundle(bundleJs: script)
-        loadedScriptModule = script
-      }
       guard !layoutBytes.isEmpty else { return }
       viewportState.syncRepeaterWindow()
       leaveLifecycleScopes()
@@ -1696,7 +1736,11 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       LfhCache.shared.syncNativeAssets()
       ensureDeviceAndFallbackLocale(in: stateStore)
       MediaPrewarm.shared.prewarmIfNeeded(vp: viewportState.getRawPointerOrZero())
-      engine.runStateDerivation(viewportState: viewportState)
+      if let script = scriptModule, !script.isEmpty, script != loadedScriptModule {
+        evalScriptModule(script, engine: engine, route: route)
+        loadedScriptModule = script
+      }
+      runDerivation(engine: engine, route: route)
       // The screen's lifecycle scopes mount before its first scene is built (§11.1).
       let derivedKeys = stateStore.pollStateChanges().map(\.key) + settleLifecycleScopes()
       if !derivedKeys.isEmpty {
@@ -1962,7 +2006,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
         stateStore: stateStore,
         layoutCache: layoutCache,
         navigationListener: navigationListener,
-        activeNamespace: appliedRoute ?? "default_static",
+        activeNamespace: activeDerivationRoute,
         routeTrust: trust
       )
       let vs = self.viewportState

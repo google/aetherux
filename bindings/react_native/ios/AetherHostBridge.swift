@@ -209,9 +209,10 @@ public final class AetherHostBridge: NSObject {
   private func apply(layoutBytes: Data, url: String, trust: RouteTrust) throws {
     let next = AetherHostState()
     if let previous = viewportState {
+      let leaveNs = routeTrust.currentRoute.isEmpty ? "default_static" : routeTrust.currentRoute
       LifecycleScopes.leave(
         viewportState: previous, stateStore: stateStore, navigationListener: navigation,
-        layoutCache: nil, namespace: "default_static", trust: routeTrust)
+        layoutCache: nil, namespace: leaveNs, trust: routeTrust)
     }
     _ = stateStore.resetRouteState()
     // Registered before the layout is applied, so its initial bindings evaluate under it.
@@ -221,13 +222,32 @@ public final class AetherHostBridge: NSObject {
     LfhCache.shared.syncNativeAssets()
     let script = next.getScriptModule()
     let engine = getOrCreateAotEngine(for: stateStore, layoutCache: nil)
+    let ns = trust.currentRoute.isEmpty ? "default_static" : trust.currentRoute
     if !script.isEmpty {
-      try? engine.loadJsBundle(bundleJs: script)
+      let modBytes = engine.evaluateScriptModule(
+        script: script, namespaceId: ns, isTrusted: trust.isTrusted)
+      dispatchScriptExecutionPluginCalls(
+        responseBytes: modBytes,
+        engine: engine,
+        trust: trust,
+        stateStore: stateStore,
+        navigationListener: navigation,
+        layoutCache: nil,
+        namespace: ns)
     }
-    engine.runStateDerivation(viewportState: next)
+    let derivBytes = engine.runStateDerivationAndFlushInNamespace(
+      viewportState: next, namespaceId: ns)
+    dispatchScriptExecutionPluginCalls(
+      responseBytes: derivBytes,
+      engine: engine,
+      trust: trust,
+      stateStore: stateStore,
+      navigationListener: navigation,
+      layoutCache: nil,
+      namespace: ns)
     LifecycleScopes.settle(
       viewportState: next, stateStore: stateStore, navigationListener: navigation,
-      layoutCache: nil, namespace: "default_static", trust: trust)
+      layoutCache: nil, namespace: ns, trust: trust)
     let initialChanges = stateStore.pollStateChanges()
     if !initialChanges.isEmpty {
       _ = try? next.applyChangedKeysHandles(keys: initialChanges.map { $0.key })

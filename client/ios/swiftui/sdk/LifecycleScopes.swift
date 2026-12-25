@@ -157,8 +157,22 @@ public enum LifecycleScopes {
       },
       derive: {
         if viewportState.hasStateDerivation {
-          getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
-            .runStateDerivation(viewportState: viewportState)
+          let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
+          let ns =
+            !namespace.isEmpty
+            ? namespace
+            : (!trust.currentRoute.isEmpty ? trust.currentRoute : "default_static")
+          let derivBytes = engine.runStateDerivationAndFlushInNamespace(
+            viewportState: viewportState, namespaceId: ns)
+          dispatchScriptExecutionPluginCalls(
+            responseBytes: derivBytes,
+            engine: engine,
+            trust: trust,
+            stateStore: stateStore,
+            navigationListener: navigationListener,
+            layoutCache: layoutCache,
+            namespace: ns,
+            scheduler: scheduler)
         }
       }
     )

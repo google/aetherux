@@ -598,6 +598,11 @@ pub(crate) fn register_engine_class(
             fn_ptr: nativeEngineRunStateDerivation as *mut std::ffi::c_void,
         },
         NativeMethod {
+            name: "nativeRunStateDerivationAndFlush".into(),
+            sig: "(JJLjava/lang/String;)[B".into(),
+            fn_ptr: nativeEngineRunStateDerivationAndFlush as *mut std::ffi::c_void,
+        },
+        NativeMethod {
             name: "nativeRefreshViewport".into(),
             sig: "(J)V".into(),
             fn_ptr: nativeEngineRefreshViewport as *mut std::ffi::c_void,
@@ -606,6 +611,11 @@ pub(crate) fn register_engine_class(
             name: "nativeLoadJsBundle".into(),
             sig: "(JLjava/lang/String;)V".into(),
             fn_ptr: nativeEngineLoadJsBundle as *mut std::ffi::c_void,
+        },
+        NativeMethod {
+            name: "nativeEvaluateScriptModule".into(),
+            sig: "(JLjava/lang/String;Ljava/lang/String;Z)[B".into(),
+            fn_ptr: nativeEngineEvaluateScriptModule as *mut std::ffi::c_void,
         },
         NativeMethod {
             name: "nativeMcpAppResolveGuestReply".into(),

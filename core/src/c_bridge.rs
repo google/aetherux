@@ -2307,6 +2307,40 @@ pub unsafe extern "C" fn c_aether_aot_run_state_derivation(engine_ptr: i64, view
     });
 }
 
+/// Runs the viewport's script module (`run_state_derivation_and_flush_in_namespace`) with explicit
+/// route `ns`, encoding any queued `ScriptExecutionResponse` plugin calls into UPB cursor bytes
+/// (`0` when empty, `-1` on invalid handles).
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_aot_run_state_derivation_in_namespace(
+    engine_ptr: i64,
+    viewport_ptr: i64,
+    ns_ptr: *const u8,
+    ns_len: usize,
+    out_buf: *mut u8,
+    buf_cap: usize,
+) -> isize {
+    catch_ffi(-1, || {
+        let (Some(engine), Some(vp)) =
+            (clone_arc::<AotEngine>(engine_ptr), clone_arc::<AetherHostState>(viewport_ptr))
+        else {
+            return -1;
+        };
+        let ns = str_from_raw(ns_ptr, ns_len).to_owned();
+        let proto_bytes = engine.run_state_derivation_and_flush_in_namespace(vp, ns);
+        if proto_bytes.is_empty() {
+            LAST_C_BRIDGE_BYTES.with(|slot| slot.borrow_mut().clear());
+            return 0;
+        }
+        let Some(cursor) =
+            aether_proto_to_cursor(ProtoCursorKind::ScriptExecutionResponse, proto_bytes)
+        else {
+            return -1;
+        };
+        let len = move_or_park_bytes(cursor, out_buf, buf_cap);
+        isize::try_from(len).unwrap_or(isize::MAX)
+    })
+}
+
 /// Runs sandboxed JavaScript (`evaluate_script_sandboxed_in_row_scope`),
 /// encoding the resulting `ScriptExecutionResponse` into UPB cursor bytes.
 /// `allowed_rpc` is NUL-delimited UTF-8. `scope` is the dispatching action's

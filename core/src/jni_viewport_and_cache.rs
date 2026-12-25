@@ -293,6 +293,28 @@ pub unsafe extern "system" fn nativeEngineRunStateDerivation<'local>(
     ENGINE_HANDLES.with(handle, |engine| engine.run_state_derivation(viewport_state));
 }
 
+/// Runs the viewport's state-derivation module inside `namespace_id` (when untrusted) and
+/// returns serialized `ScriptExecutionResponse` bytes carrying any queued plugin calls.
+#[no_mangle]
+pub unsafe extern "system" fn nativeEngineRunStateDerivationAndFlush<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    viewport_handle: jlong,
+    namespace_id: JString<'local>,
+) -> jbyteArray {
+    let Some(viewport_state) = VIEWPORT_HANDLES.get(viewport_handle) else {
+        return bytes_to_jbytearray(&mut env, &[]);
+    };
+    let ns_str = jstring_to_rust_string(&mut env, namespace_id);
+    let res = ENGINE_HANDLES
+        .with(handle, |engine| {
+            engine.run_state_derivation_and_flush_in_namespace(viewport_state, ns_str)
+        })
+        .unwrap_or_default();
+    bytes_to_jbytearray(&mut env, &res)
+}
+
 /// Queues a viewport refresh.
 ///
 /// Takes the router's command-queue mutex, so it is not critical-native
@@ -321,6 +343,25 @@ pub unsafe extern "system" fn nativeEngineLoadJsBundle<'local>(
             log_error!("Aether JNI: nativeEngineLoadJsBundle failed: {:?}", e);
         }
     });
+}
+
+/// Evaluates a screen's companion `script_module` at top level (`wrap = false`,
+/// `AotEngine::evaluate_script_module`) with explicit route trust and namespace isolation.
+#[no_mangle]
+pub unsafe extern "system" fn nativeEngineEvaluateScriptModule<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    script: JString<'local>,
+    namespace_id: JString<'local>,
+    is_trusted: jboolean,
+) -> jbyteArray {
+    let script_str = jstring_to_rust_string(&mut env, script);
+    let ns_str = jstring_to_rust_string(&mut env, namespace_id);
+    let res = ENGINE_HANDLES
+        .with(handle, |engine| engine.evaluate_script_module(script_str, ns_str, is_trusted != 0))
+        .unwrap_or_default();
+    bytes_to_jbytearray(&mut env, &res)
 }
 
 /// Resolves a pending `Aether.mcpApp.*` Promise (`callback_id`) with `reply_json`

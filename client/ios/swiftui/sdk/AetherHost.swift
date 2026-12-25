@@ -639,6 +639,11 @@ public struct AetherHost: View {
     }
   }
 
+  private var resolvedLifecycleNamespace: String {
+    navigationStack.last?.path
+      ?? (!effectiveTrust.currentRoute.isEmpty ? effectiveTrust.currentRoute : "default_static")
+  }
+
   /// Runs the shown screen's lifecycle scope passes (STATE_SEMANTICS.md §11.1,
   /// `LifecycleScopes`): their actions dispatch as this canvas's gestures do, but
   /// synchronously and with `userInitiated: false`, each pass followed by derivation. Returns
@@ -647,7 +652,7 @@ public struct AetherHost: View {
   private func settleLifecycleScopes(
     namespace: String? = nil, trust overrideTrust: RouteTrust? = nil
   ) -> Bool {
-    let resolvedNamespace = namespace ?? navigationStack.last?.path ?? "default_static"
+    let resolvedNamespace = namespace ?? resolvedLifecycleNamespace
     let resolvedTrust = overrideTrust ?? effectiveTrust
     attachAgentTools(namespace: resolvedNamespace, trust: resolvedTrust)
     return LifecycleScopes.settle(
@@ -671,7 +676,7 @@ public struct AetherHost: View {
     let stateStore = stateStore
     let navigationListener = navigationListener
     let layoutCache = layoutCache
-    let namespace = overrideNamespace ?? navigationStack.last?.path ?? "default_static"
+    let namespace = overrideNamespace ?? resolvedLifecycleNamespace
     let trust = overrideTrust ?? effectiveTrust
     let scheduler = actionScheduler
     let generation = c_upb_tree_generation(viewportState.getRawPointerOrZero())
@@ -703,7 +708,7 @@ public struct AetherHost: View {
       stateStore: stateStore,
       navigationListener: navigationListener,
       layoutCache: layoutCache,
-      namespace: navigationStack.last?.path ?? "default_static",
+      namespace: resolvedLifecycleNamespace,
       trust: effectiveTrust,
       scheduler: actionScheduler
     )
@@ -748,10 +753,15 @@ public struct AetherHost: View {
     // one-time start-up overlaps the rest of the mount instead of landing in its first frame.
     MediaPrewarm.shared.prewarmIfNeeded(vp: viewportState.getRawPointerOrZero())
     let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
-    engine.runStateDerivation(viewportState: viewportState)
+    let ns = targetTrust.currentRoute.isEmpty ? "default_static" : targetTrust.currentRoute
+    let routeScript = viewportState.getScriptModule()
+    if !routeScript.isEmpty {
+      evalScriptModuleAndDispatch(routeScript, trust: targetTrust, engine: engine)
+    }
+    runDerivationAndDispatch(viewportState: viewportState, trust: targetTrust, engine: engine)
     // The screen's lifecycle scopes whose guard holds mount before its first render; what their
     // actions write is polled with the derived batch below.
-    settleLifecycleScopes(namespace: routePath, trust: targetTrust)
+    settleLifecycleScopes(namespace: ns, trust: targetTrust)
 
     // The layout's initial state and whatever derivation produced must be in the viewport before
     // the redraw below. The same batch then goes to the drain so the observable wrapper and the
@@ -778,10 +788,48 @@ public struct AetherHost: View {
     return true
   }
 
+  private func evalScriptModuleAndDispatch(
+    _ script: String,
+    trust: RouteTrust,
+    engine: AotEngine
+  ) {
+    let ns = trust.currentRoute.isEmpty ? "default_static" : trust.currentRoute
+    let bytes = engine.evaluateScriptModule(
+      script: script, namespaceId: ns, isTrusted: trust.isTrusted)
+    dispatchScriptExecutionPluginCalls(
+      responseBytes: bytes,
+      engine: engine,
+      trust: trust,
+      stateStore: stateStore,
+      navigationListener: navigationListener,
+      layoutCache: layoutCache,
+      namespace: ns,
+      scheduler: actionScheduler)
+  }
+
+  private func runDerivationAndDispatch(
+    viewportState: AetherHostState,
+    trust: RouteTrust,
+    engine: AotEngine
+  ) {
+    let ns = trust.currentRoute.isEmpty ? "default_static" : trust.currentRoute
+    let bytes = engine.runStateDerivationAndFlushInNamespace(
+      viewportState: viewportState, namespaceId: ns)
+    dispatchScriptExecutionPluginCalls(
+      responseBytes: bytes,
+      engine: engine,
+      trust: trust,
+      stateStore: stateStore,
+      navigationListener: navigationListener,
+      layoutCache: layoutCache,
+      namespace: ns,
+      scheduler: actionScheduler)
+  }
+
   public var body: some View {
     let _ = redrawTrigger
-    let activeNamespace = navigationStack.last?.path ?? "default_static"
     let currentTrust = effectiveTrust
+    let activeNamespace = resolvedLifecycleNamespace
     let effectiveColorScheme: ColorScheme = {
       if let sysTheme = stateStore.getState(key: "sys.theme")?
         .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -909,7 +957,7 @@ public struct AetherHost: View {
       .onValueChange(of: scriptModule) { newScript in
         if let script = newScript, !script.isEmpty {
           let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
-          try? engine.loadJsBundle(bundleJs: script)
+          evalScriptModuleAndDispatch(script, trust: effectiveTrust, engine: engine)
           RuntimeEnv.shared.logger.debug(
             "[AetherHost] Reloaded script module on change.")
         }
@@ -974,7 +1022,7 @@ public struct AetherHost: View {
 
     let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
     if let script = scriptModule, !script.isEmpty {
-      try? engine.loadJsBundle(bundleJs: script)
+      evalScriptModuleAndDispatch(script, trust: effectiveTrust, engine: engine)
       RuntimeEnv.shared.logger.debug("[AetherHost] Loaded initial script module.")
     }
 
@@ -1171,7 +1219,8 @@ public struct AetherHost: View {
     var ranDerivation = false
     if !event.isDerived && (!PerfFlags.optimizedUpdates || viewportState.hasStateDerivation) {
       let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
-      engine.runStateDerivation(viewportState: viewportState)
+      runDerivationAndDispatch(
+        viewportState: viewportState, trust: effectiveTrust, engine: engine)
       ranDerivation = true
     }
     // The batch's lifecycle scope passes (derived batches included: derivation can move a guard),

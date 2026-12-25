@@ -467,6 +467,30 @@ public func dispatchNativePluginCall(
       namespace: namespace, scheduler: scheduler))
 }
 
+/// Decodes a serialized `ClientScriptExecutionResponse` and dispatches any queued plugin calls.
+public func dispatchScriptExecutionPluginCalls(
+  responseBytes: Data,
+  engine: AotEngine,
+  trust: RouteTrust,
+  stateStore: StateStore,
+  navigationListener: NavigationListener? = nil,
+  layoutCache: LayoutCache? = nil,
+  namespace: String = "global",
+  scheduler: ActionScheduler? = nil
+) {
+  guard !responseBytes.isEmpty,
+    let response = try? ClientScriptExecutionResponse(serializedBytes: responseBytes),
+    !response.pluginCalls.isEmpty
+  else { return }
+  let context = PluginCallContext(
+    engine: engine, trust: trust, stateStore: stateStore,
+    navigationListener: navigationListener, layoutCache: layoutCache,
+    namespace: namespace, scheduler: scheduler)
+  for call in response.pluginCalls {
+    dispatchNativePluginCall(call: call, context: context)
+  }
+}
+
 /// Typed counterpart of `untrustedRouteDenial(plugin:method:)`: the same methods, the same
 /// messages, decided from the typed request so no parameter has to be read first.
 func untrustedRouteDenial(

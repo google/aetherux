@@ -201,9 +201,22 @@ internal class LifecycleScopeRunner(
       dispatch = { action, key -> dispatch(action, key, inlineScripts) },
       derive = {
         if (viewportState.getRawHandleOrZero() != 0L && viewportState.hasScriptModule()) {
-          (engine ?: viewportState.getOrCreateEngine(stateStore, layoutCache)).runStateDerivation(
-            viewportState
-          )
+          val activeEngine = engine ?: viewportState.getOrCreateEngine(stateStore, layoutCache)
+          val derivNs = namespace.ifEmpty { viewportState.currentRoute.ifEmpty { "default_static" } }
+          val resp = activeEngine.runStateDerivationAndFlush(viewportState, derivNs)
+          for (call in resp.pluginCallsList) {
+            dispatchNativePluginCall(
+              call = call,
+              engine = activeEngine,
+              viewportState = viewportState,
+              scope = scope,
+              context = context,
+              onStateChanged = onStateChanged,
+              stateStore = stateStore,
+              navigationListener = navigationListener,
+              layoutCache = layoutCache,
+            )
+          }
         }
       },
     )
