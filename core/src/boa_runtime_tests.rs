@@ -2405,4 +2405,61 @@ export default function TableBench() {
         assert_eq!(crate::row_scope_prelude(&[]), "");
         assert_eq!(crate::row_scope_prelude(&[0xFF, 0xFF]), "");
     }
+
+    #[test]
+    fn callback_watchdog_poisons_active_untrusted_namespace_not_system() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+
+        let store = Arc::new(StateStore::new());
+        let untrusted_ns = "untrusted_cb_blame_test";
+        assert!(!BoaRuntime::is_namespace_poisoned(untrusted_ns));
+        assert!(!BoaRuntime::is_namespace_poisoned("system"));
+
+        // Register a callback in the untrusted realm before it is poisoned.
+        BoaRuntime::execute_sandboxed(
+            "globalThis._aether_callbacks['poisoned_cb'] = function() { Aether.write('ran', 'yes'); };",
+            store.clone(),
+            None,
+            untrusted_ns.to_string(),
+            false,
+            &[],
+        )
+        .expect("registers callback");
+
+        // Simulate an untrusted callback executing on the worker when the caller's watchdog fires.
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Reply::Started).unwrap();
+        *RUNNING_CALLBACK_NAMESPACE.lock_recover() = Some(untrusted_ns.to_string());
+        let outcome = wait_with_watchdog(
+            rx,
+            WaitTarget::ActiveCallback,
+            std::time::Duration::from_millis(5),
+            1,
+        );
+        assert!(outcome.is_err());
+        assert!(
+            BoaRuntime::is_namespace_poisoned(untrusted_ns),
+            "active untrusted callback namespace must be poisoned on watchdog timeout"
+        );
+        assert!(
+            !BoaRuntime::is_namespace_poisoned("system"),
+            "trusted system namespace must not be poisoned by an untrusted callback overrun"
+        );
+
+        // resolve_callback must skip the poisoned untrusted realm rather than running its callback.
+        let mut cb_res = PluginResult::new();
+        cb_res.set_callback_id("poisoned_cb");
+        let calls = BoaRuntime::resolve_callback(cb_res, store.clone(), None)
+            .expect("resolve_callback skips poisoned realm cleanly");
+        assert!(calls.is_empty());
+        assert_eq!(store.get_state("sandbox.storage.ran".to_string()), None);
+
+        // Verify `"system"` still executes normally.
+        let sys_res = BoaRuntime::execute_raw("1 + 1", store, None, "system".to_string());
+        assert_eq!(sys_res.as_deref(), Ok("2"));
+        if let Some(set) = POISONED_NAMESPACES.lock_recover().as_mut() {
+            set.remove(untrusted_ns);
+        }
+    }
 }

@@ -1137,6 +1137,14 @@ impl ScriptWorker {
                 slot.is_trusted,
                 slot.allowed_rpc.clone(),
             );
+            let blame_ns = if is_trusted && !namespace.starts_with("mcp_app:") {
+                "system".to_string()
+            } else {
+                namespace.clone()
+            };
+            if is_poisoned(&blame_ns) {
+                continue;
+            }
             let run_req = RunRequest {
                 script: String::new(),
                 state_store: req.state_store.clone(),
@@ -1150,6 +1158,7 @@ impl ScriptWorker {
             let deadline =
                 std::time::Instant::now() + std::time::Duration::from_millis(script_ceiling_ms());
             Self::install_state(&run_req, deadline, InvocationMode::EventOrModule);
+            *RUNNING_CALLBACK_NAMESPACE.lock_recover() = Some(blame_ns);
             let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let context = self.context()?;
                 let previous = context.enter_realm(realm);
@@ -1181,6 +1190,7 @@ impl ScriptWorker {
                 context.enter_realm(previous);
                 outcome
             }));
+            *RUNNING_CALLBACK_NAMESPACE.lock_recover() = None;
             let (step_calls, step_touched, budget_exceeded) = Self::take_state_outcome();
             calls.extend(step_calls);
             any_touched |= step_touched;
@@ -1413,6 +1423,19 @@ pub(crate) static POISONED_NAMESPACES: std::sync::Mutex<Option<std::collections:
 #[cfg(feature = "boa_scripting")]
 pub(crate) static RUNNING_NAMESPACE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
+/// The realm namespace currently executing inside `ScriptWorker::resolve_callback`, so a
+/// watchdog overrun in an untrusted callback poisons that namespace rather than `"system"`.
+#[cfg(feature = "boa_scripting")]
+pub(crate) static RUNNING_CALLBACK_NAMESPACE: std::sync::Mutex<Option<String>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) enum WaitTarget<'a> {
+    Namespace(&'a str),
+    ActiveCallback,
+    Maintenance,
+}
+
 #[cfg(feature = "boa_scripting")]
 pub(crate) fn is_poisoned(namespace: &str) -> bool {
     POISONED_NAMESPACES.lock_recover().as_ref().map_or(false, |set| set.contains(namespace))
@@ -1454,17 +1477,26 @@ pub(crate) fn post(
 
 /// Waits for a job's reply, enforcing the watchdog.
 ///
-/// `namespace` is the namespace whose script the job runs (or `None` for
-/// engine maintenance). Two timeouts apply: a generous one for the worker to
-/// *start* the job, which covers queueing behind earlier jobs, and the
-/// watchdog proper from `Started` to `Done`. Overrunning the latter poisons
-/// the namespace.
+/// Two timeouts apply: a generous one for the worker to *start* the job, which covers queueing
+/// behind earlier jobs, and the watchdog proper from `Started` to `Done`. Overrunning the latter
+/// poisons the target namespace (or the currently active callback's namespace for
+/// `WaitTarget::ActiveCallback`).
 #[cfg(feature = "boa_scripting")]
-pub(crate) fn wait(rx: std::sync::mpsc::Receiver<Reply>, namespace: Option<&str>) -> RunOutcome {
-    use std::sync::mpsc::RecvTimeoutError;
+pub(crate) fn wait(rx: std::sync::mpsc::Receiver<Reply>, target: WaitTarget<'_>) -> RunOutcome {
     let ceiling_ms = script_ceiling_ms();
-    let ceiling = std::time::Duration::from_millis(ceiling_ms);
-    let watchdog = ceiling * SECURITY_SCRIPT_WATCHDOG_MULTIPLIER;
+    let watchdog =
+        std::time::Duration::from_millis(ceiling_ms) * SECURITY_SCRIPT_WATCHDOG_MULTIPLIER;
+    wait_with_watchdog(rx, target, watchdog, ceiling_ms)
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn wait_with_watchdog(
+    rx: std::sync::mpsc::Receiver<Reply>,
+    target: WaitTarget<'_>,
+    watchdog: std::time::Duration,
+    ceiling_ms: u64,
+) -> RunOutcome {
+    use std::sync::mpsc::RecvTimeoutError;
     let start_budget = script_start_budget();
 
     let started_at = std::time::Instant::now();
@@ -1486,7 +1518,7 @@ pub(crate) fn wait(rx: std::sync::mpsc::Receiver<Reply>, namespace: Option<&str>
         }
     }
 
-    if let Some(ns) = namespace {
+    if let WaitTarget::Namespace(ns) = target {
         *RUNNING_NAMESPACE.lock_recover() = Some(ns.to_string());
     }
     let outcome = match rx.recv_timeout(watchdog) {
@@ -1495,19 +1527,28 @@ pub(crate) fn wait(rx: std::sync::mpsc::Receiver<Reply>, namespace: Option<&str>
             Err("Script thread replied out of order".to_string())
         }
         Err(RecvTimeoutError::Timeout) => {
-            let ns = namespace.unwrap_or("");
-            poison(ns);
-            aether_warn!(
-                "script namespace {:?} exceeded the watchdog ({}x the {}ms ceiling) and is now \
-                 poisoned; Boa 0.21 cannot interrupt the running script",
-                ns,
-                SECURITY_SCRIPT_WATCHDOG_MULTIPLIER,
-                ceiling_ms
-            );
-            Err(format!(
-                "Script in namespace {:?} exceeded the watchdog and the namespace has been poisoned",
-                ns
-            ))
+            let blamed = match target {
+                WaitTarget::Namespace(ns) => Some(ns.to_string()),
+                WaitTarget::ActiveCallback => RUNNING_CALLBACK_NAMESPACE.lock_recover().take(),
+                WaitTarget::Maintenance => None,
+            };
+            if let Some(ns) = blamed.filter(|s| !s.is_empty()) {
+                poison(&ns);
+                aether_warn!(
+                    "script namespace {:?} exceeded the watchdog ({}x the {}ms ceiling) and is \
+                     now poisoned; Boa 0.21 cannot interrupt the running script",
+                    ns,
+                    SECURITY_SCRIPT_WATCHDOG_MULTIPLIER,
+                    ceiling_ms
+                );
+                Err(format!(
+                    "Script in namespace {:?} exceeded the watchdog and the namespace has been \
+                     poisoned",
+                    ns
+                ))
+            } else {
+                Err("Script operation exceeded the watchdog".to_string())
+            }
         }
         Err(RecvTimeoutError::Disconnected) => Err("Script thread exited mid-script".to_string()),
     };
