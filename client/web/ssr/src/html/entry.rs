@@ -1033,8 +1033,10 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
     let canonical = Some(norm_clean.clone());
 
     let mut script_urls = Vec::new();
-    for s in screen.script_urls().iter() {
-        script_urls.push(s.to_str().unwrap_or("").to_string());
+    if is_trusted {
+        for s in screen.script_urls().iter() {
+            script_urls.push(s.to_str().unwrap_or("").to_string());
+        }
     }
     let script_urls_opt = if !script_urls.is_empty() { Some(script_urls) } else { None };
 

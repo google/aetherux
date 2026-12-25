@@ -1217,11 +1217,13 @@ fn build_aether_html_chunks_from_artifacts_impl(
     };
 
     let mut companion_scripts = String::new();
-    if let Some(ref urls) = artifacts.script_urls {
-        for url in urls {
-            companion_scripts.push_str("<script src=\"");
-            companion_scripts.push_str(&html_escape_cow(url));
-            companion_scripts.push_str("\"></script>\n");
+    if artifacts.is_trusted {
+        if let Some(ref urls) = artifacts.script_urls {
+            for url in urls {
+                companion_scripts.push_str("<script src=\"");
+                companion_scripts.push_str(&html_escape_cow(url));
+                companion_scripts.push_str("\"></script>\n");
+            }
         }
     }
 

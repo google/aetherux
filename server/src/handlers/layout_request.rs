@@ -26,6 +26,9 @@ pub(crate) fn apply_route_trust(
     is_route_trusted: bool,
 ) {
     artifacts.is_trusted = is_route_trusted;
+    if !is_route_trusted {
+        artifacts.script_urls = None;
+    }
     let app_cfg = crate::config::get_cached_app_config();
     artifacts.allowed_rpcs = app_cfg.sandbox.allowed_rpc.clone();
     if artifacts.prefetch.is_none() {

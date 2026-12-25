@@ -424,6 +424,35 @@ fn test_route_inline_css_does_not_reuse_the_app_style_sheet_id() {
 }
 
 #[test]
+fn test_untrusted_route_suppresses_companion_script_urls() {
+    let mut artifacts = CanonicalLayoutArtifacts::default();
+    artifacts.shell_root_html = r#"<main id="ae-root">Guest</main>"#.to_string();
+    artifacts.route = "/guest".to_string();
+    artifacts.script_urls = Some(vec!["/_aether/scripts/routes/trusted.js".to_string()]);
+    artifacts.is_trusted = false;
+
+    let (_, chunk2_untrusted, _, _) =
+        build_aether_html_chunks_from_artifacts_with_bridge_and_config(
+            &artifacts, "", "h", "{}", None, true, None, None, None, None, None, false, None, None,
+            None, None, false,
+        );
+    assert!(
+        !chunk2_untrusted.contains("/_aether/scripts/routes/trusted.js"),
+        "untrusted SSR chunk2 must not emit companion script_urls: {chunk2_untrusted}"
+    );
+
+    artifacts.is_trusted = true;
+    let (_, chunk2_trusted, _, _) = build_aether_html_chunks_from_artifacts_with_bridge_and_config(
+        &artifacts, "", "h", "{}", None, true, None, None, None, None, None, false, None, None,
+        None, None, false,
+    );
+    assert!(
+        chunk2_trusted.contains(r#"<script src="/_aether/scripts/routes/trusted.js"></script>"#),
+        "trusted SSR chunk2 must emit companion script_urls: {chunk2_trusted}"
+    );
+}
+
+#[test]
 fn test_icon_links_name_only_served_icons() {
     assert_eq!(
         IconAssets::ALL.link_tags(),
@@ -563,10 +592,8 @@ fn qr_decoder_is_published_in_the_system_tag_when_configured() {
         );
         format!("{c1}{c2}{tail}")
     };
-    let head = WebHeadConfig {
-        qr_decoder: Some("/vendor/jsQR.js".to_string()),
-        ..Default::default()
-    };
+    let head =
+        WebHeadConfig { qr_decoder: Some("/vendor/jsQR.js".to_string()), ..Default::default() };
     assert!(page(&head).contains(r#""qr_decoder":"/vendor/jsQR.js""#), "{}", page(&head));
     // (The inlined runtime mentions the key; only the system tag carries it as JSON.)
     assert!(!page(&WebHeadConfig::default()).contains(r#""qr_decoder":"#));
