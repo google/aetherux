@@ -295,10 +295,18 @@ describeDom('attribute bindings on a booted page', () => {
 
   it('the iframe src handler applies the same policy', () => {
     const {document} = page;
+    const pngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
     const frame = document.createElement('iframe');
     handleIframeSrcAttribute(frame, 'javascript:alert(1)');
     expect(frame.getAttribute('src')).toBe(AE.SECURITY_URL_INVALID);
+    handleIframeSrcAttribute(frame, pngDataUrl);
+    expect(frame.getAttribute('src')).toBe(AE.SECURITY_URL_INVALID);
     const img = document.createElement('img');
+    handleIframeSrcAttribute(img, pngDataUrl);
+    expect(img.getAttribute('src')).toBe(pngDataUrl);
+    handleIframeSrcAttribute(img, 'data:image/svg+xml,<svg onload=alert(1)>');
+    expect(img.getAttribute('src')).toBe(AE.SECURITY_URL_INVALID);
     handleIframeSrcAttribute(img, 'data:text/html,<script>alert(1)</script>');
     expect(img.getAttribute('src')).toBe(AE.SECURITY_URL_INVALID);
     handleIframeSrcAttribute(img, 'https://example.com/pic.png');
