@@ -187,6 +187,7 @@ pub(crate) fn build_plugin_call(
     method: &str,
     callback_id: &str,
     params_obj: Option<&JsObject>,
+    is_trusted: bool,
     context: &mut Context,
 ) -> JsResult<Option<(PluginCall, u64)>> {
     let mut call = PluginCall::new();
@@ -240,9 +241,15 @@ pub(crate) fn build_plugin_call(
             call.set_biometric_auth(req);
         }
         ("timer", "setTimeout") => {
-            let delay_ms = obj_f64(params_obj, "delayMs", context)?.unwrap_or(0.0) as i64;
+            let raw_ms = obj_f64(params_obj, "delayMs", context)?.unwrap_or(0.0);
+            let clamped_ms = if raw_ms.is_finite() && raw_ms > 0.0 { raw_ms as i64 } else { 0 };
+            let floor_ms = if is_trusted {
+                0
+            } else {
+                aether_common::constants::SECURITY_MIN_DELAY_MS_UNTRUSTED as i64
+            };
             let mut req = crate::layout_proto::TimerSetRequest::new();
-            req.set_delay_ms(delay_ms);
+            req.set_delay_ms(clamped_ms.max(floor_ms));
             call.set_timer_set(req);
         }
         ("timer", "clearTimeout") => {
@@ -580,8 +587,10 @@ pub(crate) fn native_enqueue_plugin(
     };
 
     let mut blocked_mcp_fetch = false;
+    let mut is_trusted = false;
     let allowed = CURRENT_STATE.with(|cell| {
         if let Some(ref state) = *cell.borrow() {
+            is_trusted = state.is_trusted;
             if !state.is_trusted && state.state_store.is_mcp_app_guest() {
                 if let Some(ref url) = fetch_url {
                     if !state.state_store.mcp_app_is_connect_allowed(url.clone()) {
@@ -622,7 +631,7 @@ pub(crate) fn native_enqueue_plugin(
     }
 
     if let Some((call, cost)) =
-        build_plugin_call(&plugin, &method, &callback_id, params_obj.as_ref(), context)?
+        build_plugin_call(&plugin, &method, &callback_id, params_obj.as_ref(), is_trusted, context)?
     {
         check_script_budget("native_enqueue_plugin", cost)?;
         CURRENT_STATE.with(|cell| {

@@ -56,7 +56,7 @@ globalThis._aether_resolve_callback = function(callbackId, success, result) {
       if (globalThis.console && globalThis.console.error) globalThis.console.error(e);
     }
     const cbStr = String(callbackId);
-    if (cbStr.indexOf('interval_') !== 0 && cbStr.indexOf('sse_') !== 0) {
+    if (cbStr.indexOf('sse_') !== 0) {
       delete globalThis._aether_callbacks[callbackId];
     }
     return true;
@@ -839,32 +839,104 @@ globalThis.Aether = {
 })();
 globalThis.aether = globalThis.Aether;
 
-globalThis.setTimeout = function(callback, delayMs) {
-  const id = 'timer_' + Math.random().toString(36).substring(2, 9);
-  globalThis._aether_callbacks[id] = function(success, result) {
-    if (success) { callback(); }
+(function() {
+  const _intervals = Object.create(null);
+  let _intervalSeq = 0;
+  let _timerSeq = 0;
+  function nextTimerId() {
+    return 'timer_' + (++_timerSeq) + '_' + Math.random().toString(36).substring(2, 9);
+  }
+  function normalizeDelay(delayMs) {
+    const n = Number(delayMs);
+    return typeof n === 'number' && isFinite(n) && n > 0 ? n : 0;
+  }
+  function scheduleNext(intervalId) {
+    const entry = _intervals[intervalId];
+    if (!entry || entry.cleared) return;
+    const timerId = nextTimerId();
+    entry.timerId = timerId;
+    globalThis._aether_callbacks[timerId] = function(success, result) {
+      const current = _intervals[intervalId];
+      if (!current || current.cleared || current.timerId !== timerId) return;
+      current.timerId = '';
+      if (success) {
+        try {
+          current.callback();
+        } catch (e) {
+          if (globalThis.console && globalThis.console.error) {
+            globalThis.console.error(e);
+          }
+        }
+        if (!current.cleared && _intervals[intervalId] === current) {
+          scheduleNext(intervalId);
+        }
+      } else {
+        delete _intervals[intervalId];
+      }
+    };
+    globalThis._aether_plugin_queue.push({
+      plugin: 'timer',
+      method: 'setTimeout',
+      callbackId: timerId,
+      params: { delayMs: entry.delayMs }
+    });
+  }
+  globalThis.setTimeout = function(callback, delayMs) {
+    const id = nextTimerId();
+    globalThis._aether_callbacks[id] = function(success, result) {
+      if (success && typeof callback === 'function') { callback(); }
+    };
+    globalThis._aether_plugin_queue.push({
+      plugin: 'timer',
+      method: 'setTimeout',
+      callbackId: id,
+      params: { delayMs: normalizeDelay(delayMs) }
+    });
+    return id;
   };
-  globalThis._aether_plugin_queue.push({plugin: 'timer', method: 'setTimeout', callbackId: id, params: { delayMs: delayMs }});
-  return id;
-};
-globalThis.clearTimeout = function(id) {
-  if (!id) return;
-  delete globalThis._aether_callbacks[id];
-  globalThis._aether_plugin_queue.push({plugin: 'timer', method: 'clearTimeout', callbackId: '', params: { timerId: id }});
-};
-globalThis.setInterval = function(callback, delayMs) {
-  const id = 'interval_' + Math.random().toString(36).substring(2, 9);
-  globalThis._aether_callbacks[id] = function(success, result) {
-    if (success) { callback(); }
+  globalThis.clearTimeout = function(id) {
+    if (!id) return;
+    delete globalThis._aether_callbacks[id];
+    globalThis._aether_plugin_queue.push({
+      plugin: 'timer',
+      method: 'clearTimeout',
+      callbackId: '',
+      params: { timerId: id }
+    });
   };
-  globalThis._aether_plugin_queue.push({plugin: 'timer', method: 'setInterval', callbackId: id, params: { delayMs: delayMs }});
-  return id;
-};
-globalThis.clearInterval = function(id) {
-  if (!id) return;
-  delete globalThis._aether_callbacks[id];
-  globalThis._aether_plugin_queue.push({plugin: 'timer', method: 'clearInterval', callbackId: '', params: { timerId: id }});
-};
+  globalThis.setInterval = function(callback, delayMs) {
+    if (typeof callback !== 'function') {
+      throw new TypeError('setInterval callback must be a function');
+    }
+    const id = 'interval_' + (++_intervalSeq) + '_' + Math.random().toString(36).substring(2, 9);
+    _intervals[id] = {
+      callback: callback,
+      delayMs: normalizeDelay(delayMs),
+      timerId: '',
+      cleared: false
+    };
+    scheduleNext(id);
+    return id;
+  };
+  globalThis.clearInterval = function(id) {
+    if (!id) return;
+    const entry = _intervals[id];
+    if (entry) {
+      entry.cleared = true;
+      delete _intervals[id];
+      if (entry.timerId) {
+        delete globalThis._aether_callbacks[entry.timerId];
+        globalThis._aether_plugin_queue.push({
+          plugin: 'timer',
+          method: 'clearTimeout',
+          callbackId: '',
+          params: { timerId: entry.timerId }
+        });
+      }
+    }
+    delete globalThis._aether_callbacks[id];
+  };
+})();
 globalThis.fetch = function(url, options) {
   return new Promise(function(resolve, reject) {
     const id = 'fetch_' + Math.random().toString(36).substring(2, 9);
