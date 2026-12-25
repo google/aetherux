@@ -408,3 +408,30 @@ fn untrusted_screen_drops_companion_script_urls() {
         Some(&["/_aether/scripts/routes/trusted.js".to_string()][..])
     );
 }
+
+#[test]
+fn css_passthrough_escapes_style_breakout() {
+    use layout_rust_proto::{NodeType, UINode, UIScreen};
+    let mut root = UINode::new();
+    root.set_id("root");
+    root.set_type(NodeType::Box);
+    let mut screen = UIScreen::new();
+    screen.set_root(root);
+    screen.set_css_passthrough(
+        ".a{color:red}</style><script src=\"/_aether/scripts/routes/trusted.js\"></script></STYLE>",
+    );
+    let frozen = crate::FrozenAtomicRegistry::new(crate::css::CompilationMode::Development);
+    let art = transcode_upb_screen_direct(
+        &screen,
+        "/guest/pwn",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        false,
+        &frozen,
+    )
+    .unwrap();
+    assert!(!art.inlined_css.contains("</style>"), "{}", art.inlined_css);
+    assert!(!art.inlined_css.contains("</STYLE>"), "{}", art.inlined_css);
+    assert!(art.inlined_css.contains(r"<\/style><script"), "{}", art.inlined_css);
+}

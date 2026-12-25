@@ -234,7 +234,7 @@ pub fn render_native_view_def(def: &NativeViewDef, node: &ProtoUINode) -> String
     let mut style_block = String::new();
     if let Some(ref css) = def.companion_style {
         if !css.trim().is_empty() {
-            style_block = format!("<style>{}</style>\n", css);
+            style_block = format!("<style>{}</style>\n", aether_web_ssr::escape_inline_style(css));
         }
     }
 

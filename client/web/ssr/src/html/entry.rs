@@ -1010,7 +1010,8 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
     // any other rule names a layer.
     // Atomic rules the global stylesheet (inlined on a cold start, else cached) already has are
     // not repeated.
-    let passthrough_css = screen.css_passthrough().to_str().unwrap_or("");
+    let passthrough_css =
+        crate::web::escape_inline_style(screen.css_passthrough().to_str().unwrap_or(""));
     let inlined_css = format!(
         "{}{}{}{}",
         atomic_sink.page_css_excluding(&frozen_registry.global_classes),

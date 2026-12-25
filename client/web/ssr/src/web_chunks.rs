@@ -625,7 +625,8 @@ fn build_aether_html_chunks_from_artifacts_impl(
     // style sheet, which SPA navigation swaps by that id.
     let inlined_css_trimmed = artifacts.inlined_css.trim();
     let inlined_css_block = if !inlined_css_trimmed.is_empty() {
-        format!("  <style>\n{inlined_css_trimmed}\n  </style>\n")
+        let safe_css = escape_inline_style(inlined_css_trimmed);
+        format!("  <style>\n{safe_css}\n  </style>\n")
     } else {
         String::new()
     };
@@ -642,7 +643,7 @@ fn build_aether_html_chunks_from_artifacts_impl(
         modular_style_tags.push_str("  <link");
         modular_style_tags.push_str(id_attr);
         modular_style_tags.push_str(" rel=\"stylesheet\" href=\"");
-        modular_style_tags.push_str(&crate::url_base::asset_url(url));
+        modular_style_tags.push_str(&html_escape_cow(&crate::url_base::asset_url(url)));
         modular_style_tags.push_str("\">\n");
     }
 

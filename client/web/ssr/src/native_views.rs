@@ -1064,7 +1064,11 @@ pub fn try_render_native_view(node_type: &str, attrs: &HashMap<String, String>) 
                 ));
                 if let Some(ref style) = template.companion_style {
                     if !style.trim().is_empty() {
-                        rendered = format!("<style>{}</style>\n{}", style, rendered);
+                        rendered = format!(
+                            "<style>{}</style>\n{}",
+                            crate::web::escape_inline_style(style),
+                            rendered
+                        );
                     }
                 }
                 if let Some(ref script) = template.companion_script {
@@ -1121,7 +1125,11 @@ pub fn try_render_native_view(node_type: &str, attrs: &HashMap<String, String>) 
                     attrs,
                 ));
                 if let Some(ref s) = style {
-                    rendered = format!("<style>{}</style>\n{}", s, rendered);
+                    rendered = format!(
+                        "<style>{}</style>\n{}",
+                        crate::web::escape_inline_style(s),
+                        rendered
+                    );
                 }
                 if let Some(ref sc) = script {
                     rendered = format!("{}\n<script>{}</script>", rendered, sc);
