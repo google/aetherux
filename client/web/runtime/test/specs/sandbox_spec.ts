@@ -333,4 +333,51 @@ describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
       [second, {}, true],
     ]);
   });
+
+  it('resets state and avoids delayed mount when terminated while detached', async () => {
+    const own = frameWindow();
+    await loadRoute(own, true);
+    post({type: AE.IPC_SANDBOX_READY, worker: true}, own);
+    const sandbox = page.Aether.sandbox;
+    expect(sandbox.isolated).toBe(true);
+    expect(sandbox.derives).toBe(true);
+
+    const initialFrame = page.document.querySelector('iframe[sandbox]');
+    expect(initialFrame).not.toBeNull();
+    const epochBefore = sandbox.epoch;
+
+    // Detach the frame externally before calling terminate(); terminate must
+    // still reset isolated/derives/epoch and be idempotent if called twice.
+    initialFrame.parentNode?.removeChild(initialFrame);
+    expect(initialFrame.parentNode).toBeNull();
+
+    sandbox.terminate();
+    sandbox.terminate();
+    expect(sandbox.epoch).toBe(epochBefore + 1);
+    expect(sandbox.isolated).toBe(false);
+    expect(sandbox.derives).toBe(false);
+
+    // Simulate pre-DOMContentLoaded creation (document.body null), then
+    // terminate before DOMContentLoaded fires: the cancelled iframe must not
+    // be mounted when DOMContentLoaded arrives.
+    const savedBody = page.document.body;
+    Object.defineProperty(page.document, 'body', {
+      configurable: true,
+      get: () => null,
+    });
+    sandbox.postCanvas({type: AE.IPC_CANVAS_TICK}, {});
+    sandbox.terminate();
+    Object.defineProperty(page.document, 'body', {
+      configurable: true,
+      get: () => savedBody,
+    });
+    page.document.dispatchEvent(new page.window.Event('DOMContentLoaded'));
+    expect(page.document.querySelectorAll('iframe[sandbox]').length).toBe(0);
+
+    // Next work spawns a fresh frame instead of holding a dead reference.
+    sandbox.postCanvas({type: AE.IPC_CANVAS_TICK}, {});
+    const freshFrame = page.document.querySelector('iframe[sandbox]');
+    expect(freshFrame).not.toBeNull();
+    expect(freshFrame).not.toBe(initialFrame);
+  });
 });
