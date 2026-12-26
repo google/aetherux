@@ -1185,6 +1185,66 @@ void main() {
       await tester.pumpAndSettle();
       expect(requested, contains('/rs_lv.pb'));
     });
+
+    testWidgets(
+      'queryAetherLayoutInsets and loaded LAZY_VIEW preserve asymmetric [L, T, R, B] insets',
+      (tester) async {
+        final subBytes = _textScreenBytes('sub_asym', 'Asymmetric Content');
+        LazyViewHttp.fetcher = (uri, headers) async => (
+          statusCode: 200,
+          body: subBytes,
+          headers: const <String, String>{},
+        );
+
+        final controller = RuntimeController();
+        addTearDown(controller.dispose);
+        controller.actionDispatcher.currentOrigin = 'http://127.0.0.1:9100';
+
+        // CSS padding shorthand is top right bottom left: [6, 10, 14, 20], plus
+        // uniform 2px border => physical [left=22, top=8, right=12, bottom=16].
+        _loadSpec(controller, <String, Object?>{
+          'root': <String, Object?>{
+            'id': 'asym_root',
+            'type': 'BOX',
+            'children': <Object?>[
+              <String, Object?>{
+                'id': 'asym_lazy',
+                'type': 'LAZY_VIEW',
+                'url': '/asym_sub',
+                'style': <String, Object?>{
+                  'padding': '6px 10px 14px 20px',
+                  'borderWidth': '2px',
+                },
+              },
+            ],
+          },
+        });
+
+        final lazyNode = controller.tree.findById('asym_lazy');
+        expect(lazyNode.isValid, isTrue);
+        expect(
+          queryAetherLayoutInsets(controller.viewportPtr, lazyNode.handle),
+          const EdgeInsets.fromLTRB(22.0, 8.0, 12.0, 16.0),
+        );
+
+        await tester.pumpWidget(
+          _wrapViewport(AetherHost(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+
+        final loadedRoot = find.byKey(
+          const ValueKey<String>('aether_lazy_loaded_/asym_sub'),
+        );
+        expect(loadedRoot, findsOneWidget);
+        final hostPadding = tester.widget<Padding>(
+          find.descendant(of: loadedRoot, matching: find.byType(Padding)).first,
+        );
+        expect(
+          hostPadding.padding,
+          const EdgeInsets.fromLTRB(22.0, 8.0, 12.0, 16.0),
+        );
+      },
+    );
   });
 }
 
