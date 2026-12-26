@@ -71,4 +71,31 @@ final class AetherBundleRunnerTests: XCTestCase {
     XCTAssertNil(missing)
     XCTAssertFalse(Notifications.shared.policy.enabled)
   }
+
+  @MainActor
+  func testMissingBundleResetsAllPoliciesAndStartFailsClosedWhenUnprepared() async {
+    RuntimeEnv.shared.appPolicy = ClientAppPolicy(
+      devHost: true, externalAllow: ["https://other.example"], perOriginTrust: true)
+    MediaSessions.shared.policy = MediaAppPolicy(
+      backgroundAudio: true, pip: true, remotePlayback: ["airplay"], castReceiverAppId: "app")
+    RuntimeEnv.shared.basePath = "/stale"
+    Auth.shared.policy = ClientAuthPolicy(enabled: true, mode: .bearer, origins: [])
+    OfflineQueue.shared.policy = OfflinePolicy(queue: ["/api/test"])
+    Notifications.shared.policy = NotificationsPolicy(enabled: true)
+
+    // Calling start()/loadBundledRoute() before prepareStorage() fails closed instead of crashing.
+    let unprepared = AetherBundleRunner()
+    let nilRoute = await unprepared.start(
+      initialRoute: "/index", bundleBytes: Data([0x01, 0x02, 0x03]))
+    XCTAssertNil(nilRoute)
+    XCTAssertFalse(RuntimeEnv.shared.appPolicy.devHost)
+    XCTAssertEqual(RuntimeEnv.shared.appPolicy.externalAllow, [])
+    XCTAssertFalse(RuntimeEnv.shared.appPolicy.perOriginTrust)
+    XCTAssertFalse(MediaSessions.shared.policy.backgroundAudio)
+    XCTAssertFalse(MediaSessions.shared.policy.pip)
+    XCTAssertEqual(RuntimeEnv.shared.basePath, "")
+    XCTAssertFalse(Auth.shared.policy.enabled)
+    XCTAssertEqual(OfflineQueue.shared.policy, .closed)
+    XCTAssertFalse(Notifications.shared.policy.enabled)
+  }
 }

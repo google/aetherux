@@ -54,7 +54,7 @@ public final class AetherBundleRunner {
   public nonisolated static let defaultInitialRoute = "/index"
   public nonisolated static let defaultStorageDirectoryName = "AetherUX"
   public nonisolated static let defaultDatabaseFileName = "aether_layout_cache.db"
-  public nonisolated static let defaultMaxGlobalBytes: UInt64 = 52_428_800
+  public nonisolated static let defaultMaxGlobalBytes: Int64 = 52_428_800
   public nonisolated static let defaultBundleCandidates: [(String, String?)] = [
     ("bundle.ios.latest", "_aether/bundles"),
     ("bundle.macos.latest", "_aether/bundles"),
@@ -83,7 +83,7 @@ public final class AetherBundleRunner {
     viewportState: AetherHostState = AetherHostState(),
     onRegisterNativeViews: @escaping @MainActor () -> Void = {},
     onRegisterHostFunctions: @escaping @MainActor () -> Void = {},
-    onConfigureTelemetry: @escaping @MainActor (AetherBundleRunner) -> Void = {}
+    onConfigureTelemetry: @escaping @MainActor (AetherBundleRunner) -> Void = { _ in }
   ) {
     self.storageNamespace = storageNamespace
     self.layoutCache = layoutCache
@@ -111,7 +111,7 @@ public final class AetherBundleRunner {
   public func prepareStorage(
     databasePath: String? = nil,
     bundle: Bundle = .main,
-    maxGlobalBytes: UInt64 = AetherBundleRunner.defaultMaxGlobalBytes
+    maxGlobalBytes: Int64 = AetherBundleRunner.defaultMaxGlobalBytes
   ) async -> Bool {
     let cache = layoutCache
     let seedURL = Self.resolveNativeSeedURL(in: bundle)
@@ -127,8 +127,41 @@ public final class AetherBundleRunner {
     return initialized
   }
 
+  /// Resolves the installed copy of `route` (preferring `/<locale>/...` or `/<lang>/...` when
+  /// `preferredLocale` is set and the bundle ships that prefix) from `layoutCache`.
+  public nonisolated static func resolveInstalledRoute(
+    _ route: String,
+    layoutCache: LayoutCache,
+    preferredLocale: String? = savedAppLocale()
+  ) -> InstalledBundleRoute? {
+    let clean = route.hasPrefix("/") ? route : "/\(route)"
+    if !route.contains("://"),
+      let tag = preferredLocale?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !tag.isEmpty
+    {
+      let bcp47 = tag.replacingOccurrences(of: "_", with: "-")
+      var candidates: [String] = [bcp47]
+      let primary =
+        tag.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
+      if !primary.isEmpty && !candidates.contains(primary) {
+        candidates.append(primary)
+      }
+      for cand in candidates {
+        if clean != "/\(cand)" && !clean.hasPrefix("/\(cand)/") {
+          let prefixed = clean == "/" ? "/\(cand)" : "/\(cand)\(clean)"
+          if let resolved = aetheruxClientResolveRoute(path: prefixed, layoutCache: layoutCache) {
+            return InstalledBundleRoute(resolved)
+          }
+        }
+      }
+    }
+    return aetheruxClientResolveRoute(path: route, layoutCache: layoutCache).map(
+      InstalledBundleRoute.init)
+  }
+
   /// Ingests `bundleBytes` (or the first matching shipped bundle resource in `bundle`), optionally
-  /// applies bundled policies, and resolves `initialRoute` from `layoutCache`.
+  /// applies bundled policies, and resolves `initialRoute` (preferring any saved locale-prefixed
+  /// route) from `layoutCache`.
   public func loadBundledRoute(
     initialRoute: String = AetherBundleRunner.defaultInitialRoute,
     bundle: Bundle = .main,
@@ -141,31 +174,52 @@ public final class AetherBundleRunner {
   ) async -> InstalledBundleRoute? {
     registerHooks()
     let cache = layoutCache
+    let preferredLocale = savedAppLocale()
     let candidateURLs: [URL] = bundleCandidates.compactMap {
       bundle.url(forResource: $0.0, withExtension: "pb", subdirectory: $0.1)
     }
     let result = await Task.detached(priority: .userInitiated) {
       () -> (installed: InstalledBundleRoute?, policyBundle: Data?) in
+      let logger = RuntimeEnv.shared.logger
       if let explicit = bundleBytes, !explicit.isEmpty {
-        guard
-          (try? aetheruxClientIngestDeltaBundle(deltaProtoBytes: explicit, layoutCache: cache))
-            != nil
-        else { return (nil, nil) }
-        let resolved = aetheruxClientResolveRoute(path: initialRoute, layoutCache: cache)
-        return (resolved.map(InstalledBundleRoute.init), explicit)
+        do {
+          try aetheruxClientIngestDeltaBundle(deltaProtoBytes: explicit, layoutCache: cache)
+        } catch {
+          logger.error(
+            "Failed to ingest shipped bundle (ensure prepareStorage() or LayoutCache.initialize completed): \(error.localizedDescription, privacy: .public)"
+          )
+          return (nil, nil)
+        }
+        let resolved = Self.resolveInstalledRoute(
+          initialRoute, layoutCache: cache, preferredLocale: preferredLocale)
+        return (resolved, explicit)
       }
       var policyBundle: Data? = nil
       for url in candidateURLs {
-        guard let data = try? Data(contentsOf: url) else { continue }
-        guard
-          (try? aetheruxClientIngestDeltaBundle(deltaProtoBytes: data, layoutCache: cache))
-            != nil
-        else { continue }
+        let data: Data
+        do {
+          data = try Data(contentsOf: url)
+        } catch {
+          logger.error(
+            "Failed reading shipped bundle \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)"
+          )
+          continue
+        }
+        do {
+          try aetheruxClientIngestDeltaBundle(deltaProtoBytes: data, layoutCache: cache)
+        } catch {
+          logger.error(
+            "Failed ingesting shipped bundle \(url.lastPathComponent, privacy: .public) (ensure prepareStorage() or LayoutCache.initialize completed): \(error.localizedDescription, privacy: .public)"
+          )
+          continue
+        }
         if policyBundle == nil {
           policyBundle = data
         }
-        if let resolved = aetheruxClientResolveRoute(path: initialRoute, layoutCache: cache) {
-          return (InstalledBundleRoute(resolved), policyBundle)
+        if let resolved = Self.resolveInstalledRoute(
+          initialRoute, layoutCache: cache, preferredLocale: preferredLocale)
+        {
+          return (resolved, policyBundle)
         }
       }
       return (nil, policyBundle)
@@ -183,17 +237,104 @@ public final class AetherBundleRunner {
           currentRoute: currentRoute ?? { initialRoute }
         )
       } else {
-        Notifications.shared.configure(
-          policy: .closed,
+        Self.resetBundledPolicies(
           stateStore: stateStore,
           layoutCache: layoutCache,
           viewportState: viewportState,
           navigationListener: navigationListener,
-          appVersion: clientVersion
+          clientVersion: clientVersion,
+          currentRoute: currentRoute ?? { initialRoute }
         )
       }
     }
     return result.installed
+  }
+
+  /// Loads the shipped bundle, resolves `initialRoute` (preferring any saved locale-prefixed
+  /// route), and applies the resolved route to `viewportState` and `stateStore`. Returns the
+  /// applied route, or `nil` if none was installed or applying failed.
+  @discardableResult
+  public func start(
+    initialRoute: String = AetherBundleRunner.defaultInitialRoute,
+    bundle: Bundle = .main,
+    bundleBytes: Data? = nil,
+    bundleCandidates: [(String, String?)] = AetherBundleRunner.defaultBundleCandidates,
+    applyPolicies: Bool = true,
+    navigationListener: (any NavigationListener)? = nil,
+    clientVersion: String = "0.0.0",
+    currentRoute: (@MainActor @Sendable () -> String?)? = nil
+  ) async -> InstalledBundleRoute? {
+    guard
+      let installed = await loadBundledRoute(
+        initialRoute: initialRoute,
+        bundle: bundle,
+        bundleBytes: bundleBytes,
+        bundleCandidates: bundleCandidates,
+        applyPolicies: applyPolicies,
+        navigationListener: navigationListener,
+        clientVersion: clientVersion,
+        currentRoute: currentRoute
+      )
+    else { return nil }
+    do {
+      let trust = installed.trust(route: initialRoute)
+      let ns = trust.currentRoute.isEmpty ? "default_static" : trust.currentRoute
+      viewportState.setLayoutCache(cache: layoutCache)
+      stateStore.setRouteTrusted(trusted: false)
+      _ = stateStore.resetRouteState()
+      RouteTrustRegistry.shared.register(trust, for: stateStore)
+      try applyAetherLayout(
+        bytes: installed.layoutBytes, viewportState: viewportState, stateStore: stateStore)
+      registerViewportGeneration(vp: viewportState.getRawPointerOrZero())
+      LfhCache.shared.syncNativeAssets()
+      let script = viewportState.getScriptModule()
+      let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
+      if !script.isEmpty {
+        let modBytes = engine.evaluateScriptModule(
+          script: script, namespaceId: ns, isTrusted: trust.isTrusted)
+        dispatchScriptExecutionPluginCalls(
+          responseBytes: modBytes,
+          engine: engine,
+          trust: trust,
+          stateStore: stateStore,
+          navigationListener: navigationListener,
+          layoutCache: layoutCache,
+          namespace: ns,
+          scheduler: nil)
+      }
+      let derivBytes = engine.runStateDerivationAndFlushInNamespace(
+        viewportState: viewportState, namespaceId: ns)
+      dispatchScriptExecutionPluginCalls(
+        responseBytes: derivBytes,
+        engine: engine,
+        trust: trust,
+        stateStore: stateStore,
+        navigationListener: navigationListener,
+        layoutCache: layoutCache,
+        namespace: ns,
+        scheduler: nil)
+      _ = LifecycleScopes.settle(
+        viewportState: viewportState,
+        stateStore: stateStore,
+        navigationListener: navigationListener,
+        layoutCache: layoutCache,
+        namespace: ns,
+        trust: trust,
+        scheduler: nil
+      )
+      let initialChanges = stateStore.pollStateChanges()
+      if !initialChanges.isEmpty {
+        _ = try? viewportState.applyChangedKeysHandles(keys: initialChanges.map { $0.key })
+      }
+      return installed
+    } catch {
+      stateStore.setRouteTrusted(trusted: false)
+      RouteTrustRegistry.shared.register(
+        .untrusted(route: initialRoute, allowedRpc: []), for: stateStore)
+      RuntimeEnv.shared.logger.error(
+        "Failed applying shipped layout: \(error.localizedDescription, privacy: .public)")
+      return nil
+    }
   }
 
   /// Resolves (and creates) the default on-disk SQLite cache path under Application Support,
@@ -231,7 +372,7 @@ public final class AetherBundleRunner {
   public nonisolated static func initializeDefaultLayoutCache(
     _ cache: LayoutCache,
     databasePath: String? = nil,
-    maxGlobalBytes: UInt64 = defaultMaxGlobalBytes
+    maxGlobalBytes: Int64 = defaultMaxGlobalBytes
   ) -> Bool {
     let logger = RuntimeEnv.shared.logger
     guard let dbPath = databasePath ?? defaultStorageDatabasePath() else {
@@ -302,6 +443,7 @@ public final class AetherBundleRunner {
   ) -> (appPolicy: ClientAppPolicy, basePath: String) {
     let appPolicy = aetheruxClientAppPolicy(bundleBytes: bundleBytes)
     RuntimeEnv.shared.appPolicy = appPolicy
+    MediaSessions.shared.policy = MediaAppPolicy.fromBundle(bundleBytes)
     let basePath = aetheruxClientBasePath(bundleBytes: bundleBytes)
     RuntimeEnv.shared.basePath = basePath
     Auth.shared.policy = aetheruxClientAuthPolicy(bundleBytes: bundleBytes)
@@ -320,5 +462,35 @@ public final class AetherBundleRunner {
       appVersion: clientVersion
     )
     return (appPolicy, basePath)
+  }
+
+  /// Resets all runtime policy singletons to closed defaults when no shipped bundle was ingested.
+  public static func resetBundledPolicies(
+    stateStore: StateStore,
+    layoutCache: LayoutCache,
+    viewportState: AetherHostState,
+    navigationListener: (any NavigationListener)? = nil,
+    clientVersion: String = "0.0.0",
+    currentRoute: (@MainActor @Sendable () -> String?)? = nil
+  ) {
+    RuntimeEnv.shared.appPolicy = ClientAppPolicy(
+      devHost: false, externalAllow: [], perOriginTrust: false)
+    MediaSessions.shared.policy = .closed
+    RuntimeEnv.shared.basePath = ""
+    Auth.shared.policy = ClientAuthPolicy(enabled: false, mode: .none, origins: [])
+    Auth.shared.bindStateStore(stateStore, layoutCache: layoutCache)
+    OfflineQueue.shared.configure(
+      policy: .closed,
+      stateStore: stateStore,
+      currentRoute: currentRoute
+    )
+    Notifications.shared.configure(
+      policy: .closed,
+      stateStore: stateStore,
+      layoutCache: layoutCache,
+      viewportState: viewportState,
+      navigationListener: navigationListener,
+      appVersion: clientVersion
+    )
   }
 }
