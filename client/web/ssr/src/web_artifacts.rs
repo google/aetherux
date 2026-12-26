@@ -701,7 +701,11 @@ impl CanonicalLayoutArtifacts {
                 m |= 1u16 << 14;
             }
             // Device APIs (haptics, clipboard, share, alert/confirm dialogs,
-            // camera, file picker) — from typed commands/nodes or scripts.
+            // camera, file picker) — from rendered commands/nodes or scripts.
+            // Detected here rather than in `required_plugins` so minimal apps
+            // (e.g. Markdown docs sites using browser clipboard fallback) are not
+            // forced to enable `web.plugins.device`, while apps with `"device": "lazy"`
+            // preload `device.<hash>.js` on every route that touches a device API.
             let sb = self.route_scripts.sandbox_js.as_deref().unwrap_or("");
             if self.required_plugins.contains("device")
                 || html.contains(ATTR_CAMERA)
@@ -719,9 +723,14 @@ impl CanonicalLayoutArtifacts {
                     "Aether?.camera",
                     "Aether.device",
                     "Aether?.device",
+                    "COMMAND_TYPE_SHARE",
+                    "COMMAND_TYPE_CAMERA",
+                    "COMMAND_TYPE_CLIPBOARD",
+                    "COMMAND_TYPE_HAPTIC",
+                    "COMMAND_TYPE_DIALOG",
                 ]
                 .iter()
-                .any(|tok| js.contains(tok) || sb.contains(tok))
+                .any(|tok| js.contains(tok) || sb.contains(tok) || html.contains(tok))
             {
                 m |= 1u16 << 15;
             }

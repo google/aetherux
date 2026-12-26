@@ -891,6 +891,7 @@ fn parse_c_node_accessors() -> Vec<AccessorEntry> {
                             | "font_variations"
                             | "candidates"
                             | "fields"
+                            | "files"
                             | "custom_attributes"
                             | "custom_styles"
                             | "component_props"

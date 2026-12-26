@@ -34,7 +34,7 @@ use super::attrs::push_item_attr;
 use super::attrs::url_attr;
 use super::attrs::CLASS_LINK_BUTTON;
 use super::commands::command_uses_web_grpc;
-use super::commands::{command_uses_device, command_uses_notifications};
+use super::commands::command_uses_notifications;
 use super::icon::collect_icon_expr_literals;
 use super::icon::resolve_web_icon;
 use super::node_style::css_override_value;
