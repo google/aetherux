@@ -798,19 +798,13 @@ pub unsafe extern "C" fn c_upb_viewport_materialize_repeater(
         return -1;
     }
     let viewport = &*(viewport_ptr as *const AetherHostState);
-    let handles =
-        viewport.materialize_repeater(node_handle, usize::try_from(more).unwrap_or(usize::MAX));
-    let len = handles.len();
-    if !out_buf.is_null() {
-        let n = len.min(buf_cap);
-        if n > 0 {
-            std::ptr::copy_nonoverlapping(handles.as_ptr(), out_buf, n);
-        }
-    }
-    if len > buf_cap {
-        LAST_CHANGED_HANDLES.with(|stash| *stash.borrow_mut() = handles);
-    }
-    len as i64
+    let Some(handles) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        viewport.materialize_repeater(node_handle, usize::try_from(more).unwrap_or(usize::MAX))
+    }))
+    .ok() else {
+        return -1;
+    };
+    write_changed_handles(handles, out_buf, buf_cap)
 }
 
 /// Mounts windowed-repeater rows until `target` (a UTF-8 node id) exists, plus `lookahead` more
@@ -842,18 +836,13 @@ pub unsafe extern "C" fn c_upb_viewport_reveal_id(
     let Ok(target) = std::str::from_utf8(bytes) else {
         return 0;
     };
-    let handles = viewport.reveal_id(target, usize::try_from(lookahead).unwrap_or(0));
-    let len = handles.len();
-    if !out_buf.is_null() {
-        let n = len.min(buf_cap);
-        if n > 0 {
-            std::ptr::copy_nonoverlapping(handles.as_ptr(), out_buf, n);
-        }
-    }
-    if len > buf_cap {
-        LAST_CHANGED_HANDLES.with(|stash| *stash.borrow_mut() = handles);
-    }
-    len as i64
+    let Some(handles) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        viewport.reveal_id(target, usize::try_from(lookahead).unwrap_or(0))
+    }))
+    .ok() else {
+        return -1;
+    };
+    write_changed_handles(handles, out_buf, buf_cap)
 }
 
 thread_local! {

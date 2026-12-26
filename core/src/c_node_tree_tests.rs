@@ -640,3 +640,69 @@ fn mcp_apps_c_abi_vectors_match_mcp_apps_tests() {
         c_aether_state_store_free(store);
     }
 }
+
+#[test]
+fn materialize_repeater_and_reveal_id_stash_on_null_buffer_with_nonzero_cap() {
+    use protobuf::Serialize as _;
+
+    let lock = crate::test_link::lock();
+    let store = Arc::new(StateStore::new());
+    let items: Vec<serde_json::Value> =
+        (0..10).map(|i| serde_json::json!({ "t": format!("r{i}") })).collect();
+    store.set_state("feed".to_string(), serde_json::Value::Array(items).to_string());
+
+    let mut row = crate::layout_rust_proto::UINode::new();
+    row.set_id("row");
+    row.set_type(crate::layout_rust_proto::NodeType::Text);
+    let mut binding = crate::layout_rust_proto::StateBinding::new();
+    binding.set_key("value");
+    let mut ident = crate::ProtoIdent::new();
+    ident.set_name("item");
+    let mut item_expr = crate::ProtoExpr::new();
+    item_expr.set_ident_expr(ident);
+    let mut sel = crate::ProtoSelect::new();
+    sel.set_operand(item_expr);
+    sel.set_field("t");
+    let mut val_expr = crate::ProtoExpr::new();
+    val_expr.set_select_expr(sel);
+    binding.set_ast(val_expr);
+    row.state_bindings_mut().push(binding);
+
+    let mut feed = crate::layout_rust_proto::UINode::new();
+    feed.set_id("feed_each");
+    feed.set_type(crate::layout_rust_proto::NodeType::Each);
+    feed.repeater_mut().set_items_state_key("feed");
+    feed.repeater_mut().set_item_variable_name("item");
+    feed.children_mut().push(row);
+
+    let mut root = crate::layout_rust_proto::UINode::new();
+    root.set_id("scroll");
+    root.set_type(crate::layout_rust_proto::NodeType::ScrollView);
+    root.children_mut().push(feed);
+
+    let mut screen = crate::layout_rust_proto::UIScreen::new();
+    screen.set_root(root);
+    let linked = lock.bytes(&screen.serialize().unwrap());
+
+    let viewport = Arc::new(AetherHostState::new());
+    viewport.set_repeater_window(2);
+    crate::layout_cache::apply_serialized_layout(linked, viewport.clone(), store).unwrap();
+
+    let vp = vp_ptr(&viewport);
+    let each_handle = viewport.render_tree.load_full().unwrap().find_by_id("feed_each");
+
+    // Passing `out_buf = null` with a non-zero `buf_cap` must still stash all
+    // returned handles into `LAST_CHANGED_HANDLES` (matching `write_changed_handles`).
+    let mat_count = unsafe {
+        c_upb_viewport_materialize_repeater(vp, each_handle, 2, std::ptr::null_mut(), 64)
+    };
+    assert_eq!(mat_count, 1);
+    assert_eq!(take_stash(16), vec![each_handle]);
+
+    let rev_count = unsafe {
+        let target = b"feed_each:7:row";
+        c_upb_viewport_reveal_id(vp, target.as_ptr(), target.len(), 1, std::ptr::null_mut(), 64)
+    };
+    assert_eq!(rev_count, 1);
+    assert_eq!(take_stash(16), vec![each_handle]);
+}
