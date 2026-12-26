@@ -142,7 +142,7 @@ List<LayoutChildEntry> _decodeLayoutChildren(
 }
 
 /// Queries `c_aether_layout_insets` for [handle] in [viewportPtr] (`padding` +
-/// `border`, in dp `[top, right, bottom, left]`), resolving percentage padding
+/// `border`, in dp `[left, top, right, bottom]`), resolving percentage padding
 /// against [cbWidth].
 EdgeInsets queryAetherLayoutInsets(
   int viewportPtr,
@@ -161,10 +161,10 @@ EdgeInsets queryAetherLayoutInsets(
     final slice = out.asTypedList(4);
     double clean(double v) => v.isFinite && v > 0 ? v : 0.0;
     return EdgeInsets.fromLTRB(
-      clean(slice[3]),
       clean(slice[0]),
       clean(slice[1]),
       clean(slice[2]),
+      clean(slice[3]),
     );
   } finally {
     pkg_ffi.calloc.free(out);
