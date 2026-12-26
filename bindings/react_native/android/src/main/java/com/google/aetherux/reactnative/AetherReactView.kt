@@ -61,12 +61,15 @@ class AetherReactView(context: Context) : FrameLayout(context) {
   private val viewportState = AetherHostState()
 
   private var source = ""
+  private var sourceOrigin: String? = null
   private var currentUrl = ""
   private var trusted = false
   private var interceptNavigation = false
   private var watchKeys: Set<String> = emptySet()
   internal var hostFunctions: Set<String> = emptySet()
     private set
+  internal val isCurrentRouteTrusted: Boolean
+    get() = viewportState.isTrusted
 
   /** The last value written from JavaScript per key, so the write's own echo isn't reported. */
   private val written = HashMap<String, String>()
@@ -89,7 +92,7 @@ class AetherReactView(context: Context) : FrameLayout(context) {
       }
     }
 
-  private val navigation =
+  internal val navigation: NavigationListener =
     object : NavigationListener {
       override fun onNavigate(url: String, replace: Boolean) {
         main.post {
@@ -116,6 +119,7 @@ class AetherReactView(context: Context) : FrameLayout(context) {
   fun setSource(url: String) {
     if (url == source) return
     source = url
+    sourceOrigin = originOf(url)
     load(url)
   }
 
@@ -180,13 +184,21 @@ class AetherReactView(context: Context) : FrameLayout(context) {
   private fun load(url: String) {
     val generation = ++loadGeneration
     if (url.isBlank()) return
-    val trustedLoad = trusted
+    val pinnedOrigin = sourceOrigin
+    val effectiveTrust = trusted && pinnedOrigin != null && pinnedOrigin == originOf(url)
     loader.execute {
-      // With trust, the URL's origin counts as the app's server, so the route runs trusted only
-      // when that server says so (X-Aether-Trust). Without it, nothing is trusted.
+      // Trust is pinned to the host-configured `source` origin and gated on the final post-redirect
+      // response origin matching it (`RouteResolver.fetch` verifies `sameOrigin(conn.url, appBase)`).
+      // Pass `inSession = !effectiveTrust` so untrusted / cross-origin loads never fall back to
+      // `RuntimeEnv.baseUrl` or attach `Auth` credentials even for `auth_origins`.
       val route =
         try {
-          RouteResolver.fetch(url, if (trustedLoad) originOf(url) else null, null)
+          RouteResolver.fetch(
+            url,
+            if (effectiveTrust) pinnedOrigin else null,
+            null,
+            inSession = !effectiveTrust,
+          )
         } catch (e: Exception) {
           null
         }
@@ -199,7 +211,11 @@ class AetherReactView(context: Context) : FrameLayout(context) {
         currentUrl = url
         applyingRoute = true
         try {
-          applyResolvedRoute(if (trustedLoad) route else untrusted(route), viewportState, stateStore)
+          applyResolvedRoute(
+            if (effectiveTrust) route else untrusted(route),
+            viewportState,
+            stateStore,
+          )
           reapplyWrittenState()
         } finally {
           applyingRoute = false
@@ -283,14 +299,27 @@ class AetherReactView(context: Context) : FrameLayout(context) {
 
     internal fun originOf(url: String): String? =
       try {
-        val uri = URI(url)
-        if (uri.scheme == null || uri.host == null) {
+        val uri = URI(url.trim())
+        val scheme = uri.scheme?.lowercase()
+        val host = uri.host?.lowercase()
+        if (
+          (scheme != "http" && scheme != "https") ||
+            uri.userInfo != null ||
+            host == null ||
+            host.isEmpty()
+        ) {
           null
         } else {
-          val port = if (uri.port == -1) "" else ":${uri.port}"
-          "${uri.scheme}://${uri.host}$port"
+          val port =
+            when {
+              uri.port != -1 -> uri.port
+              scheme == "https" -> 443
+              else -> 80
+            }
+          val hostPart = if (':' in host && !host.startsWith("[")) "[$host]" else host
+          "$scheme://$hostPart:$port"
         }
-      } catch (e: IllegalArgumentException) {
+      } catch (_: Exception) {
         null
       }
 

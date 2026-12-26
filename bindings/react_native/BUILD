@@ -24,7 +24,7 @@
 # React Native workflow in .github/workflows/react_native.yml.
 
 load("//build_defs:android.bzl", "android_library", "android_local_test")
-load("//build_defs:apple.bzl", "ios_build_test", "swift_library")
+load("//build_defs:apple.bzl", "ios_build_test", "ios_unit_test", "swift_library")
 load("//build_defs:config.bzl", "project_path")
 load("//build_defs:python.bzl", "py_test")
 load("//build_defs:typescript.bzl", "disable_taze")
@@ -95,6 +95,7 @@ android_local_test(
 swift_library(
     name = "aether_host_bridge",
     srcs = ["ios/AetherHostBridge.swift"],
+    module_name = "AetherHostBridge",
     tags = ["manual"],
     deps = [
         "//client/core/ios:aether_client_core_swift_lib",
@@ -110,6 +111,40 @@ ios_build_test(
     name = "aether_host_bridge_build_test",
     minimum_os_version = "26.0",
     targets = [":aether_host_bridge"],
+)
+
+swift_library(
+    name = "aether_host_bridge_test_lib",
+    testonly = True,
+    srcs = ["ios/test/AetherHostBridgeTest.swift"],
+    features = [
+        "-layering_check",
+        "-swift.layering_check",
+        "swift.enable_v6",
+        "swift.opt_uses_osize",
+    ],
+    tags = ["manual"],
+    deps = [
+        ":aether_host_bridge",
+        "//client/core/ios:aether_client_core_swift_lib",
+        "//client/ios/swiftui:aether_client_ios_sdk_lib",
+        "//deps/apple:Foundation",
+        "//deps/apple:UIKit",
+        "//deps/apple:XCTest",
+    ],
+)
+
+ios_unit_test(
+    name = "aether_host_bridge_test",
+    env = {
+        "AETHER_BYPASS_VERSION_CHECK": "1",
+    },
+    minimum_os_version = "18.0",
+    runner = "//deps/platform:ios_test_runner",
+    tags = ["ios"],
+    deps = [
+        ":aether_host_bridge_test_lib",
+    ],
 )
 
 py_test(

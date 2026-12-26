@@ -55,11 +55,14 @@ public final class AetherHostBridge: NSObject {
   private lazy var navigation = ReactNativeNavigation(owner: self)
 
   private var source = ""
+  private var sourceOrigin: String?
   private var currentURL = ""
   private var trusted = false
   private var interceptNavigation = false
   private var watchKeys: Set<String> = []
   fileprivate private(set) var hostFunctions: Set<String> = []
+  internal var currentRouteTrust: RouteTrust { routeTrust }
+  internal var currentLoadedURL: String { currentURL }
   /// The last value written from JavaScript per key, so the write's own echo isn't reported.
   private var written: [String: String] = [:]
   private var loadTask: Task<Void, Never>?
@@ -91,6 +94,7 @@ public final class AetherHostBridge: NSObject {
   @objc public func setSource(_ url: String) {
     guard url != source else { return }
     source = url
+    sourceOrigin = Self.origin(of: url)
     load(url)
   }
 
@@ -166,6 +170,10 @@ public final class AetherHostBridge: NSObject {
     }
   }
 
+  internal func navigateForTesting(url: String, replace: Bool = false) {
+    navigate(to: url, replace: replace)
+  }
+
   private func reapplyWrittenState() {
     for (key, value) in written where stateStore.getState(key: key) != value {
       stateStore.setState(key: key, value: value)
@@ -179,26 +187,61 @@ public final class AetherHostBridge: NSObject {
     }
   }
 
+  nonisolated private static let untrustedURLSession: URLSession = {
+    let config = URLSessionConfiguration.ephemeral
+    config.httpShouldSetCookies = false
+    config.httpCookieAcceptPolicy = .never
+    config.urlCache = nil
+    return URLSession(configuration: config)
+  }()
+
+  /// Test seam for `URLSession` injection, matching `urlSessionForServerActions`.
+  nonisolated(unsafe) internal static var urlSessionOverrideForTesting: URLSession?
+
+  nonisolated static func urlSession(trusted: Bool) -> URLSession {
+    if let override = urlSessionOverrideForTesting {
+      return override
+    }
+    return trusted ? URLSession.shared : untrustedURLSession
+  }
+
+  nonisolated static func origin(of url: String) -> String? {
+    guard let parsed = URL(string: url.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+      return nil
+    }
+    return aetherOrigin(of: parsed)
+  }
+
   private func load(_ url: String) {
     loadTask?.cancel()
     guard let target = URL(string: url), target.scheme == "https" || target.scheme == "http" else {
       if !url.isEmpty { onLoadError?("Can't load \(url): not an http(s) URL") }
       return
     }
-    let trustedLoad = trusted
-    let request = Self.layoutRequest(for: target)
+    let pinnedOrigin = sourceOrigin
+    let targetOrigin = aetherOrigin(of: target)
+    let trustedLoad = trusted && pinnedOrigin != nil && targetOrigin == pinnedOrigin
+    var request = Self.layoutRequest(for: target)
+    if !trustedLoad {
+      request.httpShouldHandleCookies = false
+    }
+    let session = Self.urlSession(trusted: trustedLoad)
+    let redirectDelegate = CrossOriginRedirectDelegate(pinnedOrigin: trustedLoad ? pinnedOrigin : nil)
     loadTask = Task { [weak self] in
       do {
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: redirectDelegate)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
           !data.isEmpty
         else {
           throw URLError(.badServerResponse)
         }
         await NativeAssetFetcher.fetchMissing(for: data)
-        // The server decides, capped by the host: trusted only when the app allows it and the
-        // response says so.
-        let routeTrusted = trustedLoad && Self.serverTrusts(http: http, layoutBytes: data)
+        // Trust stays pinned to `sourceOrigin`: only responses whose final post-redirect URL
+        // shares `sourceOrigin` and whose server affirms trust may run trusted.
+        let finalOrigin = aetherOrigin(of: http.url ?? target)
+        let sameAsPinned = pinnedOrigin != nil && finalOrigin == pinnedOrigin
+        let routeTrusted =
+          trustedLoad && sameAsPinned && Self.serverTrusts(http: http, layoutBytes: data)
         guard let self, !Task.isCancelled, !self.closed else { return }
         try self.apply(
           layoutBytes: data, url: url,
@@ -390,5 +433,35 @@ private final class ReactNativeHostCalls {
       }
       return nil
     }
+  }
+}
+
+/// Strips cookies on cross-origin HTTP 3xx redirect hops when loading a trusted surface origin.
+private final class CrossOriginRedirectDelegate: NSObject, URLSessionTaskDelegate,
+  @unchecked Sendable
+{
+  private let pinnedOrigin: String?
+
+  init(pinnedOrigin: String?) {
+    self.pinnedOrigin = pinnedOrigin
+    super.init()
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    let redirectOrigin = request.url.flatMap { aetherOrigin(of: $0) }
+    if pinnedOrigin == nil || redirectOrigin != pinnedOrigin {
+      var downgraded = request
+      downgraded.httpShouldHandleCookies = false
+      downgraded.setValue(nil, forHTTPHeaderField: "Cookie")
+      completionHandler(downgraded)
+      return
+    }
+    completionHandler(request)
   }
 }
