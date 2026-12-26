@@ -6831,6 +6831,7 @@ final class _AnimatedSvgWidgetState extends State<_AnimatedSvgWidget>
             pointerX: _pointerX,
             pointerY: _pointerY,
             pointerDown: _pointerDown,
+            isTrusted: widget.controller.stateStore.isRouteTrusted,
           );
           if (displayList != null) {
             _observePlaybackHeader(displayList);

@@ -4474,6 +4474,125 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'Untrusted route SVG uses SceneBudget::UNTRUSTED via evalSvgDisplayList bit-1 flag',
+      (tester) async {
+        // 40 separate <path> nodes each carrying 2500 line segments stay within
+        // per-chunk limits (40 chunks <= SECURITY_SVG_MAX_SCENE_CHUNKS = 64)
+        // while exceeding SECURITY_SVG_MAX_SCENE_CHUNKS_UNTRUSTED (24).
+        final pathD = StringBuffer('M 0 0');
+        for (var i = 1; i <= 2500; i++) {
+          pathD.write(' L ${i % 100} ${(i * 3) % 100}');
+        }
+        final dStr = pathD.toString();
+        final children = <Object?>[
+          for (var c = 0; c < 40; c++)
+            <String, Object?>{
+              'type': 'PATH',
+              'd': dStr,
+              'stroke': '#112233',
+              'stroke_width': 1,
+            },
+          <String, Object?>{
+            'type': 'ANIMATE',
+            'attribute_name': 'opacity',
+            'from': '1',
+            'to': '1',
+            'dur': '1s',
+          },
+        ];
+        final screenJson = <String, Object?>{
+          'screen_id': 'untrusted_svg_budget',
+          'root': <String, Object?>{
+            'id': 'root',
+            'type': 'BOX',
+            'children': <Object?>[
+              <String, Object?>{
+                'id': 'heavy_svg',
+                'type': 'SVG',
+                'svg_element': <String, Object?>{
+                  'type': 'SVG',
+                  'view_box': '0 0 100 100',
+                  'width': 100,
+                  'height': 100,
+                  'children': children,
+                },
+              },
+            ],
+          },
+        };
+
+        bool isDisplayListTruncated(Uint8List bytes) {
+          if (bytes.length >= 12 &&
+              bytes[0] == 0x41 &&
+              bytes[1] == 0x45 &&
+              bytes[2] == 0x32 &&
+              bytes[3] == 0x44) {
+            return (bytes[6] & 0x01) != 0;
+          }
+          if (bytes.length >= 8 &&
+              bytes[0] == 0x41 &&
+              bytes[1] == 0x45 &&
+              bytes[2] == 0x32 &&
+              bytes[3] == 0x53) {
+            final bd = ByteData.sublistView(bytes);
+            final count = bd.getUint16(6, Endian.little);
+            var at = 8;
+            for (var i = 0; i < count && at + 4 <= bytes.length; i++) {
+              final len = bd.getUint32(at, Endian.little);
+              at += 4;
+              if (at + len > bytes.length) break;
+              if (len >= 12 && (bytes[at + 6] & 0x01) != 0) {
+                return true;
+              }
+              at += len;
+            }
+          }
+          return false;
+        }
+
+        // Trusted route keeps all 28 chunks without truncation.
+        final trustedCtrl = RuntimeController(isTrustedRoute: true);
+        addTearDown(trustedCtrl.dispose);
+        _loadScreenFixture(trustedCtrl, screenJson);
+        await tester.pumpWidget(
+          _wrapViewport(AetherHost(controller: trustedCtrl)),
+        );
+        await tester.pump();
+        final trustedPaint = tester.widget<CustomPaint>(
+          find.descendant(
+            of: find.byKey(trustedCtrl.globalKeyForId('heavy_svg')),
+            matching: find.byWidgetPredicate(
+              (w) => w is CustomPaint && w.painter is Canvas2DPainter,
+            ),
+          ),
+        );
+        final trustedList =
+            (trustedPaint.painter! as Canvas2DPainter).displayList!;
+        expect(isDisplayListTruncated(trustedList), isFalse);
+
+        // Untrusted route must enforce SceneBudget::UNTRUSTED (truncated).
+        final untrustedCtrl = RuntimeController(isTrustedRoute: false);
+        addTearDown(untrustedCtrl.dispose);
+        _loadScreenFixture(untrustedCtrl, screenJson);
+        await tester.pumpWidget(
+          _wrapViewport(AetherHost(controller: untrustedCtrl)),
+        );
+        await tester.pump();
+        final untrustedPaint = tester.widget<CustomPaint>(
+          find.descendant(
+            of: find.byKey(untrustedCtrl.globalKeyForId('heavy_svg')),
+            matching: find.byWidgetPredicate(
+              (w) => w is CustomPaint && w.painter is Canvas2DPainter,
+            ),
+          ),
+        );
+        final untrustedList =
+            (untrustedPaint.painter! as Canvas2DPainter).displayList!;
+        expect(isDisplayListTruncated(untrustedList), isTrue);
+      },
+    );
   });
 }
 
