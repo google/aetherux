@@ -35,6 +35,8 @@ class ResolvedRoute(
   val source: Source,
   /** The dev server's per-run pairing token (`X-Aether-Token`), when present on a response. */
   val serverToken: String? = null,
+  /** Final response URL after any HTTP redirects (`Source.SERVER` only), if known. */
+  val finalUrl: String? = null,
 ) {
   enum class Source {
     LOCAL,
@@ -62,6 +64,8 @@ object RouteResolver {
   const val HEADER_TOKEN = "X-Aether-Token"
 
   private const val FETCH_TIMEOUT_MS = 10_000
+  private const val MAX_REDIRECTS = 10
+  private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
 
   /** Production unless the host was built for development (`mode` in its network config). */
   @Volatile var mode: RouteMode = RouteMode.PRODUCTION
@@ -136,6 +140,7 @@ object RouteResolver {
             allowedRpc = it.allowedRpc,
             source = it.source,
             serverToken = it.serverToken,
+            finalUrl = it.finalUrl,
           )
         }
       }
@@ -189,11 +194,13 @@ object RouteResolver {
     // `url` is the route's explicit `.pb` page ([RuntimeEnv.resolveRoute]): a static host serves
     // the file and the server renders the route, so one request answers either.
     return try {
-      fetchOnce(url, path, appBase, layoutCache, inSession = inSession)?.also { resolved ->
+      fetchOnce(url, path, appBase, layoutCache, inSession = inSession)?.let { outcome ->
+        val resolved = outcome.route
         // A page from a static host names where the app's other routes and assets are.
-        if (!inSession && resolved.source == ResolvedRoute.Source.SERVER && !isAbsoluteUrl(path)) {
+        if (!inSession && outcome.stayedOnAppOrigin && !isAbsoluteUrl(path)) {
           RuntimeEnv.adoptBasePathFrom(resolved.layoutBytes)
         }
+        resolved
       }
     } catch (e: java.io.IOException) {
       Log.w("Layout request failed: ${e.message}")
@@ -201,105 +208,163 @@ object RouteResolver {
     }
   }
 
+  private class FetchOutcome(val route: ResolvedRoute, val stayedOnAppOrigin: Boolean)
+
   private fun fetchOnce(
     requestUrl: String,
     path: String,
     appBase: String?,
     layoutCache: LayoutCache?,
     inSession: Boolean = false,
-  ): ResolvedRoute? {
-    // The user's credentials when the URL is the app's own (or an auth origin), with one
-    // refresh and retry on a 401 (STATE_SEMANTICS.md §22). A dev_host session never carries host
-    // credentials.
-    val conn =
-      Auth.openAuthorized(
-        url = requestUrl,
-        kind = AuthRequestKind.ROUTE,
-        appBaseUrl = appBase,
-        trusted = true,
-        inSession = inSession,
-        open = {
-          connectionFactory(java.net.URL(requestUrl)).apply {
-            connectTimeout = FETCH_TIMEOUT_MS
-            readTimeout = FETCH_TIMEOUT_MS
-            if (inSession) useCaches = false
-            setRequestProperty("Accept", LayoutStream.ACCEPT)
-            setRequestProperty("X-AetherUX-Runtime", "v2-modern")
-            setRequestProperty("X-Aether-Client-Version", clientVersion)
-            setRequestProperty("Accept-Language", resolveAcceptLanguageHeader())
-            for ((name, value) in LayoutCache.nativeAssetHeaders()) {
-              setRequestProperty(name, value)
+  ): FetchOutcome? {
+    var currentUrl = requestUrl
+    var hopAppBase = appBase
+    var hopInSession = inSession
+    var redirected = false
+    for (hop in 0..MAX_REDIRECTS) {
+      // The user's credentials when the URL is the app's own (or an auth origin), with one
+      // refresh and retry on a 401 (STATE_SEMANTICS.md §22). A dev_host or foreign-origin session
+      // never carries host credentials.
+      val conn =
+        Auth.openAuthorized(
+          url = currentUrl,
+          kind = AuthRequestKind.ROUTE,
+          appBaseUrl = hopAppBase,
+          trusted = true,
+          inSession = hopInSession,
+          open = {
+            connectionFactory(java.net.URL(currentUrl)).apply {
+              connectTimeout = FETCH_TIMEOUT_MS
+              readTimeout = FETCH_TIMEOUT_MS
+              // Follow 3xx hops manually so Auth headers/cookies are stripped on cross-origin
+              // redirects and post-redirect URLs are observed accurately.
+              instanceFollowRedirects = false
+              if (hopInSession) useCaches = false
+              setRequestProperty("Accept", LayoutStream.ACCEPT)
+              setRequestProperty("X-AetherUX-Runtime", "v2-modern")
+              setRequestProperty("X-Aether-Client-Version", clientVersion)
+              setRequestProperty("Accept-Language", resolveAcceptLanguageHeader())
+              for ((name, value) in LayoutCache.nativeAssetHeaders()) {
+                setRequestProperty(name, value)
+              }
             }
+          },
+        )
+      // A streamed layout keeps its connection open past this call: the rest of the response is
+      // applied once the shell is (`LayoutStreams`), which closes it.
+      var streamed = false
+      try {
+        val status = conn.responseCode
+        if (status in REDIRECT_STATUS_CODES) {
+          val location = conn.getHeaderField("Location")?.trim()?.takeIf { it.isNotEmpty() }
+          if (location == null || hop == MAX_REDIRECTS) {
+            Log.w(
+              if (location == null) "Layout redirect HTTP $status missing Location header"
+              else "Layout request exceeded $MAX_REDIRECTS redirects"
+            )
+            return null
           }
-        },
-      )
-    // A streamed layout keeps its connection open past this call: the rest of the response is
-    // applied once the shell is (`LayoutStreams`), which closes it.
-    var streamed = false
-    try {
-      val status = conn.responseCode
-      val trustHeader = conn.getHeaderField(HEADER_TRUST)?.trim()
-      if (status != 200) {
-        Log.w("Layout request returned HTTP $status")
-        if (status == 401 && !inSession) {
-          // `errors.401`, the login route, `errors.default`, then `/error`.
-          for (candidate in Auth.unauthenticatedRouteCandidates()) {
-            resolveLocal(candidate, layoutCache)?.let {
-              return it
-            }
+          val baseForLocation = conn.url?.toString()?.takeIf { it.isNotBlank() } ?: currentUrl
+          val nextUrl = resolveRedirectUrl(baseForLocation, location) ?: return null
+          val stillOnAppBase = hopAppBase != null && sameOrigin(nextUrl, hopAppBase)
+          if (!stillOnAppBase) {
+            // Once redirected off `appBase`, drop host trust and strip Auth credentials/cookies.
+            hopInSession = true
+            hopAppBase = null
           }
+          redirected = true
+          currentUrl = nextUrl
+          continue
         }
-        return null
-      }
-      // Keeps the layout under its LFH, or splices a held one into a response that carries
-      // only the route's state.
-      val complete: (ByteArray) -> ByteArray? = { raw ->
-        if (layoutCache == null || inSession) raw else layoutCache.completeLayoutResponse(raw)
-      }
-      val bytes: ByteArray
-      if (LayoutStream.isStream(conn.contentType)) {
-        // The shell of a streamed layout (STATE_SEMANTICS.md §27 rule 6).
-        bytes =
-          readLayoutStreamShell(conn.inputStream, onClose = { conn.disconnect() }, complete)
-            ?: return null
-        streamed = true
-      } else {
-        val raw = conn.inputStream.use { it.readBytes() }
-        if (raw.isEmpty()) return null
-        bytes =
-          complete(raw)
-            ?: run {
-              Log.w("Layout response omitted a layout this client does not hold")
-              return null
+        val trustHeader = conn.getHeaderField(HEADER_TRUST)?.trim()
+        if (status != 200) {
+          Log.w("Layout request returned HTTP $status")
+          if (status == 401 && !hopInSession) {
+            // `errors.401`, the login route, `errors.default`, then `/error`.
+            for (candidate in Auth.unauthenticatedRouteCandidates()) {
+              resolveLocal(candidate, layoutCache)?.let {
+                return FetchOutcome(it, stayedOnAppOrigin = false)
+              }
             }
-      }
-      // The final URL, after any redirect, is the origin that answered.
-      val fromAppServer = appBase != null && sameOrigin(conn.url.toString(), appBase)
-      val trusted =
-        fromAppServer &&
-          when (trustHeader) {
-            "1" -> true
-            "0" -> false
-            null -> extractLayoutResponseIsTrusted(bytes)
-            else -> false
           }
-      val serverToken = conn.getHeaderField(HEADER_TOKEN)?.trim()?.takeIf { it.isNotEmpty() }
-      val allowedRpc =
-        if (fromAppServer && !inSession) resolveLocal(path, layoutCache)?.allowedRpc.orEmpty()
-        else emptyList()
-      return ResolvedRoute(
-        path,
-        path,
-        bytes,
-        trusted,
-        allowedRpc,
-        ResolvedRoute.Source.SERVER,
-        serverToken,
-      )
-    } finally {
-      if (!streamed) conn.disconnect()
+          return null
+        }
+        // Keeps the layout under its LFH, or splices a held one into a response that carries
+        // only the route's state.
+        val complete: (ByteArray) -> ByteArray? = { raw ->
+          if (layoutCache == null || hopInSession) raw else layoutCache.completeLayoutResponse(raw)
+        }
+        val bytes: ByteArray
+        if (LayoutStream.isStream(conn.contentType)) {
+          // The shell of a streamed layout (STATE_SEMANTICS.md §27 rule 6).
+          bytes =
+            readLayoutStreamShell(conn.inputStream, onClose = { conn.disconnect() }, complete)
+              ?: return null
+          streamed = true
+        } else {
+          val raw = conn.inputStream.use { it.readBytes() }
+          if (raw.isEmpty()) return null
+          bytes =
+            complete(raw)
+              ?: run {
+                Log.w("Layout response omitted a layout this client does not hold")
+                return null
+              }
+        }
+        // The final URL, after any redirect, is the origin that answered.
+        val finalResponseUrl = conn.url?.toString()?.takeIf { it.isNotBlank() } ?: currentUrl
+        val urlChanged = redirected || !finalResponseUrl.equals(requestUrl, ignoreCase = false)
+        val fromAppServer = hopAppBase != null && sameOrigin(finalResponseUrl, hopAppBase)
+        val trusted =
+          fromAppServer &&
+            when (trustHeader) {
+              "1" -> true
+              "0" -> false
+              null -> extractLayoutResponseIsTrusted(bytes)
+              else -> false
+            }
+        val serverToken = conn.getHeaderField(HEADER_TOKEN)?.trim()?.takeIf { it.isNotEmpty() }
+        val allowedRpc =
+          if (fromAppServer && !hopInSession) resolveLocal(path, layoutCache)?.allowedRpc.orEmpty()
+          else emptyList()
+        val resolvedPath =
+          if (!urlChanged) {
+            path
+          } else if (isAbsoluteUrl(path)) {
+            finalResponseUrl
+          } else {
+            runCatching { java.net.URI(finalResponseUrl).path?.takeIf { it.isNotEmpty() } }
+              .getOrNull() ?: path
+          }
+        val resolvedRouteKey = if (urlChanged) resolvedPath else path
+        val stayedOnAppOrigin = hopAppBase == null || sameOrigin(finalResponseUrl, hopAppBase)
+        return FetchOutcome(
+          ResolvedRoute(
+            resolvedPath,
+            resolvedRouteKey,
+            bytes,
+            trusted,
+            allowedRpc,
+            ResolvedRoute.Source.SERVER,
+            serverToken,
+            finalUrl = finalResponseUrl,
+          ),
+          stayedOnAppOrigin = stayedOnAppOrigin && !hopInSession,
+        )
+      } finally {
+        if (!streamed) conn.disconnect()
+      }
     }
+    return null
   }
+
+  private fun resolveRedirectUrl(currentUrl: String, location: String): String? =
+    try {
+      val resolved = java.net.URL(java.net.URL(currentUrl), location).toString()
+      if (urlSchemeOf(resolved) in setOf("http", "https")) resolved else null
+    } catch (_: Exception) {
+      null
+    }
 
   /**
    * Reads `LayoutResponse.is_trusted` (field 18, varint) from a serialized `LayoutResponse`
@@ -366,9 +431,10 @@ object RouteResolver {
 
   private fun originOf(url: String): String? {
     return try {
-      val uri = java.net.URI(url)
+      val uri = java.net.URI(url.trim())
       val scheme = uri.scheme?.lowercase() ?: return null
       val host = uri.host?.lowercase() ?: return null
+      if (uri.userInfo != null || host.isEmpty()) return null
       val port =
         when {
           uri.port != -1 -> uri.port

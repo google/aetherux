@@ -70,6 +70,10 @@ class AetherReactView(context: Context) : FrameLayout(context) {
     private set
   internal val isCurrentRouteTrusted: Boolean
     get() = viewportState.isTrusted
+  internal val currentLoadedUrl: String
+    get() = currentUrl
+  internal val currentRouteName: String
+    get() = viewportState.currentRoute
 
   /** The last value written from JavaScript per key, so the write's own echo isn't reported. */
   private val written = HashMap<String, String>()
@@ -208,7 +212,7 @@ class AetherReactView(context: Context) : FrameLayout(context) {
           listener?.onLoadError("Could not load $url")
           return@post
         }
-        currentUrl = url
+        currentUrl = route.finalUrl ?: url
         applyingRoute = true
         try {
           applyResolvedRoute(
@@ -335,6 +339,7 @@ class AetherReactView(context: Context) : FrameLayout(context) {
           allowedRpc = route.allowedRpc,
           source = route.source,
           serverToken = route.serverToken,
+          finalUrl = route.finalUrl,
         )
       }
   }

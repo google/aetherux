@@ -237,15 +237,22 @@ public final class AetherHostBridge: NSObject {
         }
         await NativeAssetFetcher.fetchMissing(for: data)
         // Trust stays pinned to `sourceOrigin`: only responses whose final post-redirect URL
-        // shares `sourceOrigin` and whose server affirms trust may run trusted.
-        let finalOrigin = aetherOrigin(of: http.url ?? target)
-        let sameAsPinned = pinnedOrigin != nil && finalOrigin == pinnedOrigin
+        // shares `sourceOrigin` and whose server affirms trust may run trusted. Carry the
+        // post-redirect final URL into `currentURL` / `currentRoute` so relative navigation from a
+        // redirected page resolves against the actual landing origin instead of `sourceOrigin`.
+        let finalURL = http.url ?? target
+        let redirected = http.url != nil && http.url != request.url
+        let appliedURL = redirected ? finalURL.absoluteString : url
+        let appliedRoute = redirected ? finalURL.path : target.path
+        let finalOrigin = aetherOrigin(of: finalURL)
+        let sameAsPinned =
+          pinnedOrigin != nil && finalOrigin == pinnedOrigin && !redirectDelegate.leftPinnedOrigin
         let routeTrusted =
           trustedLoad && sameAsPinned && Self.serverTrusts(http: http, layoutBytes: data)
         guard let self, !Task.isCancelled, !self.closed else { return }
         try self.apply(
-          layoutBytes: data, url: url,
-          trust: RouteTrust(isTrusted: routeTrusted, currentRoute: target.path))
+          layoutBytes: data, url: appliedURL,
+          trust: RouteTrust(isTrusted: routeTrusted, currentRoute: appliedRoute))
       } catch is CancellationError {
         return
       } catch let error as URLError where error.code == .cancelled {
@@ -436,11 +443,20 @@ private final class ReactNativeHostCalls {
   }
 }
 
-/// Strips cookies on cross-origin HTTP 3xx redirect hops when loading a trusted surface origin.
+/// Strips cookies across cross-origin HTTP 3xx hops (latched so bounce-back redirects never
+/// regain cookies or host trust) and blocks non-HTTP(S) / userinfo redirect targets.
 private final class CrossOriginRedirectDelegate: NSObject, URLSessionTaskDelegate,
   @unchecked Sendable
 {
   private let pinnedOrigin: String?
+  private let lock = NSLock()
+  private var _leftPinnedOrigin = false
+
+  var leftPinnedOrigin: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return _leftPinnedOrigin
+  }
 
   init(pinnedOrigin: String?) {
     self.pinnedOrigin = pinnedOrigin
@@ -454,8 +470,20 @@ private final class CrossOriginRedirectDelegate: NSObject, URLSessionTaskDelegat
     newRequest request: URLRequest,
     completionHandler: @escaping (URLRequest?) -> Void
   ) {
-    let redirectOrigin = request.url.flatMap { aetherOrigin(of: $0) }
+    guard let redirectURL = request.url, let redirectOrigin = aetherOrigin(of: redirectURL) else {
+      lock.lock()
+      _leftPinnedOrigin = true
+      lock.unlock()
+      completionHandler(nil)
+      return
+    }
+    lock.lock()
     if pinnedOrigin == nil || redirectOrigin != pinnedOrigin {
+      _leftPinnedOrigin = true
+    }
+    let left = _leftPinnedOrigin
+    lock.unlock()
+    if left {
       var downgraded = request
       downgraded.httpShouldHandleCookies = false
       downgraded.setValue(nil, forHTTPHeaderField: "Cookie")

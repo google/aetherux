@@ -142,6 +142,7 @@ final class AetherHostBridgeTests: XCTestCase {
 
     let bridge = AetherHostBridge()
     defer { bridge.close() }
+    bridge.setInterceptNavigation(false)
     bridge.setTrusted(true)
     bridge.setSource("https://app.example/start")
 
@@ -153,7 +154,88 @@ final class AetherHostBridgeTests: XCTestCase {
     XCTAssertEqual(seen.count, 2)
     XCTAssertFalse(seen[1].httpShouldHandleCookies)
     XCTAssertNil(seen[1].value(forHTTPHeaderField: "Cookie"))
+    XCTAssertEqual(bridge.currentLoadedURL, evilURL.absoluteString)
+    XCTAssertEqual(bridge.currentRouteTrust.currentRoute, evilURL.path)
     XCTAssertFalse(bridge.currentRouteTrust.isTrusted)
+
+    // Relative links emitted by the redirected page must resolve against evilURL, not sourceOrigin.
+    bridge.navigateForTesting(url: "inbox", replace: false)
+    try await waitUntil {
+      bridge.currentLoadedURL == "https://evil.example/inbox"
+    }
+    let afterNav = recorder.snapshot
+    XCTAssertEqual(afterNav.count, 3)
+    XCTAssertEqual(afterNav[2].url?.host, "evil.example")
+    XCTAssertEqual(afterNav[2].url?.path, "/inbox")
+    XCTAssertFalse(afterNav[2].httpShouldHandleCookies)
+    XCTAssertFalse(bridge.currentRouteTrust.isTrusted)
+  }
+
+  @MainActor
+  func testBounceBackAndSameOriginRedirects() async throws {
+    let recorder = RequestRecorder()
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [BridgeMockURLProtocol.self]
+    AetherHostBridge.urlSessionOverrideForTesting = URLSession(configuration: config)
+
+    let evilURL = URL(string: "https://evil.example/bounce")!
+    let landedBackURL = URL(string: "https://app.example/callback")!
+    let payload = minimalLayoutResponse(lfh: "lfh_bounce", isTrusted: true)
+    BridgeMockURLProtocol.handler = { request in
+      recorder.append(request)
+      if request.url?.host == "app.example" && request.url?.path == "/start" {
+        let redirect = HTTPURLResponse(
+          url: request.url!, statusCode: 302, httpVersion: nil,
+          headerFields: ["Location": evilURL.absoluteString])!
+        return .redirect(redirect, evilURL)
+      }
+      if request.url?.host == "evil.example" {
+        let redirect = HTTPURLResponse(
+          url: request.url!, statusCode: 302, httpVersion: nil,
+          headerFields: ["Location": landedBackURL.absoluteString])!
+        return .redirect(redirect, landedBackURL)
+      }
+      let response = HTTPURLResponse(
+        url: request.url!, statusCode: 200, httpVersion: nil,
+        headerFields: ["X-Aether-Trust": "1"])!
+      return .response(response, payload)
+    }
+
+    let bridge = AetherHostBridge()
+    defer { bridge.close() }
+    bridge.setTrusted(true)
+    bridge.setSource("https://app.example/start")
+
+    try await waitUntil {
+      bridge.currentLoadedURL == landedBackURL.absoluteString
+    }
+    let seen = recorder.snapshot
+    XCTAssertEqual(seen.count, 3)
+    XCTAssertFalse(seen[1].httpShouldHandleCookies)
+    XCTAssertFalse(seen[2].httpShouldHandleCookies)
+    XCTAssertFalse(bridge.currentRouteTrust.isTrusted)
+
+    // Same-origin 302 redirect keeps trust and updates currentLoadedURL/currentRoute.
+    let sameOriginURL = URL(string: "https://app.example/v2/home")!
+    BridgeMockURLProtocol.handler = { request in
+      recorder.append(request)
+      if request.url?.path == "/home" {
+        let redirect = HTTPURLResponse(
+          url: request.url!, statusCode: 302, httpVersion: nil,
+          headerFields: ["Location": sameOriginURL.absoluteString])!
+        return .redirect(redirect, sameOriginURL)
+      }
+      let response = HTTPURLResponse(
+        url: sameOriginURL, statusCode: 200, httpVersion: nil,
+        headerFields: ["X-Aether-Trust": "1"])!
+      return .response(response, payload)
+    }
+    bridge.setSource("https://app.example/home")
+    try await waitUntil {
+      bridge.currentLoadedURL == sameOriginURL.absoluteString
+    }
+    XCTAssertTrue(bridge.currentRouteTrust.isTrusted)
+    XCTAssertEqual(bridge.currentRouteTrust.currentRoute, "/v2/home")
   }
 
   @MainActor
