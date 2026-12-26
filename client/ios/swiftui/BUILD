@@ -102,6 +102,7 @@ swift_library(
     name = "aether_client_ios_sdk_lib",
     srcs = [
         "sdk/ActionDispatcher.swift",
+        "sdk/AetherBundleRunner.swift",
         "sdk/AetherHost.swift",
         "sdk/Auth.swift",
         "sdk/BoxModelModifiers.swift",
@@ -290,6 +291,7 @@ swift_library(
     testonly = 1,
     srcs = [
         "test/ActionSchedulerTest.swift",
+        "test/AetherBundleRunnerTest.swift",
         "test/AetherHostControlsTest.swift",
         "test/AetherHostFormAndRouterTest.swift",
         "test/AetherHostMediaAndLocaleTest.swift",
@@ -467,6 +469,7 @@ swift_library(
     testonly = 1,
     srcs = [
         "test/ActionSchedulerTest.swift",
+        "test/AetherBundleRunnerTest.swift",
         "test/AetherHostControlsTest.swift",
         "test/AetherHostFormAndRouterTest.swift",
         "test/AetherHostMediaAndLocaleTest.swift",

@@ -239,6 +239,7 @@ android_library(
     name = "aether_client_android_test_lib",
     testonly = True,
     srcs = [
+        "test/AetherBundleRunnerTest.kt",
         "test/AetherHostActionPolicyTest.kt",
         "test/AetherHostCommandTest.kt",
         "test/AetherHostLayoutParityTest.kt",
@@ -346,6 +347,27 @@ android_local_test(
     deps = [
         ":aether_client_android_test_lib",
         "//client/android/devtools:aether_devtools_cc",
+        "//client/core/android:aether_client_core_shared_cc",
+    ],
+)
+
+android_local_test(
+    name = "aether_bundle_runner_test",
+    size = "medium",
+    data = [
+        "test/test_bundle.pb",
+        "//client/core/android:aether_client_core_shared",
+    ],
+    env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
+    jvm_flags = [
+        "-Djava.library.path=" + project_path("client/core/android"),
+    ],
+    local = 1,
+    manifest = "test/AndroidManifest.xml",
+    tags = ["local"],
+    test_class = "com.google.aetherux.AetherBundleRunnerTest",
+    deps = [
+        ":aether_client_android_test_lib",
         "//client/core/android:aether_client_core_shared_cc",
     ],
 )

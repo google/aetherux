@@ -1372,58 +1372,14 @@ final class HostModel: ObservableObject {
   /// cache is fully reproducible from the server, so the directory is excluded from backups.
   /// Runs off the main thread.
   private nonisolated static func initializeLayoutCache(_ cache: LayoutCache) {
-    let logger = RuntimeEnv.shared.logger
-    let fileManager = FileManager.default
-    guard
-      let supportDir = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)
-        .first
-    else {
-      logger.error("Layout cache disabled: no Application Support directory")
-      return
-    }
-    var cacheDir = supportDir.appendingPathComponent("AetherUX", isDirectory: true)
-    do {
-      try fileManager.createDirectory(at: cacheDir, withIntermediateDirectories: true)
-      var values = URLResourceValues()
-      values.isExcludedFromBackup = true
-      try cacheDir.setResourceValues(values)
-    } catch {
-      logger.error(
-        "Layout cache directory setup failed: \(error.localizedDescription, privacy: .public)")
-      return
-    }
-
-    let dbPath = cacheDir.appendingPathComponent("aether_layout_cache.db").path
-    // Platform-native SQLite storage provider; the core only sees the AetherStorageProvider API.
-    guard let storageProvider = StorageProvider(databasePath: dbPath) else {
-      logger.error("Layout cache disabled: could not open \(dbPath, privacy: .private)")
-      return
-    }
-    do {
-      try cache.initialize(
-        storageProvider: storageProvider,
-        maxGlobalBytes: 52_428_800,
-        maxNamespaceBytes: nil,
-        writeMode: nil
-      )
-    } catch {
-      logger.error(
-        "Layout cache initialisation failed: \(error.localizedDescription, privacy: .public)")
-    }
+    AetherBundleRunner.initializeDefaultLayoutCache(cache)
   }
 
   /// Activates the styles and tokens shipped in the app bundle (`aether_seed.pb`, staged by the
   /// scaffolder) plus any newer server copies persisted over them, so the first request reports
   /// their hashes. Runs off the main thread, after `initializeLayoutCache`.
   private nonisolated static func loadNativeSeed(_ cache: LayoutCache) {
-    let seedURL =
-      Bundle.main.url(forResource: "aether_seed", withExtension: "pb")
-      ?? Bundle.main.url(forResource: "seed", withExtension: "pb", subdirectory: "aether")
-    let seed = seedURL.flatMap { try? Data(contentsOf: $0) } ?? Data()
-    if !cache.loadNativeSeed(seedBytes: seed) {
-      RuntimeEnv.shared.logger.error("Bundled aether_seed.pb is not a NativeAssetSeed")
-    }
-    LfhCache.shared.syncNativeAssets()
+    AetherBundleRunner.loadBundledNativeSeed(cache)
   }
 
   // MARK: - Layout loading

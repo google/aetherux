@@ -261,14 +261,11 @@ class MainActivity : ComponentActivity() {
     viewportState = AetherHostState()
     stateStore = StateStore()
     viewportState.setStateStore(stateStore)
-    layoutCache =
-      LayoutCache().apply {
-        initialize(this@MainActivity)
-        // The styles and tokens shipped in the APK (plus any newer server copies persisted over
-        // them) are active before the first request, which reports their hashes.
-        loadBundledNativeSeed(this@MainActivity)
-      }
-    stateStore.bindPersistentStorage(layoutCache, "default")
+    layoutCache = com.google.aetherux.render.AetherBundleRunner.createDefaultLayoutCache(this)
+    stateStore.bindPersistentStorage(
+      layoutCache,
+      com.google.aetherux.render.AetherBundleRunner.DEFAULT_STORAGE_NAMESPACE,
+    )
 
     // 2. Load dynamic network & app configuration from assets
     loadNetworkConfiguration()
@@ -806,31 +803,20 @@ class MainActivity : ComponentActivity() {
 
   private fun applyBundledAppPolicies(bundleBytes: ByteArray) {
     // This app's policies come from the bundle it ships, and only there.
-    appPolicy = AppPolicy.fromBundle(bundleBytes)
-    RouteResolver.appPolicy = appPolicy
-    com.google.aetherux.render.MediaSessions.policy =
-      com.google.aetherux.render.MediaAppPolicy.fromBundle(bundleBytes)
-    Auth.policy = AuthPolicy.fromBundle(bundleBytes)
-    Auth.bindStateStore(stateStore, layoutCache)
-    notificationsPolicy = NotificationsPolicy.fromBundle(bundleBytes)
-    Notifications.configure(
-      context = this,
-      policy = notificationsPolicy,
-      stateStore = stateStore,
-      layoutCache = layoutCache,
-      viewportState = viewportState,
-      navigationListener = hostNavigationListener,
-      appVersion = clientVersion,
-    )
-    hostBasePath = LayoutCache.basePathOf(bundleBytes)
-    RuntimeEnv.basePath = hostBasePath
-    // Server actions the app queues while offline (`offline.queue`, STATE_SEMANTICS.md §6a).
-    com.google.aetherux.render.OfflineQueue.configure(
-      context = this,
-      policy = com.google.aetherux.render.OfflinePolicy.fromBundle(bundleBytes),
-      stateStore = stateStore,
-      currentRoute = { activeScreenPath.value },
-    )
+    val applied =
+      com.google.aetherux.render.AetherBundleRunner.applyBundledPolicies(
+        context = this,
+        bundleBytes = bundleBytes,
+        stateStore = stateStore,
+        layoutCache = layoutCache,
+        viewportState = viewportState,
+        navigationListener = hostNavigationListener,
+        clientVersion = clientVersion,
+        currentRoute = { activeScreenPath.value },
+      )
+    appPolicy = applied.appPolicy
+    notificationsPolicy = applied.notificationsPolicy
+    hostBasePath = applied.basePath
   }
 
   /** A loose `<route>.pb` in the APK's assets, which has no trust record: untrusted. */
