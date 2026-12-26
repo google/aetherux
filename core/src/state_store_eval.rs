@@ -1593,6 +1593,8 @@ impl StateStore {
                 self.platform.load(std::sync::atomic::Ordering::Acquire),
             ),
             persistent_storage: std::sync::RwLock::new(None),
+            // Speculative forks intentionally omit persistent storage; suppress warnings on them.
+            warned_unbound_storage: std::sync::atomic::AtomicBool::new(true),
             active_storage_namespace: std::sync::RwLock::new(
                 self.active_storage_namespace.read_recover().clone(),
             ),
@@ -1631,6 +1633,15 @@ impl StateStore {
             return;
         }
         let Some((cache, namespace)) = self.persistent_storage() else {
+            if value.is_some()
+                && self.is_route_trusted()
+                && !self.warned_unbound_storage.swap(true, std::sync::atomic::Ordering::Relaxed)
+            {
+                aether_warn!(
+                    "[StateStore] Writing '{}' without bound persistent storage; value will not persist across restarts. Call bind_persistent_storage before applying routes.",
+                    key
+                );
+            }
             return;
         };
         let result = match value {

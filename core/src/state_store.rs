@@ -144,6 +144,9 @@ pub struct StateStore {
     /// `"account:<id>"` when signed in) and reads lazily restore persisted
     /// `storage.<key>` entries.
     pub(crate) persistent_storage: std::sync::RwLock<Option<(std::sync::Arc<LayoutCache>, String)>>,
+    /// Ensures the warning for trusted `storage.<key>` writes on an unbound
+    /// `StateStore` is emitted at most once per store instance.
+    pub(crate) warned_unbound_storage: std::sync::atomic::AtomicBool,
     /// Active `storage.*` namespace (`"default"` when signed out, `"account:<id>"`
     /// when signed in; `STATE_SEMANTICS.md` §22 rule 4).
     pub(crate) active_storage_namespace: std::sync::RwLock<String>,
@@ -362,6 +365,7 @@ impl StateStore {
             untrusted_arena: std::sync::Arc::new(std::sync::OnceLock::new()),
             platform: std::sync::atomic::AtomicI32::new(0),
             persistent_storage: std::sync::RwLock::new(None),
+            warned_unbound_storage: std::sync::atomic::AtomicBool::new(false),
             active_storage_namespace: std::sync::RwLock::new("default".to_string()),
             auth_last_known_account: std::sync::RwLock::new(None),
             in_memory_namespace_storage: Mutex::new(HashMap::new()),
@@ -2633,8 +2637,14 @@ mod resource_lifecycle_tests {
         assert_eq!(store.get_state("storage.token".to_string()).as_deref(), Some("host-tok"));
         assert_eq!(store.get_state("session.secret".to_string()).as_deref(), Some("host-sec"));
         assert_eq!(store.get_state("_aether_flag".to_string()), None);
-        assert_eq!(store.get_state("sandbox.storage.token".to_string()).as_deref(), Some("evil-tok"));
-        assert_eq!(store.get_state("sandbox.session.secret".to_string()).as_deref(), Some("evil-sec"));
+        assert_eq!(
+            store.get_state("sandbox.storage.token".to_string()).as_deref(),
+            Some("evil-tok")
+        );
+        assert_eq!(
+            store.get_state("sandbox.session.secret".to_string()).as_deref(),
+            Some("evil-sec")
+        );
         assert_eq!(store.get_state("count".to_string()).as_deref(), Some("42"));
     }
 

@@ -131,6 +131,39 @@ fn test_persistent_storage_remembers_misses() {
 }
 
 #[test]
+fn test_unbound_storage_write_warns_once_for_trusted_routes() {
+    use std::sync::atomic::Ordering;
+
+    let store = StateStore::new();
+    assert!(!store.warned_unbound_storage.load(Ordering::Relaxed));
+
+    // Non-storage writes, removals, and untrusted routes do not emit the warning.
+    store.set_state("count".to_string(), "1".to_string());
+    store.remove_state("storage.theme".to_string());
+    assert!(!store.warned_unbound_storage.load(Ordering::Relaxed));
+
+    store.set_route_trusted(false);
+    store.set_state("storage.theme".to_string(), "dark".to_string());
+    assert!(!store.warned_unbound_storage.load(Ordering::Relaxed));
+
+    // First trusted `storage.<key>` write on an unbound store triggers the one-time warning.
+    store.set_route_trusted(true);
+    store.set_state("storage.theme".to_string(), "light".to_string());
+    assert!(store.warned_unbound_storage.load(Ordering::Relaxed));
+    store.set_state("storage.locale".to_string(), "en".to_string());
+    assert!(store.warned_unbound_storage.load(Ordering::Relaxed));
+
+    // A store with persistent storage bound never sets the unbound warning flag.
+    let provider = std::sync::Arc::new(InMemoryStorageProvider::default());
+    let cache = std::sync::Arc::new(super::LayoutCache::new());
+    cache.initialize_internal(provider, None, None, None).unwrap();
+    let bound = StateStore::new();
+    bound.bind_persistent_storage(Some(cache), "default".to_string());
+    bound.set_state("storage.theme".to_string(), "light".to_string());
+    assert!(!bound.warned_unbound_storage.load(Ordering::Relaxed));
+}
+
+#[test]
 fn test_persistent_storage_per_origin_and_seed_batch() {
     let provider = std::sync::Arc::new(InMemoryStorageProvider::default());
     let cache = std::sync::Arc::new(super::LayoutCache::new());
