@@ -341,13 +341,14 @@ public final class AetherBundleRunner {
   /// marking its directory `isExcludedFromBackup = true`.
   public nonisolated static func defaultStorageDatabasePath(
     fileManager: FileManager = .default,
+    baseDirectoryURL: URL? = nil,
     directoryName: String = defaultStorageDirectoryName,
     fileName: String = defaultDatabaseFileName
   ) -> String? {
     let logger = RuntimeEnv.shared.logger
     guard
-      let supportDir = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)
-        .first
+      let supportDir = baseDirectoryURL
+        ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
     else {
       logger.error("Layout cache disabled: no Application Support directory")
       return nil
@@ -355,13 +356,18 @@ public final class AetherBundleRunner {
     var cacheDir = supportDir.appendingPathComponent(directoryName, isDirectory: true)
     do {
       try fileManager.createDirectory(at: cacheDir, withIntermediateDirectories: true)
-      var values = URLResourceValues()
-      values.isExcludedFromBackup = true
-      try cacheDir.setResourceValues(values)
     } catch {
       logger.error(
         "Layout cache directory setup failed: \(error.localizedDescription, privacy: .public)")
       return nil
+    }
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    do {
+      try cacheDir.setResourceValues(values)
+    } catch {
+      logger.warning(
+        "Layout cache backup exclusion failed: \(error.localizedDescription, privacy: .public)")
     }
     return cacheDir.appendingPathComponent(fileName).path
   }
