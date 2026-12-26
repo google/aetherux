@@ -107,6 +107,9 @@ public final class AetherHostBridge: NSObject {
     guard let data = json.data(using: .utf8),
       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return }
+    for key in Array(written.keys) where object[key] == nil {
+      written.removeValue(forKey: key)
+    }
     for (key, raw) in object {
       let value = raw as? String ?? "\(raw)"
       guard written[key] != value else { continue }

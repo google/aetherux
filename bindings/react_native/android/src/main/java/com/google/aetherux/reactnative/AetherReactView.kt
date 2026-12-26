@@ -132,6 +132,7 @@ class AetherReactView(context: Context) : FrameLayout(context) {
   /** Writes the keys of [json] (a string-to-string object) whose values changed. */
   fun setStateJson(json: String) {
     val state = parseStringMap(json) ?: return
+    written.keys.retainAll(state.keys)
     for ((key, value) in state) {
       if (written[key] == value) continue
       written[key] = value

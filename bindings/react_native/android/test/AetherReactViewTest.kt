@@ -174,7 +174,7 @@ class AetherReactViewTest {
     try {
       val (view, recorder) = newView()
       view.setWatchKeys(listOf("example.count"))
-      view.setStateJson("""{"example.count":"7","example.label":"hi"}""")
+      view.setStateJson("""{"example.count":"7","example.label":"hi","filter":"unread"}""")
       view.stateStore.setState("_route_sentinel", "pending")
       view.setSource("https://app.example/start")
 
@@ -182,7 +182,9 @@ class AetherReactViewTest {
 
       assertThat(view.stateStore.getState("example.count")).isEqualTo("7")
       assertThat(view.stateStore.getState("example.label")).isEqualTo("hi")
-      // An unchanged React re-render skips setState; a second route load must still keep written state.
+      assertThat(view.stateStore.getState("filter")).isEqualTo("unread")
+      // An unchanged React re-render skips setState; a second route load must still keep written state,
+      // while keys removed from the state map (here `filter`) must not resurrect after resetRouteState.
       view.stateStore.setState("_route_sentinel", "pending")
       view.setStateJson("""{"example.count":"7","example.label":"hi"}""")
       view.setSource("https://app.example/next")
@@ -190,6 +192,7 @@ class AetherReactViewTest {
 
       assertThat(view.stateStore.getState("example.count")).isEqualTo("7")
       assertThat(view.stateStore.getState("example.label")).isEqualTo("hi")
+      assertThat(view.stateStore.getState("filter")).isNull()
       // Re-applying written keys must not echo them back to JS.
       assertThat(recorder.stateChanges).isEmpty()
     } finally {
