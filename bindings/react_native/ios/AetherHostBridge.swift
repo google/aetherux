@@ -163,6 +163,12 @@ public final class AetherHostBridge: NSObject {
     }
   }
 
+  private func reapplyWrittenState() {
+    for (key, value) in written where stateStore.getState(key: key) != value {
+      stateStore.setState(key: key, value: value)
+    }
+  }
+
   private func report(_ changes: [StateChange]) {
     guard !closed else { return }
     for change in changes where watchKeys.contains(change.key) && written[change.key] != change.value {
@@ -215,9 +221,11 @@ public final class AetherHostBridge: NSObject {
         layoutCache: nil, namespace: leaveNs, trust: routeTrust)
     }
     _ = stateStore.resetRouteState()
+    reapplyWrittenState()
     // Registered before the layout is applied, so its initial bindings evaluate under it.
     RouteTrustRegistry.shared.register(trust, for: stateStore)
     try applySerializedLayout(bytes: layoutBytes, viewportState: next, stateStore: stateStore)
+    reapplyWrittenState()
     registerViewportGeneration(vp: next.getRawPointerOrZero())
     LfhCache.shared.syncNativeAssets()
     let script = next.getScriptModule()

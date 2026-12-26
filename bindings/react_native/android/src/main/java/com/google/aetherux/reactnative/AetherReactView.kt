@@ -71,12 +71,16 @@ class AetherReactView(context: Context) : FrameLayout(context) {
   /** The last value written from JavaScript per key, so the write's own echo isn't reported. */
   private val written = HashMap<String, String>()
   private var loadGeneration = 0
+  private var applyingRoute = false
   private var closed = false
 
   private val stateListener =
     object : StateStore.StateChangeListener {
       // May be called off the main thread.
       override fun onStateChanged(key: String, value: String) {
+        if (Looper.myLooper() == Looper.getMainLooper() && applyingRoute && key in written) {
+          return
+        }
         main.post {
           if (!closed && key in watchKeys && written[key] != value) {
             listener?.onStateChange(key, value)
@@ -192,7 +196,21 @@ class AetherReactView(context: Context) : FrameLayout(context) {
           return@post
         }
         currentUrl = url
-        applyResolvedRoute(if (trustedLoad) route else untrusted(route), viewportState, stateStore)
+        applyingRoute = true
+        try {
+          applyResolvedRoute(if (trustedLoad) route else untrusted(route), viewportState, stateStore)
+          reapplyWrittenState()
+        } finally {
+          applyingRoute = false
+        }
+      }
+    }
+  }
+
+  private fun reapplyWrittenState() {
+    for ((key, value) in written) {
+      if (stateStore.getState(key) != value) {
+        stateStore.setState(key, value)
       }
     }
   }
