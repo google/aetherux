@@ -207,6 +207,12 @@ interface NavigationListener {
    * styles, history and caches.
    */
   fun onOpenOrigin(url: String): Boolean = false
+
+  /**
+   * True when this listener handles fetching and mounting navigated routes itself, so the internal
+   * Compose router should not dispatch a parallel `RouteResolver` fetch.
+   */
+  fun handlesRouteNavigation(): Boolean = false
 }
 
 /**
@@ -218,10 +224,21 @@ fun resolveRelativeRouteUrl(targetUrl: String, activeScreenPath: String?): Strin
   if (target.isEmpty() || target.startsWith("http://") || target.startsWith("https://")) {
     return target
   }
+  val trimmedBase = activeScreenPath?.trim()?.takeIf { it.isNotEmpty() }
+  if (
+    trimmedBase != null &&
+      (trimmedBase.startsWith("http://") || trimmedBase.startsWith("https://"))
+  ) {
+    return try {
+      java.net.URI(trimmedBase).resolve(target).toString()
+    } catch (_: Exception) {
+      target
+    }
+  }
   if (target.startsWith("demo/") || target.startsWith("reference_app/")) {
     return "/$target"
   }
-  val base = activeScreenPath?.trim()?.takeIf { it.isNotEmpty() } ?: "/demo/tsx/00_overview_hub"
+  val base = trimmedBase ?: "/demo/tsx/00_overview_hub"
   val baseUri = if (base.startsWith("/")) base else "/$base"
   return try {
     java.net.URI.create(baseUri).resolve(target).path

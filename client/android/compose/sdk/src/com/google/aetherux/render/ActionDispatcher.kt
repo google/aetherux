@@ -2442,7 +2442,7 @@ private fun dispatchProtoCommand(
       else "cmd:${System.identityHashCode(stateStore)}:${cmd.hashCode()}"
     if (!OnceRegistry.markFired(onceKey)) return
   }
-  val safePath = currentPath ?: ""
+  val safePath = currentPath?.takeIf { it.isNotEmpty() } ?: viewportState?.currentRoute.orEmpty()
   when (cmd.type) {
     CommandType.COMMAND_TYPE_SET_STATE -> {
       if (!cmd.hasSetStateParams()) return
@@ -2689,7 +2689,7 @@ private fun dispatchProtoCommand(
             onStateChanged?.invoke()
           } else {
             val resolvedUrl = resolveRelativeNavigationUrl(targetUrl, safePath)
-            if (router != null) {
+            if (router != null && navigationListener?.handlesRouteNavigation() != true) {
               navigateToRoute(
                 router = router,
                 path = resolvedUrl,

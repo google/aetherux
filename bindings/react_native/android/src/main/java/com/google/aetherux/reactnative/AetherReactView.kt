@@ -98,6 +98,8 @@ class AetherReactView(context: Context) : FrameLayout(context) {
 
   internal val navigation: NavigationListener =
     object : NavigationListener {
+      override fun handlesRouteNavigation(): Boolean = true
+
       override fun onNavigate(url: String, replace: Boolean) {
         main.post {
           if (closed) return@post

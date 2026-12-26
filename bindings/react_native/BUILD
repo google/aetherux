@@ -68,11 +68,16 @@ android_library(
     deps = [
         ":aether_react_view",
         "//client/android/compose:aether_client_android_sdk",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
         "//deps/java:androidx_test_core",
         "//deps/java:androidx_test_ext_junit",
         "//deps/java:junit",
         "//deps/java:robolectric",
         "//deps/java:truth",
+        "//protocol/wire:upb_kotlin_proto",
     ],
 )
 
@@ -81,7 +86,10 @@ android_local_test(
     size = "medium",
     data = ["//client/core/android:aether_client_core_shared"],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
-    jvm_flags = ["-Djava.library.path=" + project_path("client/core/android")],
+    jvm_flags = [
+        "-Djava.library.path=" + project_path("client/core/android"),
+        "-Drobolectric.graphicsMode=NATIVE",
+    ],
     local = 1,
     manifest = "android/test/AndroidManifest.xml",
     tags = ["local"],

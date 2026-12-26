@@ -91,8 +91,14 @@ func resolveRelativeRouteUrl(_ targetUrl: String, activeScreenPath: String?) -> 
   if target.isEmpty || target.hasPrefix("http://") || target.hasPrefix("https://") {
     return target
   }
-  if target.hasPrefix("demo/") || target.hasPrefix("reference_app/") { return "/" + target }
   let trimmedBase = activeScreenPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+  if trimmedBase.hasPrefix("http://") || trimmedBase.hasPrefix("https://"),
+    let baseURL = URL(string: trimmedBase),
+    let resolved = URL(string: target, relativeTo: baseURL)
+  {
+    return resolved.absoluteString
+  }
+  if target.hasPrefix("demo/") || target.hasPrefix("reference_app/") { return "/" + target }
   let base = trimmedBase.isEmpty ? "/demo/tsx/00_overview_hub" : trimmedBase
   let fallback = target.hasPrefix("/") ? target : "/" + target
   guard let baseURL = URL(string: "aether://route" + (base.hasPrefix("/") ? base : "/" + base)),
