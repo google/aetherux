@@ -891,11 +891,13 @@ final class UpbTree {
     double pointerX = -1.0,
     double pointerY = -1.0,
     bool pointerDown = false,
+    bool isTrusted = true,
   }) {
     if (viewportPtr == 0 || !node.isValid) {
       return null;
     }
     const inlineCap = 4096;
+    final flags = (pointerDown ? 1 : 0) | (isTrusted ? 0 : 2);
     final scratch = pkg_ffi.calloc<ffi.Uint8>(inlineCap);
     try {
       final total = c_upb_eval_svg_display_list(
@@ -907,7 +909,7 @@ final class UpbTree {
         dtSec,
         pointerX,
         pointerY,
-        pointerDown ? 1 : 0,
+        flags,
         scratch,
         inlineCap,
       );
