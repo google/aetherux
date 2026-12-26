@@ -273,6 +273,8 @@ impl StateStore {
         };
         if let Some(ref json_str) = persisted_json {
             self.sync_persistent_storage(&key, Some(json_str));
+        } else {
+            self.maybe_warn_unbound_storage(&key);
         }
         self.index_class_override(&key, None);
         self.publish_change(key, token);
@@ -334,6 +336,8 @@ impl StateStore {
             drop(values);
             if let Some(ref json_str) = persisted_json {
                 self.sync_persistent_storage(&key, Some(json_str));
+            } else {
+                self.maybe_warn_unbound_storage(&key);
             }
             self.record_list_append(&key, start_index, add_count);
             self.parsed_json_cache.write_recover().remove(&key);
@@ -1623,6 +1627,21 @@ impl StateStore {
         self.persistent_storage.read_recover().clone()
     }
 
+    /// Logs a one-time warning when a trusted route writes a top-level `storage.<subkey>`
+    /// before persistent storage has been bound via [`StateStore::bind_persistent_storage`].
+    fn maybe_warn_unbound_storage(&self, key: &str) {
+        if key.strip_prefix("storage.").is_some_and(|subkey| !subkey.is_empty())
+            && self.persistent_storage.read_recover().is_none()
+            && self.is_route_trusted()
+            && !self.warned_unbound_storage.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            aether_warn!(
+                "[StateStore] Writing '{}' without bound persistent storage; value will not persist across restarts. Call bind_persistent_storage before applying routes.",
+                key
+            );
+        }
+    }
+
     /// Writes or removes `key` in the bound persistent storage when `key` is a
     /// top-level `storage.<subkey>` (never `sandbox.storage.*`).
     pub(crate) fn sync_persistent_storage(&self, key: &str, value: Option<&str>) {
@@ -1633,14 +1652,8 @@ impl StateStore {
             return;
         }
         let Some((cache, namespace)) = self.persistent_storage() else {
-            if value.is_some()
-                && self.is_route_trusted()
-                && !self.warned_unbound_storage.swap(true, std::sync::atomic::Ordering::Relaxed)
-            {
-                aether_warn!(
-                    "[StateStore] Writing '{}' without bound persistent storage; value will not persist across restarts. Call bind_persistent_storage before applying routes.",
-                    key
-                );
+            if value.is_some() {
+                self.maybe_warn_unbound_storage(key);
             }
             return;
         };

@@ -160,7 +160,113 @@ fn test_unbound_storage_write_warns_once_for_trusted_routes() {
     let bound = StateStore::new();
     bound.bind_persistent_storage(Some(cache), "default".to_string());
     bound.set_state("storage.theme".to_string(), "light".to_string());
+    bound.set_evaluated_state(
+        "storage.items".to_string(),
+        crate::ast_evaluator::EvaluatedValue::Array(vec![
+            crate::ast_evaluator::EvaluatedValue::String("a".to_string()),
+        ]),
+    );
+    bound.append_evaluated_state(
+        "storage.items".to_string(),
+        crate::ast_evaluator::EvaluatedValue::String("b".to_string()),
+    );
+    let mut bound_obj = std::collections::HashMap::new();
+    bound_obj.insert(
+        "k".to_string(),
+        crate::ast_evaluator::EvaluatedValue::String("v".to_string()),
+    );
+    bound.set_evaluated_state(
+        "storage.prefs".to_string(),
+        crate::ast_evaluator::EvaluatedValue::Object(bound_obj),
+    );
     assert!(!bound.warned_unbound_storage.load(Ordering::Relaxed));
+}
+
+#[test]
+fn test_unbound_storage_warning_triggers_for_structured_writes() {
+    use crate::ast_evaluator::EvaluatedValue;
+    use std::collections::HashMap;
+    use std::sync::atomic::Ordering;
+
+    // 1. Array write on trusted unbound store warns once (untrusted does not).
+    let arr_store = StateStore::new();
+    arr_store.set_route_trusted(false);
+    arr_store.set_evaluated_state(
+        "storage.items".to_string(),
+        EvaluatedValue::Array(vec![EvaluatedValue::String("one".to_string())]),
+    );
+    assert!(!arr_store.warned_unbound_storage.load(Ordering::Relaxed));
+
+    arr_store.set_route_trusted(true);
+    arr_store.set_evaluated_state(
+        "storage.items".to_string(),
+        EvaluatedValue::Array(vec![EvaluatedValue::String("two".to_string())]),
+    );
+    assert!(arr_store.warned_unbound_storage.load(Ordering::Relaxed));
+
+    // 2. Direct EvaluatedValue::Object write on trusted unbound store warns once.
+    let direct_obj_store = StateStore::new();
+    let mut map_untrusted = HashMap::new();
+    map_untrusted.insert("theme".to_string(), EvaluatedValue::String("dark".to_string()));
+    direct_obj_store.set_route_trusted(false);
+    direct_obj_store.set_evaluated_state(
+        "storage.prefs".to_string(),
+        EvaluatedValue::Object(map_untrusted),
+    );
+    assert!(!direct_obj_store.warned_unbound_storage.load(Ordering::Relaxed));
+
+    let mut map_trusted = HashMap::new();
+    map_trusted.insert("theme".to_string(), EvaluatedValue::String("light".to_string()));
+    direct_obj_store.set_route_trusted(true);
+    direct_obj_store.set_evaluated_state(
+        "storage.prefs".to_string(),
+        EvaluatedValue::Object(map_trusted),
+    );
+    assert!(direct_obj_store.warned_unbound_storage.load(Ordering::Relaxed));
+
+    // 3. Object write via write_gated_typed_state(as_json = true) warns on trusted unbound store.
+    let obj_store = StateStore::new();
+    obj_store.set_route_trusted(false);
+    assert_eq!(
+        obj_store.write_gated_typed_state(
+            "storage.prefs".to_string(),
+            r#"{"theme":"dark"}"#.to_string(),
+            true,
+            crate::StateWriteSource::LayoutCommand,
+            false,
+        ),
+        Some("sandbox.storage.prefs".to_string())
+    );
+    assert!(!obj_store.warned_unbound_storage.load(Ordering::Relaxed));
+
+    obj_store.set_route_trusted(true);
+    assert_eq!(
+        obj_store.write_gated_typed_state(
+            "storage.prefs".to_string(),
+            r#"{"theme":"light"}"#.to_string(),
+            true,
+            crate::StateWriteSource::LayoutCommand,
+            true,
+        ),
+        Some("storage.prefs".to_string())
+    );
+    assert!(obj_store.warned_unbound_storage.load(Ordering::Relaxed));
+
+    // 4. append_evaluated_state warns on trusted unbound store.
+    let append_store = StateStore::new();
+    append_store.set_route_trusted(false);
+    append_store.append_evaluated_state(
+        "storage.log".to_string(),
+        EvaluatedValue::String("entry0".to_string()),
+    );
+    assert!(!append_store.warned_unbound_storage.load(Ordering::Relaxed));
+
+    append_store.set_route_trusted(true);
+    append_store.append_evaluated_state(
+        "storage.log".to_string(),
+        EvaluatedValue::String("entry1".to_string()),
+    );
+    assert!(append_store.warned_unbound_storage.load(Ordering::Relaxed));
 }
 
 #[test]
