@@ -135,7 +135,7 @@ final class AetherHostBridgeTests: XCTestCase {
         return .redirect(redirect, evilURL)
       }
       let response = HTTPURLResponse(
-        url: evilURL, statusCode: 200, httpVersion: nil,
+        url: request.url ?? evilURL, statusCode: 200, httpVersion: nil,
         headerFields: ["X-Aether-Trust": "1"])!
       return .response(response, payload)
     }
