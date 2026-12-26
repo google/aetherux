@@ -110,7 +110,7 @@ use layout_rust_proto::{
     FetchPriority, HapticParams, HapticPattern, InputType, LiteralValue, LoadingStrategy,
     MediaCommand, MediaControlParams, MediaPreload, NavigateParams, NodeType, PrefetchStrategy,
     ReferrerPolicy, ScreenTransition, ScrollIntoViewParams, ScrollNodeParams, SemanticTag,
-    SerializeFormParams, SetMetadataParams, SetStateParams, ShareParams, StateBinding,
+    SerializeFormParams, SetMetadataParams, SetStateParams, ShareFile, ShareParams, StateBinding,
     SvgElementMut, SvgElementType, SvgStrokeLinecap, SvgStrokeLinejoin, TargetContext,
     TextCapitalization, ToggleClassParams, UINode, UINodeMut, UINodeView, UIScreen, ValueBound,
 };

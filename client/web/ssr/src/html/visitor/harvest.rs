@@ -39,6 +39,7 @@ impl<'a> SinglePassVisitor<'a> {
             }
             layout_rust_proto::NodeType::CameraView => {
                 *self.has_camera = true;
+                self.required_plugins.insert("device".to_string());
             }
             layout_rust_proto::NodeType::Video => {
                 self.required_plugins.insert("media".to_string());

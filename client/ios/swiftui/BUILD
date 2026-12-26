@@ -171,6 +171,7 @@ swift_library(
         "sdk/ScrollTransition.swift",
         "sdk/SecurityPolicy.swift",
         "sdk/ServerAction.swift",
+        "sdk/ShareFiles.swift",
         "sdk/Springs.swift",
         "sdk/SseClient.swift",
         "sdk/StateStore.swift",

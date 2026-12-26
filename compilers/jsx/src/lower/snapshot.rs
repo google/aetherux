@@ -488,6 +488,20 @@ impl CommandScan<'_> {
                 if sp.has_dialog_title_expr() {
                     self.reads(&sp.dialog_title_expr());
                 }
+                for sf in sp.files() {
+                    if sf.has_filename_expr() {
+                        self.reads(&sf.filename_expr());
+                    }
+                    if sf.has_mime_type_expr() {
+                        self.reads(&sf.mime_type_expr());
+                    }
+                    if sf.has_data_expr() {
+                        self.reads(&sf.data_expr());
+                    }
+                    if sf.has_url_expr() {
+                        self.reads(&sf.url_expr());
+                    }
+                }
             }
             // The optimistic state is read when the action is dispatched; the
             // response's writes and the callbacks come later.

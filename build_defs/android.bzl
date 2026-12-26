@@ -111,9 +111,14 @@ def android_library(name, srcs = [], deps = [], custom_package = None, plugins =
         module = {"associates": associates}
     visibility = kwargs.pop("visibility", None)
 
-    # Assets go on the library that exports the Kotlin one: rules_kotlin's
-    # library doesn't pass its assets on to the apps and tests that use it.
-    assets = {attr: kwargs.pop(attr) for attr in ("assets", "assets_dir") if attr in kwargs}
+    # Assets, manifest, resources, baseline profiles, and ProGuard rules go on
+    # the rules_android library that exports the Kotlin one: rules_kotlin's
+    # kt_android_library doesn't forward them to consuming apps and tests.
+    android_attrs = {
+        attr: kwargs.pop(attr)
+        for attr in ("assets", "assets_dir", "exports_manifest", "manifest", "resource_files", "baseline_profiles", "proguard_specs")
+        if attr in kwargs
+    }
     kt_android_library(
         name = name + "_kt",
         srcs = srcs,
@@ -124,11 +129,6 @@ def android_library(name, srcs = [], deps = [], custom_package = None, plugins =
         visibility = visibility,
         **(kwargs | module)
     )
-    manifest = kwargs.get("manifest")
-    for attr in ("manifest", "resource_files", "baseline_profiles", "proguard_specs"):
-        kwargs.pop(attr, None)
-    if assets and manifest:
-        assets["manifest"] = manifest
 
     # rules_android libraries with dependencies need sources: an empty one.
     native.genrule(
@@ -140,7 +140,8 @@ def android_library(name, srcs = [], deps = [], custom_package = None, plugins =
     )
 
     # The library depends on everything the Kotlin one does too, so the
-    # resources and assets of the Android libraries below reach apps and tests.
+    # resources, manifest, and assets of the Android libraries below reach apps
+    # and tests.
     _android_library(
         name = name,
         srcs = [":" + name + "_native_src"],
@@ -148,7 +149,7 @@ def android_library(name, srcs = [], deps = [], custom_package = None, plugins =
         exports = [":" + name + "_kt"],
         custom_package = package,
         visibility = visibility,
-        **(kwargs | assets)
+        **(kwargs | android_attrs)
     )
 
 def android_local_test(name, deps = [], custom_package = None, **kwargs):

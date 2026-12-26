@@ -606,6 +606,18 @@ public struct ClientClipboardParams: Hashable, Sendable {
   public init() {}
 }
 
+public struct ClientShareFile: Hashable, Sendable {
+  public var filename: String = ""
+  public var mimeType: String = ""
+  public var data: Data = Data()
+  public var url: String = ""
+  public var filenameExpr: ClientExpr? = nil
+  public var mimeTypeExpr: ClientExpr? = nil
+  public var dataExpr: ClientExpr? = nil
+  public var urlExpr: ClientExpr? = nil
+  public init() {}
+}
+
 public struct ClientShareParams: Hashable, Sendable {
   public var title: String = ""
   public var text: String = ""
@@ -615,6 +627,7 @@ public struct ClientShareParams: Hashable, Sendable {
   public var textExpr: ClientExpr? = nil
   public var urlExpr: ClientExpr? = nil
   public var dialogTitleExpr: ClientExpr? = nil
+  public var files: [ClientShareFile] = []
   public init() {}
 }
 
@@ -979,6 +992,19 @@ extension ClientClipboardParams {
   }
 }
 
+extension ClientShareFile {
+  init(cursor c: inout UpbBinaryCursor) {
+    filename = c.str()
+    mimeType = c.str()
+    data = c.data()
+    url = c.str()
+    filenameExpr = c.optional { ClientExpr(cursor: &$0) }
+    mimeTypeExpr = c.optional { ClientExpr(cursor: &$0) }
+    dataExpr = c.optional { ClientExpr(cursor: &$0) }
+    urlExpr = c.optional { ClientExpr(cursor: &$0) }
+  }
+}
+
 extension ClientShareParams {
   init(cursor c: inout UpbBinaryCursor) {
     title = c.str()
@@ -989,6 +1015,7 @@ extension ClientShareParams {
     textExpr = c.optional { ClientExpr(cursor: &$0) }
     urlExpr = c.optional { ClientExpr(cursor: &$0) }
     dialogTitleExpr = c.optional { ClientExpr(cursor: &$0) }
+    files = c.list { ClientShareFile(cursor: &$0) }
   }
 }
 

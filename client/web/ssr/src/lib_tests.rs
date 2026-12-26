@@ -1070,6 +1070,34 @@ fn test_base64_standard_matches_rfc4648_vectors() {
 }
 
 #[test]
+fn test_share_files_command_web_lowering() {
+    use crate::layout_rust_proto::{Command, CommandType, ShareFile, ShareParams};
+
+    let mut cmd = Command::new();
+    cmd.set_type(CommandType::Share);
+    let mut p = ShareParams::new();
+    p.set_title("Chart");
+    let mut f0 = ShareFile::new();
+    f0.set_filename("chart.png");
+    f0.set_mime_type("image/png");
+    f0.set_data(vec![0x89, 0x50, 0x4e, 0x47]);
+    p.files_mut().push(f0);
+    let mut f1 = ShareFile::new();
+    f1.filename_expr_mut().ident_expr_mut().set_name("fileName");
+    f1.set_mime_type("application/pdf");
+    f1.url_expr_mut().ident_expr_mut().set_name("attachmentUrl");
+    p.files_mut().push(f1);
+    cmd.set_share_params(p);
+
+    let js = html::commands::extract_single_command_js(&cmd.as_view()).expect("share files lower");
+    assert!(js.contains("window.Aether?.share"), "got: {js}");
+    assert!(js.contains("files: ["), "got: {js}");
+    assert!(js.contains("\"iVBORw==\""), "static bytes encoded as base64: {js}");
+    assert!(js.contains("attachmentUrl"), "dynamic url_expr lowered: {js}");
+    assert!(js.contains("fileName"), "dynamic filename_expr lowered: {js}");
+}
+
+#[test]
 fn test_patch_entities_command_web_lowering() {
     use crate::layout_rust_proto::{
         entity_patch, Command, CommandType, EntityField, EntityPatch, PatchEntitiesParams,

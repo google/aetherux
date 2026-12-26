@@ -715,7 +715,7 @@ fn extra_checks(fixture: &Fixture, compiled: &Compiled) -> Vec<String> {
                 ("extra", "AE2104", "`setTimeout` passes extra arguments to its callback"),
                 ("delta", "AE2104", "The history delta is computed at runtime"),
                 ("buttons", "AE2104", "A native dialog has at most two buttons"),
-                ("files", "AE2104", "`share` accepts `files`, but the native command has no field for it yet"),
+                ("files", "AE2104", "The share files are not an array literal"),
                 ("media", "AE2104", "`camera` accepts `mediaTypes`, but the native command has no field for it yet"),
                 ("inline", "AE2104", "`scrollIntoView` accepts `inline`, but the native command has no field for it yet"),
                 ("block", "AE2105", "`middle` is not a block alignment; use start, center, end or nearest"),

@@ -2013,12 +2013,34 @@ public func handleProtoCommand(
         let text = evalExpr(params.textExpr, params.text)
         let urlStr = evalExpr(params.urlExpr, params.url)
         let dialogTitle = evalExpr(params.dialogTitleExpr, params.dialogTitle)
-        var items: [Any] = []
-        if !title.isEmpty && text.isEmpty { items.append(title) }
-        if !text.isEmpty { items.append(text) }
-        if !urlStr.isEmpty, let url = URL(string: urlStr) { items.append(url) }
-        if !items.isEmpty {
-          CanvasPresenter.presentShareSheet(items: items, subject: title, dialogTitle: dialogTitle)
+        if !params.files.isEmpty {
+          let specs = params.files.map { f in
+            ResolvedShareFileSpec(
+              filename: evalExpr(f.filenameExpr, f.filename),
+              mimeType: evalExpr(f.mimeTypeExpr, f.mimeType),
+              dataBytes: f.data,
+              dataString: f.dataExpr != nil ? evalExpr(f.dataExpr, "") : "",
+              url: evalExpr(f.urlExpr, f.url)
+            )
+          }
+          dispatchShareFiles(
+            title: title,
+            text: text,
+            urlStr: urlStr,
+            dialogTitle: dialogTitle,
+            specs: specs,
+            trust: trust,
+            stateStore: stateStore
+          )
+        } else {
+          var items: [Any] = []
+          if !title.isEmpty && text.isEmpty { items.append(title) }
+          if !text.isEmpty { items.append(text) }
+          if !urlStr.isEmpty, let url = URL(string: urlStr) { items.append(url) }
+          if !items.isEmpty {
+            CanvasPresenter.presentShareSheet(
+              items: items, subject: title, dialogTitle: dialogTitle)
+          }
         }
       }
     }

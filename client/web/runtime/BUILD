@@ -394,6 +394,18 @@ _ESM_PLUGINS = {
         ],
         "",
     ),
+    "device": (
+        [
+            "src/plugins/device.ts",
+            "src/plugins/common.ts",
+            "src/route_url.ts",
+            "src/app_base.ts",
+            "src/constants.ts",
+            "src/i18n_format.ts",
+            "src/trusted_types.ts",
+        ],
+        "",
+    ),
     "grpc": (
         [
             "src/plugins/grpc.ts",
@@ -548,6 +560,7 @@ filegroup(
         "src/reset.css",
         ":compile_canvas2d_plugin",
         ":compile_color_scheme_script",
+        ":compile_device_plugin",
         ":compile_experiments_plugin",
         ":compile_gestures_plugin",
         ":compile_grpc_plugin",
@@ -607,6 +620,7 @@ filegroup(
         ":compile_system_plugin" + sfx,
         ":compile_rate_limit_plugin" + sfx,
         ":compile_style_switch_plugin" + sfx,
+        ":compile_device_plugin" + sfx,
         ":compile_grpc_plugin" + sfx,
         ":compile_i18n_plugin" + sfx,
         ":compile_notifications_plugin" + sfx,
@@ -725,6 +739,11 @@ cat $(execpath :compile_style_switch_plugin@SFX@) >> $@
 echo "\\"####;" >> $@
 echo "" >> $@
 
+echo "pub const EMBEDDED_DEVICE_PLUGIN_JS: &str = r####\\"" >> $@
+cat $(execpath :compile_device_plugin@SFX@) >> $@
+echo "\\"####;" >> $@
+echo "" >> $@
+
 echo "pub const EMBEDDED_GRPC_PLUGIN_JS: &str = r####\\"" >> $@
 cat $(execpath :compile_grpc_plugin@SFX@) >> $@
 echo "\\"####;" >> $@
@@ -805,6 +824,7 @@ pub const LAZY_PLUGIN_CHUNKS: &[(&str, &str)] = &[
     ("system", EMBEDDED_SYSTEM_PLUGIN_JS),
     ("rate_limit", EMBEDDED_RATE_LIMIT_PLUGIN_JS),
     ("style_switch", EMBEDDED_STYLE_SWITCH_PLUGIN_JS),
+    ("device", EMBEDDED_DEVICE_PLUGIN_JS),
     ("grpc", EMBEDDED_GRPC_PLUGIN_JS),
     ("i18n", EMBEDDED_I18N_PLUGIN_JS),
     ("notifications", EMBEDDED_NOTIFICATIONS_PLUGIN_JS),

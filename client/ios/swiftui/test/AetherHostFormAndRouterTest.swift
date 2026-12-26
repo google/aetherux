@@ -707,6 +707,165 @@ extension AetherHostTests {
     wait(for: [drained], timeout: 2.0)
   }
 
+  func testProtoShareFilesMaterializesSanitizedTempFilesAndWrapsImages() {
+    let stateStore = StateStore()
+    let presented = expectation(description: "share sheet presented with files")
+    var capturedItems: [Any] = []
+    var capturedSubject = ""
+    var capturedDialogTitle = ""
+    CanvasPresenter.shareSheetTestHandler = { items, subject, dialogTitle in
+      capturedItems = items
+      capturedSubject = subject
+      capturedDialogTitle = dialogTitle
+      presented.fulfill()
+    }
+    defer { CanvasPresenter.shareSheetTestHandler = nil }
+
+    // Minimal valid 1x1 PNG so UIImage(data:) succeeds on UIKit.
+    let tinyPng = Data(
+      base64Encoded:
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII="
+    )!
+    var imgFile = Aetherux_Protocol_ShareFile()
+    imgFile.filename = "../../etc/passwd/photo"
+    imgFile.mimeType = "image/png"
+    imgFile.data = tinyPng
+
+    var pdfFile = Aetherux_Protocol_ShareFile()
+    pdfFile.filename = "report.pdf"
+    pdfFile.mimeType = "application/pdf"
+    pdfFile.data = Data("%PDF-1.4".utf8)
+
+    var p = Aetherux_Protocol_ShareParams()
+    p.title = "Inline Photo"
+    p.dialogTitle = "Share Photo"
+    p.files = [imgFile, pdfFile]
+
+    handleProtoCommand(
+      cmd(.share, .shareParams(p)),
+      stateStore: stateStore,
+      navigationListener: nil,
+      trust: .hostOwned
+    )
+
+    wait(for: [presented], timeout: 3.0)
+    XCTAssertEqual(capturedSubject, "Inline Photo")
+    XCTAssertEqual(capturedDialogTitle, "Share Photo")
+    XCTAssertEqual(capturedItems.count, 2)
+
+    #if canImport(UIKit)
+      let imageSource = capturedItems[0] as? ShareImageItemSource
+      XCTAssertNotNil(imageSource)
+      XCTAssertEqual(imageSource?.filename, "photo.png")
+      XCTAssertEqual(imageSource?.fileURL.lastPathComponent, "photo.png")
+      XCTAssertEqual(try? Data(contentsOf: imageSource!.fileURL), tinyPng)
+      if let dir = imageSource?.fileURL.deletingLastPathComponent() {
+        try? FileManager.default.removeItem(at: dir)
+      }
+    #else
+      let imgURL = capturedItems[0] as? URL
+      XCTAssertEqual(imgURL?.lastPathComponent, "photo.png")
+      XCTAssertEqual(try? Data(contentsOf: imgURL!), tinyPng)
+      if let dir = imgURL?.deletingLastPathComponent() {
+        try? FileManager.default.removeItem(at: dir)
+      }
+    #endif
+
+    let pdfURL = capturedItems[1] as? URL
+    XCTAssertNotNil(pdfURL)
+    XCTAssertEqual(pdfURL?.lastPathComponent, "report.pdf")
+  }
+
+  func testProtoShareFileUrlFetchesOnTrustedAndBlocksDisallowedOnUntrusted() {
+    let prevSession = urlSessionForServerActions
+    let prevBaseURL = RuntimeEnv.shared.baseURL
+    defer {
+      urlSessionForServerActions = prevSession
+      RuntimeEnv.shared.baseURL = prevBaseURL
+      MockURLProtocol.requestHandler = nil
+      CanvasPresenter.shareSheetTestHandler = nil
+    }
+    RuntimeEnv.shared.baseURL = URL(string: "https://mail.example.com")!
+
+    let lock = NSLock()
+    var requestedPaths: [String] = []
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockURLProtocol.self]
+    urlSessionForServerActions = URLSession(configuration: config)
+    MockURLProtocol.requestHandler = { request in
+      guard request.url?.host == "mail.example.com" else { throw URLError(.cancelled) }
+      lock.lock()
+      requestedPaths.append(request.url?.path ?? "")
+      lock.unlock()
+      let resp = HTTPURLResponse(
+        url: request.url!, statusCode: 200, httpVersion: nil,
+        headerFields: ["Content-Type": "application/pdf"])!
+      return (resp, Data("%PDF-1.7".utf8))
+    }
+
+    let stateStore = StateStore()
+    let presented = expectation(description: "trusted URL share file fetched and presented")
+    var capturedURL: URL?
+    CanvasPresenter.shareSheetTestHandler = { items, _, _ in
+      capturedURL = items.first as? URL
+      presented.fulfill()
+    }
+
+    var urlFile = Aetherux_Protocol_ShareFile()
+    urlFile.filename = "attachment.pdf"
+    urlFile.url = "/api/gmail/attachment?id=42"
+    var p = Aetherux_Protocol_ShareParams()
+    p.title = "Attachment"
+    p.files = [urlFile]
+
+    handleProtoCommand(
+      cmd(.share, .shareParams(p)),
+      stateStore: stateStore,
+      navigationListener: nil,
+      trust: .hostOwned
+    )
+    wait(for: [presented], timeout: 3.0)
+    XCTAssertEqual(capturedURL?.lastPathComponent, "attachment.pdf")
+    XCTAssertEqual(try? Data(contentsOf: capturedURL!), Data("%PDF-1.7".utf8))
+    if let dir = capturedURL?.deletingLastPathComponent() {
+      try? FileManager.default.removeItem(at: dir)
+    }
+    lock.lock()
+    XCTAssertEqual(requestedPaths, ["/api/gmail/attachment"])
+    requestedPaths.removeAll()
+    lock.unlock()
+
+    // Untrusted route with user activation: disallowed URL and file:// must not fetch or present.
+    var presentedUntrusted = false
+    CanvasPresenter.shareSheetTestHandler = { _, _, _ in
+      presentedUntrusted = true
+    }
+    UserActivation.shared.notifyGesture(for: stateStore)
+    var localFile = Aetherux_Protocol_ShareFile()
+    localFile.filename = "passwd.txt"
+    localFile.mimeType = "text/plain"
+    localFile.url = "file:///etc/passwd"
+    var p2 = Aetherux_Protocol_ShareParams()
+    p2.files = [urlFile, localFile]
+
+    handleProtoCommand(
+      cmd(.share, .shareParams(p2)),
+      stateStore: stateStore,
+      navigationListener: nil,
+      trust: .untrusted(route: "/promo", allowedRpc: [])
+    )
+    // Gesture must have been consumed synchronously before async work.
+    XCTAssertFalse(UserActivation.shared.consume(for: stateStore))
+
+    let settle = expectation(description: "untrusted share task settled")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { settle.fulfill() }
+    wait(for: [settle], timeout: 2.0)
+    lock.lock()
+    XCTAssertTrue(requestedPaths.isEmpty)
+    lock.unlock()
+    XCTAssertFalse(presentedUntrusted)
+  }
+
   /// Move 6 security parity: untrusted `BATCH` truncates at `SecurityConstants.maxActionBatchUntrusted` (8).
   func testProtoUntrustedBatchTruncatesAtMaxActionBatchUntrusted() {
     let stateStore = StateStore()

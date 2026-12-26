@@ -1,10 +1,10 @@
 # One line per route: trust as the application's sandbox.trusted_routes decides it at the route's
 # own path and at a foreign path (/elsewhere/...), the plugins the page requires, and the byte size
 # of each emitted part. Regenerate with AETHER_UPDATE_GOLDENS=1 (see tests/ssr_golden_test.rs).
-aetherux/debug  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=7012  route_js=3120  sandbox_js=2608  css=3411  fragments=0  page=17984  page_hash=14cbc72b660f3dc2
-aetherux/dev_menu  trusted=true  trusted_elsewhere=false  plugins=-  shell=1548  route_js=1665  sandbox_js=0  css=1280  fragments=0  page=8382  page_hash=937b1272ccc56442
+aetherux/debug  trusted=false  trusted_elsewhere=false  plugins=device,sandbox  shell=7012  route_js=3120  sandbox_js=2608  css=3411  fragments=0  page=17984  page_hash=14cbc72b660f3dc2
+aetherux/dev_menu  trusted=true  trusted_elsewhere=false  plugins=device  shell=1548  route_js=1665  sandbox_js=0  css=1280  fragments=0  page=8382  page_hash=937b1272ccc56442
 aetherux/error  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=3759  route_js=3164  sandbox_js=0  css=2014  fragments=0  page=12960  page_hash=7717e666cf40ee1f
-aetherux/index  trusted=true  trusted_elsewhere=false  plugins=overlays  shell=5773  route_js=8312  sandbox_js=0  css=2303  fragments=0  page=20678  page_hash=9a5f6e60e1e785a9
+aetherux/index  trusted=true  trusted_elsewhere=false  plugins=device,overlays  shell=5773  route_js=8312  sandbox_js=0  css=2303  fragments=0  page=20678  page_hash=9a5f6e60e1e785a9
 aetherux/jsx/00_overview_hub  trusted=true  trusted_elsewhere=false  plugins=-  shell=6994  route_js=257  sandbox_js=0  css=1294  fragments=0  page=12549  page_hash=29f1466c67d22e03
 aetherux/jsx/01_layout_fundamentals  trusted=true  trusted_elsewhere=false  plugins=-  shell=3113  route_js=0  sandbox_js=0  css=1761  fragments=0  page=8671  page_hash=7000308b9615423e
 aetherux/jsx/02_interactive_states  trusted=true  trusted_elsewhere=false  plugins=-  shell=3752  route_js=1125  sandbox_js=0  css=1521  fragments=0  page=10553  page_hash=9cb43ecfac0e7ebb
@@ -15,7 +15,7 @@ aetherux/jsx/06_gestures_animations  trusted=true  trusted_elsewhere=false  plug
 aetherux/jsx/07_vector_canvas  trusted=true  trusted_elsewhere=false  plugins=canvas2d  shell=5863  route_js=2881  sandbox_js=0  css=1212  fragments=0  page=14225  page_hash=910e43f360beb271
 aetherux/jsx/08_rich_third_party_views  trusted=true  trusted_elsewhere=false  plugins=iframe,media  shell=4858  route_js=0  sandbox_js=0  css=1285  fragments=0  page=10247  page_hash=2bce4bbe9909dad6
 aetherux/jsx/09_todomvc  trusted=true  trusted_elsewhere=false  plugins=-  shell=7339  route_js=4964  sandbox_js=0  css=1509  fragments=0  page=18141  page_hash=a2ffd6192c74e8f8
-aetherux/jsx/10_device_integrations  trusted=true  trusted_elsewhere=false  plugins=overlays  shell=7488  route_js=5365  sandbox_js=0  css=1537  fragments=0  page=18707  page_hash=1d69ac20936aaddc
+aetherux/jsx/10_device_integrations  trusted=true  trusted_elsewhere=false  plugins=device,overlays  shell=7488  route_js=5365  sandbox_js=0  css=1537  fragments=0  page=18707  page_hash=1d69ac20936aaddc
 aetherux/jsx/11_inpage_navigation  trusted=true  trusted_elsewhere=false  plugins=-  shell=5084  route_js=0  sandbox_js=0  css=1527  fragments=0  page=10506  page_hash=87525dd1abbfe7ab
 aetherux/jsx/12_streaming_ssr  trusted=true  trusted_elsewhere=false  plugins=-  shell=2174  route_js=0  sandbox_js=0  css=1312  fragments=1  page=8060  page_hash=15a95b246e663c6a
 aetherux/jsx/13_component_gallery  trusted=true  trusted_elsewhere=false  plugins=overlays  shell=11827  route_js=1506  sandbox_js=0  css=1436  fragments=0  page=19138  page_hash=069ce615b1d9952b
@@ -27,7 +27,7 @@ aetherux/jsx/TutorialHeader  trusted=true  trusted_elsewhere=false  plugins=-  s
 aetherux/jsx/lazy_feed_item  trusted=true  trusted_elsewhere=false  plugins=-  shell=697  route_js=0  sandbox_js=0  css=844  fragments=0  page=5095  page_hash=f4a1afb1e01665b8
 aetherux/jsx/rtl_layout_parity  trusted=true  trusted_elsewhere=false  plugins=-  shell=4018  route_js=0  sandbox_js=0  css=3071  fragments=0  page=11041  page_hash=38b155f4826255b0
 aetherux/jsx/style_effects_parity  trusted=true  trusted_elsewhere=false  plugins=-  shell=1761  route_js=0  sandbox_js=0  css=2525  fragments=0  page=8201  page_hash=c60a38cb471f6feb
-blank/debug  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=7002  route_js=3120  sandbox_js=2608  css=3450  fragments=0  page=18013  page_hash=f27c18a99e592863
+blank/debug  trusted=false  trusted_elsewhere=false  plugins=device,sandbox  shell=7002  route_js=3120  sandbox_js=2608  css=3450  fragments=0  page=18013  page_hash=f27c18a99e592863
 blank/error  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=4201  route_js=4481  sandbox_js=0  css=1921  fragments=0  page=14405  page_hash=b01798a27104283a
 blank/index  trusted=true  trusted_elsewhere=false  plugins=-  shell=3288  route_js=281  sandbox_js=0  css=1198  fragments=0  page=8442  page_hash=e129cb70cc00e1ed
 blank/login  trusted=true  trusted_elsewhere=false  plugins=-  shell=1558  route_js=1371  sandbox_js=0  css=1091  fragments=0  page=7669  page_hash=565de5dca6902ed4

@@ -25,10 +25,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import com.google.aetherux.adapter.NavigationListener
 import com.google.aetherux.render.AetherHost
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.ScrollRegistry
 import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.findProtoAction
 import com.google.aetherux.render.handleProtoAction
+import com.google.aetherux.render.urlConnectionFactory
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import java.io.File
@@ -1114,6 +1116,259 @@ class AetherHostCommandTest : AetherHostTestBase() {
     assertThat(inner!!.action).isEqualTo(android.content.Intent.ACTION_SEND)
     assertThat(inner.getStringExtra(android.content.Intent.EXTRA_TEXT))
       .isEqualTo("Look at this\nhttps://aether.dev")
+  }
+
+  @Test
+  fun testProtoShareFilesWritesSanitizedFileProviderUriAndSupportsMultipleFiles() {
+    val context = composeTestRule.activity
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    val job = kotlinx.coroutines.Job()
+    val scope = kotlinx.coroutines.CoroutineScope(job)
+
+    val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SHARE) {
+          it.setShareParams(
+            com.google.aetherux.protocol.ShareParams.newBuilder()
+              .setTitle("Inline Image")
+              .setDialogTitle("Share Photo")
+              .addFiles(
+                com.google.aetherux.protocol.ShareFile.newBuilder()
+                  .setFilename("../../etc/passwd/photo")
+                  .setMimeType("image/png")
+                  .setData(com.google.aetherux.protocol.UpbByteString.copyFrom(pngBytes))
+              )
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      context = context,
+      viewportState = viewportState,
+    )
+    val deadline1 = System.currentTimeMillis() + 5000
+    while (job.children.any { it.isActive } && System.currentTimeMillis() < deadline1) {
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      Thread.sleep(10)
+    }
+    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    val started = org.robolectric.Shadows.shadowOf(context).nextStartedActivity
+    assertThat(started).isNotNull()
+    assertThat(started.action).isEqualTo(android.content.Intent.ACTION_CHOOSER)
+    val inner =
+      started.getParcelableExtra(
+        android.content.Intent.EXTRA_INTENT,
+        android.content.Intent::class.java,
+      )
+    assertThat(inner).isNotNull()
+    assertThat(inner!!.action).isEqualTo(android.content.Intent.ACTION_SEND)
+    assertThat(inner.type).isEqualTo("image/png")
+    assertThat(inner.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION).isNotEqualTo(0)
+    val streamUri =
+      inner.getParcelableExtra(
+        android.content.Intent.EXTRA_STREAM,
+        android.net.Uri::class.java,
+      )
+    assertThat(streamUri).isNotNull()
+    assertThat(streamUri!!.scheme).isEqualTo("content")
+    assertThat(streamUri.authority).endsWith(".aether_share_provider")
+    assertThat(streamUri.lastPathSegment).isEqualTo("photo.png")
+    assertThat(inner.clipData).isNotNull()
+
+    // Multi-file share uses ACTION_SEND_MULTIPLE with common MIME type.
+    val job2 = kotlinx.coroutines.Job()
+    val scope2 = kotlinx.coroutines.CoroutineScope(job2)
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SHARE) {
+          it.setShareParams(
+            com.google.aetherux.protocol.ShareParams.newBuilder()
+              .setTitle("Bundle")
+              .addFiles(
+                com.google.aetherux.protocol.ShareFile.newBuilder()
+                  .setFilename("a.png")
+                  .setMimeType("image/png")
+                  .setData(com.google.aetherux.protocol.UpbByteString.copyFrom(pngBytes))
+              )
+              .addFiles(
+                com.google.aetherux.protocol.ShareFile.newBuilder()
+                  .setFilename("b.jpg")
+                  .setMimeType("image/jpeg")
+                  .setData(com.google.aetherux.protocol.UpbByteString.copyFrom(byteArrayOf(0xFF.toByte(), 0xD8.toByte())))
+              )
+          )
+        },
+      stateStore = stateStore,
+      scope = scope2,
+      context = context,
+      viewportState = viewportState,
+    )
+    val deadline2 = System.currentTimeMillis() + 5000
+    while (job2.children.any { it.isActive } && System.currentTimeMillis() < deadline2) {
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      Thread.sleep(10)
+    }
+    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+    viewportState.close()
+
+    val started2 = org.robolectric.Shadows.shadowOf(context).nextStartedActivity
+    assertThat(started2).isNotNull()
+    val inner2 =
+      started2.getParcelableExtra(
+        android.content.Intent.EXTRA_INTENT,
+        android.content.Intent::class.java,
+      )
+    assertThat(inner2).isNotNull()
+    assertThat(inner2!!.action).isEqualTo(android.content.Intent.ACTION_SEND_MULTIPLE)
+    assertThat(inner2.type).isEqualTo("image/*")
+    val uris =
+      inner2.getParcelableArrayListExtra(
+        android.content.Intent.EXTRA_STREAM,
+        android.net.Uri::class.java,
+      )
+    assertThat(uris).hasSize(2)
+    assertThat(inner2.clipData?.itemCount).isEqualTo(2)
+  }
+
+  @Test
+  fun testProtoShareFileUrlFetchesWithAuthOnTrustedAndBlocksDisallowedOnUntrusted() {
+    val context = composeTestRule.activity
+    val stateStore = StateStore()
+    val prevFactory = urlConnectionFactory
+    val requestedUrls = mutableListOf<String>()
+    urlConnectionFactory = { url ->
+      requestedUrls.add(url.toString())
+      object : java.net.HttpURLConnection(url) {
+        override fun disconnect() {}
+        override fun usingProxy(): Boolean = false
+        override fun connect() {}
+        override fun getResponseCode(): Int = 200
+        override fun getContentType(): String = "image/png"
+        override fun getInputStream(): java.io.InputStream =
+          java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3, 4))
+      }
+    }
+    try {
+      val trustedVp = trustedViewportState().apply { serverBaseUrl = "https://mail.example.com" }
+      val job = kotlinx.coroutines.Job()
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SHARE) {
+            it.setShareParams(
+              com.google.aetherux.protocol.ShareParams.newBuilder()
+                .setTitle("Attachment")
+                .addFiles(
+                  com.google.aetherux.protocol.ShareFile.newBuilder()
+                    .setFilename("inline.png")
+                    .setUrl("/api/gmail/attachment?id=42")
+                )
+            )
+          },
+        stateStore = stateStore,
+        scope = kotlinx.coroutines.CoroutineScope(job),
+        context = context,
+        viewportState = trustedVp,
+      )
+      val deadline = System.currentTimeMillis() + 5000
+      while (job.children.any { it.isActive } && System.currentTimeMillis() < deadline) {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        Thread.sleep(10)
+      }
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      trustedVp.close()
+
+      assertThat(requestedUrls).containsExactly("https://mail.example.com/api/gmail/attachment?id=42")
+      val started = org.robolectric.Shadows.shadowOf(context).nextStartedActivity
+      assertThat(started).isNotNull()
+
+      // Untrusted route with user activation: disallowed URL and file:// must not fetch.
+      requestedUrls.clear()
+      val untrustedVp =
+        AetherHostState().apply {
+          isTrusted = false
+          allowedRpc = emptyList()
+          serverBaseUrl = "https://mail.example.com"
+        }
+      untrustedVp.userActivation.notifyGesture()
+      val job2 = kotlinx.coroutines.Job()
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SHARE) {
+            it.setShareParams(
+              com.google.aetherux.protocol.ShareParams.newBuilder()
+                .addFiles(
+                  com.google.aetherux.protocol.ShareFile.newBuilder()
+                    .setFilename("secret.png")
+                    .setMimeType("image/png")
+                    .setUrl("/api/gmail/attachment?id=42")
+                )
+                .addFiles(
+                  com.google.aetherux.protocol.ShareFile.newBuilder()
+                    .setFilename("passwd.txt")
+                    .setMimeType("text/plain")
+                    .setUrl("file:///etc/passwd")
+                )
+            )
+          },
+        stateStore = stateStore,
+        scope = kotlinx.coroutines.CoroutineScope(job2),
+        context = context,
+        viewportState = untrustedVp,
+      )
+      val deadline2 = System.currentTimeMillis() + 5000
+      while (job2.children.any { it.isActive } && System.currentTimeMillis() < deadline2) {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        Thread.sleep(10)
+      }
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      // User activation must have been consumed by the share attempt.
+      assertThat(untrustedVp.userActivation.consume()).isFalse()
+      untrustedVp.close()
+      assertThat(requestedUrls).isEmpty()
+      assertThat(org.robolectric.Shadows.shadowOf(context).nextStartedActivity).isNull()
+
+      // Network/open failure inside urlConnectionFactory must not crash or cancel the parent job.
+      urlConnectionFactory = { throw java.io.IOException("network down") }
+      val trustedVp2 = trustedViewportState().apply { serverBaseUrl = "https://mail.example.com" }
+      val job3 = kotlinx.coroutines.Job()
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SHARE) {
+            it.setShareParams(
+              com.google.aetherux.protocol.ShareParams.newBuilder()
+                .addFiles(
+                  com.google.aetherux.protocol.ShareFile.newBuilder()
+                    .setFilename("offline.png")
+                    .setUrl("/api/gmail/attachment?id=99")
+                )
+                .addFiles(
+                  com.google.aetherux.protocol.ShareFile.newBuilder()
+                    .setFilename("fallback.txt")
+                    .setMimeType("text/plain")
+                    .setData(com.google.aetherux.protocol.UpbByteString.copyFromUtf8("ok"))
+                )
+            )
+          },
+        stateStore = stateStore,
+        scope = kotlinx.coroutines.CoroutineScope(job3),
+        context = context,
+        viewportState = trustedVp2,
+      )
+      val deadline3 = System.currentTimeMillis() + 5000
+      while (job3.children.any { it.isActive } && System.currentTimeMillis() < deadline3) {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        Thread.sleep(10)
+      }
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      trustedVp2.close()
+      assertThat(job3.isCancelled).isFalse()
+      val started3 = org.robolectric.Shadows.shadowOf(context).nextStartedActivity
+      assertThat(started3).isNotNull()
+    } finally {
+      urlConnectionFactory = prevFactory
+    }
   }
 
   @Test

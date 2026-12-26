@@ -162,11 +162,37 @@ abstract final class HostFunctionRegistry {
 }
 
 /// Backwards-compatible alias for [HostFunctionRegistry].
+/// One resolved file attachment for `COMMAND_TYPE_SHARE`.
+class ShareFileData {
+  const ShareFileData({
+    required this.filename,
+    required this.mimeType,
+    required this.data,
+    required this.dataText,
+    required this.url,
+  });
+
+  final String filename;
+  final String mimeType;
+  final Uint8List data;
+  final String dataText;
+  final String url;
+}
+
 /// Host hook opening the system share sheet for `COMMAND_TYPE_SHARE`.
 typedef ShareHandler = Future<void> Function({
   required String title,
   required String text,
   required String url,
+});
+
+/// Host hook opening the system share sheet with files for `COMMAND_TYPE_SHARE`.
+typedef ShareFilesHandler = Future<void> Function({
+  required String title,
+  required String text,
+  required String url,
+  required String dialogTitle,
+  required List<ShareFileData> files,
 });
 
 /// Host camera adapter for `COMMAND_TYPE_CAMERA`. [action] is `scan_qr`,
@@ -400,6 +426,9 @@ final class ActionDispatcher {
 
   /// Opens the system share sheet (`COMMAND_TYPE_SHARE`); `null` shares nothing.
   ShareHandler? shareHandler;
+
+  /// Opens the system share sheet with files (`COMMAND_TYPE_SHARE` when `files` is non-empty).
+  ShareFilesHandler? shareFilesHandler;
 
   /// Camera adapter (`COMMAND_TYPE_CAMERA`); `null` fails `CameraUnavailable`.
   CameraHandler? cameraHandler;
@@ -2825,6 +2854,184 @@ final class ActionDispatcher {
     );
   }
 
+  static const int _shareMaxFilesTrusted = 16;
+  static const int _shareMaxFilesUntrusted = 4;
+  static const int _shareMaxBytesTrusted = 50 * 1024 * 1024;
+  static const int _shareMaxBytesUntrusted = 4 * 1024 * 1024;
+
+  static const Map<String, String> _shareMimeExtensions = <String, String>{
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/jpg': '.jpg',
+    'image/gif': '.gif',
+    'image/webp': '.webp',
+    'image/avif': '.avif',
+    'image/svg+xml': '.svg',
+    'image/heic': '.heic',
+    'application/pdf': '.pdf',
+    'text/csv': '.csv',
+    'text/plain': '.txt',
+    'application/json': '.json',
+    'text/html': '.html',
+    'audio/mpeg': '.mp3',
+    'video/mp4': '.mp4',
+    'application/zip': '.zip',
+  };
+
+  static final RegExp _shareSchemeRe = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):');
+  static final RegExp _shareIllegalNameCharsRe = RegExp(
+    r'[\x00-\x1f\x7f:*?"<>|]',
+  );
+  static final RegExp _shareTrimDotsRe = RegExp(r'^[\s.]+|[\s.]+$');
+
+  static String _sanitizeShareFilename(
+    String raw,
+    String mimeType,
+    Set<String> usedNames,
+  ) {
+    final segments = raw.split(RegExp(r'[\\/]+')).where((s) => s.isNotEmpty);
+    var base = segments.isEmpty ? '' : segments.last;
+    base = base
+        .replaceAll(_shareIllegalNameCharsRe, '')
+        .replaceAll(_shareTrimDotsRe, '');
+    final normMime = mimeType.split(';').first.trim().toLowerCase();
+    final ext = _shareMimeExtensions[normMime] ?? '';
+    if (base.isEmpty) {
+      base = 'file$ext';
+    } else if (!base.contains('.') && ext.isNotEmpty) {
+      base = '$base$ext';
+    }
+    if (base.length > 120) {
+      final dot = base.lastIndexOf('.');
+      if (dot > 0 && base.length - dot <= 12) {
+        final suffix = base.substring(dot);
+        base = base.substring(0, 120 - suffix.length) + suffix;
+      } else {
+        base = base.substring(0, 120);
+      }
+    }
+    var candidate = base;
+    var n = 2;
+    while (!usedNames.add(candidate.toLowerCase())) {
+      final dot = base.lastIndexOf('.');
+      candidate = dot > 0
+          ? '${base.substring(0, dot)}_$n${base.substring(dot)}'
+          : '${base}_$n';
+      n++;
+    }
+    return candidate;
+  }
+
+  static Uint8List? _decodeBase64Flexible(String raw) {
+    final clean = raw
+        .replaceAll(RegExp(r'\s+'), '')
+        .replaceAll('-', '+')
+        .replaceAll('_', '/');
+    if (clean.isEmpty) {
+      return Uint8List(0);
+    }
+    if (clean.length % 4 == 1) {
+      return null;
+    }
+    final rem = clean.length % 4;
+    final padded = rem == 2
+        ? '$clean=='
+        : rem == 3
+        ? '$clean='
+        : clean;
+    try {
+      return Uint8List.fromList(base64.decode(padded));
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static ({Uint8List bytes, String? inferredMime})? _decodeShareDataString(
+    String raw,
+    int maxBytes,
+  ) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      return null;
+    }
+    if (trimmed.length > maxBytes * 2 + 256) {
+      return null;
+    }
+    Uint8List? decoded;
+    String? inferredMime;
+    if (trimmed.length >= 5 &&
+        trimmed.substring(0, 5).toLowerCase() == 'data:') {
+      final comma = trimmed.indexOf(',');
+      if (comma < 0) {
+        return null;
+      }
+      final meta = trimmed.substring(5, comma);
+      final payload = trimmed.substring(comma + 1);
+      var isBase64 = false;
+      final parts = meta.split(';');
+      for (var i = 0; i < parts.length; i++) {
+        final p = parts[i].trim();
+        if (i == 0 && p.contains('/')) {
+          inferredMime = p;
+        } else if (p.toLowerCase() == 'base64') {
+          isBase64 = true;
+        }
+      }
+      if (isBase64) {
+        decoded = _decodeBase64Flexible(payload);
+      } else {
+        try {
+          decoded = Uint8List.fromList(
+            utf8.encode(Uri.decodeComponent(payload)),
+          );
+        } on ArgumentError {
+          decoded = Uint8List.fromList(utf8.encode(payload));
+        }
+      }
+    } else {
+      decoded = _decodeBase64Flexible(trimmed);
+    }
+    if (decoded == null || decoded.length > maxBytes) {
+      return null;
+    }
+    return (bytes: decoded, inferredMime: inferredMime);
+  }
+
+  static bool _hasDisallowedShareUrlScheme(String rawUrl) {
+    final m = _shareSchemeRe.firstMatch(rawUrl.trim());
+    if (m == null) {
+      return false;
+    }
+    final scheme = (m.group(1) ?? '').toLowerCase();
+    return scheme != 'http' && scheme != 'https';
+  }
+
+  bool _isInsecureUntrustedShareUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    Uri? parsed = Uri.tryParse(trimmed);
+    if (parsed == null) {
+      return true;
+    }
+    if (!parsed.hasScheme) {
+      final base = baseUri ?? Uri.tryParse(currentOrigin);
+      if (base != null && base.hasScheme) {
+        parsed = base.resolveUri(parsed);
+      }
+    }
+    if (!parsed.hasScheme) {
+      return false;
+    }
+    final scheme = parsed.scheme.toLowerCase();
+    if (scheme == 'https') {
+      return false;
+    }
+    if (scheme == 'http') {
+      final host = parsed.host.toLowerCase();
+      return host != 'localhost' && host != '127.0.0.1' && host != '::1';
+    }
+    return true;
+  }
+
   /// `COMMAND_TYPE_SHARE`: an untrusted route may open the share sheet only
   /// for a user gesture, and opening it uses the gesture up (`navigator.share`).
   Future<void> _handleShare(
@@ -2832,7 +3039,8 @@ final class ActionDispatcher {
     Uint8List scope,
     bool isTrusted,
   ) async {
-    if ((!isTrusted || isMcpAppGuest) && !_consumeUserActivation()) {
+    final trusted = isTrusted && !isMcpAppGuest;
+    if (!trusted && !_consumeUserActivation()) {
       debugPrint(
         '[SecurityError] share on an untrusted route needs a user gesture',
       );
@@ -2846,16 +3054,127 @@ final class ActionDispatcher {
     if (dialogTitle.isNotEmpty) {
       stateStore.setString('sys.share.last_dialog_title', dialogTitle);
     }
+    final title = eval(p.titleExpr, p.title);
+    final text = eval(p.textExpr, p.text);
+    final url = eval(p.urlExpr, p.url);
+    if (p.files.isNotEmpty) {
+      final maxFiles = trusted
+          ? _shareMaxFilesTrusted
+          : _shareMaxFilesUntrusted;
+      final maxTotalBytes = trusted
+          ? _shareMaxBytesTrusted
+          : _shareMaxBytesUntrusted;
+      final usedNames = <String>{};
+      final resolvedFiles = <ShareFileData>[];
+      var totalBytes = 0;
+
+      for (final f in p.files.take(maxFiles)) {
+        final remaining = maxTotalBytes - totalBytes;
+        if (remaining <= 0) {
+          break;
+        }
+        final rawName = eval(f.filenameExpr, f.filename);
+        var mimeType = eval(f.mimeTypeExpr, f.mimeType).trim();
+        final dataText = f.dataExpr != null ? eval(f.dataExpr, '') : '';
+        final rawFileUrl = eval(f.urlExpr, f.url).trim();
+
+        var bytes = Uint8List(0);
+        var resolvedUrl = '';
+        if (f.data.isNotEmpty) {
+          if (f.data.length > remaining) {
+            continue;
+          }
+          bytes = f.data;
+        } else if (dataText.isNotEmpty) {
+          final decoded = _decodeShareDataString(dataText, remaining);
+          if (decoded == null) {
+            continue;
+          }
+          bytes = decoded.bytes;
+          if (mimeType.isEmpty && decoded.inferredMime != null) {
+            mimeType = decoded.inferredMime!;
+          }
+        } else if (rawFileUrl.isNotEmpty) {
+          if (rawFileUrl.length >= 5 &&
+              rawFileUrl.substring(0, 5).toLowerCase() == 'data:') {
+            final decoded = _decodeShareDataString(rawFileUrl, remaining);
+            if (decoded == null) {
+              continue;
+            }
+            bytes = decoded.bytes;
+            if (mimeType.isEmpty && decoded.inferredMime != null) {
+              mimeType = decoded.inferredMime!;
+            }
+          } else {
+            if (_hasDisallowedShareUrlScheme(rawFileUrl)) {
+              debugPrint(
+                '[SecurityError] Blocked share file URL with disallowed scheme',
+              );
+              continue;
+            }
+            if (!trusted) {
+              if (!_isOutboundRpcAllowed(rawFileUrl, isTrusted: false)) {
+                debugPrint(
+                  '[SecurityError] Blocked share file URL by route policy',
+                );
+                continue;
+              }
+              if (_isInsecureUntrustedShareUrl(rawFileUrl)) {
+                debugPrint(
+                  '[SecurityError] Blocked plain-http share file URL on untrusted route',
+                );
+                continue;
+              }
+            }
+            resolvedUrl = rawFileUrl;
+          }
+        } else {
+          continue;
+        }
+
+        if (mimeType.isEmpty) {
+          mimeType = 'application/octet-stream';
+        }
+        final safeName = _sanitizeShareFilename(rawName, mimeType, usedNames);
+        totalBytes += bytes.length;
+        resolvedFiles.add(
+          ShareFileData(
+            filename: safeName,
+            mimeType: mimeType,
+            data: bytes,
+            dataText: '',
+            url: resolvedUrl,
+          ),
+        );
+      }
+
+      if (resolvedFiles.isNotEmpty) {
+        final filesHandler = shareFilesHandler;
+        if (filesHandler != null) {
+          try {
+            await filesHandler(
+              title: title,
+              text: text,
+              url: url,
+              dialogTitle: dialogTitle,
+              files: resolvedFiles,
+            );
+          } on Object catch (err) {
+            debugPrint('ActionDispatcher: share files failed: $err');
+          }
+          return;
+        }
+      }
+      if (text.isEmpty && url.isEmpty) {
+        return;
+      }
+    }
     final handler = shareHandler;
     if (handler == null) {
       return;
     }
     try {
-      await handler(
-        title: eval(p.titleExpr, p.title),
-        text: eval(p.textExpr, p.text),
-        url: eval(p.urlExpr, p.url),
-      );
+      await handler(title: title, text: text, url: url);
     } on Object catch (err) {
       debugPrint('ActionDispatcher: share failed: $err');
     }
@@ -3861,6 +4180,11 @@ final class ActionDispatcher {
         final hap = call.haptic;
         if (hap != null) {
           await _handleHaptic(hap);
+        }
+      case 16: // Share
+        final sh = call.share;
+        if (sh != null) {
+          await _handleShare(sh, Uint8List(0), isTrusted);
         }
       case 17: // Focus
         final f = call.focus;

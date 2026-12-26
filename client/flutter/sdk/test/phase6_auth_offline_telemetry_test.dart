@@ -15,6 +15,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:aether_flutter_devtools/aether_flutter_devtools.dart';
 import 'package:aether_flutter/aether_flutter.dart';
@@ -813,6 +814,131 @@ void main() {
           controller.stateStore.getString('sys.share.last_dialog_title'),
           'Share Q4 Report',
         );
+
+        final capturedFiles = <ShareFileData>[];
+        controller.actionDispatcher.shareFilesHandler =
+            ({
+              required String title,
+              required String text,
+              required String url,
+              required String dialogTitle,
+              required List<ShareFileData> files,
+            }) async {
+              capturedFiles.addAll(files);
+            };
+        await controller.actionDispatcher.dispatchCommand(
+          ClientCommand(
+            commandType: 18,
+            payloadTag: 19,
+            payload: ShareCommandPayload(
+              title: 'Inline Photo',
+              text: '',
+              url: '',
+              filesStateKey: 'Share Photo',
+              files: <ShareFilePayload>[
+                ShareFilePayload(
+                  filename: 'photo.png',
+                  mimeType: 'image/png',
+                  data: Uint8List.fromList(<int>[137, 80, 78, 71]),
+                  url: '',
+                ),
+              ],
+            ),
+            once: false,
+          ),
+        );
+        expect(capturedFiles.length, 1);
+        expect(capturedFiles.first.filename, 'photo.png');
+        expect(capturedFiles.first.mimeType, 'image/png');
+        expect(capturedFiles.first.data, <int>[137, 80, 78, 71]);
+
+        // Sanitization, disallowed scheme filtering, and untrusted allowlist/HTTPS/cap checks.
+        capturedFiles.clear();
+        controller.stateStore.isRouteTrusted = false;
+        controller.actionDispatcher.allowedRpcs = <RpcAllowPattern>[
+          RpcAllowPattern.tryParse('https://cdn.example.com/public/*')!,
+        ];
+        await controller.actionDispatcher.dispatchAction(
+          ClientAction(
+            trigger: 'onTap',
+            scriptPayload: '',
+            commands: <ClientCommand>[
+              ClientCommand(
+                commandType: 18,
+                payloadTag: 19,
+                payload: ShareCommandPayload(
+                  title: 'Untrusted',
+                  text: '',
+                  url: '',
+                  filesStateKey: '',
+                  files: <ShareFilePayload>[
+                    ShareFilePayload(
+                      filename: '../../etc/passwd/photo',
+                      mimeType: 'image/png',
+                      data: Uint8List.fromList(<int>[1, 2]),
+                      url: '',
+                    ),
+                    ShareFilePayload(
+                      filename: 'local.txt',
+                      mimeType: 'text/plain',
+                      data: Uint8List(0),
+                      url: 'file:///etc/passwd',
+                    ),
+                    ShareFilePayload(
+                      filename: 'blocked.png',
+                      mimeType: 'image/png',
+                      data: Uint8List(0),
+                      url: 'https://evil.example.com/secret.png',
+                    ),
+                    ShareFilePayload(
+                      filename: 'plain.png',
+                      mimeType: 'image/png',
+                      data: Uint8List(0),
+                      url: 'http://cdn.example.com/public/a.png',
+                    ),
+                  ],
+                ),
+                once: false,
+              ),
+            ],
+            debounceMs: 0,
+            throttleMs: 0,
+            rowScope: Uint8List(0),
+            once: false,
+            intersectionRatio: 0,
+            intersectionDirection: 0,
+            dwellMs: 0,
+            visibilityGroup: '',
+          ),
+          userGesture: true,
+        );
+        expect(capturedFiles.length, 1);
+        expect(capturedFiles.first.filename, 'photo.png');
+        expect(capturedFiles.first.data, <int>[1, 2]);
+
+        // Boa script Aether.share({ files }) dispatches via plugin call tag 16.
+        capturedFiles.clear();
+        controller.stateStore.isRouteTrusted = true;
+        await controller.actionDispatcher.dispatchAction(
+          ClientAction(
+            trigger: 'onTap',
+            commands: const <ClientCommand>[],
+            scriptPayload: "Aether.share({ title: 'From Script', files: [{ filename: '../chart', data: 'data:image/png;base64,iVBORw==' }] });",
+            debounceMs: 0,
+            throttleMs: 0,
+            rowScope: Uint8List(0),
+            once: false,
+            intersectionRatio: 0,
+            intersectionDirection: 0,
+            dwellMs: 0,
+            visibilityGroup: '',
+          ),
+          userGesture: true,
+        );
+        expect(capturedFiles.length, 1);
+        expect(capturedFiles.first.filename, 'chart.png');
+        expect(capturedFiles.first.mimeType, 'image/png');
+        expect(capturedFiles.first.data, <int>[137, 80, 78, 71]);
       },
     );
 

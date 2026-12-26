@@ -775,6 +775,30 @@ impl<'a> Lowerer<'a> {
             if p.has_dialog_title_expr() {
                 on_expr(&p.dialog_title_expr(), p_depth, node_id, "share dialog title".to_owned());
             }
+            for sf in p.files() {
+                if sf.has_filename_expr() {
+                    on_expr(
+                        &sf.filename_expr(),
+                        p_depth + 1,
+                        node_id,
+                        "share file name".to_owned(),
+                    );
+                }
+                if sf.has_mime_type_expr() {
+                    on_expr(
+                        &sf.mime_type_expr(),
+                        p_depth + 1,
+                        node_id,
+                        "share file MIME type".to_owned(),
+                    );
+                }
+                if sf.has_data_expr() {
+                    on_expr(&sf.data_expr(), p_depth + 1, node_id, "share file data".to_owned());
+                }
+                if sf.has_url_expr() {
+                    on_expr(&sf.url_expr(), p_depth + 1, node_id, "share file URL".to_owned());
+                }
+            }
         }
         if cmd.has_camera_params() {
             let p = cmd.camera_params();

@@ -45,6 +45,18 @@ tagging.
 
 ### Added
 
+*   `Aether.share({ title, text, url, dialogTitle, files })` (`ShareParams.files` /
+    `ShareFile`) now supports sharing raw bytes (`Uint8Array` / base64 / `data:`
+    URL) and fetchable file URLs across Web (`navigator.share({ files })` with
+    download fallback), Android Compose (`AetherShareFileProvider` `content://`
+    URIs with `ACTION_SEND` / `ACTION_SEND_MULTIPLE`), iOS SwiftUI (temp file
+    `URL`s and `UIImage`-backed "Save Image" items in `UIActivityViewController`),
+    and Flutter (`ShareFilesHandler`), enforcing route trust, `UserActivation`,
+    `allowedRpc` / `connectDomains`, filename sanitization, and size/cache caps.
+    The Web `device` plugin also now supports `"lazy"` loading (default in the
+    blank starter template), automatically preloaded by SSR on routes that use
+    device APIs and shrinking the starter bundle to ~94.8 kB min.gz.
+
 *   `<Dialog>` and `<Drawer>` now support `onOpenChange` and `onClose` handlers
     across Web, iOS, Android and Flutter. On dismiss, `onOpenChange` receives
     `false` (`$event.value`) and `onClose` runs. On a value-driven overlay

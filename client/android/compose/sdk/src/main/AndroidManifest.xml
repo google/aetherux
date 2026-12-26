@@ -39,5 +39,14 @@
             android:enabled="false"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <provider
+            android:name="com.google.aetherux.render.AetherShareFileProvider"
+            android:authorities="${applicationId}.aether_share_provider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/aether_share_paths" />
+        </provider>
     </application>
 </manifest>

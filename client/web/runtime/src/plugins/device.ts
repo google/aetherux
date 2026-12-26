@@ -14,7 +14,13 @@
 
 import {AE} from '../constants';
 import {trustedScriptURL} from '../trusted_types';
-import {applyStateDeltaViaStatePlugin, isRouteTrusted} from './common';
+import {
+  applyStateDeltaViaStatePlugin,
+  hasTransientUserActivation,
+  isRouteTrusted,
+  isRpcAllowed,
+  isRuntimeRouteTrusted,
+} from './common';
 
 export function triggerHapticFeedback(
   type: string | number = 'impact',
@@ -84,23 +90,439 @@ export async function readClipboardText(): Promise<string> {
   return '';
 }
 
-export function sharePayload(opts: {
+export interface ShareFileInput {
+  filename?: string;
+  name?: string;
+  mimeType?: string;
+  mime_type?: string;
+  type?: string;
+  data?: string | Uint8Array | ArrayBuffer;
+  url?: string;
+}
+
+export interface SharePayloadOptions {
   title?: string;
   text?: string;
   url?: string;
   dialogTitle?: string;
-}): Promise<void> {
+  files?: Array<ShareFileInput | File>;
+}
+
+const SHARE_MIME_EXTENSIONS: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+  'image/avif': '.avif',
+  'image/svg+xml': '.svg',
+  'image/heic': '.heic',
+  'application/pdf': '.pdf',
+  'text/csv': '.csv',
+  'text/plain': '.txt',
+  'application/json': '.json',
+  'text/html': '.html',
+  'audio/mpeg': '.mp3',
+  'video/mp4': '.mp4',
+  'application/zip': '.zip',
+};
+
+const MAX_SHARE_FILES_TRUSTED = 16;
+const MAX_SHARE_FILES_UNTRUSTED = 4;
+const MAX_SHARE_BYTES_TRUSTED = 50 * 1024 * 1024;
+const MAX_SHARE_BYTES_UNTRUSTED = 4 * 1024 * 1024;
+
+function inferShareExtension(mimeType: string): string {
+  const norm = mimeType.split(';')[0].trim().toLowerCase();
+  return SHARE_MIME_EXTENSIONS[norm] ?? '';
+}
+
+function sanitizeShareFilename(
+  raw: string | undefined,
+  mimeType: string,
+  used: Set<string>,
+): string {
+  const parts = String(raw ?? '')
+    .split(/[\\/]+/)
+    .filter((s) => s.length > 0);
+  let base = parts.length > 0 ? parts[parts.length - 1] : '';
+  base = base
+    .replace(/[\x00-\x1f\x7f:*?"<>|]/g, '')
+    .replace(/^[\s.]+|[\s.]+$/g, '');
+  const ext = inferShareExtension(mimeType);
+  if (!base) {
+    base = `file${ext}`;
+  } else if (!base.includes('.') && ext) {
+    base = `${base}${ext}`;
+  }
+  if (base.length > 120) {
+    const dot = base.lastIndexOf('.');
+    if (dot > 0 && base.length - dot <= 12) {
+      const e = base.slice(dot);
+      base = `${base.slice(0, 120 - e.length)}${e}`;
+    } else {
+      base = base.slice(0, 120);
+    }
+  }
+  let candidate = base;
+  let n = 2;
+  while (used.has(candidate.toLowerCase())) {
+    const dot = base.lastIndexOf('.');
+    candidate =
+      dot > 0
+        ? `${base.slice(0, dot)}_${n}${base.slice(dot)}`
+        : `${base}_${n}`;
+    n++;
+  }
+  used.add(candidate.toLowerCase());
+  return candidate;
+}
+
+function decodeBase64Bytes(raw: string): Uint8Array | null {
+  if (typeof atob !== 'function') return null;
+  let clean = raw.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+  if (!clean) return new Uint8Array(0);
+  if (clean.length % 4 === 1) return null;
+  while (clean.length % 4 !== 0) clean += '=';
+  try {
+    const bin = atob(clean);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function decodeShareData(
+  data: string | Uint8Array | ArrayBuffer,
+  maxBytes: number,
+): {bytes: Uint8Array<ArrayBuffer>; mimeType?: string} | null {
+  if (ArrayBuffer.isView(data)) {
+    if (data.byteLength > maxBytes) return null;
+    const src = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    const copy = new Uint8Array(src.byteLength);
+    copy.set(src);
+    return {bytes: copy};
+  }
+  if (
+    data instanceof ArrayBuffer ||
+    Object.prototype.toString.call(data) === '[object ArrayBuffer]'
+  ) {
+    const ab = data as ArrayBuffer;
+    if (ab.byteLength > maxBytes) return null;
+    return {bytes: new Uint8Array(ab.slice(0))};
+  }
+  if (typeof data !== 'string') return null;
+  const trimmed = data.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > maxBytes * 2 + 256) return null;
+  if (/^data:/i.test(trimmed)) {
+    const comma = trimmed.indexOf(',');
+    if (comma < 0) return null;
+    const meta = trimmed.slice(5, comma);
+    const payload = trimmed.slice(comma + 1);
+    const segments = meta.split(';').map((s) => s.trim());
+    const mimeType =
+      segments[0] && segments[0].includes('/') ? segments[0] : undefined;
+    const isB64 = segments.some((s) => s.toLowerCase() === 'base64');
+    let rawBytes: Uint8Array | null;
+    if (isB64) {
+      rawBytes = decodeBase64Bytes(payload);
+    } else {
+      let decoded = payload;
+      try {
+        decoded = decodeURIComponent(payload);
+      } catch {
+        // Keep raw payload if percent-encoding is partial.
+      }
+      rawBytes = new TextEncoder().encode(decoded);
+    }
+    if (!rawBytes || rawBytes.byteLength > maxBytes) return null;
+    const copy = new Uint8Array(rawBytes.byteLength);
+    copy.set(rawBytes);
+    return {bytes: copy, mimeType};
+  }
+  const rawBytes = decodeBase64Bytes(trimmed);
+  if (!rawBytes || rawBytes.byteLength > maxBytes) return null;
+  const copy = new Uint8Array(rawBytes.byteLength);
+  copy.set(rawBytes);
+  return {bytes: copy};
+}
+
+function isAllowedShareFetchUrl(
+  rawUrl: string,
+  trusted: boolean,
+  untrustedRpc?: string[],
+): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(trimmed);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase();
+    if (scheme === 'blob') return trusted;
+    if (scheme !== 'http' && scheme !== 'https') return false;
+  }
+  if (trusted) return true;
+  if (!isRpcAllowed(trimmed, untrustedRpc)) return false;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    try {
+      const parsed = new URL(trimmed, window.location.origin);
+      const isLocalDev =
+        parsed.hostname === 'localhost' ||
+        parsed.hostname === '127.0.0.1' ||
+        parsed.hostname === '[::1]';
+      if (parsed.protocol !== 'https:' && !isLocalDev) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function fetchShareFileBytes(
+  rawUrl: string,
+  trusted: boolean,
+  maxBytes: number,
+  untrustedRpc?: string[],
+): Promise<{bytes: Uint8Array<ArrayBuffer>; mimeType?: string} | null> {
+  const trimmed = rawUrl.trim();
+  if (/^data:/i.test(trimmed)) {
+    return decodeShareData(trimmed, maxBytes);
+  }
+  if (!isAllowedShareFetchUrl(trimmed, trusted, untrustedRpc)) {
+    console.debug(
+      `🛡️ [Aether Security] Blocked share file URL fetch: ${trimmed}`,
+    );
+    return null;
+  }
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const fetcher: typeof fetch | undefined = trusted
+    ? (win?.Aether?.fetch ?? (typeof fetch === 'function' ? fetch : undefined))
+    : typeof fetch === 'function'
+      ? fetch
+      : undefined;
+  if (!fetcher) return null;
+  const init: any = trusted
+    ? win?.Aether?.fetch
+      ? {aetherAuth: {kind: 'resource', trusted: true}}
+      : {credentials: 'same-origin'}
+    : {credentials: 'omit', redirect: 'error'};
+  try {
+    const res = await fetcher(trimmed, init);
+    if (!res || !res.ok) return null;
+    const cl = Number(res.headers?.get?.('content-length') ?? 0);
+    if (Number.isFinite(cl) && cl > maxBytes) return null;
+    let bytes: Uint8Array<ArrayBuffer>;
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      try {
+        for (;;) {
+          const {done, value} = await reader.read();
+          if (done) break;
+          if (value) {
+            total += value.byteLength;
+            if (total > maxBytes) {
+              void reader.cancel().catch(() => {});
+              return null;
+            }
+            chunks.push(value);
+          }
+        }
+      } finally {
+        reader.releaseLock?.();
+      }
+      bytes = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) {
+        bytes.set(c, off);
+        off += c.byteLength;
+      }
+    } else {
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength > maxBytes) return null;
+      bytes = new Uint8Array(buf);
+    }
+    const mimeHeader = res.headers?.get?.('content-type')?.split(';')[0]?.trim();
+    return {
+      bytes,
+      mimeType: mimeHeader || undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function triggerFileDownloadFallback(files: File[]): boolean {
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return false;
+  }
+  for (const file of files) {
+    const objectUrl = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = file.name;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body?.appendChild(a);
+    a.click();
+    a.remove();
+    if (typeof URL.revokeObjectURL === 'function') {
+      setTimeout(() => {
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch {
+          // Ignore teardown errors in headless DOMs.
+        }
+      }, 1000);
+    }
+  }
+  return true;
+}
+
+export async function sharePayload(
+  opts: SharePayloadOptions,
+  untrustedRpc?: string[],
+): Promise<void> {
+  const trusted =
+    untrustedRpc === undefined && isRouteTrusted() && isRuntimeRouteTrusted();
+  if (!trusted && !hasTransientUserActivation()) {
+    console.debug(
+      '🛡️ [SecurityError] share on an untrusted route needs a user gesture',
+    );
+    return;
+  }
+  const hasTitle = Boolean(opts?.title && opts.title.length > 0);
   const title =
-    (opts?.title && opts.title.length > 0 ? opts.title : opts?.dialogTitle) ||
-    'Aether UX';
+    (hasTitle ? opts.title : opts?.dialogTitle) || 'Aether UX';
   const text = opts?.text;
+  const rawFiles = Array.isArray(opts?.files) ? opts.files : null;
+
+  if (rawFiles && rawFiles.length > 0) {
+    const maxFiles = trusted
+      ? MAX_SHARE_FILES_TRUSTED
+      : MAX_SHARE_FILES_UNTRUSTED;
+    const maxTotalBytes = trusted
+      ? MAX_SHARE_BYTES_TRUSTED
+      : MAX_SHARE_BYTES_UNTRUSTED;
+    const usedNames = new Set<string>();
+    const resolvedFiles: File[] = [];
+    let totalBytes = 0;
+    let firstHttpUrl = '';
+
+    for (const entry of rawFiles.slice(0, maxFiles)) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (typeof File !== 'undefined' && entry instanceof File) {
+        if (totalBytes + entry.size > maxTotalBytes) continue;
+        totalBytes += entry.size;
+        const safeName = sanitizeShareFilename(
+          entry.name,
+          entry.type || 'application/octet-stream',
+          usedNames,
+        );
+        resolvedFiles.push(
+          safeName === entry.name
+            ? entry
+            : new File([entry], safeName, {
+                type: entry.type || 'application/octet-stream',
+              }),
+        );
+        continue;
+      }
+      const f = entry as ShareFileInput;
+      const remaining = maxTotalBytes - totalBytes;
+      if (remaining <= 0) break;
+      let mimeType = String(f.mimeType ?? f.mime_type ?? f.type ?? '').trim();
+      let decoded: {bytes: Uint8Array<ArrayBuffer>; mimeType?: string} | null =
+        null;
+      let fileHttpUrl = '';
+      if (f.data !== undefined && f.data !== '') {
+        decoded = decodeShareData(f.data, remaining);
+      } else if (typeof f.url === 'string' && f.url.trim()) {
+        const trimmedUrl = f.url.trim();
+        decoded = await fetchShareFileBytes(
+          trimmedUrl,
+          trusted,
+          remaining,
+          untrustedRpc,
+        );
+        if (decoded && /^https?:/i.test(trimmedUrl)) {
+          fileHttpUrl = trimmedUrl;
+        }
+      }
+      if (!decoded) continue;
+      if (!firstHttpUrl && fileHttpUrl) firstHttpUrl = fileHttpUrl;
+      if (!mimeType && decoded.mimeType) mimeType = decoded.mimeType;
+      if (!mimeType) mimeType = 'application/octet-stream';
+      totalBytes += decoded.bytes.byteLength;
+      const safeName = sanitizeShareFilename(
+        f.filename ?? f.name,
+        mimeType,
+        usedNames,
+      );
+      if (typeof File !== 'undefined') {
+        resolvedFiles.push(new File([decoded.bytes], safeName, {type: mimeType}));
+      }
+    }
+
+    if (resolvedFiles.length > 0) {
+      const shareData: ShareData = {files: resolvedFiles};
+      if (hasTitle || opts?.dialogTitle) shareData.title = title;
+      if (text) shareData.text = text;
+      if (opts?.url) shareData.url = opts.url;
+      const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+      if (
+        nav &&
+        typeof nav.share === 'function' &&
+        (typeof nav.canShare !== 'function' ||
+          nav.canShare({files: resolvedFiles}))
+      ) {
+        try {
+          await nav.share(shareData);
+          return;
+        } catch (e: any) {
+          if (e?.name === 'AbortError' || e?.name === 'NotAllowedError') return;
+        }
+      }
+      // Never trigger drive-by `<a download>` on untrusted routes.
+      if (trusted && triggerFileDownloadFallback(resolvedFiles)) {
+        return;
+      }
+      const fallbackUrl = opts?.url || firstHttpUrl;
+      if (nav && typeof nav.share === 'function' && (text || fallbackUrl)) {
+        await nav
+          .share({title, text, url: fallbackUrl || undefined})
+          .catch(() => {});
+      }
+      return;
+    }
+
+    // Files were requested, but none materialized (e.g. blocked or failed fetch).
+    // Only fall back to sharing explicit text/url, never window.location.href.
+    if (
+      (text || opts?.url) &&
+      typeof navigator !== 'undefined' &&
+      navigator.share
+    ) {
+      await navigator
+        .share({title, text, url: opts?.url || undefined})
+        .catch(() => {});
+    }
+    return;
+  }
+
   const url =
     opts?.url ?? (typeof window !== 'undefined' ? window.location.href : '');
   console.debug(`🔗 [Aether Device] Shared payload:`, title, text, url);
   if (typeof navigator !== 'undefined' && navigator.share) {
-    return navigator.share({title, text, url}).catch(() => {});
+    await navigator.share({title, text, url}).catch(() => {});
   }
-  return Promise.resolve();
 }
 
 /** An alert or confirm, as `Aether.dialog.present` takes it. */

@@ -590,6 +590,7 @@ impl CanonicalLayoutArtifacts {
             "rate_limit" => 1u16 << 12,
             "style_switch" => 1u16 << 13,
             "notifications" => 1u16 << 14,
+            "device" => 1u16 << 15,
             _ => return self.required_plugins.contains(plugin_name),
         };
         let mask = *self.render_cache.feature_mask.get_or_init(|| {
@@ -698,6 +699,31 @@ impl CanonicalLayoutArtifacts {
                 || js.contains("useNotifications")
             {
                 m |= 1u16 << 14;
+            }
+            // Device APIs (haptics, clipboard, share, alert/confirm dialogs,
+            // camera, file picker) — from typed commands/nodes or scripts.
+            let sb = self.route_scripts.sandbox_js.as_deref().unwrap_or("");
+            if self.required_plugins.contains("device")
+                || html.contains(ATTR_CAMERA)
+                || html.contains(CLASS_CAMERA_VIEWFINDER)
+                || [
+                    "Aether.share",
+                    "Aether?.share",
+                    "Aether.clipboard",
+                    "Aether?.clipboard",
+                    "Aether.haptics",
+                    "Aether?.haptics",
+                    "Aether.dialog",
+                    "Aether?.dialog",
+                    "Aether.camera",
+                    "Aether?.camera",
+                    "Aether.device",
+                    "Aether?.device",
+                ]
+                .iter()
+                .any(|tok| js.contains(tok) || sb.contains(tok))
+            {
+                m |= 1u16 << 15;
             }
             m
         });

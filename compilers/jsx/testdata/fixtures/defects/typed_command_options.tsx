@@ -116,7 +116,7 @@ export default function App() {
         }>
         button list
       </Button>
-      <Button id="files" onTap={() => Aether.share({title: 'T', files: []})}>
+      <Button id="files" onTap={() => Aether.share({title: 'T', files: endpoint as any})}>
         share files
       </Button>
       <Button

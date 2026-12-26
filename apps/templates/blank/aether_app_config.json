@@ -88,7 +88,7 @@
       "range_stream": true,
       "lazy_views": true,
       "gestures": "lazy",
-      "device": true,
+      "device": "lazy",
       "overlays": "lazy",
       "images": true,
       "offline": "lazy",

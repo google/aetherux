@@ -380,4 +380,49 @@ describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
     expect(freshFrame).not.toBeNull();
     expect(freshFrame).not.toBe(initialFrame);
   });
+
+  it('forwards sandbox SHARE RPC with untrusted allowedRpc and refuses SHARE after navigating to a trusted route', () => {
+    const {Aether} = page;
+    const own = frameWindow();
+    (page.window.navigator as any).userActivation = {isActive: true};
+    const calls: Array<{payload: unknown; untrustedRpc: unknown}> = [];
+    const origShare = Aether.share;
+    Aether.share = (payload: unknown, untrustedRpc?: unknown) => {
+      calls.push({payload, untrustedRpc});
+    };
+    try {
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'SHARE',
+          payload: {
+            title: 'From Sandbox',
+            files: [{filename: 'a.png', url: '/api/secret'}],
+          },
+        },
+        own,
+      );
+      expect(calls.length).toBe(1);
+      expect(Array.isArray(calls[0].untrustedRpc)).toBe(true);
+
+      // Once the host moves to a trusted route, a lingering sandbox iframe's
+      // SHARE RPC must be dropped rather than escalating into trusted share.
+      calls.length = 0;
+      Aether.isCurrentRouteTrusted = () => true;
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'SHARE',
+          payload: {
+            title: 'Escalation Attempt',
+            files: [{filename: 'a.png', url: '/api/secret'}],
+          },
+        },
+        own,
+      );
+      expect(calls.length).toBe(0);
+    } finally {
+      Aether.share = origShare;
+    }
+  });
 });

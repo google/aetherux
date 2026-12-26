@@ -3918,26 +3918,75 @@ private fun dispatchProtoCommand(
             sp.dialogTitle
           }
         val dialogTitle = rawDialogTitle.ifEmpty { "Share Link" }
-        val shareContent =
-          when {
-            url.isNotEmpty() && text.isNotEmpty() -> "$text\n$url"
-            url.isNotEmpty() -> url
-            else -> text
+        if (sp.filesList.isNotEmpty()) {
+          val resolvedFiles =
+            sp.filesList.map { f ->
+              val fname =
+                if (f.filenameExpr != null && f.filenameExpr.rawBytes.isNotEmpty()) {
+                  evaluateExprAst(f.filenameExpr, stateStore, engine, viewportState, rowScope)
+                } else {
+                  f.filename
+                }
+              val fmime =
+                if (f.mimeTypeExpr != null && f.mimeTypeExpr.rawBytes.isNotEmpty()) {
+                  evaluateExprAst(f.mimeTypeExpr, stateStore, engine, viewportState, rowScope)
+                } else {
+                  f.mimeType
+                }
+              val fdataStr =
+                if (f.dataExpr != null && f.dataExpr.rawBytes.isNotEmpty()) {
+                  evaluateExprAst(f.dataExpr, stateStore, engine, viewportState, rowScope)
+                } else {
+                  ""
+                }
+              val furl =
+                if (f.urlExpr != null && f.urlExpr.rawBytes.isNotEmpty()) {
+                  evaluateExprAst(f.urlExpr, stateStore, engine, viewportState, rowScope)
+                } else {
+                  f.url
+                }
+              ResolvedShareFileSpec(
+                filename = fname,
+                mimeType = fmime,
+                dataBytes = f.data,
+                dataString = fdataStr,
+                url = furl,
+              )
+            }
+          dispatchShareFiles(
+            context = context,
+            scope = scope,
+            title = rawTitle,
+            text = text,
+            url = url,
+            dialogTitle = rawDialogTitle.ifEmpty { "Share" },
+            specs = resolvedFiles,
+            trusted = isTrusted,
+            stateStore = stateStore,
+            viewportState = viewportState,
+          )
+        } else {
+          val shareContent =
+            when {
+              url.isNotEmpty() && text.isNotEmpty() -> "$text\n$url"
+              url.isNotEmpty() -> url
+              else -> text
+            }
+          if (shareContent.isNotEmpty()) {
+            try {
+              val intent =
+                Intent(Intent.ACTION_SEND).apply {
+                  type = "text/plain"
+                  putExtra(Intent.EXTRA_SUBJECT, title)
+                  putExtra(Intent.EXTRA_TEXT, shareContent)
+                }
+              val chooser =
+                Intent.createChooser(intent, dialogTitle).apply {
+                  flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+              context.startActivity(chooser)
+            } catch (_: Exception) {}
           }
-        if (shareContent.isNotEmpty()) {
-          try {
-            val intent =
-              Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, title)
-                putExtra(Intent.EXTRA_TEXT, shareContent)
-              }
-            val chooser =
-              Intent.createChooser(intent, dialogTitle).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-              }
-            context.startActivity(chooser)
-          } catch (_: Exception) {}
         }
       }
     }

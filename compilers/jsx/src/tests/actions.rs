@@ -457,8 +457,8 @@ fn test_jsx_native_actions_and_comprehensions() {
         "#;
     let pb_bytes = lower::compile_tsx_to_protobuf_with_profile(tsx, CompilerProfile::Permissive)
         .expect("Compilation failed");
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
 
     let root = screen.root();
     assert_eq!(root.id(), "app");
@@ -499,4 +499,210 @@ fn test_jsx_native_actions_and_comprehensions() {
     let clear_cmd = action_clear.commands().get(0).unwrap();
     assert_eq!(clear_cmd.r#type(), layout_rust_proto::CommandType::SetState);
     assert_eq!(clear_cmd.set_state_params().key(), "todos");
+}
+
+#[test]
+fn share_files_lower_static_and_dynamic_fields() {
+    let tsx = r#"
+        export default function App() {
+            const [imgUrl, setImgUrl] = useState('/api/gmail/attachment?id=7');
+            const [fileName, setFileName] = useState('photo.png');
+            const [b64, setB64] = useState('data:image/png;base64,iVBORw==');
+            return (
+                <Box id="root">
+                    <Button id="static_data" onTap={() => Aether.share({
+                        title: 'Chart',
+                        files: [
+                            { filename: 'chart.png', data: 'data:image/png;base64,iVBORw==' },
+                            { filename: 'note.txt', mimeType: 'text/plain', data: 'SGVsbG8=' },
+                            { filename: 'empty_mime.png', mimeType: '', data: 'data:image/png;base64,iVBORw==' },
+                        ],
+                    })} />
+                    <Button id="dyn_url" onTap={() => Aether.share({
+                        title: 'Inline Image',
+                        files: [{ filename: fileName, mimeType: 'image/png', url: imgUrl }],
+                    })} />
+                    <Button id="dyn_data" onTap={() => Aether.share({
+                        files: [{ filename: 'snap.png', mimeType: 'image/png', data: b64 }],
+                    })} />
+                    <Button id="uint8_script" onTap={() => Aether.share({
+                        files: [{ filename: 'a.bin', mimeType: 'application/octet-stream', data: new Uint8Array([1, 2, 3]) }],
+                    })} />
+                    <Text onTap={() => { setImgUrl(''); setFileName(''); setB64(''); }}>{imgUrl}</Text>
+                </Box>
+            );
+        }
+    "#;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let pb = compile_tsx_with_sink_and_profile(
+        tsx,
+        std::path::Path::new("share_files.tsx"),
+        &mut sink,
+        CompilerProfile::Parity,
+    )
+    .expect("compiles in parity profile");
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb).expect("parse");
+    let root = screen.root();
+    let cmd_of = |idx: usize| {
+        let child = root.children().get(idx).unwrap();
+        let action = child.actions().get(0)?;
+        if !action.script_payload().is_empty() {
+            return None;
+        }
+        action.commands().get(0)
+    };
+
+    let c0 = cmd_of(0).expect("static data files lower");
+    assert_eq!(c0.r#type(), layout_rust_proto::CommandType::Share);
+    let sp0 = c0.share_params();
+    assert_eq!(sp0.files().len(), 3);
+    let f0 = sp0.files().get(0).unwrap();
+    assert_eq!(f0.filename().to_str().unwrap(), "chart.png");
+    assert_eq!(f0.mime_type().to_str().unwrap(), "image/png");
+    assert_eq!(f0.data(), &[0x89, 0x50, 0x4e, 0x47]);
+    let f1 = sp0.files().get(1).unwrap();
+    assert_eq!(f1.filename().to_str().unwrap(), "note.txt");
+    assert_eq!(f1.mime_type().to_str().unwrap(), "text/plain");
+    assert_eq!(f1.data(), b"Hello");
+    let f2 = sp0.files().get(2).unwrap();
+    assert_eq!(f2.filename().to_str().unwrap(), "empty_mime.png");
+    assert_eq!(f2.mime_type().to_str().unwrap(), "image/png");
+    assert_eq!(f2.data(), &[0x89, 0x50, 0x4e, 0x47]);
+
+    let c1 = cmd_of(1).expect("dynamic url/filename lower");
+    let sp1 = c1.share_params();
+    assert_eq!(sp1.files().len(), 1);
+    let f_dyn = sp1.files().get(0).unwrap();
+    assert!(f_dyn.has_filename_expr());
+    assert_eq!(f_dyn.mime_type().to_str().unwrap(), "image/png");
+    assert!(f_dyn.has_url_expr());
+
+    let c2 = cmd_of(2).expect("dynamic data string lowers to data_expr");
+    let f_data = c2.share_params().files().get(0).unwrap();
+    assert!(f_data.has_data_expr());
+
+    // Non-scalar Uint8Array data emits AE2104 and falls back to the script tier.
+    assert!(cmd_of(3).is_none());
+    assert!(
+        sink.diagnostics().iter().any(|d| d.code == "AE2104"),
+        "expected AE2104 for Uint8Array fallback: {:?}",
+        sink.diagnostics()
+    );
+
+    // Unknown field on a ShareFile emits AE2105 (compile error).
+    let bad_tsx = r#"
+        export default function App() {
+            return (
+                <Button id="bad_field" onTap={() => Aether.share({
+                    files: [{ filename: 'a.png', mimeType: 'image/png', path: '/etc/passwd' } as any],
+                })} />
+            );
+        }
+    "#;
+    let mut bad_sink = aether_web_ssr::DiagnosticSink::new();
+    let res = compile_tsx_with_sink_and_profile(
+        bad_tsx,
+        std::path::Path::new("share_bad.tsx"),
+        &mut bad_sink,
+        CompilerProfile::Parity,
+    );
+    assert!(res.is_err(), "unknown ShareFile field must be an AE2105 error");
+    assert!(
+        bad_sink.diagnostics().iter().any(|d| {
+            d.code == "AE2105" && d.message.contains("`path` is not a field of a share file")
+        }),
+        "expected AE2105 for unknown share file field: {:?}",
+        bad_sink.diagnostics()
+    );
+
+    // Multi-byte UTF-8 invalid data string must emit AE2105 without panicking on slicing.
+    let utf8_tsx = r#"
+        export default function App() {
+            return (
+                <Button id="utf8_bad" onTap={() => Aether.share({
+                    files: [{ filename: 'a.txt', data: 'ééé' }],
+                })} />
+            );
+        }
+    "#;
+    let mut utf8_sink = aether_web_ssr::DiagnosticSink::new();
+    let utf8_res = compile_tsx_with_sink_and_profile(
+        utf8_tsx,
+        std::path::Path::new("share_utf8.tsx"),
+        &mut utf8_sink,
+        CompilerProfile::Parity,
+    );
+    assert!(utf8_res.is_err(), "invalid multi-byte base64 must emit AE2105");
+    assert!(
+        utf8_sink.diagnostics().iter().any(|d| d.code == "AE2105"),
+        "expected AE2105 for invalid multi-byte share data: {:?}",
+        utf8_sink.diagnostics()
+    );
+
+    // Derived state referenced only inside share file expressions must be retained and
+    // pre-mutation snapshotting must protect share file reads after state setters.
+    let mut chain = String::from("            const d0 = count + 1;\n");
+    for i in 1..=14 {
+        chain.push_str(&format!(
+            "            const d{i} = Math.max(0, d{prev} * 2 + 1);\n",
+            prev = i - 1
+        ));
+    }
+    let walker_tsx = format!(
+        "export default function App() {{\n\
+         \x20   const [count, setCount] = useState(1);\n\
+         \x20   const [base, setBase] = useState('report');\n\
+         {chain}\
+         \x20   return (\n\
+         \x20       <Box id=\"root\">\n\
+         \x20           <Button id=\"share_derived_and_snap\" onTap={{() => {{\n\
+         \x20               setCount(count + 1);\n\
+         \x20               setBase('next');\n\
+         \x20               Aether.share({{\n\
+         \x20                   files: [{{ filename: `r_${{d14}}.pdf`, mimeType: 'application/pdf', url: `/api/${{base}}` }}],\n\
+         \x20               }});\n\
+         \x20           }}}} />\n\
+         \x20       </Box>\n\
+         \x20   );\n\
+         }}\n"
+    );
+    let mut walker_sink = aether_web_ssr::DiagnosticSink::new();
+    let walker_pb = compile_tsx_with_sink_and_profile(
+        &walker_tsx,
+        std::path::Path::new("share_walkers.tsx"),
+        &mut walker_sink,
+        CompilerProfile::Parity,
+    )
+    .expect("compiles derived + snapshot share files");
+    let walker_screen = aether_web_ssr::parse_upb_screen_from_bytes(&walker_pb).expect("parse");
+    assert!(
+        !walker_screen.derived_bindings().is_empty(),
+        "derived binding referenced only in share file expression must be retained"
+    );
+    let btn = walker_screen.root().children().get(0).unwrap();
+    let action = btn.actions().get(0).unwrap();
+    assert!(action.script_payload().is_empty(), "should stay on typed command tier");
+    // Snapshot pass prepends `_ae_snap_*` SetState commands before mutations so `Share` sees the
+    // pre-mutation values of `base` and `d14`.
+    let snap_keys: Vec<String> = action
+        .commands()
+        .iter()
+        .filter(|c| c.r#type() == layout_rust_proto::CommandType::SetState)
+        .map(|c| c.set_state_params().key().to_str().unwrap_or("").to_owned())
+        .collect();
+    assert!(
+        snap_keys.iter().any(|k| k.starts_with("_ae_snap_base")),
+        "expected `_ae_snap_base*` before mutation in share files handler: {snap_keys:?}"
+    );
+    assert!(
+        snap_keys.iter().any(|k| k.starts_with("_ae_snap___ae_derived_cel_")),
+        "expected `_ae_snap___ae_derived_cel_*` before mutation in share files handler: {snap_keys:?}"
+    );
+    let has_share = action.commands().iter().any(|c| {
+        c.r#type() == layout_rust_proto::CommandType::Share
+            && c.share_params().files().len() == 1
+            && c.share_params().files().get(0).unwrap().has_filename_expr()
+            && c.share_params().files().get(0).unwrap().has_url_expr()
+    });
+    assert!(has_share, "expected Share command with filename_expr and url_expr");
 }

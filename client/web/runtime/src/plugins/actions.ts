@@ -512,6 +512,15 @@ export async function executeCommandChain(
   }
 }
 
+async function ensureDevicePlugin(): Promise<void> {
+  try {
+    const spec = 'aether/plugins/device';
+    await import(spec);
+  } catch {
+    // Import map unavailable or device plugin not configured.
+  }
+}
+
 export async function executeSingleCommand(
   cmd: any,
   depth: number = 0,
@@ -1377,7 +1386,31 @@ export async function executeSingleCommand(
               : expr
             : fallback) ?? '',
         );
-      const shareData = {
+      const rawFiles = Array.isArray(cmd.files) ? cmd.files : undefined;
+      const files = rawFiles?.map((f: any) => {
+        const entry: Record<string, unknown> = {
+          filename: evalShareStr(
+            f?.filename_expr ?? f?.filenameExpr,
+            f?.filename ?? f?.name ?? '',
+          ),
+          mimeType: evalShareStr(
+            f?.mime_type_expr ?? f?.mimeTypeExpr,
+            f?.mime_type ?? f?.mimeType ?? f?.type ?? '',
+          ),
+        };
+        if (f?.data_expr !== undefined || f?.dataExpr !== undefined) {
+          entry.data = evalShareStr(f.data_expr ?? f.dataExpr, '');
+        } else if (f?.data !== undefined) {
+          entry.data = f.data;
+        }
+        if (f?.url_expr !== undefined || f?.urlExpr !== undefined) {
+          entry.url = evalShareStr(f.url_expr ?? f.urlExpr, '');
+        } else if (f?.url !== undefined) {
+          entry.url = String(f.url);
+        }
+        return entry;
+      });
+      const shareData: Record<string, unknown> = {
         title: evalShareStr(cmd.title_expr ?? cmd.titleExpr, cmd.title ?? ''),
         text: evalShareStr(cmd.text_expr ?? cmd.textExpr, cmd.text ?? ''),
         url: evalShareStr(cmd.url_expr ?? cmd.urlExpr, cmd.url ?? ''),
@@ -1385,11 +1418,19 @@ export async function executeSingleCommand(
           cmd.dialog_title_expr ?? cmd.dialogTitleExpr,
           cmd.dialog_title ?? cmd.dialogTitle ?? '',
         ),
+        ...(files && files.length > 0 ? {files} : {}),
       };
-      if (typeof navigator !== 'undefined' && navigator.share) {
-        await navigator.share(shareData).catch(() => {});
-      } else if (win.Aether?.share) {
+      if (!win.Aether?.share && files && files.length > 0) {
+        await ensureDevicePlugin();
+      }
+      if (win.Aether?.share) {
         await win.Aether.share(shareData);
+      } else if (
+        typeof navigator !== 'undefined' &&
+        navigator.share &&
+        !(files && files.length > 0)
+      ) {
+        await navigator.share(shareData as ShareData).catch(() => {});
       }
       break;
     }
@@ -1484,6 +1525,9 @@ export async function executeSingleCommand(
         (Array.isArray(onSuccess) && onSuccess.length > 0);
       let result: any = undefined;
       try {
+        if (!win.Aether?.camera) {
+          await ensureDevicePlugin();
+        }
         if (action === 'scan_qr') {
           result = await win.Aether?.camera?.scanQrCode?.(cameraOpts);
         } else if (action === 'capture_photo') {
@@ -1774,6 +1818,9 @@ export async function executeSingleCommand(
         break;
       }
       if (cmd.buttons && Array.isArray(cmd.buttons) && cmd.buttons.length > 0) {
+        if (!win.Aether?.dialog?.show) {
+          await ensureDevicePlugin();
+        }
         if (win.Aether?.dialog?.show) {
           win.Aether.dialog.show(resolvedTitle, resolvedMessage, cmd.buttons);
         }
@@ -1782,6 +1829,9 @@ export async function executeSingleCommand(
       // `DialogParams` semantics: a confirm writes its answer, then the
       // button's list runs one level deeper; an untrusted route's dialog is a
       // notice that answers nothing (`present` resolves null).
+      if (typeof win.Aether?.dialog?.present !== 'function') {
+        await ensureDevicePlugin();
+      }
       const present = win.Aether?.dialog?.present;
       if (typeof present !== 'function') break;
       const ok = await present({
@@ -2556,6 +2606,20 @@ export function serverCommandCarriesExpr(raw: unknown): boolean {
       if (
         Array.isArray(fields) &&
         fields.some((f) => f && isSetExpr(field(f, 'value_expr')))
+      ) {
+        return true;
+      }
+    }
+  }
+  const shareFiles = field(cmd, 'share_params')?.files;
+  if (Array.isArray(shareFiles)) {
+    for (const sf of shareFiles) {
+      if (!sf || typeof sf !== 'object') continue;
+      if (
+        isSetExpr(field(sf, 'filename_expr')) ||
+        isSetExpr(field(sf, 'mime_type_expr')) ||
+        isSetExpr(field(sf, 'data_expr')) ||
+        isSetExpr(field(sf, 'url_expr'))
       ) {
         return true;
       }

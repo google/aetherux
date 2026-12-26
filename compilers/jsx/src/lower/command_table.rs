@@ -582,9 +582,10 @@ const DIALOG_OPTIONS: &str = "the options are `title`, `message`, `confirmLabel`
 const DIALOG_UNCARRIED: &[&str] =
     &["actions", "cancelable", "onClose", "userInterfaceStyle", "icon"];
 
-const SHARE_OPTIONS: &str = "the options are `title`, `text` (`message`), `url` and `dialogTitle`";
+const SHARE_OPTIONS: &str =
+    "the options are `title`, `text` (`message`), `url`, `dialogTitle` and `files`";
 
-const SHARE_UNCARRIED: &[&str] = &["files"];
+const SHARE_UNCARRIED: &[&str] = &[];
 
 const CAMERA_OPTIONS: &str =
     "the options are `targetStateKey`, `targetBinding`, `facing`, `quality` and `allowEditing`";
@@ -851,9 +852,8 @@ pub(super) static NAVIGATE: Options<NavigateParams> = Options {
     ],
 };
 
-/// `{ title, text | message, url, dialogTitle }` of a share sheet
-/// (`message` is React Native's name for the text). The Web Share API's
-/// `files` has no wire form.
+/// `{ title, text | message, url, dialogTitle, files }` of a share sheet
+/// (`message` is React Native's name for the text).
 #[rustfmt::skip]
 pub(super) static SHARE: Options<ShareParams> = Options {
     command: "share",
@@ -864,6 +864,7 @@ pub(super) static SHARE: Options<ShareParams> = Options {
         OptRow { names: &["text", "message"], field: "The share text", kind: TextOrExpr(|sp, text| sp.set_text(text), |sp, expr| sp.set_text_expr(expr)) },
         OptRow { names: &["url"], field: "The share URL", kind: TextOrExpr(|sp, url| sp.set_url(url), |sp, expr| sp.set_url_expr(expr)) },
         OptRow { names: &["dialogTitle", "dialog_title"], field: "The share dialog title", kind: TextOrExpr(|sp, title| sp.set_dialog_title(title), |sp, expr| sp.set_dialog_title_expr(expr)) },
+        OptRow { names: &["files"], field: "The share files", kind: Custom(super::dialog::share_files) },
     ],
 };
 

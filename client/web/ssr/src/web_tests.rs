@@ -1842,6 +1842,97 @@ fn test_notifications_policy_tag_and_trigger_rendering() {
     );
 }
 
+#[test]
+fn lazy_device_plugin_preloads_only_when_route_uses_device_apis() {
+    let mut head_cfg = WebHeadConfig::default();
+    head_cfg.plugins.insert(
+        "device".to_string(),
+        PluginDetails {
+            load: "lazy".to_string(),
+            hash: Some("dev12345".to_string()),
+            ..Default::default()
+        },
+    );
+
+    let reg = crate::css::FrozenAtomicRegistry::new(crate::css::CompilationMode::Production);
+    let mut plain_screen = layout_rust_proto::UIScreen::new();
+    let mut plain_root = layout_rust_proto::UINode::new();
+    plain_root.set_id("root");
+    plain_root.set_type(layout_rust_proto::NodeType::Stack);
+    plain_screen.set_root(plain_root);
+    let plain_artifacts = crate::html::entry::transcode_upb_screen_direct_with_parsed_state(
+        &plain_screen,
+        "/plain",
+        "/_aether/styles/aether.css",
+        "deadbeef",
+        None,
+        false,
+        &reg,
+        false,
+        &crate::lazy_scroll::SsrRenderOptions::default(),
+    )
+    .expect("plain screen compiles");
+    assert!(!plain_artifacts.has_feature("device"));
+    let (plain_c1, _) = render_page_chunks(&plain_artifacts, true, &head_cfg);
+    assert!(
+        plain_c1
+            .contains(r#""aether/plugins/device":"/_aether/scripts/plugins/device.dev12345.js""#),
+        "Importmap must map aether/plugins/device: {plain_c1}"
+    );
+    assert!(
+        !plain_c1.contains(
+            r#"<link rel="modulepreload" href="/_aether/scripts/plugins/device.dev12345.js">"#
+        ),
+        "Plain screen must not preload lazy device plugin: {plain_c1}"
+    );
+
+    let mut share_screen = layout_rust_proto::UIScreen::new();
+    let mut share_root = layout_rust_proto::UINode::new();
+    share_root.set_id("root");
+    share_root.set_type(layout_rust_proto::NodeType::Button);
+    let mut act = layout_rust_proto::Action::new();
+    act.set_trigger("onTap");
+    let mut cmd = layout_rust_proto::Command::new();
+    cmd.set_type(layout_rust_proto::CommandType::Share);
+    let mut sp = layout_rust_proto::ShareParams::new();
+    sp.set_title("Receipt");
+    let mut sf = layout_rust_proto::ShareFile::new();
+    sf.set_filename("receipt.pdf");
+    sf.set_url("/api/receipt");
+    sp.files_mut().push(sf);
+    cmd.set_share_params(sp);
+    act.commands_mut().push(cmd);
+    share_root.actions_mut().push(act);
+    share_screen.set_root(share_root);
+    let share_artifacts = crate::html::entry::transcode_upb_screen_direct_with_parsed_state(
+        &share_screen,
+        "/receipt",
+        "/_aether/styles/aether.css",
+        "deadbeef",
+        None,
+        false,
+        &reg,
+        false,
+        &crate::lazy_scroll::SsrRenderOptions::default(),
+    )
+    .expect("share screen compiles");
+    assert!(share_artifacts.has_feature("device"));
+    let (share_c1, _) = render_page_chunks(&share_artifacts, true, &head_cfg);
+    assert!(
+        share_c1.contains(
+            r#"<link rel="modulepreload" href="/_aether/scripts/plugins/device.dev12345.js">"#
+        ),
+        "Route with Share command must modulepreload lazy device plugin: {share_c1}"
+    );
+
+    // Untrusted sandbox script calling Aether.share must also trigger preload.
+    let mut sb_artifacts = plain_artifacts;
+    sb_artifacts.route_scripts.sandbox_js =
+        Some("function s_1(){ Aether.share({ title: 'x' }); }".to_string());
+    sb_artifacts.render_cache = Default::default();
+    assert!(sb_artifacts.has_feature("device"));
+}
+
 /// Renders `artifacts` as a full page (`standalone`) or an embedded fragment with `head_cfg`,
 /// returning (head chunk, body chunk).
 fn render_page_chunks(

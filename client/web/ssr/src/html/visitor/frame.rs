@@ -1118,6 +1118,9 @@ impl<'a> SinglePassVisitor<'a> {
             if act.commands().iter().any(|c| command_uses_web_grpc(&c)) {
                 self.required_plugins.insert("grpc".to_string());
             }
+            if act.commands().iter().any(|c| command_uses_device(&c)) {
+                self.required_plugins.insert("device".to_string());
+            }
             if self.scope_context.is_none() {
                 for cmd in act.commands().iter() {
                     if cmd.r#type() == layout_rust_proto::CommandType::Camera {

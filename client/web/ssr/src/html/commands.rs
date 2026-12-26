@@ -158,6 +158,79 @@ pub(in crate::html) fn command_uses_notifications(
     }
 }
 
+/// Whether `cmd` (or any command nested in it) uses a device API handled by the
+/// lazy `device` plugin (haptics, clipboard, share, camera, or alert/confirm/button
+/// dialogs). Pure node-targeted `<Dialog>` open/close uses `overlays`, not `device`.
+pub(in crate::html) fn command_uses_device(cmd: &layout_rust_proto::CommandView<'_>) -> bool {
+    use layout_rust_proto::CommandType;
+    match cmd.r#type() {
+        CommandType::Haptic | CommandType::Clipboard | CommandType::Share | CommandType::Camera => {
+            true
+        }
+        CommandType::Dialog => {
+            let p = cmd.dialog_params();
+            let tid = p.target_node_id().to_str().unwrap_or("");
+            let uses_device_dialog = tid.is_empty()
+                && (!p.title().is_empty()
+                    || !p.message().is_empty()
+                    || p.has_title_expr()
+                    || p.has_message_expr()
+                    || matches!(
+                        p.dialog_type(),
+                        layout_rust_proto::dialog_params::DialogType::Alert
+                            | layout_rust_proto::dialog_params::DialogType::Confirm
+                    ));
+            uses_device_dialog
+                || p.on_confirm().iter().any(|c| command_uses_device(&c))
+                || p.on_cancel().iter().any(|c| command_uses_device(&c))
+        }
+        CommandType::ServerAction => {
+            let p = cmd.server_action_params();
+            p.on_success().iter().any(|c| command_uses_device(&c))
+                || p.on_error().iter().any(|c| command_uses_device(&c))
+        }
+        CommandType::Delayed => {
+            let p = cmd.delayed_command_params();
+            p.has_command() && command_uses_device(&p.command())
+        }
+        CommandType::Parallel => {
+            let p = cmd.parallel_command_params();
+            p.commands().iter().any(|c| command_uses_device(&c))
+                || p.on_success().iter().any(|c| command_uses_device(&c))
+                || p.on_error().iter().any(|c| command_uses_device(&c))
+        }
+        CommandType::FetchResource => {
+            let p = cmd.fetch_resource_params();
+            p.on_success().iter().any(|c| command_uses_device(&c))
+                || p.on_error().iter().any(|c| command_uses_device(&c))
+        }
+        CommandType::Batch => cmd.batch_params().commands().iter().any(|c| command_uses_device(&c)),
+        CommandType::Conditional => {
+            let p = cmd.conditional_params();
+            p.then_commands().iter().any(|c| command_uses_device(&c))
+                || p.else_commands().iter().any(|c| command_uses_device(&c))
+        }
+        CommandType::SetTimer => {
+            cmd.set_timer_params().commands().iter().any(|c| command_uses_device(&c))
+        }
+        CommandType::ForEach => {
+            cmd.for_each_params().commands().iter().any(|c| command_uses_device(&c))
+        }
+        CommandType::Let => cmd.let_params().commands().iter().any(|c| command_uses_device(&c)),
+        CommandType::Auth => {
+            let p = cmd.auth_params();
+            p.on_success().iter().any(|c| command_uses_device(&c))
+                || p.on_error().iter().any(|c| command_uses_device(&c))
+        }
+        CommandType::Notifications => {
+            let p = cmd.notifications_params();
+            p.on_success().iter().any(|c| command_uses_device(&c))
+                || p.on_error().iter().any(|c| command_uses_device(&c))
+        }
+        _ => false,
+    }
+}
+
 /// An ALERT or CONFIRM through the runtime's `Aether.dialog.present`
 /// (client/web/runtime/src/plugins/device.ts), which shows the labelled
 /// dialog and resolves the answer -- or, on an untrusted route, shows the
@@ -1455,13 +1528,66 @@ pub(in crate::html) fn extract_single_command_js_inner(
         } else {
             crate::js::quote(p.dialog_title().to_str().unwrap_or(""))
         };
-        Some(format!(
-            "((window.Aether?.isCurrentRouteTrusted?.() || (navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true)) && navigator.share?.({{ title: {}, text: {}, url: {}, dialogTitle: {} }}))",
-            title_js,
-            text_js,
-            url_js,
-            dialog_title_js
-        ))
+        if p.files().is_empty() {
+            Some(format!(
+                "((window.Aether?.isCurrentRouteTrusted?.() || (navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true)) && navigator.share?.({{ title: {}, text: {}, url: {}, dialogTitle: {} }}))",
+                title_js,
+                text_js,
+                url_js,
+                dialog_title_js
+            ))
+        } else {
+            let mut files_js = Vec::with_capacity(p.files().len());
+            for f in p.files().iter() {
+                let fn_js = if f.has_filename_expr() {
+                    format!(
+                        "String(({}) ?? '')",
+                        crate::expr::proto_ast_to_js_body(&f.filename_expr())
+                    )
+                } else {
+                    crate::js::quote(f.filename().to_str().unwrap_or(""))
+                };
+                let mime_js = if f.has_mime_type_expr() {
+                    format!(
+                        "String(({}) ?? '')",
+                        crate::expr::proto_ast_to_js_body(&f.mime_type_expr())
+                    )
+                } else {
+                    crate::js::quote(f.mime_type().to_str().unwrap_or(""))
+                };
+                let mut fields = vec![format!("filename: {fn_js}"), format!("mimeType: {mime_js}")];
+                if f.has_data_expr() {
+                    fields.push(format!(
+                        "data: String(({}) ?? '')",
+                        crate::expr::proto_ast_to_js_body(&f.data_expr())
+                    ));
+                } else if !f.data().is_empty() {
+                    fields.push(format!("data: {}", crate::js::quote(&base64_standard(f.data()))));
+                }
+                if f.has_url_expr() {
+                    fields.push(format!(
+                        "url: String(({}) ?? '')",
+                        crate::expr::proto_ast_to_js_body(&f.url_expr())
+                    ));
+                } else if !f.url().is_empty() {
+                    fields
+                        .push(format!("url: {}", crate::js::quote(f.url().to_str().unwrap_or(""))));
+                }
+                files_js.push(format!("{{ {} }}", fields.join(", ")));
+            }
+            Some(format!(
+                "((window.Aether?.isCurrentRouteTrusted?.() || (navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true)) && (window.Aether?.share ? window.Aether.share({{ title: {}, text: {}, url: {}, dialogTitle: {}, files: [{}] }}) : navigator.share?.({{ title: {}, text: {}, url: {}, dialogTitle: {} }})))",
+                title_js,
+                text_js,
+                url_js,
+                dialog_title_js,
+                files_js.join(", "),
+                title_js,
+                text_js,
+                url_js,
+                dialog_title_js
+            ))
+        }
     } else if t == layout_rust_proto::CommandType::Camera {
         let p = cmd.camera_params();
         let method = match p.action() {

@@ -626,6 +626,19 @@ pub(crate) fn command_only_reads_local_path(
         {
             return false;
         }
+        for f in p.files().iter() {
+            if (f.has_filename_expr()
+                && !expr_only_reads_local_path(f.filename_expr(), item_var, expected_local))
+                || (f.has_mime_type_expr()
+                    && !expr_only_reads_local_path(f.mime_type_expr(), item_var, expected_local))
+                || (f.has_data_expr()
+                    && !expr_only_reads_local_path(f.data_expr(), item_var, expected_local))
+                || (f.has_url_expr()
+                    && !expr_only_reads_local_path(f.url_expr(), item_var, expected_local))
+            {
+                return false;
+            }
+        }
     }
     if cmd.has_set_locale_params() && cmd.set_locale_params().has_locale_expr() {
         if !expr_only_reads_local_path(

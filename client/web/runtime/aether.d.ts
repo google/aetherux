@@ -1419,8 +1419,25 @@ declare module 'aether' {
     readText(): Promise<string>;
   }
 
+  export interface ShareFile {
+    filename: string;
+    mimeType?: string;
+    /** Base64 string, `data:` URL, or raw bytes for in-memory content. */
+    data?: string | Uint8Array | ArrayBuffer;
+    /** Fetchable app-relative or remote URL. */
+    url?: string;
+  }
+
+  export interface ShareOptions {
+    title?: string;
+    text?: string;
+    url?: string;
+    dialogTitle?: string;
+    files?: ShareFile[];
+  }
+
   export interface ShareAPI {
-    (opts: {title?: string; text?: string; url?: string}): Promise<void>;
+    (opts: ShareOptions): Promise<void>;
   }
 
   /** One button of `dialog.show`: its label and what it runs. */

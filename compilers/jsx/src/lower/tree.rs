@@ -1118,6 +1118,23 @@ impl<'a> Lowerer<'a> {
             if p.has_dialog_title_expr() {
                 Self::observe_expr_words(&p.dialog_title_expr(), out);
             }
+            for sf in p.files() {
+                Self::add_ident_words(sf.filename().to_str().unwrap_or(""), out);
+                Self::add_ident_words(sf.mime_type().to_str().unwrap_or(""), out);
+                Self::add_ident_words(sf.url().to_str().unwrap_or(""), out);
+                if sf.has_filename_expr() {
+                    Self::observe_expr_words(&sf.filename_expr(), out);
+                }
+                if sf.has_mime_type_expr() {
+                    Self::observe_expr_words(&sf.mime_type_expr(), out);
+                }
+                if sf.has_data_expr() {
+                    Self::observe_expr_words(&sf.data_expr(), out);
+                }
+                if sf.has_url_expr() {
+                    Self::observe_expr_words(&sf.url_expr(), out);
+                }
+            }
         }
         if cmd.has_set_metadata_params() {
             let p = cmd.set_metadata_params();

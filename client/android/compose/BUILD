@@ -79,6 +79,7 @@ filegroup(
         "sdk/build.gradle.kts",
         "sdk/src/main/AndroidManifest.xml",
         "sdk/src/main/baseline-prof.txt",
+        "sdk/src/main/res/xml/aether_share_paths.xml",
         "test/AndroidManifest.xml",
         "test/AppFunctionsAndroidManifest.xml",
         "test/appfunctions_manifest.json",
@@ -129,8 +130,11 @@ android_library(
     # with the AndroidX/Compose AAR profiles, into assets/dexopt/baseline.prof; Gradle picks up the
     # same file as src/main/baseline-prof.txt.
     baseline_profiles = ["sdk/src/main/baseline-prof.txt"],
+    custom_package = "com.google.aetherux.render",
+    exports_manifest = True,
     manifest = "sdk/src/main/AndroidManifest.xml",
     proguard_specs = ["proguard-rules.pro"],
+    resource_files = glob(["sdk/src/main/res/**"]),
     deps = [
         # ActivityResultContracts, for ActivityResultFilePickerAdapter. Reachable transitively via
         # activity/compose, but named directly because strict deps will not accept that.

@@ -139,7 +139,16 @@ fn command_carries_expr(cmd: lp::CommandView<'_>) -> bool {
     }
     if cmd.has_share_params() {
         let p = cmd.share_params();
-        if p.has_title_expr() || p.has_text_expr() || p.has_url_expr() || p.has_dialog_title_expr()
+        if p.has_title_expr()
+            || p.has_text_expr()
+            || p.has_url_expr()
+            || p.has_dialog_title_expr()
+            || p.files().iter().any(|f| {
+                f.has_filename_expr()
+                    || f.has_mime_type_expr()
+                    || f.has_data_expr()
+                    || f.has_url_expr()
+            })
         {
             return true;
         }
@@ -255,6 +264,30 @@ mod tests {
         let mut dynamic = set_state("k");
         dynamic.set_state_params_mut().set_value_expr(ident("count"));
         assert!(!is_fixed_value_command(dynamic.as_view()));
+
+        let mut share = lp::Command::new();
+        share.set_type(lp::CommandType::Share);
+        let mut sp = lp::ShareParams::new();
+        let mut sf = lp::ShareFile::new();
+        sf.set_filename("report.pdf");
+        sf.set_mime_type("application/pdf");
+        sf.set_data(b"%PDF-1.4".to_vec());
+        sp.files_mut().push(sf);
+        share.set_share_params(sp);
+        assert!(is_fixed_value_command(share.as_view()), "static share file is a fixed value");
+
+        let mut share_dyn = lp::Command::new();
+        share_dyn.set_type(lp::CommandType::Share);
+        let mut sp_dyn = lp::ShareParams::new();
+        let mut sf_dyn = lp::ShareFile::new();
+        sf_dyn.set_filename("img.png");
+        sf_dyn.set_url_expr(ident("attachmentUrl"));
+        sp_dyn.files_mut().push(sf_dyn);
+        share_dyn.set_share_params(sp_dyn);
+        assert!(
+            !is_fixed_value_command(share_dyn.as_view()),
+            "share file with url_expr is not a fixed value"
+        );
     }
 
     #[test]

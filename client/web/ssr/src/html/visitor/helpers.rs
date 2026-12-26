@@ -686,6 +686,9 @@ impl<'a> SinglePassVisitor<'a> {
             if act.commands().iter().any(|c| command_uses_notifications(&c)) {
                 self.required_plugins.insert("notifications".to_string());
             }
+            if act.commands().iter().any(|c| command_uses_device(&c)) {
+                self.required_plugins.insert("device".to_string());
+            }
             let Some(m) = manifest_action(&act, self.is_trusted) else {
                 continue;
             };

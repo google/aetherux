@@ -1355,8 +1355,13 @@ the live `StateStore` with the action's `row_scope` and `$event` in scope:
 - **`DialogParams.{message_expr, title_expr}`,
   `ToggleClassParams.class_name_expr`, `SetMetadataParams.title_expr`,
   `ClipboardParams.text_expr`,
-  `ShareParams.{title_expr, text_expr, url_expr, dialog_title_expr}`.**
-  Evaluated to strings at dispatch.
+  `ShareParams.{title_expr, text_expr, url_expr, dialog_title_expr}`, and
+  `ShareFile.{filename_expr, mime_type_expr, data_expr, url_expr}`.**
+  Evaluated to strings at dispatch. `ShareParams.files` materializes raw bytes,
+  base64/`data:` payloads, or fetched URLs (subject to route trust,
+  `allowedRpc` / `connectDomains`, HTTPS, size, and basename-sanitization
+  guardrails; `file://` and `content://` URLs are rejected) for the system
+  share sheet on Web, Android, iOS, and Flutter.
 
 ## 22. Authentication
 

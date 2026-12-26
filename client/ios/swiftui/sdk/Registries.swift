@@ -1578,11 +1578,28 @@ enum CanvasPresenter {
     }
   #endif
 
+  /// Test seam: intercepts `presentShareSheet` in headless unit tests so tests can inspect
+  /// materialized items, filenames, and bytes without requiring a live `UIWindowScene`.
+  nonisolated(unsafe) internal static var shareSheetTestHandler:
+    ((_ items: [Any], _ subject: String, _ dialogTitle: String) -> Void)? = nil
+
   /// Builds and presents a share sheet.
-  nonisolated static func presentShareSheet(items: [Any], subject: String, dialogTitle: String) {
+  nonisolated static func presentShareSheet(
+    items: [Any], subject: String, dialogTitle: String, cleanupDirectory: URL? = nil
+  ) {
     nonisolated(unsafe) let transferredItems = items
     onMainActor {
+      if let handler = shareSheetTestHandler {
+        handler(transferredItems, subject, dialogTitle)
+        return
+      }
       #if canImport(UIKit)
+        guard let presenter = topViewController() else {
+          if let dir = cleanupDirectory {
+            try? FileManager.default.removeItem(at: dir)
+          }
+          return
+        }
         var activityItems = transferredItems
         if !subject.isEmpty {
           activityItems.append(ShareSubjectItemSource(subject: subject))
@@ -1592,12 +1609,22 @@ enum CanvasPresenter {
         if !dialogTitle.isEmpty {
           activityVC.title = dialogTitle
         }
-        topViewController()?.present(activityVC, animated: true)
+        if let dir = cleanupDirectory {
+          activityVC.completionWithItemsHandler = { _, _, _, _ in
+            try? FileManager.default.removeItem(at: dir)
+          }
+        }
+        presenter.present(activityVC, animated: true)
       #elseif canImport(AppKit)
         guard
           let window = NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first,
           let contentView = window.contentView
-        else { return }
+        else {
+          if let dir = cleanupDirectory {
+            try? FileManager.default.removeItem(at: dir)
+          }
+          return
+        }
         let picker = NSSharingServicePicker(items: transferredItems)
         picker.show(relativeTo: contentView.bounds, of: contentView, preferredEdge: .minY)
       #endif
@@ -1606,6 +1633,44 @@ enum CanvasPresenter {
 }
 
 #if canImport(UIKit)
+  /// Wraps a raster image file for `UIActivityViewController`: advertising `UIImage` as the
+  /// placeholder guarantees the system "Save Image" action appears, while AirDrop / Mail / Files
+  /// receive the materialized file `URL` to preserve filename and lossless bytes.
+  final class ShareImageItemSource: NSObject, UIActivityItemSource, @unchecked Sendable {
+    let image: UIImage
+    let fileURL: URL
+    let filename: String
+
+    init(image: UIImage, fileURL: URL, filename: String) {
+      self.image = image
+      self.fileURL = fileURL
+      self.filename = filename
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController)
+      -> Any
+    {
+      image
+    }
+
+    func activityViewController(
+      _ activityViewController: UIActivityViewController,
+      itemForActivityType activityType: UIActivity.ActivityType?
+    ) -> Any? {
+      if activityType == .saveToCameraRoll {
+        return image
+      }
+      return fileURL
+    }
+
+    func activityViewController(
+      _ activityViewController: UIActivityViewController,
+      subjectForActivityType activityType: UIActivity.ActivityType?
+    ) -> String {
+      filename
+    }
+  }
+
   /// Supplies the share sheet subject line without contributing a visible item.
   final class ShareSubjectItemSource: NSObject, UIActivityItemSource {
     private let subject: String

@@ -26,6 +26,7 @@ import {
   appAssetUrl,
   hasTransientUserActivation,
   isRpcAllowed,
+  isRuntimeRouteTrusted,
   navigateSafe,
   registerPlugin,
 } from './common';
@@ -108,7 +109,7 @@ interface HostWindow {
     navigate?: (target: string, options?: {replace?: boolean}) => void;
     haptics?: (type: string) => void;
     clipboard?: {writeText?: (text: string) => void};
-    share?: (payload: Record<string, unknown>) => void;
+    share?: (payload: Record<string, unknown>, untrustedRpc?: string[]) => void;
     dialog?: {show?: (title: string, message: string) => void};
     i18n?: {changeLanguage?: (lng?: string) => Promise<void>};
     ref?: (id: string) => {current?: Record<string, unknown>} | undefined;
@@ -482,7 +483,14 @@ export class IframeSandbox {
               A?.clipboard?.writeText?.(p.text);
             }
           } else if (p && typeof p === 'object') {
-            A?.share?.(p as Record<string, unknown>);
+            if (isRuntimeRouteTrusted()) break;
+            const sys = win?.[AE.ID_SYSTEM] as
+              | {allowed_rpc?: string[]}
+              | undefined;
+            A?.share?.(
+              p as Record<string, unknown>,
+              this.allowedRpc ?? A?.allowedRpc ?? sys?.allowed_rpc ?? [],
+            );
           }
           break;
         case 'DIALOG_SHOW':

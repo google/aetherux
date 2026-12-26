@@ -683,6 +683,15 @@ def normalize_ui_screen(screen: Any, dialect: str) -> Any:
           cel(cmd.share_params.url_expr)
         if cmd.share_params.HasField("dialog_title_expr"):
           cel(cmd.share_params.dialog_title_expr)
+        for sf in cmd.share_params.files:
+          if sf.HasField("filename_expr"):
+            cel(sf.filename_expr)
+          if sf.HasField("mime_type_expr"):
+            cel(sf.mime_type_expr)
+          if sf.HasField("data_expr"):
+            cel(sf.data_expr)
+          if sf.HasField("url_expr"):
+            cel(sf.url_expr)
       elif which == "serialize_form_params":
         cmd.serialize_form_params.form_node_id = _remap_id(
             cmd.serialize_form_params.form_node_id

@@ -1171,6 +1171,49 @@ private func legacyPluginRequest(
     if let text = params["text"] as? String { req.text = text }
     if let url = params["url"] as? String { req.url = url }
     if let dialogTitle = params["dialogTitle"] as? String { req.dialogTitle = dialogTitle }
+    if let rawFiles = params["files"] as? [[String: Any]] {
+      var totalBytes = 0
+      for entry in rawFiles.prefix(shareMaxFilesTrusted) {
+        let remaining = shareMaxBytesTrusted - totalBytes
+        if remaining <= 0 { break }
+        var sf = ClientShareFile()
+        if let name = entry["filename"] as? String, !name.isEmpty {
+          sf.filename = name
+        } else if let name = entry["name"] as? String {
+          sf.filename = name
+        }
+        if let mime = entry["mimeType"] as? String, !mime.isEmpty {
+          sf.mimeType = mime
+        } else if let mime = entry["mime_type"] as? String, !mime.isEmpty {
+          sf.mimeType = mime
+        } else if let mime = entry["type"] as? String {
+          sf.mimeType = mime
+        }
+        if let fileUrl = entry["url"] as? String {
+          sf.url = fileUrl
+        }
+        var hadInlineData = false
+        if let dataStr = entry["data"] as? String, !dataStr.isEmpty {
+          hadInlineData = true
+          if let (decoded, inferredMime) = decodeShareDataString(dataStr, maxBytes: remaining) {
+            sf.data = decoded
+            totalBytes += decoded.count
+            if sf.mimeType.isEmpty, let inferred = inferredMime {
+              sf.mimeType = inferred
+            }
+          }
+        } else if let nums = entry["data"] as? [NSNumber] {
+          hadInlineData = true
+          if nums.count <= remaining {
+            let bytes = Data(nums.map { UInt8(truncating: $0) })
+            sf.data = bytes
+            totalBytes += bytes.count
+          }
+        }
+        if hadInlineData && sf.data.isEmpty && sf.url.isEmpty { continue }
+        req.files.append(sf)
+      }
+    }
     return .request(.share(req))
 
   case "focus":

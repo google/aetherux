@@ -273,6 +273,17 @@ pub fn write_clipboard_params(buf: &mut Vec<u8>, p: lp::ClipboardParamsView<'_>)
     write_str(buf, p.error_state_key().as_bytes());
 }
 
+pub fn write_share_file(buf: &mut Vec<u8>, f: lp::ShareFileView<'_>) {
+    write_str(buf, f.filename().as_bytes());
+    write_str(buf, f.mime_type().as_bytes());
+    write_bytes(buf, f.data());
+    write_str(buf, f.url().as_bytes());
+    write_nullable_expr(buf, f.has_filename_expr(), f.filename_expr());
+    write_nullable_expr(buf, f.has_mime_type_expr(), f.mime_type_expr());
+    write_nullable_expr(buf, f.has_data_expr(), f.data_expr());
+    write_nullable_expr(buf, f.has_url_expr(), f.url_expr());
+}
+
 pub fn write_share_params(buf: &mut Vec<u8>, p: lp::ShareParamsView<'_>) {
     write_str(buf, p.title().as_bytes());
     write_str(buf, p.text().as_bytes());
@@ -282,6 +293,11 @@ pub fn write_share_params(buf: &mut Vec<u8>, p: lp::ShareParamsView<'_>) {
     write_nullable_expr(buf, p.has_text_expr(), p.text_expr());
     write_nullable_expr(buf, p.has_url_expr(), p.url_expr());
     write_nullable_expr(buf, p.has_dialog_title_expr(), p.dialog_title_expr());
+    let files = p.files();
+    write_i32(buf, files.len() as i32);
+    for f in files.iter() {
+        write_share_file(buf, f);
+    }
 }
 
 pub fn write_camera_params(buf: &mut Vec<u8>, p: lp::CameraParamsView<'_>) {

@@ -1944,6 +1944,17 @@ message ClipboardParams {
   string error_state_key = 8;
 }
 
+message ShareFile {
+  string filename = 1;
+  string mime_type = 2;
+  bytes data = 3;
+  string url = 4;
+  google.api.expr.v1alpha1.Expr filename_expr = 5;
+  google.api.expr.v1alpha1.Expr mime_type_expr = 6;
+  google.api.expr.v1alpha1.Expr data_expr = 7;
+  google.api.expr.v1alpha1.Expr url_expr = 8;
+}
+
 message ShareParams {
   string title = 1;
   string text = 2;
@@ -1953,6 +1964,7 @@ message ShareParams {
   google.api.expr.v1alpha1.Expr text_expr = 6;
   google.api.expr.v1alpha1.Expr url_expr = 7;
   google.api.expr.v1alpha1.Expr dialog_title_expr = 8;
+  repeated ShareFile files = 9;
 }
 
 message CameraParams {

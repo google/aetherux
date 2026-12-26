@@ -758,6 +758,42 @@ data class ClientClipboardParams(
     get() = onErrorList.size
 }
 
+data class ClientShareFile(
+  val filename: String = "",
+  val mimeType: String = "",
+  val data: ByteArray = ByteArray(0),
+  val url: String = "",
+  val filenameExpr: ClientExpr? = null,
+  val mimeTypeExpr: ClientExpr? = null,
+  val dataExpr: ClientExpr? = null,
+  val urlExpr: ClientExpr? = null,
+) {
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is ClientShareFile) return false
+    return filename == other.filename &&
+      mimeType == other.mimeType &&
+      data.contentEquals(other.data) &&
+      url == other.url &&
+      filenameExpr == other.filenameExpr &&
+      mimeTypeExpr == other.mimeTypeExpr &&
+      dataExpr == other.dataExpr &&
+      urlExpr == other.urlExpr
+  }
+
+  override fun hashCode(): Int {
+    var result = filename.hashCode()
+    result = 31 * result + mimeType.hashCode()
+    result = 31 * result + data.contentHashCode()
+    result = 31 * result + url.hashCode()
+    result = 31 * result + (filenameExpr?.hashCode() ?: 0)
+    result = 31 * result + (mimeTypeExpr?.hashCode() ?: 0)
+    result = 31 * result + (dataExpr?.hashCode() ?: 0)
+    result = 31 * result + (urlExpr?.hashCode() ?: 0)
+    return result
+  }
+}
+
 data class ClientShareParams(
   val title: String = "",
   val text: String = "",
@@ -767,6 +803,7 @@ data class ClientShareParams(
   val textExpr: ClientExpr? = null,
   val urlExpr: ClientExpr? = null,
   val dialogTitleExpr: ClientExpr? = null,
+  val filesList: List<ClientShareFile> = emptyList(),
 )
 
 data class ClientCameraParams(
@@ -2291,16 +2328,40 @@ internal object ClientProtocolDecoder {
     )
   }
 
-  fun readShareParams(c: UpbBinaryCursor): ClientShareParams {
-    return ClientShareParams(
-      title = c.readString(),
-      text = c.readString(),
+  fun readShareFile(c: UpbBinaryCursor): ClientShareFile {
+    return ClientShareFile(
+      filename = c.readString(),
+      mimeType = c.readString(),
+      data = c.readBytes(),
       url = c.readString(),
-      dialogTitle = c.readString(),
-      titleExpr = readNullableExpr(c),
-      textExpr = readNullableExpr(c),
+      filenameExpr = readNullableExpr(c),
+      mimeTypeExpr = readNullableExpr(c),
+      dataExpr = readNullableExpr(c),
       urlExpr = readNullableExpr(c),
-      dialogTitleExpr = readNullableExpr(c),
+    )
+  }
+
+  fun readShareParams(c: UpbBinaryCursor): ClientShareParams {
+    val title = c.readString()
+    val text = c.readString()
+    val url = c.readString()
+    val dialogTitle = c.readString()
+    val titleExpr = readNullableExpr(c)
+    val textExpr = readNullableExpr(c)
+    val urlExpr = readNullableExpr(c)
+    val dialogTitleExpr = readNullableExpr(c)
+    val fileCount = c.readInt().coerceAtLeast(0)
+    val files = if (fileCount == 0) emptyList() else List(fileCount) { readShareFile(c) }
+    return ClientShareParams(
+      title = title,
+      text = text,
+      url = url,
+      dialogTitle = dialogTitle,
+      titleExpr = titleExpr,
+      textExpr = textExpr,
+      urlExpr = urlExpr,
+      dialogTitleExpr = dialogTitleExpr,
+      filesList = files,
     )
   }
 

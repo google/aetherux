@@ -159,6 +159,149 @@ pub(crate) fn obj_f64(
 }
 
 #[cfg(feature = "boa_scripting")]
+const MAX_SHARE_FILES_TRUSTED: usize = 16;
+#[cfg(feature = "boa_scripting")]
+const MAX_SHARE_FILES_UNTRUSTED: usize = 4;
+#[cfg(feature = "boa_scripting")]
+const MAX_SHARE_BYTES_TRUSTED: usize = 8 * 1024 * 1024;
+#[cfg(feature = "boa_scripting")]
+const MAX_SHARE_BYTES_UNTRUSTED: usize = 4 * 1024 * 1024;
+
+#[cfg(feature = "boa_scripting")]
+fn percent_decode_bytes(input: &str) -> Vec<u8> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = |b: u8| -> Option<u8> {
+                match b {
+                    b'0'..=b'9' => Some(b - b'0'),
+                    b'a'..=b'f' => Some(b - b'a' + 10),
+                    b'A'..=b'F' => Some(b - b'A' + 10),
+                    _ => None,
+                }
+            };
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Decodes a `data:` URL or raw base64 string into `(bytes, inferred_mime)`.
+#[cfg(feature = "boa_scripting")]
+fn decode_share_data_string(raw: &str, max_bytes: usize) -> JsResult<(Vec<u8>, Option<String>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok((Vec::new(), None));
+    }
+    if trimmed.len() > max_bytes.saturating_mul(2).saturating_add(256) {
+        return Err(JsNativeError::range()
+            .with_message(format!("share file data exceeds maximum size of {max_bytes} bytes"))
+            .into());
+    }
+    let (inferred_mime, decoded) = if trimmed.as_bytes().len() >= 5
+        && trimmed.as_bytes()[..5].eq_ignore_ascii_case(b"data:")
+    {
+        let Some(comma) = trimmed.find(',') else {
+            return Err(JsNativeError::typ()
+                .with_message("share file data URL is missing ',' separator")
+                .into());
+        };
+        let meta = &trimmed[5..comma];
+        let payload = &trimmed[comma + 1..];
+        let mut is_base64 = false;
+        let mut mime: Option<String> = None;
+        for (idx, part) in meta.split(';').enumerate() {
+            let p = part.trim();
+            if idx == 0 && !p.is_empty() && p.contains('/') {
+                mime = Some(p.to_string());
+            } else if p.eq_ignore_ascii_case("base64") {
+                is_base64 = true;
+            }
+        }
+        let bytes = if is_base64 {
+            crate::entity_arena::base64_decode(payload).map_err(|e| {
+                JsNativeError::typ().with_message(format!("invalid share file base64: {e}"))
+            })?
+        } else {
+            percent_decode_bytes(payload)
+        };
+        (mime, bytes)
+    } else {
+        let bytes = crate::entity_arena::base64_decode(trimmed).map_err(|e| {
+            JsNativeError::typ().with_message(format!("invalid share file base64: {e}"))
+        })?;
+        (None, bytes)
+    };
+    if decoded.len() > max_bytes {
+        return Err(JsNativeError::range()
+            .with_message(format!("share file data exceeds maximum size of {max_bytes} bytes"))
+            .into());
+    }
+    Ok((decoded, inferred_mime))
+}
+
+/// Extracts binary bytes from a JS `Uint8Array` / `TypedArray` / `ArrayBuffer` or base64/`data:` string.
+#[cfg(feature = "boa_scripting")]
+fn extract_share_file_data(
+    val: &JsValue,
+    max_bytes: usize,
+    context: &mut Context,
+) -> JsResult<(Vec<u8>, Option<String>)> {
+    if val.is_null_or_undefined() {
+        return Ok((Vec::new(), None));
+    }
+    if let Some(obj) = val.as_object() {
+        if let Ok(ta) = boa_engine::object::builtins::JsTypedArray::from_object(obj.clone()) {
+            let (Ok(buf_val), Ok(offset), Ok(len)) =
+                (ta.buffer(context), ta.byte_offset(context), ta.byte_length(context))
+            else {
+                return Ok((Vec::new(), None));
+            };
+            if len > max_bytes {
+                return Err(JsNativeError::range()
+                    .with_message(format!(
+                        "share file data exceeds maximum size of {max_bytes} bytes"
+                    ))
+                    .into());
+            }
+            if let Some(ab) = buf_val
+                .as_object()
+                .and_then(|o| boa_engine::object::builtins::JsArrayBuffer::from_object(o).ok())
+            {
+                if let Some(slice) = ab.data() {
+                    let end = offset.saturating_add(len).min(slice.len());
+                    return Ok((slice[offset.min(end)..end].to_vec(), None));
+                }
+            }
+            return Ok((Vec::new(), None));
+        }
+        if let Ok(ab) = boa_engine::object::builtins::JsArrayBuffer::from_object(obj.clone()) {
+            if let Some(slice) = ab.data() {
+                if slice.len() > max_bytes {
+                    return Err(JsNativeError::range()
+                        .with_message(format!(
+                            "share file data exceeds maximum size of {max_bytes} bytes"
+                        ))
+                        .into());
+                }
+                return Ok((slice.to_vec(), None));
+            }
+            return Ok((Vec::new(), None));
+        }
+    }
+    let s = val.to_string(context)?.to_std_string_escaped();
+    decode_share_data_string(&s, max_bytes)
+}
+
+#[cfg(feature = "boa_scripting")]
 pub(crate) fn obj_string_vec(
     obj: Option<&JsObject>,
     key: &str,
@@ -370,6 +513,70 @@ pub(crate) fn build_plugin_call(
             req.set_text(text);
             req.set_url(url);
             req.set_dialog_title(dialog_title);
+            if let Some(p_obj) = params_obj {
+                let files_val = p_obj.get(JsString::from("files"), context)?;
+                if let Some(arr_obj) = files_val.as_object() {
+                    let max_files = if is_trusted {
+                        MAX_SHARE_FILES_TRUSTED
+                    } else {
+                        MAX_SHARE_FILES_UNTRUSTED
+                    };
+                    let max_total_bytes = if is_trusted {
+                        MAX_SHARE_BYTES_TRUSTED
+                    } else {
+                        MAX_SHARE_BYTES_UNTRUSTED
+                    };
+                    let len = arr_obj
+                        .get(JsString::from("length"), context)?
+                        .to_number(context)
+                        .unwrap_or(0.0);
+                    let count = if len.is_finite() && len > 0.0 {
+                        (len as usize).min(max_files)
+                    } else {
+                        0
+                    };
+                    let mut total_file_bytes: usize = 0;
+                    for i in 0..count {
+                        let elem = arr_obj.get(i, context)?;
+                        let Some(f_obj) = elem.as_object() else { continue };
+                        let filename = match obj_string(Some(&f_obj), "filename", context)? {
+                            Some(s) if !s.is_empty() => s,
+                            _ => obj_string(Some(&f_obj), "name", context)?.unwrap_or_default(),
+                        };
+                        let mut mime_type = match obj_string(Some(&f_obj), "mimeType", context)? {
+                            Some(s) if !s.is_empty() => s,
+                            _ => match obj_string(Some(&f_obj), "mime_type", context)? {
+                                Some(s) if !s.is_empty() => s,
+                                _ => obj_string(Some(&f_obj), "type", context)?.unwrap_or_default(),
+                            },
+                        };
+                        let file_url =
+                            obj_string(Some(&f_obj), "url", context)?.unwrap_or_default();
+                        let data_val = f_obj.get(JsString::from("data"), context)?;
+                        let remaining = max_total_bytes.saturating_sub(total_file_bytes);
+                        let (bytes, inferred_mime) =
+                            extract_share_file_data(&data_val, remaining, context)?;
+                        if mime_type.is_empty() {
+                            if let Some(inferred) = inferred_mime {
+                                mime_type = inferred;
+                            }
+                        }
+                        total_file_bytes = total_file_bytes.saturating_add(bytes.len());
+                        extra_bytes +=
+                            filename.len() + mime_type.len() + file_url.len() + (bytes.len() / 16);
+                        let mut sf = crate::layout_proto::ShareFile::new();
+                        sf.set_filename(filename);
+                        sf.set_mime_type(mime_type);
+                        if !bytes.is_empty() {
+                            sf.set_data(bytes);
+                        }
+                        if !file_url.is_empty() {
+                            sf.set_url(file_url);
+                        }
+                        req.files_mut().push(sf);
+                    }
+                }
+            }
             call.set_share(req);
         }
         ("focus", "request") => {

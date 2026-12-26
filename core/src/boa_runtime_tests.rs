@@ -752,6 +752,64 @@ export default function TableBench() {
         assert_eq!(plugins, vec!["haptic", "camera"], "{plugins:?}");
     }
 
+    #[test]
+    fn share_plugin_carries_files_bytes_data_url_and_url() {
+        let _worker = script_worker_guard();
+        let store = std::sync::Arc::new(crate::StateStore::new());
+        let script = r#"
+            Aether.share({
+                title: 'Inline Image',
+                text: 'Here is the photo',
+                dialogTitle: 'Share Photo',
+                files: [
+                    { filename: 'a.png', mimeType: 'image/png', data: new Uint8Array([137, 80, 78, 71]) },
+                    { filename: 'b.txt', data: 'data:text/plain;base64,SGVsbG8=' },
+                    { filename: 'c.pdf', mimeType: 'application/pdf', url: '/api/gmail/attachment?id=42' },
+                ],
+            });
+            'ok'
+        "#;
+        let (_, calls) = BoaRuntime::execute_sandboxed_collect(
+            script,
+            store,
+            None,
+            "trusted-share-files".to_string(),
+            true,
+            &[],
+        )
+        .expect("share script runs");
+        assert_eq!(calls.len(), 1);
+        let req = calls[0].share();
+        assert_eq!(req.title().to_str().unwrap(), "Inline Image");
+        assert_eq!(req.dialog_title().to_str().unwrap(), "Share Photo");
+        assert_eq!(req.files().len(), 3);
+        let f0 = req.files().get(0).unwrap();
+        assert_eq!(f0.filename().to_str().unwrap(), "a.png");
+        assert_eq!(f0.mime_type().to_str().unwrap(), "image/png");
+        assert_eq!(f0.data(), &[137, 80, 78, 71]);
+        let f1 = req.files().get(1).unwrap();
+        assert_eq!(f1.filename().to_str().unwrap(), "b.txt");
+        assert_eq!(f1.mime_type().to_str().unwrap(), "text/plain");
+        assert_eq!(f1.data(), b"Hello");
+        let f2 = req.files().get(2).unwrap();
+        assert_eq!(f2.filename().to_str().unwrap(), "c.pdf");
+        assert_eq!(f2.mime_type().to_str().unwrap(), "application/pdf");
+        assert_eq!(f2.url().to_str().unwrap(), "/api/gmail/attachment?id=42");
+
+        // Multi-byte UTF-8 data string (6 bytes where byte offset 5 is mid-codepoint) must
+        // return a clean JS error rather than panicking on UTF-8 slicing.
+        let store2 = std::sync::Arc::new(crate::StateStore::new());
+        let err = BoaRuntime::execute_sandboxed_collect(
+            "Aether.share({ files: [{ filename: 'bad.txt', data: 'ééé' }] });",
+            store2,
+            None,
+            "trusted-share-utf8".to_string(),
+            true,
+            &[],
+        );
+        assert!(err.is_err(), "invalid multi-byte base64 must return a clean JS error");
+    }
+
     /// (b) The storage namespace is bound in Rust. An untrusted script's
     /// `getItem`/`setItem` land in its own namespace whatever it asked for,
     /// and even a trusted script cannot address a reserved namespace.

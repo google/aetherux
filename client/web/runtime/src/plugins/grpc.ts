@@ -661,7 +661,23 @@ function decodeCommand(buf: Uint8Array): Record<string, unknown> {
           else if (n === 6 && w === 2) p.text_expr = skipExpr(sub);
           else if (n === 7 && w === 2) p.url_expr = skipExpr(sub);
           else if (n === 8 && w === 2) p.dialog_title_expr = skipExpr(sub);
-          else return false;
+          else if (n === 9 && w === 2) {
+            const f: Record<string, unknown> = {};
+            const fSub = new Reader(sub.bytes());
+            fSub.each((fn, fw) => {
+              if (fn === 1 && fw === 2) f.filename = textDecoder.decode(fSub.bytes());
+              else if (fn === 2 && fw === 2) f.mime_type = textDecoder.decode(fSub.bytes());
+              else if (fn === 3 && fw === 2) f.data = fSub.bytes();
+              else if (fn === 4 && fw === 2) f.url = textDecoder.decode(fSub.bytes());
+              else if (fn === 5 && fw === 2) f.filename_expr = skipExpr(fSub);
+              else if (fn === 6 && fw === 2) f.mime_type_expr = skipExpr(fSub);
+              else if (fn === 7 && fw === 2) f.data_expr = skipExpr(fSub);
+              else if (fn === 8 && fw === 2) f.url_expr = skipExpr(fSub);
+              else return false;
+              return true;
+            });
+            ((p.files ||= []) as Array<Record<string, unknown>>).push(f);
+          } else return false;
           return true;
         });
         cmd.share_params = p;

@@ -762,6 +762,29 @@ final class ClipboardCommandPayload extends ClientCommandPayload {
   final String errorStateKey;
 }
 
+/// One file entry carried on `ShareParams.files`.
+final class ShareFilePayload {
+  const ShareFilePayload({
+    required this.filename,
+    required this.mimeType,
+    required this.data,
+    required this.url,
+    this.filenameExpr,
+    this.mimeTypeExpr,
+    this.dataExpr,
+    this.urlExpr,
+  });
+
+  final String filename;
+  final String mimeType;
+  final Uint8List data;
+  final String url;
+  final ClientExpr? filenameExpr;
+  final ClientExpr? mimeTypeExpr;
+  final ClientExpr? dataExpr;
+  final ClientExpr? urlExpr;
+}
+
 final class ShareCommandPayload extends ClientCommandPayload {
   const ShareCommandPayload({
     required this.title,
@@ -772,6 +795,7 @@ final class ShareCommandPayload extends ClientCommandPayload {
     this.textExpr,
     this.urlExpr,
     this.filesStateKeyExpr,
+    this.files = const <ShareFilePayload>[],
   });
 
   final String title;
@@ -782,6 +806,7 @@ final class ShareCommandPayload extends ClientCommandPayload {
   final ClientExpr? textExpr;
   final ClientExpr? urlExpr;
   final ClientExpr? filesStateKeyExpr;
+  final List<ShareFilePayload> files;
 
   /// Optional chooser dialog title (`ShareParams.dialog_title`).
   String get dialogTitle => filesStateKey;
@@ -1035,16 +1060,45 @@ HapticCommandPayload _readHapticPayload(UpbBinaryCursor c) =>
       intensity: c.readFloat32(),
     );
 
-ShareCommandPayload _readSharePayload(UpbBinaryCursor c) => ShareCommandPayload(
-  title: c.readString(),
-  text: c.readString(),
+ShareFilePayload _readShareFilePayload(UpbBinaryCursor c) => ShareFilePayload(
+  filename: c.readString(),
+  mimeType: c.readString(),
+  data: c.readBytes(),
   url: c.readString(),
-  filesStateKey: c.readString(),
-  titleExpr: ClientExpr.readNullable(c),
-  textExpr: ClientExpr.readNullable(c),
+  filenameExpr: ClientExpr.readNullable(c),
+  mimeTypeExpr: ClientExpr.readNullable(c),
+  dataExpr: ClientExpr.readNullable(c),
   urlExpr: ClientExpr.readNullable(c),
-  filesStateKeyExpr: ClientExpr.readNullable(c),
 );
+
+ShareCommandPayload _readSharePayload(UpbBinaryCursor c) {
+  final title = c.readString();
+  final text = c.readString();
+  final url = c.readString();
+  final dialogTitle = c.readString();
+  final titleExpr = ClientExpr.readNullable(c);
+  final textExpr = ClientExpr.readNullable(c);
+  final urlExpr = ClientExpr.readNullable(c);
+  final dialogTitleExpr = ClientExpr.readNullable(c);
+  final fileCount = c.readInt32();
+  final files = fileCount <= 0
+      ? const <ShareFilePayload>[]
+      : List<ShareFilePayload>.generate(
+          fileCount,
+          (_) => _readShareFilePayload(c),
+        );
+  return ShareCommandPayload(
+    title: title,
+    text: text,
+    url: url,
+    filesStateKey: dialogTitle,
+    titleExpr: titleExpr,
+    textExpr: textExpr,
+    urlExpr: urlExpr,
+    filesStateKeyExpr: dialogTitleExpr,
+    files: files,
+  );
+}
 
 CameraCommandPayload _readCameraPayload(UpbBinaryCursor c) =>
     CameraCommandPayload(
