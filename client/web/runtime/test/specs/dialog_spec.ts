@@ -523,4 +523,65 @@ describeDom('declarative Dialog and Drawer onOpenChange / onClose', () => {
     expect(Aether.state.modalOpen).toBe(false);
     expect(dialog.hasAttribute('open')).toBe(false);
   });
+
+  it('overlays plugin does not shadow Aether.dialog without present and buttons action falls back cleanly', async () => {
+    const {Aether, document, window} = page;
+    const win = window as any;
+    // overlays loads on blank/index without preloading lazy device; overlays must not
+    // install a partial `Aether.dialog = { show }` stub lacking `present`.
+    expect(typeof win.Aether?.overlays?.showDialog).toBe('function');
+    if (win.Aether.dialog) {
+      expect(typeof win.Aether.dialog.present).toBe('function');
+    }
+
+    // Simulate lazy `device` unavailable while `overlays` is loaded; `buttons` command
+    // falls back to `overlays.showDialog` instead of silently no-oping.
+    const savedDialog = win.Aether.dialog;
+    const savedConfirm = win.confirm;
+    const shown: Array<{title: string; message: string; count: number}> = [];
+    const savedOverlayShow = win.Aether.overlays.showDialog;
+    let resolveShown!: () => void;
+    const shownPromise = new Promise<void>((r) => {
+      resolveShown = r;
+    });
+    win.Aether.overlays.showDialog = (
+      title: string,
+      message: string,
+      buttons?: any[],
+    ) => {
+      shown.push({title, message, count: buttons?.length ?? 0});
+      const res = savedOverlayShow(title, message, buttons);
+      resolveShown();
+      return res;
+    };
+    const confirmCalls: string[] = [];
+    win.confirm = (msg: string) => {
+      confirmCalls.push(String(msg));
+      return true;
+    };
+    try {
+      delete win.Aether.dialog;
+      Aether.executeAction([
+        {
+          action: 'dialog',
+          title: 'Notice',
+          message: 'Fallback check',
+          buttons: [{text: 'OK'}],
+        },
+      ]);
+      // executeAction dispatches async command chains when ensuring lazy plugins.
+      await Promise.race([
+        shownPromise,
+        new Promise<void>((_, rej) =>
+          setTimeout(() => rej(new Error('overlays.showDialog not called')), 1000),
+        ),
+      ]);
+      expect(shown).toEqual([{title: 'Notice', message: 'Fallback check', count: 1}]);
+      expect(confirmCalls).toEqual(['Notice\n\nFallback check']);
+    } finally {
+      win.Aether.dialog = savedDialog;
+      win.Aether.overlays.showDialog = savedOverlayShow;
+      win.confirm = savedConfirm;
+    }
+  });
 });

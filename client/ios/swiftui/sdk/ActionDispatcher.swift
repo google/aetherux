@@ -2036,7 +2036,7 @@ public func handleProtoCommand(
           var items: [Any] = []
           if !title.isEmpty && text.isEmpty { items.append(title) }
           if !text.isEmpty { items.append(text) }
-          if !urlStr.isEmpty, let url = URL(string: urlStr) { items.append(url) }
+          if let url = validatedShareWebURL(urlStr) { items.append(url) }
           if !items.isEmpty {
             CanvasPresenter.presentShareSheet(
               items: items, subject: title, dialogTitle: dialogTitle)

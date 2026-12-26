@@ -731,6 +731,26 @@ impl CanonicalLayoutArtifacts {
                 ]
                 .iter()
                 .any(|tok| js.contains(tok) || sb.contains(tok) || html.contains(tok))
+                || [
+                    "Alert.alert",
+                    "useDialog",
+                    "Aether.overlay.",
+                    "Aether.overlay?",
+                    "Aether?.overlay.",
+                    "Aether?.overlay?",
+                    "useCameraPermissions",
+                    "Camera.",
+                    "CameraView.",
+                    "Haptics.",
+                    "impactAsync",
+                    "notificationAsync",
+                    "selectionAsync",
+                    "Clipboard.",
+                    "setStringAsync",
+                    "getStringAsync",
+                ]
+                .iter()
+                .any(|tok| js.contains(tok) || sb.contains(tok))
             {
                 m |= 1u16 << 15;
             }

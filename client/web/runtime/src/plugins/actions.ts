@@ -1818,11 +1818,13 @@ export async function executeSingleCommand(
         break;
       }
       if (cmd.buttons && Array.isArray(cmd.buttons) && cmd.buttons.length > 0) {
-        if (!win.Aether?.dialog?.show) {
+        if (typeof win.Aether?.dialog?.present !== 'function') {
           await ensureDevicePlugin();
         }
-        if (win.Aether?.dialog?.show) {
-          win.Aether.dialog.show(resolvedTitle, resolvedMessage, cmd.buttons);
+        const showDialog =
+          win.Aether?.dialog?.show ?? win.Aether?.overlays?.showDialog;
+        if (showDialog) {
+          showDialog(resolvedTitle, resolvedMessage, cmd.buttons);
         }
         break;
       }

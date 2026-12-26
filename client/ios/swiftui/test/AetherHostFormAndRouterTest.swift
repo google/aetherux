@@ -866,6 +866,87 @@ extension AetherHostTests {
     XCTAssertFalse(presentedUntrusted)
   }
 
+  func testProtoUntrustedShareBlocksFileSchemeInShareParamsUrl() {
+    let stateStore = StateStore()
+    defer { CanvasPresenter.shareSheetTestHandler = nil }
+
+    // 1. Plain ShareParams with file:// url only must not present.
+    var presentedItems: [[Any]] = []
+    CanvasPresenter.shareSheetTestHandler = { items, _, _ in
+      presentedItems.append(items)
+    }
+    UserActivation.shared.notifyGesture(for: stateStore)
+    var pOnlyFile = Aetherux_Protocol_ShareParams()
+    pOnlyFile.url = "file:///etc/passwd"
+    handleProtoCommand(
+      cmd(.share, .shareParams(pOnlyFile)),
+      stateStore: stateStore,
+      navigationListener: nil,
+      trust: .untrusted(route: "/promo", allowedRpc: [])
+    )
+    XCTAssertTrue(presentedItems.isEmpty)
+
+    // 2. ShareParams with text + file:// url drops the disallowed URL, while https:// is allowed.
+    UserActivation.shared.notifyGesture(for: stateStore)
+    var pTextAndFile = Aetherux_Protocol_ShareParams()
+    pTextAndFile.text = "Hello"
+    pTextAndFile.url = "FILE:///etc/passwd"
+    handleProtoCommand(
+      cmd(.share, .shareParams(pTextAndFile)),
+      stateStore: stateStore,
+      navigationListener: nil,
+      trust: .untrusted(route: "/promo", allowedRpc: [])
+    )
+    XCTAssertEqual(presentedItems.count, 1)
+    XCTAssertFalse(presentedItems[0].contains { $0 is URL })
+
+    UserActivation.shared.notifyGesture(for: stateStore)
+    var pTextAndHttps = Aetherux_Protocol_ShareParams()
+    pTextAndHttps.text = "Safe"
+    pTextAndHttps.url = "https://example.com/share"
+    handleProtoCommand(
+      cmd(.share, .shareParams(pTextAndHttps)),
+      stateStore: stateStore,
+      navigationListener: nil,
+      trust: .untrusted(route: "/promo", allowedRpc: [])
+    )
+    XCTAssertEqual(presentedItems.count, 2)
+    XCTAssertTrue(
+      presentedItems[1].contains { ($0 as? URL)?.absoluteString == "https://example.com/share" }
+    )
+
+    // 3. ShareParams with inline ShareFile + file:// ShareParams.url shares only the temp file URL,
+    // never file:///etc/passwd.
+    presentedItems.removeAll()
+    let filesSettle = expectation(description: "share with files settled")
+    CanvasPresenter.shareSheetTestHandler = { items, _, _ in
+      presentedItems.append(items)
+      filesSettle.fulfill()
+    }
+    UserActivation.shared.notifyGesture(for: stateStore)
+    var inlineFile = Aetherux_Protocol_ShareFile()
+    inlineFile.filename = "note.txt"
+    inlineFile.mimeType = "text/plain"
+    inlineFile.data = Data("hi".utf8)
+    var pWithFiles = Aetherux_Protocol_ShareParams()
+    pWithFiles.url = "file:///etc/passwd"
+    pWithFiles.files = [inlineFile]
+    handleProtoCommand(
+      cmd(.share, .shareParams(pWithFiles)),
+      stateStore: stateStore,
+      navigationListener: nil,
+      trust: .untrusted(route: "/promo", allowedRpc: [])
+    )
+    wait(for: [filesSettle], timeout: 2.0)
+    XCTAssertEqual(presentedItems.count, 1)
+    let urls = presentedItems[0].compactMap { $0 as? URL }
+    XCTAssertEqual(urls.map(\.lastPathComponent), ["note.txt"])
+    XCTAssertFalse(urls.contains { $0.path == "/etc/passwd" })
+    if let dir = urls.first?.deletingLastPathComponent() {
+      try? FileManager.default.removeItem(at: dir)
+    }
+  }
+
   /// Move 6 security parity: untrusted `BATCH` truncates at `SecurityConstants.maxActionBatchUntrusted` (8).
   func testProtoUntrustedBatchTruncatesAtMaxActionBatchUntrusted() {
     let stateStore = StateStore()

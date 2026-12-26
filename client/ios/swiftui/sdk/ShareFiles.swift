@@ -201,6 +201,27 @@ private func hasDisallowedShareScheme(_ rawUrl: String) -> Bool {
   return lower != "http" && lower != "https"
 }
 
+func validatedShareWebURL(_ rawUrl: String) -> URL? {
+  let trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+  guard !trimmed.isEmpty else { return nil }
+  if hasDisallowedShareScheme(trimmed) {
+    RuntimeEnv.shared.logger.warning(
+      "[Aether Security] Blocked share URL with disallowed scheme")
+    return nil
+  }
+  guard let url = URL(string: trimmed),
+    let scheme = url.scheme?.lowercased()
+  else {
+    return nil
+  }
+  guard scheme == "http" || scheme == "https" else {
+    RuntimeEnv.shared.logger.warning(
+      "[Aether Security] Blocked share URL with disallowed scheme")
+    return nil
+  }
+  return url
+}
+
 private func fetchShareFileBytes(
   rawUrl: String,
   maxBytes: Int,
@@ -411,7 +432,7 @@ func dispatchShareFiles(
     }
 
     if !text.isEmpty { items.append(text) }
-    if !urlStr.isEmpty, let url = URL(string: urlStr) { items.append(url) }
+    if let url = validatedShareWebURL(urlStr) { items.append(url) }
     if items.isEmpty {
       if createdDir { try? fm.removeItem(at: runDir) }
       return

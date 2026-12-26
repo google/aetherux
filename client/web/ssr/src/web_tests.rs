@@ -1926,11 +1926,53 @@ fn lazy_device_plugin_preloads_only_when_route_uses_device_apis() {
     );
 
     // Untrusted sandbox script calling Aether.share must also trigger preload.
-    let mut sb_artifacts = plain_artifacts;
+    let mut sb_artifacts = plain_artifacts.clone();
     sb_artifacts.route_scripts.sandbox_js =
         Some("function s_1(){ Aether.share({ title: 'x' }); }".to_string());
     sb_artifacts.render_cache = Default::default();
     assert!(sb_artifacts.has_feature("device"));
+
+    // Hook/script shims in page_js or sandbox_js (Alert.alert, useDialog, Aether.overlay,
+    // useCameraPermissions, Camera.*) must trigger lazy device preload even without
+    // Aether.dialog / COMMAND_TYPE_*.
+    for snippet in [
+        "function onTap() { Alert.alert('Saved'); }",
+        "const dlg = useDialog('confirm');",
+        "Aether.overlay.open('confirm');",
+        "Aether?.overlay?.open?.('confirm');",
+        "const [perm] = useCameraPermissions();",
+        "Camera.requestCameraPermissionsAsync();",
+        "impactAsync('light');",
+        "setStringAsync('copied');",
+    ] {
+        let mut js_artifacts = plain_artifacts.clone();
+        js_artifacts.route_scripts.page_js = snippet.to_string();
+        js_artifacts.render_cache = Default::default();
+        assert!(
+            js_artifacts.has_feature("device"),
+            "page_js snippet must trigger lazy device feature: {snippet}"
+        );
+        let (js_c1, _) = render_page_chunks(&js_artifacts, true, &head_cfg);
+        assert!(
+            js_c1.contains(
+                r#"<link rel="modulepreload" href="/_aether/scripts/plugins/device.dev12345.js">"#
+            ),
+            "Route with {snippet} in page_js must modulepreload lazy device plugin"
+        );
+    }
+
+    let mut sb_alert_artifacts = plain_artifacts.clone();
+    sb_alert_artifacts.route_scripts.sandbox_js =
+        Some("function s_2(){ Alert.alert('Notice'); }".to_string());
+    sb_alert_artifacts.render_cache = Default::default();
+    assert!(sb_alert_artifacts.has_feature("device"));
+
+    // Plain HTML documentation prose mentioning Alert.alert / useDialog must not falsely preload.
+    let mut prose_artifacts = plain_artifacts;
+    prose_artifacts.shell_root_html =
+        "<p>Use <code>Alert.alert</code> or <code>useDialog</code> in handlers.</p>".to_string();
+    prose_artifacts.render_cache = Default::default();
+    assert!(!prose_artifacts.has_feature("device"));
 }
 
 /// Renders `artifacts` as a full page (`standalone`) or an embedded fragment with `head_cfg`,

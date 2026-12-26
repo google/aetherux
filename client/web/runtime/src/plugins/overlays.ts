@@ -1265,8 +1265,5 @@ if (typeof window !== 'undefined') {
     showDialog: showSystemDialog,
     showCameraScannerModal,
   };
-  win.Aether.dialog = win.Aether.dialog ?? {
-    show: showSystemDialog,
-  };
   initOverlayListeners();
 }

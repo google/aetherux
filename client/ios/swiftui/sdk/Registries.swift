@@ -1609,6 +1609,16 @@ enum CanvasPresenter {
         if !dialogTitle.isEmpty {
           activityVC.title = dialogTitle
         }
+        if let popover = activityVC.popoverPresentationController {
+          popover.sourceView = presenter.view
+          popover.sourceRect = CGRect(
+            x: presenter.view.bounds.midX,
+            y: presenter.view.bounds.midY,
+            width: 0,
+            height: 0
+          )
+          popover.permittedArrowDirections = []
+        }
         if let dir = cleanupDirectory {
           activityVC.completionWithItemsHandler = { _, _, _, _ in
             try? FileManager.default.removeItem(at: dir)
