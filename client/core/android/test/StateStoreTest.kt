@@ -461,40 +461,48 @@ class StateStoreTest {
    */
   @Test
   fun testNullAndShortJniBuffersLeaveNoPendingException() {
+    val upbTreeBridge = Class.forName("com.google.aetherux.render.UpbTreeBridge")
+    val flatSceneBridge = Class.forName("com.google.aetherux.render.FlatSceneBridge")
     val takePhases =
-      UpbTreeBridge::class.java.getDeclaredMethod(
+      upbTreeBridge.getDeclaredMethod(
         "nativeTakeDirtyPhases",
-        Long::class.javaPrimitiveType,
+        Long::class.java,
         LongArray::class.java,
         ByteArray::class.java,
       )
     val itemTopos =
-      UpbTreeBridge::class.java.getDeclaredMethod(
+      upbTreeBridge.getDeclaredMethod(
         "nativeTreeItemTopologies",
-        Long::class.javaPrimitiveType,
+        Long::class.java,
         LongArray::class.java,
         LongArray::class.java,
         IntArray::class.java,
       )
     val measureHeights =
-      FlatSceneBridge::class.java.getDeclaredMethod(
+      flatSceneBridge.getDeclaredMethod(
         "nativeMeasureEagerRowHeights",
-        Long::class.javaPrimitiveType,
+        Long::class.java,
         LongArray::class.java,
-        Int::class.javaPrimitiveType,
-        Int::class.javaPrimitiveType,
-        Int::class.javaPrimitiveType,
-        Float::class.javaPrimitiveType,
-        Float::class.javaPrimitiveType,
-        Boolean::class.javaPrimitiveType,
-        Boolean::class.javaPrimitiveType,
-        Boolean::class.javaPrimitiveType,
+        Int::class.java,
+        Int::class.java,
+        Int::class.java,
+        Float::class.java,
+        Float::class.java,
+        Boolean::class.java,
+        Boolean::class.java,
+        Boolean::class.java,
         IntArray::class.java,
       )
     val setFallback =
-      UpbTreeBridge::class.java.getDeclaredMethod(
+      upbTreeBridge.getDeclaredMethod(
         "nativeSetFastTextFontFallback",
-        Boolean::class.javaPrimitiveType,
+        Boolean::class.java,
+        String::class.java,
+      )
+    val findById =
+      upbTreeBridge.getDeclaredMethod(
+        "nativeTreeFindById",
+        Long::class.java,
         String::class.java,
       )
 
@@ -507,7 +515,7 @@ class StateStoreTest {
       )
       .isEqualTo(0)
     assertThat(setFallback.invoke(null, false, null)).isEqualTo(false)
-    assertThat(UpbTreeBridge.nativeTreeFindById(0L, "")).isEqualTo(-1L)
+    assertThat(findById.invoke(null, 0L, "")).isEqualTo(-1L)
 
     // Subsequent JNI calls on the same thread must succeed without CheckJNI/pending-exception errors.
     StateStore().use { store ->
