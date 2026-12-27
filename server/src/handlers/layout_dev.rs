@@ -184,8 +184,13 @@ pub async fn handle_compile_request(
             .into_response();
     }
 
+    let Some(rel_filename) =
+        crate::handlers::sanitize_relative_path(&payload.filename).filter(|p| !p.as_os_str().is_empty())
+    else {
+        return (axum::http::StatusCode::BAD_REQUEST, "Invalid compile filename").into_response();
+    };
     let layouts_root = get_source_root(&state);
-    let abs_path = layouts_root.join(&payload.filename);
+    let abs_path = layouts_root.join(&rel_filename);
     let io_time = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
 
     let resolver = HybridFileResolver {

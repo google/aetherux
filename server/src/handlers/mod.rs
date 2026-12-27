@@ -139,6 +139,70 @@ pub fn get_dist_dir(state: &ServerState) -> std::path::PathBuf {
     }
 }
 
+/// Validates a URL/path segment as a safe relative path (rejects NUL, backslashes, `..`,
+/// root markers, and platform prefixes) and returns its normalized relative `PathBuf`.
+pub fn sanitize_relative_path(raw: &str) -> Option<std::path::PathBuf> {
+    if raw.contains('\0') || raw.contains('\\') {
+        return None;
+    }
+    let trimmed = raw.trim_start_matches('/');
+    let mut out = std::path::PathBuf::new();
+    for comp in std::path::Path::new(trimmed).components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::Normal(part) => out.push(part),
+            std::path::Component::ParentDir
+            | std::path::Component::RootDir
+            | std::path::Component::Prefix(_) => return None,
+        }
+    }
+    Some(out)
+}
+
+/// Resolves `root.join(rel)` only if `rel` is non-empty and its canonical path stays within
+/// `root.canonicalize()` and points to a regular file.
+pub fn resolve_confined_file(
+    root: &std::path::Path,
+    rel: &std::path::Path,
+) -> Option<std::path::PathBuf> {
+    if rel.as_os_str().is_empty() {
+        return None;
+    }
+    let canon_root = root.canonicalize().ok()?;
+    let canon_target = root.join(rel).canonicalize().ok()?;
+    if canon_target.starts_with(&canon_root) && canon_target.is_file() {
+        Some(canon_target)
+    } else {
+        None
+    }
+}
+
+/// Verifies that writing/copying to `root.join(rel)` cannot escape `root` via existing
+/// symlinks (including dangling leaf symlinks) or symlinked ancestor directories.
+pub fn is_confined_dest_for_write(root: &std::path::Path, rel: &std::path::Path) -> bool {
+    if rel.as_os_str().is_empty() {
+        return false;
+    }
+    let Ok(canon_root) = root.canonicalize() else {
+        return false;
+    };
+    let target = root.join(rel);
+    if std::fs::symlink_metadata(&target).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return false;
+    }
+    if let Ok(canon_target) = target.canonicalize() {
+        return canon_target.starts_with(&canon_root);
+    }
+    let mut ancestor = target.parent();
+    while let Some(dir) = ancestor {
+        if dir.exists() {
+            return dir.canonicalize().map_or(false, |c| c.starts_with(&canon_root));
+        }
+        ancestor = dir.parent();
+    }
+    false
+}
+
 mod dev_clients;
 mod docs;
 mod fallback;

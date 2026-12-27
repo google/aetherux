@@ -152,6 +152,11 @@ pub fn resolve_target_route_file(
     clean_route: &str,
 ) -> (PathBuf, &'static str, f64) {
     let t0 = std::time::Instant::now();
+    if crate::handlers::sanitize_relative_path(rel_stem).is_none()
+        || crate::handlers::sanitize_relative_path(clean_route).is_none()
+    {
+        return (src_root.join("__invalid_route__"), "tsx", 0.0);
+    }
     // 1. In-memory fast path from ROUTE_FILE_INDEX (zero disk/stat syscalls)
     if let Ok(guard) = ROUTE_FILE_INDEX.read() {
         if let Some(ref index) = *guard {

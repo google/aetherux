@@ -82,6 +82,9 @@ async fn serve_studio_inner(
     }
 
     let clean_rel = asset_path.trim_start_matches('/');
+    if super::sanitize_relative_path(clean_rel).is_none() {
+        return (StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
     let stripped_studio = clean_rel.strip_prefix("studio/").unwrap_or(clean_rel);
 
     // 0. Studio entrypoint (`/`, `index`, `index.html`, `index.pb`): always Aether Studio's own UI
@@ -116,12 +119,21 @@ async fn serve_studio_inner(
 
     // 1. In development mode, prioritize live disk files in server/studio and dist/_aether/studio
     let dist_studio_dir = super::get_dist_dir(&state).join("_aether/studio");
+    let studio_roots = [
+        state.project_root.join("server/studio/dist"),
+        state.project_root.join("server/studio/src"),
+        state.project_root.join("server/studio/app"),
+        dist_studio_dir,
+    ];
     let mut candidate_paths = Vec::new();
     for cand in &candidates {
-        candidate_paths.push(state.project_root.join("server/studio/dist").join(cand));
-        candidate_paths.push(state.project_root.join("server/studio/src").join(cand));
-        candidate_paths.push(state.project_root.join("server/studio/app").join(cand));
-        candidate_paths.push(dist_studio_dir.join(cand));
+        if let Some(cand_buf) = super::sanitize_relative_path(cand) {
+            for root in &studio_roots {
+                if let Some(confined) = super::resolve_confined_file(root, &cand_buf) {
+                    candidate_paths.push(confined);
+                }
+            }
+        }
     }
 
     for asset_file in &candidate_paths {

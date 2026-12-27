@@ -29,6 +29,9 @@ pub fn is_a2ui_path(path: &Path) -> bool {
 
 /// The existing A2UI source for route stem `rel_stem` under `src_root`.
 pub fn find_a2ui_source(src_root: &Path, rel_stem: &str) -> Option<PathBuf> {
+    if crate::handlers::sanitize_relative_path(rel_stem).is_none() {
+        return None;
+    }
     let stem = aether_a2ui_compiler::strip_a2ui_extension(rel_stem.trim_start_matches('/'));
     aether_a2ui_compiler::A2UI_EXTENSIONS
         .iter()

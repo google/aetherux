@@ -26,6 +26,9 @@ pub(super) async fn handle_static_css_request(
     State(state): State<ServerState>,
 ) -> impl IntoResponse {
     let clean_path = params.css_hash.trim_start_matches('/');
+    let Some(clean_rel_buf) = super::sanitize_relative_path(clean_path) else {
+        return (axum::http::StatusCode::NOT_FOUND, "CSS Not Found").into_response();
+    };
     let is_dev = state.mode == "development";
 
     // 0. Studio embedded stylesheet fast path (dev_pill.css)
@@ -147,16 +150,17 @@ pub(super) async fn handle_static_css_request(
     // 3. Fall back to disk files in dist or project directories
     let styles_dir = crate::jit::web::get_styles_dir_name();
     let clean_styles = styles_dir.trim_matches('/');
-    let disk_candidates = [
-        get_dist_dir(&state).join(clean_path),
-        get_dist_dir(&state).join(clean_styles).join(clean_path),
-        get_dist_dir(&state).join("styles").join(clean_path),
-        get_dist_dir(&state).join("_aether/styles").join(clean_path),
-        state.project_root.join("client/web/runtime/src").join(clean_path),
+    let dist_dir = get_dist_dir(&state);
+    let root_candidates = [
+        dist_dir.clone(),
+        dist_dir.join(clean_styles),
+        dist_dir.join("styles"),
+        dist_dir.join("_aether/styles"),
+        state.project_root.join("client/web/runtime/src"),
     ];
-    for cand in &disk_candidates {
-        if cand.is_file() {
-            if let Ok(bytes) = std::fs::read(cand) {
+    for root in &root_candidates {
+        if let Some(cand) = super::resolve_confined_file(root, &clean_rel_buf) {
+            if let Ok(bytes) = std::fs::read(&cand) {
                 if let Ok(text) = std::str::from_utf8(&bytes) {
                     if let Ok(mut guard) = crate::jit::IN_MEMORY_CSS_CACHE.write() {
                         if guard.is_none() {

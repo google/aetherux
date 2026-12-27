@@ -319,30 +319,25 @@ async fn handle_fallback_unprefixed(
             let rel_subpath = clean_raw_path[prefix_clean.len()..].trim_start_matches('/');
             let base_dir = state.project_root.join(target_dir);
             let clean_subpath = rel_subpath;
+            let Some(sub_buf) = sanitize_relative_path(clean_subpath) else {
+                continue;
+            };
 
-            let target_file = if clean_subpath.is_empty()
+            let target_file = if sub_buf.as_os_str().is_empty()
                 || clean_subpath == "index"
                 || clean_subpath == "README"
             {
-                let index = base_dir.join("index.md");
-                let readme = base_dir.join("README.md");
-                if index.is_file() {
-                    Some(index)
-                } else if readme.is_file() {
-                    Some(readme)
-                } else {
-                    None
-                }
+                resolve_confined_file(&base_dir, std::path::Path::new("index.md"))
+                    .or_else(|| resolve_confined_file(&base_dir, std::path::Path::new("README.md")))
             } else {
-                let exact = base_dir.join(rel_subpath);
-                let with_md = base_dir.join(format!("{}.md", clean_subpath));
-                if exact.is_file() {
-                    Some(exact)
-                } else if with_md.is_file() {
-                    Some(with_md)
-                } else {
-                    None
+                let mut md_buf = sub_buf.clone();
+                if let Some(name) = sub_buf.file_name().map(|s| s.to_os_string()) {
+                    let mut md_name = name;
+                    md_name.push(".md");
+                    md_buf.set_file_name(md_name);
                 }
+                resolve_confined_file(&base_dir, &sub_buf)
+                    .or_else(|| resolve_confined_file(&base_dir, &md_buf))
             };
 
             if let Some(path) = target_file {
@@ -634,17 +629,18 @@ fn serve_runtime_script(raw_path: &str, state: &ServerState) -> Option<axum::res
     // Runtime script resolver (aether.<hash>.js, aether.latest.js)
     if raw_path.starts_with("/_aether/scripts/aether.") && raw_path != "/_aether/scripts/aether.js"
     {
-        let exact_file = get_dist_dir(&state).join(raw_path.trim_start_matches('/'));
-        let js_bytes = if let Ok(bytes) = std::fs::read(&exact_file) {
-            bytes
-        } else {
-            let (live_runtime_js, _live_runtime_hash) = crate::jit::web::get_live_aetherux_runtime(
-                &state.project_root,
-                &state.config.routing.dist_dir,
-                &state.runtime_cache,
-            );
-            live_runtime_js.into_bytes()
-        };
+        let rel_buf = sanitize_relative_path(raw_path)?;
+        let js_bytes = resolve_confined_file(&get_dist_dir(&state), &rel_buf)
+            .and_then(|exact_file| std::fs::read(&exact_file).ok())
+            .unwrap_or_else(|| {
+                let (live_runtime_js, _live_runtime_hash) =
+                    crate::jit::web::get_live_aetherux_runtime(
+                        &state.project_root,
+                        &state.config.routing.dist_dir,
+                        &state.runtime_cache,
+                    );
+                live_runtime_js.into_bytes()
+            });
         let cache_header = if state.mode == "development" {
             "no-cache, no-store, must-revalidate"
         } else {
@@ -744,8 +740,8 @@ fn serve_compression_dictionary(
             );
         }
     } else if raw_path.starts_with("/_aether/dict/") && raw_path.ends_with(".dict") {
-        let dist_dict = get_dist_dir(&state).join(raw_path.trim_start_matches('/'));
-        if dist_dict.is_file() {
+        let rel_buf = sanitize_relative_path(raw_path)?;
+        if let Some(dist_dict) = resolve_confined_file(&get_dist_dir(&state), &rel_buf) {
             if is_mobile_native_client(&headers, None) {
                 return Some(axum::http::StatusCode::NO_CONTENT.into_response());
             }
@@ -789,22 +785,35 @@ fn serve_static_file(
     headers: &axum::http::HeaderMap,
     state: &ServerState,
 ) -> Option<axum::response::Response> {
-    let mut dist_exact = dist_root.join(raw_path.trim_start_matches('/'));
-    if !dist_exact.exists() && stripped_for_static != raw_path.trim_start_matches('/') {
-        dist_exact = dist_root.join(stripped_for_static);
+    let raw_rel = sanitize_relative_path(raw_path)?;
+    let stripped_rel = sanitize_relative_path(stripped_for_static)?;
+    let mut active_rel = &raw_rel;
+    let mut dist_exact = resolve_confined_file(dist_root, active_rel);
+    if dist_exact.is_none() && stripped_rel != raw_rel {
+        active_rel = &stripped_rel;
+        dist_exact = resolve_confined_file(dist_root, active_rel);
     }
-    if state.mode == "development" && !dist_exact.exists() {
-        let mut src_exact = src_root.join(raw_path.trim_start_matches('/'));
-        if !src_exact.exists() && stripped_for_static != raw_path.trim_start_matches('/') {
-            src_exact = src_root.join(stripped_for_static);
-        }
-        if src_exact.exists() && src_exact.is_file() {
-            if let Some(parent) = dist_exact.parent() {
-                let _ = std::fs::create_dir_all(parent);
+    if state.mode == "development" && dist_exact.is_none() {
+        let src_exact = resolve_confined_file(src_root, &raw_rel).or_else(|| {
+            if stripped_rel != raw_rel {
+                resolve_confined_file(src_root, &stripped_rel)
+            } else {
+                None
             }
-            let _ = std::fs::copy(&src_exact, &dist_exact);
+        });
+        if let Some(src_exact) = src_exact {
+            let _ = std::fs::create_dir_all(dist_root);
+            if is_confined_dest_for_write(dist_root, active_rel) {
+                let target_dest = dist_root.join(active_rel);
+                if let Some(parent) = target_dest.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::copy(&src_exact, &target_dest);
+                dist_exact = resolve_confined_file(dist_root, active_rel);
+            }
         }
     }
+    let dist_exact = dist_exact?;
     if let Some(cached) =
         crate::static_cache::get_cached_static_file(&dist_exact, state.mode == "development")
     {
@@ -938,32 +947,47 @@ fn serve_cached_dist_file(
             return Some((axum::http::StatusCode::OK, resp_headers, json_body).into_response());
         }
     }
-    let mut abs_path = dist_root.join(&clean_rel);
-    let mut cached_opt =
-        crate::static_cache::get_cached_static_file(&abs_path, state.mode == "development");
+    let clean_rel_buf = sanitize_relative_path(clean_rel)?;
+    if sanitize_relative_path(raw_path).is_none() {
+        return None;
+    }
+    let mut abs_path = dist_root.join(&clean_rel_buf);
+    let mut cached_opt = resolve_confined_file(dist_root, &clean_rel_buf).and_then(|confined| {
+        abs_path = confined.clone();
+        crate::static_cache::get_cached_static_file(&confined, state.mode == "development")
+    });
     if cached_opt.is_none() {
-        let ref_path = state.project_root.join("reference_app/dist").join(&clean_rel);
-        if let Some(cached) =
-            crate::static_cache::get_cached_static_file(&ref_path, state.mode == "development")
-        {
-            abs_path = ref_path;
-            cached_opt = Some(cached);
-        } else if let Some(sub) = clean_rel.strip_prefix("_aether_scripts/") {
-            let alt_path = dist_root.join("_aether/scripts").join(sub);
+        let ref_dist = state.project_root.join("reference_app/dist");
+        if let Some(ref_path) = resolve_confined_file(&ref_dist, &clean_rel_buf) {
             if let Some(cached) =
-                crate::static_cache::get_cached_static_file(&alt_path, state.mode == "development")
+                crate::static_cache::get_cached_static_file(&ref_path, state.mode == "development")
             {
-                abs_path = alt_path;
+                abs_path = ref_path;
                 cached_opt = Some(cached);
-            } else {
-                let ref_alt =
-                    state.project_root.join("reference_app/dist/_aether_scripts").join(sub);
-                if let Some(cached) = crate::static_cache::get_cached_static_file(
-                    &ref_alt,
-                    state.mode == "development",
-                ) {
-                    abs_path = ref_alt;
-                    cached_opt = Some(cached);
+            }
+        }
+    }
+    if cached_opt.is_none() {
+        if let Some(sub) = clean_rel.strip_prefix("_aether_scripts/") {
+            if let Some(sub_buf) = sanitize_relative_path(sub) {
+                let scripts_root = dist_root.join("_aether/scripts");
+                let ref_scripts_root = state.project_root.join("reference_app/dist/_aether_scripts");
+                if let Some(alt_path) = resolve_confined_file(&scripts_root, &sub_buf) {
+                    if let Some(cached) = crate::static_cache::get_cached_static_file(
+                        &alt_path,
+                        state.mode == "development",
+                    ) {
+                        abs_path = alt_path;
+                        cached_opt = Some(cached);
+                    }
+                } else if let Some(ref_alt) = resolve_confined_file(&ref_scripts_root, &sub_buf) {
+                    if let Some(cached) = crate::static_cache::get_cached_static_file(
+                        &ref_alt,
+                        state.mode == "development",
+                    ) {
+                        abs_path = ref_alt;
+                        cached_opt = Some(cached);
+                    }
                 }
             }
         }

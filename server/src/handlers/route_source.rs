@@ -32,6 +32,9 @@ pub fn resolve_markdown_mount_file(
     raw_route: &str,
 ) -> Option<(std::path::PathBuf, String, String)> {
     let stripped_raw = crate::config::strip_base_path_with(raw_route, &app_cfg.base_path);
+    if sanitize_relative_path(stripped_raw).is_none() {
+        return None;
+    }
     let clean_route = stripped_raw.trim_start_matches("./").trim_start_matches('/');
     let route_without_ext = clean_route
         .strip_suffix(".md")
@@ -118,6 +121,9 @@ pub fn resolve_route_to_source_file(
     src_root: &std::path::Path,
     raw_route: &str,
 ) -> Option<ResolvedRouteSource> {
+    if sanitize_relative_path(raw_route).is_none() {
+        return None;
+    }
     let app_cfg = crate::config::get_cached_app_config();
     let project_root = std::env::var("AETHER_ROOT")
         .map(std::path::PathBuf::from)

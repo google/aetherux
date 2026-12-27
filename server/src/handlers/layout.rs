@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use crate::aether_log;
-use crate::handlers::Query;
+use crate::handlers::{resolve_confined_file, sanitize_relative_path, Query};
 use aether_web_ssr::ProtoSerialize;
 use axum::{extract::State, response::IntoResponse, Json};
 use serde::{Deserialize, Serialize};
@@ -402,32 +402,33 @@ pub async fn handle_web_layout_request(
     if is_static_mode && auth_seed_opt.is_none() && state.layout_provider.is_none() {
         let dist_root = state.project_root.join(&state.config.routing.dist_dir);
         let ext = if wants_pb { "pb" } else { "html" };
-        let static_file_path = dist_root.join(format!("{}.{}", route_clean, ext));
-        if static_file_path.exists() && static_file_path.is_file() {
-            if let Ok(bytes) = std::fs::read(&static_file_path) {
-                let mime =
-                    if wants_pb { "application/octet-stream" } else { "text/html; charset=utf-8" };
-                let mut resp_headers = HeaderMap::with_capacity(8);
-                resp_headers.insert(CONTENT_TYPE, HeaderValue::from_static(mime));
-                let total_us = t_req_start.elapsed().as_micros() as u64;
-                let timing_str = format_server_timing(0, total_us, 0, 0, Some("Static CDN File"));
-                if let Ok(val) = HeaderValue::from_str(&timing_str) {
-                    resp_headers.insert(HEADER_NAME_SERVER_TIMING.clone(), val);
+        if let Some(rel_buf) = sanitize_relative_path(&format!("{}.{}", route_clean, ext)) {
+            if let Some(static_file_path) = resolve_confined_file(&dist_root, &rel_buf) {
+                if let Ok(bytes) = std::fs::read(&static_file_path) {
+                    let mime =
+                        if wants_pb { "application/octet-stream" } else { "text/html; charset=utf-8" };
+                    let mut resp_headers = HeaderMap::with_capacity(8);
+                    resp_headers.insert(CONTENT_TYPE, HeaderValue::from_static(mime));
+                    let total_us = t_req_start.elapsed().as_micros() as u64;
+                    let timing_str = format_server_timing(0, total_us, 0, 0, Some("Static CDN File"));
+                    if let Ok(val) = HeaderValue::from_str(&timing_str) {
+                        resp_headers.insert(HEADER_NAME_SERVER_TIMING.clone(), val);
+                    }
+                    resp_headers.insert(
+                        HEADER_NAME_CACHE_STATUS.clone(),
+                        HeaderValue::from_static(format_cache_status_str(0, Some("Static CDN File"))),
+                    );
+                    resp_headers.insert(CONTENT_LENGTH, HeaderValue::from(bytes.len()));
+                    insert_trust_header(&mut resp_headers, app_cfg.is_route_trusted(route_clean));
+                    if !url_prefixed {
+                        insert_locale_vary_header(&mut resp_headers, &app_cfg);
+                    }
+                    resp_headers.insert(
+                        axum::http::header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                        ACCESS_CONTROL_EXPOSE_HDR.clone(),
+                    );
+                    return (axum::http::StatusCode::OK, resp_headers, bytes).into_response();
                 }
-                resp_headers.insert(
-                    HEADER_NAME_CACHE_STATUS.clone(),
-                    HeaderValue::from_static(format_cache_status_str(0, Some("Static CDN File"))),
-                );
-                resp_headers.insert(CONTENT_LENGTH, HeaderValue::from(bytes.len()));
-                insert_trust_header(&mut resp_headers, app_cfg.is_route_trusted(route_clean));
-                if !url_prefixed {
-                    insert_locale_vary_header(&mut resp_headers, &app_cfg);
-                }
-                resp_headers.insert(
-                    axum::http::header::ACCESS_CONTROL_EXPOSE_HEADERS,
-                    ACCESS_CONTROL_EXPOSE_HDR.clone(),
-                );
-                return (axum::http::StatusCode::OK, resp_headers, bytes).into_response();
             }
         }
     }
