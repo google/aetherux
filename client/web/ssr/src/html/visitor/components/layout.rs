@@ -833,6 +833,9 @@ impl<'a> SinglePassVisitor<'a> {
             scroll_attrs
                 .push_str(&format!(" data-initial-scroll-y=\"{}\"", node.initial_scroll_y()));
         }
+        if node.scroll_refreshing() {
+            scroll_attrs.push_str(&format!(" {}=\"true\"", ATTR_REFRESHING));
+        }
 
         let class_attr = format_class_attr(classes.iter().map(|s| s.as_ref()));
         // `scroll_item_height` is a fixed row size on every platform

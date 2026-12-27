@@ -58,6 +58,7 @@ const HANDLER_ATTRIBUTES = [
   'ae-drop',
   'ae-swipe',
   'ae-end-reached',
+  'ae-on-refresh',
   'ae-mesh-click',
   'ae-camera-change',
   'ae-message',

@@ -247,3 +247,48 @@ export default function MailView() {
     assert_eq!(f.mime_type().to_str().unwrap(), "image/png");
     assert!(f.has_url_expr(), "ShareFile.url_expr should bind $event.src");
 }
+
+#[test]
+fn scroll_view_on_refresh_and_refreshing_lower_to_typed_action_and_field() {
+    let tsx = r#"
+        import { useState, ScrollView, Text } from 'aetherux';
+
+        export default function RefreshDemo() {
+            const [syncing, setSyncing] = useState(false);
+            return (
+                <ScrollView
+                    id="feed"
+                    refreshing={syncing}
+                    onRefresh={() => setSyncing(true)}
+                >
+                    <Text>Row</Text>
+                </ScrollView>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).expect("compiles");
+    let screen = UIScreen::parse(&pb).expect("parses");
+    let feed = screen.root();
+    assert_eq!(feed.r#type(), layout_rust_proto::NodeType::ScrollView);
+    assert!(!feed.scroll_refreshing());
+    let refresh_act = feed
+        .actions()
+        .iter()
+        .find(|a| a.trigger().to_str().unwrap() == "onRefresh")
+        .expect("onRefresh action present");
+    assert!(!refresh_act.commands().is_empty());
+    assert!(
+        feed.state_bindings().iter().any(|b| b.key().to_str().unwrap() == "refreshing"),
+        "expected reactive refreshing binding"
+    );
+
+    let static_tsx = r#"
+        import { ScrollView, Text } from 'aetherux';
+        export default function StaticRefresh() {
+            return <ScrollView id="static_feed" refreshing={true}><Text>Row</Text></ScrollView>;
+        }
+    "#;
+    let static_pb = compile_str(static_tsx).expect("compiles static");
+    let static_screen = UIScreen::parse(&static_pb).expect("parses static");
+    assert!(static_screen.root().scroll_refreshing());
+}

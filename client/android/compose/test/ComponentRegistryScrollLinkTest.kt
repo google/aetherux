@@ -296,4 +296,290 @@ class ComponentRegistryScrollLinkTest : ComponentRegistryTestBase() {
     composeTestRule.waitForIdle()
     assertThat(store.getState("swipe_result")).isEqualTo("right_2")
   }
+
+  /**
+   * Native `<ScrollView onRefresh={...} refreshing={...}>` pull-to-refresh fires the `onRefresh`
+   * action when pulled down from top, reflects reactive `refreshing` state, and never triggers a
+   * host route reload.
+   */
+  @Test
+  fun scrollViewPullToRefreshFiresActionAndTogglesRefreshingState() {
+    val setRefreshingCmd =
+      com.google.aetherux.protocol.Command.newBuilder()
+        .setType(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE)
+        .setSetStateParams(
+          com.google.aetherux.protocol.SetStateParams.newBuilder()
+            .setKey("isSyncing")
+            .setValue(
+              com.google.aetherux.protocol.LiteralValue.newBuilder().setStringValue("true")
+            )
+        )
+        .build()
+    val setCountCmd =
+      com.google.aetherux.protocol.Command.newBuilder()
+        .setType(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE)
+        .setSetStateParams(
+          com.google.aetherux.protocol.SetStateParams.newBuilder()
+            .setKey("refreshCount")
+            .setValue(com.google.aetherux.protocol.LiteralValue.newBuilder().setStringValue("1"))
+        )
+        .build()
+    val refreshAction =
+      com.google.aetherux.protocol.Action.newBuilder()
+        .setTrigger("onRefresh")
+        .addCommands(setRefreshingCmd)
+        .addCommands(setCountCmd)
+        .build()
+    val refreshingBinding =
+      com.google.aetherux.protocol.StateBinding.newBuilder()
+        .setKey("refreshing")
+        .setAst(
+          com.google.api.expr.v1alpha1.Expr.newBuilder()
+            .setIdentExpr(
+              com.google.api.expr.v1alpha1.Expr.Ident.newBuilder().setName("isSyncing")
+            )
+        )
+        .build()
+
+    val root =
+      uiNode("ptr_feed", NodeType.NODE_TYPE_SCROLL_VIEW) { sv ->
+        sv.setTestId("ptr_feed")
+        sv.setScrollRefreshing(false)
+        sv.addStateBindings(refreshingBinding)
+        sv.addActions(refreshAction)
+        sv.setLayoutStyle(
+          com.google.aetherux.protocol.LayoutStyle.newBuilder()
+            .setWidth(dpValue(300f))
+            .setHeight(dpValue(400f))
+        )
+        for (i in 0 until 6) {
+          sv.addChildren(
+            uiNode("ptr_row_$i", NodeType.NODE_TYPE_BOX) { row ->
+              row.setTestId("ptr_row_$i")
+              row.setLayoutStyle(
+                com.google.aetherux.protocol.LayoutStyle.newBuilder()
+                  .setWidth(dpValue(300f))
+                  .setHeight(dpValue(100f))
+              )
+            }
+          )
+        }
+      }
+
+    val store = com.google.aetherux.render.StateStore()
+    val viewportState = com.google.aetherux.render.AetherHostState()
+    viewportState.isTrusted = true
+    applyTestScreen(viewportState, store, root)
+    var routeReloads = 0
+    composeTestRule.setContent {
+      com.google.aetherux.render.AetherHost(
+        viewportState = viewportState,
+        stateStore = store,
+        onRefreshRequired = { routeReloads++ },
+      )
+    }
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("refreshCount")).isNull()
+    val initialStateDesc =
+      composeTestRule
+        .onNodeWithTag("aether_pull_refresh_indicator_ptr_feed")
+        .fetchSemanticsNode()
+        .config
+        .getOrElse(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { "" }
+    assertThat(initialStateDesc).isEqualTo("idle")
+
+    // Pull down past PullToRefresh threshold from top of the scroll view.
+    composeTestRule.onNodeWithTag("ptr_feed").performTouchInput {
+      swipe(
+        start = center.copy(y = top + 20f),
+        end = center.copy(y = bottom - 20f),
+        durationMillis = 300,
+      )
+    }
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("refreshCount")).isEqualTo("1")
+    assertThat(store.getState("isSyncing")).isEqualTo("true")
+    assertThat(routeReloads).isEqualTo(0)
+    val activeStateDesc =
+      composeTestRule
+        .onNodeWithTag("aether_pull_refresh_indicator_ptr_feed")
+        .fetchSemanticsNode()
+        .config
+        .getOrElse(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { "" }
+    assertThat(activeStateDesc).isEqualTo("refreshing")
+
+    // Completing sync clears refreshing state back to idle.
+    store.setState("isSyncing", "false")
+    composeTestRule.waitForIdle()
+    val doneStateDesc =
+      composeTestRule
+        .onNodeWithTag("aether_pull_refresh_indicator_ptr_feed")
+        .fetchSemanticsNode()
+        .config
+        .getOrElse(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { "" }
+    assertThat(doneStateDesc).isEqualTo("idle")
+    assertThat(routeReloads).isEqualTo(0)
+  }
+
+  /**
+   * An empty or short bounded vertical `<ScrollView onRefresh={...}>` (such as a `flex: 1`
+   * container with no items) must still fill its `PullToRefreshBox` height so pulling down on
+   * empty space dispatches `onRefresh`.
+   */
+  @Test
+  fun emptyBoundedPullToRefreshScrollViewFiresOnRefresh() {
+    val refreshAction =
+      com.google.aetherux.protocol.Action.newBuilder()
+        .setTrigger("onRefresh")
+        .addCommands(
+          com.google.aetherux.protocol.Command.newBuilder()
+            .setType(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE)
+            .setSetStateParams(
+              com.google.aetherux.protocol.SetStateParams.newBuilder()
+                .setKey("emptyRefreshCount")
+                .setValue(
+                  com.google.aetherux.protocol.LiteralValue.newBuilder().setStringValue("1")
+                )
+            )
+            .build()
+        )
+        .build()
+
+    val root =
+      uiNode("empty_ptr_container", NodeType.NODE_TYPE_STACK) { col ->
+        col.setLayoutStyle(
+          com.google.aetherux.protocol.LayoutStyle.newBuilder()
+            .setDirection(com.google.aetherux.protocol.StackDirection.STACK_DIRECTION_VERTICAL)
+            .setWidth(dpValue(300f))
+            .setHeight(dpValue(400f))
+        )
+        col.addChildren(
+          uiNode("empty_ptr_feed", NodeType.NODE_TYPE_SCROLL_VIEW) { sv ->
+            sv.setTestId("empty_ptr_feed")
+            sv.setScrollRefreshing(false)
+            sv.addActions(refreshAction)
+            sv.setLayoutStyle(
+              com.google.aetherux.protocol.LayoutStyle.newBuilder().setFlexGrow(1f)
+            )
+          }
+        )
+      }
+
+    val store = com.google.aetherux.render.StateStore()
+    val viewportState = com.google.aetherux.render.AetherHostState()
+    viewportState.isTrusted = true
+    applyTestScreen(viewportState, store, root)
+    composeTestRule.setContent {
+      com.google.aetherux.render.AetherHost(viewportState = viewportState, stateStore = store)
+    }
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("emptyRefreshCount")).isNull()
+
+    // Pull down across the empty bounded viewport (bottom half of the flex: 1 area).
+    composeTestRule.onNodeWithTag("empty_ptr_feed").performTouchInput {
+      swipe(
+        start = center,
+        end = center.copy(y = bottom - 20f),
+        durationMillis = 300,
+      )
+    }
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("emptyRefreshCount")).isEqualTo("1")
+  }
+
+  @Test
+  fun emptyZStackFlexPullToRefreshScrollViewFiresOnRefresh() {
+    val refreshAction =
+      com.google.aetherux.protocol.Action.newBuilder()
+        .setTrigger("onRefresh")
+        .addCommands(
+          com.google.aetherux.protocol.Command.newBuilder()
+            .setType(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE)
+            .setSetStateParams(
+              com.google.aetherux.protocol.SetStateParams.newBuilder()
+                .setKey("zstackRefreshCount")
+                .setValue(
+                  com.google.aetherux.protocol.LiteralValue.newBuilder().setStringValue("1")
+                )
+            )
+            .build()
+        )
+        .build()
+
+    // Mirror `<VStack><ZStack style={{flex: 1}}><ScrollView onRefresh style={{flexGrow: 1}} /><FAB position="absolute" /></ZStack></VStack>`.
+    val root =
+      uiNode("zstack_ptr_container", NodeType.NODE_TYPE_STACK) { col ->
+        col.setTestId("zstack_ptr_container")
+        col.setLayoutStyle(
+          com.google.aetherux.protocol.LayoutStyle.newBuilder()
+            .setDirection(com.google.aetherux.protocol.StackDirection.STACK_DIRECTION_VERTICAL)
+            .setWidth(dpValue(300f))
+            .setHeight(dpValue(400f))
+        )
+        col.addChildren(
+          uiNode("zstack_wrapper", NodeType.NODE_TYPE_BOX) { box ->
+            box.setLayoutStyle(
+              com.google.aetherux.protocol.LayoutStyle.newBuilder()
+                .setFlexGrow(1f)
+                .setPosition(com.google.aetherux.protocol.PositionType.POSITION_TYPE_RELATIVE)
+            )
+            box.addChildren(
+              uiNode("zstack_empty_ptr_feed", NodeType.NODE_TYPE_SCROLL_VIEW) { sv ->
+                sv.setTestId("zstack_empty_ptr_feed")
+                sv.setScrollRefreshing(false)
+                sv.addActions(refreshAction)
+                sv.setLayoutStyle(
+                  com.google.aetherux.protocol.LayoutStyle.newBuilder().setFlexGrow(1f)
+                )
+              }
+            )
+            box.addChildren(
+              uiNode("zstack_fab", NodeType.NODE_TYPE_BOX) { fab ->
+                fab.setTestId("zstack_fab")
+                fab.setLayoutStyle(
+                  com.google.aetherux.protocol.LayoutStyle.newBuilder()
+                    .setPosition(com.google.aetherux.protocol.PositionType.POSITION_TYPE_ABSOLUTE)
+                    .setInset(
+                      com.google.aetherux.protocol.EdgeInsets.newBuilder()
+                        .setRight(dpValue(16f))
+                        .setBottom(dpValue(16f))
+                    )
+                    .setWidth(dpValue(56f))
+                    .setHeight(dpValue(56f))
+                )
+              }
+            )
+          }
+        )
+      }
+
+    val store = com.google.aetherux.render.StateStore()
+    val viewportState = com.google.aetherux.render.AetherHostState()
+    viewportState.isTrusted = true
+    applyTestScreen(viewportState, store, root)
+    composeTestRule.setContent {
+      com.google.aetherux.render.AetherHost(viewportState = viewportState, stateStore = store)
+    }
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("zstackRefreshCount")).isNull()
+
+    val feedBounds =
+      composeTestRule.onNodeWithTag("zstack_empty_ptr_feed").fetchSemanticsNode().boundsInRoot
+    val fabBounds = composeTestRule.onNodeWithTag("zstack_fab").fetchSemanticsNode().boundsInRoot
+    val containerBounds =
+      composeTestRule.onNodeWithTag("zstack_ptr_container").fetchSemanticsNode().boundsInRoot
+    assertThat(feedBounds.height).isAtLeast(containerBounds.height - 2f)
+    assertThat(fabBounds.height).isGreaterThan(0f)
+    assertThat(fabBounds.height).isLessThan(feedBounds.height * 0.25f)
+
+    composeTestRule.onNodeWithTag("zstack_empty_ptr_feed").performTouchInput {
+      swipe(
+        start = center,
+        end = center.copy(y = bottom - 20f),
+        durationMillis = 300,
+      )
+    }
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("zstackRefreshCount")).isEqualTo("1")
+  }
 }

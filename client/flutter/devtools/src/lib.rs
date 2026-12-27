@@ -1401,6 +1401,9 @@ fn build_node_from_json(spec: &Value) -> lp::UINode {
     if let Some(k) = spec.get("scroll_offset_key").and_then(Value::as_str) {
         node.set_scroll_offset_key(k);
     }
+    if let Some(r) = spec.get("scroll_refreshing").and_then(Value::as_bool) {
+        node.set_scroll_refreshing(r);
+    }
     if let Some(k) = spec.get("scroll_progress_key").and_then(Value::as_str) {
         node.set_scroll_progress_key(k);
     }

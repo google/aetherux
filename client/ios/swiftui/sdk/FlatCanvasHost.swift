@@ -657,6 +657,77 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
     }
 
     var prefetcherForTest: FlatScenePrefetcher? { prefetcher }
+    private var scrollNodeHandle: Int64 = 0
+    private var onRefreshAction: (@MainActor (@escaping @MainActor @Sendable () -> Void) -> Bool)?
+
+    @objc internal func handlePullToRefresh() {
+      // If `onRefresh` completed synchronously or has no `refreshing` binding keeping
+      // `scroll_refreshing == true`, end UIKit's spinner so it never hangs. When an async
+      // script handler was dispatched, wait until the script finishes and drains state before
+      // checking `scrollRefreshing`.
+      let usedAsyncScript =
+        onRefreshAction?({ @MainActor [weak self] in
+          self?.endRefreshControlIfIdle()
+        }) ?? false
+      if !usedAsyncScript {
+        endRefreshControlIfIdle()
+      }
+    }
+
+    private func endRefreshControlIfIdle() {
+      if let rc = self.refreshControl, rc.isRefreshing {
+        let curVp = self.viewportState?.getRawPointerOrZero() ?? self.vp
+        let liveNode: UpbNode? =
+          !self.registeredNodeId.isEmpty
+          ? self.viewportState?.findNodeById(self.registeredNodeId)
+          : (self.scrollNodeHandle != 0 ? UpbNode(handle: self.scrollNodeHandle) : nil)
+        let stillRefreshing = curVp != 0 && (liveNode?.scrollRefreshing(vp: curVp) ?? false)
+        if !stillRefreshing {
+          rc.endRefreshing()
+        }
+      }
+    }
+
+    /// Configures native `UIRefreshControl` pull-to-refresh for a vertical `FlatScrollView`
+    /// carrying an `onRefresh` action. Captures only `[weak self]` to avoid retaining
+    /// `viewportState`.
+    func configurePullToRefresh(node: UpbNode, vp: Int64, nodeId: String) {
+      self.scrollNodeHandle = node.handle
+      let hasOnRefresh = node.hasAction(forTriggers: ["onRefresh"], vp: vp)
+      if hasOnRefresh {
+        self.onRefreshAction = { [weak self] onScriptComplete in
+          guard let self, let env = self.actionEnv else { return false }
+          let curVp = self.viewportState?.getRawPointerOrZero() ?? self.vp
+          guard curVp != 0 else { return false }
+          let liveNode =
+            (!nodeId.isEmpty ? self.viewportState?.findNodeById(nodeId) : nil)
+            ?? UpbNode(handle: self.scrollNodeHandle)
+          let ctx = env.makeComponentContext(vp: curVp)
+          return fireScrollRefresh(
+            scroll: liveNode, nodeId: nodeId, context: ctx, onScriptComplete: onScriptComplete)
+        }
+        let rc: UIRefreshControl
+        if let existing = self.refreshControl {
+          rc = existing
+        } else {
+          rc = UIRefreshControl()
+          rc.addTarget(self, action: #selector(handlePullToRefresh), for: .valueChanged)
+          self.refreshControl = rc
+        }
+        let isRefreshing = node.scrollRefreshing(vp: vp)
+        if isRefreshing {
+          if !rc.isRefreshing { rc.beginRefreshing() }
+        } else if rc.isRefreshing {
+          rc.endRefreshing()
+        }
+      } else {
+        self.onRefreshAction = nil
+        if let rc = self.refreshControl {
+          rc.endRefreshing()
+          self.refreshControl = nil
+        }
+      }
+    }
 
     private var itemHeights: [CGFloat] = []
     private var itemYOffsets: [CGFloat] = []
@@ -855,6 +926,8 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
               context: ctx)
           }
         } : nil
+
+      self.configurePullToRefresh(node: node, vp: vp, nodeId: resolvedNodeId)
 
       self.hasPendingRepeaters = FlatScreenView.planHasPendingRepeaters(
         plan, vp: vp, viewportState: viewportState)
@@ -1509,6 +1582,17 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
       if !isEagerNonVirtualized, let vs = viewportState {
         self.hasPendingRepeaters = FlatScreenView.planHasPendingRepeaters(
           newPlan, vp: newVp, viewportState: vs)
+      }
+      if newPlan.scrollViewHandle != 0 {
+        self.scrollNodeHandle = newPlan.scrollViewHandle
+      }
+      if let rc = self.refreshControl, newVp != 0, scrollNodeHandle != 0 {
+        let isRefreshing = UpbNode(handle: scrollNodeHandle).scrollRefreshing(vp: newVp)
+        if isRefreshing {
+          if !rc.isRefreshing { rc.beginRefreshing() }
+        } else if rc.isRefreshing {
+          rc.endRefreshing()
+        }
       }
 
       let recorder = PlanDiffAdapter(counts: listState.updates)
@@ -2841,6 +2925,12 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
       trackerInvalidationToken = nil
       tracker = nil
       unregisterScrollTargets()
+      onRefreshAction = nil
+      scrollNodeHandle = 0
+      if let rc = refreshControl {
+        rc.endRefreshing()
+        refreshControl = nil
+      }
       lastScrollDy = 0
       imagePrefetchDeferred = false
       invalidatePrefetchWindow()
@@ -3082,6 +3172,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
         useDirectHybridRender: true,
         useDirectFallbackRender: true
       )
+      uiView.configurePullToRefresh(node: scroll, vp: vp, nodeId: nodeId)
       uiView.submit(plan: plan, vp: vp)
     }
   }

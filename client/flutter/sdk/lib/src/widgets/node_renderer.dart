@@ -21,6 +21,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart'
+    show DefaultMaterialLocalizations, MaterialLocalizations, RefreshIndicator;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -401,6 +403,7 @@ final class _NodeWidgetState extends State<NodeWidget> {
   // whether a frame-aligned write is pending.
   (double, double)? _lastScrollLink;
   bool _scrollLinkPending = false;
+  Completer<void>? _refreshCompleter;
   final ScrollportBox _scrollportBox = ScrollportBox();
 
   @override
@@ -431,6 +434,10 @@ final class _NodeWidgetState extends State<NodeWidget> {
       _isFocused = false;
       _hadAnimationWrapper = false;
       _detailsOpenOverride = null;
+      if (_refreshCompleter != null && !_refreshCompleter!.isCompleted) {
+        _refreshCompleter!.complete();
+      }
+      _refreshCompleter = null;
       _attachNodeListener();
     }
     _syncControlCellSubscription();
@@ -667,6 +674,10 @@ final class _NodeWidgetState extends State<NodeWidget> {
   @override
   void dispose() {
     _inputDebounceTimer?.cancel();
+    if (_refreshCompleter != null && !_refreshCompleter!.isCompleted) {
+      _refreshCompleter!.complete();
+    }
+    _refreshCompleter = null;
     _unregisterScrollSlotOn(widget.controller);
     _fireUnmountActionsIfNeeded(widget.controller);
     _clearOwnedRecognizers();
@@ -4868,6 +4879,16 @@ final class _NodeWidgetState extends State<NodeWidget> {
     final rawEndThreshold = node.scrollEndReachedThreshold(vp);
     final endThreshold = rawEndThreshold > 0.0 ? rawEndThreshold : 0.8;
     final isLoadingKey = node.scrollIsLoadingKey(vp);
+    final refreshActions = !isHorizontal
+        ? _actionsMatching(tree, node, const <String>{'onRefresh'})
+        : const <ClientAction>[];
+    final isRefreshing = refreshActions.isNotEmpty && node.scrollRefreshing(vp);
+    if (!isRefreshing &&
+        _refreshCompleter != null &&
+        !_refreshCompleter!.isCompleted) {
+      _refreshCompleter!.complete();
+      _refreshCompleter = null;
+    }
     final activeItemKey = node.scrollActiveItemStateKey(vp);
     final scrollOffsetKey = node.scrollOffsetKey(vp);
     final scrollProgressKey = node.scrollProgressKey(vp);
@@ -4928,7 +4949,7 @@ final class _NodeWidgetState extends State<NodeWidget> {
       _wasLazyScroll = true;
     }
 
-    final effectivePhysics = snapMode != ScrollSnapMode.unspecified
+    final snappedPhysics = snapMode != ScrollSnapMode.unspecified
         ? SnapScrollPhysics(
             snapMode: snapMode,
             deceleration: snapDecel,
@@ -4940,6 +4961,9 @@ final class _NodeWidgetState extends State<NodeWidget> {
             parent: basePhysics,
           )
         : basePhysics;
+    final effectivePhysics = refreshActions.isNotEmpty
+        ? AlwaysScrollableScrollPhysics(parent: snappedPhysics)
+        : snappedPhysics;
 
     if (_registeredScrollSlotKey != slotKey) {
       _unregisterScrollSlotOn(widget.controller);
@@ -5213,6 +5237,78 @@ final class _NodeWidgetState extends State<NodeWidget> {
             child: scrollable,
           );
 
+    Widget scrollableChild = decoratedScrollable;
+    if (refreshActions.isNotEmpty) {
+      final scrollHandle = node.handle;
+      final refreshIndicator = RefreshIndicator(
+        onRefresh: () async {
+          if (!mounted || widget.controller.isDisposed) return;
+          final liveTree = widget.controller.tree;
+          final liveNode = UpbNode(scrollHandle);
+          if (!liveTree.isValid(liveNode)) return;
+          final liveVp = liveTree.viewportPtr;
+          if (liveNode.scrollRefreshing(liveVp)) return;
+          final liveActions = _actionsMatching(
+            liveTree,
+            liveNode,
+            const <String>{'onRefresh'},
+          );
+          if (liveActions.isEmpty) return;
+          final futures = _fireActions(
+            liveActions,
+            slotKey,
+            context,
+            userGesture: true,
+          );
+          if (futures.isNotEmpty) {
+            await Future.wait(futures);
+          }
+          if (!mounted || widget.controller.isDisposed) return;
+          final afterTree = widget.controller.tree;
+          if (afterTree.isValid(liveNode) &&
+              liveNode.scrollRefreshing(afterTree.viewportPtr)) {
+            if (_refreshCompleter != null && !_refreshCompleter!.isCompleted) {
+              _refreshCompleter!.complete();
+            }
+            final completer = Completer<void>();
+            _refreshCompleter = completer;
+            await completer.future.timeout(
+              const Duration(seconds: 30),
+              onTimeout: () {},
+            );
+            if (identical(_refreshCompleter, completer)) {
+              _refreshCompleter = null;
+            }
+          }
+        },
+        child: scrollableChild,
+      );
+      if (Localizations.of<MaterialLocalizations>(
+            context,
+            MaterialLocalizations,
+          ) !=
+          null) {
+        scrollableChild = refreshIndicator;
+      } else if (Localizations.maybeLocaleOf(context) != null) {
+        scrollableChild = Localizations.override(
+          context: context,
+          delegates: const <LocalizationsDelegate<dynamic>>[
+            DefaultMaterialLocalizations.delegate,
+          ],
+          child: refreshIndicator,
+        );
+      } else {
+        scrollableChild = Localizations(
+          locale: const Locale('en', 'US'),
+          delegates: const <LocalizationsDelegate<dynamic>>[
+            DefaultWidgetsLocalizations.delegate,
+            DefaultMaterialLocalizations.delegate,
+          ],
+          child: refreshIndicator,
+        );
+      }
+    }
+
     Widget result = NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         if (notification.depth != 0) {
@@ -5308,7 +5404,7 @@ final class _NodeWidgetState extends State<NodeWidget> {
         }
         return disableNestedScroll;
       },
-      child: decoratedScrollable,
+      child: scrollableChild,
     );
 
     final fadeStartDp = node.scrollFadeStartDp(vp);

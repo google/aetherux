@@ -47,6 +47,7 @@ import 'dart:io';
 import 'package:aether_flutter_devtools/aether_flutter_devtools.dart';
 import 'package:aether_flutter/aether_flutter.dart';
 import 'package:aether_flutter/src/widgets/scroll_transition.dart';
+import 'package:flutter/material.dart' show RefreshIndicator;
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -2570,6 +2571,81 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(ctrl.stateStore.getString('swipe_res'), 'right_2');
+      },
+    );
+
+    testWidgets(
+      'SCROLL_VIEW pull-to-refresh fires onRefresh without invoking onRefreshRequired',
+      (tester) async {
+        final ctrl = RuntimeController();
+        addTearDown(ctrl.dispose);
+        var routeReloads = 0;
+        ctrl.onRefreshRequired = (_) => routeReloads++;
+        _loadSpec(ctrl, <String, Object?>{
+          'root': <String, Object?>{
+            'id': 'ptr_scroll',
+            'type': 'SCROLL_VIEW',
+            'scroll_refreshing': false,
+            'disable_nested_scroll': true,
+            'style': <String, Object?>{'width': '320px', 'height': '360px'},
+            'state_bindings': <Object?>[
+              <String, Object?>{
+                'key': 'refreshing',
+                'ast': <String, Object?>{'ident': 'is_syncing'},
+              },
+            ],
+            'actions': <Object?>[
+              <String, Object?>{
+                'trigger': 'onRefresh',
+                'commands': <Object?>[
+                  <String, Object?>{
+                    'kind': 'set_state',
+                    'key': 'is_syncing',
+                    'value': 'true',
+                  },
+                  <String, Object?>{
+                    'kind': 'set_state',
+                    'key': 'ptr_count',
+                    'value': '1',
+                  },
+                ],
+              },
+            ],
+            'children': <Object?>[
+              for (var i = 0; i < 6; i++)
+                <String, Object?>{
+                  'id': 'ptr_item_$i',
+                  'type': 'BOX',
+                  'style': <String, Object?>{
+                    'width': '320px',
+                    'height': '90px',
+                  },
+                },
+            ],
+          },
+        });
+
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
+        await tester.pump();
+        expect(find.byType(RefreshIndicator), findsOneWidget);
+        expect(ctrl.stateStore.getString('ptr_count'), isNull);
+
+        await tester.fling(
+          find.byType(RefreshIndicator),
+          const Offset(0, 300),
+          1000,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(ctrl.stateStore.getString('ptr_count'), '1');
+        expect(ctrl.stateStore.getString('is_syncing'), 'true');
+        expect(routeReloads, 0);
+
+        // Clearing reactive `refreshing` settles the RefreshIndicator completer.
+        ctrl.stateStore.setString('is_syncing', 'false');
+        await tester.pumpAndSettle();
+        expect(routeReloads, 0);
       },
     );
   });

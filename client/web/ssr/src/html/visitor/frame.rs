@@ -685,6 +685,20 @@ impl<'a> SinglePassVisitor<'a> {
                         )));
                     }
                 }
+            } else if key == "refreshing" || key == "scroll_refreshing" {
+                if crate::expr::is_proto_ast_reactive(&b.ast()) && emit_attr_comments {
+                    let expr_str = crate::expr::proto_ast_to_expr_string(&b.ast());
+                    let hash_key = crate::expr::compute_expression_hash(&expr_str);
+                    self.ensure_manifest_entry(&hash_key, &b.ast());
+                    for bind_key in crate::expr::find_all_proto_input_binding_keys(&b.ast()) {
+                        let clean_key =
+                            bind_key.trim_start_matches("state.").trim_start_matches("props.");
+                        dynamic_style_comments.push(html_comment(&format!(
+                            "{}{}:{}:{}:{}",
+                            ATTR_ATTR_PREFIX, node_id, clean_key, ATTR_REFRESHING, hash_key
+                        )));
+                    }
+                }
             }
         }
 
@@ -1103,7 +1117,14 @@ impl<'a> SinglePassVisitor<'a> {
             let trigger = act.trigger().to_str().unwrap_or("");
             if matches!(
                 trigger,
-                "drag_start" | "drag_end" | "drop" | "press" | "double_tap" | "swipe"
+                "drag_start"
+                    | "drag_end"
+                    | "drop"
+                    | "press"
+                    | "double_tap"
+                    | "swipe"
+                    | TRIGGER_END_REACHED
+                    | TRIGGER_REFRESH
             ) {
                 self.required_plugins.insert("gestures".to_string());
             }
@@ -1235,6 +1256,9 @@ impl<'a> SinglePassVisitor<'a> {
                         // alongside `ae-threshold` / `ae-loading-key`,
                         // which the ScrollView render emits.
                         action_attr.push_str(&format!(" {}=\"{}\"", ATTR_END_REACHED, hash));
+                    }
+                    TRIGGER_REFRESH => {
+                        action_attr.push_str(&format!(" {}=\"{}\"", ATTR_ON_REFRESH, hash));
                     }
                     // Scroll view triggers (STATE_SEMANTICS.md §13), run by the
                     // runtime's scroll view tracker (`scroll_views.ts`).

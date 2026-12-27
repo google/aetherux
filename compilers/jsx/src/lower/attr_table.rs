@@ -1280,6 +1280,7 @@ pub(super) static ATTRS: &[(&str, Set)] = &[
     ("rangeEndKey", Text(|n, v| n.set_slider_range_end_key(v))),
     ("readonly", Bool(|n, b| n.set_read_only(b))),
     ("referrerpolicy", Enum(&REFERRERPOLICY)),
+    ("refreshing", Bool(|n, b| n.set_scroll_refreshing(b))),
     ("rel", Text(|n, v| n.set_link_relations(v))),
     (PROP_REPLACE, Bool(|n, b| n.set_replaces_history_entry(b))),
     ("required", Text(required)),

@@ -688,8 +688,14 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
               return null
             }
             // A horizontal shelf mounts as a hybrid ComposeView (its `LazyRow`), not a native
-            // vertical list.
-            if ((node.renderFlags(vp) and RENDER_FLAG_IS_HORIZONTAL_STACK) != 0L) return null
+            // vertical list. Pull-to-refresh scroll views also route through Compose so Material 3
+            // `PullToRefreshBox` handles overscroll and indicator state.
+            if (
+              (node.renderFlags(vp) and RENDER_FLAG_IS_HORIZONTAL_STACK) != 0L ||
+                node.hasActionTrigger(vp, "onRefresh", viewportState = vs)
+            ) {
+              return null
+            }
             val id = node.id(vp)
             val explicitlyEager =
               node.scrollVirtualizedExplicitlyOffVal(vp) ||

@@ -609,6 +609,8 @@ impl CanonicalLayoutArtifacts {
                 || self.shell_root_html.contains("ae-drag")
                 || self.shell_root_html.contains("ae-gesture")
                 || self.shell_root_html.contains("ae-press")
+                || self.shell_root_html.contains(ATTR_END_REACHED)
+                || self.shell_root_html.contains(ATTR_ON_REFRESH)
             {
                 m |= 1u16 << 2;
             }

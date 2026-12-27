@@ -618,6 +618,11 @@ internal func renderAetherScrollViewNode(
   let fade = ScrollFadeModifier(
     start: CGFloat(node.scrollFadeStartDp(vp: vp)), end: CGFloat(node.scrollFadeEndDp(vp: vp)),
     horizontal: isHorizontal)
+  let hasOnRefresh = !isHorizontal && node.hasAction(forTriggers: ["onRefresh"], vp: vp)
+  let isRefreshing = hasOnRefresh && node.scrollRefreshing(vp: vp)
+  let pullToRefresh = ScrollPullToRefreshModifier(
+    scroll: node, nodeId: nodeId, isEnabled: hasOnRefresh, isRefreshing: isRefreshing,
+    context: context)
 
   // Scroll-linked state (§13) is measured on the logical row too.
   if snapMode != ScrollPrimitives.snapNone || !activeKey.isEmpty || !scrollTriggers.isEmpty
@@ -630,6 +635,7 @@ internal func renderAetherScrollViewNode(
       spacing: logicalRowSpacing(node, vp: vp, context: context, spacing: spacingVal),
       showsIndicators: showsIndicators, horizontal: isHorizontal
     )
+    .modifier(pullToRefresh)
     .modifier(ScrollViewportPublisher())
     .modifier(fade)
   } else {
@@ -766,8 +772,120 @@ internal func renderAetherScrollViewNode(
           viewportId: viewportId)
       }
     }
+    .modifier(pullToRefresh)
     .modifier(ScrollViewportPublisher())
     .modifier(fade)
+  }
+}
+
+/// Tracks completion of an async script `onRefresh` payload so `performRefresh` awaits
+/// `StateChangeDrain` after script execution rather than guessing a fixed delay.
+@MainActor
+private final class AsyncRefreshCompletionSignal {
+  var done = false
+}
+
+/// Dispatches a vertical `<ScrollView onRefresh={...}>` action without triggering a full host
+/// route reload (`onRefreshRequired`). Returns `true` when dispatched via a script payload
+/// (which executes asynchronously).
+@MainActor
+@discardableResult
+internal func fireScrollRefresh(
+  scroll: UpbNode,
+  nodeId: String,
+  context: SwiftUIComponentContext,
+  onScriptComplete: (@MainActor @Sendable () -> Void)? = nil
+) -> Bool {
+  let currentVp = context.viewportState.getRawPointerOrZero()
+  let vp = currentVp != 0 ? currentVp : context.vp
+  guard vp != 0 else { return false }
+  let liveScroll = (!nodeId.isEmpty ? context.viewportState.findNodeById(nodeId) : nil) ?? scroll
+  guard !liveScroll.scrollRefreshing(vp: vp) else { return false }
+  if let action = liveScroll.protoAction(forTrigger: "onRefresh", vp: vp) {
+    let usedAsyncScript =
+      action.commands.isEmpty && !action.hasCommandsRef && !action.scriptPayload.isEmpty
+    handleProtoAction(
+      action,
+      stateStore: context.stateStore,
+      navigationListener: context.navigationListener,
+      layoutCache: context.layoutCache,
+      namespace: context.activeNamespace,
+      trust: context.resolvedTrust,
+      actionKey: "\(nodeId):onRefresh",
+      scheduler: context.scheduler,
+      onScriptComplete: usedAsyncScript ? onScriptComplete : nil
+    )
+    StateChangeDrain.drainAfterUserInteraction(on: context.stateStore)
+    return usedAsyncScript
+  } else if let script = liveScroll.actionScriptPayload(forTrigger: "onRefresh", vp: vp),
+    !script.isEmpty
+  {
+    runScriptPayload(
+      script,
+      actionKey: "\(nodeId):onRefresh",
+      stateStore: context.stateStore,
+      navigationListener: context.navigationListener,
+      layoutCache: context.layoutCache,
+      namespace: context.activeNamespace,
+      trust: context.resolvedTrust,
+      scheduler: context.scheduler,
+      onComplete: onScriptComplete
+    )
+    StateChangeDrain.drainAfterUserInteraction(on: context.stateStore)
+    return true
+  }
+  return false
+}
+
+/// Native pull-to-refresh modifier for vertical `ScrollView`s wired to `onRefresh` and
+/// `scroll_refreshing`.
+internal struct ScrollPullToRefreshModifier: ViewModifier, Sendable {
+  let scroll: UpbNode
+  let nodeId: String
+  let isEnabled: Bool
+  let isRefreshing: Bool
+  let context: SwiftUIComponentContext
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if isEnabled {
+      content
+        .refreshable {
+          await Self.performRefresh(scroll: scroll, nodeId: nodeId, context: context)
+        }
+        .accessibilityValue(isRefreshing ? "refreshing" : "")
+    } else {
+      content
+    }
+  }
+
+  @MainActor
+  static func performRefresh(
+    scroll: UpbNode, nodeId: String, context: SwiftUIComponentContext
+  ) async {
+    let signal = AsyncRefreshCompletionSignal()
+    let usedAsyncScript = fireScrollRefresh(scroll: scroll, nodeId: nodeId, context: context) {
+      @MainActor in
+      signal.done = true
+    }
+    if usedAsyncScript {
+      // Wait for async script completion + `StateChangeDrain` (bounded) before checking
+      // `scrollRefreshing` so loaded devices never drop the indicator mid-dispatch.
+      let scriptDeadline = Date().addingTimeInterval(2.0)
+      while !signal.done && !Task.isCancelled && Date() < scriptDeadline {
+        try? await Task.sleep(nanoseconds: 10_000_000)
+      }
+    }
+    // Keep SwiftUI's native refresh indicator active while the app's `refreshing` binding
+    // stays true (bounded so an un-cleared flag never hangs indefinitely).
+    let deadline = Date().addingTimeInterval(30.0)
+    while !Task.isCancelled && Date() < deadline {
+      let curVp = context.viewportState.getRawPointerOrZero()
+      guard curVp != 0 else { break }
+      let live = (!nodeId.isEmpty ? context.viewportState.findNodeById(nodeId) : nil) ?? scroll
+      guard live.scrollRefreshing(vp: curVp) else { break }
+      try? await Task.sleep(nanoseconds: 50_000_000)
+    }
   }
 }
 

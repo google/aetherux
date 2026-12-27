@@ -275,14 +275,19 @@ func runScriptPayload(
   namespace: String = "default",
   trust: RouteTrust,
   scheduler: ActionScheduler? = nil,
-  rowScope: Data = Data()
+  rowScope: Data = Data(),
+  onComplete: (@MainActor @Sendable () -> Void)? = nil
 ) {
   let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
-  guard !trimmed.isEmpty else { return }
+  guard !trimmed.isEmpty else {
+    if let onComplete { Task { @MainActor in onComplete() } }
+    return
+  }
   if trimmed.hasPrefix("[") || trimmed.hasPrefix("{") {
     RuntimeEnv.shared.logger.error(
       "[Aether Action] Legacy JSON action form is no longer supported on iOS; dropping handler \(actionKey, privacy: .public): \(payload, privacy: .private)"
     )
+    if let onComplete { Task { @MainActor in onComplete() } }
     return
   }
   let scheduler = scheduler ?? .shared
@@ -321,6 +326,10 @@ func runScriptPayload(
     } catch {
       RuntimeEnv.shared.logger.error(
         "[Aether Action] Failed to execute action: \(String(describing: error), privacy: .public)")
+    }
+    await MainActor.run {
+      StateChangeDrain.drainAfterUserInteraction(on: stateStore)
+      onComplete?()
     }
   }
 }
@@ -415,7 +424,8 @@ public func handleProtoAction(
   event: InteractionEvent? = nil,
   telemetry: TelemetryEvent? = nil,
   inlineScript: Bool = false,
-  formEncType: Int32 = 0
+  formEncType: Int32 = 0,
+  onScriptComplete: (@MainActor @Sendable () -> Void)? = nil
 ) {
   let scheduler = scheduler ?? .shared
   // `$event` (STATE_SEMANTICS.md §10) rides on the row scope, captured now (at gesture time): the
@@ -443,10 +453,16 @@ public func handleProtoAction(
     let instance = actionKey ?? "proto:\(action.trigger):\(action.hashValue)"
     return "node:\(ObjectIdentifier(stateStore)):\(instance)"
   }()
-  if let onceKey, OnceRegistry.shared.hasFired(onceKey) { return }
+  if let onceKey, OnceRegistry.shared.hasFired(onceKey) {
+    if let onScriptComplete { Task { @MainActor in onScriptComplete() } }
+    return
+  }
 
   let executeBody: @Sendable () -> Void = {
-    if let onceKey, !OnceRegistry.shared.markFired(onceKey) { return }
+    if let onceKey, !OnceRegistry.shared.markFired(onceKey) {
+      if let onScriptComplete { Task { @MainActor in onScriptComplete() } }
+      return
+    }
     // `commands_ref` names command-table entries that run after `commands`; the core evaluates it
     // (in the list row's scope, `row_scope`) and looks the keys up, so the data-bound commands
     // arrive typed.
@@ -473,6 +489,7 @@ public func handleProtoAction(
           formEncType: formEncType
         )
       }
+      if let onScriptComplete { Task { @MainActor in onScriptComplete() } }
     } else if !action.hasCommandsRef, !action.scriptPayload.isEmpty, inlineScript {
       // Lifecycle scopes: the script runs now, inside the transaction (STATE_SEMANTICS.md §11.1).
       runScriptPayloadInline(
@@ -486,6 +503,7 @@ public func handleProtoAction(
         scheduler: scheduler,
         rowScope: evalScope
       )
+      if let onScriptComplete { Task { @MainActor in onScriptComplete() } }
     } else if !action.hasCommandsRef, !action.scriptPayload.isEmpty {
       runScriptPayload(
         action.scriptPayload,
@@ -496,8 +514,11 @@ public func handleProtoAction(
         namespace: namespace,
         trust: trust,
         scheduler: scheduler,
-        rowScope: evalScope
+        rowScope: evalScope,
+        onComplete: onScriptComplete
       )
+    } else if let onScriptComplete {
+      Task { @MainActor in onScriptComplete() }
     }
   }
 
@@ -510,6 +531,7 @@ public func handleProtoAction(
     if action.throttleMs > 0,
       !scheduler.shouldFire(throttleKey: bucketKey, windowMs: Int(action.throttleMs))
     {
+      if let onScriptComplete { Task { @MainActor in onScriptComplete() } }
       return
     }
 

@@ -43,6 +43,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -62,7 +65,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.semantics
@@ -120,11 +125,159 @@ internal fun RenderScrollViewNode(
     } else {
       layoutModifier
     }
+  val horizontal = (node.directionStr(vp) ?: "vertical") == "horizontal"
+  val hasOnRefresh =
+    !horizontal && node.hasActionTrigger(vp, "onRefresh", viewportState = viewportState)
   // Scroll transitions (STATE_SEMANTICS.md §13) of the content measure against this viewport.
   // Only pay for the CompositionLocalProvider + onGloballyPositioned when a descendant uses them.
   val needsScrollTransition = remember(node.handle, vp) { hasScrollTransitionDescendant(node, vp) }
+  if (hasOnRefresh) {
+    val isRefreshing = node.scrollRefreshing(vp)
+    val nodeId = node.id(vp)
+    val refreshScope =
+      env?.coroutineScope ?: LocalViewportCoroutineScope.current ?: rememberCoroutineScope()
+    val activeNamespace = env?.activeNamespace ?: LocalActiveNamespace.current
+    val onStateChanged = if (env != null) env.onStateChanged else LocalOnStateStoreChanged.current
+    val androidContext = env?.androidContext ?: LocalContext.current
+    val engine = if (env != null) env.engine else LocalEngine.current
+    val activePath = env?.activePath ?: LocalActivePath.current
+    val disableNestedOuter = node.upb(vp).disableNestedScrollVal(vp)
+    val outerNestedConn =
+      remember(disableNestedOuter) {
+        if (disableNestedOuter) {
+          object : NestedScrollConnection {
+            override fun onPostScroll(
+              consumed: Offset,
+              available: Offset,
+              source: NestedScrollSource,
+            ): Offset = available
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+              available
+          }
+        } else {
+          null
+        }
+      }
+    val ptrMinHeightPx = remember { IntArray(1) }
+    val outerPtrModifier =
+      (if (outerNestedConn != null) faded.nestedScroll(outerNestedConn) else faded).layout {
+        measurable,
+        constraints ->
+        ptrMinHeightPx[0] = constraints.minHeight
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+      }
+    val innerPtrModifier =
+      remember(ptrMinHeightPx) {
+        Modifier.layout { measurable, constraints ->
+          val minH = ptrMinHeightPx[0].coerceIn(0, constraints.maxHeight)
+          val childConstraints =
+            if (minH > constraints.minHeight) constraints.copy(minHeight = minH) else constraints
+          val placeable = measurable.measure(childConstraints)
+          layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+        }
+      }
+    val pullToRefreshState = rememberPullToRefreshState()
+    PullToRefreshBox(
+      isRefreshing = isRefreshing,
+      onRefresh = {
+        val currentVp = viewportState.getRawHandleOrZero().takeIf { it != 0L } ?: vp
+        val liveNode =
+          if (nodeId.isNotEmpty()) upbFindById(currentVp, nodeId).takeIf { it.isValid } ?: node
+          else node
+        if (!liveNode.scrollRefreshing(currentVp)) {
+          val action =
+            liveNode.findProtoAction(currentVp, "onRefresh", viewportState = viewportState)
+          if (action != null) {
+            handleProtoAction(
+              action = action,
+              stateStore = stateStore,
+              scope = refreshScope,
+              navigationListener = navigationListener,
+              layoutCache = layoutCache,
+              namespace = activeNamespace,
+              context = androidContext,
+              onStateChanged = onStateChanged,
+              engine = engine,
+              viewportState = viewportState,
+              currentPath = activePath,
+              actionKey = "$nodeId:onRefresh",
+            )
+          }
+        }
+      },
+      state = pullToRefreshState,
+      indicator = {
+        PullToRefreshDefaults.Indicator(
+          state = pullToRefreshState,
+          isRefreshing = isRefreshing,
+          modifier =
+            Modifier.align(Alignment.TopCenter)
+              .let { mod ->
+                if (nodeId.isNotEmpty()) {
+                  mod.testTag("aether_pull_refresh_indicator_$nodeId")
+                } else {
+                  mod
+                }
+              }
+              .semantics {
+                stateDescription = if (isRefreshing) "refreshing" else "idle"
+              },
+        )
+      },
+      modifier = outerPtrModifier,
+    ) {
+      RenderScrollViewNodeWithTransitions(
+        node = node,
+        vp = vp,
+        horizontal = false,
+        needsScrollTransition = needsScrollTransition,
+        layoutModifier = innerPtrModifier,
+        contentPaddingModifier = contentPaddingModifier,
+        viewportState = viewportState,
+        stateStore = stateStore,
+        layoutCache = layoutCache,
+        navigationListener = navigationListener,
+        env = env,
+        hasPullToRefresh = true,
+      )
+    }
+  } else {
+    RenderScrollViewNodeWithTransitions(
+      node = node,
+      vp = vp,
+      horizontal = horizontal,
+      needsScrollTransition = needsScrollTransition,
+      layoutModifier = faded,
+      contentPaddingModifier = contentPaddingModifier,
+      viewportState = viewportState,
+      stateStore = stateStore,
+      layoutCache = layoutCache,
+      navigationListener = navigationListener,
+      env = env,
+      hasPullToRefresh = false,
+    )
+  }
+}
+
+@Composable
+@NonRestartableComposable
+private fun RenderScrollViewNodeWithTransitions(
+  node: UpbNode,
+  vp: Long,
+  horizontal: Boolean,
+  needsScrollTransition: Boolean,
+  layoutModifier: Modifier,
+  contentPaddingModifier: Modifier,
+  viewportState: AetherHostState,
+  stateStore: StateStore,
+  layoutCache: LayoutCache?,
+  navigationListener: NavigationListener?,
+  env: LeanRenderEnv? = null,
+  hasPullToRefresh: Boolean = false,
+) {
   if (needsScrollTransition) {
-    val horizontal = (node.directionStr(vp) ?: "vertical") == "horizontal"
     val rtl =
       androidx.compose.ui.platform.LocalLayoutDirection.current ==
         androidx.compose.ui.unit.LayoutDirection.Rtl
@@ -135,26 +288,28 @@ internal fun RenderScrollViewNode(
       RenderScrollViewNodeContent(
         node = node,
         vp = vp,
-        layoutModifier = faded.scrollTransitionViewport(transitionViewport),
+        layoutModifier = layoutModifier.scrollTransitionViewport(transitionViewport),
         contentPaddingModifier = contentPaddingModifier,
         viewportState = viewportState,
         stateStore = stateStore,
         layoutCache = layoutCache,
         navigationListener = navigationListener,
         env = env,
+        hasPullToRefresh = hasPullToRefresh,
       )
     }
   } else {
     RenderScrollViewNodeContent(
       node = node,
       vp = vp,
-      layoutModifier = faded,
+      layoutModifier = layoutModifier,
       contentPaddingModifier = contentPaddingModifier,
       viewportState = viewportState,
       stateStore = stateStore,
       layoutCache = layoutCache,
       navigationListener = navigationListener,
       env = env,
+      hasPullToRefresh = hasPullToRefresh,
     )
   }
 }
@@ -171,13 +326,14 @@ private fun RenderScrollViewNodeContent(
   layoutCache: LayoutCache?,
   navigationListener: NavigationListener?,
   env: LeanRenderEnv? = null,
+  hasPullToRefresh: Boolean = false,
 ) {
   val nodeId = node.id(vp)
   val isHorizontal = (node.directionStr(vp) ?: "vertical") == "horizontal"
   val spacingVal = node.gapDp(vp, viewportState) ?: 0.dp
   val scrollItemHeight = node.upb(vp).scrollItemHeightVal(vp)
   val scrollIndicatorVisible = node.upb(vp).scrollIndicatorVisibleVal(vp) ?: true
-  val disableNestedScroll = node.upb(vp).disableNestedScrollVal(vp)
+  val disableNestedScroll = !hasPullToRefresh && node.upb(vp).disableNestedScrollVal(vp)
   val overscrollMode = node.upb(vp).scrollOverscrollModeVal(vp)
   val safeAreaScrollInsets = node.upb(vp).safeAreaScrollInsetsVal(vp)
   val initialScrollX = node.upb(vp).initialScrollXVal(vp)
@@ -572,8 +728,11 @@ private fun RenderScrollViewNodeContent(
     val pendingRepeaters = pendingRepeaters(node, vp, viewportState)
     if (lazyPlan == null) MaterializeAllRepeaters(pendingRepeaters, viewportState)
     // Read per composition, not remembered: flipping it swaps the list container.
+    // Pull-to-refresh routes through `LazyColumn` so Material 3 `PullToRefreshBox` always
+    // receives Compose nested-scroll overscroll deltas.
     if (
-      lazyPlan != null &&
+      !hasPullToRefresh &&
+        lazyPlan != null &&
         PerfFlags.flatCanvasLists &&
         lazyPlan.isFlatCanvasEligible(vp, isVirtualized, pendingRepeaters.isNotEmpty())
     ) {

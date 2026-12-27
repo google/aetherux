@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -928,13 +929,25 @@ internal fun RenderBoxNode(
   val boxHasDefiniteWidth =
     shouldFillWidth || (renderFlags and RENDER_FLAG_HAS_EXPLICIT_WIDTH) != 0L
   val boxHasDefiniteHeight = (renderFlags and RENDER_FLAG_HAS_EXPLICIT_HEIGHT) != 0L
+  val incomingFixedHeightPx = remember { IntArray(1) }
+  val measuredBoxModifier =
+    if (boxHasDefiniteHeight) {
+      boxLayoutModifier
+    } else {
+      boxLayoutModifier.layout { measurable, constraints ->
+        incomingFixedHeightPx[0] =
+          if (constraints.hasFixedHeight && constraints.minHeight > 0) constraints.minHeight else 0
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+      }
+    }
   val boxPad =
     if ((renderFlags and RENDER_FLAG_STYLE_PADDING) != 0L) {
       node.paddingInsets(vp, viewportState, renderFlags)
     } else {
       null
     }
-  Box(modifier = boxLayoutModifier, contentAlignment = contentAlignment) {
+  Box(modifier = measuredBoxModifier, contentAlignment = contentAlignment) {
     var boxChildIdx = 0
     node.forEachChild(vp) { child ->
       val currentChildIdx = boxChildIdx++
@@ -989,16 +1002,18 @@ internal fun RenderBoxNode(
             (childFlags and RENDER_FLAG_HAS_ASPECT_RATIO) == 0L
           }
         }
-      val childFillsHeight =
-        boxHasDefiniteHeight &&
-          !childIsAbsolute &&
+      val childEligibleToFillHeight =
+        !childIsAbsolute &&
           verticalStretches &&
-          (childType == ClientNodeType.BOX || isStackLayout(childType)) &&
+          (childType == ClientNodeType.BOX ||
+            isStackLayout(childType) ||
+            childType == ClientNodeType.SCROLL_VIEW) &&
           (childFlags and RENDER_FLAG_HAS_EXPLICIT_HEIGHT) == 0L &&
           ((childFlags and RENDER_FLAG_STYLE_MARGIN) == 0L ||
             child.marginInsets(vp, viewportState, childFlags)?.let {
               it.top?.isAuto != true && it.bottom?.isAuto != true
             } != false)
+      val childFillsHeight = boxHasDefiniteHeight && childEligibleToFillHeight
       var absPadOffX = 0.dp
       var absPadOffY = 0.dp
       if (
@@ -1019,12 +1034,32 @@ internal fun RenderBoxNode(
         else if (hasBottom) absPadOffY = boxPad.bottom?.dp ?: 0.dp
       }
       val alignedMod = if (align != null) Modifier.align(align) else Modifier
+      val sizedChildMod =
+        if (!childFillsHeight && childEligibleToFillHeight) {
+          alignedMod.layout { measurable, constraints ->
+            val minH = incomingFixedHeightPx[0]
+            val adjusted =
+              if (minH > 0 && constraints.hasBoundedHeight && constraints.minHeight < minH) {
+                constraints.copy(
+                  minHeight = minH.coerceIn(constraints.minHeight, constraints.maxHeight)
+                )
+              } else {
+                constraints
+              }
+            val placeable = measurable.measure(adjusted)
+            layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+          }
+        } else {
+          alignedMod
+        }
       val baseChildMod =
         when {
           childFillsWidth && childFillsHeight -> alignedMod.fillMaxSize()
+          childFillsWidth && !boxHasDefiniteHeight && childEligibleToFillHeight ->
+            sizedChildMod.fillMaxWidth()
           childFillsWidth -> alignedMod.fillMaxWidth()
           childFillsHeight -> alignedMod.fillMaxHeight()
-          else -> alignedMod
+          else -> sizedChildMod
         }
       val positionedChildMod =
         if (absPadOffX != 0.dp || absPadOffY != 0.dp) {

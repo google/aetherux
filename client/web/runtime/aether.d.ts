@@ -491,6 +491,8 @@ declare module 'aether' {
     horizontal?: boolean;
     showsHorizontalScrollIndicator?: boolean;
     showsVerticalScrollIndicator?: boolean;
+    refreshing?: boolean;
+    onRefresh?: () => void;
   }
 
   /**

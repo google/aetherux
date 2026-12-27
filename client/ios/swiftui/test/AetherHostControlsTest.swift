@@ -14,6 +14,7 @@
 
 import AVFoundation
 import AetherProtocol
+import Combine
 import SwiftUI
 import XCTest
 import aether_client_core_shared
@@ -1563,5 +1564,264 @@ extension AetherHostTests {
     XCTAssertNotEqual(rowNode.renderFlags(vp: vp) & RENDER_FLAG_HAS_GESTURES_OR_DRAG, 0)
     XCTAssertTrue(rowNode.hasAction(forTriggers: ["onSwipeLeft"], vp: vp))
     XCTAssertTrue(rowNode.hasAction(forTriggers: ["onSwipeRight"], vp: vp))
+  }
+
+  @MainActor
+  func testScrollViewPullToRefreshFiresActionAndTracksRefreshingStateWithoutRouteReload()
+    async throws
+  {
+    let viewportState = AetherHostState()
+    let stateStore = StateStore()
+    defer { withExtendedLifetime(viewportState) {} }
+
+    var setSyncingCmd = Aetherux_Protocol_Command()
+    setSyncingCmd.type = .setState
+    setSyncingCmd.setStateParams.key = "isSyncing"
+    setSyncingCmd.setStateParams.value.stringValue = "true"
+
+    var setCountCmd = Aetherux_Protocol_Command()
+    setCountCmd.type = .setState
+    setCountCmd.setStateParams.key = "refreshCount"
+    setCountCmd.setStateParams.value.stringValue = "1"
+
+    var refreshAction = Aetherux_Protocol_Action()
+    refreshAction.trigger = "onRefresh"
+    refreshAction.commands = [setSyncingCmd, setCountCmd]
+
+    var refreshingBinding = Aetherux_Protocol_StateBinding()
+    refreshingBinding.key = "refreshing"
+    refreshingBinding.ast.identExpr.name = "isSyncing"
+
+    var sv = Aetherux_Protocol_UINode()
+    sv.id = "ptr_scroll"
+    sv.type = .scrollView
+    sv.scrollRefreshing = false
+    sv.stateBindings = [refreshingBinding]
+    sv.actions = [refreshAction]
+
+    var screen = Aetherux_Protocol_UIScreen()
+    screen.screenID = "ptr_screen"
+    screen.root = sv
+    try applySerializedLayout(
+      bytes: TestLinker.link(screen), viewportState: viewportState, stateStore: stateStore)
+    let vp = viewportState.getRawPointerOrZero()
+
+    let svNode = try XCTUnwrap(viewportState.findNodeById("ptr_scroll"))
+    XCTAssertFalse(svNode.scrollRefreshing(vp: vp))
+    XCTAssertTrue(svNode.hasAction(forTriggers: ["onRefresh"], vp: vp))
+
+    let ctx = SwiftUIComponentContext(
+      stateStore: stateStore,
+      navigationListener: nil,
+      layoutCache: nil,
+      activeNamespace: "global",
+      viewportState: viewportState,
+      vp: vp,
+      parent: nil,
+      trust: .hostOwned
+    )
+    let drainSub = StateChangeDrain.drain(for: stateStore).events.sink { event in
+      _ = viewportState.applyChangedKeysFast(event.changes.map(\.key))
+    }
+    defer { drainSub.cancel() }
+    let refreshTask = Task { @MainActor in
+      await ScrollPullToRefreshModifier.performRefresh(
+        scroll: svNode, nodeId: "ptr_scroll", context: ctx)
+    }
+
+    // Give the task a beat to execute `onRefresh` and enter the refreshing wait loop.
+    try await Task.sleep(nanoseconds: 80_000_000)
+    XCTAssertEqual(stateStore.getState(key: "refreshCount"), "1")
+    XCTAssertEqual(stateStore.getState(key: "isSyncing"), "true")
+    let vpDuring = viewportState.getRawPointerOrZero()
+    let liveDuring = try XCTUnwrap(viewportState.findNodeById("ptr_scroll"))
+    XCTAssertTrue(liveDuring.scrollRefreshing(vp: vpDuring))
+
+    // Clearing the bound state ends the pull-to-refresh task cleanly.
+    stateStore.setState(key: "isSyncing", value: "false")
+    StateChangeDrain.drainAfterUserInteraction(on: stateStore)
+    await refreshTask.value
+    let vpAfter = viewportState.getRawPointerOrZero()
+    let liveAfter = try XCTUnwrap(viewportState.findNodeById("ptr_scroll"))
+    XCTAssertFalse(liveAfter.scrollRefreshing(vp: vpAfter))
+  }
+
+  @MainActor
+  func testScrollViewScriptOnlyProtoActionRefreshWaitsForAsyncRefreshingAndFlatScrollViewSyncs()
+    async throws
+  {
+    let viewportState = AetherHostState()
+    let stateStore = StateStore()
+    stateStore.setState(key: "isSyncing", value: "false")
+    defer { withExtendedLifetime(viewportState) {} }
+
+    var refreshAction = Aetherux_Protocol_Action()
+    refreshAction.trigger = "onRefresh"
+    refreshAction.scriptPayload =
+      "Aether.write('isSyncing', 'true'); Aether.write('scriptRefreshCount', '1');"
+
+    var refreshingBinding = Aetherux_Protocol_StateBinding()
+    refreshingBinding.key = "refreshing"
+    refreshingBinding.ast.identExpr.name = "isSyncing"
+
+    var row = Aetherux_Protocol_UINode()
+    row.id = "row_0"
+    row.type = .text
+    row.textValue = "Mail"
+    row.layoutStyle.height.dp = 48
+
+    var wrap = Aetherux_Protocol_UINode()
+    wrap.id = "wrap"
+    wrap.type = .stack
+    wrap.layoutStyle.direction = .vertical
+    wrap.children = [row]
+
+    var sv = Aetherux_Protocol_UINode()
+    sv.id = "ptr_script_scroll"
+    sv.type = .scrollView
+    sv.layoutStyle.direction = .vertical
+    sv.scrollRefreshing = false
+    sv.stateBindings = [refreshingBinding]
+    sv.actions = [refreshAction]
+    sv.children = [wrap]
+
+    var screen = Aetherux_Protocol_UIScreen()
+    screen.screenID = "ptr_script_screen"
+    screen.root = sv
+    try applySerializedLayout(
+      bytes: TestLinker.link(screen), viewportState: viewportState, stateStore: stateStore)
+    let vp = viewportState.getRawPointerOrZero()
+    let svNode = try XCTUnwrap(viewportState.findNodeById("ptr_script_scroll"))
+
+    let ctx = SwiftUIComponentContext(
+      stateStore: stateStore,
+      navigationListener: nil,
+      layoutCache: nil,
+      activeNamespace: "global",
+      viewportState: viewportState,
+      vp: vp,
+      parent: nil,
+      trust: .hostOwned
+    )
+    let drainSub = StateChangeDrain.drain(for: stateStore).events.sink { event in
+      _ = viewportState.applyChangedKeysFast(event.changes.map(\.key))
+    }
+    defer { drainSub.cancel() }
+
+    // 1. SwiftUI `ScrollPullToRefreshModifier.performRefresh` sleeps briefly for script-only
+    //    `protoAction`s so `isSyncing = true` keeps the spinner active until reset.
+    let refreshTask = Task { @MainActor in
+      await ScrollPullToRefreshModifier.performRefresh(
+        scroll: svNode, nodeId: "ptr_script_scroll", context: ctx)
+    }
+    for _ in 0..<50 {
+      let curVp = viewportState.getRawPointerOrZero()
+      let isSync = stateStore.getState(key: "scriptRefreshCount") == "1"
+        && (viewportState.findNodeById("ptr_script_scroll")?.scrollRefreshing(vp: curVp) ?? false)
+      if isSync { break }
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    XCTAssertEqual(stateStore.getState(key: "scriptRefreshCount"), "1")
+    XCTAssertEqual(stateStore.getState(key: "isSyncing"), "true")
+    let vpDuring = viewportState.getRawPointerOrZero()
+    XCTAssertTrue(
+      try XCTUnwrap(viewportState.findNodeById("ptr_script_scroll")).scrollRefreshing(vp: vpDuring))
+
+    stateStore.setState(key: "isSyncing", value: "false")
+    StateChangeDrain.drainAfterUserInteraction(on: stateStore)
+    await refreshTask.value
+
+    #if canImport(UIKit)
+      // 2. UIKit `FlatScrollView` defers `endRefreshing()` across async script dispatch and ends it
+      //    once `scrollRefreshing` clears on `submit(...)`.
+      final class SpyRefreshControl: UIRefreshControl {
+        var activeRefreshing = false
+        var endCount = 0
+
+        override var isRefreshing: Bool {
+          activeRefreshing || super.isRefreshing
+        }
+
+        override func beginRefreshing() {
+          activeRefreshing = true
+          super.beginRefreshing()
+        }
+
+        override func endRefreshing() {
+          activeRefreshing = false
+          endCount += 1
+          super.endRefreshing()
+        }
+      }
+
+      let curVp = viewportState.getRawPointerOrZero()
+      let curScroll = try XCTUnwrap(viewportState.findNodeById("ptr_script_scroll"))
+      let plan = try XCTUnwrap(
+        planLazyScroll(
+          scroll: curScroll,
+          vp: curVp,
+          viewportState: viewportState,
+          stateStore: stateStore,
+          isVirtualized: false,
+          isNested: false,
+          allowOptedOut: true
+        ).plan)
+      let flatScroll = FlatScrollView(frame: CGRect(x: 0, y: 0, width: 320, height: 240))
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 240))
+      let hostVC = UIViewController()
+      hostVC.view.addSubview(flatScroll)
+      window.rootViewController = hostVC
+      window.makeKeyAndVisible()
+      flatScroll.layoutIfNeeded()
+      defer {
+        flatScroll.release()
+        window.isHidden = true
+        window.rootViewController = nil
+      }
+      flatScroll.setEnvironment(
+        viewportState: viewportState,
+        density: 1.0,
+        fontScale: 1.0,
+        isRtl: false,
+        dark: false,
+        actionEnv: FlatActionEnv(viewportState: viewportState, stateStore: stateStore),
+        hybridContent: { _, _, _ in AnyView(EmptyView()) },
+        itemFallbackBuilder: nil,
+        layoutCache: nil
+      )
+      let spyRc = SpyRefreshControl()
+      flatScroll.refreshControl = spyRc
+      flatScroll.configurePullToRefresh(node: curScroll, vp: curVp, nodeId: "ptr_script_scroll")
+      flatScroll.submit(plan: plan, vp: curVp)
+
+      XCTAssertTrue(flatScroll.refreshControl === spyRc)
+      XCTAssertFalse(spyRc.isRefreshing)
+      stateStore.setState(key: "scriptRefreshCount", value: "0")
+      spyRc.beginRefreshing()
+      XCTAssertTrue(spyRc.isRefreshing)
+      flatScroll.handlePullToRefresh()
+      for _ in 0..<50 {
+        let liveVp = viewportState.getRawPointerOrZero()
+        let isSync = stateStore.getState(key: "scriptRefreshCount") == "1"
+          && (viewportState.findNodeById("ptr_script_scroll")?.scrollRefreshing(vp: liveVp)
+            ?? false)
+        if isSync { break }
+        try await Task.sleep(nanoseconds: 20_000_000)
+      }
+      // Allow any @MainActor completion idle check to settle and confirm `endRefreshing()` was not
+      // called while `scrollRefreshing` is true.
+      try await Task.sleep(nanoseconds: 50_000_000)
+      XCTAssertEqual(stateStore.getState(key: "scriptRefreshCount"), "1")
+      XCTAssertEqual(stateStore.getState(key: "isSyncing"), "true")
+      XCTAssertTrue(spyRc.isRefreshing)
+      XCTAssertEqual(spyRc.endCount, 0)
+
+      stateStore.setState(key: "isSyncing", value: "false")
+      StateChangeDrain.drainAfterUserInteraction(on: stateStore)
+      let clearedVp = viewportState.getRawPointerOrZero()
+      flatScroll.submit(plan: plan, vp: clearedVp)
+      XCTAssertFalse(spyRc.isRefreshing)
+      XCTAssertGreaterThanOrEqual(spyRc.endCount, 1)
+    #endif
   }
 }

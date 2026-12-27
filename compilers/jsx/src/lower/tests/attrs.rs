@@ -1976,6 +1976,7 @@ fn table_covers_every_name_the_match_handled() {
         "rangeEndKey",
         "readonly",
         "referrerpolicy",
+        "refreshing",
         "rel",
         "replace",
         "required",

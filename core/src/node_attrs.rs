@@ -532,6 +532,9 @@ fn is_internal_or_consumed_custom_node_attr(k: &str) -> bool {
                 | "onDrop"
                 | "scrollOnEndReached"
                 | "onEndReached"
+                | "onRefresh"
+                | "refreshing"
+                | "scroll_refreshing"
                 | "gestureOnDoubleTap"
                 | "onDoubleTap"
                 | "gestureOnLongPress"
@@ -711,6 +714,10 @@ pub fn apply_attributes_to_proto_node(
     }
     if let Some(dis) = attributes.get("disabled") {
         proto_node.set_disabled(dis == "true");
+    }
+    if let Some(refr) = attributes.get("refreshing").or_else(|| attributes.get("scroll_refreshing"))
+    {
+        proto_node.set_scroll_refreshing(refr == "true");
     }
     if let Some(ro) = attributes.get("readOnly").or_else(|| attributes.get("readonly")) {
         proto_node.set_read_only(ro == "true");
@@ -1660,6 +1667,9 @@ pub fn apply_attributes_to_proto_node(
         attributes.get("scrollOnEndReached").or_else(|| attributes.get("onEndReached"))
     {
         upsert_action(&mut proto_node, "onEndReached", end);
+    }
+    if let Some(refr) = attributes.get("onRefresh") {
+        upsert_action(&mut proto_node, "onRefresh", refr);
     }
     if let Some(dt) = attributes.get("gestureOnDoubleTap").or_else(|| attributes.get("onDoubleTap"))
     {

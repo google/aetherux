@@ -1146,6 +1146,129 @@ export function setupGestureListeners(
     },
     {capture: true, passive: true},
   );
+
+  // Delegated Pull-to-Refresh (`ae-on-refresh` / `ae-refreshing`) for vertical
+  // `<ScrollView onRefresh={...} refreshing={...}>`. Only arms when the scroll
+  // container (and any nested scrollable ancestor of the touch target) starts
+  // at the top (`scrollTop <= 0`) and does not interfere with normal scrolling.
+  const PTR_THRESHOLD_PX = 60;
+  let ptrEl: HTMLElement | null = null;
+  let ptrPointerId: number | null = null;
+  let ptrStartX = 0;
+  let ptrStartY = 0;
+  let ptrArmed = false;
+  let ptrTriggered = false;
+
+  const isRefreshActive = (el: HTMLElement): boolean =>
+    el.getAttribute(AE.ATTR_REFRESHING) === 'true';
+
+  const hasScrolledDescendant = (
+    target: HTMLElement | null,
+    scrollEl: HTMLElement,
+  ): boolean => {
+    let cur: HTMLElement | null = target;
+    while (cur && cur !== scrollEl) {
+      if (cur.scrollTop > 0) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  };
+
+  const triggerPullRefresh = (el: HTMLElement, evt: Event): void => {
+    const expr = el.getAttribute(AE.ATTR_ON_REFRESH);
+    if (!expr || isRefreshActive(el)) return;
+    if (executeActionFn) (executeActionFn as any)(expr, el, evt);
+  };
+
+  const resetPtr = () => {
+    ptrEl = null;
+    ptrPointerId = null;
+    ptrArmed = false;
+    ptrTriggered = false;
+  };
+
+  document.addEventListener(
+    'pointerdown',
+    (e: PointerEvent) => {
+      if (ptrArmed) return;
+      if (e.isPrimary === false) return;
+      if (typeof e.button === 'number' && e.button !== 0) return;
+      const target = e.target as HTMLElement | null;
+      const scrollEl = target?.closest?.(
+        `[${AE.ATTR_ON_REFRESH}]`,
+      ) as HTMLElement | null;
+      if (
+        !scrollEl ||
+        scrollEl.classList?.contains('ae-row') ||
+        scrollEl.scrollTop > 0 ||
+        hasScrolledDescendant(target, scrollEl) ||
+        isRefreshActive(scrollEl)
+      ) {
+        resetPtr();
+        return;
+      }
+      ptrEl = scrollEl;
+      ptrPointerId = e.pointerId;
+      ptrStartX = e.clientX;
+      ptrStartY = e.clientY;
+      ptrArmed = true;
+      ptrTriggered = false;
+    },
+    {capture: true, passive: true},
+  );
+
+  document.addEventListener(
+    'pointermove',
+    (e: PointerEvent) => {
+      if (!ptrArmed || !ptrEl || e.pointerId !== ptrPointerId) return;
+      if (ptrEl.scrollTop > 0) {
+        resetPtr();
+        return;
+      }
+      const dx = e.clientX - ptrStartX;
+      const dy = e.clientY - ptrStartY;
+      if (dy < 0 || (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy))) {
+        resetPtr();
+        return;
+      }
+      ptrTriggered = dy >= PTR_THRESHOLD_PX;
+    },
+    {capture: true, passive: true},
+  );
+
+  const finishPullRefresh = (e: PointerEvent) => {
+    if (!ptrEl || e.pointerId !== ptrPointerId) return;
+    const el = ptrEl;
+    const shouldFire =
+      ptrArmed && ptrTriggered && el.scrollTop <= 0 && e.type === 'pointerup';
+    resetPtr();
+    if (shouldFire) {
+      triggerPullRefresh(el, e);
+    }
+  };
+  document.addEventListener('pointerup', finishPullRefresh, {
+    capture: true,
+    passive: true,
+  });
+  document.addEventListener('pointercancel', finishPullRefresh, {
+    capture: true,
+    passive: true,
+  });
+
+  // Programmatic / accessible refresh hook (e.g. keyboard or assistive action).
+  document.addEventListener(
+    'aether-refresh',
+    (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      const scrollEl = target?.closest?.(
+        `[${AE.ATTR_ON_REFRESH}]`,
+      ) as HTMLElement | null;
+      if (scrollEl && !scrollEl.classList?.contains('ae-row')) {
+        triggerPullRefresh(scrollEl, e);
+      }
+    },
+    {capture: true},
+  );
 }
 
 const gesturesPlugin = {

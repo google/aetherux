@@ -860,3 +860,45 @@ fn test_html_image_long_press_emits_attr_and_requires_iframe_plugin() {
     assert!(art.required_plugins.contains("iframe"), "expected iframe plugin required");
     assert!(art.has_feature("iframe"), "expected iframe feature bit set");
 }
+
+#[test]
+fn scroll_view_on_refresh_and_refreshing_emit_ssr_attrs_and_gestures_feature() {
+    let reg = AtomicStyleRegistry::new(CompilationMode::Development);
+    let frozen = reg.freeze();
+    let mut screen = layout_rust_proto::UIScreen::new();
+    let mut sv = layout_rust_proto::UINode::new();
+    sv.set_id("ptr_list");
+    sv.set_type(layout_rust_proto::NodeType::ScrollView);
+    sv.set_scroll_refreshing(true);
+    let mut act = layout_rust_proto::Action::new();
+    act.set_trigger(TRIGGER_REFRESH);
+    act.commands_mut().push(set_state_test_command("refreshed", "yes"));
+    sv.actions_mut().push(act);
+    let mut bind = layout_rust_proto::StateBinding::new();
+    bind.set_key("refreshing");
+    bind.ast_mut().ident_expr_mut().set_name("isSyncing");
+    sv.state_bindings_mut().push(bind);
+    screen.set_root(sv);
+
+    let art = transcode_upb_screen_direct(
+        &screen,
+        "/ptr",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        true,
+        &frozen,
+    )
+    .unwrap();
+    assert!(art.has_feature("gestures"), "onRefresh must enable gestures plugin");
+    let html = &art.shell_root_html;
+    assert!(html.contains(&format!(" {ATTR_ON_REFRESH}=\"")), "missing {ATTR_ON_REFRESH}: {html}");
+    assert!(
+        html.contains(&format!(" {ATTR_REFRESHING}=\"true\"")),
+        "missing {ATTR_REFRESHING}: {html}"
+    );
+    assert!(
+        html.contains(&format!("{ATTR_ATTR_PREFIX}ptr_list:isSyncing:{ATTR_REFRESHING}:")),
+        "missing reactive refreshing binding comment: {html}"
+    );
+}

@@ -3014,6 +3014,10 @@ message UINode {
   // transition; SwiftUI's `.scrollTransition`). Paint-only: never changes
   // layout. Ignored outside a scroll view.
   optional ScrollTransition scroll_transition = 236;
+  // NODE_TYPE_SCROLL_VIEW: whether pull-to-refresh is currently active. Drives
+  // native refresh indicators (`PullToRefreshBox`, `.refreshable` / `UIRefreshControl`,
+  // `RefreshIndicator`, and web pull-to-refresh) without triggering a full route reload.
+  bool scroll_refreshing = 237;
 }
 
 // `UINode.scroll_overscroll_mode`.

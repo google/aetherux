@@ -246,6 +246,8 @@ pub mod constants {
     pub const PREFIX_AE: &str = "ae-";
     pub const ID_TPL_PREFIX: &str = "ae-tpl:";
     pub const ATTR_END_REACHED: &str = "ae-end-reached";
+    pub const ATTR_ON_REFRESH: &str = "ae-on-refresh";
+    pub const ATTR_REFRESHING: &str = "ae-refreshing";
     pub const ATTR_THRESHOLD: &str = "ae-threshold";
     pub const ATTR_LOADING_KEY: &str = "ae-loading-key";
     pub const ATTR_SYNC_TRIGGER: &str = "ae-sync-trigger";
@@ -616,6 +618,7 @@ pub mod constants {
     // this trigger; the deprecated `scroll_on_end_reached` string field is no
     // longer read.
     pub const TRIGGER_END_REACHED: &str = "onEndReached";
+    pub const TRIGGER_REFRESH: &str = "onRefresh";
     pub const TRIGGER_DRAG: &str = "onDrag";
     pub const TRIGGER_DRAG_START: &str = "onDragStart";
     pub const TRIGGER_DRAG_END: &str = "onDragEnd";

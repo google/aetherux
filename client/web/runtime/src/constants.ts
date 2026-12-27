@@ -372,6 +372,8 @@ export const enum AE {
   ATTR_DATA_SANDBOXED = 'data-ae-sandboxed',
   ATTR_DATA_CHANNELS = 'data-ae-channels',
   ATTR_END_REACHED = 'ae-end-reached',
+  ATTR_ON_REFRESH = 'ae-on-refresh',
+  ATTR_REFRESHING = 'ae-refreshing',
   ATTR_THRESHOLD = 'ae-threshold',
   ATTR_LOADING_KEY = 'ae-loading-key',
   // `"commit"` on an input whose bound key is written only on commit
