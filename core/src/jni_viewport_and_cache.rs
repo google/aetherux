@@ -1492,18 +1492,27 @@ pub(crate) fn handles_to_jlongarray(env: &mut JNIEnv, handles: &[i64]) -> jlongA
     array.into_raw()
 }
 
+std::thread_local! {
+    static OVERFLOW_CHANGED_HANDLES: std::cell::RefCell<Vec<i64>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Copies up to `out.length` elements of `handles` into caller-supplied `out`
 /// and returns `handles.len() as jint` (or `-1` on failure). When `handles.len()`
-/// fits in `out`, zero JVM arrays are allocated across JNI.
+/// fits in `out`, zero JVM arrays are allocated across JNI. When `handles.len()`
+/// exceeds `out.length`, the truncated tail is parked in `OVERFLOW_CHANGED_HANDLES`
+/// on the calling thread for `nativeViewportStateTakeOverflowChangedHandles`.
 pub(crate) fn write_handles_into_jlongarray(
     env: &mut JNIEnv,
     handles: &[i64],
     out: &JLongArray,
 ) -> jint {
+    OVERFLOW_CHANGED_HANDLES.with(|cell| cell.borrow_mut().clear());
     if handles.is_empty() {
         return 0;
     }
     if out.is_null() {
+        OVERFLOW_CHANGED_HANDLES.with(|cell| *cell.borrow_mut() = handles.to_vec());
         return handles.len() as jint;
     }
     let cap = match env.get_array_length(out) {
@@ -1523,7 +1532,23 @@ pub(crate) fn write_handles_into_jlongarray(
             }
         }
     }
+    if handles.len() > copy_len {
+        if let Some(tail) = handles.get(copy_len..) {
+            OVERFLOW_CHANGED_HANDLES.with(|cell| *cell.borrow_mut() = tail.to_vec());
+        }
+    }
     handles.len() as jint
+}
+
+/// Drains any tail changed node handles parked on the calling thread when the
+/// preceding `nativeApply*Into` call exceeded the caller's scratch array.
+#[no_mangle]
+pub unsafe extern "system" fn nativeViewportStateTakeOverflowChangedHandles<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jlongArray {
+    let tail = OVERFLOW_CHANGED_HANDLES.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+    handles_to_jlongarray(&mut env, &tail)
 }
 
 /// Applies a batch of state writes and returns the handles of the nodes whose

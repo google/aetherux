@@ -2324,4 +2324,74 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
       OpenDialogStack.clear()
     }
   }
+
+  /**
+   * Regression test for `AetherHostState.finalizeChangedSlice` / `write_handles_into_jlongarray`
+   * when a single-key `applyState*` or `applyDataUpdate` call invalidates more than the 64-entry
+   * initial scratch buffer: every affected child node must still be invalidated on both the
+   * overflow turn and subsequent turns.
+   */
+  @Test
+  fun testApplyStateAndDataUpdateInvalidateOver64Nodes() {
+    val nodeCount = 70
+    val identExpr =
+      com.google.api.expr.v1alpha1.Expr.newBuilder()
+        .setIdentExpr(com.google.api.expr.v1alpha1.Expr.Ident.newBuilder().setName("k"))
+        .build()
+
+    fun runOverflowCase(mutate: (com.google.aetherux.render.AetherHostState) -> LongArray) {
+      val store = StateStore()
+      val viewport = trustedViewportState()
+      try {
+        val root =
+          uiNode("overflow_root", com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) { r ->
+            for (i in 0 until nodeCount) {
+              r.addChildren(
+                uiNode("item_$i", com.google.aetherux.protocol.NodeType.NODE_TYPE_TEXT) { child ->
+                  child.setTextValue("init")
+                  child.addStateBindings(
+                    com.google.aetherux.protocol.StateBinding.newBuilder()
+                      .setKey("value")
+                      .setAst(identExpr)
+                  )
+                }
+              )
+            }
+          }
+        applyTestScreen(viewport, store, root)
+        val vpHandle = viewport.getRawHandle()
+        val handles =
+          (0 until nodeCount).map { i ->
+            val h = com.google.aetherux.render.UpbTreeBridge.nativeTreeFindById(vpHandle, "item_$i")
+            assertThat(h).isGreaterThan(0L)
+            h
+          }
+        val versions = handles.map { h -> viewport.versionOf(h) }
+        versions.forEach { assertThat(it.intValue).isEqualTo(0) }
+
+        val listenerEvents = mutableListOf<LongArray>()
+        val listener: (LongArray) -> Unit = { changed -> listenerEvents.add(changed.copyOf()) }
+        viewport.addNodeChangeListener(listener)
+        try {
+          val returned = mutate(viewport)
+          assertThat(returned.size).isEqualTo(nodeCount)
+          assertThat(returned.toSet()).containsExactlyElementsIn(handles)
+          versions.forEach { assertThat(it.intValue).isEqualTo(1) }
+          assertThat(listenerEvents).hasSize(1)
+          assertThat(listenerEvents[0].toSet()).containsExactlyElementsIn(handles)
+        } finally {
+          viewport.removeNodeChangeListener(listener)
+        }
+      } finally {
+        viewport.close()
+        store.close()
+      }
+    }
+
+    runOverflowCase { vp -> vp.applyStateString("k", "next_str") }
+    runOverflowCase { vp -> vp.appendStateString("k", "_suffix") }
+    runOverflowCase { vp -> vp.applyStateBoolean("k", true) }
+    runOverflowCase { vp -> vp.applyStateFloat("k", 42.0) }
+    runOverflowCase { vp -> vp.applyDataUpdate(mapOf("k" to "batch")) }
+  }
 }

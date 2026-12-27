@@ -961,6 +961,11 @@ pub(crate) fn register_viewport_state(env: &mut JNIEnv) -> Result<(), Registrati
             fn_ptr: nativeViewportStateAppendStateStringInto as *mut std::ffi::c_void,
         },
         NativeMethod {
+            name: "nativeTakeOverflowChangedHandles".into(),
+            sig: "()[J".into(),
+            fn_ptr: nativeViewportStateTakeOverflowChangedHandles as *mut std::ffi::c_void,
+        },
+        NativeMethod {
             name: "nativeApplyChangedKeys".into(),
             sig: "(J[Ljava/lang/String;)[J".into(),
             fn_ptr: nativeViewportStateApplyChangedKeys as *mut std::ffi::c_void,

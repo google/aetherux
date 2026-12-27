@@ -1436,6 +1436,18 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
   private fun obtainScratchChangedBuf(): LongArray =
     scratchChangedBuf ?: LongArray(64).also { scratchChangedBuf = it }
 
+  private fun drainChangedWithOverflow(handle: Long, buf: LongArray): LongArray {
+    val overflow = nativeTakeOverflowChangedHandles()
+    if (overflow != null && overflow.isNotEmpty()) {
+      val all = LongArray(buf.size + overflow.size)
+      System.arraycopy(buf, 0, all, 0, buf.size)
+      System.arraycopy(overflow, 0, all, buf.size, overflow.size)
+      return all
+    }
+    val root = UpbTreeBridge.nativeTreeRoot(handle)
+    return if (root >= 0L) longArrayOf(root) else EMPTY_LONG_ARRAY
+  }
+
   private fun copyChangedSlice(handle: Long, buf: LongArray, n: Int): LongArray {
     if (n <= 0) return EMPTY_LONG_ARRAY
     if (n <= buf.size) {
@@ -1443,8 +1455,7 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
       System.arraycopy(buf, 0, slice, 0, n)
       return slice
     }
-    val root = UpbTreeBridge.nativeTreeRoot(handle)
-    return if (root >= 0L) longArrayOf(root) else EMPTY_LONG_ARRAY
+    return drainChangedWithOverflow(handle, buf)
   }
 
   private fun finalizeChangedSlice(handle: Long, buf: LongArray, n: Int): LongArray {
@@ -1462,7 +1473,13 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
       invalidateNodes(handle, slice, isStructuralPatch = false)
       return slice
     }
-    return EMPTY_LONG_ARRAY
+    // `nativeApply*Into` already mutated state and reconciled the tree; grow the scratch buffer
+    // for subsequent turns and drain the overflow tail natively so all changed child handles are
+    // invalidated without re-running the write against already-updated state.
+    scratchChangedBuf = LongArray(maxOf(n, buf.size * 2))
+    val all = drainChangedWithOverflow(handle, buf)
+    invalidateNodes(handle, all, isStructuralPatch = false)
+    return all
   }
 
   internal fun applyStateFloatRaw(
@@ -1588,20 +1605,7 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
       if (pairs.size <= 32) {
         val buf = obtainScratchChangedBuf()
         val n = nativeApplyDataUpdateInto(handle, pairs, buf)
-        if (n <= buf.size) {
-          return finalizeChangedSlice(handle, buf, n)
-        }
-        // `nativeApplyDataUpdateInto` already mutated state and reconciled the tree; grow the
-        // scratch buffer for subsequent turns and invalidate the root rather than re-running the
-        // update a second time against already-updated state.
-        scratchChangedBuf = LongArray(maxOf(n, buf.size * 2))
-        val root = UpbTreeBridge.nativeTreeRoot(handle)
-        if (root >= 0L) {
-          val fallback = longArrayOf(root)
-          invalidateNodes(handle, fallback, isStructuralPatch = false)
-          return fallback
-        }
-        return EMPTY_LONG_ARRAY
+        return finalizeChangedSlice(handle, buf, n)
       }
       val changed = nativeApplyDataUpdate(handle, pairs) ?: EMPTY_LONG_ARRAY
       invalidateNodes(handle, changed, isStructuralPatch = false)
@@ -2778,6 +2782,8 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
       chunk: String,
       outHandles: LongArray,
     ): Int
+
+    @JvmStatic @Keep private external fun nativeTakeOverflowChangedHandles(): LongArray?
 
     // Plain native: re-evaluates the bindings that read the given keys (which
     // already changed in the state store; nothing is written) and publishes a
