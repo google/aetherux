@@ -929,26 +929,65 @@ public func handleProtoCommand(
         ScrollRegistry.shared.scrollToAnchor(viewportId: viewportId, anchorId: targetId)
         return
       }
+      let inPageRoute = isKnownInPageRoute(stateStore: stateStore, targetScreen)
+      let activeRoute: String? =
+        [
+          trust.currentRoute,
+          stateStore.getState(key: "_aether_active_route") ?? "",
+          stateStore.getState(key: "sys.active_route") ?? "",
+          stateStore.getState(key: "sys.initial_route") ?? "",
+        ]
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .first { !$0.isEmpty }
+      let resolvedTarget: String = {
+        guard !inPageRoute, let activeRoute else { return targetScreen }
+        return resolveRelativeRouteUrl(
+          targetScreen, activeScreenPath: activeRoute, preserveQueryAndFragment: true)
+      }()
+      if !inPageRoute && resolvedTarget != targetScreen {
+        if !trust.allowsScheme(of: resolvedTarget) {
+          RuntimeEnv.shared.logger.warning(
+            "[Aether Security] Blocked navigation to disallowed scheme: \(resolvedTarget, privacy: .private)"
+          )
+          return
+        }
+        let activeOrigin = activeRoute.flatMap { URL(string: $0) }.flatMap { aetherOrigin(of: $0) }
+        let resolvedOrigin = URL(string: resolvedTarget).flatMap { aetherOrigin(of: $0) }
+        if resolvedOrigin != activeOrigin,
+          routeForeignOrigin(resolvedTarget, trust: trust, navigationListener: navigationListener)
+        {
+          return
+        }
+        if !trust.isTrusted && !resolvedTarget.hasPrefix("#")
+          && !isDestinationAllowed(target: resolvedTarget, isTrusted: trust.isTrusted)
+        {
+          RuntimeEnv.shared.logger.warning(
+            "[Aether Security] Blocked untrusted navigation to privileged host route: \(resolvedTarget, privacy: .private)"
+          )
+          return
+        }
+      }
+      let navigationTarget = inPageRoute ? targetScreen : resolvedTarget
       purgeSandboxState(stateStore: stateStore)
       if params.prefetchStrategy != .none {
-        stateStore.setState(key: "prefetch.route.\(targetScreen)", value: "true")
+        stateStore.setState(key: "prefetch.route.\(navigationTarget)", value: "true")
         PrefetchManager.shared.prefetch(
-          route: targetScreen, trust: trust,
+          route: navigationTarget, trust: trust,
           stateStore: stateStore)
       }
       // Host-driven history is recorded for both branches below, as Android records its
       // NavigationHistoryStack push/replace before deciding which kind of route this is
       // (AetherHost.kt).
       if params.replace {
-        router.replaceLast(with: targetScreen)
+        router.replaceLast(with: navigationTarget)
       } else {
-        router.push(targetScreen)
+        router.push(navigationTarget)
       }
       // An in-page route - one a ROUTER on the current layout declared - only moves
       // `sys.active_route`; the ROUTER re-renders that route in place (`RouterInPlaceView`) and
       // the host is never asked to fetch anything (Android AetherHost.kt). The write
       // itself reaches the canvas through `StateChangeDrain`, which invalidates the ROUTER scope.
-      if isKnownInPageRoute(stateStore: stateStore, targetScreen) {
+      if inPageRoute {
         stateStore.setState(key: "sys.active_route", value: targetScreen)
         return
       }
@@ -971,13 +1010,13 @@ public func handleProtoCommand(
       let sharedRouter = getOrCreateAotEngine(for: stateStore).getRouter()
       let transitionNumber = Int32(params.transition.rawValue)
       if params.replace {
-        try? sharedRouter.replace(path: targetScreen, params: [], transition: transitionNumber)
+        try? sharedRouter.replace(path: resolvedTarget, params: [], transition: transitionNumber)
       } else {
-        try? sharedRouter.push(path: targetScreen, params: [], transition: transitionNumber)
+        try? sharedRouter.push(path: resolvedTarget, params: [], transition: transitionNumber)
       }
       wakeCanvasDrain()
       navigationListener?.onNavigate(
-        url: targetScreen,
+        url: resolvedTarget,
         replace: params.replace,
         transition: transitionToken,
         telemetry: telemetry

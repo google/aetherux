@@ -541,9 +541,18 @@ public struct AetherHost: View {
   /// The trust in effect for actions dispatched from this canvas: the host supplied trust with
   /// the route the router currently reports.
   private var effectiveTrust: RouteTrust {
-    let route =
+    let candidate =
       navigationStack.last?.path ?? frameHistory.frames.last?.path ?? router.currentRoute
-      ?? trust.currentRoute
+    let trustLower = trust.currentRoute.lowercased()
+    let trustIsHTTP = trustLower.hasPrefix("http://") || trustLower.hasPrefix("https://")
+    let route: String
+    if let candidate {
+      let candLower = candidate.lowercased()
+      let candIsHTTP = candLower.hasPrefix("http://") || candLower.hasPrefix("https://")
+      route = (trustIsHTTP && !candIsHTTP) ? trust.currentRoute : candidate
+    } else {
+      route = trust.currentRoute
+    }
     return route == trust.currentRoute ? trust : trust.withRoute(route)
   }
 

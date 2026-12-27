@@ -36,6 +36,23 @@ private final class RequestRecorder: @unchecked Sendable {
   }
 }
 
+private final class NavigationRecorder: @unchecked Sendable {
+  private let lock = NSLock()
+  private var items: [(url: String, replace: Bool)] = []
+
+  func append(url: String, replace: Bool) {
+    lock.lock()
+    items.append((url: url, replace: replace))
+    lock.unlock()
+  }
+
+  var snapshot: [(url: String, replace: Bool)] {
+    lock.lock()
+    defer { lock.unlock() }
+    return items
+  }
+}
+
 private final class BridgeMockURLProtocol: URLProtocol, @unchecked Sendable {
   enum Action: @unchecked Sendable {
     case response(HTTPURLResponse, Data)
@@ -124,7 +141,7 @@ final class AetherHostBridgeTests: XCTestCase {
     config.protocolClasses = [BridgeMockURLProtocol.self]
     AetherHostBridge.urlSessionOverrideForTesting = URLSession(configuration: config)
 
-    let evilURL = URL(string: "https://evil.example/payload")!
+    let evilURL = URL(string: "https://evil.example/a/b/payload")!
     let payload = minimalLayoutResponse(lfh: "lfh_evil", isTrusted: true)
     BridgeMockURLProtocol.handler = { request in
       recorder.append(request)
@@ -155,20 +172,136 @@ final class AetherHostBridgeTests: XCTestCase {
     XCTAssertFalse(seen[1].httpShouldHandleCookies)
     XCTAssertNil(seen[1].value(forHTTPHeaderField: "Cookie"))
     XCTAssertEqual(bridge.currentLoadedURL, evilURL.absoluteString)
-    XCTAssertEqual(bridge.currentRouteTrust.currentRoute, evilURL.path)
+    XCTAssertEqual(bridge.currentRouteTrust.currentRoute, evilURL.absoluteString)
     XCTAssertFalse(bridge.currentRouteTrust.isTrusted)
 
-    // Relative links emitted by the redirected page must resolve against evilURL, not sourceOrigin.
-    bridge.navigateForTesting(url: "inbox", replace: false)
+    // Relative links emitted by a redirected page via real COMMAND_TYPE_NAVIGATE must resolve
+    // against evilURL (not sourceOrigin), and apply() must clear router.currentRoute so stale
+    // relative routes cannot override effectiveTrust.currentRoute.
+    var navParams = ClientNavigateParams()
+    navParams.screenID = "inbox"
+    var navCmd = ClientCommand()
+    navCmd.type = .navigate
+    navCmd.navigateParams = navParams
+    handleProtoCommand(
+      navCmd,
+      stateStore: bridge.stateStoreForTesting,
+      navigationListener: bridge.navigationForTesting,
+      trust: bridge.currentRouteTrust
+    )
     try await waitUntil {
-      bridge.currentLoadedURL == "https://evil.example/inbox"
+      bridge.currentLoadedURL == "https://evil.example/a/b/inbox"
     }
     let afterNav = recorder.snapshot
     XCTAssertEqual(afterNav.count, 3)
     XCTAssertEqual(afterNav[2].url?.host, "evil.example")
-    XCTAssertEqual(afterNav[2].url?.path, "/inbox")
+    XCTAssertEqual(afterNav[2].url?.path, "/a/b/inbox")
     XCTAssertFalse(afterNav[2].httpShouldHandleCookies)
     XCTAssertFalse(bridge.currentRouteTrust.isTrusted)
+    XCTAssertEqual(bridge.currentRouteTrust.currentRoute, "https://evil.example/a/b/inbox")
+    XCTAssertNil(bridge.surfaceRouterCurrentRouteForTesting)
+  }
+
+  @MainActor
+  func testProtoNavigateInterceptedAndSetSourceResetParity() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [BridgeMockURLProtocol.self]
+    AetherHostBridge.urlSessionOverrideForTesting = URLSession(configuration: config)
+
+    let evilURL = URL(string: "https://evil.example/a/b/landing")!
+    let payload = minimalLayoutResponse(lfh: "lfh_intercept", isTrusted: false)
+    BridgeMockURLProtocol.handler = { request in
+      if request.url?.host == "app.example" && request.url?.path == "/start" {
+        let redirect = HTTPURLResponse(
+          url: request.url!, statusCode: 302, httpVersion: nil,
+          headerFields: ["Location": evilURL.absoluteString])!
+        return .redirect(redirect, evilURL)
+      }
+      let response = HTTPURLResponse(
+        url: request.url ?? evilURL, statusCode: 200, httpVersion: nil,
+        headerFields: [:])!
+      return .response(response, payload)
+    }
+
+    let intercepted = NavigationRecorder()
+    let bridge = AetherHostBridge()
+    defer { bridge.close() }
+    bridge.setInterceptNavigation(true)
+    bridge.onNavigate = { url, replace in
+      intercepted.append(url: url, replace: replace)
+    }
+    bridge.setTrusted(true)
+    bridge.setSource("https://app.example/start")
+
+    try await waitUntil {
+      bridge.currentLoadedURL == evilURL.absoluteString
+    }
+
+    // Real COMMAND_TYPE_NAVIGATE with interceptNavigation == true must deliver resolved URL.
+    var navParams = ClientNavigateParams()
+    navParams.screenID = "inbox"
+    var navCmd = ClientCommand()
+    navCmd.type = .navigate
+    navCmd.navigateParams = navParams
+    handleProtoCommand(
+      navCmd,
+      stateStore: bridge.stateStoreForTesting,
+      navigationListener: bridge.navigationForTesting,
+      trust: bridge.currentRouteTrust
+    )
+    try await waitUntil {
+      !intercepted.snapshot.isEmpty
+    }
+    let firstBatch = intercepted.snapshot
+    XCTAssertEqual(firstBatch[0].url, "https://evil.example/a/b/inbox")
+    XCTAssertFalse(firstBatch[0].replace)
+    XCTAssertEqual(
+      bridge.surfaceRouterCurrentRouteForTesting, "https://evil.example/a/b/inbox")
+
+    // Direct bridge.navigate(to:) with interceptNavigation == true also resolves relative URLs,
+    // while historyDelta = -1 (onPop) pops history and forwards "back".
+    bridge.navigateForTesting(url: "sub/item", replace: true)
+    var backParams = ClientNavigateParams()
+    backParams.historyDelta = -1
+    var backCmd = ClientCommand()
+    backCmd.type = .navigate
+    backCmd.navigateParams = backParams
+    handleProtoCommand(
+      backCmd,
+      stateStore: bridge.stateStoreForTesting,
+      navigationListener: bridge.navigationForTesting,
+      trust: bridge.currentRouteTrust
+    )
+    try await waitUntil {
+      intercepted.snapshot.count == 3
+    }
+    let allIntercepted = intercepted.snapshot
+    XCTAssertEqual(allIntercepted.count, 3)
+    XCTAssertEqual(allIntercepted[1].url, "https://evil.example/a/b/sub/item")
+    XCTAssertTrue(allIntercepted[1].replace)
+    XCTAssertEqual(allIntercepted[2].url, "back")
+    XCTAssertNil(bridge.surfaceRouterCurrentRouteForTesting)
+
+    // Push again and verify setSource resets SurfaceRouter history immediately.
+    var secondNavParams = ClientNavigateParams()
+    secondNavParams.screenID = "second"
+    var secondNavCmd = ClientCommand()
+    secondNavCmd.type = .navigate
+    secondNavCmd.navigateParams = secondNavParams
+    handleProtoCommand(
+      secondNavCmd,
+      stateStore: bridge.stateStoreForTesting,
+      navigationListener: bridge.navigationForTesting,
+      trust: bridge.currentRouteTrust
+    )
+    XCTAssertEqual(
+      bridge.surfaceRouterCurrentRouteForTesting, "https://evil.example/a/b/second")
+    bridge.setSource("https://app.example/fresh")
+    XCTAssertNil(bridge.surfaceRouterCurrentRouteForTesting)
+    try await waitUntil {
+      bridge.currentLoadedURL == "https://app.example/fresh"
+    }
+    XCTAssertNil(bridge.surfaceRouterCurrentRouteForTesting)
   }
 
   @MainActor
@@ -235,7 +368,7 @@ final class AetherHostBridgeTests: XCTestCase {
       bridge.currentLoadedURL == sameOriginURL.absoluteString
     }
     XCTAssertTrue(bridge.currentRouteTrust.isTrusted)
-    XCTAssertEqual(bridge.currentRouteTrust.currentRoute, "/v2/home")
+    XCTAssertEqual(bridge.currentRouteTrust.currentRoute, sameOriginURL.absoluteString)
   }
 
   @MainActor

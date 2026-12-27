@@ -86,13 +86,16 @@ enum LazyViewHttp {
 
 /// Resolves a relative or root-relative `targetUrl` against `activeScreenPath` with URI
 /// semantics; absolute `http(s)` URLs come back as they are. Android's `resolveRelativeRouteUrl`.
-func resolveRelativeRouteUrl(_ targetUrl: String, activeScreenPath: String?) -> String {
+func resolveRelativeRouteUrl(
+  _ targetUrl: String, activeScreenPath: String?, preserveQueryAndFragment: Bool = false
+) -> String {
   let target = targetUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-  if target.isEmpty || target.hasPrefix("http://") || target.hasPrefix("https://") {
+  guard !target.isEmpty, case .relative = RouteTrust.classifyScheme(of: target) else {
     return target
   }
   let trimmedBase = activeScreenPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-  if trimmedBase.hasPrefix("http://") || trimmedBase.hasPrefix("https://"),
+  let lowerBase = trimmedBase.lowercased()
+  if (lowerBase.hasPrefix("http://") || lowerBase.hasPrefix("https://")),
     let baseURL = URL(string: trimmedBase),
     let resolved = URL(string: target, relativeTo: baseURL)
   {
@@ -105,7 +108,11 @@ func resolveRelativeRouteUrl(_ targetUrl: String, activeScreenPath: String?) -> 
     let resolved = URL(string: target, relativeTo: baseURL)
   else { return fallback }
   let path = resolved.path
-  return path.isEmpty ? fallback : path
+  if path.isEmpty { return fallback }
+  guard preserveQueryAndFragment else { return path }
+  let query = resolved.query.map { "?\($0)" } ?? ""
+  let fragment = resolved.fragment.map { "#\($0)" } ?? ""
+  return path + query + fragment
 }
 
 /// The id of `node`'s nearest `ERROR_BOUNDARY` ancestor, or nil when it has none (or the boundary

@@ -63,6 +63,9 @@ public final class AetherHostBridge: NSObject {
   fileprivate private(set) var hostFunctions: Set<String> = []
   internal var currentRouteTrust: RouteTrust { routeTrust }
   internal var currentLoadedURL: String { currentURL }
+  internal var stateStoreForTesting: StateStore { stateStore }
+  internal var navigationForTesting: NavigationListener { navigation }
+  internal var surfaceRouterCurrentRouteForTesting: String? { router.currentRoute }
   /// The last value written from JavaScript per key, so the write's own echo isn't reported.
   private var written: [String: String] = [:]
   private var loadTask: Task<Void, Never>?
@@ -72,6 +75,7 @@ public final class AetherHostBridge: NSObject {
   @objc public override init() {
     super.init()
     hostingController.view.backgroundColor = .clear
+    RouterRegistry.shared.register(router, for: stateStore)
     changes = StateChangeDrain.drain(for: stateStore).events
       .receive(on: DispatchQueue.main)
       .sink { [weak self] event in
@@ -95,6 +99,8 @@ public final class AetherHostBridge: NSObject {
     guard url != source else { return }
     source = url
     sourceOrigin = Self.origin(of: url)
+    currentURL = ""
+    router.clear()
     load(url)
   }
 
@@ -145,6 +151,7 @@ public final class AetherHostBridge: NSObject {
     closed = true
     loadTask?.cancel()
     changes = nil
+    RouterRegistry.shared.unregister(stateStore)
     ReactNativeHostCalls.shared.detach(self)
     hostingController.rootView = AnyView(EmptyView())
     hostingController.willMove(toParent: nil)
@@ -163,10 +170,19 @@ public final class AetherHostBridge: NSObject {
 
   fileprivate func navigate(to url: String, replace: Bool) {
     guard !closed else { return }
+    let base = currentURL.isEmpty ? source : currentURL
+    let resolved = Self.resolve(url, against: base)
     if interceptNavigation {
-      onNavigate?(url, replace)
+      onNavigate?(resolved, replace)
     } else {
-      load(Self.resolve(url, against: currentURL))
+      load(resolved)
+    }
+  }
+
+  fileprivate func pop() {
+    guard !closed else { return }
+    if interceptNavigation {
+      onNavigate?("back", false)
     }
   }
 
@@ -214,7 +230,10 @@ public final class AetherHostBridge: NSObject {
 
   private func load(_ url: String) {
     loadTask?.cancel()
-    guard let target = URL(string: url), target.scheme == "https" || target.scheme == "http" else {
+    guard let target = URL(string: url),
+      let targetScheme = target.scheme?.lowercased(),
+      targetScheme == "https" || targetScheme == "http"
+    else {
       if !url.isEmpty { onLoadError?("Can't load \(url): not an http(s) URL") }
       return
     }
@@ -243,7 +262,10 @@ public final class AetherHostBridge: NSObject {
         let finalURL = http.url ?? target
         let redirected = http.url != nil && http.url != request.url
         let appliedURL = redirected ? finalURL.absoluteString : url
-        let appliedRoute = redirected ? finalURL.path : target.path
+        let finalScheme = finalURL.scheme?.lowercased()
+        let appliedRoute =
+          (finalScheme == "http" || finalScheme == "https")
+          ? appliedURL : (redirected ? finalURL.path : target.path)
         let finalOrigin = aetherOrigin(of: finalURL)
         let sameAsPinned =
           pinnedOrigin != nil && finalOrigin == pinnedOrigin && !redirectDelegate.leftPinnedOrigin
@@ -274,6 +296,7 @@ public final class AetherHostBridge: NSObject {
         layoutCache: nil, namespace: leaveNs, trust: routeTrust)
     }
     _ = stateStore.resetRouteState()
+    router.clear()
     reapplyWrittenState()
     // Registered before the layout is applied, so its initial bindings evaluate under it.
     RouteTrustRegistry.shared.register(trust, for: stateStore)
@@ -362,9 +385,10 @@ public final class AetherHostBridge: NSObject {
   }
 
   nonisolated static func resolve(_ url: String, against base: String) -> String {
-    guard !base.isEmpty, let baseURL = URL(string: base),
-      let resolved = URL(string: url, relativeTo: baseURL)
-    else { return url }
+    let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, !base.isEmpty, let baseURL = URL(string: base),
+      let resolved = URL(string: trimmed, relativeTo: baseURL)
+    else { return trimmed.isEmpty ? url : trimmed }
     return resolved.absoluteString
   }
 }
@@ -380,6 +404,12 @@ private final class ReactNativeNavigation: NavigationListener, @unchecked Sendab
   func onNavigate(url: String, replace: Bool) {
     DispatchQueue.main.async { [weak owner] in
       MainActor.assumeIsolated { owner?.navigate(to: url, replace: replace) }
+    }
+  }
+
+  func onPop() {
+    DispatchQueue.main.async { [weak owner] in
+      MainActor.assumeIsolated { owner?.pop() }
     }
   }
 
