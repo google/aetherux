@@ -2579,6 +2579,7 @@ fn swipe_props_lower_to_coalesced_on_drag_end_conditional_commands() {
         set_dir_debug.contains("$event.direction"),
         "Expected handler param e.direction to lower to $event.direction: {set_dir_debug}"
     );
+    assert_eq!(card.gesture().drag_axis(), layout_rust_proto::DragAxis::Unspecified);
 }
 
 #[test]

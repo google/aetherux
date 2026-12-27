@@ -37,17 +37,29 @@ pub(crate) fn has_physics(g: &GestureConfigView<'_>) -> bool {
         || !g.snap_index_key().is_empty()
 }
 
-/// The `ae-gesture` JSON of `g`, `None` when it has no physics. Keys: `sk` scale key, `rk`
-/// rotation key, `ik` snap-index key, `bx` / `by` `[min, max]` (null = open), `bb` bounds
-/// behavior, `bc` rubber-band coefficient, `sx` / `sy` snap points (dp), `fx` / `fy` snap points
-/// as fractions of the element's size, `ms` `[min, max]` scale,
-/// `mr` `[min, max]` rotation, `tb` transform behavior, `sp` `{material, apple}` release springs
-/// as `[k, ζ, m, rest]`.
+/// The `ae-gesture` JSON of `g`, `None` when it has neither physics nor an axis constraint.
+/// Keys: `ax` (`"x"` / `"y"` drag axis), `sk` scale key, `rk` rotation key, `ik` snap-index key,
+/// `bx` / `by` `[min, max]` (null = open), `bb` bounds behavior, `bc` rubber-band coefficient,
+/// `sx` / `sy` snap points (dp), `fx` / `fy` snap points as fractions of the element's size,
+/// `ms` `[min, max]` scale, `mr` `[min, max]` rotation, `tb` transform behavior,
+/// `sp` `{material, apple}` release springs as `[k, ζ, m, rest]`.
 pub(crate) fn gesture_json(g: &GestureConfigView<'_>) -> Option<String> {
-    if !has_physics(g) {
+    let physics = has_physics(g);
+    let axis = match g.drag_axis() {
+        layout_rust_proto::DragAxis::Horizontal => Some("x"),
+        layout_rust_proto::DragAxis::Vertical => Some("y"),
+        _ => None,
+    };
+    if !physics && axis.is_none() {
         return None;
     }
     let mut m = Map::new();
+    if let Some(ax) = axis {
+        m.insert("ax".into(), Value::String(ax.into()));
+    }
+    if !physics {
+        return Some(Value::Object(m).to_string());
+    }
     let text = |s: &protobuf::ProtoStr| s.to_str().unwrap_or("").to_string();
     if !g.scale_key().is_empty() {
         m.insert("sk".into(), Value::String(text(g.scale_key())));
@@ -148,6 +160,21 @@ mod tests {
         let mut g = GestureConfig::new();
         g.set_drag_x_key("x");
         assert_eq!(gesture_json(&g.as_view()), None);
+    }
+
+    #[test]
+    fn drag_axis_only_emits_compact_axis_json_without_spring_bloat() {
+        let mut g = GestureConfig::new();
+        g.set_drag_axis(layout_rust_proto::DragAxis::Horizontal);
+        let json = gesture_json(&g.as_view()).expect("axis");
+        let v: serde_json::Value = serde_json::from_str(&json).expect("json");
+        assert_eq!(v, serde_json::json!({ "ax": "x" }));
+
+        let mut gv = GestureConfig::new();
+        gv.set_drag_axis(layout_rust_proto::DragAxis::Vertical);
+        let vjson = gesture_json(&gv.as_view()).expect("vaxis");
+        let vv: serde_json::Value = serde_json::from_str(&vjson).expect("json");
+        assert_eq!(vv, serde_json::json!({ "ax": "y" }));
     }
 
     #[test]

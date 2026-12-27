@@ -249,4 +249,44 @@ final class GesturePhysicsTest: XCTestCase {
     XCTAssertTrue(spec.settlesOnRelease)
     XCTAssertFalse(spec.hasPinchOrRotation)
   }
+
+  /// Horizontal-only drag/swipe coexistence inside vertical `ScrollView`s: orthogonal vertical
+  /// pans fail `DragAxisGate.shouldBegin` immediately (yielding to `UIScrollView`), while
+  /// horizontal swipes pass the gate and preserve `drag_axis` on `UpbNode`.
+  @MainActor
+  func testDragAxisGateYieldsOrthogonalScrollAndAcceptsAlignedSwipes() {
+    // Horizontal axis: vertical scroll yields; horizontal left/right swipes begin.
+    XCTAssertFalse(
+      DragAxisGate.shouldBegin(velocityX: 12, velocityY: -260, axis: DragAxisGate.horizontal))
+    XCTAssertFalse(
+      DragAxisGate.shouldBegin(velocityX: 0, velocityY: 180, axis: DragAxisGate.horizontal))
+    XCTAssertFalse(
+      DragAxisGate.shouldBegin(velocityX: 50, velocityY: 50, axis: DragAxisGate.horizontal))
+    XCTAssertTrue(
+      DragAxisGate.shouldBegin(velocityX: -320, velocityY: 25, axis: DragAxisGate.horizontal))
+    XCTAssertTrue(
+      DragAxisGate.shouldBegin(velocityX: 280, velocityY: -18, axis: DragAxisGate.horizontal))
+
+    // Vertical axis: horizontal swipe yields; vertical drag begins.
+    XCTAssertFalse(
+      DragAxisGate.shouldBegin(velocityX: 240, velocityY: 15, axis: DragAxisGate.vertical))
+    XCTAssertTrue(
+      DragAxisGate.shouldBegin(velocityX: 10, velocityY: -240, axis: DragAxisGate.vertical))
+
+    // Unspecified axis preserves full 2D drag recognition.
+    XCTAssertTrue(
+      DragAxisGate.shouldBegin(velocityX: 0, velocityY: 200, axis: DragAxisGate.unspecified))
+    XCTAssertTrue(
+      DragAxisGate.shouldBegin(velocityX: 200, velocityY: 0, axis: DragAxisGate.unspecified))
+
+    #if os(iOS)
+      // Verify the UIKit recognizer gate blocks simultaneous scroll interference once begun
+      // and rejects zero-velocity touches before movement starts.
+      let gate = AxisPanRecognizerGate(axis: DragAxisGate.horizontal)
+      let pan = UIPanGestureRecognizer()
+      let other = UIPanGestureRecognizer()
+      XCTAssertFalse(gate.gestureRecognizer(pan, shouldRecognizeSimultaneouslyWith: other))
+      XCTAssertFalse(gate.gestureRecognizerShouldBegin(pan))
+    #endif
+  }
 }

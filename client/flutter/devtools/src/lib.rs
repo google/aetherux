@@ -1214,6 +1214,11 @@ fn build_node_from_json(spec: &Value) -> lp::UINode {
         if let Some(v) = g_obj.get("max_scale").and_then(Value::as_f64) {
             gc.set_max_scale(v as f32);
         }
+        if let Some(v) = g_obj.get("drag_axis").and_then(Value::as_i64) {
+            if let Ok(axis) = lp::DragAxis::try_from(v as i32) {
+                gc.set_drag_axis(axis);
+            }
+        }
         node.set_gesture(gc);
     }
     if let Some(ch) = spec.get("collapsing_header").and_then(Value::as_object) {

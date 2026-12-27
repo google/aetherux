@@ -29,7 +29,9 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -431,6 +433,7 @@ internal fun Modifier.applyNodeGesturesAndInert(
   liveDragTargetY: androidx.compose.runtime.MutableFloatState?,
   hasDragStartAction: Boolean = false,
   hasDragEndAction: Boolean = false,
+  dragAxis: Int = 0,
   physics: GesturePhysicsSpec? = null,
   hasTransformEndAction: Boolean = false,
   hasTapAction: Boolean,
@@ -468,6 +471,27 @@ internal fun Modifier.applyNodeGesturesAndInert(
       val engine = if (lean && env != null) env.engine else LocalEngine.current
       val isRtl = effectiveLayoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
       val reducedMotion = rememberSystemReducedMotion()
+      val effectiveDragAxis =
+        if (dragAxis != 0) {
+          dragAxis
+        } else if (hasDragEndAction && !hasDragStartAction) {
+          val hasGeneric =
+            node.findProtoAction(styleVp, "onDragEnd", viewportState = viewportState) != null ||
+              node.findProtoAction(styleVp, "onSwipe", viewportState = viewportState) != null
+          val hasHoriz =
+            node.findProtoAction(styleVp, "onSwipeLeft", viewportState = viewportState) != null ||
+              node.findProtoAction(styleVp, "onSwipeRight", viewportState = viewportState) != null
+          val hasVert =
+            node.findProtoAction(styleVp, "onSwipeUp", viewportState = viewportState) != null ||
+              node.findProtoAction(styleVp, "onSwipeDown", viewportState = viewportState) != null
+          when {
+            !hasGeneric && hasHoriz && !hasVert && dragYKey == null -> 1
+            !hasGeneric && hasVert && !hasHoriz && dragXKey == null -> 2
+            else -> 0
+          }
+        } else {
+          0
+        }
       layoutModifier =
         layoutModifier.then(
           Modifier.pointerInput(
@@ -477,6 +501,7 @@ internal fun Modifier.applyNodeGesturesAndInert(
             dragYKey,
             hasDragStartAction,
             hasDragEndAction,
+            effectiveDragAxis,
             isRtl,
             physics,
             reducedMotion,
@@ -650,137 +675,127 @@ internal fun Modifier.applyNodeGesturesAndInert(
                 committedDragY?.let { it.floatValue = qy }
               }
             }
-            detectDragGestures(
-              onDragStart = { startOffset ->
-                startPosPx = startOffset
-                currentPosPx = startOffset
-                totalDxDp = 0f
-                totalDyDp = 0f
+            val handleDragStart: (Offset) -> Unit = { startOffset ->
+              startPosPx = startOffset
+              currentPosPx = startOffset
+              totalDxDp = 0f
+              totalDyDp = 0f
+              velocityXDp = 0f
+              velocityYDp = 0f
+              lastMoveUptimeMs = android.os.SystemClock.uptimeMillis()
+              releaseSnapIndex = -1
+              // The node's laid-out size: the rubber band's dimension (§31.2).
+              dimXDp = size.width / density
+              dimYDp = size.height / density
+              // A new touch catches a release spring in flight.
+              releaseJob?.cancel()
+              releaseJob = null
+              if (dragXKey != null || dragYKey != null) {
+                val trusted = viewportState.isTrusted
+                val currentX =
+                  if (dragXKey != null)
+                    stateStore.getState(controlReadKey(dragXKey, trusted))?.toFloatOrNull() ?: 0f
+                  else 0f
+                val currentY =
+                  if (dragYKey != null)
+                    stateStore.getState(controlReadKey(dragYKey, trusted))?.toFloatOrNull() ?: 0f
+                  else 0f
+                accumulatedDragX = currentX
+                accumulatedDragY = currentY
+                rawDragX = currentX
+                rawDragY = currentY
+                lastWrittenX = quantizeDragDp(currentX)
+                lastWrittenY = quantizeDragDp(currentY)
+                committedDragX?.let { it.floatValue = lastWrittenX }
+                committedDragY?.let { it.floatValue = lastWrittenY }
+                liveDragTargetX?.let { it.floatValue = currentX }
+                liveDragTargetY?.let { it.floatValue = currentY }
+              }
+              if (hasDragStartAction) {
+                val startAction =
+                  node.findProtoAction(styleVp, "onDragStart", viewportState = viewportState)
+                if (startAction != null) {
+                  handleProtoAction(
+                    action = startAction,
+                    stateStore = stateStore,
+                    viewportState = viewportState,
+                    scope = dragScope,
+                    navigationListener = navigationListener,
+                    layoutCache = layoutCache,
+                    namespace = namespace,
+                    context = currentContext,
+                    onStateChanged = onStateChanged,
+                    engine = engine,
+                    currentPath = activePath,
+                    actionKey = "$tapNodeId:onDragStart",
+                    event = buildDragEvent(false),
+                  )
+                }
+              }
+            }
+            val handleDragCancel: () -> Unit = {
+              if (dragXKey != null || dragYKey != null) {
+                frameFlushScheduled = false
+                frameFlushJob?.cancel()
+                frameFlushJob = null
+                flushDragKeys(true)
+                liveDragTargetX?.let { it.floatValue = Float.NaN }
+                liveDragTargetY?.let { it.floatValue = Float.NaN }
+                committedDragX?.let { it.floatValue = Float.NaN }
+                committedDragY?.let { it.floatValue = Float.NaN }
+                onStateChanged?.invoke()
+                // A cancelled drag still settles back inside its bounds, without a fling.
                 velocityXDp = 0f
                 velocityYDp = 0f
-                lastMoveUptimeMs = android.os.SystemClock.uptimeMillis()
-                releaseSnapIndex = -1
-                // The node's laid-out size: the rubber band's dimension (§31.2).
-                dimXDp = size.width / density
-                dimYDp = size.height / density
-                // A new touch catches a release spring in flight.
-                releaseJob?.cancel()
-                releaseJob = null
-                if (dragXKey != null || dragYKey != null) {
-                  val trusted = viewportState.isTrusted
-                  val currentX =
-                    if (dragXKey != null)
-                      stateStore.getState(controlReadKey(dragXKey, trusted))?.toFloatOrNull() ?: 0f
-                    else 0f
-                  val currentY =
-                    if (dragYKey != null)
-                      stateStore.getState(controlReadKey(dragYKey, trusted))?.toFloatOrNull() ?: 0f
-                    else 0f
-                  accumulatedDragX = currentX
-                  accumulatedDragY = currentY
-                  rawDragX = currentX
-                  rawDragY = currentY
-                  lastWrittenX = quantizeDragDp(currentX)
-                  lastWrittenY = quantizeDragDp(currentY)
-                  committedDragX?.let { it.floatValue = lastWrittenX }
-                  committedDragY?.let { it.floatValue = lastWrittenY }
-                  liveDragTargetX?.let { it.floatValue = currentX }
-                  liveDragTargetY?.let { it.floatValue = currentY }
+                settleRelease()
+              }
+            }
+            val handleDragEnd: () -> Unit = {
+              if (dragXKey != null || dragYKey != null) {
+                frameFlushScheduled = false
+                frameFlushJob?.cancel()
+                frameFlushJob = null
+                flushDragKeys(true)
+                liveDragTargetX?.let { it.floatValue = Float.NaN }
+                liveDragTargetY?.let { it.floatValue = Float.NaN }
+                committedDragX?.let { it.floatValue = Float.NaN }
+                committedDragY?.let { it.floatValue = Float.NaN }
+                onStateChanged?.invoke()
+              }
+              // A pointer that rested before lifting has no release velocity.
+              if (
+                android.os.SystemClock.uptimeMillis() - lastMoveUptimeMs > SWIPE_VELOCITY_STALE_MS
+              ) {
+                velocityXDp = 0f
+                velocityYDp = 0f
+              }
+              if (dragXKey != null || dragYKey != null) settleRelease()
+              if (hasDragEndAction) {
+                val ev = buildDragEvent(true)
+                val endAction =
+                  node.findProtoAction(styleVp, "onDragEnd", viewportState = viewportState)
+                if (endAction != null) {
+                  handleProtoAction(
+                    action = endAction,
+                    stateStore = stateStore,
+                    viewportState = viewportState,
+                    scope = dragScope,
+                    navigationListener = navigationListener,
+                    layoutCache = layoutCache,
+                    namespace = namespace,
+                    context = currentContext,
+                    onStateChanged = onStateChanged,
+                    engine = engine,
+                    currentPath = activePath,
+                    actionKey = "$tapNodeId:onDragEnd",
+                    event = ev,
+                  )
                 }
-                if (hasDragStartAction) {
-                  val startAction =
-                    node.findProtoAction(styleVp, "onDragStart", viewportState = viewportState)
-                  if (startAction != null) {
-                    handleProtoAction(
-                      action = startAction,
-                      stateStore = stateStore,
-                      viewportState = viewportState,
-                      scope = dragScope,
-                      navigationListener = navigationListener,
-                      layoutCache = layoutCache,
-                      namespace = namespace,
-                      context = currentContext,
-                      onStateChanged = onStateChanged,
-                      engine = engine,
-                      currentPath = activePath,
-                      actionKey = "$tapNodeId:onDragStart",
-                      event = buildDragEvent(false),
-                    )
-                  }
-                }
-              },
-              onDragCancel = {
-                if (dragXKey != null || dragYKey != null) {
-                  frameFlushScheduled = false
-                  frameFlushJob?.cancel()
-                  frameFlushJob = null
-                  flushDragKeys(true)
-                  liveDragTargetX?.let { it.floatValue = Float.NaN }
-                  liveDragTargetY?.let { it.floatValue = Float.NaN }
-                  committedDragX?.let { it.floatValue = Float.NaN }
-                  committedDragY?.let { it.floatValue = Float.NaN }
-                  onStateChanged?.invoke()
-                  // A cancelled drag still settles back inside its bounds, without a fling.
-                  velocityXDp = 0f
-                  velocityYDp = 0f
-                  settleRelease()
-                }
-              },
-              onDragEnd = {
-                if (dragXKey != null || dragYKey != null) {
-                  frameFlushScheduled = false
-                  frameFlushJob?.cancel()
-                  frameFlushJob = null
-                  flushDragKeys(true)
-                  liveDragTargetX?.let { it.floatValue = Float.NaN }
-                  liveDragTargetY?.let { it.floatValue = Float.NaN }
-                  committedDragX?.let { it.floatValue = Float.NaN }
-                  committedDragY?.let { it.floatValue = Float.NaN }
-                  onStateChanged?.invoke()
-                }
-                // A pointer that rested before lifting has no release velocity.
-                if (
-                  android.os.SystemClock.uptimeMillis() - lastMoveUptimeMs > SWIPE_VELOCITY_STALE_MS
-                ) {
-                  velocityXDp = 0f
-                  velocityYDp = 0f
-                }
-                if (dragXKey != null || dragYKey != null) settleRelease()
-                if (hasDragEndAction) {
-                  // A pointer that rested before lifting has no release velocity: the last
-                  // sampled move is stale, so a slow drag-and-hold never reads as a fling.
-                  if (
-                    android.os.SystemClock.uptimeMillis() - lastMoveUptimeMs >
-                      SWIPE_VELOCITY_STALE_MS
-                  ) {
-                    velocityXDp = 0f
-                    velocityYDp = 0f
-                  }
-                  val ev = buildDragEvent(true)
-                  val endAction =
-                    node.findProtoAction(styleVp, "onDragEnd", viewportState = viewportState)
-                  if (endAction != null) {
-                    handleProtoAction(
-                      action = endAction,
-                      stateStore = stateStore,
-                      viewportState = viewportState,
-                      scope = dragScope,
-                      navigationListener = navigationListener,
-                      layoutCache = layoutCache,
-                      namespace = namespace,
-                      context = currentContext,
-                      onStateChanged = onStateChanged,
-                      engine = engine,
-                      currentPath = activePath,
-                      actionKey = "$tapNodeId:onDragEnd",
-                      event = ev,
-                    )
-                  }
+                val direction = ev.fields["direction"] as? String ?: ""
+                if (direction.isNotEmpty()) {
                   val swipeAction =
                     node.findProtoAction(styleVp, "onSwipe", viewportState = viewportState)
-                  if (
-                    swipeAction != null && (ev.fields["direction"] as? String)?.isNotEmpty() == true
-                  ) {
+                  if (swipeAction != null) {
                     handleProtoAction(
                       action = swipeAction,
                       stateStore = stateStore,
@@ -797,13 +812,45 @@ internal fun Modifier.applyNodeGesturesAndInert(
                       event = ev,
                     )
                   }
+                  val dirTrigger =
+                    when (direction) {
+                      "left" -> "onSwipeLeft"
+                      "right" -> "onSwipeRight"
+                      "up" -> "onSwipeUp"
+                      "down" -> "onSwipeDown"
+                      else -> null
+                    }
+                  val dirAction =
+                    if (dirTrigger != null)
+                      node.findProtoAction(styleVp, dirTrigger, viewportState = viewportState)
+                    else null
+                  if (dirAction != null && dirTrigger != null) {
+                    handleProtoAction(
+                      action = dirAction,
+                      stateStore = stateStore,
+                      viewportState = viewportState,
+                      scope = dragScope,
+                      navigationListener = navigationListener,
+                      layoutCache = layoutCache,
+                      namespace = namespace,
+                      context = currentContext,
+                      onStateChanged = onStateChanged,
+                      engine = engine,
+                      currentPath = activePath,
+                      actionKey = "$tapNodeId:$dirTrigger",
+                      event = ev,
+                    )
+                  }
                 }
-              },
-              onDrag = { change, dragAmount ->
+              }
+            }
+            val handleDragDelta:
+              (androidx.compose.ui.input.pointer.PointerInputChange, Float, Float) -> Unit =
+              { change, dragAmountX, dragAmountY ->
                 change.consume()
                 currentPosPx = change.position
-                val stepDxDp = dragAmount.x / density
-                val stepDyDp = dragAmount.y / density
+                val stepDxDp = dragAmountX / density
+                val stepDyDp = dragAmountY / density
                 totalDxDp += stepDxDp
                 totalDyDp += stepDyDp
                 val dtMs = (change.uptimeMillis - change.previousUptimeMillis).coerceAtLeast(1L)
@@ -858,8 +905,36 @@ internal fun Modifier.applyNodeGesturesAndInert(
                     }
                   }
                 }
-              },
-            )
+              }
+            when (effectiveDragAxis) {
+              1 ->
+                detectHorizontalDragGestures(
+                  onDragStart = handleDragStart,
+                  onDragCancel = handleDragCancel,
+                  onDragEnd = handleDragEnd,
+                  onHorizontalDrag = { change, dragAmount ->
+                    handleDragDelta(change, dragAmount, 0f)
+                  },
+                )
+              2 ->
+                detectVerticalDragGestures(
+                  onDragStart = handleDragStart,
+                  onDragCancel = handleDragCancel,
+                  onDragEnd = handleDragEnd,
+                  onVerticalDrag = { change, dragAmount ->
+                    handleDragDelta(change, 0f, dragAmount)
+                  },
+                )
+              else ->
+                detectDragGestures(
+                  onDragStart = handleDragStart,
+                  onDragCancel = handleDragCancel,
+                  onDragEnd = handleDragEnd,
+                  onDrag = { change, dragAmount ->
+                    handleDragDelta(change, dragAmount.x, dragAmount.y)
+                  },
+                )
+            }
           }
         )
     }

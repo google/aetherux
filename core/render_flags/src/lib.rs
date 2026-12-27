@@ -924,7 +924,8 @@ pub fn compute_node_flags_and_typography_with_style_flags(
                     flags |= RENDER_FLAG_HAS_INTERNAL_LIFECYCLE;
                 }
                 "onDoubleTap" | "onLongPress" | "onDragStart" | "onDragEnd" | "onSwipe"
-                | "onDrop" | "onDragEnter" | "onDragOver" | "onDragLeave" => {
+                | "onSwipeLeft" | "onSwipeRight" | "onSwipeUp" | "onSwipeDown" | "onDrop"
+                | "onDragEnter" | "onDragOver" | "onDragLeave" => {
                     flags |= RENDER_FLAG_HAS_GESTURES_OR_DRAG;
                 }
                 _ => {}

@@ -1518,4 +1518,50 @@ extension AetherHostTests {
     XCTAssertNotEqual(btnFlags & RENDER_FLAG_HAS_MIN_MAX_HEIGHT, 0)
     XCTAssertEqual(btnNode.layoutStyleMaxHeightDp(vp: vp), 28, accuracy: 0.01)
   }
+
+  func testHorizontalSwipeRowInScrollViewPreservesDragAxisAndRenderFlags() throws {
+    let viewportState = AetherHostState()
+    let stateStore = StateStore()
+    defer { withExtendedLifetime(viewportState) {} }
+
+    var row = Aetherux_Protocol_UINode()
+    row.id = "swipe_row"
+    row.type = .box
+    row.gesture.dragAxis = .horizontal
+
+    var leftCmd = Aetherux_Protocol_Command()
+    leftCmd.type = .setState
+    leftCmd.setStateParams.key = "swiped"
+    leftCmd.setStateParams.value.stringValue = "left"
+    var leftAction = Aetherux_Protocol_Action()
+    leftAction.trigger = "onSwipeLeft"
+    leftAction.commands = [leftCmd]
+
+    var rightCmd = Aetherux_Protocol_Command()
+    rightCmd.type = .setState
+    rightCmd.setStateParams.key = "swiped"
+    rightCmd.setStateParams.value.stringValue = "right"
+    var rightAction = Aetherux_Protocol_Action()
+    rightAction.trigger = "onSwipeRight"
+    rightAction.commands = [rightCmd]
+    row.actions = [leftAction, rightAction]
+
+    var sv = Aetherux_Protocol_UINode()
+    sv.id = "list_scroll"
+    sv.type = .scrollView
+    sv.children = [row]
+
+    var screen = Aetherux_Protocol_UIScreen()
+    screen.screenID = "swipe_in_scroll"
+    screen.root = sv
+    try applySerializedLayout(
+      bytes: TestLinker.link(screen), viewportState: viewportState, stateStore: stateStore)
+    let vp = viewportState.getRawPointerOrZero()
+
+    let rowNode = try XCTUnwrap(viewportState.findNodeById("swipe_row"))
+    XCTAssertEqual(Int(rowNode.gestureDragAxis(vp: vp)), DragAxisGate.horizontal)
+    XCTAssertNotEqual(rowNode.renderFlags(vp: vp) & RENDER_FLAG_HAS_GESTURES_OR_DRAG, 0)
+    XCTAssertTrue(rowNode.hasAction(forTriggers: ["onSwipeLeft"], vp: vp))
+    XCTAssertTrue(rowNode.hasAction(forTriggers: ["onSwipeRight"], vp: vp))
+  }
 }

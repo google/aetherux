@@ -1338,7 +1338,27 @@ extension NodeRenderer {
     let hasDragStartAction =
       hasActions && node.hasAction(forTriggers: ["onDragStart"], vp: vp)
     let hasDragEndAction =
-      hasActions && node.hasAction(forTriggers: ["onDragEnd", "onSwipe"], vp: vp)
+      hasActions
+      && node.hasAction(
+        forTriggers: [
+          "onDragEnd", "onSwipe", "onSwipeLeft", "onSwipeRight", "onSwipeUp", "onSwipeDown",
+        ], vp: vp)
+    let explicitDragAxis = hasGesturesOrDrag ? Int(node.gestureDragAxis(vp: vp)) : 0
+    let dragAxis: Int = {
+      if explicitDragAxis != 0 { return explicitDragAxis }
+      if hasDragEndAction && !hasDragStartAction {
+        let hasGeneric = node.hasAction(forTriggers: ["onDragEnd", "onSwipe"], vp: vp)
+        let hasHoriz = node.hasAction(forTriggers: ["onSwipeLeft", "onSwipeRight"], vp: vp)
+        let hasVert = node.hasAction(forTriggers: ["onSwipeUp", "onSwipeDown"], vp: vp)
+        if !hasGeneric && hasHoriz && !hasVert && dragYKey == nil {
+          return DragAxisGate.horizontal
+        }
+        if !hasGeneric && hasVert && !hasHoriz && dragXKey == nil {
+          return DragAxisGate.vertical
+        }
+      }
+      return DragAxisGate.unspecified
+    }()
     let hasDropAction =
       hasActions
       && node.hasAction(
@@ -1449,6 +1469,13 @@ extension NodeRenderer {
       fireTrigger(trigger)
       if trigger == "onDragEnd" && !swipeDirection.isEmpty {
         fireTrigger("onSwipe")
+        switch swipeDirection {
+        case "left": fireTrigger("onSwipeLeft")
+        case "right": fireTrigger("onSwipeRight")
+        case "up": fireTrigger("onSwipeUp")
+        case "down": fireTrigger("onSwipeDown")
+        default: break
+        }
       }
     }
     let swipeThresholdDp =
@@ -1490,6 +1517,7 @@ extension NodeRenderer {
             routeTrust: routeTrust,
             hasDragStart: !isDraggableNode && hasDragStartAction,
             hasDragEnd: !isDraggableNode && hasDragEndAction,
+            dragAxis: dragAxis,
             isRtl: effectiveLayoutDirection == .rightToLeft,
             swipeThresholdDp: swipeThresholdDp,
             dispatchEventTrigger: dispatchPointerDragTrigger,

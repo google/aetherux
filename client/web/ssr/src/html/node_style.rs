@@ -143,6 +143,17 @@ pub(in crate::html) fn node_prop_decls(
     {
         push("scrollbar-width", "none".to_string());
     }
+    if node.has_gesture() {
+        match node.gesture().drag_axis() {
+            layout_rust_proto::DragAxis::Horizontal => {
+                push("touch-action", "pan-y".to_string());
+            }
+            layout_rust_proto::DragAxis::Vertical => {
+                push("touch-action", "pan-x".to_string());
+            }
+            _ => {}
+        }
+    }
     if kind == Kind::Image {
         match node.image_aspect_scale().to_str().unwrap_or("") {
             "cover" => push("object-fit", "cover".to_string()),

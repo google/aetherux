@@ -183,6 +183,15 @@ pub(super) fn swipe_direction_filter(
 }
 
 impl<'a> Lowerer<'a> {
+    /// Records a drag/swipe handler's axis constraint bit while an element's attributes lower.
+    pub(super) fn record_drag_axis_trigger(&mut self, canonical_name: &str) {
+        match canonical_name {
+            "onSwipeLeft" | "onSwipeRight" => self.walk.element_drag_axis_mask |= 0x01,
+            "onSwipeUp" | "onSwipeDown" => self.walk.element_drag_axis_mask |= 0x02,
+            "onSwipe" | "onDragStart" | "onDragEnd" => self.walk.element_drag_axis_mask |= 0x04,
+            _ => {}
+        }
+    }
     /// The one place an `Action` is built. Every trigger -- including
     /// `onEndReached`, `onDoubleTap`, and `onLongPress` -- travels exclusively
     /// as a typed `Action` on `UINode.actions`; the deprecated string-typed

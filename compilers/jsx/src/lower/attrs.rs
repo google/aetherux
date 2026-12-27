@@ -1725,6 +1725,7 @@ impl<'a> Lowerer<'a> {
                     if let Some(lowered) =
                         self.lower_handler(tag_name, canonical_name, expr, span_start)
                     {
+                        self.record_drag_axis_trigger(canonical_name);
                         if Self::emit_action(node, canonical_name, lowered) {
                             let node_id = node.id().to_string();
                             self.report_unmerged_drag_end(&node_id, canonical_name, span_start);

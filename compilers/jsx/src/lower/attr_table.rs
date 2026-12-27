@@ -1128,6 +1128,15 @@ pub(super) static ATTRS: &[(&str, Set)] = &[
     // from an absent attribute -- and is what React renders for
     // `download={true}`.
     ("download", BareText { bare: "", set: |n, v| n.set_download_filename(v) }),
+    ("dragAxis", Custom(|cx, n, a| {
+        cx.walk.element_drag_axis_mask |= 0x08;
+        let axis = match a.value.trim().to_ascii_lowercase().as_str() {
+            "horizontal" | "x" => layout_rust_proto::DragAxis::Horizontal,
+            "vertical" | "y" => layout_rust_proto::DragAxis::Vertical,
+            _ => layout_rust_proto::DragAxis::Unspecified,
+        };
+        n.gesture_mut().set_drag_axis(axis);
+    })),
     ("dragIndicator", Bool(|n, b| n.set_dialog_sheet_drag_indicator(b))),
     ("dragXKey", Text(|n, v| n.gesture_mut().set_drag_x_key(v))),
     ("dragYKey", Text(|n, v| n.gesture_mut().set_drag_y_key(v))),

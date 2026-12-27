@@ -1731,6 +1731,7 @@ internal fun rememberDecoratedNodeModifiers(
   val isInert = parentInert || isExiting || (hasGesturesOrDrag && node.inertVal(styleVp))
   val dragXKey = if (hasGesturesOrDrag && !isInert) node.gestureDragXKeyStr(styleVp) else null
   val dragYKey = if (hasGesturesOrDrag && !isInert) node.gestureDragYKeyStr(styleVp) else null
+  val dragAxis = if (hasGesturesOrDrag && !isInert) node.gestureDragAxis(styleVp) else 0
   val hasDragStartAction = (actionMask and CANVAS_ACTION_ON_DRAG_START) != 0
   // `draggable` opts a node into drag-and-drop. With drag state keys and no `onDragStart`, the
   // drag drives the keys instead (pointer drag path). A plain `onDragStart` / `onDragEnd` /
@@ -2166,6 +2167,7 @@ internal fun rememberDecoratedNodeModifiers(
       liveDragTargetY = liveDragTargetY,
       hasDragStartAction = pointerDragStartAction,
       hasDragEndAction = pointerDragEndAction,
+      dragAxis = dragAxis,
       physics = if (hasGesturesOrDrag && !isInert) node.gesturePhysicsSpec(styleVp) else null,
       hasTransformEndAction = (actionMask and CANVAS_ACTION_ON_TRANSFORM_END) != 0,
       hasTapAction = hasTapAction,

@@ -154,6 +154,7 @@ Widget wrapWithNodeGestures({
 
   final dragXKey = node.gestureDragXKey(vp);
   final dragYKey = node.gestureDragYKey(vp);
+  final explicitDragAxis = node.gestureDragAxis(vp);
   final isDraggable = node.draggable(vp);
   final hasActions = (tree.renderFlags(node) & RenderFlags.hasActions) != 0;
   // Bounds, snap points, release spring and pinch / rotation keys (§31).
@@ -250,11 +251,35 @@ Widget wrapWithNodeGestures({
             ? propDragData
             : (renderedText.isNotEmpty ? renderedText : node.id(vp)));
 
+  var resolvedDragAxis = explicitDragAxis;
+  if (resolvedDragAxis == 0 &&
+      swipeActions.isNotEmpty &&
+      dragEndActions.isEmpty &&
+      dragStartActions.isEmpty &&
+      panActions.isEmpty &&
+      !isDraggable) {
+    final hasGeneric = swipeActions.any(
+      (a) => a.trigger == 'onSwipe' || a.trigger == 'swipe',
+    );
+    final hasHoriz = swipeActions.any(
+      (a) => a.trigger == 'onSwipeLeft' || a.trigger == 'onSwipeRight',
+    );
+    final hasVert = swipeActions.any(
+      (a) => a.trigger == 'onSwipeUp' || a.trigger == 'onSwipeDown',
+    );
+    if (!hasGeneric && hasHoriz && !hasVert && dragYKey.isEmpty) {
+      resolvedDragAxis = 1;
+    } else if (!hasGeneric && hasVert && !hasHoriz && dragXKey.isEmpty) {
+      resolvedDragAxis = 2;
+    }
+  }
+
   return _NodeGestureHost(
     slotKey: slotKey,
     dragData: dragData,
     dragXKey: dragXKey,
     dragYKey: dragYKey,
+    dragAxis: resolvedDragAxis,
     physics: physics,
     isDraggable: isDraggable,
     swipeThresholdDp: swipeThresholdDp,
@@ -282,6 +307,7 @@ final class _NodeGestureHost extends StatefulWidget {
     required this.dragData,
     required this.dragXKey,
     required this.dragYKey,
+    this.dragAxis = 0,
     this.physics,
     required this.isDraggable,
     required this.swipeThresholdDp,
@@ -306,6 +332,7 @@ final class _NodeGestureHost extends StatefulWidget {
   final String dragData;
   final String dragXKey;
   final String dragYKey;
+  final int dragAxis;
   final GesturePhysicsSpec? physics;
   final bool isDraggable;
   final double swipeThresholdDp;
@@ -836,122 +863,160 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
       );
     }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onPanStart: (details) {
-        final store = widget.stateStore;
-        final isTrusted = store.isRouteTrusted;
-        final initX = widget.dragXKey.isNotEmpty
-            ? (double.tryParse(
-                    store.getString(
-                          StateWriteGate.controlReadKey(
-                            key: widget.dragXKey,
-                            isTrusted: isTrusted,
-                          ),
-                        ) ??
-                        '',
-                  ) ??
-                  0.0)
-            : 0.0;
-        final initY = widget.dragYKey.isNotEmpty
-            ? (double.tryParse(
-                    store.getString(
-                          StateWriteGate.controlReadKey(
-                            key: widget.dragYKey,
-                            isTrusted: isTrusted,
-                          ),
-                        ) ??
-                        '',
-                  ) ??
-                  0.0)
-            : 0.0;
-        _cumDx = initX;
-        _cumDy = initY;
-        if (widget.physics != null) {
-          _beginPhysicsDrag();
-        }
-        _startGlobal = details.globalPosition;
-        _lastGlobal = details.globalPosition;
-        _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
-        _hoveredDropTarget = null;
-        if (widget.dragStartActions.isNotEmpty) {
-          widget.onFireActions(
-            widget.dragStartActions,
+    void handleDragStart(DragStartDetails details) {
+      final store = widget.stateStore;
+      final isTrusted = store.isRouteTrusted;
+      final initX = widget.dragXKey.isNotEmpty
+          ? (double.tryParse(
+                  store.getString(
+                        StateWriteGate.controlReadKey(
+                          key: widget.dragXKey,
+                          isTrusted: isTrusted,
+                        ),
+                      ) ??
+                      '',
+                ) ??
+                0.0)
+          : 0.0;
+      final initY = widget.dragYKey.isNotEmpty
+          ? (double.tryParse(
+                  store.getString(
+                        StateWriteGate.controlReadKey(
+                          key: widget.dragYKey,
+                          isTrusted: isTrusted,
+                        ),
+                      ) ??
+                      '',
+                ) ??
+                0.0)
+          : 0.0;
+      _cumDx = initX;
+      _cumDy = initY;
+      if (widget.physics != null) {
+        _beginPhysicsDrag();
+      }
+      _startGlobal = details.globalPosition;
+      _lastGlobal = details.globalPosition;
+      _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
+      _hoveredDropTarget = null;
+      if (widget.dragStartActions.isNotEmpty) {
+        widget.onFireActions(
+          widget.dragStartActions,
+          _buildDragEvent(globalPos: details.globalPosition),
+        );
+      }
+    }
+
+    void handleDragUpdate(DragUpdateDetails details) {
+      final dx = widget.dragAxis == 2 ? 0.0 : details.delta.dx;
+      final dy = widget.dragAxis == 1 ? 0.0 : details.delta.dy;
+      if (widget.physics?.hasBounds ?? false) {
+        _movePhysicsDrag(Offset(dx, dy));
+      } else {
+        _cumDx += dx;
+        _cumDy += dy;
+      }
+      _lastGlobal = details.globalPosition;
+      _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
+      _writeDragStateKeys(_cumDx, _cumDy);
+
+      if (widget.panActions.isNotEmpty) {
+        widget.onFireActions(widget.panActions, <String, Object?>{
+          'deltaX': dx,
+          'deltaY': dy,
+          'totalX': _cumDx,
+          'totalY': _cumDy,
+          'x': details.localPosition.dx,
+          'y': details.localPosition.dy,
+        });
+      }
+
+      if (widget.isDraggable) {
+        final hit = widget.dropZones.hitTest(
+          details.globalPosition,
+          excludeSlotKey: widget.slotKey,
+        );
+        final nextTarget = hit?.entry;
+        if (!identical(_hoveredDropTarget, nextTarget)) {
+          _hoveredDropTarget?.onLeave(
             _buildDragEvent(globalPos: details.globalPosition),
           );
-        }
-      },
-      onPanUpdate: (details) {
-        if (widget.physics?.hasBounds ?? false) {
-          _movePhysicsDrag(details.delta);
-        } else {
-          _cumDx += details.delta.dx;
-          _cumDy += details.delta.dy;
-        }
-        _lastGlobal = details.globalPosition;
-        _lastMoveEpochMs = DateTime.now().millisecondsSinceEpoch;
-        _writeDragStateKeys(_cumDx, _cumDy);
-
-        if (widget.panActions.isNotEmpty) {
-          widget.onFireActions(widget.panActions, <String, Object?>{
-            'deltaX': details.delta.dx,
-            'deltaY': details.delta.dy,
-            'totalX': _cumDx,
-            'totalY': _cumDy,
-            'x': details.localPosition.dx,
-            'y': details.localPosition.dy,
-          });
-        }
-
-        if (widget.isDraggable) {
-          final hit = widget.dropZones.hitTest(
-            details.globalPosition,
-            excludeSlotKey: widget.slotKey,
-          );
-          final nextTarget = hit?.entry;
-          if (!identical(_hoveredDropTarget, nextTarget)) {
-            _hoveredDropTarget?.onLeave(
-              _buildDragEvent(globalPos: details.globalPosition),
-            );
-            _hoveredDropTarget = nextTarget;
-            if (nextTarget != null) {
-              nextTarget.onEnter(
-                _buildDragEvent(
-                  globalPos: details.globalPosition,
-                  localInTarget: hit!.localPosition,
-                ),
-              );
-            }
-          } else if (nextTarget != null && hit != null) {
-            nextTarget.onOver(
+          _hoveredDropTarget = nextTarget;
+          if (nextTarget != null) {
+            nextTarget.onEnter(
               _buildDragEvent(
                 globalPos: details.globalPosition,
-                localInTarget: hit.localPosition,
+                localInTarget: hit!.localPosition,
               ),
             );
           }
+        } else if (nextTarget != null && hit != null) {
+          nextTarget.onOver(
+            _buildDragEvent(
+              globalPos: details.globalPosition,
+              localInTarget: hit.localPosition,
+            ),
+          );
         }
-      },
-      onPanEnd: (details) {
-        final nowMs = DateTime.now().millisecondsSinceEpoch;
-        final isStale = (nowMs - _lastMoveEpochMs) > 100;
-        final vx = isStale ? 0.0 : details.velocity.pixelsPerSecond.dx;
-        final vy = isStale ? 0.0 : details.velocity.pixelsPerSecond.dy;
-        _finishGesture(vx: vx, vy: vy);
-      },
-      onPanCancel: () {
-        if (_hoveredDropTarget != null) {
-          _hoveredDropTarget!.onLeave(_buildDragEvent(globalPos: _lastGlobal));
-          _hoveredDropTarget = null;
-        }
-      },
+      }
+    }
+
+    void handleDragEnd(DragEndDetails details) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final isStale = (nowMs - _lastMoveEpochMs) > 100;
+      final vx = (isStale || widget.dragAxis == 2)
+          ? 0.0
+          : details.velocity.pixelsPerSecond.dx;
+      final vy = (isStale || widget.dragAxis == 1)
+          ? 0.0
+          : details.velocity.pixelsPerSecond.dy;
+      _finishGesture(vx: vx, vy: vy);
+    }
+
+    void handleDragCancel() {
+      if (_hoveredDropTarget != null) {
+        _hoveredDropTarget!.onLeave(_buildDragEvent(globalPos: _lastGlobal));
+        _hoveredDropTarget = null;
+      }
+    }
+
+    if (widget.dragAxis == 1) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: handleDragStart,
+        onHorizontalDragUpdate: handleDragUpdate,
+        onHorizontalDragEnd: handleDragEnd,
+        onHorizontalDragCancel: handleDragCancel,
+        child: widget.child,
+      );
+    }
+    if (widget.dragAxis == 2) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragStart: handleDragStart,
+        onVerticalDragUpdate: handleDragUpdate,
+        onVerticalDragEnd: handleDragEnd,
+        onVerticalDragCancel: handleDragCancel,
+        child: widget.child,
+      );
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onPanStart: handleDragStart,
+      onPanUpdate: handleDragUpdate,
+      onPanEnd: handleDragEnd,
+      onPanCancel: handleDragCancel,
       child: widget.child,
     );
   }
 
   void _finishGesture({required double vx, required double vy}) {
-    final totalDx = _lastGlobal.dx - _startGlobal.dx;
-    final totalDy = _lastGlobal.dy - _startGlobal.dy;
+    final totalDx = widget.dragAxis == 2
+        ? 0.0
+        : (_lastGlobal.dx - _startGlobal.dx);
+    final totalDy = widget.dragAxis == 1
+        ? 0.0
+        : (_lastGlobal.dy - _startGlobal.dy);
     _pinchStartScale = null;
     _snapIndex = -1;
     _settle(vx, vy);
@@ -979,34 +1044,32 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
       _hoveredDropTarget = null;
     }
 
-    if (widget.swipeActions.isNotEmpty) {
-      final direction = classifyAetherSwipeDirection(
-        dx: totalDx,
-        dy: totalDy,
-        vx: vx,
-        vy: vy,
-        thresholdDp: widget.swipeThresholdDp,
-      );
-      if (direction != null) {
-        final matchingSwipe = widget.swipeActions.where((a) {
-          return switch (a.trigger) {
-            'onSwipeLeft' => direction == 'left',
-            'onSwipeRight' => direction == 'right',
-            'onSwipeUp' => direction == 'up',
-            'onSwipeDown' => direction == 'down',
-            _ => true,
-          };
-        }).toList();
-        if (matchingSwipe.isNotEmpty) {
-          widget.onFireActions(matchingSwipe, <String, Object?>{
-            'direction': direction,
-            'deltaX': totalDx,
-            'deltaY': totalDy,
-            'velocityX': vx,
-            'velocityY': vy,
-            ...snap,
-          });
-        }
+    final swipeDirection = classifyAetherSwipeDirection(
+      dx: totalDx,
+      dy: totalDy,
+      vx: vx,
+      vy: vy,
+      thresholdDp: widget.swipeThresholdDp,
+    );
+    if (widget.swipeActions.isNotEmpty && swipeDirection != null) {
+      final matchingSwipe = widget.swipeActions.where((a) {
+        return switch (a.trigger) {
+          'onSwipeLeft' => swipeDirection == 'left',
+          'onSwipeRight' => swipeDirection == 'right',
+          'onSwipeUp' => swipeDirection == 'up',
+          'onSwipeDown' => swipeDirection == 'down',
+          _ => true,
+        };
+      }).toList();
+      if (matchingSwipe.isNotEmpty) {
+        widget.onFireActions(matchingSwipe, <String, Object?>{
+          'direction': swipeDirection,
+          'deltaX': totalDx,
+          'deltaY': totalDy,
+          'velocityX': vx,
+          'velocityY': vy,
+          ...snap,
+        });
       }
     }
 
@@ -1014,6 +1077,7 @@ final class _NodeGestureHostState extends State<_NodeGestureHost>
       widget.onFireActions(widget.dragEndActions, <String, Object?>{
         ..._buildDragEvent(globalPos: _lastGlobal),
         'dropped': dropped,
+        'direction': swipeDirection ?? '',
         'velocityX': vx,
         'velocityY': vy,
         ...snap,

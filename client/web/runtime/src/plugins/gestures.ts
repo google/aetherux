@@ -199,9 +199,12 @@ export function setupGestureListeners(
     vx: number,
     vy: number,
     includeSwipeDir: boolean,
+    axis?: 'x' | 'y',
   ) => {
-    const dx = Math.round(e.clientX - dragStartX);
-    const dy = Math.round(e.clientY - dragStartY);
+    const dx = axis === 'y' ? 0 : Math.round(e.clientX - dragStartX);
+    const dy = axis === 'x' ? 0 : Math.round(e.clientY - dragStartY);
+    const effVx = axis === 'y' ? 0 : vx;
+    const effVy = axis === 'x' ? 0 : vy;
     const rawThresh = parseFloat(
       el.getAttribute('data-swipe-threshold-px') || '48',
     );
@@ -212,9 +215,14 @@ export function setupGestureListeners(
     // least 16px at 300px/s or faster along that axis.
     let direction = '';
     if (includeSwipeDir) {
-      const horizontal = Math.abs(dx) >= Math.abs(dy);
+      const horizontal =
+        axis === 'x'
+          ? true
+          : axis === 'y'
+            ? false
+            : Math.abs(dx) >= Math.abs(dy);
       const dist = horizontal ? Math.abs(dx) : Math.abs(dy);
-      const axisVel = Math.abs(horizontal ? vx : vy);
+      const axisVel = Math.abs(horizontal ? effVx : effVy);
       if (
         dist > 0 &&
         (dist >= distThreshold || (dist >= 16 && axisVel >= 300))
@@ -245,8 +253,8 @@ export function setupGestureListeners(
       endY: Math.round(e.clientY),
       dx,
       dy,
-      velocityX: Math.round(vx),
-      velocityY: Math.round(vy),
+      velocityX: Math.round(effVx),
+      velocityY: Math.round(effVy),
       direction,
       swipe_distance:
         Math.abs(dx) >= Math.abs(dy) ? Math.abs(dx) : Math.abs(dy),
@@ -525,7 +533,7 @@ export function setupGestureListeners(
         (dragEl as any)[AE.EXPANDO_DRAG_ORIG_Y] =
           currentY !== undefined ? Number(currentY) : 0;
 
-        if (dragKeyX || dragKeyY) {
+        if ((dragKeyX || dragKeyY) && !dragSpec?.ax) {
           try {
             dragEl.setPointerCapture(e.pointerId);
           } catch (err) {}
@@ -615,6 +623,28 @@ export function setupGestureListeners(
       const deltaX = e.clientX - dragStartX;
       const deltaY = e.clientY - dragStartY;
 
+      // Axis-constrained drag/swipe (e.g. horizontal-only onSwipeLeft/onSwipeRight):
+      // yield orthogonal movement so enclosing scroll views pan uninterrupted.
+      if (!dragStarted && dragSpec?.ax) {
+        const absX = Math.abs(deltaX);
+        const absY = Math.abs(deltaY);
+        if (dragSpec.ax === 'x') {
+          if (absY > 4 && absY > absX) {
+            draggingEl = null;
+            dragSpec = null;
+            return;
+          }
+          if (absX <= 4 || absX < absY) return;
+        } else if (dragSpec.ax === 'y') {
+          if (absX > 4 && absX > absY) {
+            draggingEl = null;
+            dragSpec = null;
+            return;
+          }
+          if (absY <= 4 || absY < absX) return;
+        }
+      }
+
       // onDragStart fires once the pointer leaves the 4px slop, as on Android
       // and iOS, so a tap never reads as a drag.
       if (!dragStarted && Math.hypot(deltaX, deltaY) > 4) {
@@ -632,19 +662,28 @@ export function setupGestureListeners(
           (executeActionFn as any)(
             startExpr,
             draggingEl,
-            buildDragEventPayload(draggingEl, e, dragVelX, dragVelY, false),
+            buildDragEventPayload(
+              draggingEl,
+              e,
+              dragVelX,
+              dragVelY,
+              false,
+              dragSpec?.ax,
+            ),
           );
         }
       }
 
+      const effDeltaX = dragSpec?.ax === 'y' ? 0 : deltaX;
+      const effDeltaY = dragSpec?.ax === 'x' ? 0 : deltaY;
       const origX = (draggingEl as any)[AE.EXPANDO_DRAG_ORIG_X] || 0;
       const origY = (draggingEl as any)[AE.EXPANDO_DRAG_ORIG_Y] || 0;
       const targetX = dragSpec
-        ? Math.round(boundedDrag(origX + deltaX, 'x') * 10) / 10
-        : Math.round(origX + deltaX);
+        ? Math.round(boundedDrag(origX + effDeltaX, 'x') * 10) / 10
+        : Math.round(origX + effDeltaX);
       const targetY = dragSpec
-        ? Math.round(boundedDrag(origY + deltaY, 'y') * 10) / 10
-        : Math.round(origY + deltaY);
+        ? Math.round(boundedDrag(origY + effDeltaY, 'y') * 10) / 10
+        : Math.round(origY + effDeltaY);
 
       if (dragKeyX && win.Aether?.state) {
         win.Aether.state[dragKeyX] = targetX;
@@ -663,9 +702,16 @@ export function setupGestureListeners(
     }
     if (draggingEl) {
       const el = draggingEl;
+      const dxEnd = e.clientX - dragStartX;
+      const dyEnd = e.clientY - dragStartY;
+      const axis = dragSpec?.ax;
+      const axisAllowed =
+        !axis ||
+        (axis === 'x'
+          ? Math.abs(dxEnd) >= Math.abs(dyEnd) && Math.abs(dxEnd) > 4
+          : Math.abs(dyEnd) >= Math.abs(dxEnd) && Math.abs(dyEnd) > 4);
       const wasDragStarted =
-        dragStarted ||
-        Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 4;
+        dragStarted || (axisAllowed && Math.hypot(dxEnd, dyEnd) > 4);
       const now = Date.now();
       const dt = now - dragLastTime;
       if (
@@ -706,7 +752,7 @@ export function setupGestureListeners(
       }
       dragSpec = null;
       if (wasDragStarted && e.type === 'pointerup') {
-        const payload = buildDragEventPayload(el, e, vx, vy, true);
+        const payload = buildDragEventPayload(el, e, vx, vy, true, axis);
         const endExpr = el.getAttribute(AE.ATTR_DRAG_END);
         if (endExpr && executeActionFn) {
           console.debug(
@@ -910,7 +956,13 @@ export function setupGestureListeners(
   document.addEventListener(
     'touchmove',
     (e: TouchEvent) => {
-      if (pinchStart || pinchPending || (draggingEl && dragSpec)) e.preventDefault();
+      if (
+        pinchStart ||
+        pinchPending ||
+        (draggingEl && dragSpec && (!dragSpec.ax || dragStarted))
+      ) {
+        e.preventDefault();
+      }
     },
     {passive: false, capture: true},
   );

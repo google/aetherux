@@ -147,3 +147,46 @@ fn color_transition_lowers_to_a_text_color_track() {
     assert!(t.transition_on_change());
     assert_eq!(t.duration_ms(), 200);
 }
+
+#[test]
+fn horizontal_only_swipe_props_set_horizontal_drag_axis() {
+    let tsx = r#"
+        import Aether, { useState, Box, ScrollView } from 'aetherux';
+
+        export default function SwipeList() {
+            const [last, setLast] = useState("");
+            return (
+                <ScrollView id="list">
+                    <Box
+                        id="h_row"
+                        onSwipeLeft={() => setLast("archive")}
+                        onSwipeRight={() => setLast("read")}
+                    />
+                    <Box
+                        id="v_row"
+                        onSwipeUp={() => setLast("up")}
+                        onSwipeDown={() => setLast("down")}
+                    />
+                    <Box
+                        id="explicit_row"
+                        dragAxis="horizontal"
+                        onDragEnd={() => setLast("drag")}
+                    />
+                </ScrollView>
+            );
+        }
+    "#;
+    let pb_bytes = compile_str(tsx).expect("Compilation failed");
+    let screen = UIScreen::parse(&pb_bytes).expect("Protobuf parse failed");
+    let list = screen.root();
+    let h_row = list.children().get(0).expect("h_row");
+    assert_eq!(h_row.gesture().drag_axis(), layout_rust_proto::DragAxis::Horizontal);
+    assert_eq!(h_row.actions().len(), 1);
+    assert_eq!(h_row.actions().get(0).unwrap().trigger().to_str().unwrap(), "onDragEnd");
+
+    let v_row = list.children().get(1).expect("v_row");
+    assert_eq!(v_row.gesture().drag_axis(), layout_rust_proto::DragAxis::Vertical);
+
+    let explicit_row = list.children().get(2).expect("explicit_row");
+    assert_eq!(explicit_row.gesture().drag_axis(), layout_rust_proto::DragAxis::Horizontal);
+}

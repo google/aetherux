@@ -33,6 +33,8 @@ const MATERIAL_PHYSICAL_COEFF = 9.80665 * 39.37 * 160 * 0.84;
 
 /** The `ae-gesture` attribute, as the SSR writes it (`html/gestures.rs`). */
 export interface GestureSpec {
+  /** Axis constraint (`"x"` horizontal-only, `"y"` vertical-only). */
+  ax?: 'x' | 'y';
   sk?: string;
   rk?: string;
   ik?: string;

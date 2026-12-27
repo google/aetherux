@@ -464,6 +464,124 @@ func classifySwipeDirection(
   return dy < 0 ? "up" : "down"
 }
 
+/// Axis disambiguation predicate for `UIPanGestureRecognizer` / drag coexistence inside
+/// orthogonal `ScrollView`s: returns `true` iff initial movement dominates the requested axis.
+internal enum DragAxisGate {
+  static let unspecified = 0
+  static let horizontal = 1
+  static let vertical = 2
+
+  static func shouldBegin(velocityX: Double, velocityY: Double, axis: Int) -> Bool {
+    switch axis {
+    case horizontal:
+      return abs(velocityX) > abs(velocityY)
+    case vertical:
+      return abs(velocityY) > abs(velocityX)
+    default:
+      return true
+    }
+  }
+}
+
+#if os(iOS)
+  /// Delegate gating a `UIPanGestureRecognizer` to a single axis (`DragAxisGate.horizontal` or
+  /// `DragAxisGate.vertical`) so orthogonal pans fail immediately and yield to enclosing
+  /// `UIScrollView`s.
+  @MainActor
+  internal final class AxisPanRecognizerGate: NSObject, UIGestureRecognizerDelegate {
+    var axis: Int
+
+    init(axis: Int) {
+      self.axis = axis
+      super.init()
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+      guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+      let v = pan.velocity(in: pan.view)
+      if v != .zero {
+        return DragAxisGate.shouldBegin(
+          velocityX: Double(v.x), velocityY: Double(v.y), axis: axis)
+      }
+      let tr = pan.translation(in: pan.view)
+      guard tr != .zero else { return false }
+      return DragAxisGate.shouldBegin(
+        velocityX: Double(tr.x), velocityY: Double(tr.y), axis: axis)
+    }
+
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer,
+      shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+      false
+    }
+  }
+
+  /// Reference holder updated on every SwiftUI body evaluation so `AxisPanRecognizerRepresentable`
+  /// always invokes fresh drag callbacks without stale struct captures. Used strictly on the main
+  /// thread by `ActiveDragGestureModifier` and `AxisPanRecognizerRepresentable` (mirrors
+  /// `PinchRotateSession`).
+  internal final class AxisPanSession: @unchecked Sendable {
+    var onBegan: ((CGPoint) -> Void)?
+    var onChanged: ((CGSize, CGPoint, CGPoint) -> Void)?
+    var onEnded: ((CGSize, CGPoint, CGPoint) -> Void)?
+    var onCancelled: (() -> Void)?
+  }
+
+  /// Axis-constrained UIKit pan gesture attached via SwiftUI's `UIGestureRecognizerRepresentable`.
+  internal struct AxisPanRecognizerRepresentable: UIGestureRecognizerRepresentable {
+    let axis: Int
+    let session: AxisPanSession
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> AxisPanRecognizerGate {
+      AxisPanRecognizerGate(axis: axis)
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+      let pan = UIPanGestureRecognizer()
+      pan.delaysTouchesBegan = false
+      pan.delaysTouchesEnded = false
+      pan.delegate = context.coordinator
+      return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+      context.coordinator.axis = axis
+    }
+
+    func handleUIGestureRecognizerAction(
+      _ recognizer: UIPanGestureRecognizer, context: Context
+    ) {
+      let loc = context.converter.localLocation
+      let tr = recognizer.translation(in: recognizer.view)
+      let vel = recognizer.velocity(in: recognizer.view)
+      let projectedTranslation = CGSize(
+        width: axis == DragAxisGate.vertical ? 0 : tr.x,
+        height: axis == DragAxisGate.horizontal ? 0 : tr.y
+      )
+      let projectedVelocity = CGPoint(
+        x: axis == DragAxisGate.vertical ? 0 : vel.x,
+        y: axis == DragAxisGate.horizontal ? 0 : vel.y
+      )
+      switch recognizer.state {
+      case .began:
+        session.onBegan?(loc)
+        if projectedTranslation != .zero {
+          session.onChanged?(projectedTranslation, projectedVelocity, loc)
+        }
+      case .changed:
+        session.onChanged?(projectedTranslation, projectedVelocity, loc)
+      case .ended:
+        session.onEnded?(projectedTranslation, projectedVelocity, loc)
+      case .cancelled, .failed:
+        session.onCancelled?()
+      default:
+        break
+      }
+    }
+  }
+#endif
+
 /// Mirrors a drag's translation into the bound `gesture_drag_x_key` / `gesture_drag_y_key`
 /// and dispatches pointer-drag / swipe actions (`onDragStart`, `onDragEnd`, `onSwipe`) with
 /// a standardized `$event` payload.
@@ -478,6 +596,7 @@ struct DragStateKeysModifier: ViewModifier {
   var routeTrust: RouteTrust = .untrusted(route: "", allowedRpc: [])
   var hasDragStart: Bool = false
   var hasDragEnd: Bool = false
+  var dragAxis: Int = DragAxisGate.unspecified
   var isRtl: Bool = false
   var swipeThresholdDp: Double = 48.0
   var dispatchEventTrigger: ((String, InteractionEvent, String) -> Void)? = nil
@@ -596,6 +715,15 @@ struct DragStateKeysModifier: ViewModifier {
     // The node's laid-out size, for snap points given as fractions of it (§31.3).
     @State private var nodeSize: CGSize = .zero
     @State private var dragSize: CGSize = .zero
+    #if os(iOS)
+      @State private var axisSession = AxisPanSession()
+      @State private var axisStartLocation: CGPoint = .zero
+      @State private var axisLastTranslation: CGSize = .zero
+      @State private var axisLastMoveTime: Date? = nil
+    #else
+      @State private var axisLocked: Bool = false
+      @State private var axisAbandoned: Bool = false
+    #endif
 
     private func buildDragEvent(
       startX: Double,
@@ -720,111 +848,285 @@ struct DragStateKeysModifier: ViewModifier {
       return snapIndex
     }
 
-    func body(content: Content) -> some View {
-      content
-        .background {
-          if parent.physics?.hasSnapFractions == true {
-            GeometryReader { geo in
-              Color.clear
-                .onAppear { nodeSize = geo.size }
-                .onChange(of: geo.size) { size in nodeSize = size }
-            }
+    private func startDragTracking(at startLocation: CGPoint) {
+      releaseTask?.cancel()
+      releaseTask = nil
+      dragSize = nodeSize
+      physicsStart =
+        parent.physics?.settlesOnRelease == true
+        ? (parent.readNumber(parent.xKey, 0), parent.readNumber(parent.yKey, 0)) : nil
+      if parent.hasDragStart {
+        let sx = Double(startLocation.x)
+        let sy = Double(startLocation.y)
+        let ev = buildDragEvent(
+          startX: sx, startY: sy, endX: sx, endY: sy,
+          dx: 0.0, dy: 0.0, vx: 0.0, vy: 0.0,
+          direction: "", swipeDistance: 0.0
+        )
+        parent.dispatchEventTrigger?("onDragStart", ev, "")
+      }
+    }
+
+    private func finishDragTracking(
+      startLocation: CGPoint,
+      endLocation: CGPoint,
+      translation: CGSize,
+      vx: Double,
+      vy: Double
+    ) {
+      let dx = Double(translation.width)
+      let dy = Double(translation.height)
+      let swipeDist = max(abs(dx), abs(dy))
+      let direction = classifySwipeDirection(
+        dx: dx, dy: dy, velocityX: vx, velocityY: vy,
+        threshold: parent.swipeThresholdDp)
+      lastQuantizedTranslation = nil
+      activeDragStart = nil
+      prevSampleTime = nil
+      prevSampleTranslation = .zero
+      var snapIndex = -1
+      if physicsStart != nil {
+        writePhysics(translation)
+        snapIndex = settle(translation, vx: vx, vy: vy)
+        physicsStart = nil
+      } else {
+        parent.write(translation)
+      }
+      if parent.hasDragEnd {
+        let ev = buildDragEvent(
+          startX: Double(startLocation.x),
+          startY: Double(startLocation.y),
+          endX: Double(endLocation.x),
+          endY: Double(endLocation.y),
+          dx: dx,
+          dy: dy,
+          vx: vx,
+          vy: vy,
+          direction: direction,
+          swipeDistance: swipeDist,
+          snapIndex: snapIndex
+        )
+        parent.dispatchEventTrigger?("onDragEnd", ev, direction)
+      }
+    }
+
+    #if os(iOS)
+      private func configuredAxisSession() -> AxisPanSession {
+        axisSession.onBegan = { loc in
+          axisStartLocation = loc
+          axisLastTranslation = .zero
+          axisLastMoveTime = Date()
+          velocityX = 0.0
+          velocityY = 0.0
+          startDragTracking(at: loc)
+        }
+        axisSession.onChanged = { tr, vel, _ in
+          axisLastTranslation = tr
+          axisLastMoveTime = Date()
+          velocityX = Double(vel.x)
+          velocityY = Double(vel.y)
+          let qx = Int((tr.width * 10).rounded())
+          let qy = Int((tr.height * 10).rounded())
+          if lastQuantizedTranslation?.x == qx && lastQuantizedTranslation?.y == qy {
+            return
+          }
+          lastQuantizedTranslation = (qx, qy)
+          if physicsStart != nil {
+            writePhysics(tr)
+          } else {
+            parent.write(tr)
           }
         }
-        .gesture(
-        DragGesture(minimumDistance: 4)
-          .onChanged { gesture in
-            // A new drag is recognized by its start location rather than a sticky flag: SwiftUI
-            // does not call `onEnded` for a cancelled gesture, so a flag would stay set and the
-            // next drag would never dispatch `onDragStart`.
-            if activeDragStart != gesture.startLocation {
-              activeDragStart = gesture.startLocation
-              prevSampleTime = gesture.time
-              prevSampleTranslation = gesture.translation
-              velocityX = 0.0
-              velocityY = 0.0
-              // A new touch catches a release spring in flight.
-              releaseTask?.cancel()
-              releaseTask = nil
-              dragSize = nodeSize
-              physicsStart =
-                parent.physics?.settlesOnRelease == true
-                ? (parent.readNumber(parent.xKey, 0), parent.readNumber(parent.yKey, 0)) : nil
-              if parent.hasDragStart {
-                let sx = Double(gesture.startLocation.x)
-                let sy = Double(gesture.startLocation.y)
-                let ev = buildDragEvent(
-                  startX: sx, startY: sy, endX: sx, endY: sy,
-                  dx: 0.0, dy: 0.0, vx: 0.0, vy: 0.0,
-                  direction: "", swipeDistance: 0.0
+        axisSession.onEnded = { tr, vel, loc in
+          let isStale = axisLastMoveTime.map { Date().timeIntervalSince($0) > 0.1 } ?? false
+          let vx = isStale ? 0.0 : Double(vel.x)
+          let vy = isStale ? 0.0 : Double(vel.y)
+          axisLastMoveTime = nil
+          finishDragTracking(
+            startLocation: axisStartLocation,
+            endLocation: loc,
+            translation: tr,
+            vx: vx,
+            vy: vy
+          )
+        }
+        axisSession.onCancelled = {
+          lastQuantizedTranslation = nil
+          axisLastMoveTime = nil
+          if physicsStart != nil {
+            writePhysics(axisLastTranslation)
+            _ = settle(axisLastTranslation, vx: 0.0, vy: 0.0)
+            physicsStart = nil
+          }
+        }
+        return axisSession
+      }
+    #endif
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+      let measured = content.background {
+        if parent.physics?.hasSnapFractions == true {
+          GeometryReader { geo in
+            Color.clear
+              .onAppear { nodeSize = geo.size }
+              .onChange(of: geo.size) { size in nodeSize = size }
+          }
+        }
+      }
+      if parent.dragAxis == DragAxisGate.horizontal || parent.dragAxis == DragAxisGate.vertical {
+        #if os(iOS)
+          measured.gesture(
+            AxisPanRecognizerRepresentable(
+              axis: parent.dragAxis, session: configuredAxisSession()))
+        #else
+          measured.simultaneousGesture(
+            DragGesture(minimumDistance: 4)
+              .onChanged { gesture in
+                if activeDragStart != gesture.startLocation {
+                  activeDragStart = gesture.startLocation
+                  axisLocked = false
+                  axisAbandoned = false
+                  prevSampleTime = gesture.time
+                  prevSampleTranslation = .zero
+                  velocityX = 0.0
+                  velocityY = 0.0
+                }
+                if axisAbandoned { return }
+                let dx = Double(gesture.translation.width)
+                let dy = Double(gesture.translation.height)
+                if !axisLocked {
+                  if !DragAxisGate.shouldBegin(velocityX: dx, velocityY: dy, axis: parent.dragAxis)
+                  {
+                    axisAbandoned = true
+                    return
+                  }
+                  axisLocked = true
+                  startDragTracking(at: gesture.startLocation)
+                }
+                if let prevTime = prevSampleTime {
+                  let dt = gesture.time.timeIntervalSince(prevTime)
+                  if dt > 0.001 {
+                    velocityX = Double(gesture.translation.width - prevSampleTranslation.width) / dt
+                    velocityY =
+                      Double(gesture.translation.height - prevSampleTranslation.height) / dt
+                  }
+                  prevSampleTime = gesture.time
+                  prevSampleTranslation = gesture.translation
+                }
+                let projected = CGSize(
+                  width: parent.dragAxis == DragAxisGate.vertical ? 0 : gesture.translation.width,
+                  height: parent.dragAxis == DragAxisGate.horizontal ? 0 : gesture.translation.height
                 )
-                parent.dispatchEventTrigger?("onDragStart", ev, "")
+                let qx = Int((projected.width * 10).rounded())
+                let qy = Int((projected.height * 10).rounded())
+                if lastQuantizedTranslation?.x == qx && lastQuantizedTranslation?.y == qy {
+                  return
+                }
+                lastQuantizedTranslation = (qx, qy)
+                if physicsStart != nil {
+                  writePhysics(projected)
+                } else {
+                  parent.write(projected)
+                }
               }
-            } else if let prevTime = prevSampleTime {
-              let dt = gesture.time.timeIntervalSince(prevTime)
-              if dt > 0.001 {
-                velocityX = Double(gesture.translation.width - prevSampleTranslation.width) / dt
-                velocityY = Double(gesture.translation.height - prevSampleTranslation.height) / dt
+              .onEnded { gesture in
+                let abandoned = axisAbandoned
+                let locked = axisLocked
+                axisLocked = false
+                axisAbandoned = false
+                if abandoned
+                  || (!locked
+                    && !DragAxisGate.shouldBegin(
+                      velocityX: Double(gesture.translation.width),
+                      velocityY: Double(gesture.translation.height),
+                      axis: parent.dragAxis
+                    ))
+                {
+                  activeDragStart = nil
+                  prevSampleTime = nil
+                  prevSampleTranslation = .zero
+                  lastQuantizedTranslation = nil
+                  return
+                }
+                if !locked {
+                  startDragTracking(at: gesture.startLocation)
+                }
+                if let prevTime = prevSampleTime {
+                  let dt = gesture.time.timeIntervalSince(prevTime)
+                  if dt > 0.001 {
+                    velocityX = Double(gesture.translation.width - prevSampleTranslation.width) / dt
+                    velocityY =
+                      Double(gesture.translation.height - prevSampleTranslation.height) / dt
+                  }
+                }
+                let projected = CGSize(
+                  width: parent.dragAxis == DragAxisGate.vertical ? 0 : gesture.translation.width,
+                  height: parent.dragAxis == DragAxisGate.horizontal ? 0 : gesture.translation.height
+                )
+                finishDragTracking(
+                  startLocation: gesture.startLocation,
+                  endLocation: gesture.location,
+                  translation: projected,
+                  vx: parent.dragAxis == DragAxisGate.vertical ? 0 : velocityX,
+                  vy: parent.dragAxis == DragAxisGate.horizontal ? 0 : velocityY
+                )
               }
-              prevSampleTime = gesture.time
-              prevSampleTranslation = gesture.translation
-            }
-            let qx = Int((gesture.translation.width * 10).rounded())
-            let qy = Int((gesture.translation.height * 10).rounded())
-            if lastQuantizedTranslation?.x == qx && lastQuantizedTranslation?.y == qy {
-              return
-            }
-            lastQuantizedTranslation = (qx, qy)
-            if physicsStart != nil {
-              writePhysics(gesture.translation)
-            } else {
-              parent.write(gesture.translation)
-            }
-          }
-          .onEnded { gesture in
-            if let prevTime = prevSampleTime {
-              let dt = gesture.time.timeIntervalSince(prevTime)
-              if dt > 0.001 {
-                velocityX = Double(gesture.translation.width - prevSampleTranslation.width) / dt
-                velocityY = Double(gesture.translation.height - prevSampleTranslation.height) / dt
+          )
+        #endif
+      } else {
+        measured.gesture(
+          DragGesture(minimumDistance: 4)
+            .onChanged { gesture in
+              // A new drag is recognized by its start location rather than a sticky flag: SwiftUI
+              // does not call `onEnded` for a cancelled gesture, so a flag would stay set and the
+              // next drag would never dispatch `onDragStart`.
+              if activeDragStart != gesture.startLocation {
+                activeDragStart = gesture.startLocation
+                prevSampleTime = gesture.time
+                prevSampleTranslation = gesture.translation
+                velocityX = 0.0
+                velocityY = 0.0
+                startDragTracking(at: gesture.startLocation)
+              } else if let prevTime = prevSampleTime {
+                let dt = gesture.time.timeIntervalSince(prevTime)
+                if dt > 0.001 {
+                  velocityX = Double(gesture.translation.width - prevSampleTranslation.width) / dt
+                  velocityY = Double(gesture.translation.height - prevSampleTranslation.height) / dt
+                }
+                prevSampleTime = gesture.time
+                prevSampleTranslation = gesture.translation
+              }
+              let qx = Int((gesture.translation.width * 10).rounded())
+              let qy = Int((gesture.translation.height * 10).rounded())
+              if lastQuantizedTranslation?.x == qx && lastQuantizedTranslation?.y == qy {
+                return
+              }
+              lastQuantizedTranslation = (qx, qy)
+              if physicsStart != nil {
+                writePhysics(gesture.translation)
+              } else {
+                parent.write(gesture.translation)
               }
             }
-            let dx = Double(gesture.translation.width)
-            let dy = Double(gesture.translation.height)
-            let swipeDist = max(abs(dx), abs(dy))
-            let direction = classifySwipeDirection(
-              dx: dx, dy: dy, velocityX: velocityX, velocityY: velocityY,
-              threshold: parent.swipeThresholdDp)
-            lastQuantizedTranslation = nil
-            activeDragStart = nil
-            prevSampleTime = nil
-            prevSampleTranslation = .zero
-            var snapIndex = -1
-            if physicsStart != nil {
-              writePhysics(gesture.translation)
-              snapIndex = settle(gesture.translation, vx: velocityX, vy: velocityY)
-              physicsStart = nil
-            } else {
-              parent.write(gesture.translation)
-            }
-            if parent.hasDragEnd {
-              let ev = buildDragEvent(
-                startX: Double(gesture.startLocation.x),
-                startY: Double(gesture.startLocation.y),
-                endX: Double(gesture.location.x),
-                endY: Double(gesture.location.y),
-                dx: dx,
-                dy: dy,
+            .onEnded { gesture in
+              if let prevTime = prevSampleTime {
+                let dt = gesture.time.timeIntervalSince(prevTime)
+                if dt > 0.001 {
+                  velocityX = Double(gesture.translation.width - prevSampleTranslation.width) / dt
+                  velocityY = Double(gesture.translation.height - prevSampleTranslation.height) / dt
+                }
+              }
+              finishDragTracking(
+                startLocation: gesture.startLocation,
+                endLocation: gesture.location,
+                translation: gesture.translation,
                 vx: velocityX,
-                vy: velocityY,
-                direction: direction,
-                swipeDistance: swipeDist,
-                snapIndex: snapIndex
+                vy: velocityY
               )
-              parent.dispatchEventTrigger?("onDragEnd", ev, direction)
             }
-          }
-      )
+        )
+      }
     }
   }
 }

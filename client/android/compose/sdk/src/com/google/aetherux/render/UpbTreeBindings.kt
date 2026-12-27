@@ -314,7 +314,11 @@ private fun canvasActionTriggerBit(trigger: String): Int =
     "onLongPress" -> CANVAS_ACTION_ON_LONG_PRESS
     "onDragStart" -> CANVAS_ACTION_ON_DRAG_START
     "onDragEnd",
-    "onSwipe" -> CANVAS_ACTION_ON_DRAG_END
+    "onSwipe",
+    "onSwipeLeft",
+    "onSwipeRight",
+    "onSwipeUp",
+    "onSwipeDown" -> CANVAS_ACTION_ON_DRAG_END
     "onDrop",
     "onDragEnter",
     "onDragOver",
@@ -404,7 +408,11 @@ internal fun UpbNode.resolveCanvasActions(
       "onLongPress" -> if (onLongPress == null) onLongPress = action
       "onDragStart" -> if (onDragStart == null) onDragStart = action
       "onDragEnd",
-      "onSwipe" -> if (onDragEnd == null) onDragEnd = action
+      "onSwipe",
+      "onSwipeLeft",
+      "onSwipeRight",
+      "onSwipeUp",
+      "onSwipeDown" -> if (onDragEnd == null) onDragEnd = action
       "onDrop",
       "onDragEnter",
       "onDragOver",

@@ -102,4 +102,47 @@ describe('pinch / rotate end events', () => {
     pointer('pointerup', 1, 40, 0);
     expect(runs).toEqual([]);
   });
+
+  it('horizontal-only swipe axis ignores vertical scroll drags and dispatches horizontal swipes', () => {
+    const row = dom.window.document.createElement('div');
+    row.setAttribute(AE.ATTR_GESTURE, '{"ax":"x"}');
+    row.setAttribute(AE.ATTR_DRAG_END, 'on_row_swipe');
+    dom.window.document.body.appendChild(row);
+    const dispatchRow = (type: string, x: number, y: number) => {
+      const e = new dom.window.Event(type, {bubbles: true, cancelable: true});
+      Object.assign(e, {pointerId: 7, clientX: x, clientY: y});
+      row.dispatchEvent(e);
+    };
+
+    // Vertical drag yields to enclosing vertical scroll view, does NOT preventDefault
+    // touchmove (so mobile scrolling stays native), and does not fire onDragEnd.
+    dispatchRow('pointerdown', 100, 200);
+    const vertTouchMove = new dom.window.Event('touchmove', {
+      bubbles: true,
+      cancelable: true,
+    });
+    row.dispatchEvent(vertTouchMove);
+    expect(vertTouchMove.defaultPrevented).toBe(false);
+    dispatchRow('pointermove', 102, 180);
+    dispatchRow('pointermove', 104, 100);
+    dispatchRow('pointerup', 104, 100);
+    expect(runs).toEqual([]);
+
+    // Horizontal left swipe locks onto 'x', suppresses touchmove scrolling once locked,
+    // and preserves 'left' even if the pointer drifts vertically before release.
+    dispatchRow('pointerdown', 200, 100);
+    dispatchRow('pointermove', 160, 102);
+    const horizTouchMove = new dom.window.Event('touchmove', {
+      bubbles: true,
+      cancelable: true,
+    });
+    row.dispatchEvent(horizTouchMove);
+    expect(horizTouchMove.defaultPrevented).toBe(true);
+    dispatchRow('pointermove', 100, 250);
+    dispatchRow('pointerup', 100, 250);
+    expect(runs.length).toBe(1);
+    expect(runs[0].expr).toBe('on_row_swipe');
+    expect(runs[0].event.direction).toBe('left');
+    expect(runs[0].event.dy).toBe(0);
+  });
 });

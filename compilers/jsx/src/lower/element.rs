@@ -1347,6 +1347,7 @@ impl<'a> Lowerer<'a> {
         });
         let prev_native_action =
             std::mem::replace(&mut self.walk.form_has_native_action, native_action);
+        let prev_drag_axis_mask = std::mem::replace(&mut self.walk.element_drag_axis_mask, 0);
         // Only this element's own attributes: its children, fallback and
         // text lower with the flag as their own element sets it.
         let prev_component_props_element = std::mem::replace(
@@ -1420,6 +1421,17 @@ impl<'a> Lowerer<'a> {
         }
         self.walk.input_validity = prev_input_validity;
         self.walk.form_has_native_action = prev_native_action;
+        let drag_axis_mask =
+            std::mem::replace(&mut self.walk.element_drag_axis_mask, prev_drag_axis_mask);
+        if (drag_axis_mask & 0x0C) == 0 {
+            let has_drag_x = node.has_gesture() && !node.gesture().drag_x_key().is_empty();
+            let has_drag_y = node.has_gesture() && !node.gesture().drag_y_key().is_empty();
+            if (drag_axis_mask & 0x01) != 0 && (drag_axis_mask & 0x02) == 0 && !has_drag_y {
+                node.gesture_mut().set_drag_axis(layout_rust_proto::DragAxis::Horizontal);
+            } else if (drag_axis_mask & 0x02) != 0 && (drag_axis_mask & 0x01) == 0 && !has_drag_x {
+                node.gesture_mut().set_drag_axis(layout_rust_proto::DragAxis::Vertical);
+            }
+        }
         if !implied_direction.is_unset() && node.layout_style().direction().is_unset() {
             node.layout_style_mut().set_direction(implied_direction);
         }

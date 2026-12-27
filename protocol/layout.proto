@@ -3926,6 +3926,15 @@ message AnimationConfig {
   SpringSpec spring = 13;
 }
 
+// Axis constraint for a node's drag / swipe gesture recognition.
+// UNSPECIFIED preserves full 2D drag recognition; HORIZONTAL / VERTICAL let
+// clients yield orthogonal drags to enclosing scroll views.
+enum DragAxis {
+  DRAG_AXIS_UNSPECIFIED = 0;
+  DRAG_AXIS_HORIZONTAL = 1;
+  DRAG_AXIS_VERTICAL = 2;
+}
+
 message GestureConfig {
   // Deprecated: the double-tap handler travels as `UINode.actions` (trigger
   // `onDoubleTap`). Neither the JSX nor KT compiler writes it, and no renderer
@@ -3979,6 +3988,10 @@ message GestureConfig {
   // width`, and `snap_index_key` counts in that order (§31.3).
   repeated float snap_fractions_x = 17;
   repeated float snap_fractions_y = 18;
+  // Axis constraint for drag / swipe gestures. When HORIZONTAL (e.g., a row
+  // with only `onSwipeLeft`/`onSwipeRight` or `dragAxis="horizontal"`), clients
+  // only claim horizontal drags so vertical `<ScrollView>` scrolling is preserved.
+  DragAxis drag_axis = 19;
 }
 
 // One resting height of a bottom sheet (STATE_SEMANTICS.md §32).

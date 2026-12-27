@@ -218,4 +218,82 @@ class ComponentRegistryScrollLinkTest : ComponentRegistryTestBase() {
     composeTestRule.waitForIdle()
     assertThat(distanceFromRed(cardPixel())).isLessThan(16)
   }
+
+  /**
+   * Horizontal-only swipe handlers (`DRAG_AXIS_HORIZONTAL`) inside a vertical `ScrollView` must
+   * yield vertical pans so scrolling still works, while recognizing horizontal left/right swipes.
+   */
+  @Test
+  fun horizontalSwipeRowCoexistsWithVerticalScrollView() {
+    fun setStateAction(trigger: String, key: String, value: String) =
+      com.google.aetherux.protocol.Action.newBuilder()
+        .setTrigger(trigger)
+        .addCommands(
+          com.google.aetherux.protocol.Command.newBuilder()
+            .setType(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE)
+            .setSetStateParams(
+              com.google.aetherux.protocol.SetStateParams.newBuilder()
+                .setKey(key)
+                .setValue(
+                  com.google.aetherux.protocol.LiteralValue.newBuilder().setStringValue(value)
+                )
+            )
+        )
+        .build()
+
+    val root =
+      uiNode("swipe_feed", NodeType.NODE_TYPE_SCROLL_VIEW) { sv ->
+        sv.setTestId("swipe_feed")
+        sv.setScrollOffsetKey("feedScrollY")
+        sv.setLayoutStyle(
+          com.google.aetherux.protocol.LayoutStyle.newBuilder()
+            .setWidth(dpValue(300f))
+            .setHeight(dpValue(300f))
+        )
+        for (i in 0 until 8) {
+          sv.addChildren(
+            uiNode("row_$i", NodeType.NODE_TYPE_BOX) { row ->
+              row.setTestId("row_$i")
+              row.setLayoutStyle(
+                com.google.aetherux.protocol.LayoutStyle.newBuilder()
+                  .setWidth(dpValue(300f))
+                  .setHeight(dpValue(100f))
+              )
+              row.setGesture(
+                com.google.aetherux.protocol.GestureConfig.newBuilder()
+                  .setDragAxis(com.google.aetherux.protocol.DragAxis.DRAG_AXIS_HORIZONTAL)
+              )
+              row.addActions(setStateAction("onSwipeLeft", "swipe_result", "left_$i"))
+              row.addActions(setStateAction("onSwipeRight", "swipe_result", "right_$i"))
+            }
+          )
+        }
+      }
+
+    val store = render(root)
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("feedScrollY")?.toFloatOrNull() ?: 0f).isEqualTo(0f)
+
+    // 1. Vertical drag starting directly on a swipeable row must scroll the ScrollView and NOT
+    // fire horizontal swipe actions.
+    composeTestRule.onNodeWithTag("row_1").performTouchInput {
+      swipe(center, center.copy(y = center.y - 220f), 200)
+    }
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("feedScrollY")?.toFloatOrNull() ?: 0f).isGreaterThan(20f)
+    assertThat(store.getState("swipe_result")).isNull()
+
+    // 2. Horizontal swipes on a visible row must dispatch onSwipeLeft and onSwipeRight.
+    composeTestRule.onNodeWithTag("row_2").performTouchInput {
+      swipe(center, center.copy(x = center.x - 180f), 150)
+    }
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("swipe_result")).isEqualTo("left_2")
+
+    composeTestRule.onNodeWithTag("row_2").performTouchInput {
+      swipe(center, center.copy(x = center.x + 180f), 150)
+    }
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("swipe_result")).isEqualTo("right_2")
+  }
 }

@@ -473,6 +473,7 @@ struct Walk<'a> {
     /// may carry one): its `preventDefault`-only `onSubmit` is then not a
     /// no-op.
     form_has_native_action: bool,
+    element_drag_axis_mask: u8,
     /// While an `onKeyDown` handler is being lowered: its typed commands
     /// run on Enter only, so it must be guarded by exactly that.
     enter_key_trigger: bool,
@@ -713,6 +714,7 @@ impl<'a> Lowerer<'a> {
                 input_validity: None,
                 control_value: None,
                 form_has_native_action: false,
+                element_drag_axis_mask: 0,
                 enter_key_trigger: false,
                 open_change_trigger: false,
                 event_root: "$event",

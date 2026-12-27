@@ -1889,6 +1889,7 @@ fn table_covers_every_name_the_match_handled() {
         "disabled",
         "dismissible",
         "download",
+        "dragAxis",
         "dragIndicator",
         "dragXKey",
         "dragYKey",

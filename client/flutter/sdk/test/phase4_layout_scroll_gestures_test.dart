@@ -2492,5 +2492,85 @@ void main() {
         ctrl.dispose();
       },
     );
+
+    testWidgets(
+      'horizontal-only swipe row inside vertical ScrollView preserves scrolling and handles swipes',
+      (tester) async {
+        final ctrl = RuntimeController();
+        addTearDown(ctrl.dispose);
+        _loadSpec(ctrl, <String, Object?>{
+          'root': <String, Object?>{
+            'id': 'swipe_scroll',
+            'type': 'SCROLL_VIEW',
+            'scroll_offset_key': 'scroll_y',
+            'style': <String, Object?>{'width': '320px', 'height': '300px'},
+            'children': <Object?>[
+              for (var i = 0; i < 8; i++)
+                <String, Object?>{
+                  'id': 'row_$i',
+                  'type': 'BOX',
+                  'style': <String, Object?>{
+                    'width': '320px',
+                    'height': '100px',
+                  },
+                  'gesture': <String, Object?>{'drag_axis': 1},
+                  'actions': <Object?>[
+                    <String, Object?>{
+                      'trigger': 'onSwipeLeft',
+                      'commands': <Object?>[
+                        <String, Object?>{
+                          'kind': 'set_state',
+                          'key': 'swipe_res',
+                          'value': 'left_$i',
+                        },
+                      ],
+                    },
+                    <String, Object?>{
+                      'trigger': 'onSwipeRight',
+                      'commands': <Object?>[
+                        <String, Object?>{
+                          'kind': 'set_state',
+                          'key': 'swipe_res',
+                          'value': 'right_$i',
+                        },
+                      ],
+                    },
+                  ],
+                },
+            ],
+          },
+        });
+
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
+        await tester.pump();
+
+        // Vertical drag on a swipeable row must scroll the vertical ScrollView.
+        await tester.drag(
+          find.byKey(ctrl.globalKeyForId('row_1')),
+          const Offset(0, -180),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          double.tryParse(ctrl.stateStore.getString('scroll_y') ?? '0') ?? 0.0,
+          greaterThan(20.0),
+        );
+        expect(ctrl.stateStore.getString('swipe_res'), isNull);
+
+        // Horizontal swipe left/right on a visible row fires onSwipeLeft / onSwipeRight.
+        await tester.drag(
+          find.byKey(ctrl.globalKeyForId('row_2')),
+          const Offset(-140, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(ctrl.stateStore.getString('swipe_res'), 'left_2');
+
+        await tester.drag(
+          find.byKey(ctrl.globalKeyForId('row_2')),
+          const Offset(140, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(ctrl.stateStore.getString('swipe_res'), 'right_2');
+      },
+    );
   });
 }
