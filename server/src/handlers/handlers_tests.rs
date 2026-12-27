@@ -476,3 +476,100 @@ async fn preload_all_layouts_serves_static_and_studio_on_symlinked_root() {
     }
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[tokio::test]
+async fn dev_workspace_and_reload_endpoints_return_404_in_production() {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use std::collections::HashMap;
+    use std::sync::{Arc, RwLock};
+    use tower::ServiceExt;
+
+    let _cfg = crate::config::override_app_config_for_test(crate::config::AppConfig::default());
+    let tmp = std::env::temp_dir().join(format!(
+        "aether_aud0055_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    let src_dir = tmp.join("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    std::fs::write(src_dir.join("index.tsx"), "export default () => null;").unwrap();
+
+    let mut cfg = crate::config::ServerConfig::default();
+    cfg.routing.src_dir = "src".to_string();
+    cfg.routing.dist_dir = "dist".to_string();
+    let mut state = ServerState {
+        resolver: Arc::new(aether_host_resolver::HostResolver::new()),
+        hot_reload_tx: None,
+        change_version: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        recent_changes: Arc::new(RwLock::new(Vec::new())),
+        config: cfg,
+        atomic_registry: Arc::new(RwLock::new(aether_web_ssr::FrozenAtomicRegistry::new(
+            aether_web_ssr::CompilationMode::Production,
+        ))),
+        file_cache: Arc::new(RwLock::new(HashMap::new())),
+        jit_cache: Arc::new(RwLock::new(HashMap::new())),
+        lfh_store: Arc::new(RwLock::new(HashMap::new())),
+        runtime_cache: Arc::new(RwLock::new(None)),
+        mode: "production".to_string(),
+        project_root: tmp.clone(),
+        aether_root: tmp.clone(),
+        is_ready: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        active_sse_clients: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        connected_clients: Arc::new(RwLock::new(HashMap::new())),
+        next_sse_counter: Arc::new(std::sync::atomic::AtomicU64::new(1)),
+        compression_dict: None,
+        log_buffer: Arc::new(crate::runtime_logs::LogBuffer::new(100, None)),
+        authenticator: None,
+        layout_provider: None,
+        push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+    };
+    let prod_app = crate::handlers::build_router(state.clone());
+
+    for (method, uri, body) in [
+        ("GET", "/_aether/api/dev/workspace/metadata", None),
+        ("GET", "/_aether/api/dev/workspace/changes", None),
+        ("GET", "/_aether/api/dev/workspace/diagnostics?path=index.tsx", None),
+        ("GET", "/_aether/api/dev/workspace/files?path=index.tsx", None),
+        (
+            "POST",
+            "/_aether/api/dev/workspace/files",
+            Some(r#"{"path":"index.tsx","content":"tampered"}"#),
+        ),
+        ("POST", "/_aether/api/dev/cache/clear", None),
+        ("POST", "/_aether/api/dev/reload", None),
+        ("POST", "/_aether/api/v1/reload", None),
+    ] {
+        let mut builder = Request::builder().method(method).uri(uri);
+        let req = if let Some(json) = body {
+            builder = builder.header("content-type", "application/json");
+            builder.body(Body::from(json)).unwrap()
+        } else {
+            builder.body(Body::empty()).unwrap()
+        };
+        let res = prod_app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "expected 404 for {method} {uri}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(src_dir.join("index.tsx")).unwrap(),
+        "export default () => null;"
+    );
+
+    // Development mode continues to allow workspace metadata.
+    state.mode = "development".to_string();
+    let dev_app = crate::handlers::build_router(state);
+    let res = dev_app
+        .oneshot(
+            Request::builder()
+                .uri("/_aether/api/dev/workspace/metadata")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

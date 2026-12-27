@@ -33,6 +33,9 @@ pub struct WorkspaceMetadata {
 }
 
 pub async fn handle_workspace_metadata(State(state): State<ServerState>) -> impl IntoResponse {
+    if state.mode != "development" {
+        return (axum::http::StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
     let pub_path = PathBuf::from(&state.config.routing.dist_dir);
     let workspace_root = if pub_path.is_absolute() {
         pub_path.to_string_lossy().to_string()
@@ -103,6 +106,9 @@ pub async fn handle_workspace_changes(
     headers: axum::http::HeaderMap,
     State(state): State<ServerState>,
 ) -> impl IntoResponse {
+    if state.mode != "development" {
+        return (axum::http::StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
     let client_id = query
         .client_id
         .clone()
@@ -215,6 +221,9 @@ pub async fn handle_workspace_diagnostics_get(
     Query(query): Query<WorkspaceDiagnosticsQuery>,
     State(state): State<ServerState>,
 ) -> impl IntoResponse {
+    if state.mode != "development" {
+        return (axum::http::StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
     let target = query
         .path
         .as_deref()
@@ -349,6 +358,9 @@ pub async fn handle_workspace_files_get(
     Query(query): Query<WorkspaceFilesQuery>,
     State(state): State<ServerState>,
 ) -> impl IntoResponse {
+    if state.mode != "development" {
+        return (axum::http::StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
     let raw_rel_path = query.path.unwrap_or_default();
     let Some(clean_buf) = sanitize_relative_path(&raw_rel_path) else {
         return (
@@ -520,6 +532,9 @@ pub async fn handle_save_workspace_file(
     State(state): State<ServerState>,
     Json(payload): Json<SaveFileRequest>,
 ) -> impl IntoResponse {
+    if state.mode != "development" {
+        return (axum::http::StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
     let Some(clean_buf) = sanitize_relative_path(&payload.path) else {
         return (
             axum::http::StatusCode::BAD_REQUEST,

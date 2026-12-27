@@ -332,6 +332,9 @@ pub(super) async fn handle_client_versions_request(
 }
 
 pub(super) async fn handle_clear_cache(State(state): State<ServerState>) -> impl IntoResponse {
+    if state.mode != "development" {
+        return (axum::http::StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
     if let Ok(mut cache) = state.file_cache.write() {
         cache.clear();
     }
@@ -354,6 +357,9 @@ pub(super) async fn handle_clear_cache(State(state): State<ServerState>) -> impl
 }
 
 pub(super) async fn handle_reload_broadcast(State(state): State<ServerState>) -> impl IntoResponse {
+    if state.mode != "development" {
+        return (axum::http::StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
     if let Ok(mut cache) = state.file_cache.write() {
         cache.clear();
     }
