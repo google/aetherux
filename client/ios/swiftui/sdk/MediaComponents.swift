@@ -397,22 +397,37 @@ internal enum FlatIconSymbolMetrics {
     public var allowsScripts: Bool = true
     /// `embed_params`: a JSON value handed to the embedded document (`embedParamsScript`).
     public var params: String = ""
+    /// Called on `@MainActor` when the user long-presses an `<img>` element inside the web view.
+    public var onImageLongPress: (@MainActor @Sendable (String, String) -> Void)? = nil
 
     public init(
-      html: String = "", url: String = "", allowsScripts: Bool = true, params: String = ""
+      html: String = "",
+      url: String = "",
+      allowsScripts: Bool = true,
+      params: String = "",
+      onImageLongPress: (@MainActor @Sendable (String, String) -> Void)? = nil
     ) {
       self.html = html
       self.url = url
       self.allowsScripts = allowsScripts
       self.params = params
+      self.onImageLongPress = onImageLongPress
     }
 
     /// Creates the view with the sandbox semantics of an HTML `sandbox` attribute: `nil` (no
     /// attribute) permits scripts, any other value permits them only if it lists `allow-scripts`.
-    public init(html: String = "", url: String = "", sandbox: String?, params: String = "") {
+    public init(
+      html: String = "",
+      url: String = "",
+      sandbox: String?,
+      params: String = "",
+      onImageLongPress: (@MainActor @Sendable (String, String) -> Void)? = nil
+    ) {
       self.init(
         html: html, url: url,
-        allowsScripts: sandbox == nil || sandbox!.contains("allow-scripts"), params: params)
+        allowsScripts: sandbox == nil || sandbox!.contains("allow-scripts"),
+        params: params,
+        onImageLongPress: onImageLongPress)
     }
 
     public typealias Coordinator = WebViewCoordinator
@@ -437,22 +452,37 @@ internal enum FlatIconSymbolMetrics {
     public var allowsScripts: Bool = true
     /// `embed_params`: a JSON value handed to the embedded document (`embedParamsScript`).
     public var params: String = ""
+    /// Called on `@MainActor` when the user long-presses an `<img>` element inside the web view.
+    public var onImageLongPress: (@MainActor @Sendable (String, String) -> Void)? = nil
 
     public init(
-      html: String = "", url: String = "", allowsScripts: Bool = true, params: String = ""
+      html: String = "",
+      url: String = "",
+      allowsScripts: Bool = true,
+      params: String = "",
+      onImageLongPress: (@MainActor @Sendable (String, String) -> Void)? = nil
     ) {
       self.html = html
       self.url = url
       self.allowsScripts = allowsScripts
       self.params = params
+      self.onImageLongPress = onImageLongPress
     }
 
     /// Creates the view with the sandbox semantics of an HTML `sandbox` attribute: `nil` (no
     /// attribute) permits scripts, any other value permits them only if it lists `allow-scripts`.
-    public init(html: String = "", url: String = "", sandbox: String?, params: String = "") {
+    public init(
+      html: String = "",
+      url: String = "",
+      sandbox: String?,
+      params: String = "",
+      onImageLongPress: (@MainActor @Sendable (String, String) -> Void)? = nil
+    ) {
       self.init(
         html: html, url: url,
-        allowsScripts: sandbox == nil || sandbox!.contains("allow-scripts"), params: params)
+        allowsScripts: sandbox == nil || sandbox!.contains("allow-scripts"),
+        params: params,
+        onImageLongPress: onImageLongPress)
     }
 
     public typealias Coordinator = WebViewCoordinator
@@ -473,15 +503,115 @@ internal enum FlatIconSymbolMetrics {
 #endif
 
 public final class WebViewCoordinator: NSObject, WKNavigationDelegate {
-  var lastLoadedUrl: String = ""
-  var lastLoadedHtml: String = ""
+  public var lastLoadedUrl: String = ""
+  public var lastLoadedHtml: String = ""
   var lastAllowsScripts: Bool? = nil
   /// The current `embed_params` script, delivered each time a page finishes loading and again
   /// when it changes while one is shown. Mirrors Android `EmbedParamsDelivery`.
   var paramsScript: String? = nil
+  var onImageLongPress: (@MainActor @Sendable (String, String) -> Void)? = nil
+  #if canImport(UIKit)
+    weak var imageLongPressRecognizer: UILongPressGestureRecognizer? = nil
+    fileprivate var imageLongPressGate: WebViewImageLongPressGate? = nil
+  #elseif canImport(AppKit)
+    weak var imageLongPressRecognizer: NSPressGestureRecognizer? = nil
+  #endif
   private var awaitingInitialLoad = false
   private var onInitialPage = false
   private var deliveredScript: String? = nil
+
+  /// JavaScript snippet run in `WKContentWorld.defaultClient` (isolated from page scripts and
+  /// active even when `allowsContentJavaScript == false`) to inspect whether `(x, y)` hits an
+  /// `<img>` element and return its `src` and `alt`.
+  static func imageHitTestScript(x: Double, y: Double) -> String {
+    """
+    (function(){
+      var el = document.elementFromPoint(\(x), \(y));
+      while (el && el.nodeType === 1 && String(el.tagName || '').toUpperCase() !== 'IMG') { el = el.parentElement; }
+      if (!el || String(el.tagName || '').toUpperCase() !== 'IMG') return null;
+      var src = el.getAttribute('src') || el.currentSrc || el.src || '';
+      var alt = el.getAttribute('alt') || '';
+      return { src: String(src), alt: String(alt) };
+    })()
+    """
+  }
+
+  /// Validates that a long-pressed image `src` uses a safe web, data-image, blob, or relative URL
+  /// (blocking `javascript:`, `vbscript:`, `file:`, and control characters).
+  static func isAllowedImageLongPressSource(_ raw: String) -> Bool {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return false }
+    if trimmed.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) {
+      return false
+    }
+    if trimmed.hasPrefix("//") || trimmed.hasPrefix("/") || trimmed.hasPrefix("./")
+      || trimmed.hasPrefix("../")
+    {
+      return true
+    }
+    guard let colon = trimmed.firstIndex(of: ":") else { return true }
+    let schemePart = String(trimmed[..<colon])
+    let isScheme =
+      schemePart.first?.isLetter == true
+      && schemePart.allSatisfy { $0.isLetter || $0.isNumber || $0 == "+" || $0 == "-" || $0 == "." }
+    guard isScheme else { return true }
+    switch schemePart.lowercased() {
+    case "http", "https", "blob":
+      return true
+    case "data":
+      return trimmed.lowercased().hasPrefix("data:image/")
+    default:
+      return false
+    }
+  }
+
+  /// Extracts a validated `(src, alt)` pair from `imageHitTestScript` output.
+  static func parseImageHitResult(_ raw: Any?) -> (src: String, alt: String)? {
+    guard let dict = raw as? [String: Any] else { return nil }
+    let src = (dict["src"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    guard isAllowedImageLongPressSource(src) else { return nil }
+    let alt = (dict["alt"] as? String) ?? ""
+    return (src: src, alt: alt)
+  }
+
+  #if canImport(UIKit)
+    @MainActor @objc func handleImageLongPress(_ recognizer: UILongPressGestureRecognizer) {
+      guard recognizer.state == .began,
+        let callback = onImageLongPress,
+        let webView = recognizer.view as? WKWebView
+      else { return }
+      let point = recognizer.location(in: webView)
+      let script = Self.imageHitTestScript(x: Double(point.x), y: Double(point.y))
+      Task { @MainActor [weak webView] in
+        guard let webView else { return }
+        guard
+          let raw = try? await webView.evaluateJavaScript(
+            script, in: nil, contentWorld: .defaultClient),
+          let hit = Self.parseImageHitResult(raw)
+        else { return }
+        callback(hit.src, hit.alt)
+      }
+    }
+  #elseif canImport(AppKit)
+    @MainActor @objc func handleImageLongPress(_ recognizer: NSPressGestureRecognizer) {
+      guard recognizer.state == .began,
+        let callback = onImageLongPress,
+        let webView = recognizer.view as? WKWebView
+      else { return }
+      let point = recognizer.location(in: webView)
+      let cssY = webView.isFlipped ? Double(point.y) : Double(webView.bounds.height - point.y)
+      let script = Self.imageHitTestScript(x: Double(point.x), y: cssY)
+      Task { @MainActor [weak webView] in
+        guard let webView else { return }
+        guard
+          let raw = try? await webView.evaluateJavaScript(
+            script, in: nil, contentWorld: .defaultClient),
+          let hit = Self.parseImageHitResult(raw)
+        else { return }
+        callback(hit.src, hit.alt)
+      }
+    }
+  #endif
 
   /// Marks the start of a host-initiated document load (`load` / `loadHTMLString`).
   func beginLoad() {
@@ -536,6 +666,73 @@ public final class WebViewCoordinator: NSObject, WKNavigationDelegate {
   }
 }
 
+#if canImport(UIKit)
+  @MainActor
+  fileprivate final class WebViewImageLongPressGate: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer,
+      shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+      true
+    }
+  }
+#endif
+
+@MainActor
+internal func dispatchHtmlImageLongPress(
+  node: UpbNode,
+  nodeId: String,
+  context: SwiftUIComponentContext,
+  src: String,
+  alt: String
+) {
+  guard WebViewCoordinator.isAllowedImageLongPressSource(src) else { return }
+  let liveVp = context.viewportState.getRawPointerOrZero()
+  let vp = liveVp != 0 ? liveVp : context.vp
+  let resolvedId = !nodeId.isEmpty ? nodeId : node.id(vp: vp)
+  let liveNode: UpbNode
+  if !resolvedId.isEmpty, let found = context.viewportState.findNodeById(resolvedId) {
+    liveNode = found
+  } else {
+    liveNode = node
+  }
+  let event = InteractionEvent([
+    ("src", .string(src)),
+    ("alt", .string(alt)),
+  ])
+  if let protoAct = liveNode.firstProtoAction(forTriggers: ["onImageLongPress"], vp: vp) {
+    handleProtoAction(
+      protoAct,
+      stateStore: context.stateStore,
+      navigationListener: context.navigationListener,
+      layoutCache: context.layoutCache,
+      namespace: context.activeNamespace,
+      trust: context.resolvedTrust,
+      actionKey: "\(resolvedId):onImageLongPress",
+      scheduler: context.scheduler,
+      userInitiated: true,
+      event: event
+    )
+    StateChangeDrain.drainAfterUserInteraction(on: context.stateStore)
+  } else if let script = liveNode.actionScriptPayload(forTrigger: "onImageLongPress", vp: vp),
+    !script.isEmpty
+  {
+    UserActivation.shared.notifyGesture(for: context.stateStore)
+    runScriptPayload(
+      script,
+      actionKey: "\(resolvedId):onImageLongPress",
+      stateStore: context.stateStore,
+      navigationListener: context.navigationListener,
+      layoutCache: context.layoutCache,
+      namespace: context.activeNamespace,
+      trust: context.resolvedTrust,
+      scheduler: context.scheduler,
+      rowScope: event.merged(into: Data())
+    )
+    StateChangeDrain.drainAfterUserInteraction(on: context.stateStore)
+  }
+}
+
 @MainActor
 private func makeAetherWKWebView(
   allowsScripts: Bool, coordinator: WebViewCoordinator, view: SwiftUIWebView
@@ -551,6 +748,24 @@ private func makeAetherWKWebView(
   MediaPrewarm.shared.webViewCreated()
   webView.navigationDelegate = coordinator
   coordinator.lastAllowsScripts = allowsScripts
+  #if canImport(UIKit)
+    let gate = WebViewImageLongPressGate()
+    let longPress = UILongPressGestureRecognizer(
+      target: coordinator, action: #selector(WebViewCoordinator.handleImageLongPress(_:)))
+    longPress.delegate = gate
+    longPress.cancelsTouchesInView = false
+    longPress.delaysTouchesBegan = false
+    longPress.isEnabled = view.onImageLongPress != nil
+    webView.addGestureRecognizer(longPress)
+    coordinator.imageLongPressGate = gate
+    coordinator.imageLongPressRecognizer = longPress
+  #elseif canImport(AppKit)
+    let longPress = NSPressGestureRecognizer(
+      target: coordinator, action: #selector(WebViewCoordinator.handleImageLongPress(_:)))
+    longPress.isEnabled = view.onImageLongPress != nil
+    webView.addGestureRecognizer(longPress)
+    coordinator.imageLongPressRecognizer = longPress
+  #endif
   updateAetherWKWebView(webView, coordinator: coordinator, view: view)
   return webView
 }
@@ -559,6 +774,8 @@ private func makeAetherWKWebView(
 private func updateAetherWKWebView(
   _ webView: WKWebView, coordinator: WebViewCoordinator, view: SwiftUIWebView
 ) {
+  coordinator.onImageLongPress = view.onImageLongPress
+  coordinator.imageLongPressRecognizer?.isEnabled = view.onImageLongPress != nil
   coordinator.paramsScript = embedParamsScript(view.params)
   coordinator.deliverParams(to: webView)
   if coordinator.lastAllowsScripts != view.allowsScripts {
@@ -2062,7 +2279,8 @@ extension ComponentRegistry {
     }
     register(nodeType: .image, builder: imageBuilder)
 
-    let htmlBuilder: SwiftUIComponentBuilder = { node, context in
+    let htmlBuilder: SwiftUIComponentBuilder = {
+      (node: UpbNode, context: SwiftUIComponentContext) -> AnyView in
       // A node of an MCP App embed (`mcp_app_slot`) is the embed host's (`McpAppHost`).
       if let mcpApp = McpAppHost.view(for: node, context: context) { return mcpApp }
       let vp = context.vp
@@ -2073,12 +2291,22 @@ extension ComponentRegistry {
       let sandbox = node.sandboxStr(vp: vp)
       // `embed_params`, handed to the embedded document once it loads (`embedParamsScript`).
       let params = node.upb(vp: vp).embedParams(vp: vp)
+      let nodeId = node.id(vp: vp)
+      let hasImageLongPress = node.hasAction(forTriggers: ["onImageLongPress"], vp: vp)
+      var onImageLongPress: (@MainActor @Sendable (String, String) -> Void)? = nil
+      if hasImageLongPress {
+        onImageLongPress = { @MainActor (imgSrc: String, imgAlt: String) in
+          dispatchHtmlImageLongPress(
+            node: node, nodeId: nodeId, context: context, src: imgSrc, alt: imgAlt)
+        }
+      }
       // Mounted a frame later: creating a `WKWebView` is main-thread work that would otherwise
       // land in the frame that first shows the screen.
       if !src.isEmpty {
         return AnyView(
           DeferredMount {
-            SwiftUIWebView(url: src, sandbox: sandbox, params: params)
+            SwiftUIWebView(
+              url: src, sandbox: sandbox, params: params, onImageLongPress: onImageLongPress)
           } placeholder: {
             Color.clear
           }
@@ -2087,7 +2315,8 @@ extension ComponentRegistry {
       } else {
         return AnyView(
           DeferredMount {
-            SwiftUIWebView(html: html, sandbox: sandbox, params: params)
+            SwiftUIWebView(
+              html: html, sandbox: sandbox, params: params, onImageLongPress: onImageLongPress)
           } placeholder: {
             Color.clear
           }

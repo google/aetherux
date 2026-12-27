@@ -502,6 +502,7 @@ final class ActionDispatcher {
     'onClick',
     'onDoubleTap',
     'onLongPress',
+    'onImageLongPress',
     'onContextMenu',
     'onSubmit',
     'onKeyDown',

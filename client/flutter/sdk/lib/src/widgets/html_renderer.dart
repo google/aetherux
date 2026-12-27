@@ -14,6 +14,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -334,6 +335,44 @@ HtmlSandboxFlags parseAetherHtmlSandboxFlags(
   );
 }
 
+/// Validates that an image `src` reported from `<Html onImageLongPress>` uses
+/// a safe web, data-image, blob, or relative URL (blocking `javascript:`,
+/// `vbscript:`, `file:`, and control characters).
+bool isSafeAetherHtmlImageUrl(String? raw) {
+  if (raw == null) {
+    return false;
+  }
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  for (var i = 0; i < trimmed.length; i++) {
+    final code = trimmed.codeUnitAt(i);
+    if (code < 0x20 || code == 0x7F) {
+      return false;
+    }
+  }
+  if (trimmed.startsWith('//') ||
+      trimmed.startsWith('/') ||
+      trimmed.startsWith('./') ||
+      trimmed.startsWith('../')) {
+    return true;
+  }
+  final schemeMatch = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):')
+      .firstMatch(trimmed);
+  if (schemeMatch == null) {
+    return true;
+  }
+  final scheme = schemeMatch.group(1)!.toLowerCase();
+  if (scheme == 'http' || scheme == 'https' || scheme == 'blob') {
+    return true;
+  }
+  if (scheme == 'data') {
+    return trimmed.toLowerCase().startsWith('data:image/');
+  }
+  return false;
+}
+
 /// Configuration passed to a host [WebViewAdapter] for `NODE_TYPE_HTML`.
 final class HtmlEmbedConfig {
   /// Creates an HTML embed configuration.
@@ -347,6 +386,7 @@ final class HtmlEmbedConfig {
     required this.scaleToFit,
     required this.mcpAppSlotMode,
     required this.mcpAppEmbedId,
+    this.onImageLongPress,
   });
 
   /// Node identifier.
@@ -375,6 +415,9 @@ final class HtmlEmbedConfig {
 
   /// `UINode.mcp_app_slot.embed_id` when [mcpAppSlotMode] is [McpAppSlotMode.frame].
   final String mcpAppEmbedId;
+
+  /// Optional callback invoked when the user long-presses an `<img>` element.
+  final void Function(String src, String alt)? onImageLongPress;
 }
 
 /// Optional host-supplied WebView builder for `NODE_TYPE_HTML` (`url`,
@@ -389,6 +432,7 @@ HtmlEmbedConfig resolveAetherHtmlEmbedConfig(
   int viewportPtr,
   UpbNode node, {
   required bool isTrustedRoute,
+  void Function(String src, String alt)? onImageLongPress,
 }) {
   final rawId = node.id(viewportPtr);
   final nodeId = rawId.isNotEmpty ? rawId : 'h_${node.handle}';
@@ -416,6 +460,7 @@ HtmlEmbedConfig resolveAetherHtmlEmbedConfig(
     scaleToFit: scaleToFit,
     mcpAppSlotMode: mcpMode,
     mcpAppEmbedId: mcpEmbedId,
+    onImageLongPress: onImageLongPress,
   );
 }
 
@@ -431,6 +476,7 @@ final class RichHtmlView extends StatefulWidget {
     required this.isHighContrast,
     required this.fallbackChildren,
     this.onLinkTap,
+    this.onImageLongPress,
     super.key,
   });
 
@@ -451,6 +497,9 @@ final class RichHtmlView extends StatefulWidget {
 
   /// Optional callback invoked when an `<a href="...">` link is tapped.
   final void Function(String href)? onLinkTap;
+
+  /// Optional callback invoked when an `<img>` element is long-pressed.
+  final void Function(String src, String alt)? onImageLongPress;
 
   @override
   State<RichHtmlView> createState() => _RichHtmlViewState();
@@ -508,6 +557,7 @@ final class _RichHtmlViewState extends State<RichHtmlView> {
       vp,
       node,
       isTrustedRoute: widget.controller.stateStore.isRouteTrusted,
+      onImageLongPress: widget.onImageLongPress,
     );
     if (config.mcpAppSlotMode == McpAppSlotMode.nothing) {
       return const SizedBox.shrink();
@@ -545,6 +595,7 @@ final class _RichHtmlViewState extends State<RichHtmlView> {
           controller: platformController,
           config: config,
           onLinkTap: widget.onLinkTap,
+          onImageLongPress: widget.onImageLongPress,
         ),
         config.scaleToFit,
       );
@@ -853,6 +904,37 @@ final class _RichHtmlViewState extends State<RichHtmlView> {
             ],
           ],
         );
+      case _HtmlBlockKind.image:
+        final label = block.imageAlt.isNotEmpty
+            ? block.imageAlt
+            : block.imageSrc;
+        final tile = DecoratedBox(
+          decoration: BoxDecoration(
+            color: codeBg,
+            borderRadius: const BorderRadius.all(Radius.circular(6)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'AetherRoboto',
+                fontFamilyFallback: aetherDefaultFontFallback,
+                fontSize: 12,
+                color: linkColor,
+              ),
+            ),
+          ),
+        );
+        if (widget.onImageLongPress != null &&
+            isSafeAetherHtmlImageUrl(block.imageSrc)) {
+          return GestureDetector(
+            onLongPress: () =>
+                widget.onImageLongPress!(block.imageSrc, block.imageAlt),
+            child: tile,
+          );
+        }
+        return tile;
       case _HtmlBlockKind.divider:
         return const SizedBox(
           height: 1,
@@ -989,6 +1071,7 @@ enum _HtmlBlockKind {
   orderedList,
   table,
   details,
+  image,
   divider,
 }
 
@@ -1001,6 +1084,8 @@ final class _HtmlBlock {
     this.level = 3,
     this.items = const <String>[],
     this.rows = const <List<String>>[],
+    this.imageSrc = '',
+    this.imageAlt = '',
   });
 
   final _HtmlBlockKind kind;
@@ -1010,6 +1095,69 @@ final class _HtmlBlock {
   final int level;
   final List<String> items;
   final List<List<String>> rows;
+  final String imageSrc;
+  final String imageAlt;
+}
+
+final RegExp _kHtmlImgTagRegex = RegExp(
+  r'''<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)/?>''',
+  caseSensitive: false,
+  dotAll: true,
+);
+
+_HtmlBlock? _parseImgBlock(String attrs) {
+  final srcMatch = RegExp(
+    r'''src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`/]+(?:/[^\s"'=<>`/]+)*))''',
+    caseSensitive: false,
+  ).firstMatch(attrs);
+  final altMatch = RegExp(
+    r'''alt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))''',
+    caseSensitive: false,
+  ).firstMatch(attrs);
+  final src = _decodeHtmlEntities(
+    srcMatch?.group(1) ?? srcMatch?.group(2) ?? srcMatch?.group(3) ?? '',
+  ).trim();
+  final alt = _decodeHtmlEntities(
+    altMatch?.group(1) ?? altMatch?.group(2) ?? altMatch?.group(3) ?? '',
+  ).trim();
+  if (src.isEmpty) {
+    return null;
+  }
+  return _HtmlBlock(kind: _HtmlBlockKind.image, imageSrc: src, imageAlt: alt);
+}
+
+void _emitTextAndNestedImages(String rawFragment, List<_HtmlBlock> out) {
+  final imgMatches = _kHtmlImgTagRegex.allMatches(rawFragment).toList();
+  if (imgMatches.isEmpty) {
+    if (_decodeHtmlEntities(_stripHtmlTags(rawFragment)).trim().isNotEmpty) {
+      out.add(
+        _HtmlBlock(kind: _HtmlBlockKind.paragraph, rawInnerHtml: rawFragment),
+      );
+    }
+    return;
+  }
+  var pos = 0;
+  for (final im in imgMatches) {
+    if (im.start > pos) {
+      final before = rawFragment.substring(pos, im.start).trim();
+      if (_decodeHtmlEntities(_stripHtmlTags(before)).trim().isNotEmpty) {
+        out.add(
+          _HtmlBlock(kind: _HtmlBlockKind.paragraph, rawInnerHtml: before),
+        );
+      }
+    }
+    final imgBlock = _parseImgBlock(im.group(1) ?? '');
+    if (imgBlock != null) {
+      out.add(imgBlock);
+    }
+    pos = im.end;
+  }
+  if (pos < rawFragment.length) {
+    final after = rawFragment.substring(pos).trim();
+    if (_decodeHtmlEntities(_stripHtmlTags(after)).trim().isNotEmpty) {
+      out.add(_HtmlBlock(kind: _HtmlBlockKind.paragraph, rawInnerHtml: after));
+    }
+  }
 }
 
 List<_HtmlBlock> _parseHtmlBlocks(String html) {
@@ -1028,15 +1176,20 @@ List<_HtmlBlock> _parseHtmlBlocks(String html) {
   }
 
   final blockRegex = RegExp(
-    r'<(h[1-6]|p|blockquote|pre|ul|ol|table|details|hr)\b([^>]*)(?:>(.*?)</\1>|/?>)',
+    r'''<(h[1-6]|p|blockquote|pre|ul|ol|table|details)\b([^>]*)>(.*?)</\1>|<(img|hr)\b((?:"[^"]*"|'[^']*'|[^>"'])*)/?>''',
     caseSensitive: false,
     dotAll: true,
   );
   final matches = blockRegex.allMatches(cleaned).toList(growable: false);
   if (matches.isEmpty) {
-    return <_HtmlBlock>[
-      _HtmlBlock(kind: _HtmlBlockKind.paragraph, rawInnerHtml: cleaned),
-    ];
+    final out = <_HtmlBlock>[];
+    _emitTextAndNestedImages(cleaned, out);
+    if (out.isEmpty) {
+      out.add(
+        _HtmlBlock(kind: _HtmlBlockKind.paragraph, rawInnerHtml: cleaned),
+      );
+    }
+    return out;
   }
 
   final out = <_HtmlBlock>[];
@@ -1044,20 +1197,24 @@ List<_HtmlBlock> _parseHtmlBlocks(String html) {
   for (final m in matches) {
     if (m.start > cursor) {
       final interText = cleaned.substring(cursor, m.start).trim();
-      if (_decodeHtmlEntities(_stripHtmlTags(interText)).trim().isNotEmpty) {
-        out.add(
-          _HtmlBlock(kind: _HtmlBlockKind.paragraph, rawInnerHtml: interText),
-        );
-      }
+      _emitTextAndNestedImages(interText, out);
     }
     cursor = m.end;
+    final voidTag = m.group(4)?.toLowerCase();
+    if (voidTag != null) {
+      if (voidTag == 'hr') {
+        out.add(const _HtmlBlock(kind: _HtmlBlockKind.divider));
+      } else if (voidTag == 'img') {
+        final imgBlock = _parseImgBlock(m.group(5) ?? '');
+        if (imgBlock != null) {
+          out.add(imgBlock);
+        }
+      }
+      continue;
+    }
     final tag = (m.group(1) ?? '').toLowerCase();
     final attrs = m.group(2) ?? '';
     final inner = (m.group(3) ?? '').trim();
-    if (tag == 'hr') {
-      out.add(const _HtmlBlock(kind: _HtmlBlockKind.divider));
-      continue;
-    }
     if (tag == 'details') {
       final isOpen = RegExp(r'\bopen\b', caseSensitive: false).hasMatch(attrs);
       final sumMatch = RegExp(
@@ -1146,16 +1303,12 @@ List<_HtmlBlock> _parseHtmlBlocks(String html) {
       continue;
     }
     if (inner.isNotEmpty) {
-      out.add(_HtmlBlock(kind: _HtmlBlockKind.paragraph, rawInnerHtml: inner));
+      _emitTextAndNestedImages(inner, out);
     }
   }
   if (cursor < cleaned.length) {
     final trailing = cleaned.substring(cursor).trim();
-    if (_decodeHtmlEntities(_stripHtmlTags(trailing)).trim().isNotEmpty) {
-      out.add(
-        _HtmlBlock(kind: _HtmlBlockKind.paragraph, rawInnerHtml: trailing),
-      );
-    }
+    _emitTextAndNestedImages(trailing, out);
   }
 
   if (out.isEmpty) {
@@ -1193,18 +1346,85 @@ final class _PlatformHtmlWebView extends StatefulWidget {
     required this.controller,
     required this.config,
     this.onLinkTap,
+    this.onImageLongPress,
   });
 
   final WebViewController controller;
   final HtmlEmbedConfig config;
   final void Function(String href)? onLinkTap;
+  final void Function(String src, String alt)? onImageLongPress;
 
   @override
   State<_PlatformHtmlWebView> createState() => _PlatformHtmlWebViewState();
 }
 
+const String _kHtmlImageLongPressChannel = 'AetherHtmlImageLongPress';
+
+String _generateImageLongPressToken() {
+  final rng = math.Random.secure();
+  final bytes = List<int>.generate(16, (_) => rng.nextInt(256));
+  return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+}
+
+String _buildHtmlImageLongPressScript(String token) {
+  final quotedToken = jsonEncode(token);
+  return '''
+(function(tok){
+  if (window.__aeImgLpInstalled) return;
+  var ch = window.AetherHtmlImageLongPress;
+  if (!ch || typeof ch.postMessage !== 'function') return;
+  window.__aeImgLpInstalled = true;
+  var timer = null, sx = 0, sy = 0, lastTouchAt = 0;
+  function clear() { if (timer) { clearTimeout(timer); timer = null; } }
+  function findImg(t) {
+    while (t && t.nodeType === 1) {
+      if (String(t.tagName || '').toUpperCase() === 'IMG') return t;
+      t = t.parentElement;
+    }
+    return null;
+  }
+  function emit(img) {
+    var src = (img.getAttribute('src') || img.currentSrc || img.src || '').trim();
+    if (!src) return;
+    ch.postMessage(JSON.stringify({token: tok, src: src, alt: img.getAttribute('alt') || ''}));
+  }
+  document.addEventListener('contextmenu', function(e) {
+    var img = findImg(e.target);
+    if (!img) return;
+    clear();
+    if (Date.now() - lastTouchAt < 600) { e.preventDefault(); return; }
+    e.preventDefault();
+    emit(img);
+  }, true);
+  document.addEventListener('touchstart', function(e) {
+    if (!e.touches || e.touches.length !== 1) { clear(); return; }
+    var img = findImg(e.target);
+    if (!img) { clear(); return; }
+    clear();
+    sx = e.touches[0].clientX;
+    sy = e.touches[0].clientY;
+    timer = setTimeout(function() {
+      timer = null;
+      lastTouchAt = Date.now();
+      emit(img);
+    }, 500);
+  }, {capture: true, passive: true});
+  document.addEventListener('touchmove', function(e) {
+    if (!timer) return;
+    if (!e.touches || e.touches.length !== 1) { clear(); return; }
+    var dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+    if (dx * dx + dy * dy > 100) { clear(); }
+  }, {capture: true, passive: true});
+  document.addEventListener('touchend', clear, {capture: true, passive: true});
+  document.addEventListener('touchcancel', clear, {capture: true, passive: true});
+})($quotedToken);
+''';
+}
+
 final class _PlatformHtmlWebViewState extends State<_PlatformHtmlWebView> {
   final EmbedParamsDelivery _embedParamsDelivery = EmbedParamsDelivery();
+  final String _imageLongPressToken = _generateImageLongPressToken();
+  bool _imageLongPressChannelRegistered = false;
 
   String get _pageKey => widget.config.htmlSource.isNotEmpty
       ? 'srcdoc:${widget.config.htmlSource}'
@@ -1220,8 +1440,21 @@ final class _PlatformHtmlWebViewState extends State<_PlatformHtmlWebView> {
   void didUpdateWidget(covariant _PlatformHtmlWebView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
+      _imageLongPressChannelRegistered = false;
       _configureController(initialLoad: true);
       return;
+    }
+    if ((oldWidget.onImageLongPress == null) !=
+        (widget.onImageLongPress == null)) {
+      _syncImageLongPressChannel();
+      if (widget.onImageLongPress != null &&
+          widget.config.sandbox.allowScripts) {
+        unawaited(
+          widget.controller.runJavaScript(
+            _buildHtmlImageLongPressScript(_imageLongPressToken),
+          ),
+        );
+      }
     }
     final contentChanged =
         oldWidget.config.htmlSource != widget.config.htmlSource ||
@@ -1242,7 +1475,45 @@ final class _PlatformHtmlWebViewState extends State<_PlatformHtmlWebView> {
     }
   }
 
+  void _syncImageLongPressChannel() {
+    if (widget.onImageLongPress != null && !_imageLongPressChannelRegistered) {
+      _imageLongPressChannelRegistered = true;
+      unawaited(
+        widget.controller.addJavaScriptChannel(
+          _kHtmlImageLongPressChannel,
+          onMessageReceived: (message) {
+            final cb = widget.onImageLongPress;
+            if (cb == null) return;
+            try {
+              final decoded = jsonDecode(message.message);
+              if (decoded is Map<String, Object?>) {
+                if (decoded['token'] != _imageLongPressToken) return;
+                final rawSrc = decoded['src'];
+                final rawAlt = decoded['alt'];
+                if (rawSrc is! String) return;
+                final src = rawSrc.trim();
+                final alt = rawAlt is String ? rawAlt : '';
+                if (isSafeAetherHtmlImageUrl(src)) {
+                  cb(src, alt);
+                }
+              }
+            } on FormatException {
+              // Ignore malformed payloads from embedded pages.
+            }
+          },
+        ),
+      );
+    } else if (widget.onImageLongPress == null &&
+        _imageLongPressChannelRegistered) {
+      _imageLongPressChannelRegistered = false;
+      unawaited(
+        widget.controller.removeJavaScriptChannel(_kHtmlImageLongPressChannel),
+      );
+    }
+  }
+
   void _configureController({required bool initialLoad}) {
+    _syncImageLongPressChannel();
     unawaited(
       widget.controller.setNavigationDelegate(
         NavigationDelegate(
@@ -1260,6 +1531,13 @@ final class _PlatformHtmlWebViewState extends State<_PlatformHtmlWebView> {
           onPageFinished: (_) {
             if (!widget.config.sandbox.allowScripts) {
               return;
+            }
+            if (widget.onImageLongPress != null) {
+              unawaited(
+                widget.controller.runJavaScript(
+                  _buildHtmlImageLongPressScript(_imageLongPressToken),
+                ),
+              );
             }
             final script = _embedParamsDelivery.scriptToDeliverOnLoad(
               _pageKey,

@@ -3149,6 +3149,8 @@ const HOST_EVENT_FIELDS = [
   'group',
   'index',
   'name',
+  'src',
+  'alt',
 ];
 
 /**

@@ -5654,12 +5654,44 @@ final class _NodeWidgetState extends State<NodeWidget> {
     required bool isDark,
     required bool isHighContrast,
   }) {
+    final htmlHandle = node.handle;
+    final hasImageLongPress = _actionsMatching(tree, node, const <String>{
+      'onImageLongPress',
+    }).isNotEmpty;
+    final slotKey = _controlSlotId(node, tree.viewportPtr);
     return RichHtmlView(
       controller: widget.controller,
       handle: node.handle,
       isDark: isDark,
       isHighContrast: isHighContrast,
       fallbackChildren: () => _buildFallbackTreeChildren(tree, node),
+      onImageLongPress: hasImageLongPress
+          ? (src, alt) {
+              if (!mounted || widget.controller.isDisposed) {
+                return;
+              }
+              final liveTree = widget.controller.tree;
+              final liveNode = UpbNode(htmlHandle);
+              if (!liveTree.isValid(liveNode)) {
+                return;
+              }
+              final actions = _actionsMatching(
+                liveTree,
+                liveNode,
+                const <String>{'onImageLongPress'},
+              );
+              if (actions.isEmpty) {
+                return;
+              }
+              _fireActions(
+                actions,
+                slotKey,
+                context,
+                userGesture: true,
+                event: <String, Object?>{'src': src, 'alt': alt},
+              );
+            }
+          : null,
       onLinkTap: (href) {
         if (!mounted || href.isEmpty) {
           return;

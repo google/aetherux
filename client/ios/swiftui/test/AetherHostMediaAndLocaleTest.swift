@@ -1456,6 +1456,103 @@ final class TypedFieldPolicyTests: XCTestCase {
     XCTAssertTrue(LinkRelations.applying("external noopener", to: inApp).opensExternally)
     XCTAssertFalse(LinkRelations.applying("noopener", to: inApp).opensExternally)
   }
+
+  @MainActor
+  func testHtmlImageLongPressSanitizesUrlAndDispatchesEventWithUserActivation() throws {
+    XCTAssertTrue(WebViewCoordinator.isAllowedImageLongPressSource("/api/gmail/attachment?id=7"))
+    XCTAssertTrue(WebViewCoordinator.isAllowedImageLongPressSource("https://cdn.example/img.png"))
+    XCTAssertTrue(WebViewCoordinator.isAllowedImageLongPressSource("data:image/png;base64,AAAA"))
+    XCTAssertFalse(WebViewCoordinator.isAllowedImageLongPressSource("javascript:alert(1)"))
+    XCTAssertFalse(WebViewCoordinator.isAllowedImageLongPressSource("file:///etc/passwd"))
+    XCTAssertFalse(WebViewCoordinator.isAllowedImageLongPressSource("data:text/html,hi"))
+    XCTAssertFalse(WebViewCoordinator.isAllowedImageLongPressSource(""))
+
+    let parsed = WebViewCoordinator.parseImageHitResult([
+      "src": " /api/gmail/attachment?id=7 ",
+      "alt": "Boarding Pass",
+    ])
+    XCTAssertEqual(parsed?.src, "/api/gmail/attachment?id=7")
+    XCTAssertEqual(parsed?.alt, "Boarding Pass")
+    XCTAssertNil(WebViewCoordinator.parseImageHitResult(["src": "file:///etc/passwd", "alt": "bad"]))
+    XCTAssertTrue(UserActivation.gestureTriggers.contains("onImageLongPress"))
+
+    var screen = Aetherux_Protocol_UIScreen()
+    screen.screenID = "html_image_lp_test"
+    var root = Aetherux_Protocol_UINode()
+    root.id = "mail_html"
+    root.type = .html
+    root.htmlSource = "<img src=\"/api/gmail/attachment?id=7\" alt=\"Boarding Pass\" />"
+
+    var act = Aetherux_Protocol_Action()
+    act.trigger = "onImageLongPress"
+
+    var setSrc = Aetherux_Protocol_Command()
+    setSrc.type = .setState
+    setSrc.setStateParams.key = "picked_src"
+    var srcSelect = Google_Api_Expr_V1alpha1_Expr.Select()
+    var srcIdent = Google_Api_Expr_V1alpha1_Expr()
+    srcIdent.identExpr.name = "$event"
+    srcSelect.operand = srcIdent
+    srcSelect.field = "src"
+    setSrc.setStateParams.valueExpr.selectExpr = srcSelect
+
+    var setAlt = Aetherux_Protocol_Command()
+    setAlt.type = .setState
+    setAlt.setStateParams.key = "picked_alt"
+    var altSelect = Google_Api_Expr_V1alpha1_Expr.Select()
+    var altIdent = Google_Api_Expr_V1alpha1_Expr()
+    altIdent.identExpr.name = "$event"
+    altSelect.operand = altIdent
+    altSelect.field = "alt"
+    setAlt.setStateParams.valueExpr.selectExpr = altSelect
+
+    act.commands = [setSrc, setAlt]
+    root.actions = [act]
+    screen.root = root
+
+    let stateStore = StateStore()
+    let viewportState = AetherHostState()
+    try applySerializedLayout(
+      bytes: TestLinker.link(screen),
+      viewportState: viewportState,
+      stateStore: stateStore
+    )
+    let vp = viewportState.getRawPointerOrZero()
+    registerViewportGeneration(vp: vp)
+    let htmlNode = try XCTUnwrap(viewportState.findNodeById("mail_html"))
+    let ctx = SwiftUIComponentContext(
+      stateStore: stateStore,
+      navigationListener: nil,
+      layoutCache: nil,
+      activeNamespace: "global",
+      viewportState: viewportState,
+      vp: vp,
+      parent: nil,
+      trust: .hostOwned
+    )
+
+    dispatchHtmlImageLongPress(
+      node: htmlNode,
+      nodeId: "mail_html",
+      context: ctx,
+      src: "/api/gmail/attachment?id=7",
+      alt: "Boarding Pass"
+    )
+    XCTAssertEqual(stateStore.getState(key: "picked_src"), "/api/gmail/attachment?id=7")
+    XCTAssertEqual(stateStore.getState(key: "picked_alt"), "Boarding Pass")
+    XCTAssertTrue(UserActivation.shared.isActive(for: stateStore))
+
+    // Unsafe URLs never invoke the action.
+    stateStore.setState(key: "picked_src", value: "unchanged")
+    dispatchHtmlImageLongPress(
+      node: htmlNode,
+      nodeId: "mail_html",
+      context: ctx,
+      src: "file:///etc/passwd",
+      alt: "evil"
+    )
+    XCTAssertEqual(stateStore.getState(key: "picked_src"), "unchanged")
+  }
 }
 
 /// Percentage corners (`border-radius: 50%`) and percentage translates resolve against the box.

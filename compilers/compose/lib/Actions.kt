@@ -142,8 +142,22 @@ fun <T> throttle(action: (T) -> Unit, intervalMs: Long): (T) -> Unit = action
 /** Plays a haptic pattern (`"impactLight"`, `"impactMedium"`, `"success"`, `"warning"`, ...). */
 fun haptic(pattern: String, durationMs: Int = 0, intensity: Float = 0f) {}
 
+/** One file or image payload passed to [share]. */
+data class ShareFile(
+  val filename: String,
+  val mimeType: String = "",
+  val data: String = "",
+  val url: String = "",
+)
+
 /** Opens the platform share sheet. */
-fun share(title: String, url: String, text: String = "", dialogTitle: String = "") {}
+fun share(
+  title: String = "",
+  url: String = "",
+  text: String = "",
+  dialogTitle: String = "",
+  files: List<ShareFile> = emptyList(),
+) {}
 
 /** The system clipboard (`Aether.clipboard`). Stock `LocalClipboardManager` also works. */
 object Clipboard {

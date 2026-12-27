@@ -748,6 +748,7 @@ impl<'a> Lowerer<'a> {
             "onmeshclick" => TRIGGER_MESH_CLICK,
             "oncamerachange" => TRIGGER_CAMERA_CHANGE,
             "onmessage" | "onMessage" => "onMessage",
+            "onimagelongpress" => TRIGGER_IMAGE_LONG_PRESS,
             "ontimeupdate" => "onTimeUpdate",
             "onloadedmetadata" => "onLoadedMetadata",
             "onended" => "onEnded",

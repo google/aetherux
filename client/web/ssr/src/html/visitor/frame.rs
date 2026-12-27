@@ -1107,7 +1107,7 @@ impl<'a> SinglePassVisitor<'a> {
             ) {
                 self.required_plugins.insert("gestures".to_string());
             }
-            if matches!(trigger, TRIGGER_MESSAGE | TRIGGER_ON_MESSAGE) {
+            if matches!(trigger, TRIGGER_MESSAGE | TRIGGER_ON_MESSAGE | TRIGGER_IMAGE_LONG_PRESS) {
                 self.required_plugins.insert("iframe".to_string());
             }
             if trigger == TRIGGER_NOTIFICATION
@@ -1282,6 +1282,9 @@ impl<'a> SinglePassVisitor<'a> {
                     }
                     TRIGGER_MESSAGE | TRIGGER_ON_MESSAGE => {
                         action_attr.push_str(&format!(" {}=\"{}\"", ATTR_MESSAGE, hash));
+                    }
+                    TRIGGER_IMAGE_LONG_PRESS => {
+                        action_attr.push_str(&format!(" {}=\"{}\"", ATTR_IMAGE_LONG_PRESS, hash));
                     }
                     TRIGGER_ANIMATION_COMPLETE => {
                         action_attr.push_str(&format!(" {}=\"{}\"", ATTR_ANIMATION_COMPLETE, hash));

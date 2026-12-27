@@ -21,7 +21,7 @@ import 'package:aether_flutter_devtools/aether_flutter_devtools.dart';
 import 'package:aether_flutter/aether_flutter.dart';
 import 'package:aether_flutter/src/widgets/catalog_icon_data.dart';
 import 'package:flutter/material.dart' show Icon, Icons;
-import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart' hide ActionDispatcher;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The runfile whose runfiles path is [rel] or ends with `/[rel]`, looked up in
@@ -1490,5 +1490,85 @@ void main() {
       expect(guest.stateStore.getString('sys.device.file_picker'), isNull);
       expect(blockedCalls, equals(0));
     });
+
+    testWidgets(
+      'HTML onImageLongPress dispatches src and alt and blocks unsafe URLs',
+      (tester) async {
+        expect(isSafeAetherHtmlImageUrl('/api/gmail/attachment?id=9'), isTrue);
+        expect(isSafeAetherHtmlImageUrl('https://cdn.example/a.png'), isTrue);
+        expect(isSafeAetherHtmlImageUrl('data:image/png;base64,AAAA'), isTrue);
+        expect(isSafeAetherHtmlImageUrl('javascript:alert(1)'), isFalse);
+        expect(isSafeAetherHtmlImageUrl('file:///etc/passwd'), isFalse);
+        expect(isSafeAetherHtmlImageUrl('data:text/html,bad'), isFalse);
+        expect(
+          ActionDispatcher.gestureTriggers.contains('onImageLongPress'),
+          isTrue,
+        );
+
+        final ctrl = RuntimeController(isTrustedRoute: true);
+        addTearDown(ctrl.dispose);
+        final layoutBytes = FlutterDevtools.buildLayoutResponse(
+          <String, Object?>{
+            'screen_id': 'html_image_lp',
+            'root': <String, Object?>{
+              'id': 'mail_html',
+              'type': 'NODE_TYPE_HTML',
+              'html_source': '<p>Attachment <img src="/api/gmail/attachment?id=9" alt="Boarding Pass" /></p><img src=/inline/icon.png/>',
+              'actions': <Object?>[
+                <String, Object?>{
+                  'trigger': 'onImageLongPress',
+                  'commands': <Object?>[
+                    <String, Object?>{
+                      'kind': 'set_state',
+                      'key': 'picked_src',
+                      'value_expr': <String, Object?>{
+                        'select': <String, Object?>{
+                          'operand': <String, Object?>{'ident': '\$event'},
+                          'field': 'src',
+                        },
+                      },
+                    },
+                    <String, Object?>{
+                      'kind': 'set_state',
+                      'key': 'picked_alt',
+                      'value_expr': <String, Object?>{
+                        'select': <String, Object?>{
+                          'operand': <String, Object?>{'ident': '\$event'},
+                          'field': 'alt',
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        );
+        ctrl
+          ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
+          ..loadLayoutBytes(layoutBytes);
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: AetherHost(controller: ctrl),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('Boarding Pass'), findsOneWidget);
+        await tester.longPress(find.text('Boarding Pass'));
+        await tester.pump();
+
+        expect(
+          ctrl.stateStore.getString('picked_src'),
+          equals('/api/gmail/attachment?id=9'),
+        );
+        expect(
+          ctrl.stateStore.getString('picked_alt'),
+          equals('Boarding Pass'),
+        );
+      },
+    );
   });
 }

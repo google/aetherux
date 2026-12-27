@@ -30,6 +30,7 @@ import './file_picker_spec';
 import './gesture_physics_spec';
 import './golden_contract_spec';
 import './grpc_spec';
+import './html_image_long_press_spec';
 import './keyed_row_reuse_spec';
 import './lazy_view_loading_spec';
 import './lazy_view_reactive_spec';

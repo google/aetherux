@@ -4179,4 +4179,58 @@ fun PriceFilter() {
         assert!(slider.has_slider_min_distance());
         assert!((slider.slider_min_distance() - 40.0).abs() < 1e-4);
     }
+
+    #[test]
+    fn compose_share_supports_share_file_list() {
+        let kt_src = r#"
+import androidx.compose.runtime.*
+import com.google.aetherux.*
+
+@Composable
+fun ShareAttachmentScreen() {
+  var attachmentUrl by remember { mutableStateOf("/api/gmail/attachment?id=99") }
+  Button(
+    onClick = {
+      share(
+        title = "Invoice",
+        files = listOf(
+          ShareFile(
+            filename = "invoice.png",
+            mimeType = "image/png",
+            url = attachmentUrl,
+          )
+        ),
+      )
+    }
+  ) {
+    Text("Share")
+  }
+}
+"#;
+        let options = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let bytes = compile_compose_str(kt_src, Path::new("ShareAttachment.kt"), &options, &mut sink)
+            .expect("should compile");
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
+        fn find_share_cmd<'a>(
+            node: layout_rust_proto::UINodeView<'a>,
+        ) -> Option<layout_rust_proto::CommandView<'a>> {
+            for act in node.actions().iter() {
+                for cmd in act.commands().iter() {
+                    if cmd.r#type() == layout_rust_proto::CommandType::Share {
+                        return Some(cmd);
+                    }
+                }
+            }
+            node.children().iter().find_map(find_share_cmd)
+        }
+        let share = find_share_cmd(screen.root()).expect("expected typed Share command");
+        let sp = share.share_params();
+        assert_eq!(sp.title().to_str().unwrap(), "Invoice");
+        assert_eq!(sp.files().len(), 1);
+        let file = sp.files().get(0).unwrap();
+        assert_eq!(file.filename().to_str().unwrap(), "invoice.png");
+        assert_eq!(file.mime_type().to_str().unwrap(), "image/png");
+        assert!(file.has_url_expr());
+    }
 }

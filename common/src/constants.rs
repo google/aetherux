@@ -265,6 +265,7 @@ pub mod constants {
     pub const ATTR_TAB_TARGET: &str = "ae-tab-target";
     pub const ATTR_PARAMS: &str = "ae-params";
     pub const ATTR_MESSAGE: &str = "ae-message";
+    pub const ATTR_IMAGE_LONG_PRESS: &str = "ae-image-long-press";
     pub const ATTR_CANVAS: &str = "ae-canvas";
     pub const ATTR_ANIMATE: &str = "ae-animate";
     pub const ATTR_FPS: &str = "ae-fps";
@@ -630,6 +631,7 @@ pub mod constants {
     pub const TRIGGER_CAMERA_CHANGE: &str = "onCameraChange";
     pub const TRIGGER_MESSAGE: &str = "message";
     pub const TRIGGER_ON_MESSAGE: &str = "onMessage";
+    pub const TRIGGER_IMAGE_LONG_PRESS: &str = "onImageLongPress";
     // Visibility (STATE_SEMANTICS.md §11, §17). `onAppear` means mount on
     // every client; viewport entry is `onVisible`.
     pub const TRIGGER_DISAPPEAR: &str = "onDisappear";

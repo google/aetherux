@@ -135,6 +135,22 @@ pub fn try_lower_top_call(name: &str, args: &[CallArg], ctx: &ExprLowerContext) 
             Some(format!("{{{}}}", entries.join(", ")))
         }
         "emptyMap" => Some("{}".to_string()),
+        "ShareFile" => {
+            let mut entries = Vec::new();
+            for (idx, arg) in args.iter().enumerate() {
+                let key = arg.name.as_deref().unwrap_or(match idx {
+                    0 => "filename",
+                    1 => "mimeType",
+                    2 => "data",
+                    3 => "url",
+                    _ => "",
+                });
+                if !key.is_empty() {
+                    entries.push(format!("{key}: {}", ctx.lower_expr(&arg.value)));
+                }
+            }
+            Some(format!("{{{}}}", entries.join(", ")))
+        }
         "painterResource" | "imageResource" | "vectorResource" | "loadAssetImageBitmap"
             if !args.is_empty() =>
         {

@@ -1122,7 +1122,7 @@ export interface IframeState {
 
 const iframeStateMap = new WeakMap<HTMLIFrameElement, IframeState>();
 let isGlobalListenerAttached = false;
-let mutationObserver: MutationObserver | null = null;
+const observedMutationRoots = new WeakSet<Node>();
 let detectedStaticStudio = false;
 let isStudioFetchShimmed = false;
 
@@ -1598,11 +1598,192 @@ export function sendParamsToIframe(
   }
 }
 
+const IMAGE_LONG_PRESS_MS = 500;
+const IMAGE_LONG_PRESS_MOVE_SLOP_PX = 10;
+const IMAGE_LONG_PRESS_DEDUP_MS = 600;
+const attachedImageLongPressDocs = new WeakSet<Document>();
+const mountedIframes = new WeakSet<HTMLIFrameElement>();
+
+/**
+ * Validates that an image `src` reported from `<Html onImageLongPress>` uses a
+ * safe web, data-image, blob, or relative URL (never `javascript:`, `vbscript:`,
+ * or `file:`).
+ */
+export function isSafeImageLongPressUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) return false;
+  if (trimmed.startsWith('//')) return true;
+  if (trimmed.startsWith('/') || trimmed.startsWith('./') || trimmed.startsWith('../')) {
+    return true;
+  }
+  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(trimmed);
+  if (!schemeMatch) return true;
+  const scheme = schemeMatch[1].toLowerCase();
+  if (scheme === 'http' || scheme === 'https' || scheme === 'blob') return true;
+  if (scheme === 'data') {
+    return /^data:image\//i.test(trimmed);
+  }
+  return false;
+}
+
+function findLongPressImg(target: EventTarget | null): HTMLImageElement | null {
+  let cur = target as Node | null;
+  while (cur) {
+    if (
+      cur.nodeType === 1 &&
+      ((cur as Element).tagName || '').toUpperCase() === 'IMG'
+    ) {
+      return cur as HTMLImageElement;
+    }
+    cur = cur.parentNode;
+  }
+  return null;
+}
+
+/**
+ * Attaches host-side `<img>` long-press and context-menu listeners inside a
+ * same-origin `<Html>` iframe's `contentDocument` when the iframe declares
+ * `ae-image-long-press`. Fails closed (no-op) for cross-origin or opaque
+ * sandboxed frames where `contentDocument` is inaccessible.
+ */
+export function attachImageLongPressListeners(iframe: HTMLIFrameElement): void {
+  if (!iframe.getAttribute(AE.ATTR_IMAGE_LONG_PRESS)) return;
+  let doc: Document | null = null;
+  try {
+    doc = iframe.contentDocument;
+  } catch (_) {
+    return;
+  }
+  if (!doc || attachedImageLongPressDocs.has(doc)) return;
+  attachedImageLongPressDocs.add(doc);
+
+  let pressTimer: ReturnType<typeof setTimeout> | null = null;
+  let startX = 0;
+  let startY = 0;
+  let lastTouchDispatchedAt = 0;
+
+  const clearPressTimer = () => {
+    if (pressTimer !== null) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+  };
+
+  const dispatchForImg = (img: HTMLImageElement): boolean => {
+    if (!iframe.isConnected) return false;
+    try {
+      if (img.ownerDocument !== iframe.contentDocument) return false;
+    } catch (_) {
+      return false;
+    }
+    const actionHash = iframe.getAttribute(AE.ATTR_IMAGE_LONG_PRESS);
+    if (!actionHash) return false;
+    const rawSrc = (
+      img.getAttribute('src') ||
+      img.currentSrc ||
+      img.src ||
+      ''
+    ).trim();
+    if (!isSafeImageLongPressUrl(rawSrc)) return false;
+    const alt = img.getAttribute('alt') || '';
+    const win = typeof window !== 'undefined' ? (window as any) : null;
+    const actionsPlugin = win?.AetherPlugins?.actions || win?.Aether;
+    if (typeof actionsPlugin?.executeAction !== 'function') return false;
+    actionsPlugin.executeAction(actionHash, iframe, {src: rawSrc, alt});
+    return true;
+  };
+
+  doc.addEventListener(
+    'contextmenu',
+    (e: Event) => {
+      if (!iframe.getAttribute(AE.ATTR_IMAGE_LONG_PRESS)) return;
+      const img = findLongPressImg(e.target);
+      if (!img) return;
+      clearPressTimer();
+      const now = Date.now();
+      if (now - lastTouchDispatchedAt < IMAGE_LONG_PRESS_DEDUP_MS) {
+        e.preventDefault();
+        return;
+      }
+      if (dispatchForImg(img)) {
+        e.preventDefault();
+      }
+    },
+    true,
+  );
+
+  doc.addEventListener(
+    'touchstart',
+    (e: Event) => {
+      if (!iframe.getAttribute(AE.ATTR_IMAGE_LONG_PRESS)) return;
+      const te = e as TouchEvent;
+      if (!te.touches || te.touches.length !== 1) {
+        clearPressTimer();
+        return;
+      }
+      const img = findLongPressImg(e.target);
+      if (!img) {
+        clearPressTimer();
+        return;
+      }
+      clearPressTimer();
+      startX = te.touches[0].clientX;
+      startY = te.touches[0].clientY;
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        if (dispatchForImg(img)) {
+          lastTouchDispatchedAt = Date.now();
+        }
+      }, IMAGE_LONG_PRESS_MS);
+    },
+    {capture: true, passive: true},
+  );
+
+  doc.addEventListener(
+    'touchmove',
+    (e: Event) => {
+      if (pressTimer === null) return;
+      const te = e as TouchEvent;
+      if (!te.touches || te.touches.length !== 1) {
+        clearPressTimer();
+        return;
+      }
+      const dx = te.touches[0].clientX - startX;
+      const dy = te.touches[0].clientY - startY;
+      if (
+        dx * dx + dy * dy >
+        IMAGE_LONG_PRESS_MOVE_SLOP_PX * IMAGE_LONG_PRESS_MOVE_SLOP_PX
+      ) {
+        clearPressTimer();
+      }
+    },
+    {capture: true, passive: true},
+  );
+
+  doc.addEventListener('touchend', clearPressTimer, {
+    capture: true,
+    passive: true,
+  });
+  doc.addEventListener('touchcancel', clearPressTimer, {
+    capture: true,
+    passive: true,
+  });
+  try {
+    doc.defaultView?.addEventListener('pagehide', clearPressTimer);
+  } catch (_) {}
+}
+
 /**
  * Initializes an iframe element: sets up load listener and initial params.
  */
 export function mountIframe(iframe: HTMLIFrameElement): void {
   const state = getOrCreateIframeState(iframe);
+  if (mountedIframes.has(iframe)) {
+    attachImageLongPressListeners(iframe);
+    return;
+  }
+  mountedIframes.add(iframe);
 
   if (iframe.id === 'simulator_viewport_iframe' && isStaticStudioHost()) {
     const initialSrc = iframe.getAttribute('src') || '';
@@ -1618,6 +1799,7 @@ export function mountIframe(iframe: HTMLIFrameElement): void {
       iframe.id || '<anonymous>',
     );
     state.isReady = true;
+    attachImageLongPressListeners(iframe);
 
     // Send initial params from ae-params attribute if present
     const rawParams = iframe.getAttribute(AE.ATTR_PARAMS);
@@ -1760,16 +1942,39 @@ export function ensureGlobalMessageListener(): void {
   });
 }
 
+const IFRAME_MOUNT_SELECTOR = `iframe[${AE.ATTR_PARAMS}], iframe[${AE.ATTR_MESSAGE}], iframe[${AE.ATTR_IMAGE_LONG_PRESS}]`;
+
+function mountIframesInNode(node: Node): void {
+  if (node.nodeType !== 1) return;
+  const el = node as Element;
+  if (el.tagName === 'IFRAME' && el.matches?.(IFRAME_MOUNT_SELECTOR)) {
+    mountIframe(el as HTMLIFrameElement);
+  }
+  const nested = el.querySelectorAll?.<HTMLIFrameElement>(IFRAME_MOUNT_SELECTOR);
+  nested?.forEach((iframe) => mountIframe(iframe));
+}
+
 /**
- * Attaches MutationObserver to track dynamic updates to [ae-params].
+ * Attaches MutationObserver to track dynamic updates to [ae-params],
+ * [ae-image-long-press], and dynamically mounted iframes (SPA / conditionals).
  */
 export function ensureMutationObserver(
   root: Document | HTMLElement = document,
 ): void {
-  if (mutationObserver) return;
+  if (typeof MutationObserver !== 'function') return;
+  const targetNode: Node | null =
+    root && root.nodeType === 9
+      ? (root as Document).body || (root as Document).documentElement
+      : root;
+  if (!targetNode || observedMutationRoots.has(targetNode)) return;
+  observedMutationRoots.add(targetNode);
 
-  mutationObserver = new MutationObserver((mutations) => {
+  const observer = new MutationObserver((mutations) => {
     for (const m of mutations) {
+      if (m.type === 'childList') {
+        m.addedNodes.forEach((n) => mountIframesInNode(n));
+        continue;
+      }
       if (m.type === 'attributes' && m.attributeName === AE.ATTR_PARAMS) {
         const iframe = m.target as HTMLIFrameElement;
         const raw = iframe.getAttribute(AE.ATTR_PARAMS);
@@ -1779,19 +1984,27 @@ export function ensureMutationObserver(
             sendParamsToIframe(iframe, parsed);
           } catch (_) {}
         }
+      } else if (
+        m.type === 'attributes' &&
+        m.attributeName === AE.ATTR_IMAGE_LONG_PRESS
+      ) {
+        const target = m.target as Element;
+        if (target.tagName === 'IFRAME') {
+          mountIframe(target as HTMLIFrameElement);
+        }
       }
     }
   });
 
-  const targetNode =
-    root instanceof Document ? root.body || root.documentElement : root;
-  if (targetNode) {
-    mutationObserver.observe(targetNode, {
-      attributes: true,
-      subtree: true,
-      attributeFilter: [AE.ATTR_PARAMS as string],
-    });
-  }
+  observer.observe(targetNode, {
+    attributes: true,
+    childList: true,
+    subtree: true,
+    attributeFilter: [
+      AE.ATTR_PARAMS as string,
+      AE.ATTR_IMAGE_LONG_PRESS as string,
+    ],
+  });
 }
 
 function normalizeRoutePath(path: string): string {
@@ -1865,6 +2078,12 @@ export function handleIframeSrcdocAttribute(
   if (el.getAttribute('srcdoc') !== strVal) {
     el.setAttribute('srcdoc', trustedAttrValue(el, 'srcdoc', strVal));
   }
+  if (
+    el.tagName === 'IFRAME' &&
+    el.getAttribute(AE.ATTR_IMAGE_LONG_PRESS)
+  ) {
+    mountIframe(el as HTMLIFrameElement);
+  }
 }
 
 /**
@@ -1894,7 +2113,7 @@ export function initIframePlugin(rootOrContext: any = document): void {
   initMcpApps();
 
   const iframes = root.querySelectorAll<HTMLIFrameElement>(
-    `iframe[${AE.ATTR_PARAMS}], iframe[${AE.ATTR_MESSAGE}]`,
+    `iframe[${AE.ATTR_PARAMS}], iframe[${AE.ATTR_MESSAGE}], iframe[${AE.ATTR_IMAGE_LONG_PRESS}]`,
   );
   iframes.forEach((iframe) => mountIframe(iframe));
 }
@@ -1907,6 +2126,7 @@ export const iframePlugin = {
   getOrCreateIframeState,
   handleIframeSrcAttribute,
   handleIframeSrcdocAttribute,
+  attachImageLongPressListeners,
 };
 
 // Global Registration

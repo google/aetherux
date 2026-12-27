@@ -657,8 +657,24 @@ declare module 'aether' {
   export const Gauge: (props: GaugeProps) => any;
   export const Video: (props: VideoProps) => any;
   export const Audio: (props: AudioProps) => any;
-  export const Html: (props: any) => any;
-  export const HTML: (props: any) => any;
+  export interface HtmlImageLongPressEvent {
+    readonly src: string;
+    readonly alt: string;
+  }
+
+  export interface HtmlProps extends BoxProps {
+    srcdoc?: string;
+    html?: string;
+    src?: string;
+    url?: string;
+    sandbox?: string;
+    params?: Record<string, any> | string;
+    onMessage?: (event: {data: any; origin?: string}) => void;
+    onImageLongPress?: (event: HtmlImageLongPressEvent) => void;
+  }
+
+  export const Html: (props: HtmlProps) => any;
+  export const HTML: (props: HtmlProps) => any;
   export const Canvas: (props: CanvasProps) => any;
   export const three: (props: {children?: any}) => any;
   export const NativeView: (props: any) => any;
@@ -2661,6 +2677,8 @@ declare module 'react-native' {
       title?: string;
       message?: string;
       url?: string;
+      dialogTitle?: string;
+      files?: import('aether').ShareFile[];
     }): Promise<void>;
   };
   export const Platform: {

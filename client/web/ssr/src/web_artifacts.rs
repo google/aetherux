@@ -621,6 +621,7 @@ impl CanonicalLayoutArtifacts {
             if self.required_plugins.contains("iframe")
                 || self.shell_root_html.contains("ae-params")
                 || self.shell_root_html.contains("ae-message")
+                || self.shell_root_html.contains(ATTR_IMAGE_LONG_PRESS)
                 || self.shell_root_html.contains("<iframe")
             {
                 m |= 1u16 << 4;

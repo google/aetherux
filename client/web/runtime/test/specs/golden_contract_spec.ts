@@ -62,6 +62,7 @@ const HANDLER_ATTRIBUTES = [
   'ae-camera-change',
   'ae-message',
   'ae-on-message',
+  'ae-image-long-press',
 ];
 
 const HANDLER_ID = /^[as]_[0-9a-zA-Z]{6}$/;

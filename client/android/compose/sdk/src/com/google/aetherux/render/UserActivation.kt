@@ -68,6 +68,7 @@ class UserActivation(private val clockMs: () -> Long = { SystemClock.uptimeMilli
         "onClick",
         "onDoubleTap",
         "onLongPress",
+        "onImageLongPress",
         "onContextMenu",
         "onSubmit",
         "onKeyDown",

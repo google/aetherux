@@ -381,6 +381,7 @@ export const enum AE {
   ATTR_HIDDEN = 'ae-hidden',
   ATTR_PARAMS = 'ae-params',
   ATTR_MESSAGE = 'ae-message',
+  ATTR_IMAGE_LONG_PRESS = 'ae-image-long-press',
   ATTR_CANVAS = 'ae-canvas',
   ATTR_ANIMATE = 'ae-animate',
   ATTR_FPS = 'ae-fps',

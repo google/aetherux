@@ -190,3 +190,60 @@ fn horizontal_only_swipe_props_set_horizontal_drag_axis() {
     let explicit_row = list.children().get(2).expect("explicit_row");
     assert_eq!(explicit_row.gesture().drag_axis(), layout_rust_proto::DragAxis::Horizontal);
 }
+
+#[test]
+fn html_image_long_press_lowers_event_src_alt_and_share_file() {
+    let tsx = r#"
+import { Html, Aether, useState } from 'aether';
+export default function MailView() {
+  const [pickedSrc, setPickedSrc] = useState('');
+  const [pickedAlt, setPickedAlt] = useState('');
+  return (
+    <Html
+      id="mail_body"
+      srcdoc={'<img src="/api/gmail/attachment?id=7" alt="Receipt" />'}
+      onImageLongPress={({ src, alt }) => {
+        setPickedSrc(src);
+        setPickedAlt(alt);
+        Aether.share({
+          title: alt,
+          files: [{ filename: 'receipt.png', mimeType: 'image/png', url: src }],
+        });
+      }}
+    />
+  );
+}
+"#;
+    let pb = compile_str(tsx).expect("compiles");
+    let screen = UIScreen::parse(&pb).expect("parses");
+    fn find_html<'a>(
+        n: layout_rust_proto::UINodeView<'a>,
+    ) -> Option<layout_rust_proto::UINodeView<'a>> {
+        if n.r#type() == layout_rust_proto::NodeType::Html {
+            return Some(n);
+        }
+        n.children().iter().find_map(find_html)
+    }
+    let html_node = find_html(screen.root()).expect("expected HTML node");
+    let act = html_node
+        .actions()
+        .iter()
+        .find(|a| a.trigger().to_str().unwrap_or("") == "onImageLongPress")
+        .expect("expected onImageLongPress action");
+    assert!(
+        act.script_payload().is_empty(),
+        "onImageLongPress should lower to typed commands, not script: {:?}",
+        act.script_payload()
+    );
+    let share_cmd = act
+        .commands()
+        .iter()
+        .find(|c| c.r#type() == layout_rust_proto::CommandType::Share)
+        .expect("expected typed Share command");
+    let sp = share_cmd.share_params();
+    assert_eq!(sp.files().len(), 1);
+    let f = sp.files().get(0).unwrap();
+    assert_eq!(f.filename().to_str().unwrap(), "receipt.png");
+    assert_eq!(f.mime_type().to_str().unwrap(), "image/png");
+    assert!(f.has_url_expr(), "ShareFile.url_expr should bind $event.src");
+}

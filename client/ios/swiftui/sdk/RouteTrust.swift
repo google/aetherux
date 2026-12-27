@@ -497,7 +497,8 @@ public final class UserActivation: @unchecked Sendable {
 
   /// Action triggers that come from the user's own input.
   public static let gestureTriggers: Set<String> = [
-    "onTap", "onPress", "onClick", "onDoubleTap", "onLongPress", "onContextMenu", "onSubmit",
+    "onTap", "onPress", "onClick", "onDoubleTap", "onLongPress", "onImageLongPress",
+    "onContextMenu", "onSubmit",
     "onKeyDown", "onKeyUp", "onChange", "onInput",
   ]
 

@@ -1968,6 +1968,7 @@ fn lower_share_call(args: &[CallArg], ctx: &ExprLowerContext) -> String {
             1 => "url",
             2 => "text",
             3 => "dialogTitle",
+            4 => "files",
             _ => "",
         });
         if !key.is_empty() {

@@ -262,6 +262,7 @@ const BUILTIN_UPPERCASE_SYMBOLS: &[&str] = &[
     "RawIdentifier",
     "Literal",
     "ActionError",
+    "ShareFile",
     "SemanticTag",
     "ComponentVariant",
     "ComponentSize",

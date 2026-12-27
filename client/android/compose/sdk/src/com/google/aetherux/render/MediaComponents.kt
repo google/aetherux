@@ -63,6 +63,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.AbsoluteAlignment
@@ -1328,6 +1329,50 @@ internal fun ComponentRegistry.registerMediaComponents() {
     // `embed_params`, handed to the embedded document once it loads (see [EmbedParamsDelivery]).
     val paramsScript = embedParamsScript(node.embedParams(vp))
     val paramsDelivery = remember { EmbedParamsDelivery() }
+    val scope = rememberCoroutineScope()
+    val namespace = LocalActiveNamespace.current
+    val androidContext = LocalContext.current
+    val onStateChanged = LocalOnStateStoreChanged.current
+    val htmlNodeId = node.id(vp)
+    val hasImageLongPress =
+      node.findProtoAction(vp, "onImageLongPress", viewportState = context.viewportState) != null
+    val currentHtml by rememberUpdatedState(html)
+    val currentHasImageLongPress by rememberUpdatedState(hasImageLongPress)
+    val currentOnImageLongPress by
+      rememberUpdatedState<(HtmlImageHit) -> Unit> { hit ->
+        val liveVp = context.viewportState.getRawHandleOrZero()
+        val liveNode =
+          if (liveVp != 0L && htmlNodeId.isNotEmpty()) {
+            upbFindById(liveVp, htmlNodeId).takeIf { it.isValid } ?: node
+          } else {
+            node
+          }
+        val action =
+          liveNode.findProtoAction(
+            liveVp.takeIf { it != 0L } ?: vp,
+            "onImageLongPress",
+            viewportState = context.viewportState,
+          )
+        if (action != null) {
+          val event = InteractionEvent.of("src" to hit.src, "alt" to hit.alt)
+          scope.launch {
+            handleProtoAction(
+              action = action,
+              stateStore = context.stateStore,
+              viewportState = context.viewportState,
+              scope = scope,
+              navigationListener = context.navigationListener,
+              layoutCache = context.layoutCache,
+              namespace = namespace,
+              context = androidContext,
+              onStateChanged = onStateChanged,
+              actionKey = "$htmlNodeId:onImageLongPress",
+              userInitiated = true,
+              event = event,
+            )
+          }
+        }
+      }
     // Creating a WebView is expensive, so it waits a frame to keep it out of the frame that
     // first shows the screen; the empty box holds its space meanwhile.
     if (!rememberReadyAfterFirstFrame(node.id)) {
@@ -1346,9 +1391,22 @@ internal fun ComponentRegistry.registerMediaComponents() {
             webViewClient = paramsDelivery.client
             settings.javaScriptEnabled = sandbox == null || sandbox.contains("allow-scripts")
             settings.domStorageEnabled = sandbox == null || sandbox.contains("allow-same-origin")
+            setOnLongClickListener { view ->
+              if (!currentHasImageLongPress) return@setOnLongClickListener false
+              val wv = view as? WebView ?: return@setOnLongClickListener false
+              val hitResult = wv.hitTestResult
+              val hit =
+                resolveHtmlImageLongPressHit(
+                  hitType = hitResult.type,
+                  hitExtra = hitResult.extra,
+                  htmlSource = currentHtml,
+                ) ?: return@setOnLongClickListener false
+              currentOnImageLongPress(hit)
+              true
+            }
             if (wrappedHtml.isNotEmpty()) {
               paramsDelivery.beginLoad()
-              loadDataWithBaseURL("http://localhost:8080/", wrappedHtml, "text/html", "utf-8", null)
+              loadDataWithBaseURL(HTML_SRCDOC_BASE_URL, wrappedHtml, "text/html", "utf-8", null)
             } else if (srcUrl.isNotEmpty()) {
               paramsDelivery.beginLoad()
               loadUrl(srcUrl)
@@ -3331,6 +3389,101 @@ internal class EmbedParamsDelivery {
     delivered = s
     view.evaluateJavascript(s, null)
   }
+}
+
+internal const val HTML_SRCDOC_BASE_URL = "http://localhost:8080/"
+
+internal data class HtmlImageHit(val src: String, val alt: String)
+
+private val HTML_IMG_TAG_REGEX =
+  Regex("""<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)/?>""", RegexOption.IGNORE_CASE)
+private val HTML_IMG_ATTR_REGEX =
+  Regex("""([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
+private val HTML_IMG_SCHEME_REGEX = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
+
+internal fun isSafeHtmlImageUrl(raw: String): Boolean {
+  val trimmed = raw.trim()
+  if (trimmed.isEmpty()) return false
+  if (trimmed.any { it.code < 0x20 || it.code == 0x7f }) return false
+  if (trimmed.startsWith("//") || trimmed.startsWith("/") || trimmed.startsWith("./") || trimmed.startsWith("../")) {
+    return true
+  }
+  val scheme = HTML_IMG_SCHEME_REGEX.find(trimmed)?.groupValues?.get(1)?.lowercase() ?: return true
+  return when (scheme) {
+    "http", "https", "blob" -> true
+    "data" -> trimmed.startsWith("data:image/", ignoreCase = true)
+    else -> false
+  }
+}
+
+private fun decodeBasicHtmlEntities(value: String): String {
+  if (!value.contains('&')) return value
+  return value
+    .replace("&quot;", "\"")
+    .replace("&#39;", "'")
+    .replace("&apos;", "'")
+    .replace("&lt;", "<")
+    .replace("&gt;", ">")
+    .replace("&amp;", "&")
+}
+
+internal fun resolveHtmlImageLongPressHit(
+  hitType: Int,
+  hitExtra: String?,
+  htmlSource: String,
+  baseUrl: String = HTML_SRCDOC_BASE_URL,
+): HtmlImageHit? {
+  if (
+    hitType != WebView.HitTestResult.IMAGE_TYPE &&
+      hitType != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+  ) {
+    return null
+  }
+  val rawExtra = hitExtra?.trim().orEmpty()
+  if (!isSafeHtmlImageUrl(rawExtra)) return null
+
+  val normalizedBase = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+  val relativeFromBase =
+    if (rawExtra.startsWith(normalizedBase, ignoreCase = true)) {
+      "/" + rawExtra.substring(normalizedBase.length)
+    } else {
+      null
+    }
+
+  if (htmlSource.isNotEmpty()) {
+    for (match in HTML_IMG_TAG_REGEX.findAll(htmlSource)) {
+      val attrBlock = match.groupValues[1]
+      var tagSrc = ""
+      var tagAlt = ""
+      for (attr in HTML_IMG_ATTR_REGEX.findAll(attrBlock)) {
+        val name = attr.groupValues[1].lowercase()
+        val rawVal =
+          attr.groupValues[2].ifEmpty {
+            attr.groupValues[3].ifEmpty { attr.groupValues[4] }
+          }
+        val decoded = decodeBasicHtmlEntities(rawVal).trim()
+        when (name) {
+          "src" -> tagSrc = decoded
+          "alt" -> tagAlt = decoded
+        }
+      }
+      if (tagSrc.isEmpty()) continue
+      if (tagSrc == rawExtra) {
+        return HtmlImageHit(src = tagSrc, alt = tagAlt)
+      }
+      if (
+        relativeFromBase != null &&
+          (tagSrc == relativeFromBase ||
+            tagSrc == relativeFromBase.removePrefix("/") ||
+            tagSrc.removePrefix("./") == relativeFromBase.removePrefix("/"))
+      ) {
+        if (isSafeHtmlImageUrl(tagSrc)) {
+          return HtmlImageHit(src = tagSrc, alt = tagAlt)
+        }
+      }
+    }
+  }
+  return HtmlImageHit(src = rawExtra, alt = "")
 }
 
 internal fun wrapSrcDocHtml(html: String): String {

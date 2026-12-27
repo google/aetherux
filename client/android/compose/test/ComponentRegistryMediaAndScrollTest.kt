@@ -1211,4 +1211,56 @@ class ComponentRegistryMediaAndScrollTest : ComponentRegistryTestBase() {
     assertThat(store.getState("hit_id")).isEqualTo("A")
     assertThat(store.getState("hit_kind")).isEqualTo("node")
   }
+
+  @Test
+  fun resolveHtmlImageLongPressHitExtractsRelativeSrcAltAndBlocksUnsafeSchemes() {
+    val html =
+      """<p>Hi</p><img src="/api/gmail/attachment?id=42&amp;fmt=png" alt="Receipt &amp; Total" />"""
+    // WebView resolves relative srcdoc URLs against HTML_SRCDOC_BASE_URL; recover original path + alt.
+    val hit =
+      com.google.aetherux.render.resolveHtmlImageLongPressHit(
+        hitType = android.webkit.WebView.HitTestResult.IMAGE_TYPE,
+        hitExtra = "http://localhost:8080/api/gmail/attachment?id=42&fmt=png",
+        htmlSource = html,
+      )
+    assertThat(hit).isNotNull()
+    assertThat(hit!!.src).isEqualTo("/api/gmail/attachment?id=42&fmt=png")
+    assertThat(hit.alt).isEqualTo("Receipt & Total")
+
+    // Linked image (`SRC_IMAGE_ANCHOR_TYPE`) also resolves.
+    val anchorHit =
+      com.google.aetherux.render.resolveHtmlImageLongPressHit(
+        hitType = android.webkit.WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
+        hitExtra = "https://cdn.example/photo.png",
+        htmlSource = """<a href="https://example.com"><img src="https://cdn.example/photo.png" alt="Photo" /></a>""",
+      )
+    assertThat(anchorHit).isEqualTo(com.google.aetherux.render.HtmlImageHit("https://cdn.example/photo.png", "Photo"))
+
+    // `./` relative paths and `>` inside quoted `alt` attributes resolve cleanly.
+    val dotRelHit =
+      com.google.aetherux.render.resolveHtmlImageLongPressHit(
+        hitType = android.webkit.WebView.HitTestResult.IMAGE_TYPE,
+        hitExtra = "http://localhost:8080/api/img.png",
+        htmlSource = """<img src="./api/img.png" alt="a > b" />""",
+      )
+    assertThat(dotRelHit).isEqualTo(com.google.aetherux.render.HtmlImageHit("./api/img.png", "a > b"))
+
+    // Non-image hits return null so text selection / links remain unaffected.
+    assertThat(
+        com.google.aetherux.render.resolveHtmlImageLongPressHit(
+          hitType = android.webkit.WebView.HitTestResult.SRC_ANCHOR_TYPE,
+          hitExtra = "https://cdn.example/photo.png",
+          htmlSource = html,
+        )
+      )
+      .isNull()
+
+    // Unsafe schemes are blocked; data:image/ is allowed.
+    assertThat(com.google.aetherux.render.isSafeHtmlImageUrl("javascript:alert(1)")).isFalse()
+    assertThat(com.google.aetherux.render.isSafeHtmlImageUrl("file:///etc/passwd")).isFalse()
+    assertThat(com.google.aetherux.render.isSafeHtmlImageUrl("data:text/html,<h1>x</h1>")).isFalse()
+    assertThat(com.google.aetherux.render.isSafeHtmlImageUrl("data:image/png;base64,AAAA")).isTrue()
+    assertThat(com.google.aetherux.render.UserActivation.GESTURE_TRIGGERS)
+      .contains("onImageLongPress")
+  }
 }

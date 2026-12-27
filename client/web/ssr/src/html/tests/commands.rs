@@ -819,3 +819,44 @@ fn test_input_and_change_handlers_get_their_own_attributes() {
     assert_eq!(tag.matches(&format!(" {ATTR_INPUT}=\"")).count(), 1, "{tag}");
     assert_eq!(tag.matches(&format!(" {ATTR_CHANGE}=\"")).count(), 1, "{tag}");
 }
+
+#[test]
+fn test_html_image_long_press_emits_attr_and_requires_iframe_plugin() {
+    let frozen = crate::FrozenAtomicRegistry::new(crate::css::CompilationMode::Development);
+    let mut screen = layout_rust_proto::UIScreen::new();
+    let mut root = layout_rust_proto::UINode::new();
+    root.set_id("root");
+    root.set_type(layout_rust_proto::NodeType::Stack);
+    let mut html_node = layout_rust_proto::UINode::new();
+    html_node.set_id("mail_html");
+    html_node.set_type(layout_rust_proto::NodeType::Html);
+    html_node.set_html_source("<img src=\"/api/img.png\" alt=\"Photo\" />");
+    let mut act = layout_rust_proto::Action::new();
+    act.set_trigger(TRIGGER_IMAGE_LONG_PRESS);
+    act.commands_mut().push(set_state_test_command("picked", "yes"));
+    html_node.actions_mut().push(act);
+    root.children_mut().push(html_node);
+    screen.set_root(root);
+
+    let art = transcode_upb_screen_direct(
+        &screen,
+        "/mail",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        true,
+        &frozen,
+    )
+    .unwrap();
+    let html = &art.shell_root_html;
+    let id_at = html.find("id=\"mail_html\"").unwrap_or_else(|| panic!("missing iframe: {html}"));
+    let start = html[..id_at].rfind('<').unwrap();
+    let end = id_at + html[id_at..].find('>').unwrap();
+    let tag = &html[start..=end];
+    assert!(
+        tag.contains(&format!(" {ATTR_IMAGE_LONG_PRESS}=\"")),
+        "expected {ATTR_IMAGE_LONG_PRESS} on iframe tag: {tag}"
+    );
+    assert!(art.required_plugins.contains("iframe"), "expected iframe plugin required");
+    assert!(art.has_feature("iframe"), "expected iframe feature bit set");
+}
