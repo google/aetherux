@@ -378,13 +378,11 @@ pub unsafe extern "system" fn upb_tree_find_by_id(
     viewport_handle: jlong,
     id: jni::objects::JString<'_>,
 ) -> jlong {
-    let Ok(id) = env.get_string(&id) else {
+    let id_str = crate::jni_bridge::jstring_to_rust_string(&mut env, id);
+    if id_str.is_empty() {
         return INVALID_NODE_HANDLE;
-    };
-    let Ok(id_str) = id.to_str() else {
-        return INVALID_NODE_HANDLE;
-    };
-    with_tree(viewport_handle, |t| t.find_by_id(id_str)).unwrap_or(INVALID_NODE_HANDLE)
+    }
+    with_tree(viewport_handle, |t| t.find_by_id(&id_str)).unwrap_or(INVALID_NODE_HANDLE)
 }
 
 /// Serializes one arena node -- without its children -- to `UINode` proto
@@ -582,19 +580,29 @@ pub const TOPOLOGY_NONEMPTY_BIT: jni::sys::jint = 1 << 30;
 /// changed; unknown ones read as 7) and forgets them. Returns the number written, 0 on failure
 /// (the caller then treats every handle as all-phase). Plain native: it takes arrays.
 #[no_mangle]
-pub unsafe extern "system" fn upb_viewport_take_dirty_phases(
-    env: JNIEnv<'_>,
-    _class: jni::objects::JClass<'_>,
+pub unsafe extern "system" fn upb_viewport_take_dirty_phases<'local>(
+    mut env: JNIEnv<'local>,
+    _class: jni::objects::JClass<'local>,
     viewport_handle: jlong,
-    handles: jni::objects::JLongArray<'_>,
-    out_phases: jni::objects::JByteArray<'_>,
+    handles: jni::objects::JLongArray<'local>,
+    out_phases: jni::objects::JByteArray<'local>,
 ) -> jint {
-    let Ok(n) = env.get_array_length(&handles) else { return 0 };
-    if env.get_array_length(&out_phases).unwrap_or(-1) < n {
+    let Some(n) =
+        crate::jni_bridge::jarray_len_nonneg(&mut env, &handles, "get_array_length(handles)")
+    else {
+        return 0;
+    };
+    let Some(out_len) =
+        crate::jni_bridge::jarray_len_nonneg(&mut env, &out_phases, "get_array_length(out_phases)")
+    else {
+        return 0;
+    };
+    if out_len < n || n == 0 {
         return 0;
     }
     let mut input = vec![0i64; n as usize];
-    if env.get_long_array_region(&handles, 0, &mut input).is_err() {
+    if let Err(e) = env.get_long_array_region(&handles, 0, &mut input) {
+        crate::jni_bridge::report_jni_failure(&mut env, "get_long_array_region(handles)", &e);
         return 0;
     }
     let Some(phases) =
@@ -603,7 +611,8 @@ pub unsafe extern "system" fn upb_viewport_take_dirty_phases(
         return 0;
     };
     let bytes: Vec<i8> = phases.into_iter().map(|p| p as i8).collect();
-    if env.set_byte_array_region(&out_phases, 0, &bytes).is_err() {
+    if let Err(e) = env.set_byte_array_region(&out_phases, 0, &bytes) {
+        crate::jni_bridge::report_jni_failure(&mut env, "set_byte_array_region(out_phases)", &e);
         return 0;
     }
     n
@@ -614,22 +623,35 @@ pub unsafe extern "system" fn upb_viewport_take_dirty_phases(
 /// number of entries written (0 on failure). The arrays belong to the caller.
 /// Plain native: it walks whole item subtrees.
 #[no_mangle]
-pub unsafe extern "system" fn upb_tree_item_topologies(
-    env: JNIEnv<'_>,
-    _class: jni::objects::JClass<'_>,
+pub unsafe extern "system" fn upb_tree_item_topologies<'local>(
+    mut env: JNIEnv<'local>,
+    _class: jni::objects::JClass<'local>,
     viewport_handle: jlong,
-    handles: jni::objects::JLongArray<'_>,
-    out_hashes: jni::objects::JLongArray<'_>,
-    out_counts: jni::objects::JIntArray<'_>,
+    handles: jni::objects::JLongArray<'local>,
+    out_hashes: jni::objects::JLongArray<'local>,
+    out_counts: jni::objects::JIntArray<'local>,
 ) -> jni::sys::jint {
-    let Ok(n) = env.get_array_length(&handles) else { return 0 };
-    let hashes_len = env.get_array_length(&out_hashes).unwrap_or(-1);
-    let counts_len = env.get_array_length(&out_counts).unwrap_or(-1);
-    if hashes_len < n || counts_len < n {
+    let Some(n) =
+        crate::jni_bridge::jarray_len_nonneg(&mut env, &handles, "get_array_length(handles)")
+    else {
+        return 0;
+    };
+    let Some(hashes_len) =
+        crate::jni_bridge::jarray_len_nonneg(&mut env, &out_hashes, "get_array_length(out_hashes)")
+    else {
+        return 0;
+    };
+    let Some(counts_len) =
+        crate::jni_bridge::jarray_len_nonneg(&mut env, &out_counts, "get_array_length(out_counts)")
+    else {
+        return 0;
+    };
+    if hashes_len < n || counts_len < n || n == 0 {
         return 0;
     }
     let mut input = vec![0i64; n as usize];
-    if env.get_long_array_region(&handles, 0, &mut input).is_err() {
+    if let Err(e) = env.get_long_array_region(&handles, 0, &mut input) {
+        crate::jni_bridge::report_jni_failure(&mut env, "get_long_array_region(handles)", &e);
         return 0;
     }
     let Some((hashes, counts)) = with_tree(viewport_handle, |t| {
@@ -645,9 +667,12 @@ pub unsafe extern "system" fn upb_tree_item_topologies(
     }) else {
         return 0;
     };
-    if env.set_long_array_region(&out_hashes, 0, &hashes).is_err()
-        || env.set_int_array_region(&out_counts, 0, &counts).is_err()
-    {
+    if let Err(e) = env.set_long_array_region(&out_hashes, 0, &hashes) {
+        crate::jni_bridge::report_jni_failure(&mut env, "set_long_array_region(out_hashes)", &e);
+        return 0;
+    }
+    if let Err(e) = env.set_int_array_region(&out_counts, 0, &counts) {
+        crate::jni_bridge::report_jni_failure(&mut env, "set_int_array_region(out_counts)", &e);
         return 0;
     }
     n
@@ -660,7 +685,7 @@ pub unsafe extern "system" fn upb_tree_item_topologies(
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "system" fn upb_tree_plan_lazy_scroll(
-    env: JNIEnv<'_>,
+    mut env: JNIEnv<'_>,
     _class: jni::objects::JClass<'_>,
     viewport_handle: jlong,
     scroll_view: jlong,
@@ -681,12 +706,7 @@ pub unsafe extern "system" fn upb_tree_plan_lazy_scroll(
     }) else {
         return std::ptr::null_mut();
     };
-    let Ok(len) = jni::sys::jsize::try_from(packed.len()) else { return std::ptr::null_mut() };
-    let Ok(arr) = env.new_long_array(len) else { return std::ptr::null_mut() };
-    if env.set_long_array_region(&arr, 0, &packed).is_err() {
-        return std::ptr::null_mut();
-    }
-    arr.into_raw()
+    crate::jni_bridge::handles_to_jlongarray(&mut env, &packed)
 }
 
 /// Encodes a slice of bytes into a `jbyteArray`, or null if empty or on JNI failure.

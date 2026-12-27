@@ -454,4 +454,65 @@ class StateStoreTest {
       assertThat(store.getState("sys.experiments.new_header")).isEqualTo("true")
     }
   }
+
+  /**
+   * Regression test ensuring null/mismatched-array arguments to FastText, FlatScene, and UpbTree
+   * JNI entry points never leave a pending Java exception on the thread before subsequent JNI calls.
+   */
+  @Test
+  fun testNullAndShortJniBuffersLeaveNoPendingException() {
+    val takePhases =
+      UpbTreeBridge::class.java.getDeclaredMethod(
+        "nativeTakeDirtyPhases",
+        Long::class.javaPrimitiveType,
+        LongArray::class.java,
+        ByteArray::class.java,
+      )
+    val itemTopos =
+      UpbTreeBridge::class.java.getDeclaredMethod(
+        "nativeTreeItemTopologies",
+        Long::class.javaPrimitiveType,
+        LongArray::class.java,
+        LongArray::class.java,
+        IntArray::class.java,
+      )
+    val measureHeights =
+      FlatSceneBridge::class.java.getDeclaredMethod(
+        "nativeMeasureEagerRowHeights",
+        Long::class.javaPrimitiveType,
+        LongArray::class.java,
+        Int::class.javaPrimitiveType,
+        Int::class.javaPrimitiveType,
+        Int::class.javaPrimitiveType,
+        Float::class.javaPrimitiveType,
+        Float::class.javaPrimitiveType,
+        Boolean::class.javaPrimitiveType,
+        Boolean::class.javaPrimitiveType,
+        Boolean::class.javaPrimitiveType,
+        IntArray::class.java,
+      )
+    val setFallback =
+      UpbTreeBridge::class.java.getDeclaredMethod(
+        "nativeSetFastTextFontFallback",
+        Boolean::class.javaPrimitiveType,
+        String::class.java,
+      )
+
+    assertThat(takePhases.invoke(null, 0L, longArrayOf(1L), null)).isEqualTo(0)
+    assertThat(takePhases.invoke(null, 0L, null, ByteArray(1))).isEqualTo(0)
+    assertThat(itemTopos.invoke(null, 0L, longArrayOf(1L), null, null)).isEqualTo(0)
+    assertThat(itemTopos.invoke(null, 0L, null, LongArray(1), IntArray(1))).isEqualTo(0)
+    assertThat(
+        measureHeights.invoke(null, 0L, null, 0, 1, 100, 1f, 1f, false, false, false, IntArray(1))
+      )
+      .isEqualTo(0)
+    assertThat(setFallback.invoke(null, false, null)).isEqualTo(false)
+    assertThat(UpbTreeBridge.nativeTreeFindById(0L, "")).isEqualTo(-1L)
+
+    // Subsequent JNI calls on the same thread must succeed without CheckJNI/pending-exception errors.
+    StateStore().use { store ->
+      store.setState("after_null_jni", "ok")
+      assertThat(store.getState("after_null_jni")).isEqualTo("ok")
+    }
+  }
 }

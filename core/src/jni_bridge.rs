@@ -372,7 +372,13 @@ pub(crate) fn destroy_viewport_for_test(handle: jlong) {
 // =============================================================================
 
 pub(crate) fn rust_str_to_jstring(env: &mut JNIEnv, s: &str) -> jstring {
-    env.new_string(s).map(|js| js.into_raw()).unwrap_or(std::ptr::null_mut())
+    match env.new_string(s) {
+        Ok(js) => js.into_raw(),
+        Err(e) => {
+            report_jni_failure(env, "new_string", &e);
+            std::ptr::null_mut()
+        }
+    }
 }
 
 // =============================================================================
@@ -415,6 +421,28 @@ pub(crate) fn clear_pending_exception(env: &mut JNIEnv) {
 pub(crate) fn report_jni_failure(env: &mut JNIEnv, what: &str, err: &jni::errors::Error) {
     log_error!("Aether JNI: {} failed: {}", what, err);
     clear_pending_exception(env);
+}
+
+/// Returns the non-negative element count of `array`, or `None` if null or if
+/// `GetArrayLength` failed (reporting and clearing any pending JNI exception).
+pub(crate) fn jarray_len_nonneg<'local, A>(
+    env: &mut JNIEnv<'local>,
+    array: &A,
+    what: &str,
+) -> Option<i32>
+where
+    A: jni::objects::AsJArrayRaw<'local> + std::ops::Deref<Target = JObject<'local>>,
+{
+    if array.is_null() {
+        return None;
+    }
+    match env.get_array_length(array) {
+        Ok(len) => Some(len.max(0)),
+        Err(e) => {
+            report_jni_failure(env, what, &e);
+            None
+        }
+    }
 }
 
 /// Throws a Java exception, clearing any pending one first.

@@ -15,6 +15,10 @@
 //! FastText and FlatScene JNI entry points over the arena-backed render tree.
 
 use super::*;
+use crate::jni_bridge::{
+    bytes_to_jbytearray, jarray_len_nonneg, jstring_to_rust_string, report_jni_failure,
+    rust_str_to_jstring,
+};
 
 /// FastText's bidi level of each UTF-16 unit of `text` in a layout of direction `rtl`, for the
 /// device parity test's comparison with the platform's ICU bidi. Null on failure.
@@ -28,15 +32,15 @@ pub unsafe extern "system" fn upb_fast_text_bidi_levels<'local>(
     if text.as_raw().is_null() {
         return std::ptr::null_mut();
     }
-    let text: String = env.get_string(&text).map(Into::into).unwrap_or_default();
+    let text = jstring_to_rust_string(&mut env, text);
+    if text.is_empty() {
+        return bytes_to_jbytearray(&mut env, &[]);
+    }
     let run = std::panic::AssertUnwindSafe(|| crate::fast_text::bidi_levels_utf16(&text, rtl != 0));
     let Ok(levels) = std::panic::catch_unwind(run) else {
         return std::ptr::null_mut();
     };
-    match env.byte_array_from_slice(&levels) {
-        Ok(arr) => arr.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
+    bytes_to_jbytearray(&mut env, &levels)
 }
 
 /// Mirrors `PerfFlags.fastTextFontFallback` and the default locale list (comma separated
@@ -50,11 +54,7 @@ pub unsafe extern "system" fn upb_set_fast_text_font_fallback<'local>(
     enabled: jboolean,
     locale_tags: jni::objects::JString<'local>,
 ) -> jboolean {
-    let tags: String = if locale_tags.as_raw().is_null() {
-        String::new()
-    } else {
-        env.get_string(&locale_tags).map(Into::into).unwrap_or_default()
-    };
+    let tags = jstring_to_rust_string(&mut env, locale_tags);
     let run = std::panic::AssertUnwindSafe(|| {
         crate::fast_text::set_default_locale(&tags);
         let installed = enabled != 0 && crate::fast_text::install_platform_font_fallback_resolver();
@@ -86,7 +86,7 @@ pub unsafe extern "system" fn upb_set_fast_text_glyph_advance_mode<'local>(
 /// fallback face).
 #[no_mangle]
 pub unsafe extern "system" fn upb_fast_text_font_file<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: jni::objects::JClass<'local>,
     font_id: jint,
 ) -> jni::sys::jstring {
@@ -95,10 +95,7 @@ pub unsafe extern "system" fn upb_fast_text_font_file<'local>(
     else {
         return std::ptr::null_mut();
     };
-    match env.new_string(format!("{ttc_index}\t{weight}\t{}\t{path}", u8::from(italic))) {
-        Ok(jstr) => jstr.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
+    rust_str_to_jstring(&mut env, &format!("{ttc_index}\t{weight}\t{}\t{path}", u8::from(italic)))
 }
 
 #[no_mangle]
@@ -112,13 +109,10 @@ pub unsafe extern "system" fn upb_register_fast_text_font<'local>(
     italic: jboolean,
     is_fallback: jboolean,
 ) -> jint {
-    if path.as_raw().is_null() {
+    let path_str = jstring_to_rust_string(&mut env, path);
+    if path_str.is_empty() {
         return -1;
     }
-    let Ok(rust_str) = env.get_string(&path) else {
-        return -1;
-    };
-    let path_str: String = rust_str.into();
     let run = std::panic::AssertUnwindSafe(|| {
         crate::fast_text::register_font(
             &path_str,
@@ -210,7 +204,7 @@ critical_nav!(
 
 #[no_mangle]
 pub unsafe extern "system" fn upb_fetch_fast_text_glyphs<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: jni::objects::JClass<'local>,
     viewport_handle: jlong,
     handle: jlong,
@@ -218,15 +212,22 @@ pub unsafe extern "system" fn upb_fetch_fast_text_glyphs<'local>(
     out_glyphs: jni::objects::JIntArray<'local>,
     out_positions: jni::objects::JFloatArray<'local>,
 ) -> jint {
-    if out_runs.as_raw().is_null()
-        || out_glyphs.as_raw().is_null()
-        || out_positions.as_raw().is_null()
-    {
+    let Some(runs_cap) = jarray_len_nonneg(&mut env, &out_runs, "get_array_length(out_runs)")
+    else {
         return -1;
-    }
-    let runs_cap = env.get_array_length(&out_runs).unwrap_or(0).max(0) as usize;
-    let glyphs_cap = env.get_array_length(&out_glyphs).unwrap_or(0).max(0) as usize;
-    let pos_cap = env.get_array_length(&out_positions).unwrap_or(0).max(0) as usize;
+    };
+    let Some(glyphs_cap) = jarray_len_nonneg(&mut env, &out_glyphs, "get_array_length(out_glyphs)")
+    else {
+        return -1;
+    };
+    let Some(pos_cap) =
+        jarray_len_nonneg(&mut env, &out_positions, "get_array_length(out_positions)")
+    else {
+        return -1;
+    };
+    let runs_cap = runs_cap as usize;
+    let glyphs_cap = glyphs_cap as usize;
+    let pos_cap = pos_cap as usize;
     let res = crate::fast_text::with_cached_node_fast_text_glyphs(
         viewport_handle,
         handle,
@@ -262,15 +263,18 @@ pub unsafe extern "system" fn upb_fetch_fast_text_glyphs<'local>(
                     run_slice[base + 8] = r.end_x_bits;
                     run_slice[base + 9] = r.baseline_y_bits;
                 }
-                if env.set_int_array_region(&out_runs, 0, run_slice).is_err() {
+                if let Err(e) = env.set_int_array_region(&out_runs, 0, run_slice) {
+                    report_jni_failure(&mut env, "set_int_array_region(out_runs)", &e);
                     return -1;
                 }
             }
             if glyph_count > 0 {
-                if env.set_int_array_region(&out_glyphs, 0, glyphs).is_err() {
+                if let Err(e) = env.set_int_array_region(&out_glyphs, 0, glyphs) {
+                    report_jni_failure(&mut env, "set_int_array_region(out_glyphs)", &e);
                     return -1;
                 }
-                if env.set_float_array_region(&out_positions, 0, positions).is_err() {
+                if let Err(e) = env.set_float_array_region(&out_positions, 0, positions) {
+                    report_jni_failure(&mut env, "set_float_array_region(out_positions)", &e);
                     return -1;
                 }
             }
@@ -376,7 +380,7 @@ pub unsafe extern "system" fn upb_build_flat_scene<'local>(
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "system" fn upb_build_and_diff_flat_scene<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: jni::objects::JClass<'local>,
     viewport_handle: jlong,
     item: jlong,
@@ -421,7 +425,9 @@ pub unsafe extern "system" fn upb_build_and_diff_flat_scene<'local>(
             };
             let meta = flat_scene_pack_meta(&scene, diff_mask, strings_mask);
             if !out_meta.as_raw().is_null() {
-                let _ = env.set_long_array_region(&out_meta, 0, &meta);
+                if let Err(e) = env.set_long_array_region(&out_meta, 0, &meta) {
+                    report_jni_failure(&mut env, "set_long_array_region(out_meta)", &e);
+                }
             }
             let new_ptr = Box::into_raw(Box::new(scene)) as jlong;
             if prev_ptr != 0 && prev_ptr != new_ptr {
@@ -441,7 +447,7 @@ pub unsafe extern "system" fn upb_build_and_diff_flat_scene<'local>(
 /// a11y_ints_len | (tree_revision << 32)]` into `out_meta`, and returns `diff_mask`.
 #[no_mangle]
 pub unsafe extern "system" fn upb_diff_and_swap_flat_scene<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: jni::objects::JClass<'local>,
     prev_ptr: jlong,
     new_ptr: jlong,
@@ -459,7 +465,9 @@ pub unsafe extern "system" fn upb_diff_and_swap_flat_scene<'local>(
     };
     let meta = flat_scene_pack_meta(next, diff_mask, strings_mask);
     if !out_meta.as_raw().is_null() {
-        let _ = env.set_long_array_region(&out_meta, 0, &meta);
+        if let Err(e) = env.set_long_array_region(&out_meta, 0, &meta) {
+            report_jni_failure(&mut env, "set_long_array_region(out_meta)", &e);
+        }
     }
     if prev_ptr != 0 && prev_ptr != new_ptr {
         drop(unsafe { Box::from_raw(prev_ptr as *mut SceneArc) });
@@ -482,7 +490,9 @@ fn prefetch_flat_scenes_impl<'local>(
     native_text_parity: jboolean,
     mut urls_out: Option<&mut Vec<std::sync::Arc<str>>>,
 ) -> jint {
-    let len = env.get_array_length(item_handles).unwrap_or(0).max(0);
+    let Some(len) = jarray_len_nonneg(env, item_handles, "get_array_length(item_handles)") else {
+        return 0;
+    };
     let from = from.clamp(0, len);
     let to = to.clamp(from, len);
     if from == to {
@@ -631,7 +641,7 @@ pub unsafe extern "system" fn upb_prefetch_flat_scenes_with_urls<'local>(
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "system" fn upb_measure_eager_row_heights<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: jni::objects::JClass<'local>,
     viewport_handle: jlong,
     item_handles: jni::objects::JLongArray<'local>,
@@ -645,8 +655,15 @@ pub unsafe extern "system" fn upb_measure_eager_row_heights<'local>(
     native_text_parity: jboolean,
     out_heights_px: jni::objects::JIntArray<'local>,
 ) -> jint {
-    let len = env.get_array_length(&item_handles).unwrap_or(0).max(0);
-    let out_len = env.get_array_length(&out_heights_px).unwrap_or(0).max(0);
+    let Some(len) = jarray_len_nonneg(&mut env, &item_handles, "get_array_length(item_handles)")
+    else {
+        return 0;
+    };
+    let Some(out_len) =
+        jarray_len_nonneg(&mut env, &out_heights_px, "get_array_length(out_heights_px)")
+    else {
+        return 0;
+    };
     let from = from.clamp(0, len);
     let to = to.clamp(from, len).min(from.saturating_add(out_len));
     if from == to {
@@ -793,23 +810,26 @@ critical_nav!(
 /// JNI failure.
 #[no_mangle]
 pub unsafe extern "system" fn upb_flat_scene_copy_ints<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: jni::objects::JClass<'local>,
     ptr: jlong,
     kind: jint,
     out: jni::objects::JIntArray<'local>,
 ) -> jint {
-    if out.as_raw().is_null() {
+    let Some(cap) = jarray_len_nonneg(&mut env, &out, "get_array_length(out ints)") else {
         return -1;
-    }
+    };
     let Some(scene) = (unsafe { flat_scene_ref(ptr) }) else { return -1 };
     let Some(ints) = flat_scene_ints(scene, kind) else { return -1 };
     let Ok(len) = jint::try_from(ints.len()) else { return -1 };
-    if env.get_array_length(&out).unwrap_or(-1) < len {
+    if cap < len {
         return -2;
     }
-    if len > 0 && env.set_int_array_region(&out, 0, &ints).is_err() {
-        return -1;
+    if len > 0 {
+        if let Err(e) = env.set_int_array_region(&out, 0, &ints) {
+            report_jni_failure(&mut env, "set_int_array_region(out ints)", &e);
+            return -1;
+        }
     }
     len
 }
@@ -818,22 +838,25 @@ pub unsafe extern "system" fn upb_flat_scene_copy_ints<'local>(
 /// [`upb_flat_scene_copy_ints`].
 #[no_mangle]
 pub unsafe extern "system" fn upb_flat_scene_copy_floats<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: jni::objects::JClass<'local>,
     ptr: jlong,
     out: jni::objects::JFloatArray<'local>,
 ) -> jint {
-    if out.as_raw().is_null() {
+    let Some(cap) = jarray_len_nonneg(&mut env, &out, "get_array_length(out floats)") else {
         return -1;
-    }
+    };
     let Some(scene) = (unsafe { flat_scene_ref(ptr) }) else { return -1 };
     let positions = &scene.glyph_positions;
     let Ok(len) = jint::try_from(positions.len()) else { return -1 };
-    if env.get_array_length(&out).unwrap_or(-1) < len {
+    if cap < len {
         return -2;
     }
-    if len > 0 && env.set_float_array_region(&out, 0, positions).is_err() {
-        return -1;
+    if len > 0 {
+        if let Err(e) = env.set_float_array_region(&out, 0, positions) {
+            report_jni_failure(&mut env, "set_float_array_region(out floats)", &e);
+            return -1;
+        }
     }
     len
 }
@@ -841,7 +864,7 @@ pub unsafe extern "system" fn upb_flat_scene_copy_floats<'local>(
 /// Entry `index` of the scene's string table, or null.
 #[no_mangle]
 pub unsafe extern "system" fn upb_flat_scene_string<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: jni::objects::JClass<'local>,
     ptr: jlong,
     index: jint,
@@ -850,10 +873,7 @@ pub unsafe extern "system" fn upb_flat_scene_string<'local>(
     let Some(s) = usize::try_from(index).ok().and_then(|i| scene.strings.get(i)) else {
         return std::ptr::null_mut();
     };
-    match env.new_string(&**s) {
-        Ok(js) => js.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
+    rust_str_to_jstring(&mut env, s)
 }
 
 /// The natives of `com.google.aetherux.render.FlatSceneBridge`.

@@ -1127,6 +1127,9 @@ impl crate::AetherStorageProvider for JniStorageProvider {
                     .map_err(|e| crate::StorageError::Failed { details: e.to_string() })?;
                 Ok(Some(bytes))
             });
+        if result.is_err() {
+            clear_pending_exception(&mut env);
+        }
         result
     }
 
@@ -1178,6 +1181,9 @@ impl crate::AetherStorageProvider for JniStorageProvider {
             }
             Ok(())
         });
+        if result.is_err() {
+            clear_pending_exception(&mut env);
+        }
         result
     }
 
@@ -1218,6 +1224,9 @@ impl crate::AetherStorageProvider for JniStorageProvider {
             }
             Ok(())
         });
+        if result.is_err() {
+            clear_pending_exception(&mut env);
+        }
         result
     }
 
@@ -1255,6 +1264,9 @@ impl crate::AetherStorageProvider for JniStorageProvider {
             }
             Ok(())
         });
+        if result.is_err() {
+            clear_pending_exception(&mut env);
+        }
         result
     }
 }
@@ -1463,6 +1475,9 @@ impl JniLocaleFormatter {
             clear_pending_exception(env);
             Ok(s)
         });
+        if res.is_err() {
+            clear_pending_exception(&mut env);
+        }
         res.unwrap_or_default()
     }
 }
@@ -1513,6 +1528,9 @@ impl crate::AetherLocaleFormatter for JniLocaleFormatter {
             clear_pending_exception(env);
             Ok(s)
         });
+        if res.is_err() {
+            clear_pending_exception(&mut env);
+        }
         res.unwrap_or_else(|_| "en-US".to_string())
     }
 
@@ -1604,6 +1622,9 @@ impl crate::AetherLocaleFormatter for JniLocaleFormatter {
             clear_pending_exception(env);
             Ok(s)
         });
+        if res.is_err() {
+            clear_pending_exception(&mut env);
+        }
         res.unwrap_or_else(|_| {
             aether_common::number_format::format_number_fallback(value, &fallback_opts)
         })
@@ -1678,6 +1699,9 @@ impl crate::AetherLocaleFormatter for JniLocaleFormatter {
             clear_pending_exception(env);
             Ok(s)
         });
+        if res.is_err() {
+            clear_pending_exception(&mut env);
+        }
         res.unwrap_or_default()
     }
 
