@@ -526,6 +526,13 @@ async fn dev_workspace_and_reload_endpoints_return_404_in_production() {
         layout_provider: None,
         push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
     };
+    state.log_buffer.ingest(
+        crate::runtime_logs::IngestLogPayload {
+            message: Some("keep in production".to_string()),
+            ..Default::default()
+        },
+        0,
+    );
     let prod_app = crate::handlers::build_router(state.clone());
 
     for (method, uri, body) in [
@@ -541,6 +548,7 @@ async fn dev_workspace_and_reload_endpoints_return_404_in_production() {
         ("POST", "/_aether/api/dev/cache/clear", None),
         ("POST", "/_aether/api/dev/reload", None),
         ("POST", "/_aether/api/v1/reload", None),
+        ("POST", "/_aether/api/dev/logs/clear", None),
     ] {
         let mut builder = Request::builder().method(method).uri(uri);
         let req = if let Some(json) = body {
@@ -552,15 +560,17 @@ async fn dev_workspace_and_reload_endpoints_return_404_in_production() {
         let res = prod_app.clone().oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::NOT_FOUND, "expected 404 for {method} {uri}");
     }
+    assert_eq!(state.log_buffer.query(None, None, None, None, None, 10).len(), 1);
     assert_eq!(
         std::fs::read_to_string(src_dir.join("index.tsx")).unwrap(),
         "export default () => null;"
     );
 
-    // Development mode continues to allow workspace metadata.
+    // Development mode continues to allow workspace metadata and logs/clear.
     state.mode = "development".to_string();
-    let dev_app = crate::handlers::build_router(state);
+    let dev_app = crate::handlers::build_router(state.clone());
     let res = dev_app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri("/_aether/api/dev/workspace/metadata")
@@ -570,6 +580,19 @@ async fn dev_workspace_and_reload_endpoints_return_404_in_production() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
+
+    let clear_res = dev_app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/_aether/api/dev/logs/clear")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(clear_res.status(), StatusCode::OK);
+    assert!(state.log_buffer.query(None, None, None, None, None, 10).is_empty());
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

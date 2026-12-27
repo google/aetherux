@@ -237,6 +237,9 @@ pub async fn handle_get_client_logs(
 
 /// Clears in-memory log buffer (POST /_aether/api/dev/logs/clear).
 pub async fn handle_clear_client_logs(State(state): State<ServerState>) -> impl IntoResponse {
+    if state.mode != "development" {
+        return (StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
     state.log_buffer.clear();
     aether_log!("🧹 [Logs] Cleared in-memory runtime log buffer");
     (
@@ -246,6 +249,7 @@ pub async fn handle_clear_client_logs(State(state): State<ServerState>) -> impl 
             "message": "Runtime log buffer successfully cleared."
         })),
     )
+        .into_response()
 }
 
 /// Real-time streaming log feed (GET /_aether/api/dev/logs/stream).
