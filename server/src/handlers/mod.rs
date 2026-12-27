@@ -160,7 +160,9 @@ pub fn sanitize_relative_path(raw: &str) -> Option<std::path::PathBuf> {
 }
 
 /// Resolves `root.join(rel)` only if `rel` is non-empty and its canonical path stays within
-/// `root.canonicalize()` and points to a regular file.
+/// `root.canonicalize()` and points to a regular file. Returns `root.join(rel)` so callers
+/// (e.g. `static_cache::get_cached_static_file`) receive the same uncanonicalized key shape
+/// indexed by `init_static_manifest` when `app_root` or `dist_dir` traverses symlinks or `.`.
 pub fn resolve_confined_file(
     root: &std::path::Path,
     rel: &std::path::Path,
@@ -169,9 +171,10 @@ pub fn resolve_confined_file(
         return None;
     }
     let canon_root = root.canonicalize().ok()?;
-    let canon_target = root.join(rel).canonicalize().ok()?;
+    let target = root.join(rel);
+    let canon_target = target.canonicalize().ok()?;
     if canon_target.starts_with(&canon_root) && canon_target.is_file() {
-        Some(canon_target)
+        Some(target)
     } else {
         None
     }
