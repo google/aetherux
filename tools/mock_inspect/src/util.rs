@@ -125,10 +125,14 @@ pub fn detect_canvas_background_rgb(img: &RgbaImage) -> u32 {
 }
 
 pub fn is_inside_rect_dp(x_dp: f32, y_dp: f32, rect: [f32; 4], margin_dp: f32) -> bool {
-    x_dp >= rect[0] - margin_dp
-        && x_dp <= rect[0] + rect[2] + margin_dp
-        && y_dp >= rect[1] - margin_dp
-        && y_dp <= rect[1] + rect[3] + margin_dp
+    is_inside_span_dp(x_dp, rect[0], rect[2], margin_dp)
+        && is_inside_span_dp(y_dp, rect[1], rect[3], margin_dp)
+}
+
+/// Whether `v` lies between `start` and `start + len`, widened by `margin_dp` on both sides.
+#[inline]
+pub fn is_inside_span_dp(v: f32, start: f32, len: f32, margin_dp: f32) -> bool {
+    v >= start - margin_dp && v <= start + len + margin_dp
 }
 
 pub fn parse_hex_rgb(hex: &str) -> Option<u32> {

@@ -210,6 +210,9 @@ tagging.
 
 ### Fixed
 
+*   `aether inspect` no longer slows down quadratically on long mocks. The
+    report is unchanged.
+
 *   JSX: static values that were dropped without a diagnostic now apply. A style
     attribute on a primitive (`<Box marginTop={8}>`, `<Text fontWeight="700">`)
     is the same entry in `style`, and warns (`AE1067`) on a value its property

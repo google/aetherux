@@ -176,122 +176,121 @@ pub(crate) fn detect_surface_regions(
         // with 4-connectivity so adjacent buttons/chips separated by `>= 4dp` gaps stay distinct,
         // while the continuous padding around interior text keeps each pill/button unified.
         let cell = cell_px;
-        let gw = (w + cell - 1) / cell;
-        let gh = (h + cell - 1) / cell;
+        // The grid spans only the cells this color reaches.
+        let gx0 = pts.iter().map(|p| p.0).min().unwrap_or(0) / cell;
+        let gy0 = pts.iter().map(|p| p.1).min().unwrap_or(0) / cell;
+        let gw = pts.iter().map(|p| p.0).max().unwrap_or(0) / cell - gx0 + 1;
+        let gh = pts.iter().map(|p| p.1).max().unwrap_or(0) / cell - gy0 + 1;
+        let cell_of = |x: u32, y: u32| ((y / cell - gy0) * gw + (x / cell - gx0)) as usize;
         let mut cell_counts = vec![0u16; (gw * gh) as usize];
         for &(x, y, c) in &pts {
             if max_channel_delta_rgb(c, fill_rgb) <= 6 {
-                cell_counts[((y / cell) * gw + (x / cell)) as usize] += 1;
+                cell_counts[cell_of(x, y)] += 1;
             }
         }
         let grid: Vec<bool> = cell_counts.iter().map(|&cnt| cnt >= 2).collect();
 
-        let mut visited = vec![false; (gw * gh) as usize];
+        // Label each cell with its component (1-based), then hand out the points in one pass.
+        let mut labels = vec![0u32; (gw * gh) as usize];
+        let mut n_comps = 0u32;
         for gy in 0..gh {
             for gx in 0..gw {
                 let idx = (gy * gw + gx) as usize;
-                if !grid[idx] || visited[idx] {
+                if !grid[idx] || labels[idx] != 0 {
                     continue;
                 }
+                n_comps += 1;
                 let mut stack = vec![(gx, gy)];
-                visited[idx] = true;
-                let mut comp_cells = Vec::new();
+                labels[idx] = n_comps;
                 while let Some((cx, cy)) = stack.pop() {
-                    comp_cells.push((cx, cy));
                     for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
                         let nx = cx as i32 + dx;
                         let ny = cy as i32 + dy;
                         if nx >= 0 && nx < gw as i32 && ny >= 0 && ny < gh as i32 {
                             let n_idx = (ny as u32 * gw + nx as u32) as usize;
-                            if grid[n_idx] && !visited[n_idx] {
-                                visited[n_idx] = true;
+                            if grid[n_idx] && labels[n_idx] == 0 {
+                                labels[n_idx] = n_comps;
                                 stack.push((nx as u32, ny as u32));
                             }
                         }
                     }
                 }
-
-                let mut in_comp = vec![false; (gw * gh) as usize];
-                for &(cx, cy) in &comp_cells {
-                    in_comp[(cy * gw + cx) as usize] = true;
+            }
+        }
+        let mut comps: Vec<Vec<(u32, u32)>> = vec![Vec::new(); n_comps as usize];
+        for &(x, y, c) in &pts {
+            let label = labels[cell_of(x, y)];
+            if label != 0 && max_channel_delta_rgb(c, fill_rgb) <= 6 {
+                comps[label as usize - 1].push((x, y));
+            }
+        }
+        for comp_pts in comps {
+            // Grid cells can bridge narrow gaps between adjacent same-colored surfaces
+            // (e.g. list rows 4dp apart); split on fully empty rows/columns.
+            for part in split_on_empty_lines(img, comp_pts, 0) {
+                let x0 = part.iter().map(|p| p.0).min().unwrap_or(w);
+                let y0 = part.iter().map(|p| p.1).min().unwrap_or(h);
+                let mut x1 = part.iter().map(|p| p.0 + 2).max().unwrap_or(0); // include `x + 1`
+                let mut y1 = part.iter().map(|p| p.1 + 1).max().unwrap_or(0);
+                let count = part.len();
+                x1 = x1.min(w);
+                y1 = y1.min(h);
+                if x1 <= x0 || y1 <= y0 {
+                    continue;
+                }
+                let bw = x1 - x0;
+                let bh = y1 - y0;
+                let bw_dp = bw as f32 * inv_density;
+                let bh_dp = bh as f32 * inv_density;
+                let is_divider = (bh_dp <= 2.5 && bw_dp >= 40.0) || (bw_dp <= 2.5 && bh_dp >= 24.0);
+                let is_surface_box = bw_dp >= 12.0 && bh_dp >= 10.0;
+                if !is_divider && !is_surface_box {
+                    continue;
+                }
+                let area = (bw as usize) * (bh as usize);
+                // Require that either this is a thin divider or the surface fill covers at
+                // least 50% of its bounding box (interior text/icon pixels
+                // excluded); text glyphs alone never reach that coverage.
+                if !is_divider && count * 100 < area * 50 {
+                    continue;
                 }
 
-                let comp_pts: Vec<(u32, u32)> = pts
-                    .iter()
-                    .filter(|&&(x, y, c)| {
-                        in_comp[((y / cell) * gw + (x / cell)) as usize]
-                            && max_channel_delta_rgb(c, fill_rgb) <= 6
-                    })
-                    .map(|&(x, y, _)| (x, y))
-                    .collect();
-                // Grid cells can bridge narrow gaps between adjacent same-colored surfaces
-                // (e.g. list rows 4dp apart); split on fully empty rows/columns.
-                for part in split_on_empty_lines(img, comp_pts, 0) {
-                    let x0 = part.iter().map(|p| p.0).min().unwrap_or(w);
-                    let y0 = part.iter().map(|p| p.1).min().unwrap_or(h);
-                    let mut x1 = part.iter().map(|p| p.0 + 2).max().unwrap_or(0); // include `x + 1`
-                    let mut y1 = part.iter().map(|p| p.1 + 1).max().unwrap_or(0);
-                    let count = part.len();
-                    x1 = x1.min(w);
-                    y1 = y1.min(h);
-                    if x1 <= x0 || y1 <= y0 {
-                        continue;
-                    }
-                    let bw = x1 - x0;
-                    let bh = y1 - y0;
-                    let bw_dp = bw as f32 * inv_density;
-                    let bh_dp = bh as f32 * inv_density;
-                    let is_divider =
-                        (bh_dp <= 2.5 && bw_dp >= 40.0) || (bw_dp <= 2.5 && bh_dp >= 24.0);
-                    let is_surface_box = bw_dp >= 12.0 && bh_dp >= 10.0;
-                    if !is_divider && !is_surface_box {
-                        continue;
-                    }
-                    let area = (bw as usize) * (bh as usize);
-                    // Require that either this is a thin divider or the surface fill covers at
-                    // least 50% of its bounding box (interior text/icon pixels
-                    // excluded); text glyphs alone never reach that coverage.
-                    if !is_divider && count * 100 < area * 50 {
-                        continue;
-                    }
+                let corner_radius_dp =
+                    estimate_rect_corner_radius_dp(img, x0, y0, x1, y1, fill_rgb, inv_density);
+                let bounds_dp = [
+                    round_dp(x0 as f32 * inv_density),
+                    round_dp(y0 as f32 * inv_density),
+                    round_dp(bw as f32 * inv_density),
+                    round_dp(bh as f32 * inv_density),
+                ];
+                let kind = if (bounds_dp[3] <= 2.5 && bounds_dp[2] >= 24.0)
+                    || (bounds_dp[2] <= 2.5 && bounds_dp[3] >= 24.0)
+                {
+                    "divider"
+                } else if (bounds_dp[2] - bounds_dp[3]).abs() <= 2.0
+                    && (corner_radius_dp - bounds_dp[2] * 0.5).abs() <= 2.5
+                {
+                    "circle"
+                } else if corner_radius_dp >= bounds_dp[3] * 0.35 && bounds_dp[3] <= 48.0 {
+                    "pill"
+                } else if bounds_dp[2] >= (w as f32 * inv_density) * 0.85 {
+                    "row_band"
+                } else {
+                    "card"
+                };
 
-                    let corner_radius_dp =
-                        estimate_rect_corner_radius_dp(img, x0, y0, x1, y1, fill_rgb, inv_density);
-                    let bounds_dp = [
-                        round_dp(x0 as f32 * inv_density),
-                        round_dp(y0 as f32 * inv_density),
-                        round_dp(bw as f32 * inv_density),
-                        round_dp(bh as f32 * inv_density),
-                    ];
-                    let kind = if (bounds_dp[3] <= 2.5 && bounds_dp[2] >= 24.0)
-                        || (bounds_dp[2] <= 2.5 && bounds_dp[3] >= 24.0)
-                    {
-                        "divider"
-                    } else if (bounds_dp[2] - bounds_dp[3]).abs() <= 2.0
-                        && (corner_radius_dp - bounds_dp[2] * 0.5).abs() <= 2.5
-                    {
-                        "circle"
-                    } else if corner_radius_dp >= bounds_dp[3] * 0.35 && bounds_dp[3] <= 48.0 {
-                        "pill"
-                    } else if bounds_dp[2] >= (w as f32 * inv_density) * 0.85 {
-                        "row_band"
-                    } else {
-                        "card"
-                    };
-
-                    regions.push(SurfaceRegion {
-                        bounds_dp,
-                        fill_hex: format_hex_rgb(fill_rgb),
-                        estimated_corner_radius_dp: corner_radius_dp,
-                        kind: kind.to_string(),
-                        radii_dp: None,
-                        gradient: None,
-                        border: None,
-                        shadow: None,
-                        px: [x0, y0, x1, y1],
-                        fill_rgb,
-                    });
-                }
+                regions.push(SurfaceRegion {
+                    bounds_dp,
+                    fill_hex: format_hex_rgb(fill_rgb),
+                    estimated_corner_radius_dp: corner_radius_dp,
+                    kind: kind.to_string(),
+                    radii_dp: None,
+                    gradient: None,
+                    border: None,
+                    shadow: None,
+                    px: [x0, y0, x1, y1],
+                    fill_rgb,
+                });
             }
         }
     }
@@ -385,13 +384,38 @@ pub(crate) fn detect_foreground_colors(
         .filter_map(|s| parse_hex_rgb(&s.fill_hex).map(|c| (s.bounds_dp, c)))
         .collect();
 
+    let mut surface_colors: Vec<u32> = parsed_surfaces.iter().map(|s| s.1).collect();
+    surface_colors.sort_unstable();
+    surface_colors.dedup();
+    // Whether a color is the canvas background or a surface's fill, for the last color seen:
+    // neighboring pixels mostly share theirs.
+    let is_fill = |c: u32| {
+        max_channel_delta_rgb(c, canvas_bg_rgb) <= 10
+            || surface_colors.iter().any(|&s_rgb| max_channel_delta_rgb(c, s_rgb) <= 10)
+    };
+    let mut last_color = (canvas_bg_rgb, true);
+
     // Map `(coarse_fg_key, backdrop_rgb) -> Vec<(x, y, exact_rgb)>`
     let mut fg_clusters: HashMap<(u32, u32), Vec<(u32, u32, u32)>> = HashMap::new();
 
+    let mut row_surfaces: Vec<([f32; 4], u32)> = Vec::new();
     for y in 1..(h - 1) {
+        let y_dp = y as f32 * inv_density;
+        row_surfaces.clear();
+        row_surfaces.extend(
+            parsed_surfaces
+                .iter()
+                .filter(|(rect, _)| is_inside_span_dp(y_dp, rect[1], rect[3], -1.5)),
+        );
         for x in 1..(w - 1) {
+            let c = pixel_rgb_at(img, x, y);
+            if c != last_color.0 {
+                last_color = (c, is_fill(c));
+            }
+            if last_color.1 {
+                continue;
+            }
             let x_dp = x as f32 * inv_density;
-            let y_dp = y as f32 * inv_density;
 
             // Skip photographic assets.
             if matched_assets.iter().any(|a| {
@@ -405,24 +429,16 @@ pub(crate) fn detect_foreground_colors(
             // Find innermost enclosing surface backdrop (or canvas background).
             let mut local_bg = canvas_bg_rgb;
             let mut best_area = f32::MAX;
-            for &(rect, s_rgb) in &parsed_surfaces {
+            for &(rect, s_rgb) in &row_surfaces {
                 let area = rect[2] * rect[3];
-                if is_inside_rect_dp(x_dp, y_dp, rect, -1.5) && area < best_area {
+                if is_inside_span_dp(x_dp, rect[0], rect[2], -1.5) && area < best_area {
                     best_area = area;
                     local_bg = s_rgb;
                 }
             }
 
-            let c = pixel_rgb_at(img, x, y);
             let dist = max_channel_delta_rgb(c, local_bg);
             if dist < 36 {
-                continue;
-            }
-
-            // Also skip if `c` is the canvas background or another surface's fill color.
-            if max_channel_delta_rgb(c, canvas_bg_rgb) <= 10
-                || parsed_surfaces.iter().any(|&(_, s_rgb)| max_channel_delta_rgb(c, s_rgb) <= 10)
-            {
                 continue;
             }
 
@@ -623,4 +639,28 @@ fn split_on_empty_lines(
         return out;
     }
     vec![points]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_colored_surfaces_stay_separate() {
+        let mut img = RgbaImage::from_pixel(200, 160, image::Rgba([255, 255, 255, 255]));
+        let mut expected = Vec::new();
+        for (row, y) in [10, 60, 110].into_iter().enumerate() {
+            for x in [12, 110] {
+                let (w, h) = (60 + row as u32 * 4, 30);
+                for (px, py) in (y..y + h).flat_map(|py| (x..x + w).map(move |px| (px, py))) {
+                    img.put_pixel(px, py, image::Rgba([30, 90, 200, 255]));
+                }
+                expected.push([x, y, x + w, y + h]);
+            }
+        }
+        let regions = detect_surface_regions(&img, 0xFF_FFFF, 1.0, &[]);
+        let mut found: Vec<[u32; 4]> = regions.iter().map(|r| r.px).collect();
+        found.sort_by_key(|r| (r[1], r[0]));
+        assert_eq!(found, expected);
+    }
 }
