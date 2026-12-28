@@ -1381,6 +1381,22 @@ impl<'a> LineIndex<'a> {
         }
     }
 
+    /// `LineIndex::new(source).resolve_span(offset, length)` without building the index, for
+    /// callers that resolve a single span.
+    pub fn resolve_single_span(source: &str, offset: usize, length: usize) -> SourceSpan {
+        let offset = offset.min(source.len());
+        let (before, after) = source.as_bytes().split_at(offset);
+        let line_start = before.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        let line_end = after.iter().position(|&b| b == b'\n').map_or(source.len(), |i| offset + i);
+        SourceSpan {
+            line: before.iter().filter(|&&b| b == b'\n').count() + 1,
+            column: offset - line_start + 1,
+            offset,
+            length,
+            snippet: source[line_start..line_end].trim_end().to_string(),
+        }
+    }
+
     pub fn resolve_span(&self, offset: usize, length: usize) -> SourceSpan {
         let offsets = self.offsets();
         let clamped_offset = offset.min(self.source.len());
@@ -1410,6 +1426,20 @@ impl<'a> LineIndex<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_span_resolution_matches_the_index() {
+        for source in ["", "\n", "one", "one\n", "one\n\ntwo  \r\nthree\n", "\n\nend"] {
+            let index = LineIndex::new(source);
+            for offset in 0..source.len() + 3 {
+                assert_eq!(
+                    LineIndex::resolve_single_span(source, offset, 2),
+                    index.resolve_span(offset, 2),
+                    "{source:?} at {offset}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn test_compiler_profile_should_abort() {

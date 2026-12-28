@@ -251,7 +251,7 @@ impl CompactSpanTable {
             )
         } else {
             (
-                LineIndex::new(&module.source).resolve_span(start, end.saturating_sub(start)),
+                LineIndex::resolve_single_span(&module.source, start, end.saturating_sub(start)),
                 extract_tag_name(&module.source, entry.tag_kind, start, end),
             )
         };
@@ -270,8 +270,11 @@ impl CompactSpanTable {
                 let call_span = if frame.name_offset == UNMAPPED_NAME_OFFSET {
                     SourceSpan { line: 0, column: 0, offset: 0, length: 0, snippet: String::new() }
                 } else {
-                    LineIndex::new(&caller_mod.source)
-                        .resolve_span(f_start, f_end.saturating_sub(f_start))
+                    LineIndex::resolve_single_span(
+                        &caller_mod.source,
+                        f_start,
+                        f_end.saturating_sub(f_start),
+                    )
                 };
                 let comp_name =
                     extract_tag_name(&caller_mod.source, TAG_KIND_ELEMENT, f_start, f_end);

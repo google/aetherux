@@ -23,9 +23,12 @@ pub fn format_css_rules_to_string(css_rules: &HashMap<String, HashMap<String, St
     format_css_rules_to_string_ordered(&selectors, css_rules)
 }
 
+lazy_static::lazy_static! {
+    static ref CLASS_ATTRIBUTE_RE: regex::Regex = regex::Regex::new(r"\*?\[class~='([^']+)'\]").unwrap();
+}
+
 pub fn normalize_selector(sel: &str) -> String {
-    let re_cls = regex::Regex::new(r"\*?\[class~='([^']+)'\]").unwrap();
-    let normalized = re_cls.replace_all(sel, ".$1");
+    let normalized = CLASS_ATTRIBUTE_RE.replace_all(sel, ".$1");
     normalized.trim().to_string()
 }
 
