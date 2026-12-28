@@ -399,8 +399,8 @@ jobs:
 
   mcp-registry:
     name: Publish to the MCP Registry
-    needs: [prepare, npm]
-    if: always() && needs.npm.result == 'success'
+    needs: [prepare, npm, container]
+    if: always() && needs.npm.result == 'success' && needs.container.result == 'success'
     permissions:
       contents: read
       id-token: write

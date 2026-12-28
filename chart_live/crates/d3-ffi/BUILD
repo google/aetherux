@@ -41,7 +41,7 @@ rust_library(
     name = "d3_live_ffi",
     srcs = glob(["src/**/*.rs"]),
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     deps = [
         "//chart_live/crates/chart-ai:chart_live_ai",
         "//chart_live/crates/d3-live:d3_live",
@@ -54,7 +54,7 @@ rust_library(
     srcs = glob(["src/**/*.rs"]),
     crate_features = ["jni"],
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     deps = [
         "//chart_live/crates/chart-ai:chart_live_ai",
         "//chart_live/crates/d3-live:d3_live",
@@ -68,7 +68,7 @@ rust_test(
     size = "small",
     crate = ":d3_live_ffi",
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
 )
 
 rust_test(
@@ -76,7 +76,7 @@ rust_test(
     size = "small",
     crate = ":d3_live_ffi_jni",
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
 )
 
 rust_shared_library(
@@ -85,7 +85,7 @@ rust_shared_library(
     crate_features = ["jni"],
     edition = "2021",
     malloc = "//deps/platform:system_malloc",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     deps = [
         "//chart_live/crates/chart-ai:chart_live_ai",
         "//chart_live/crates/d3-live:d3_live",

@@ -40,7 +40,7 @@ CLI_DEPS = [
 # rules_rust expands `$(execpath)` in `rustc_env` to an absolute path, which
 # `include_bytes!` reads as is.
 CLI_ENV = {
-    "CARGO_PKG_VERSION": "0.1.0",
+    "CARGO_PKG_VERSION": "0.2.0",
     "MERMAID_LIVE_FONT": "$(execpath " + FONT + ")",
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "chart-live",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-install launcher for the chart-live CLI and MCP server (Mermaid-Live and D3-Live): npx chart-live mcp.",
   "license": "Apache-2.0",
   "repository": {

@@ -14,7 +14,7 @@
 
 [package]
 name = "chart-live-cli"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -31,6 +31,6 @@ name = "chart-live"
 path = "src/main.rs"
 
 [dependencies]
-d3-live-cli = { path = "../d3-cli", version = "0.1.0" }
-mermaid-live-cli = { path = "../mermaid-cli", version = "0.1.0" }
+d3-live-cli = { path = "../d3-cli", version = "0.2.0" }
+mermaid-live-cli = { path = "../mermaid-cli", version = "0.2.0" }
 serde_json = "1"

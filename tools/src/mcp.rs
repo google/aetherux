@@ -55,7 +55,7 @@ use crate::{compile_file_or_inline_to_pb, default_resolve_dir_for_input};
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 const SERVER_NAME: &str = "aether";
-const SERVER_VERSION: &str = "0.1.0";
+const SERVER_VERSION: &str = "0.2.0";
 
 const DOC_AUTHORING_GUIDE: &str = include_str!("../../llms.txt");
 const DOC_COMPOSE_GENUI: &str = include_str!("../../skills/aether_compose_genui/SKILL.md");

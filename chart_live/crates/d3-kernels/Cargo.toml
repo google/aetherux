@@ -14,7 +14,7 @@
 
 [package]
 name = "d3-live-kernels"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -28,4 +28,4 @@ path = "src/lib.rs"
 crate-type = ["rlib", "cdylib", "staticlib"]
 
 [dependencies]
-chart-live-accel = { path = "../chart-accel", version = "0.1.0" }
+chart-live-accel = { path = "../chart-accel", version = "0.2.0" }

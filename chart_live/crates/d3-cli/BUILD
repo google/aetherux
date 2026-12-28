@@ -38,7 +38,7 @@ CLI_DEPS = [
 ]
 
 CLI_ENV = {
-    "CARGO_PKG_VERSION": "0.1.0",
+    "CARGO_PKG_VERSION": "0.2.0",
     "D3_LIVE_FONT": "$(execpath " + FONT + ")",
 }
 

@@ -25,7 +25,20 @@ tagging.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 ### Changed
+
+*   `chart_live` npm packages (`chart-live`, `@aetherux/d3-live`,
+    `mermaid-live`) and workspace crates are bumped to `0.2.0` alongside the
+    Aether release, and the release workflow publishes them via GitHub OIDC
+    Trusted Publishing.
+
+*   Linux release binaries (`linux-x64` and `linux-arm64`) are built and
+    smoke-tested on `ubuntu-24.04` (`glibc 2.39+`), and the published container
+    image is now based on `ubuntu:24.04` with build-time and pre-push
+    `docker run --rm` smoke tests. The MCP Registry publish step now waits for
+    both `npm` and `container` jobs to succeed.
 
 *   The Flutter compiler builds large screens several times faster. The output
     is unchanged.
@@ -51,6 +64,9 @@ tagging.
     The output is unchanged.
 
 ### Added
+
+*   `install.sh` now supports `linux-arm64` (`arm64` / `aarch64`) for both
+    `full` and `mcp` flavors.
 
 *   `Aether.share({ title, text, url, dialogTitle, files })` (`ShareParams.files` /
     `ShareFile`) now supports sharing raw bytes (`Uint8Array` / base64 / `data:`
@@ -216,6 +232,16 @@ tagging.
     TSX `rangeEndKey` and `minDistance` attributes.
 
 ### Fixed
+
+*   Hardened the Rust server, React Native, and FFI layers: confined workspace,
+    static, studio, fallback, and route file access inside their root
+    directories; validated the `Host` header in `sitemap.xml` and `robots.txt`;
+    pinned source origin and hardened React Native cookies and redirects;
+    cleared pending JNI exceptions on failure paths; preserved overflow handles
+    and React state props across async route loads; caught panics in
+    repeater/reveal FFI; fixed rotated edge order in
+    `queryAetherLayoutInsets`; and propagated `isTrusted` to Flutter
+    `evalSvgDisplayList`.
 
 *   `aether inspect` no longer slows down quadratically on long mocks. The
     report is unchanged.

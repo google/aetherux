@@ -37,7 +37,7 @@ rust_shared_library(
     crate_features = ["jni"],
     crate_root = "//chart_live/crates/mermaid-ffi:src/lib.rs",
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     deps = [
         "//chart_live/crates/mermaid-live:mermaid_live",
         "//deps/rust:jni",
@@ -59,7 +59,7 @@ rust_shared_library(
     crate_root = "//chart_live/crates/d3-ffi:src/lib.rs",
     edition = "2021",
     malloc = "//deps/platform:system_malloc",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     deps = [
         "//chart_live/crates/chart-ai:chart_live_ai",
         "//chart_live/crates/d3-live:d3_live",

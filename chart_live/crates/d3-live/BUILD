@@ -49,7 +49,7 @@ CORE_BUNDLE = PKG + "compile_d3_live_core"
 SAMPLE_CHART_BUNDLE = PKG + "compile_d3_live_sample_chart"
 
 D3_ENV = {
-    "CARGO_PKG_VERSION": "0.1.0",
+    "CARGO_PKG_VERSION": "0.2.0",
     "D3_LIVE_ENGINE_BUNDLE": "$(execpath " + ENGINE_BUNDLE + ")",
 } | {
     "D3_LIVE_CHUNK_" + c.upper(): "$(execpath " + PKG + "compile_d3_live_chunk_" + c + ")"

@@ -1,6 +1,6 @@
 {
   "name": "mermaid-live",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Mermaid diagrams drawn by one small Rust compiler (WebAssembly): a <mermaid-live> element and a headless render/validate API. Mermaid-compatible; not affiliated with the Mermaid project.",
   "license": "Apache-2.0",
   "repository": {

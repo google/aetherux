@@ -14,7 +14,7 @@
 
 [package]
 name = "d3-live"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -41,8 +41,8 @@ embedded-bundle = []
 
 [dependencies]
 boa_engine = "0.21"
-chart-live-accel = { path = "../chart-accel", version = "0.1.0" }
-chart-live-scene = { path = "../chart-scene", version = "0.1.0" }
+chart-live-accel = { path = "../chart-accel", version = "0.2.0" }
+chart-live-scene = { path = "../chart-scene", version = "0.2.0" }
 serde_json = "1"
 
 [dev-dependencies]

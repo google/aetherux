@@ -44,7 +44,7 @@ rust_library(
     name = "mermaid_live_ffi",
     srcs = glob(["src/**/*.rs"]),
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     deps = ["//chart_live/crates/mermaid-live:mermaid_live"],
 )
 
@@ -54,7 +54,7 @@ rust_library(
     srcs = glob(["src/**/*.rs"]),
     crate_features = ["jni"],
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     deps = [
         "//chart_live/crates/mermaid-live:mermaid_live",
         "//deps/rust:jni",
@@ -66,7 +66,7 @@ rust_test(
     size = "small",
     crate = ":mermaid_live_ffi",
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
 )
 
 rust_test(
@@ -74,7 +74,7 @@ rust_test(
     size = "small",
     crate = ":mermaid_live_ffi_jni",
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
 )
 
 # Shared JNI + C ABI library (`libmermaid_live_jni.so`) for Android / JVM callers.
@@ -83,7 +83,7 @@ rust_shared_library(
     srcs = glob(["src/**/*.rs"]),
     crate_features = ["jni"],
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     deps = [
         "//chart_live/crates/mermaid-live:mermaid_live",
         "//deps/rust:jni",
@@ -105,7 +105,7 @@ rust_library(
     srcs = glob(["src/**/*.rs"]),
     crate_features = ["svg-only"],
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     tags = ["manual"],
     deps = ["//chart_live/crates/mermaid-live:mermaid_live"],
 )
@@ -117,7 +117,7 @@ rust_wasm_module(
     crate_features = ["svg-only"],
     edition = "2021",
     lib = ":mermaid_live_ffi_wasm",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     exports = [
         "_mermaid_live_alloc",
         "_mermaid_live_dealloc",

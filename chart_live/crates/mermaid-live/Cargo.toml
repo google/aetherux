@@ -14,7 +14,7 @@
 
 [package]
 name = "mermaid-live"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -28,5 +28,5 @@ name = "mermaid_live"
 path = "src/lib.rs"
 
 [dependencies]
-chart-live-scene = { path = "../chart-scene", version = "0.1.0" }
-mermaid-live-compiler = { path = "../mermaid-compiler", version = "0.1.0" }
+chart-live-scene = { path = "../chart-scene", version = "0.2.0" }
+mermaid-live-compiler = { path = "../mermaid-compiler", version = "0.2.0" }

@@ -234,21 +234,21 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "chart-live-accel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chart-live-scene",
 ]
 
 [[package]]
 name = "chart-live-ai"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "chart-live-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "d3-live-cli",
  "mermaid-live-cli",
@@ -257,11 +257,11 @@ dependencies = [
 
 [[package]]
 name = "chart-live-scene"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "chart-live-share"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "miniz_oxide 0.8.9",
 ]
@@ -305,7 +305,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "d3-live"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "boa_engine",
  "chart-live-accel",
@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "d3-live-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chart-live-ai",
  "chart-live-scene",
@@ -328,7 +328,7 @@ dependencies = [
 
 [[package]]
 name = "d3-live-ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chart-live-ai",
  "d3-live",
@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "d3-live-kernels"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chart-live-accel",
 ]
@@ -889,7 +889,7 @@ dependencies = [
 
 [[package]]
 name = "mermaid-live"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chart-live-scene",
  "mermaid-live-compiler",
@@ -897,7 +897,7 @@ dependencies = [
 
 [[package]]
 name = "mermaid-live-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chart-live-scene",
  "chart-live-share",
@@ -908,11 +908,11 @@ dependencies = [
 
 [[package]]
 name = "mermaid-live-compiler"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "mermaid-live-ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jni",
  "mermaid-live",

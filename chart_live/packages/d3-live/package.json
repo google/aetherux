@@ -1,6 +1,6 @@
 {
   "name": "@aetherux/d3-live",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Cross-platform retained 2D D3 v7 chart engine for web, mobile, CLI and server.",
   "license": "Apache-2.0",
   "repository": {

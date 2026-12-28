@@ -49,7 +49,7 @@ publishing {
     register<MavenPublication>("release") {
       groupId = "com.github.google.chart-live"
       artifactId = "mermaid-live-compose"
-      version = "0.1.0"
+      version = "0.2.0"
       afterEvaluate { from(components["release"]) }
     }
   }

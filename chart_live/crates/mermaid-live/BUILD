@@ -31,7 +31,7 @@ rust_library(
     name = "mermaid_live",
     srcs = glob(["src/**/*.rs"]),
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     deps = [
         "//chart_live/crates/chart-scene:chart_live_scene",
         "//chart_live/crates/mermaid-compiler:mermaid_live_compiler",
@@ -43,5 +43,5 @@ rust_test(
     size = "small",
     crate = ":mermaid_live",
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
 )

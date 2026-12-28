@@ -40,7 +40,7 @@ rust_library(
         exclude = ["src/main.rs"],
     ),
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
     deps = CLI_DEPS,
 )
 
@@ -56,5 +56,5 @@ rust_test(
     size = "small",
     crate = ":chart_live_cli",
     edition = "2021",
-    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.2.0"},
 )

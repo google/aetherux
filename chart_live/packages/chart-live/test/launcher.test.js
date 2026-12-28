@@ -17,12 +17,16 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {platformInfo} = require('../bin/chart-live.js');
+const {version} = require('../package.json');
 
 test('maps platforms to release artifacts', () => {
   assert.equal(platformInfo('linux', 'x64').artifact, 'chart-live-linux-x86_64');
   assert.equal(platformInfo('darwin', 'arm64').artifact, 'chart-live-macos-arm64');
   assert.equal(platformInfo('win32', 'x64').artifact, 'chart-live-windows-x86_64.exe');
-  assert.match(platformInfo('linux', 'arm64').url, /releases\/download\/v0\.1\.0\/chart-live-linux-aarch64$/);
+  assert.equal(
+      platformInfo('linux', 'arm64').url.endsWith(`/releases/download/v${version}/chart-live-linux-aarch64`),
+      true,
+  );
 });
 
 test('prefers CHART_LIVE_BIN', () => {
