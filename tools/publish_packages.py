@@ -30,9 +30,10 @@ into the crate's `assets/` first.
 Both skip what the registry already has at this version, so a failed run can be
 repeated, and `--dry-run` builds and packs everything without publishing.
 
-The release workflow (.github/workflows/release.yml) runs this with the
-`NPM_TOKEN` and `CRATES_IO_TOKEN` secrets; a maintainer can run it by hand with
-their own tokens instead.
+The release workflow (.github/workflows/release.yml) publishes to npm using
+GitHub OIDC Trusted Publishing and to crates.io using the `CRATES_IO_TOKEN`
+secret; a maintainer can still run it by hand with `NPM_TOKEN` /
+`CARGO_REGISTRY_TOKEN` instead.
 """
 
 import argparse
