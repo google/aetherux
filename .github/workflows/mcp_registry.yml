@@ -57,6 +57,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Wait for @aetherux/mcp propagation on npm
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          URL="https://registry.npmjs.org/%40aetherux%2Fmcp/${VERSION}"
+          for i in $(seq 1 40); do
+            HTTP_CODE="$(curl -sS -o /dev/null -w '%{http_code}' "${URL}" || echo "000")"
+            if [ "${HTTP_CODE}" = "200" ]; then
+              echo "@aetherux/mcp@${VERSION} is live on npm."
+              exit 0
+            fi
+            echo "Attempt ${i}/40: @aetherux/mcp@${VERSION} not live on npm yet (HTTP ${HTTP_CODE}); waiting 15s..."
+            if [ "${i}" -lt 40 ]; then
+              sleep 15
+            fi
+          done
+          echo "::error::Timed out waiting for @aetherux/mcp@${VERSION} to appear on npm."
+          exit 1
       - name: Publish server.json (GitHub OIDC)
         env:
           VERSION: ${{ inputs.version }}

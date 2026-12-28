@@ -29,10 +29,10 @@
 #    the release with the notes from CHANGELOG.md, and only then publishes
 #    the container image.
 # 3. With "Publish to npm and crates.io" checked, it also publishes the npm
-#    packages (@aetherux/mcp, @aetherux/d3-live, mermaid-live, chart-live) via
-#    npm Trusted Publishing (GitHub OIDC) and the chart-live crates with the
-#    CRATES_IO_TOKEN secret, then the MCP Registry entry. Unchecked, a
-#    maintainer publishes them by hand, from a checkout of the tag:
+#    packages (@aetherux/mcp, @aetherux/d3-live, mermaid-live, chart-live) and
+#    the chart-live crates via GitHub OIDC Trusted Publishing (no registry
+#    secrets needed), then the MCP Registry entry. Unchecked, a maintainer
+#    publishes them by hand, from a checkout of the tag:
 #
 #      gh release download vX.Y.Z --pattern 'aether-mcp-*' --dir assets
 #      NPM_TOKEN=... python3 tools/publish_packages.py npm --version X.Y.Z --tarballs assets
@@ -61,7 +61,7 @@ on:
         default: true
         type: boolean
       registries:
-        description: "Publish to npm (OIDC Trusted Publishing) and crates.io (needs CRATES_IO_TOKEN)"
+        description: "Publish to npm and crates.io (GitHub OIDC Trusted Publishing)"
         required: true
         default: false
         type: boolean
@@ -301,9 +301,9 @@ jobs:
     needs: [prepare, github-release]
     if: always() && inputs.registries && needs.github-release.result == 'success'
     runs-on: ubuntu-latest
-    environment: crates
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -311,9 +311,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
+      - name: Authenticate with crates.io (OIDC Trusted Publishing)
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
         run: python3 tools/publish_packages.py crates
 
   container:
