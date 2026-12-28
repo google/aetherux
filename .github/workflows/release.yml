@@ -85,7 +85,7 @@ jobs:
       matrix:
         include:
           - target: linux-x64
-            os: ubuntu-latest
+            os: ubuntu-24.04
           - target: linux-arm64
             os: ubuntu-24.04-arm
           - target: darwin-arm64
@@ -230,7 +230,7 @@ jobs:
         flavor: [aether, aether-mcp]
         include:
           - target: linux-x64
-            os: ubuntu-latest
+            os: ubuntu-24.04
           - target: linux-arm64
             os: ubuntu-24.04-arm
           - target: darwin-arm64
@@ -348,6 +348,40 @@ jobs:
             type=semver,pattern={{version}},value=${{ inputs.tag }}
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }}
             type=raw,value=latest
+      - name: Build linux/amd64 image for smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          build-args: AETHER_VERSION=${{ needs.prepare.outputs.version }}
+          tags: aether-smoke:amd64
+      - name: Smoke-test linux/amd64 container
+        run: |
+          set -euo pipefail
+          printf '{"jsonrpc":"2.0","id":1,"method":"ping"}\n' \
+            | docker run --rm -i --platform linux/amd64 aether-smoke:amd64 \
+            | python3 -c 'import json, sys; assert any(json.loads(l).get("id") == 1 for l in sys.stdin if l.strip())'
+          docker run --rm --platform linux/amd64 --entrypoint /usr/local/bin/aether_render \
+            aether-smoke:amd64 doctor --json \
+            | python3 -c 'import json, sys; assert json.load(sys.stdin)["fonts"]["bundled"] is True'
+      - name: Build linux/arm64 image for smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          build-args: AETHER_VERSION=${{ needs.prepare.outputs.version }}
+          tags: aether-smoke:arm64
+      - name: Smoke-test linux/arm64 container
+        run: |
+          set -euo pipefail
+          printf '{"jsonrpc":"2.0","id":1,"method":"ping"}\n' \
+            | docker run --rm -i --platform linux/arm64 aether-smoke:arm64 \
+            | python3 -c 'import json, sys; assert any(json.loads(l).get("id") == 1 for l in sys.stdin if l.strip())'
+          docker run --rm --platform linux/arm64 --entrypoint /usr/local/bin/aether_render \
+            aether-smoke:arm64 doctor --json \
+            | python3 -c 'import json, sys; assert json.load(sys.stdin)["fonts"]["bundled"] is True'
       - id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

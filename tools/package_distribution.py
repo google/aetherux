@@ -67,8 +67,8 @@ PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 
 SUPPORTED_TARGETS = {
     "darwin-arm64": "macOS Apple Silicon (M1/M2/M3/M4)",
-    "linux-x64": "Linux x86_64 (glibc 2.31+, WSL2, Cloudtop, Docker)",
-    "linux-arm64": "Linux ARM64 / aarch64 (Graviton, Pi 5, Docker ARM)",
+    "linux-x64": "Linux x86_64 (glibc 2.39+, WSL2, Docker)",
+    "linux-arm64": "Linux ARM64 / aarch64 (glibc 2.39+, Graviton, Pi 5, Docker ARM)",
 }
 
 
