@@ -263,6 +263,9 @@ tagging.
 
 ## [0.1.0] - 2026-12-05
 
+*   `aether fit` scores each candidate about twice as fast, with the same
+    scores.
+
 ### Added
 
 *   `@aetherux/mcp`: headless `aether_render`, `aether_validate`, `aether_fit`,

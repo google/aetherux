@@ -642,14 +642,12 @@ impl Scorer {
             let mut guide_sum = 0.0_f64;
             for bucket in &buckets {
                 let rendered = self.render(&pb, bucket[0])?;
-                let bs = bucket
+                let (bs, bg) = bucket
                     .iter()
-                    .map(|g| pixel::similarity_pct(&rendered, g))
-                    .fold(f64::NEG_INFINITY, f64::max);
-                let bg = bucket
-                    .iter()
-                    .map(|g| pixel::alignment_guidance_pct(&rendered, g))
-                    .fold(f64::NEG_INFINITY, f64::max);
+                    .map(|g| pixel::similarity_and_guidance_pct(&rendered, g))
+                    .fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |(bs, bg), (s, g)| {
+                        (bs.max(s), bg.max(g))
+                    });
                 strict_worst = strict_worst.min(bs);
                 strict_sum += bs;
                 guide_worst = guide_worst.min(bg);

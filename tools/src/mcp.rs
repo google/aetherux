@@ -2359,14 +2359,12 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
                 let pm = session.render_pixmap().ok()?;
                 let rendered_rgba =
                     composite_over_white(pm.width(), pm.height(), pm.data(), w_px, h_px);
-                let bs = bucket
+                let (bs, bg) = bucket
                     .iter()
-                    .map(|g| pixel::similarity_pct(&rendered_rgba, g))
-                    .fold(f64::NEG_INFINITY, f64::max);
-                let bg = bucket
-                    .iter()
-                    .map(|g| pixel::alignment_guidance_pct(&rendered_rgba, g))
-                    .fold(f64::NEG_INFINITY, f64::max);
+                    .map(|g| pixel::similarity_and_guidance_pct(&rendered_rgba, g))
+                    .fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |(bs, bg), (s, g)| {
+                        (bs.max(s), bg.max(g))
+                    });
                 strict_worst = strict_worst.min(bs);
                 strict_sum += bs;
                 guide_worst = guide_worst.min(bg);

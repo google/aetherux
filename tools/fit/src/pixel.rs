@@ -61,11 +61,27 @@ pub fn similarity_pct(actual: &RgbaImage, expected: &RgbaImage) -> f64 {
     }
     let total = (expected.width() as usize) * (expected.height() as usize);
     let mut diff = 0usize;
-    for y in 0..expected.height() {
-        for x in 0..expected.width() {
-            let d = max_channel_delta(*actual.get_pixel(x, y), *expected.get_pixel(x, y));
-            if d > CHANNEL_TOLERANCE
-                && !within_shift(actual, expected, x, y, CHANNEL_TOLERANCE, SHIFT_TOLERANCE_PX)
+    let row_bytes = expected.width() as usize * 4;
+    let rows =
+        actual.as_raw().chunks_exact(row_bytes).zip(expected.as_raw().chunks_exact(row_bytes));
+    for (y, (act_row, exp_row)) in rows.enumerate() {
+        // Most rows of a close candidate are equal, and so are most pixels of the others.
+        if act_row == exp_row {
+            continue;
+        }
+        for (x, (a, e)) in
+            act_row.as_chunks::<4>().0.iter().zip(exp_row.as_chunks::<4>().0).enumerate()
+        {
+            if a != e
+                && a.iter().zip(e).any(|(&a, &e)| a.abs_diff(e) as i32 > CHANNEL_TOLERANCE)
+                && !within_shift(
+                    actual,
+                    expected,
+                    x as u32,
+                    y as u32,
+                    CHANNEL_TOLERANCE,
+                    SHIFT_TOLERANCE_PX,
+                )
             {
                 diff += 1;
             }
@@ -138,6 +154,12 @@ fn normalized_cdf_emd(a: &[f64], b: &[f64], sum_a: f64, sum_b: f64) -> f64 {
     acc / (n as f64)
 }
 
+/// [`similarity_pct`] and [`alignment_guidance_pct`] of the same pair, comparing the pixels once.
+pub fn similarity_and_guidance_pct(actual: &RgbaImage, expected: &RgbaImage) -> (f64, f64) {
+    let strict = similarity_pct(actual, expected);
+    (strict, guidance_from_strict(actual, expected, strict))
+}
+
 /// Shift- and scale-aware guidance score in `[0, 100]` for coarse layout alignment.
 ///
 /// Combines strict `±2px` pixel similarity with:
@@ -147,72 +169,82 @@ fn normalized_cdf_emd(a: &[f64], b: &[f64], sum_a: f64, sum_b: f64) -> f64 {
 /// 3. Foreground contrast mass conservation so shrinking unaligned text or thin bars is penalized
 ///    instead of rewarded for painting fewer foreground pixels over background.
 pub fn alignment_guidance_pct(actual: &RgbaImage, expected: &RgbaImage) -> f64 {
+    similarity_and_guidance_pct(actual, expected).1
+}
+
+/// Contrast of `px` against the canvas `bg`, or 0 when too faint to count as foreground.
+fn foreground_contrast(px: &[u8], bg: [i32; 3]) -> u64 {
+    let contrast = (px[0] as i32 - bg[0])
+        .abs()
+        .max((px[1] as i32 - bg[1]).abs())
+        .max((px[2] as i32 - bg[2]).abs());
+    if contrast > 12 {
+        contrast as u64
+    } else {
+        0
+    }
+}
+
+/// [`alignment_guidance_pct`], given the pair's [`similarity_pct`].
+fn guidance_from_strict(actual: &RgbaImage, expected: &RgbaImage, strict: f64) -> f64 {
     if actual.dimensions() != expected.dimensions()
         || expected.width() == 0
         || expected.height() == 0
     {
         return 0.0;
     }
-    let strict = similarity_pct(actual, expected);
     let (w, h) = expected.dimensions();
     let (wu, hu) = (w as usize, h as usize);
     let bg = estimate_canvas_rgb(expected);
 
-    let mut row_act = vec![0.0_f64; hu];
-    let mut row_exp = vec![0.0_f64; hu];
-    let mut col_act = vec![0.0_f64; wu];
-    let mut col_exp = vec![0.0_f64; wu];
+    // Contrast sums are whole numbers far below 2^53, so summing integers loses nothing.
+    let mut row_act = vec![0u64; hu];
+    let mut row_exp = vec![0u64; hu];
+    let mut col_act = vec![0u64; wu];
+    let mut col_exp = vec![0u64; wu];
 
     let bw = wu.div_ceil(4);
     let bh = hu.div_ceil(4);
     let mut blk_act = vec![[0u32; 4]; bw * bh]; // [r, g, b, count]
     let mut blk_exp = vec![[0u32; 4]; bw * bh];
 
-    for y in 0..hu {
-        let by = y / 4;
-        for x in 0..wu {
-            let ap = actual.get_pixel(x as u32, y as u32);
-            let ep = expected.get_pixel(x as u32, y as u32);
-            let a_contrast = ((ap[0] as i32 - bg[0]).abs())
-                .max((ap[1] as i32 - bg[1]).abs())
-                .max((ap[2] as i32 - bg[2]).abs());
-            let e_contrast = ((ep[0] as i32 - bg[0]).abs())
-                .max((ep[1] as i32 - bg[1]).abs())
-                .max((ep[2] as i32 - bg[2]).abs());
-            if a_contrast > 12 {
-                let v = a_contrast as f64;
-                row_act[y] += v;
-                col_act[x] += v;
+    let sum_side =
+        |img: &RgbaImage, row_sums: &mut [u64], col_sums: &mut [u64], blocks: &mut [[u32; 4]]| {
+            for (y, row) in img.as_raw().chunks_exact(wu * 4).enumerate() {
+                let blk_row = &mut blocks[y / 4 * bw..][..bw];
+                let cols = col_sums.chunks_mut(4);
+                for ((quad, cols), blk) in row.chunks(16).zip(cols).zip(blk_row) {
+                    for (px, col) in quad.as_chunks::<4>().0.iter().zip(cols) {
+                        let v = foreground_contrast(px, bg);
+                        row_sums[y] += v;
+                        *col += v;
+                        blk[0] += px[0] as u32;
+                        blk[1] += px[1] as u32;
+                        blk[2] += px[2] as u32;
+                        blk[3] += 1;
+                    }
+                }
             }
-            if e_contrast > 12 {
-                let v = e_contrast as f64;
-                row_exp[y] += v;
-                col_exp[x] += v;
-            }
-            let bi = by * bw + (x / 4);
-            blk_act[bi][0] += ap[0] as u32;
-            blk_act[bi][1] += ap[1] as u32;
-            blk_act[bi][2] += ap[2] as u32;
-            blk_act[bi][3] += 1;
-            blk_exp[bi][0] += ep[0] as u32;
-            blk_exp[bi][1] += ep[1] as u32;
-            blk_exp[bi][2] += ep[2] as u32;
-            blk_exp[bi][3] += 1;
-        }
-    }
+        };
+    sum_side(actual, &mut row_act, &mut col_act, &mut blk_act);
+    sum_side(expected, &mut row_exp, &mut col_exp, &mut blk_exp);
+    let to_f64 = |sums: Vec<u64>| -> Vec<f64> { sums.into_iter().map(|v| v as f64).collect() };
+    let (row_act, row_exp) = (to_f64(row_act), to_f64(row_exp));
+    let (col_act, col_exp) = (to_f64(col_act), to_f64(col_exp));
 
-    let mean_rgb = |b: [u32; 4]| -> [f64; 3] {
+    let mean_rgb = |b: &[u32; 4]| -> [f64; 3] {
         let c = b[3].max(1) as f64;
         [b[0] as f64 / c, b[1] as f64 / c, b[2] as f64 / c]
     };
+    let mean_exp: Vec<[f64; 3]> = blk_exp.iter().map(mean_rgb).collect();
     let mut blk_err_sum = 0.0_f64;
     for by in 0..bh {
         for bx in 0..bw {
-            let a_rgb = mean_rgb(blk_act[by * bw + bx]);
+            let a_rgb = mean_rgb(&blk_act[by * bw + bx]);
             let mut best_l1 = f64::MAX;
             for ny in by.saturating_sub(1)..=(by + 1).min(bh - 1) {
                 for nx in bx.saturating_sub(1)..=(bx + 1).min(bw - 1) {
-                    let e_rgb = mean_rgb(blk_exp[ny * bw + nx]);
+                    let e_rgb = mean_exp[ny * bw + nx];
                     let l1 = ((a_rgb[0] - e_rgb[0]).abs()
                         + (a_rgb[1] - e_rgb[1]).abs()
                         + (a_rgb[2] - e_rgb[2]).abs())
@@ -267,6 +299,21 @@ mod tests {
     #[test]
     fn size_mismatch_scores_zero() {
         assert_eq!(similarity_pct(&canvas(10, 10), &canvas(10, 11)), 0.0);
+    }
+
+    #[test]
+    fn paired_scores_match_the_single_ones() {
+        // Neither side is a multiple of the 4px guidance blocks.
+        let mut golden = canvas(23, 18);
+        let mut render = canvas(23, 18);
+        for i in 0..12 {
+            golden.put_pixel(4 + i, 3 + i, Rgba([200, 30, 30, 255]));
+            render.put_pixel(10 + i, 2 + i, Rgba([190, 40, 30, 255]));
+        }
+        let (strict, guidance) = similarity_and_guidance_pct(&render, &golden);
+        assert!(strict < 100.0 && guidance < 100.0);
+        assert_eq!(strict, similarity_pct(&render, &golden));
+        assert_eq!(guidance, alignment_guidance_pct(&render, &golden));
     }
 
     #[test]
