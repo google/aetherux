@@ -466,6 +466,7 @@
 
   <script>
     (function () {
+      const isEmbedded = Boolean(window.parent && window.parent !== window);
       let editor = null;
       let currentPath = '';
       let currentTheme = window.__AE_THEME__ || 'dark';
@@ -474,6 +475,33 @@
       let activeLineHandles = [];
       let jumpFlashHandle = null;
       let jumpFlashTimer = null;
+
+      function isSameOriginParent() {
+        if (!isEmbedded) return false;
+        const origin = window.location && window.location.origin;
+        if (!origin || origin === 'null') return false;
+        try {
+          return Boolean(window.frameElement);
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function isTrustedParentMessage(event) {
+        if (!isEmbedded || event.source !== window.parent) return false;
+        const origin = window.location && window.location.origin;
+        if (!origin || origin === 'null') return false;
+        return event.origin === origin;
+      }
+
+      function postToStudioParent(msg) {
+        if (!isSameOriginParent()) return;
+        try {
+          window.parent.postMessage(msg, window.location.origin);
+        } catch (e) {
+          console.warn('[CodeMirror Guest] postMessage error:', e);
+        }
+      }
 
       function formatTimestamp(date) {
         const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -488,18 +516,14 @@
       }
 
       function notifyHostStatus(statusText, resolvedPath) {
-        try {
-          window.parent.postMessage({
-            type: 'aether:message',
-            data: {
-              type: 'editor:status',
-              statusText: statusText,
-              resolvedPath: resolvedPath || currentPath || undefined,
-            }
-          }, '*');
-        } catch (e) {
-          console.warn('[CodeMirror Guest] postMessage error:', e);
-        }
+        postToStudioParent({
+          type: 'aether:message',
+          data: {
+            type: 'editor:status',
+            statusText: statusText,
+            resolvedPath: resolvedPath || currentPath || undefined,
+          }
+        });
       }
 
       function registerAetherModes() {
@@ -1397,6 +1421,7 @@
       let lastCacheEpoch = null;
 
       window.addEventListener('message', (event) => {
+        if (!isTrustedParentMessage(event)) return;
         const msg = event.data;
         if (!msg) return;
         if (msg.type === 'AE_STUDIO_THEME' && msg.theme) {
@@ -1448,9 +1473,7 @@
           }
         } catch (_) {}
         initEditor();
-        try {
-          window.parent.postMessage({ type: 'aether:ready' }, '*');
-        } catch (_) {}
+        postToStudioParent({ type: 'aether:ready' });
         // Default initial load if params haven't arrived yet
         setTimeout(() => {
           if (!currentPath) {
