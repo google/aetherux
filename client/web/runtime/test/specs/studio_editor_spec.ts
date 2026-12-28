@@ -19,15 +19,22 @@ import {describeDom, specEnv} from '../harness';
 
 declare const require: (id: string) => any;
 
-function loadEditorHtmlScript(): string {
+function loadEditorHtmlScript(JSDOM: any): string {
   const repoRoot = path.resolve(specEnv().goldens, '../../../../..');
   const htmlPath = path.join(repoRoot, 'server/studio/app/components/editor.html');
   const html = fs.readFileSync(htmlPath, 'utf8');
-  const matches = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g));
-  if (matches.length < 2) {
-    throw new Error('Expected two inline <script> blocks in editor.html');
+  const parsed = new JSDOM(html);
+  try {
+    const scripts = Array.from(
+      parsed.window.document.querySelectorAll('script') as Iterable<any>,
+    ).filter((el) => !el.getAttribute('src') && (el.textContent || '').trim());
+    if (scripts.length < 2) {
+      throw new Error('Expected two inline <script> blocks in editor.html');
+    }
+    return String(scripts[scripts.length - 1].textContent || '');
+  } finally {
+    parsed.window.close();
   }
-  return matches[matches.length - 1][1];
 }
 
 describeDom('Studio editor.html postMessage origin & source policy', () => {
@@ -35,7 +42,7 @@ describeDom('Studio editor.html postMessage origin & source policy', () => {
   let editorScript: string;
 
   beforeAll(() => {
-    editorScript = loadEditorHtmlScript();
+    editorScript = loadEditorHtmlScript(JSDOM);
   });
 
   function mountEditor(opts: {
