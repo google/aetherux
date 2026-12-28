@@ -29,6 +29,15 @@
   if (customElements.get('ae-dev-pill')) return;
 
   class AeDevPill extends HTMLElement {
+    _cleanupListeners: (() => void) | null = null;
+
+    disconnectedCallback() {
+      if (this._cleanupListeners) {
+        this._cleanupListeners();
+        this._cleanupListeners = null;
+      }
+    }
+
     connectedCallback() {
       if (
         window.self !== window.top ||
@@ -41,9 +50,33 @@
       if (!this.getAttribute('style')) {
         this.style.cssText =
           'position:fixed;bottom:16px;right:16px;z-index:999999';
+      } else if (this.style.display === 'none') {
+        this.style.display = '';
       }
 
-      const shadow = this.attachShadow({mode: 'open'});
+      const getStudioUrl = () => {
+        let route = window.location.pathname.replace(/^\/+/, '');
+        if (route === '_aether' || route === '_aether/') {
+          route = '';
+        } else if (route.startsWith('_aether/')) {
+          route = route.slice('_aether/'.length);
+        }
+        return route
+          ? `/_aether/studio?file=${encodeURIComponent(route)}`
+          : '/_aether/studio';
+      };
+
+      const openSameTab = () => {
+        window.location.href = getStudioUrl();
+      };
+
+      const openNewTab = () => {
+        window.open(getStudioUrl(), 'aether_studio');
+      };
+
+      let shadow = this.shadowRoot;
+      if (!shadow) {
+        shadow = this.attachShadow({mode: 'open'});
 
       // Built with DOM APIs, not innerHTML: Aether pages enforce Trusted
       // Types, and this script is not part of the runtime's `aether` policy.
@@ -213,48 +246,40 @@ kbd {
         ]),
       );
 
-      const getStudioUrl = () => {
-        let route = window.location.pathname.replace(/^\/+/, '');
-        if (route === '_aether' || route === '_aether/') {
-          route = '';
-        } else if (route.startsWith('_aether/')) {
-          route = route.slice('_aether/'.length);
+        // Desktop Click Handlers
+        const mainBtn = shadow.querySelector('.pill-main');
+        if (mainBtn) {
+          mainBtn.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey) {
+              openNewTab();
+            } else {
+              openSameTab();
+            }
+          });
         }
-        return route
-          ? `/_aether/studio?file=${encodeURIComponent(route)}`
-          : '/_aether/studio';
-      };
 
-      const openSameTab = () => {
-        window.location.href = getStudioUrl();
-      };
-
-      const openNewTab = () => {
-        window.open(getStudioUrl(), 'aether_studio');
-      };
-
-      // Desktop Click Handlers
-      const mainBtn = shadow.querySelector('.pill-main');
-      if (mainBtn) {
-        mainBtn.addEventListener('click', (e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey) {
+        const extBtn = shadow.querySelector('.pill-ext');
+        if (extBtn) {
+          extBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
             openNewTab();
-          } else {
-            openSameTab();
-          }
-        });
+          });
+        }
       }
 
-      const extBtn = shadow.querySelector('.pill-ext');
-      if (extBtn) {
-        extBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          openNewTab();
-        });
+      if (this._cleanupListeners) {
+        this._cleanupListeners();
+        this._cleanupListeners = null;
       }
 
       // Desktop & Tablet Keyboard Shortcut: ⌥A (Option+A / Alt+A)
-      window.addEventListener('keydown', (e) => {
+      const onKeydown = (e) => {
+        if (
+          window.self !== window.top ||
+          isStudioPath(window.location.pathname)
+        ) {
+          return;
+        }
         if (e.altKey && (e.key === 'a' || e.key === 'A' || e.code === 'KeyA')) {
           e.preventDefault();
           if (e.shiftKey || e.metaKey || e.ctrlKey) {
@@ -263,10 +288,11 @@ kbd {
             openSameTab();
           }
         }
-      });
+      };
 
       // Mobile Touch Gesture: 3-Finger Long-Press (500ms)
       let pressTimer = null;
+      let navTimer = null;
       let touchStartX = 0;
       let touchStartY = 0;
       const LONG_PRESS_MS = 500;
@@ -277,83 +303,100 @@ kbd {
           clearTimeout(pressTimer);
           pressTimer = null;
         }
+        if (navTimer) {
+          clearTimeout(navTimer);
+          navTimer = null;
+        }
       };
 
-      window.addEventListener(
-        'touchstart',
-        (e) => {
-          if (e.touches && e.touches.length === 3) {
-            cancelLongPress();
+      const onTouchStart = (e) => {
+        if (
+          window.self !== window.top ||
+          isStudioPath(window.location.pathname)
+        ) {
+          cancelLongPress();
+          return;
+        }
+        if (e.touches && e.touches.length === 3) {
+          cancelLongPress();
 
-            // Centroid of the 3 touch points
-            touchStartX =
-              (e.touches[0].clientX +
-                e.touches[1].clientX +
-                e.touches[2].clientX) /
-              3;
-            touchStartY =
-              (e.touches[0].clientY +
-                e.touches[1].clientY +
-                e.touches[2].clientY) /
-              3;
+          // Centroid of the 3 touch points
+          touchStartX =
+            (e.touches[0].clientX +
+              e.touches[1].clientX +
+              e.touches[2].clientX) /
+            3;
+          touchStartY =
+            (e.touches[0].clientY +
+              e.touches[1].clientY +
+              e.touches[2].clientY) /
+            3;
 
-            pressTimer = setTimeout(() => {
-              // 1. Haptic feedback
-              if (typeof navigator.vibrate === 'function') {
-                try {
-                  navigator.vibrate([30, 40, 50]);
-                } catch (_) {}
-              }
-
-              // 2. Visual HUD Toast
-              const hud = shadow.getElementById('ae_hud_toast');
-              if (hud) {
-                hud.classList.add('active');
-              }
-
-              // 3. Launch Studio via direct navigation (avoids popup blockers)
-              setTimeout(() => {
-                openSameTab();
-              }, 160);
-            }, LONG_PRESS_MS);
-          } else {
-            cancelLongPress();
-          }
-        },
-        {passive: true},
-      );
-
-      window.addEventListener(
-        'touchmove',
-        (e) => {
-          if (pressTimer && e.touches && e.touches.length === 3) {
-            const currentX =
-              (e.touches[0].clientX +
-                e.touches[1].clientX +
-                e.touches[2].clientX) /
-              3;
-            const currentY =
-              (e.touches[0].clientY +
-                e.touches[1].clientY +
-                e.touches[2].clientY) /
-              3;
-            const distance = Math.hypot(
-              currentX - touchStartX,
-              currentY - touchStartY,
-            );
-
-            if (distance > MOVE_TOLERANCE_PX) {
-              cancelLongPress();
+          pressTimer = setTimeout(() => {
+            pressTimer = null;
+            // 1. Haptic feedback
+            if (typeof navigator.vibrate === 'function') {
+              try {
+                navigator.vibrate([30, 40, 50]);
+              } catch (_) {}
             }
-          } else {
+
+            // 2. Visual HUD Toast
+            const hud = shadow.getElementById('ae_hud_toast');
+            if (hud) {
+              hud.classList.add('active');
+            }
+
+            // 3. Launch Studio via direct navigation (avoids popup blockers)
+            navTimer = setTimeout(() => {
+              navTimer = null;
+              openSameTab();
+            }, 160);
+          }, LONG_PRESS_MS);
+        } else {
+          cancelLongPress();
+        }
+      };
+
+      const onTouchMove = (e) => {
+        if (pressTimer && e.touches && e.touches.length === 3) {
+          const currentX =
+            (e.touches[0].clientX +
+              e.touches[1].clientX +
+              e.touches[2].clientX) /
+            3;
+          const currentY =
+            (e.touches[0].clientY +
+              e.touches[1].clientY +
+              e.touches[2].clientY) /
+            3;
+          const distance = Math.hypot(
+            currentX - touchStartX,
+            currentY - touchStartY,
+          );
+
+          if (distance > MOVE_TOLERANCE_PX) {
             cancelLongPress();
           }
-        },
-        {passive: true},
-      );
+        } else {
+          cancelLongPress();
+        }
+      };
 
+      window.addEventListener('keydown', onKeydown);
+      window.addEventListener('touchstart', onTouchStart, {passive: true});
+      window.addEventListener('touchmove', onTouchMove, {passive: true});
       window.addEventListener('touchend', cancelLongPress, {passive: true});
       window.addEventListener('touchcancel', cancelLongPress, {passive: true});
+
+      this._cleanupListeners = () => {
+        cancelLongPress();
+        window.removeEventListener('keydown', onKeydown);
+        window.removeEventListener('touchstart', onTouchStart);
+        window.removeEventListener('touchmove', onTouchMove);
+        window.removeEventListener('touchend', cancelLongPress);
+        window.removeEventListener('touchcancel', cancelLongPress);
+      };
     }
   }
 
