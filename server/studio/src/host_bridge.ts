@@ -21,7 +21,32 @@
 
 // @ts-nocheck
 (() => {
-  const isEmbedded = window.parent && window.parent !== window;
+  const isEmbedded = Boolean(window.parent && window.parent !== window);
+
+  function isSameOriginParent(): boolean {
+    if (!isEmbedded) return false;
+    const origin = window.location?.origin;
+    if (!origin || origin === 'null') return false;
+    try {
+      return Boolean(window.frameElement);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isTrustedParentMessage(event: MessageEvent): boolean {
+    if (!isEmbedded || event.source !== window.parent) return false;
+    const origin = window.location?.origin;
+    if (!origin || origin === 'null') return false;
+    return event.origin === origin;
+  }
+
+  function postToStudioParent(message: any) {
+    if (!isSameOriginParent()) return;
+    try {
+      window.parent.postMessage(message, window.location.origin);
+    } catch (e) {}
+  }
 
   // 1. Deduplication & Burst Debouncer (1-second fingerprint window)
   const recentFingerprints = new Map<string, {timer: any; count: number}>();
@@ -66,15 +91,10 @@
 
     // Forward structured entry to Studio UI if embedded
     if (isEmbedded) {
-      try {
-        window.parent.postMessage(
-          {
-            type: 'AE_CLIENT_LOG_ENTRY',
-            entry: {...entry, occurrences: 1},
-          },
-          '*',
-        );
-      } catch (e) {}
+      postToStudioParent({
+        type: 'AE_CLIENT_LOG_ENTRY',
+        entry: {...entry, occurrences: 1},
+      });
     }
 
     // Asynchronously send to aether_server telemetry ingestion endpoint
@@ -312,7 +332,7 @@
   (window as any).Aether = (window as any).Aether || {};
   (window as any).Aether.reportTelemetry = (telemetry: any) => {
     if (isEmbedded) {
-      window.parent.postMessage({type: 'AE_TELEMETRY', telemetry}, '*');
+      postToStudioParent({type: 'AE_TELEMETRY', telemetry});
     }
     dispatchClientLog({
       level: 'INFO',
@@ -437,21 +457,18 @@
       const rawCacheTier = rootEl?.getAttribute('ae-cache-tier');
       const cacheTier =
         rawCacheTier && rawCacheTier !== 'Server' ? rawCacheTier : undefined;
-      window.parent.postMessage(
-        {
-          type: 'AE_NAVIGATE',
-          file: isSubroute ? rootRoute : clean,
-          route: clean,
-          isSubroute,
-          has_error: hasFatalError,
-          has_warnings: hasWarnings,
-          hasError: hasFatalError,
-          hasWarnings: hasWarnings,
-          diagnostics: diagnostics.length > 0 ? diagnostics : undefined,
-          cacheTier,
-        },
-        '*',
-      );
+      postToStudioParent({
+        type: 'AE_NAVIGATE',
+        file: isSubroute ? rootRoute : clean,
+        route: clean,
+        isSubroute,
+        has_error: hasFatalError,
+        has_warnings: hasWarnings,
+        hasError: hasFatalError,
+        hasWarnings: hasWarnings,
+        diagnostics: diagnostics.length > 0 ? diagnostics : undefined,
+        cacheTier,
+      });
     } catch (e) {}
   };
 
@@ -904,30 +921,25 @@
       });
 
       fetchServerNodeMetrics(route).then((treeStats) => {
-        try {
-          window.parent.postMessage(
-            {
-              type: 'AE_TELEMETRY',
-              source: 'aether_viewport_iframe',
-              payload: {
-                eventType: 'INITIAL_PAGE_LOAD',
-                timestamp: Date.now(),
-                route: route,
-                timings: timings,
-                cacheStatus: cacheStatus,
-                egressBytes: payload.routeBytes,
-                routeHtmlBytes: payload.routeHtmlBytes,
-                routeCssBytes: payload.routeCssBytes,
-                routeJsBytes: payload.routeJsBytes,
-                inlinedCssBytes: payload.inlinedCssBytes,
-                inlinedJsBytes: payload.inlinedJsBytes,
-                nodeCount: treeStats.nodeCount,
-                treeDepth: treeStats.treeDepth,
-              },
-            },
-            '*',
-          );
-        } catch (_) {}
+        postToStudioParent({
+          type: 'AE_TELEMETRY',
+          source: 'aether_viewport_iframe',
+          payload: {
+            eventType: 'INITIAL_PAGE_LOAD',
+            timestamp: Date.now(),
+            route: route,
+            timings: timings,
+            cacheStatus: cacheStatus,
+            egressBytes: payload.routeBytes,
+            routeHtmlBytes: payload.routeHtmlBytes,
+            routeCssBytes: payload.routeCssBytes,
+            routeJsBytes: payload.routeJsBytes,
+            inlinedCssBytes: payload.inlinedCssBytes,
+            inlinedJsBytes: payload.inlinedJsBytes,
+            nodeCount: treeStats.nodeCount,
+            treeDepth: treeStats.treeDepth,
+          },
+        });
       });
     } catch (e) {}
   }
@@ -947,26 +959,21 @@
       typeof d.activationDurationMs === 'number' ? d.activationDurationMs : 0;
     const route = d.route || window.location.pathname;
     fetchServerNodeMetrics(route).then((treeStats) => {
-      try {
-        window.parent.postMessage(
-          {
-            type: 'AE_TELEMETRY',
-            source: 'aether_viewport_iframe',
-            payload: {
-              eventType: 'RENDER_COMPLETE',
-              timestamp: Date.now(),
-              route: route,
-              nodeCount: treeStats.nodeCount,
-              treeDepth: treeStats.treeDepth,
-              metrics: {
-                renderDurationMs: renderMs,
-                activationDurationMs: actMs,
-              },
-            },
+      postToStudioParent({
+        type: 'AE_TELEMETRY',
+        source: 'aether_viewport_iframe',
+        payload: {
+          eventType: 'RENDER_COMPLETE',
+          timestamp: Date.now(),
+          route: route,
+          nodeCount: treeStats.nodeCount,
+          treeDepth: treeStats.treeDepth,
+          metrics: {
+            renderDurationMs: renderMs,
+            activationDurationMs: actMs,
           },
-          '*',
-        );
-      } catch (err) {}
+        },
+      });
     });
   });
 
@@ -1153,31 +1160,26 @@
     }
 
     fetchServerNodeMetrics(route, etag).then((treeStats) => {
-      try {
-        window.parent.postMessage(
-          {
-            type: 'AE_TELEMETRY',
-            source: 'aether_viewport_iframe',
-            payload: {
-              eventType: 'NAVIGATION_COMPLETE',
-              timestamp: Date.now(),
-              route,
-              timings,
-              cacheStatus,
-              etag,
-              egressBytes,
-              routeHtmlBytes,
-              routeCssBytes,
-              routeJsBytes,
-              inlinedCssBytes,
-              inlinedJsBytes,
-              nodeCount: treeStats.nodeCount,
-              treeDepth: treeStats.treeDepth,
-            },
-          },
-          '*',
-        );
-      } catch (err) {}
+      postToStudioParent({
+        type: 'AE_TELEMETRY',
+        source: 'aether_viewport_iframe',
+        payload: {
+          eventType: 'NAVIGATION_COMPLETE',
+          timestamp: Date.now(),
+          route,
+          timings,
+          cacheStatus,
+          etag,
+          egressBytes,
+          routeHtmlBytes,
+          routeCssBytes,
+          routeJsBytes,
+          inlinedCssBytes,
+          inlinedJsBytes,
+          nodeCount: treeStats.nodeCount,
+          treeDepth: treeStats.treeDepth,
+        },
+      });
     });
   });
 
@@ -1271,6 +1273,7 @@
   } catch (_) {}
 
   window.addEventListener('message', (event) => {
+    if (!isTrustedParentMessage(event)) return;
     const data = event.data;
     if (!data || typeof data !== 'object') return;
     if (
@@ -1481,8 +1484,6 @@
         });
       }
     } catch (_) {}
-    try {
-      window.parent.postMessage({type: 'aether:ready'}, '*');
-    } catch (_) {}
+    postToStudioParent({type: 'aether:ready'});
   }
 })();
