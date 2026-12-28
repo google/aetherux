@@ -754,6 +754,7 @@ impl RenderSession {
             scene,
             pixmap: &mut pixmap,
             clip_stack: Vec::new(),
+            spare_masks: Vec::new(),
             alpha_stack: vec![1.0],
             translate_stack: vec![(0.0, 0.0)],
         };

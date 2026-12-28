@@ -24,9 +24,80 @@ pub(super) struct SceneReplayer<'a> {
     pub(super) session: &'a RenderSession,
     pub(super) scene: &'a FlatSceneSnapshot,
     pub(super) pixmap: &'a mut Pixmap,
-    pub(super) clip_stack: Vec<Option<Mask>>,
+    pub(super) clip_stack: Vec<Option<ClipMask>>,
+    /// Cleared masks of popped clips, reused by the next [`Self::push_clip`].
+    pub(super) spare_masks: Vec<Mask>,
     pub(super) alpha_stack: Vec<f32>,
     pub(super) translate_stack: Vec<(f32, f32)>,
+}
+
+/// A pixmap-sized clip mask that is zero outside `bounds`, so clipping costs what the clip
+/// covers rather than what the page covers.
+pub(super) struct ClipMask {
+    mask: Mask,
+    /// Half-open pixel columns and rows.
+    bounds: (std::ops::Range<usize>, std::ops::Range<usize>),
+}
+
+impl ClipMask {
+    /// The mask bytes inside `bounds` of row `y`.
+    fn row(&self, y: usize) -> &[u8] {
+        let start = y * self.mask.width() as usize;
+        &self.mask.data()[start + self.bounds.0.start..start + self.bounds.0.end]
+    }
+
+    fn row_mut(&mut self, y: usize) -> &mut [u8] {
+        let start = y * self.mask.width() as usize;
+        &mut self.mask.data_mut()[start + self.bounds.0.start..start + self.bounds.0.end]
+    }
+
+    /// Multiplies the coverage of `outer` into this mask.
+    fn intersect(&mut self, outer: &Self) {
+        let (own, theirs) = (self.bounds.clone(), &outer.bounds);
+        let clamp = |a: &std::ops::Range<usize>, b: &std::ops::Range<usize>| {
+            let start = a.start.max(b.start);
+            start..a.end.min(b.end).max(start)
+        };
+        let cols = clamp(&own.0, &theirs.0);
+        let rows = clamp(&own.1, &theirs.1);
+        if cols.is_empty() || rows.is_empty() {
+            for y in own.1 {
+                self.row_mut(y).fill(0);
+            }
+            self.bounds = (0..0, 0..0);
+            return;
+        }
+        for y in own.1 {
+            if !rows.contains(&y) {
+                self.row_mut(y).fill(0);
+                continue;
+            }
+            let outer_row = &outer.row(y)[cols.start - theirs.0.start..cols.end - theirs.0.start];
+            let (before, rest) = self.row_mut(y).split_at_mut(cols.start - own.0.start);
+            let (inside, after) = rest.split_at_mut(cols.len());
+            before.fill(0);
+            after.fill(0);
+            for (a, b) in inside.iter_mut().zip(outer_row) {
+                // `a * b / 255`, rounded as tiny-skia does.
+                let prod = u32::from(*a) * u32::from(*b) + 128;
+                *a = ((prod + (prod >> 8)) >> 8) as u8;
+            }
+        }
+        self.bounds = (cols, rows);
+    }
+
+    /// Zeroes the mask for reuse.
+    fn into_cleared(mut self) -> Mask {
+        for y in self.bounds.1.clone() {
+            self.row_mut(y).fill(0);
+        }
+        self.mask
+    }
+}
+
+/// The mask of the innermost clip. Takes the stack so callers can draw to the pixmap with it.
+fn top_mask(clip_stack: &[Option<ClipMask>]) -> Option<&Mask> {
+    clip_stack.last().and_then(|clip| clip.as_ref()).map(|clip| &clip.mask)
 }
 
 impl SceneReplayer<'_> {
@@ -36,10 +107,6 @@ impl SceneReplayer<'_> {
 
     fn current_translate(&self) -> (f32, f32) {
         self.translate_stack.last().copied().unwrap_or((0.0, 0.0))
-    }
-
-    fn current_mask(&self) -> Option<&Mask> {
-        self.clip_stack.last().and_then(|m| m.as_ref())
     }
 
     fn offset_rect(&self, r: [f32; 4]) -> [f32; 4] {
@@ -159,7 +226,7 @@ impl SceneReplayer<'_> {
                     self.push_clip(r, radii);
                 }
                 OP_POP_CLIP => {
-                    let _ = self.clip_stack.pop();
+                    self.pop_clip();
                 }
                 OP_PUSH_ALPHA if p.len() >= 5 => {
                     let a = fl(p[4]).clamp(0.0, 1.0);
@@ -210,14 +277,8 @@ impl SceneReplayer<'_> {
         let mut paint = Paint::default();
         paint.set_color(color);
         paint.anti_alias = true;
-        let mask = self.current_mask().cloned();
-        self.pixmap.fill_path(
-            &path,
-            &paint,
-            FillRule::Winding,
-            Transform::identity(),
-            mask.as_ref(),
-        );
+        let mask = top_mask(&self.clip_stack);
+        self.pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), mask);
     }
 
     fn stroke_rrect(
@@ -250,8 +311,8 @@ impl SceneReplayer<'_> {
         } else if style == BORDER_DOTTED {
             stroke.dash = StrokeDash::new(vec![stroke_width, stroke_width], 0.0);
         }
-        let mask = self.current_mask().cloned();
-        self.pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), mask.as_ref());
+        let mask = top_mask(&self.clip_stack);
+        self.pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), mask);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -287,7 +348,7 @@ impl SceneReplayer<'_> {
             (base_color.blue() * 255.0).round() as u8,
             (ring_alpha * 255.0).round().clamp(1.0, 255.0) as u8,
         );
-        let mask = self.current_mask().cloned();
+        let mask = top_mask(&self.clip_stack);
         for step in (0..RINGS).rev() {
             let t = (step as f32 + 0.5) / RINGS as f32;
             let expand = (t - 0.25) * blur;
@@ -304,7 +365,7 @@ impl SceneReplayer<'_> {
                     &paint,
                     FillRule::Winding,
                     Transform::identity(),
-                    mask.as_ref(),
+                    mask,
                 );
             }
         }
@@ -351,38 +412,38 @@ impl SceneReplayer<'_> {
             return;
         };
         let paint = Paint { shader, anti_alias: true, ..Paint::default() };
-        let mask = self.current_mask().cloned();
-        self.pixmap.fill_path(
-            &path,
-            &paint,
-            FillRule::Winding,
-            Transform::identity(),
-            mask.as_ref(),
-        );
+        let mask = top_mask(&self.clip_stack);
+        self.pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), mask);
     }
 
     fn push_clip(&mut self, r: [f32; 4], radii: [f32; 4]) {
-        let w = self.pixmap.width();
-        let h = self.pixmap.height();
-        let mut mask = match self.current_mask() {
-            Some(prev) => prev.clone(),
-            None => {
-                let Some(mut m) = Mask::new(w, h) else {
-                    self.clip_stack.push(None);
-                    return;
-                };
-                m.data_mut().fill(255);
-                m
-            }
+        let (w, h) = (self.pixmap.width(), self.pixmap.height());
+        let Some(mut mask) = self.spare_masks.pop().or_else(|| Mask::new(w, h)) else {
+            self.clip_stack.push(None);
+            return;
         };
+        let mut bounds = (0..0, 0..0);
         if let Some(path) = build_rrect_path(r, radii) {
-            mask.intersect_path(&path, FillRule::Winding, true, Transform::identity());
-        } else if let Some(empty) = build_rrect_path([0.0, 0.0, 0.0, 0.0], [0.0; 4]) {
-            mask.intersect_path(&empty, FillRule::Winding, false, Transform::identity());
-        } else {
-            mask.data_mut().fill(0);
+            mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+            // One pixel of slack around the anti-aliased edges.
+            let span = |lo: f32, hi: f32, size: u32| {
+                let end = (hi.ceil() + 1.0).clamp(0.0, size as f32) as usize;
+                ((lo.floor() - 1.0).clamp(0.0, size as f32) as usize).min(end)..end
+            };
+            let b = path.bounds();
+            bounds = (span(b.left(), b.right(), w), span(b.top(), b.bottom(), h));
         }
-        self.clip_stack.push(Some(mask));
+        let mut clip = ClipMask { mask, bounds };
+        if let Some(Some(outer)) = self.clip_stack.last() {
+            clip.intersect(outer);
+        }
+        self.clip_stack.push(Some(clip));
+    }
+
+    fn pop_clip(&mut self) {
+        if let Some(Some(clip)) = self.clip_stack.pop() {
+            self.spare_masks.push(clip.into_cleared());
+        }
     }
 
     fn draw_glyph_run(&mut self, run_index: usize, dx: f32, dy: f32) {
@@ -465,14 +526,14 @@ impl SceneReplayer<'_> {
         });
 
         if outlined.flatten().is_some() {
-            let mask = self.current_mask().cloned();
+            let mask = top_mask(&self.clip_stack);
             if let Some(path) = pb.finish() {
                 self.pixmap.fill_path(
                     &path,
                     &paint,
                     FillRule::Winding,
                     Transform::identity(),
-                    mask.as_ref(),
+                    mask,
                 );
             }
             if !raster_draws.is_empty() {
@@ -489,7 +550,7 @@ impl SceneReplayer<'_> {
                         &pixmap_paint,
                         Transform::from_scale(*bmp_scale, *bmp_scale)
                             .post_translate(*dst_x, *dst_y),
-                        mask.as_ref(),
+                        mask,
                     );
                 }
             }
@@ -544,7 +605,7 @@ impl SceneReplayer<'_> {
             return;
         };
         let alpha = self.current_alpha();
-        let mask = self.current_mask().cloned();
+        let mask = top_mask(&self.clip_stack);
         if fill_argb != 0 {
             let c = argb_to_color(fill_argb, alpha);
             if c.alpha() > 0.0 {
@@ -556,7 +617,7 @@ impl SceneReplayer<'_> {
                     &paint,
                     FillRule::Winding,
                     Transform::identity(),
-                    mask.as_ref(),
+                    mask,
                 );
             }
         }
@@ -572,13 +633,7 @@ impl SceneReplayer<'_> {
                     line_join: LineJoin::Round,
                     ..Stroke::default()
                 };
-                self.pixmap.stroke_path(
-                    &path,
-                    &paint,
-                    &stroke,
-                    Transform::identity(),
-                    mask.as_ref(),
-                );
+                self.pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), mask);
             }
         }
     }
@@ -627,9 +682,9 @@ impl SceneReplayer<'_> {
             ..PixmapPaint::default()
         };
         let xf = Transform::from_scale(sx, sy).post_translate(tx, ty);
-        let mask = self.current_mask().cloned();
-        self.pixmap.draw_pixmap(0, 0, asset.pixmap.as_ref(), &paint, xf, mask.as_ref());
-        let _ = self.clip_stack.pop();
+        let mask = top_mask(&self.clip_stack);
+        self.pixmap.draw_pixmap(0, 0, asset.pixmap.as_ref(), &paint, xf, mask);
+        self.pop_clip();
     }
 
     fn measure_control_text(&self, text: &str, size_px: f32) -> f32 {
@@ -706,13 +761,13 @@ impl SceneReplayer<'_> {
         });
         if outlined.flatten().is_some() {
             if let Some(path) = pb.finish() {
-                let mask = self.current_mask().cloned();
+                let mask = top_mask(&self.clip_stack);
                 self.pixmap.fill_path(
                     &path,
                     &paint,
                     FillRule::Winding,
                     Transform::identity(),
-                    mask.as_ref(),
+                    mask,
                 );
             }
         }
@@ -755,8 +810,8 @@ impl SceneReplayer<'_> {
         paint.set_color(color);
         paint.anti_alias = true;
         let stroke = Stroke { width: stroke_w, line_cap: LineCap::Round, ..Stroke::default() };
-        let mask = self.current_mask().cloned();
-        self.pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), mask.as_ref());
+        let mask = top_mask(&self.clip_stack);
+        self.pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), mask);
     }
 
     /// Paints platform-specific (`Android` Material 3, `Ios` Cupertino, `Web` Mobile Web)
@@ -1422,13 +1477,13 @@ impl SceneReplayer<'_> {
                                 line_cap: LineCap::Round,
                                 ..Stroke::default()
                             };
-                            let mask = self.current_mask().cloned();
+                            let mask = top_mask(&self.clip_stack);
                             self.pixmap.stroke_path(
                                 &path,
                                 &paint,
                                 &stroke,
                                 Transform::identity(),
-                                mask.as_ref(),
+                                mask,
                             );
                         }
                     }
@@ -1617,7 +1672,7 @@ impl SceneReplayer<'_> {
                 0x02 => {
                     if let Some(prev) = stack.pop() {
                         while self.clip_stack.len() > prev.clip_depth {
-                            let _ = self.clip_stack.pop();
+                            self.pop_clip();
                         }
                         st = prev;
                     }
@@ -1864,14 +1919,8 @@ impl SceneReplayer<'_> {
                         (build_path(&path_cmds), make_fill_paint(&st, self.current_alpha()))
                     {
                         let rule = if evenodd != 0 { FillRule::EvenOdd } else { FillRule::Winding };
-                        let mask = self.current_mask().cloned();
-                        self.pixmap.fill_path(
-                            &path,
-                            &paint,
-                            rule,
-                            Transform::identity(),
-                            mask.as_ref(),
-                        );
+                        let mask = top_mask(&self.clip_stack);
+                        self.pixmap.fill_path(&path, &paint, rule, Transform::identity(), mask);
                     }
                 }
                 0x28 => {
@@ -1896,13 +1945,13 @@ impl SceneReplayer<'_> {
                                     intervals.iter().map(|v| (v * scale).max(0.5)).collect();
                                 stroke.dash = StrokeDash::new(scaled, phase * scale);
                             }
-                            let mask = self.current_mask().cloned();
+                            let mask = top_mask(&self.clip_stack);
                             self.pixmap.stroke_path(
                                 &path,
                                 &paint,
                                 &stroke,
                                 Transform::identity(),
-                                mask.as_ref(),
+                                mask,
                             );
                         }
                     }
@@ -1934,13 +1983,13 @@ impl SceneReplayer<'_> {
                         ),
                         make_fill_paint(&st, self.current_alpha()),
                     ) {
-                        let mask = self.current_mask().cloned();
+                        let mask = top_mask(&self.clip_stack);
                         self.pixmap.fill_path(
                             &path,
                             &paint,
                             FillRule::Winding,
                             Transform::identity(),
-                            mask.as_ref(),
+                            mask,
                         );
                     }
                 }
@@ -1985,13 +2034,13 @@ impl SceneReplayer<'_> {
                         ),
                         make_fill_paint(&st, self.current_alpha()),
                     ) {
-                        let mask = self.current_mask().cloned();
+                        let mask = top_mask(&self.clip_stack);
                         self.pixmap.fill_path(
                             &path,
                             &paint,
                             FillRule::Winding,
                             Transform::identity(),
-                            mask.as_ref(),
+                            mask,
                         );
                     }
                 }
@@ -2011,7 +2060,7 @@ impl SceneReplayer<'_> {
         }
 
         while self.clip_stack.len() > base_clip_depth {
-            let _ = self.clip_stack.pop();
+            self.pop_clip();
         }
     }
 }
@@ -2099,5 +2148,37 @@ fn decode_raster_glyph_pixmap(
             Some(pixmap)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod clip_tests {
+    use super::*;
+
+    fn clip(r: [f32; 4], bounds: (std::ops::Range<usize>, std::ops::Range<usize>)) -> ClipMask {
+        let mut mask = Mask::new(40, 30).unwrap();
+        let path = build_rrect_path(r, [6.0; 4]).unwrap();
+        mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        ClipMask { mask, bounds }
+    }
+
+    #[test]
+    fn nested_clips_match_a_full_page_intersection() {
+        let outer = [3.4, 2.6, 25.3, 20.7];
+        for inner in [[5.5, 4.5, 38.2, 12.1], [0.0, 0.0, 40.0, 30.0], [30.0, 22.0, 39.0, 29.0]] {
+            let bounds = |r: [f32; 4]| {
+                let (x0, y0) =
+                    ((r[0] as usize).saturating_sub(1), (r[1] as usize).saturating_sub(1));
+                (x0..(r[2] as usize + 2).min(40), y0..(r[3] as usize + 2).min(30))
+            };
+            let mut expected = clip(outer, bounds(outer)).mask;
+            let path = build_rrect_path(inner, [6.0; 4]).unwrap();
+            expected.intersect_path(&path, FillRule::Winding, true, Transform::identity());
+
+            let mut nested = clip(inner, bounds(inner));
+            nested.intersect(&clip(outer, bounds(outer)));
+            assert_eq!(nested.mask.data(), expected.data());
+            assert!(nested.into_cleared().data().iter().all(|&v| v == 0));
+        }
     }
 }

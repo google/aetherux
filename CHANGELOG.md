@@ -43,6 +43,10 @@ tagging.
     as it already did for a literal value. Such a prop used to compile clean and
     do nothing. A `strict` build with one now fails.
 
+*   `aether render` no longer copies a full-page clip mask for every draw inside
+    a clip, so tall screens with many clipped items render several times faster.
+    The output is unchanged.
+
 ### Added
 
 *   `Aether.share({ title, text, url, dialogTitle, files })` (`ShareParams.files` /
