@@ -382,7 +382,8 @@ fn project_slice_source_map(
     let old_mid_end = old.len() - suffix;
     let new_mid_end = new.len() - suffix;
     if prefix < new_mid_end {
-        map_middle(old, prefix..old_mid_end, new, prefix..new_mid_end, &old_at, &mut out);
+        let mut runs = RunFinder::new(old, prefix..old_mid_end, new, prefix..new_mid_end);
+        map_middle(&mut runs, prefix..old_mid_end, prefix..new_mid_end, &old_at, &mut out);
         let fallback = old_at(prefix);
         let mut last = fallback;
         for slot in &mut out[prefix..new_mid_end] {
@@ -396,59 +397,156 @@ fn project_slice_source_map(
     out
 }
 
+/// The shortest unchanged run [`map_middle`] looks for.
+const MIN_MATCH: usize = 8;
+
+/// Finds where runs of `new` occur in `old`: an index of every `MIN_MATCH`-byte window of `old`,
+/// plus the match found last on each diagonal, so overlapping matches are measured once.
+/// Every position here is an offset into the whole `old` or `new`.
+struct RunFinder<'a> {
+    old: &'a [u8],
+    new: &'a [u8],
+    /// Start of the indexed part of `old`.
+    base: usize,
+    /// First indexed window per hash bucket, relative to `base` (`NONE` when empty).
+    heads: Vec<u32>,
+    /// Next window in the same bucket, in ascending order.
+    next: Vec<u32>,
+    /// `new` range of the last match measured on diagonal `old position - new position`.
+    diagonals: Vec<(u32, u32)>,
+    /// Start of the scanned part of `new`.
+    new_base: usize,
+    /// For each position from `new_base` on, an upper bound for the end of any run starting
+    /// there: every `MIN_MATCH`-byte window up to that end occurs somewhere in `old`.
+    run_ends: Vec<u32>,
+}
+
+impl<'a> RunFinder<'a> {
+    const NONE: u32 = u32::MAX;
+
+    /// Indexes the windows of `old` inside `old_r`, to look for runs of `new` inside `new_r`.
+    fn new(old: &'a [u8], old_r: Range<usize>, new: &'a [u8], new_r: Range<usize>) -> Self {
+        let windows = (old_r.len() + 1).saturating_sub(MIN_MATCH);
+        let mut finder = Self {
+            old,
+            new,
+            base: old_r.start,
+            heads: vec![Self::NONE; windows.next_power_of_two()],
+            next: vec![Self::NONE; windows],
+            diagonals: vec![(0, 0); old.len() + new.len() + 1],
+            new_base: new_r.start,
+            run_ends: vec![0; new_r.len()],
+        };
+        // Back to front, so each bucket lists its windows in ascending order.
+        for w in (0..windows).rev() {
+            let bucket = finder.bucket(&old[finder.base + w..]);
+            finder.next[w] = finder.heads[bucket];
+            finder.heads[bucket] = w as u32;
+        }
+        let mut next_end = 0;
+        for i in (new_r.start..(new_r.end + 1).saturating_sub(MIN_MATCH)).rev() {
+            next_end = if finder.occurs(&new[i..i + MIN_MATCH]) {
+                next_end.max((i + MIN_MATCH) as u32)
+            } else {
+                0
+            };
+            finder.run_ends[i - new_r.start] = next_end;
+        }
+        finder
+    }
+
+    fn bucket(&self, window: &[u8]) -> usize {
+        let hash = window[..MIN_MATCH].iter().fold(0u64, |h, &b| (h << 8) | u64::from(b));
+        let hash = hash.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        (hash >> 32) as usize & (self.heads.len() - 1)
+    }
+
+    fn occurs(&self, needle: &[u8]) -> bool {
+        let mut window = self.heads[self.bucket(needle)];
+        while window != Self::NONE {
+            let o = self.base + window as usize;
+            if &self.old[o..o + MIN_MATCH] == needle {
+                return true;
+            }
+            window = self.next[window as usize];
+        }
+        false
+    }
+
+    /// Length of the common run starting at `old[o..]` and `new[n..]`.
+    fn run_len(&mut self, o: usize, n: usize) -> usize {
+        let diagonal = &mut self.diagonals[o + self.new.len() - n];
+        if (diagonal.0 as usize..diagonal.1 as usize).contains(&n) {
+            return diagonal.1 as usize - n;
+        }
+        let len = self.old[o..].iter().zip(&self.new[n..]).take_while(|(a, b)| a == b).count();
+        *diagonal = (n as u32, (n + len) as u32);
+        len
+    }
+
+    /// The longest run of at least `MIN_MATCH` bytes shared by `old_r` and `new_r`, as
+    /// `(old start, new start, length)`.
+    fn longest_run(
+        &mut self,
+        old_r: &Range<usize>,
+        new_r: &Range<usize>,
+    ) -> Option<(usize, usize, usize)> {
+        let mut best: Option<(usize, usize, usize)> = None;
+        let mut best_len = 0usize;
+        let mut i = new_r.start;
+        // A run starting at `i` cannot be longer than what is left of `new_r`.
+        while i + MIN_MATCH <= new_r.end && new_r.end - i > best_len {
+            let run_end = self.run_ends[i - self.new_base] as usize;
+            if run_end.saturating_sub(i) > best_len {
+                let needle = &self.new[i..i + MIN_MATCH];
+                let mut search = old_r.start;
+                let mut window = self.heads[self.bucket(needle)];
+                while window != Self::NONE {
+                    let o = self.base + window as usize;
+                    if o + MIN_MATCH > old_r.end {
+                        break;
+                    }
+                    window = self.next[window as usize];
+                    if o < search || &self.old[o..o + MIN_MATCH] != needle {
+                        continue;
+                    }
+                    let len = self.run_len(o, i).min(old_r.end - o).min(new_r.end - i);
+                    if len > best_len {
+                        best_len = len;
+                        best = Some((o, i, len));
+                    }
+                    search = o + len;
+                }
+            }
+            i += if best_len >= 32 { 4 } else { 1 };
+        }
+        best
+    }
+}
+
 fn map_middle(
-    old: &[u8],
+    runs: &mut RunFinder<'_>,
     old_r: Range<usize>,
-    new: &[u8],
     new_r: Range<usize>,
     old_at: &dyn Fn(usize) -> u32,
     out: &mut [u32],
 ) {
-    const MIN_MATCH: usize = 8;
     if old_r.len() < MIN_MATCH || new_r.len() < MIN_MATCH {
         return;
     }
-    let mut best_old = 0usize;
-    let mut best_new = 0usize;
-    let mut best_len = 0usize;
-    let mut i = new_r.start;
-    while i + MIN_MATCH <= new_r.end {
-        let needle = &new[i..i + MIN_MATCH];
-        let mut search = old_r.start;
-        while search + MIN_MATCH <= old_r.end {
-            if let Some(pos) = old[search..old_r.end].windows(MIN_MATCH).position(|w| w == needle) {
-                let o_start = search + pos;
-                let mut len = MIN_MATCH;
-                while o_start + len < old_r.end
-                    && i + len < new_r.end
-                    && old[o_start + len] == new[i + len]
-                {
-                    len += 1;
-                }
-                if len > best_len {
-                    best_len = len;
-                    best_old = o_start;
-                    best_new = i;
-                }
-                search = o_start + len;
-            } else {
-                break;
-            }
-        }
-        i += if best_len >= 32 { 4 } else { 1 };
+    let Some((best_old, best_new, best_len)) = runs.longest_run(&old_r, &new_r) else {
+        return;
+    };
+    for k in 0..best_len {
+        out[best_new + k] = old_at(best_old + k);
     }
-    if best_len >= MIN_MATCH {
-        for k in 0..best_len {
-            out[best_new + k] = old_at(best_old + k);
-        }
-        if best_new > new_r.start && best_old > old_r.start {
-            map_middle(old, old_r.start..best_old, new, new_r.start..best_new, old_at, out);
-        }
-        let old_after = best_old + best_len;
-        let new_after = best_new + best_len;
-        if new_after < new_r.end && old_after < old_r.end {
-            map_middle(old, old_after..old_r.end, new, new_after..new_r.end, old_at, out);
-        }
+    if best_new > new_r.start && best_old > old_r.start {
+        map_middle(runs, old_r.start..best_old, new_r.start..best_new, old_at, out);
+    }
+    let old_after = best_old + best_len;
+    let new_after = best_new + best_len;
+    if new_after < new_r.end && old_after < old_r.end {
+        map_middle(runs, old_after..old_r.end, new_after..new_r.end, old_at, out);
     }
 }
 

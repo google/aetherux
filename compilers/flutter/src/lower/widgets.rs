@@ -452,7 +452,8 @@ pub fn substitute_style_consts_in_expr(
     raw: &str,
     style_consts: &BTreeMap<String, String>,
 ) -> String {
-    if style_consts.is_empty() {
+    // Every substitution below needs a constant's name to occur in the code.
+    if !style_consts.keys().any(|name| raw.contains(name.as_str())) {
         return raw.to_string();
     }
     let mut curr = raw.to_string();
@@ -634,7 +635,8 @@ fn expand_style_consts_in_widget(
 
 /// Syntax-tree-aware identifier substitution across Dart expressions and string interpolations.
 pub fn substitute_dart_identifiers(src: &str, bindings: &BTreeMap<String, String>) -> String {
-    if bindings.is_empty() || src.is_empty() {
+    // Most code mentions no bound name; only code that may needs parsing.
+    if src.is_empty() || !bindings.keys().any(|name| src.contains(name.as_str())) {
         return src.to_string();
     }
     let file = SourceFile::new(src);

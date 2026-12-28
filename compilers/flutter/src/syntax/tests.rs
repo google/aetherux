@@ -105,3 +105,73 @@ fn literals_interpolations_and_accessors() {
     let call_code = DartCode::new("const BoxDecoration(color: Colors.red)");
     assert_eq!(call_code.expr().without_const().call_ident(), Some("BoxDecoration"));
 }
+
+/// What [`map_middle`] computes, searching every window of `old` for every position of `new`.
+fn map_middle_by_scanning(
+    old: &[u8],
+    old_r: Range<usize>,
+    new: &[u8],
+    new_r: Range<usize>,
+    out: &mut [u32],
+) {
+    let mut best = (0, 0, 0);
+    let mut i = new_r.start;
+    while i + MIN_MATCH <= new_r.end {
+        let mut o = old_r.start;
+        while o + MIN_MATCH <= old_r.end {
+            let len = old[o..old_r.end]
+                .iter()
+                .zip(&new[i..new_r.end])
+                .take_while(|(a, b)| a == b)
+                .count();
+            if len >= MIN_MATCH && len > best.2 {
+                best = (o, i, len);
+            }
+            o += if len >= MIN_MATCH { len } else { 1 };
+        }
+        i += if best.2 >= 32 { 4 } else { 1 };
+    }
+    let (o, n, len) = best;
+    if len == 0 {
+        return;
+    }
+    for k in 0..len {
+        out[n + k] = (o + k) as u32;
+    }
+    if n > new_r.start && o > old_r.start {
+        map_middle_by_scanning(old, old_r.start..o, new, new_r.start..n, out);
+    }
+    if n + len < new_r.end && o + len < old_r.end {
+        map_middle_by_scanning(old, o + len..old_r.end, new, n + len..new_r.end, out);
+    }
+}
+
+#[test]
+fn indexed_run_search_matches_a_full_scan() {
+    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    let mut random = |bound: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % bound as u64) as usize
+    };
+    for _ in 0..2000 {
+        // Few distinct letters, so runs repeat and overlap.
+        let letters = 1 + random(4);
+        let old_len = random(200);
+        let old: Vec<u8> = (0..old_len).map(|_| b'a' + random(letters) as u8).collect();
+        let mut new = Vec::new();
+        while new.len() < 200 && !old.is_empty() {
+            let start = random(old.len());
+            let end = (start + random(60)).min(old.len());
+            new.extend_from_slice(&old[start..end]);
+            new.push(b'a' + random(letters) as u8);
+        }
+        let mut expected = vec![u32::MAX; new.len()];
+        map_middle_by_scanning(&old, 0..old.len(), &new, 0..new.len(), &mut expected);
+        let mut actual = vec![u32::MAX; new.len()];
+        let mut runs = RunFinder::new(&old, 0..old.len(), &new, 0..new.len());
+        map_middle(&mut runs, 0..old.len(), 0..new.len(), &|i| i as u32, &mut actual);
+        assert_eq!(actual, expected);
+    }
+}

@@ -27,6 +27,9 @@ tagging.
 
 ### Changed
 
+*   The Flutter compiler builds large screens several times faster. The output
+    is unchanged.
+
 *   **Breaking:** the SwiftUI client (and the React Native binding, which embeds
     it) requires iOS 18 / macOS 15, up from iOS 16 / macOS 13. The Flutter
     client keeps its own floor. The iOS 16–17 fallbacks are gone: collapsing
