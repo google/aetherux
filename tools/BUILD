@@ -231,6 +231,14 @@ py_test(
     type_checking = True,
 )
 
+py_test(
+    name = "install_sh_test",
+    srcs = ["testing/install_sh_test.py"],
+    data = ["//:oss_root_files"],
+    main = "testing/install_sh_test.py",
+    type_checking = True,
+)
+
 # Scaffolder (Android / iOS) and build_app (web) staging driven by the resolver.
 py_test(
     name = "native_view_staging_test",

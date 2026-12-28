@@ -130,6 +130,7 @@ jobs:
             tools/testing/dev_runner_qr_test.py \
             tools/testing/check_dart_format_test.py \
             tools/testing/ci_scripts_test.py \
+            tools/testing/install_sh_test.py \
             tools/testing/mcp_app_bundle_test.py \
             tools/testing/agent_tools_codegen_test.py \
             tools/testing/aether_surface_test.py \

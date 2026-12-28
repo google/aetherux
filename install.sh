@@ -204,14 +204,17 @@ detect_platform() {
                 x86_64|amd64)
                     PLATFORM="linux-x64"
                     ;;
+                arm64|aarch64)
+                    PLATFORM="linux-arm64"
+                    ;;
                 *)
-                    log_error "Unsupported Linux architecture: $ARCH. Only x86_64 is officially supported."
+                    log_error "Unsupported Linux architecture: $ARCH. AetherUX supports x86_64 and arm64."
                     exit 1
                     ;;
             esac
             ;;
         *)
-            log_error "Unsupported operating system: $OS. AetherUX supports macOS (arm64) and Linux (x86_64)."
+            log_error "Unsupported operating system: $OS. AetherUX supports macOS (arm64) and Linux (x86_64, arm64)."
             exit 1
             ;;
     esac
