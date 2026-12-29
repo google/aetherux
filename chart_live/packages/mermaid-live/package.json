@@ -45,7 +45,7 @@
     "wasm"
   ],
   "scripts": {
-    "build": "sh ../../scripts/build_web.sh",
+    "build": "bash ../../scripts/build_web.sh",
     "pretest": "test -f src/mermaid_live.wasm || npm run build",
     "test": "node --test test/*.test.js"
   },
