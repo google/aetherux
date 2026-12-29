@@ -247,6 +247,14 @@ py_test(
     type_checking = True,
 )
 
+py_test(
+    name = "bin_aether_test",
+    srcs = ["testing/bin_aether_test.py"],
+    data = ["//:oss_root_files"],
+    main = "testing/bin_aether_test.py",
+    type_checking = True,
+)
+
 # Scaffolder (Android / iOS) and build_app (web) staging driven by the resolver.
 py_test(
     name = "native_view_staging_test",
