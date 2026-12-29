@@ -563,6 +563,7 @@ import SwiftUI
     public var meshCount: Int
     public var triCount: Int
     public var cameraTarget: String
+    public var threeLiveJson: String
 
     public init(
       hasWalkable: Bool = false,
@@ -573,7 +574,8 @@ import SwiftUI
       layerNamesJson: String = "[]",
       meshCount: Int = 0,
       triCount: Int = 0,
-      cameraTarget: String = ""
+      cameraTarget: String = "",
+      threeLiveJson: String = "{}"
     ) {
       self.hasWalkable = hasWalkable
       self.hasBookmarks = hasBookmarks
@@ -584,6 +586,7 @@ import SwiftUI
       self.meshCount = meshCount
       self.triCount = triCount
       self.cameraTarget = cameraTarget
+      self.threeLiveJson = threeLiveJson
     }
   }
 
@@ -1394,6 +1397,12 @@ import SwiftUI
           radius: Double(radius))
       }
 
+      /// Merges scene-embedded `extras.threeLive.cameraOptions` defaults beneath explicit host props.
+      func resolvedCameraOptions(for active: XRLiveRealityKitSession? = nil) -> XRCameraOptions {
+        (active ?? live)?.session.resolvedCameraOptions(host: config.cameraOptions)
+          ?? config.cameraOptions
+      }
+
       /// Selects `config.variantName` when changed and recolors active primitives.
       func applyVariantIfNeeded(live: XRLiveRealityKitSession) {
         guard config.variantName != appliedVariantName else { return }
@@ -1929,7 +1938,7 @@ import SwiftUI
         let targetStr =
           (obj["target"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !orbitStr.isEmpty || !targetStr.isEmpty {
-          var opts = config.cameraOptions
+          var opts = resolvedCameraOptions()
           if !orbitStr.isEmpty { opts.cameraOrbit = orbitStr }
           if !targetStr.isEmpty { opts.cameraTarget = targetStr }
           orbit.apply(opts)
@@ -2497,7 +2506,7 @@ import SwiftUI
           if !isAR {
             if !preserveEditor {
               let sb = live.session.sceneBounds
-              orbit.apply(config.cameraOptions)
+              orbit.apply(resolvedCameraOptions(for: live))
               orbit.setBounds(center: sb.center, radius: sb.radius)
             }
             #if os(iOS) && canImport(CoreImage)
@@ -2828,13 +2837,13 @@ import SwiftUI
           coordinator.appliedCameraResetKey = config.cameraResetKey
           if !useCameraAR {
             coordinator.orbit = XROrbitCameraState()
-            coordinator.orbit.apply(config.cameraOptions)
+            coordinator.orbit.apply(coordinator.resolvedCameraOptions())
             if let sb = coordinator.live?.session.sceneBounds {
               coordinator.orbit.setBounds(center: sb.center, radius: sb.radius)
             }
           }
         } else if cameraChanged {
-          coordinator.orbit.apply(config.cameraOptions)
+          coordinator.orbit.apply(coordinator.resolvedCameraOptions())
         }
         if let live = coordinator.live {
           coordinator.applyStudioConfig(live: live, prev: prev, force: false)
@@ -3030,6 +3039,7 @@ import SwiftUI
               ("meshCount", .number(Double(meta.meshCount))),
               ("triCount", .number(Double(meta.triCount))),
               ("cameraTarget", .string(meta.cameraTarget)),
+              ("threeLiveJson", .string(clip(meta.threeLiveJson))),
             ])
         },
         sceneError: { message, stage in
@@ -3931,6 +3941,18 @@ import SwiftUI
       }
     }
 
+    let threeLiveRaw =
+      (sceneExtras?["threeLive"] ?? assetExtras?["threeLive"]) as? [String: Any]
+    var threeLiveOut: [String: Any] = [:]
+    if let raw = threeLiveRaw {
+      for key in ["title", "subtitle"] {
+        if let s = raw[key] as? String { threeLiveOut[key] = s }
+      }
+      for key in ["cameraOptions", "viewer"] {
+        if let obj = raw[key] as? [String: Any] { threeLiveOut[key] = obj }
+      }
+    }
+
     return ThreeLiveSceneMetadata(
       hasWalkable: hasWalkable,
       hasBookmarks: !bookmarkNames.isEmpty,
@@ -3939,7 +3961,8 @@ import SwiftUI
       solarMetaJson: hasSolar ? encodeJSONString(solarRaw ?? [:], fallback: "{}") : "{}",
       layerNamesJson: encodeJSONString(layerNames, fallback: "[]"),
       meshCount: meshes.count,
-      triCount: triCount)
+      triCount: triCount,
+      threeLiveJson: threeLiveOut.isEmpty ? "{}" : encodeJSONString(threeLiveOut, fallback: "{}"))
   }
 #else
   public func registerThreeLive() {}

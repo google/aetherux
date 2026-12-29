@@ -224,6 +224,7 @@ class ThreeLiveHostedBackendTest {
     assertThat(genericMeta.layerNamesJson).isEqualTo("""["EspressoBody"]""")
     assertThat(genericMeta.meshCount).isEqualTo(1)
     assertThat(genericMeta.triCount).isEqualTo(12)
+    assertThat(genericMeta.threeLiveJson).isEqualTo("{}")
 
     val rich =
       packGlbJson(
@@ -233,7 +234,14 @@ class ThreeLiveHostedBackendTest {
           "scene":0,
           "scenes":[{"nodes":[0,3,4],"extras":{
             "bookmarks":[{"name":"Living Room"},{"name":"Kitchen"}],
-            "xr":{"solar":{"latitude":37.77,"longitude":-122.42}}
+            "xr":{"solar":{"latitude":37.77,"longitude":-122.42}},
+            "threeLive":{
+              "title":"Modern Residence",
+              "subtitle":"San Francisco, CA",
+              "cameraOptions":{"cameraOrbit":"30deg 80deg 18m","fieldOfView":"38deg"},
+              "viewer":{"toneMapping":"aces","exposure":"auto"},
+              "buildCmd":"echo should-strip"
+            }
           }}],
           "nodes":[
             {"name":"FloorGroup","extras":{"layer":"Structure"},"children":[1,2]},
@@ -257,6 +265,11 @@ class ThreeLiveHostedBackendTest {
     assertThat(richMeta.layerNamesJson).isEqualTo("""["Structure"]""")
     assertThat(richMeta.meshCount).isEqualTo(1)
     assertThat(richMeta.triCount).isEqualTo(6)
+    assertThat(richMeta.threeLiveJson).contains("Modern Residence")
+    assertThat(richMeta.threeLiveJson).contains("San Francisco, CA")
+    assertThat(richMeta.threeLiveJson).contains("30deg 80deg 18m")
+    assertThat(richMeta.threeLiveJson).contains("aces")
+    assertThat(richMeta.threeLiveJson).doesNotContain("buildCmd")
 
     // SceneEditor append -> accept -> remove -> accept round-trip on hosted Boa-compiled GLBs.
     val caps = ThreeLiveCapabilities.parse("scripts")

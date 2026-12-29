@@ -657,6 +657,7 @@ function extractSceneMetadata(gltf) {
     layerNamesJson: '[]',
     meshCount: 0,
     triCount: 0,
+    threeLiveJson: '{}',
   };
   if (!gltf || typeof gltf !== 'object') return empty;
   const scenes = Array.isArray(gltf.scenes) ? gltf.scenes : [];
@@ -761,6 +762,28 @@ function extractSceneMetadata(gltf) {
     }
   }
 
+  const threeLiveRaw =
+      (activeScene && activeScene.extras && activeScene.extras.threeLive) ||
+      (gltf.asset && gltf.asset.extras && gltf.asset.extras.threeLive) ||
+      null;
+  const threeLiveOut = {};
+  if (threeLiveRaw && typeof threeLiveRaw === 'object' &&
+      !Array.isArray(threeLiveRaw)) {
+    const hasOwn = Object.prototype.hasOwnProperty;
+    for (const key of ['title', 'subtitle']) {
+      if (hasOwn.call(threeLiveRaw, key) &&
+          typeof threeLiveRaw[key] === 'string') {
+        threeLiveOut[key] = threeLiveRaw[key];
+      }
+    }
+    for (const key of ['cameraOptions', 'viewer']) {
+      const v = hasOwn.call(threeLiveRaw, key) ? threeLiveRaw[key] : null;
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        threeLiveOut[key] = v;
+      }
+    }
+  }
+
   return {
     hasWalkable,
     hasBookmarks: bookmarkNames.length > 0,
@@ -770,6 +793,9 @@ function extractSceneMetadata(gltf) {
     layerNamesJson: safeJson(layerNames, '[]'),
     meshCount: meshes.length,
     triCount,
+    threeLiveJson: Object.keys(threeLiveOut).length > 0 ?
+        safeJson(threeLiveOut, '{}') :
+        '{}',
   };
 }
 

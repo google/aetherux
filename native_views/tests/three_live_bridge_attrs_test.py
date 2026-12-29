@@ -426,6 +426,34 @@ class ThreeLiveBridgeTest(unittest.TestCase):
         cancel_block,
     )
 
+  def test_on_scene_loaded_three_live_json_and_ios_resolved_camera_options(
+      self,
+  ):
+    on_loaded = self.manifest["events"]["onSceneLoaded"]
+    self.assertEqual(on_loaded.get("threeLiveJson"), "string")
+    dts = _read("index.d.ts")
+    self.assertIn("threeLiveJson?: string;", dts)
+
+    for rel, key_needle in (
+        (("web", "three_live_view.js"), "extras.threeLive"),
+        (("android", "ThreeLiveView.kt"), '"threeLive"'),
+        (("ios", "ThreeLiveView.swift"), '"threeLive"'),
+    ):
+      src = _read(*rel)
+      with self.subTest(file="/".join(rel)):
+        self.assertIn("threeLiveJson", src)
+        self.assertIn(key_needle, src)
+        self.assertIn('"cameraOptions"', src.replace("'", '"'))
+        self.assertIn('"viewer"', src.replace("'", '"'))
+
+    swift = _read("ios", "ThreeLiveView.swift")
+    self.assertIn("session.resolvedCameraOptions(host:", swift)
+    self.assertIn("orbit.apply(resolvedCameraOptions(for: live))", swift)
+    self.assertGreaterEqual(
+        swift.count("coordinator.orbit.apply(coordinator.resolvedCameraOptions())"),
+        2,
+    )
+
 
 if __name__ == "__main__":
   unittest.main()

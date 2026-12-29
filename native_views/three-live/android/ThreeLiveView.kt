@@ -2079,6 +2079,7 @@ private class ViewRuntime(
         "meshCount" to meta.meshCount,
         "triCount" to meta.triCount,
         "cameraTarget" to readOrbitTarget(renderer),
+        "threeLiveJson" to clip(meta.threeLiveJson),
       )
   }
 
@@ -2932,6 +2933,7 @@ internal data class ThreeLiveSceneMetadata(
   val layerNamesJson: String = "[]",
   val meshCount: Int = 0,
   val triCount: Int = 0,
+  val threeLiveJson: String = "{}",
 )
 
 private fun isWalkableExtras(extras: Map<*, *>?): Boolean {
@@ -3085,6 +3087,20 @@ internal fun extractSceneMetadataFromGlb(bytes: ByteArray): ThreeLiveSceneMetada
     }
   }
 
+  val threeLiveRaw =
+    (sceneExtras?.get("threeLive") ?: assetExtras?.get("threeLive")) as? Map<*, *>
+  val threeLiveOut = LinkedHashMap<String, Any?>()
+  if (threeLiveRaw != null) {
+    for (key in arrayOf("title", "subtitle")) {
+      val v = threeLiveRaw[key]
+      if (v is String) threeLiveOut[key] = v
+    }
+    for (key in arrayOf("cameraOptions", "viewer")) {
+      val v = threeLiveRaw[key]
+      if (v is Map<*, *>) threeLiveOut[key] = v
+    }
+  }
+
   return ThreeLiveSceneMetadata(
     hasWalkable = hasWalkable,
     hasBookmarks = bookmarkNames.isNotEmpty(),
@@ -3094,6 +3110,7 @@ internal fun extractSceneMetadataFromGlb(bytes: ByteArray): ThreeLiveSceneMetada
     layerNamesJson = MiniJson.stringify(layerNames),
     meshCount = meshes.size,
     triCount = triCount,
+    threeLiveJson = if (threeLiveOut.isNotEmpty()) MiniJson.stringify(threeLiveOut) else "{}",
   )
 }
 

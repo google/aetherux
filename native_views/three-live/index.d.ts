@@ -318,6 +318,7 @@ export interface ThreeLiveProps {
     meshCount: number;
     triCount: number;
     cameraTarget?: string;
+    threeLiveJson?: string;
   }) => void;
   /** Fired when script compilation or scene loading fails (`stage` is `"script"` or `"load"`). */
   onError?: (event: {message: string; stage: string}) => void;

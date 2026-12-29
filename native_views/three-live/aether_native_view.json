@@ -159,7 +159,7 @@
     "photoCaptureRevision": {"type": "number", "reactive": true, "doc": "Change this value to capture a clean HUD-free viewport photo snapshot and emit onPhotoCaptured."}
   },
   "events": {
-    "onSceneLoaded": {"hasWalkable": "boolean", "hasBookmarks": "boolean", "bookmarkNamesJson": "string", "hasSolar": "boolean", "solarMetaJson": "string", "layerNamesJson": "string", "meshCount": "integer", "triCount": "integer", "cameraTarget": "string"},
+    "onSceneLoaded": {"hasWalkable": "boolean", "hasBookmarks": "boolean", "bookmarkNamesJson": "string", "hasSolar": "boolean", "solarMetaJson": "string", "layerNamesJson": "string", "meshCount": "integer", "triCount": "integer", "cameraTarget": "string", "threeLiveJson": "string"},
     "onError": {"message": "string", "stage": "string"},
     "onMeshClick": {"mesh": "string", "nodeIndex": "integer", "hitX": "number", "hitY": "number", "hitZ": "number", "hitNX": "number", "hitNY": "number", "hitNZ": "number"},
     "onNavigationChange": {"mode": "string", "flying": "boolean"},

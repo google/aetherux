@@ -334,6 +334,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       meshCount: 1,
       triCount: 12,
       cameraTarget: '',
+      threeLiveJson: '{}',
     });
 
     // Rich architectural scene with GLBData (.gltf), walkable, bookmarks, solar, layers.
@@ -347,6 +348,13 @@ describeDom('three-live web view: element choice and plugin loading', () => {
             extras: {
               bookmarks: [{name: 'Living Room'}, {name: 'Kitchen'}],
               xr: {solar: {latitude: 37.77, longitude: -122.42, date: '2026-06-21'}},
+              threeLive: {
+                title: 'Modern Residence',
+                subtitle: 'San Francisco, CA',
+                cameraOptions: {cameraOrbit: '30deg 80deg 18m', fieldOfView: '38deg'},
+                viewer: {toneMapping: 'aces'},
+                buildCmd: 'echo should-strip',
+              },
             },
           },
         ],
@@ -372,6 +380,8 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       meshCount: 1,
       triCount: 6,
       cameraTarget: '',
+      threeLiveJson:
+        '{"title":"Modern Residence","subtitle":"San Francisco, CA","cameraOptions":{"cameraOrbit":"30deg 80deg 18m","fieldOfView":"38deg"},"viewer":{"toneMapping":"aces"}}',
     });
 
     el.dispatchEvent(
