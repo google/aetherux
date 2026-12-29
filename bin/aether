@@ -138,19 +138,18 @@ get_config_val() {
     cfg_file="$PROJECT_ROOT/aether_app_config.json"
   fi
   if [ -n "$cfg_file" ] && command -v python3 >/dev/null 2>&1; then
-    python3 -c "
-import json
+    python3 -c '
+import json, sys
+cfg_file, key, default_val = sys.argv[1:4]
 try:
-    with open('$cfg_file') as f:
-        data = json.load(f)
-    keys = '$key'.split('.')
-    v = data
-    for k in keys:
+    with open(cfg_file, encoding="utf-8") as f:
+        v = json.load(f)
+    for k in key.split("."):
         v = v[k]
     print(v)
 except Exception:
-    print('$default_val')
-"
+    print(default_val)
+' "$cfg_file" "$key" "$default_val"
   else
     echo "$default_val"
   fi
@@ -543,7 +542,7 @@ case "$COMMAND" in
       if [ -f "$build_common_tool" ] && command -v python3 >/dev/null 2>&1; then
         app_info_json=$(python3 "$build_common_tool" get-app-info "$PROJECT_ROOT" "$app_target" 2>/dev/null || echo "")
         if [ -n "$app_info_json" ]; then
-          app_dir=$(python3 -c "import json; d=json.loads('$app_info_json'); print(d['app_folder'])" 2>/dev/null || echo "")
+          app_dir=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["app_folder"])' "$app_info_json" 2>/dev/null || echo "")
         fi
       fi
     fi
@@ -650,7 +649,7 @@ case "$COMMAND" in
       if [ -f "$build_common_tool" ] && command -v python3 >/dev/null 2>&1; then
         app_info_json=$(python3 "$build_common_tool" get-app-info "$PROJECT_ROOT" "$app_target" 2>/dev/null || echo "")
         if [ -n "$app_info_json" ]; then
-          app_dir=$(python3 -c "import json; d=json.loads('$app_info_json'); print(d['app_folder'])" 2>/dev/null || echo "")
+          app_dir=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["app_folder"])' "$app_info_json" 2>/dev/null || echo "")
         fi
       fi
     fi
@@ -1135,7 +1134,7 @@ EOF
         fi
 
         if [ -n "$SERVER_BIN" ]; then
-          python3 -c "import sys, subprocess; f = open('$scratch_dir/server_run.log', 'a'); subprocess.Popen(['$SERVER_BIN', '--project-root', '$PROJECT_ROOT'] + sys.argv[1:] + ['--mode', 'development'], cwd='$PROJECT_ROOT', stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)" "${srv_cfg_args[@]}"
+          python3 -c 'import subprocess, sys; log_path, server_bin, project_root, *rest = sys.argv[1:]; f = open(log_path, "a"); subprocess.Popen([server_bin, "--project-root", project_root] + rest + ["--mode", "development"], cwd=project_root, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)' "$scratch_dir/server_run.log" "$SERVER_BIN" "$PROJECT_ROOT" "${srv_cfg_args[@]}"
         else
           echo "❌ Failed to start Aether Server: server binary could not be found or built."
           exit 1
@@ -1216,7 +1215,7 @@ EOF
           srv_cfg_args+=(--app-config "$PROJECT_ROOT/aether_app_config.json")
         fi
         if [ -n "$SERVER_BIN" ]; then
-          python3 -c "import sys, subprocess; f = open('$PROJECT_ROOT/scratch/server_run.log', 'a'); subprocess.Popen(['$SERVER_BIN', '--project-root', '$PROJECT_ROOT'] + sys.argv[1:] + ['--mode', 'production'], cwd='$PROJECT_ROOT', stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)" "${srv_cfg_args[@]}"
+          python3 -c 'import subprocess, sys; log_path, server_bin, project_root, *rest = sys.argv[1:]; f = open(log_path, "a"); subprocess.Popen([server_bin, "--project-root", project_root] + rest + ["--mode", "production"], cwd=project_root, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)' "$PROJECT_ROOT/scratch/server_run.log" "$SERVER_BIN" "$PROJECT_ROOT" "${srv_cfg_args[@]}"
         else
           echo "❌ Failed to start Aether Server: server binary could not be found or built."
           exit 1
