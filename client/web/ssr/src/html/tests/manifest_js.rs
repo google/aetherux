@@ -187,6 +187,69 @@ fn test_manifest_e_declaration_omitted_when_not_referenced() {
 }
 
 #[test]
+fn test_manifest_aliases_dollar_event_for_swipe_scripts() {
+    let mut entries = std::collections::HashMap::new();
+    entries.insert(
+        "s_swipe".to_string(),
+        "if ($event && $event.direction === 'right') { Aether.helpers.archive(props.id); }"
+            .to_string(),
+    );
+    entries.insert(
+        "s_prop_access".to_string(),
+        "Aether.write('q', Aether.$event.value + Aether?.$event?.value);".to_string(),
+    );
+    entries.insert(
+        "a_typed".to_string(),
+        "Aether.state['d'] = s?.['$event.direction'] ?? '';".to_string(),
+    );
+    let manifest = generate_manifest_js_from_entries(&entries, true);
+    let slice_for = |key: &str| {
+        let needle = format!("\"{key}\":");
+        let start = manifest.find(&needle).unwrap_or_else(|| panic!("missing {key}"));
+        let rest = &manifest[start + needle.len()..];
+        let end = rest.find("\n  \"").map(|i| start + needle.len() + i).unwrap_or(manifest.len());
+        &manifest[start..end]
+    };
+    let swipe_part = slice_for("s_swipe");
+    let prop_part = slice_for("s_prop_access");
+    let typed_part = slice_for("a_typed");
+    assert!(
+        swipe_part.contains("var $event = __ae_event;"),
+        "s_swipe should alias $event to __ae_event: {}",
+        swipe_part
+    );
+    assert!(
+        !swipe_part.contains("var event ="),
+        "s_swipe should not alias bare event: {}",
+        swipe_part
+    );
+    assert!(
+        !prop_part.contains("var $event ="),
+        "Aether.$event property access must not emit bare $event alias: {}",
+        prop_part
+    );
+    assert!(
+        !typed_part.contains("var $event ="),
+        "a_ typed closure referencing '$event.direction' string must not emit $event alias: {}",
+        typed_part
+    );
+
+    // Compact (production) rendering and untrusted sandbox rendering also alias $event.
+    let prepared = crate::html::manifest_js::prepare_manifest_entries(
+        &entries,
+        &std::collections::HashSet::new(),
+    );
+    let swipe_entry = prepared.iter().find(|e| e.key == "s_swipe").unwrap();
+    let compact = crate::html::manifest_js::render_manifest_entry_compact(swipe_entry);
+    assert!(
+        compact.contains("var $event = v;") || compact.contains("var $event = __ae_event;"),
+        "{compact}"
+    );
+    let sandbox = crate::html::route_scripts::render_sandbox_js(&prepared, "").unwrap();
+    assert!(sandbox.contains("var $event = __ae_event;"), "{sandbox}");
+}
+
+#[test]
 fn test_protocol_parity_audit_fixes() {
     let registry = crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development);
     let frozen = registry.freeze();

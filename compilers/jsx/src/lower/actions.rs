@@ -182,6 +182,26 @@ pub(super) fn swipe_direction_filter(
     }
 }
 
+fn wrap_isolated_js_handler(s: &str) -> String {
+    if s.starts_with("(() => {\n") && s.ends_with("\n})();") {
+        s.to_string()
+    } else {
+        format!("(() => {{\n{s}\n}})();")
+    }
+}
+
+fn concat_js_statements(a: &str, b: &str) -> String {
+    let a = a.trim();
+    let b = b.trim();
+    if a.is_empty() {
+        b.to_string()
+    } else if b.is_empty() {
+        a.to_string()
+    } else {
+        format!("{}\n{}", wrap_isolated_js_handler(a), wrap_isolated_js_handler(b))
+    }
+}
+
 impl<'a> Lowerer<'a> {
     /// Records a drag/swipe handler's axis constraint bit while an element's attributes lower.
     pub(super) fn record_drag_axis_trigger(&mut self, canonical_name: &str) {
@@ -201,48 +221,73 @@ impl<'a> Lowerer<'a> {
     /// node coalesce into a single `onDragEnd` action.
     ///
     /// Returns true when the action could not be merged and lands as a
-    /// second `onDragEnd` action on the node (a debounced, throttled or
-    /// script-bearing handler): clients dispatch only the first action per
+    /// second `onDragEnd` action on the node (a debounced, throttled, or
+    /// mismatched-kind handler): clients dispatch only the first action per
     /// trigger, so the caller reports `AE2114` for it.
     pub(super) fn emit_action(
         node: &mut UINodeMut<'_>,
         _canonical_name: &str,
         lowered: LoweredAction<'_>,
     ) -> bool {
-        if lowered.trigger == "onDragEnd"
-            && lowered.debounce_ms.is_none()
-            && lowered.throttle_ms.is_none()
-        {
-            if let ActionPayload::Typed(cmds) = &lowered.payload {
-                let existing_idx = (0..node.actions().len()).find(|&i| {
-                    let Some(act) = node.actions().get(i) else {
-                        return false;
-                    };
-                    act.trigger().to_str().unwrap_or("") == "onDragEnd"
-                        && act.debounce_ms() == 0
-                        && act.throttle_ms() == 0
-                        && act.script_payload().is_empty()
-                        && act.trusted_web_script().is_empty()
-                });
-                if let Some(idx) = existing_idx {
-                    if let Some(mut act) = node.actions_mut().get_mut(idx) {
-                        let mut existing_cmds = act.commands_mut();
-                        for cmd in cmds {
-                            existing_cmds.push(cmd.as_view());
+        let first_idx = if lowered.trigger == "onDragEnd" {
+            (0..node.actions().len()).find(|&i| {
+                node.actions()
+                    .get(i)
+                    .is_some_and(|act| act.trigger().to_str().unwrap_or("") == "onDragEnd")
+            })
+        } else {
+            None
+        };
+        if let (Some(idx), None, None) = (first_idx, lowered.debounce_ms, lowered.throttle_ms) {
+            if let Some(mut act) = node.actions_mut().get_mut(idx) {
+                if act.debounce_ms() == 0 && act.throttle_ms() == 0 && !act.has_commands_ref() {
+                    let has_script = !act.script_payload().is_empty();
+                    let has_ws = !act.trusted_web_script().is_empty();
+                    let merged = match &lowered.payload {
+                        ActionPayload::Typed(cmds) if !has_script => {
+                            if has_ws {
+                                act.set_trusted_web_script("");
+                            }
+                            let mut existing_cmds = act.commands_mut();
+                            for cmd in cmds {
+                                existing_cmds.push(cmd.as_view());
+                            }
+                            true
                         }
+                        ActionPayload::TypedWithWebScript(cmds, web_script) if !has_script => {
+                            if has_ws {
+                                let combined = concat_js_statements(
+                                    act.trusted_web_script().to_str().unwrap_or(""),
+                                    web_script,
+                                );
+                                act.set_trusted_web_script(combined.as_str());
+                            }
+                            let mut existing_cmds = act.commands_mut();
+                            for cmd in cmds {
+                                existing_cmds.push(cmd.as_view());
+                            }
+                            true
+                        }
+                        ActionPayload::Script(text)
+                            if has_script && !has_ws && act.commands().is_empty() =>
+                        {
+                            let combined = concat_js_statements(
+                                act.script_payload().to_str().unwrap_or(""),
+                                text,
+                            );
+                            act.set_script_payload(combined.as_str());
+                            true
+                        }
+                        _ => false,
+                    };
+                    if merged {
                         return false;
                     }
                 }
             }
         }
-        let shadowed = lowered.trigger == "onDragEnd"
-            && (0..node.actions().len()).any(|i| {
-                node.actions()
-                    .get(i)
-                    .is_some_and(|act| act.trigger().to_str().unwrap_or("") == "onDragEnd")
-            });
         node.actions_mut().push(Self::lowered_action_proto(&lowered));
-        shadowed
+        first_idx.is_some()
     }
 
     /// `AE2114` (warning): `canonical_name` lowered to an `onDragEnd` action
@@ -265,7 +310,7 @@ impl<'a> Lowerer<'a> {
         )
         .with_node_id(node_id)
         .with_explanation(
-            "Swipe handlers (`onSwipe`, `onSwipeLeft`, ...) and `onDragEnd` share one `onDragEnd` action per element, and clients dispatch only the first action for a trigger. Handlers merge into that action only when they lower to plain commands; a debounced or throttled handler, or one that runs script, stays a separate action and is never dispatched.",
+            "Swipe handlers (`onSwipe`, `onSwipeLeft`, ...) and `onDragEnd` share one `onDragEnd` action per element, and clients dispatch only the first action for a trigger. Un-debounced, un-throttled handlers merge when both carry typed commands (with or without a trusted web script) or both are scripts; a debounced, throttled, or typed-plus-script handler stays a separate action and is never dispatched.",
         )
         .with_suggested_fix(
             "Remove the `debounce`/`throttle` wrapper or the script from the element's swipe / `onDragEnd` handlers so they merge, or combine them into one handler.",

@@ -224,6 +224,9 @@ pub(in crate::html) fn prepare_manifest_entries(
         if expr_body_references_identifier(clean_body, "event") {
             decls.push_str("    var event = __ae_event;\n");
         }
+        if key.starts_with("s_") && expr_body_references_identifier(clean_body, "$event") {
+            decls.push_str("    var $event = __ae_event;\n");
+        }
 
         // Legacy expression vocabulary, declared in the body rather than taken
         // as parameters.

@@ -826,6 +826,7 @@ export const SANDBOX_EVENT_FIELDS: readonly string[] = [
   'pointerType',
   'deltaX',
   'deltaY',
+  'direction',
   'defaultPrevented',
 ];
 

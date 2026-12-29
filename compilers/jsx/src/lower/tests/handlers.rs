@@ -918,6 +918,154 @@ fn unmergeable_swipe_handler_reports_ae2114() {
     assert!(found[0].contains("`onSwipeRight`"), "{}", found[0]);
 }
 
+#[test]
+fn script_bearing_swipe_handlers_coalesce_into_one_drag_end_action() {
+    let ae2114 = |sink: &aether_web_ssr::DiagnosticSink| -> Vec<String> {
+        sink.diagnostics()
+            .iter()
+            .filter(|d| d.code == "AE2114")
+            .map(|d| d.message.clone())
+            .collect()
+    };
+
+    // Two plain Script swipe handlers merge into one action with both direction guards.
+    let script_src = r#"
+        import Aether, { useState, Box } from 'aetherux';
+        export default function App() {
+            const [items] = useState([{ id: '1' }]);
+            const handleRow = (id, kind) => {
+                try { Aether.write('last', id + ':' + kind); } catch (e) {}
+            };
+            return (
+                <Box id="root">
+                    {items.map((item) => (
+                        <Box
+                            key={item.id}
+                            id="row"
+                            onSwipeRight={() => handleRow(item.id, 'archive')}
+                            onSwipeLeft={() => handleRow(item.id, 'trash')}
+                        />
+                    ))}
+                </Box>
+            );
+        }
+    "#;
+    let (screen, sink) = compile_root(script_src);
+    assert!(ae2114(&sink).is_empty(), "{}", sink.to_text());
+    let repeater = screen.root().children().get(0).unwrap();
+    let row = repeater.children().get(0).unwrap();
+    assert_eq!(row.actions().len(), 1, "{}", sink.to_text());
+    let act = row.actions().get(0).unwrap();
+    assert_eq!(act.trigger().to_str().unwrap_or(""), "onDragEnd");
+    let script = act.script_payload().to_str().unwrap_or("");
+    let web_script = act.trusted_web_script().to_str().unwrap_or("");
+    let combined = if !web_script.is_empty() { web_script } else { script };
+    assert!(combined.contains("=== 'right'"), "{combined}");
+    assert!(combined.contains("=== 'left'"), "{combined}");
+    assert!(combined.contains("archive"), "{combined}");
+    assert!(combined.contains("trash"), "{combined}");
+    assert_eq!(
+        combined.matches("(() => {").count(),
+        2,
+        "each merged handler must be isolated: {combined}"
+    );
+
+    // Two TypedWithWebScript swipe handlers on a route that keeps its script_module
+    // merge both commands and trusted_web_script.
+    let helper_src = r#"
+        import Aether, { useState, Box } from 'aetherux';
+        export default function App() {
+            const [items] = useState([{ id: '1' }]);
+            const [last, setLast] = useState('');
+            const keepModule = () => { try { Aether.write('k', '1'); } catch (e) {} };
+            const handleRow = (id, kind) => {
+                setLast(id + ':' + kind);
+            };
+            return (
+                <Box id="root">
+                    {items.map((item) => (
+                        <Box
+                            key={item.id}
+                            id="row"
+                            onSwipeRight={() => handleRow(item.id, 'archive')}
+                            onSwipeLeft={() => handleRow(item.id, 'trash')}
+                        />
+                    ))}
+                    <Box id="keep" onClick={() => keepModule()} />
+                </Box>
+            );
+        }
+    "#;
+    let (screen, sink) = compile_root(helper_src);
+    assert!(ae2114(&sink).is_empty(), "{}", sink.to_text());
+    let repeater = screen.root().children().get(0).unwrap();
+    let row = repeater.children().get(0).unwrap();
+    assert_eq!(row.actions().len(), 1, "{}", sink.to_text());
+    let act = row.actions().get(0).unwrap();
+    assert_eq!(act.commands().len(), 2, "{}", sink.to_text());
+    let ws = act.trusted_web_script().to_str().unwrap_or("");
+    assert!(
+        ws.contains("=== 'right'") && ws.contains("=== 'left'"),
+        "expected both merged web scripts: {ws}"
+    );
+
+    // Mixing Typed and TypedWithWebScript merges commands and clears trusted_web_script
+    // so web does not drop the Typed branch.
+    let mixed_typed_src = r#"
+        import Aether, { useState, Box } from 'aetherux';
+        export default function App() {
+            const [items] = useState([{ id: '1' }]);
+            const [last, setLast] = useState('');
+            const keepModule = () => { try { Aether.write('k', '1'); } catch (e) {} };
+            const handleRow = (id, kind) => {
+                setLast(id + ':' + kind);
+            };
+            return (
+                <Box id="root">
+                    {items.map((item) => (
+                        <Box
+                            key={item.id}
+                            id="row"
+                            onSwipeRight={() => handleRow(item.id, 'archive')}
+                            onSwipeLeft={() => setLast('left')}
+                        />
+                    ))}
+                    <Box id="keep" onClick={() => keepModule()} />
+                </Box>
+            );
+        }
+    "#;
+    let (screen, sink) = compile_root(mixed_typed_src);
+    assert!(ae2114(&sink).is_empty(), "{}", sink.to_text());
+    let row = screen.root().children().get(0).unwrap().children().get(0).unwrap();
+    assert_eq!(row.actions().len(), 1, "{}", sink.to_text());
+    let act = row.actions().get(0).unwrap();
+    assert_eq!(act.commands().len(), 2, "{}", sink.to_text());
+    assert!(act.trusted_web_script().is_empty(), "{}", sink.to_text());
+
+    // Mixing Typed + Script + Script reports AE2114 for BOTH shadowed handlers.
+    let mixed_script_src = r#"
+        import Aether, { useState, Box } from 'aetherux';
+        export default function App() {
+            const [step, setStep] = useState(0);
+            const run = (tag) => { try { Aether.write('last', tag); } catch (e) {} };
+            return (
+                <Box id="root">
+                    <Box
+                        id="card"
+                        onSwipeUp={() => setStep(step + 1)}
+                        onSwipeLeft={() => run('l')}
+                        onSwipeRight={() => run('r')}
+                    />
+                </Box>
+            );
+        }
+    "#;
+    let (screen, sink) = compile_root(mixed_script_src);
+    assert_eq!(screen.root().children().get(0).unwrap().actions().len(), 3, "{}", sink.to_text());
+    assert_eq!(ae2114(&sink).len(), 2, "{}", sink.to_text());
+}
+
 /// An inlined helper's argument written in a list row (`togglePin(item.id)`)
 /// is not captured by a callback in the helper that names its own
 /// parameter `item` (`tracks.map((item) => item.id === id ? ..)`): the
