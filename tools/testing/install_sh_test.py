@@ -14,8 +14,10 @@
 
 """Tests for install.sh platform/architecture detection and dry-run URLs."""
 
+import io
 import os
 import subprocess
+import tarfile
 import tempfile
 import unittest
 
@@ -89,6 +91,47 @@ class InstallShPlatformTest(unittest.TestCase):
     os_res = _run_install_with_uname("FreeBSD", "amd64", [])
     self.assertNotEqual(os_res.returncode, 0)
     self.assertIn("Linux (x86_64, arm64)", os_res.stderr)
+
+  def test_fish_shell_writes_fish_path_syntax_idempotently(self) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+      home_dir = os.path.join(tmp, "home")
+      install_dir = os.path.join(home_dir, ".aether")
+      fish_cfg = os.path.join(home_dir, ".config", "fish", "config.fish")
+      os.makedirs(os.path.dirname(fish_cfg), exist_ok=True)
+      with open(fish_cfg, "w", encoding="utf-8") as f:
+        f.write("# existing fish config\n")
+
+      archive = os.path.join(tmp, "aether-test.tar.gz")
+      with tarfile.open(archive, "w:gz") as tar:
+        for name, data, mode in (
+            ("aether/bin/aether", b"#!/bin/sh\nexit 0\n", 0o755),
+            ("aether/version.json", b'{"version": "1.0.0", "flavor": "full"}\n', 0o644),
+        ):
+          info = tarfile.TarInfo(name)
+          info.size = len(data)
+          info.mode = mode
+          tar.addfile(info, io.BytesIO(data))
+
+      env = dict(os.environ)
+      env["HOME"] = home_dir
+      env["SHELL"] = "/usr/bin/fish"
+      cmd = [
+          "sh",
+          _INSTALL_SH,
+          "--local-archive",
+          archive,
+          "--install-dir",
+          install_dir,
+      ]
+      for _ in range(2):
+        res = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
+      with open(fish_cfg, encoding="utf-8") as f:
+        cfg_text = f.read()
+      expected = f'set -gx PATH "{install_dir}/bin" $PATH'
+      self.assertEqual(cfg_text.count(expected), 1, cfg_text)
+      self.assertNotIn("export PATH=", cfg_text)
 
 
 if __name__ == "__main__":

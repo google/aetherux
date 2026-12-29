@@ -297,7 +297,12 @@ resolve_latest_version() {
 # Update user shell configuration
 configure_shell_path() {
     BIN_DIR="$INSTALL_DIR/bin"
-    PATH_LINE="export PATH=\"$BIN_DIR:\$PATH\""
+    USER_SHELL="$(basename "${SHELL:-bash}")"
+    if [ "$USER_SHELL" = "fish" ]; then
+        PATH_LINE="set -gx PATH \"$BIN_DIR\" \$PATH"
+    else
+        PATH_LINE="export PATH=\"$BIN_DIR:\$PATH\""
+    fi
 
     if [ "$NO_MODIFY_PATH" = "1" ]; then
         log_info "Skipping shell configuration (--no-modify-path is set)."
@@ -314,9 +319,6 @@ configure_shell_path() {
 
     MODIFIED_FILES=0
     SHELL_FILES=""
-
-    # Detect user shell
-    USER_SHELL="$(basename "${SHELL:-bash}")"
 
     case "$USER_SHELL" in
         zsh)
@@ -510,7 +512,11 @@ main() {
     printf "Installation path: ${COLOR_BOLD}%s${COLOR_RESET}\n" "$INSTALL_DIR"
     printf "\n"
     printf "${COLOR_CYAN}To get started immediately in this session, run:${COLOR_RESET}\n"
-    printf "  export PATH=\"%s/bin:\$PATH\"\n" "$INSTALL_DIR"
+    if [ "$(basename "${SHELL:-bash}")" = "fish" ]; then
+        printf "  set -gx PATH \"%s/bin\" \$PATH\n" "$INSTALL_DIR"
+    else
+        printf "  export PATH=\"%s/bin:\$PATH\"\n" "$INSTALL_DIR"
+    fi
     printf "\n"
     if [ -f "$INSTALL_DIR/bin/aether_server" ]; then
         printf "${COLOR_CYAN}Create and run your first AetherUX app:${COLOR_RESET}\n"
