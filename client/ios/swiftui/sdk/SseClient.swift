@@ -497,6 +497,9 @@ public final class SseClient: NSObject, @unchecked Sendable {
   /// stream). The resulting `didCompleteWithError` arrives as a cancellation, which must then be
   /// treated as a failure that schedules a reconnect, not as a caller-initiated stop.
   private var rejectedCurrentResponse = false
+  private var rejectedRedirectError: String?
+  private var stopReconnectForCurrentResponse = false
+  private var sawHttpsInCurrentStream = false
   /// When the current response was accepted, and how many events it has delivered: together they
   /// decide whether the connection "proved itself" (see `stableConnectionInterval`).
   private var streamOpenedAt: TimeInterval?
@@ -799,6 +802,22 @@ public final class SseClient: NSObject, @unchecked Sendable {
   /// `resetStreamPosition` forgets the `Last-Event-ID` / `retry:` learned so far; it is set when
   /// the subscription (and therefore the endpoint) changed and cleared for a reconnect of the
   /// same stream, where the id lets the server resume where the client left off.
+  private func emitErrorIfNotClosed(_ message: String) {
+    guard !isClosedThreadSafe, let hook = onError else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.isClosedThreadSafe else { return }
+      hook(message)
+    }
+  }
+
+  private func emitCloseIfNotClosed() {
+    guard !isClosedThreadSafe, let hook = onClose else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.isClosedThreadSafe else { return }
+      hook()
+    }
+  }
+
   private func restartStreamLocked(resetStreamPosition: Bool) {
     // Invalidate any previous session before creating a new one so its delegate reference and
     // sockets are released instead of leaking.
@@ -813,9 +832,8 @@ public final class SseClient: NSObject, @unchecked Sendable {
       logger.error(
         "SseClient refusing to connect: scheme of \(scheme, privacy: .public) is not permitted"
       )
-      if let hook = onError {
-        DispatchQueue.main.async { hook("SecurityError: scheme of \(scheme) is not permitted") }
-      }
+      emitErrorIfNotClosed("SecurityError: scheme of \(scheme) is not permitted")
+      if !autoReconnect { emitCloseIfNotClosed() }
       return
     }
 
@@ -825,15 +843,13 @@ public final class SseClient: NSObject, @unchecked Sendable {
     let isVerbatim = verbatimEndpoint && singleChannelMode && singleChannel == nil
     let url: URL
     if isVerbatim {
-      var targetComps = URLComponents(url: baseUrl, resolvingAgainstBaseURL: false)
-      let rawCleanPath = String(qIndex.map { rawPath[..<$0] } ?? rawPath[...])
-      targetComps?.percentEncodedPath =
-        rawCleanPath.hasPrefix("/") ? rawCleanPath : "/\(rawCleanPath)"
-      if let qIndex {
-        let q = String(rawPath[rawPath.index(after: qIndex)...])
-        if !q.isEmpty { targetComps?.percentEncodedQuery = q }
+      let normalized = rawPath.hasPrefix("/") ? rawPath : "/\(rawPath)"
+      let cleanBase = baseUrl.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+      guard let verbatimUrl = URL(string: cleanBase + normalized) else {
+        emitErrorIfNotClosed("Invalid SSE endpoint URL")
+        if !autoReconnect { emitCloseIfNotClosed() }
+        return
       }
-      guard let verbatimUrl = targetComps?.url else { return }
       url = verbatimUrl
     } else {
       let pathPart = String(qIndex.map { rawPath[..<$0] } ?? rawPath[...])
@@ -871,7 +887,11 @@ public final class SseClient: NSObject, @unchecked Sendable {
         queryItems.append(URLQueryItem(name: "route", value: route))
       }
       components?.queryItems = queryItems
-      guard let builtUrl = components?.url else { return }
+      guard let builtUrl = components?.url else {
+        emitErrorIfNotClosed("Invalid SSE endpoint URL")
+        if !autoReconnect { emitCloseIfNotClosed() }
+        return
+      }
       url = builtUrl
     }
 
@@ -892,6 +912,9 @@ public final class SseClient: NSObject, @unchecked Sendable {
     config.timeoutIntervalForRequest = 60
     config.timeoutIntervalForResource = 3600
     rejectedCurrentResponse = false
+    rejectedRedirectError = nil
+    stopReconnectForCurrentResponse = false
+    sawHttpsInCurrentStream = (url.scheme?.lowercased() == "https")
     activeRedirectGuard = redirectPolicy.map { ScriptFetchRedirectGuard(policy: $0) }
     let proxy = SessionDelegateProxy(client: self)
     let newSession = URLSession(
@@ -946,26 +969,74 @@ public final class SseClient: NSObject, @unchecked Sendable {
       completionHandler(nil)
       return
     }
+    if response.url?.scheme?.lowercased() == "https" {
+      sawHttpsInCurrentStream = true
+    }
+    guard let target = request.url, let targetScheme = target.scheme?.lowercased() else {
+      rejectedRedirectError = "SecurityError: Redirect target URL is invalid"
+      stopReconnectForCurrentResponse = true
+      completionHandler(nil)
+      return
+    }
     if let guardObj = activeRedirectGuard {
+      guard var policy = guardObj.policy else {
+        rejectedRedirectError = "SecurityError: Redirect blocked: SSE task carries no policy"
+        stopReconnectForCurrentResponse = true
+        completionHandler(nil)
+        return
+      }
+      if sawHttpsInCurrentStream { policy.initialScheme = "https" }
+      if policy.isMcpGuest {
+        rejectedRedirectError = "SecurityError: SSE redirect is blocked for MCP App guests"
+        stopReconnectForCurrentResponse = true
+        completionHandler(nil)
+        return
+      }
+      if let reason = policy.denialReason(for: target) {
+        rejectedRedirectError = reason
+        stopReconnectForCurrentResponse = true
+        completionHandler(nil)
+        return
+      }
+      if targetScheme == "https" { sawHttpsInCurrentStream = true }
       guardObj.urlSession(
         session, task: task, willPerformHTTPRedirection: response, newRequest: request,
         completionHandler: completionHandler)
       return
     }
-    if response.url?.scheme?.lowercased() == "https",
-      request.url?.scheme?.lowercased() != "https"
-    {
+    if !NormalizedRoute.webSchemes.contains(targetScheme) {
+      rejectedRedirectError = "SecurityError: Only http(s) URLs may be subscribed to"
+      stopReconnectForCurrentResponse = true
+      completionHandler(nil)
+      return
+    }
+    if sawHttpsInCurrentStream && targetScheme != "https" {
+      rejectedRedirectError = "SecurityError: Redirect from https to http is not allowed"
+      stopReconnectForCurrentResponse = true
       logger.error("SseClient blocked https -> http redirect downgrade")
       completionHandler(nil)
       return
     }
-    completionHandler(request)
+    if targetScheme == "https" { sawHttpsInCurrentStream = true }
+    var mutableRequest = request
+    if let sourceURL = response.url ?? task.currentRequest?.url ?? task.originalRequest?.url,
+      !sameHttpOrigin(sourceURL, target),
+      let fields = mutableRequest.allHTTPHeaderFields
+    {
+      for key in fields.keys
+      where crossOriginStrippedHeaders.contains(
+        key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+      {
+        mutableRequest.setValue(nil, forHTTPHeaderField: key)
+      }
+    }
+    completionHandler(mutableRequest)
   }
 
   /// Accepts only a 2xx `text/event-stream` response. Anything else (a 5xx from a restarting dev
   /// server, a 401/403, a captive-portal or proxy login page served as 200 `text/html`) is
-  /// cancelled before a single byte reaches the line parser, and the stream is retried with
-  /// backoff. Without this an error body was parsed as events and a dead server looked "connected".
+  /// cancelled before a single byte reaches the line parser. Permanent 4xx (400/401/403/404) and
+  /// denied redirects stop without reconnecting; transient errors retry when `autoReconnect` is true.
   fileprivate func streamDidReceive(
     session: URLSession, response: URLResponse,
     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
@@ -977,11 +1048,20 @@ public final class SseClient: NSObject, @unchecked Sendable {
     if let http = response as? HTTPURLResponse {
       guard (200..<300).contains(http.statusCode) else {
         let code = http.statusCode
-        logger.error("SseClient rejected stream: HTTP \(code, privacy: .public)")
         rejectedCurrentResponse = true
-        if let hook = onError {
-          DispatchQueue.main.async { hook("SSE subscribe rejected with HTTP \(code)") }
+        let message: String
+        if let redirectErr = rejectedRedirectError {
+          rejectedRedirectError = nil
+          stopReconnectForCurrentResponse = true
+          message = redirectErr
+        } else {
+          if code == 400 || code == 401 || code == 403 || code == 404 {
+            stopReconnectForCurrentResponse = true
+          }
+          message = "SSE subscribe rejected with HTTP \(code)"
         }
+        logger.error("SseClient rejected stream: \(message, privacy: .public)")
+        emitErrorIfNotClosed(message)
         completionHandler(.cancel)
         return
       }
@@ -992,11 +1072,8 @@ public final class SseClient: NSObject, @unchecked Sendable {
           "SseClient rejected stream: Content-Type \(contentType, privacy: .public) is not text/event-stream"
         )
         rejectedCurrentResponse = true
-        if let hook = onError {
-          DispatchQueue.main.async {
-            hook("SSE subscribe rejected: Content-Type \(contentType) is not text/event-stream")
-          }
-        }
+        emitErrorIfNotClosed(
+          "SSE subscribe rejected: Content-Type \(contentType) is not text/event-stream")
         completionHandler(.cancel)
         return
       }
@@ -1032,24 +1109,29 @@ public final class SseClient: NSObject, @unchecked Sendable {
   fileprivate func streamDidComplete(session: URLSession, task: URLSessionTask, error: Error?) {
     guard session === self.session, task === self.task else { return }
     let wasRejected = rejectedCurrentResponse
+    let pendingRedirectErr = rejectedRedirectError
+    let stopReconnect = stopReconnectForCurrentResponse
     rejectedCurrentResponse = false
-    if !wasRejected, let error = error as NSError?, error.domain == NSURLErrorDomain,
-      error.code == NSURLErrorCancelled
+    rejectedRedirectError = nil
+    stopReconnectForCurrentResponse = false
+    sawHttpsInCurrentStream = false
+    if let pendingRedirectErr {
+      hadConnectionError = true
+      emitErrorIfNotClosed(pendingRedirectErr)
+    } else if !wasRejected, !stopReconnect, let error = error as NSError?,
+      error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled
     {
       return
-    }
-    if wasRejected {
+    } else if wasRejected {
       hadConnectionError = true
-      logger.info("SseClient stream rejected; scheduling reconnect")
+      logger.info("SseClient stream rejected")
     } else if let error = error {
       hadConnectionError = true
       let message = error.localizedDescription
       logger.info("SseClient stream ended with error: \(message, privacy: .public)")
-      if let hook = onError {
-        DispatchQueue.main.async { hook(message) }
-      }
+      emitErrorIfNotClosed(message)
     } else {
-      logger.info("SseClient stream ended; scheduling reconnect")
+      logger.info("SseClient stream ended")
     }
     if let openedAt = streamOpenedAt {
       let lifetime = Date().timeIntervalSince1970 - openedAt
@@ -1061,15 +1143,13 @@ public final class SseClient: NSObject, @unchecked Sendable {
     eventsOnCurrentStream = 0
     self.task = nil
     parser.reset()
-    if autoReconnect {
+    if autoReconnect && !stopReconnect {
       scheduleReconnectLocked()
     } else {
       activeRedirectGuard = nil
       self.session?.invalidateAndCancel()
       self.session = nil
-      if let hook = onClose {
-        DispatchQueue.main.async { hook() }
-      }
+      emitCloseIfNotClosed()
     }
   }
 

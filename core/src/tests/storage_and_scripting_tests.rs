@@ -761,6 +761,30 @@ fn test_sse_subscribe_and_unsubscribe_lifecycle() {
     );
     let u_resp = layout_proto::ScriptExecutionResponse::parse(&u_bytes).unwrap();
     assert_eq!(u_resp.plugin_calls().len(), 2);
+
+    // Endpoint keys are not comma-sorted on unsubscribe, and options-first ignores a 2nd arg.
+    let c_bytes = exp_engine.evaluate_script(
+        "Aether.subscribe({ endpoint: 'https://example.com/q?x=2,1' }); \
+         Aether.subscribe({ endpoint: 'https://example.com/c' }, { endpoint: 'https://example.com/ignored' }); \
+         Aether.unsubscribe('https://example.com/q?x=1,2');"
+            .to_string(),
+        "system".to_string(),
+    );
+    let c_resp = layout_proto::ScriptExecutionResponse::parse(&c_bytes).unwrap();
+    let c_calls = c_resp.plugin_calls();
+    assert_eq!(c_calls.len(), 2);
+    assert!(c_calls.get(0).unwrap().has_sse_subscribe());
+    assert_eq!(c_calls.get(0).unwrap().sse_subscribe().endpoint(), "https://example.com/q?x=2,1");
+    assert!(c_calls.get(1).unwrap().has_sse_subscribe());
+    assert_eq!(c_calls.get(1).unwrap().sse_subscribe().endpoint(), "https://example.com/c");
+    let c_unsub = exp_engine.evaluate_script(
+        "Aether.unsubscribe('https://example.com/q?x=2,1'); Aether.unsubscribeAll();".to_string(),
+        "system".to_string(),
+    );
+    assert_eq!(
+        layout_proto::ScriptExecutionResponse::parse(&c_unsub).unwrap().plugin_calls().len(),
+        2
+    );
 }
 
 #[test]

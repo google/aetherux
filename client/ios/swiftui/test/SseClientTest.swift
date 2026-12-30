@@ -855,6 +855,36 @@ final class SseClientTests: XCTestCase {
       "step:{\"pct\":50}|done:ok|message:{\"dynamic_state\":{\"injected\":\"bad\"}}")
     XCTAssertNil(store.getState(key: "injected"))
     XCTAssertEqual(SseSubscriptionRegistry.shared.activeCount(for: store), 0)
+
+    // 3. https -> http redirect downgrade surfaces SecurityError and stops without retrying
+    //    (even when reconnect defaults to true).
+    let redirHost = "sse-redir.example"
+    StreamingURLProtocol.install { _ in
+      StreamingURLProtocol.Script(
+        status: 302,
+        chunks: [],
+        finish: true,
+        redirectTo: URL(string: "http://127.0.0.1:4311/jobs/5/events"))
+    }
+    let redirScript = """
+      Aether.subscribe({
+        endpoint: 'https://\(redirHost)/start',
+        onError: function(e) { Aether.write('exp.rd_err', e.name); },
+        onClose: function() { Aether.write('exp.rd_closed', 'yes'); },
+      });
+      """
+    let rdData = engine.evaluateScriptSandboxedInRowScope(
+      script: redirScript, namespaceId: "sse-exp-test", isTrusted: true, allowedRpc: ["*"],
+      rowScope: Data())
+    let rdResp = try ClientScriptExecutionResponse(serializedBytes: rdData)
+    AetherUXSdk.dispatchNativePluginCall(call: rdResp.pluginCalls[0], context: okCtx)
+    waitUntil("SSE redirect downgrade error and close") {
+      store.getState(key: "exp.rd_err") == "SecurityError"
+        && store.getState(key: "exp.rd_closed") == "yes"
+    }
+    Thread.sleep(forTimeInterval: 0.05)
+    XCTAssertEqual(StreamingURLProtocol.requestCount(host: redirHost), 1)
+    XCTAssertEqual(SseSubscriptionRegistry.shared.activeCount(for: store), 0)
   }
 }
 
@@ -871,6 +901,7 @@ final class StreamingURLProtocol: URLProtocol {
     var chunks: [Data] = []
     /// `true` ends the response after the chunks; `false` keeps it open.
     var finish: Bool = true
+    var redirectTo: URL? = nil
   }
 
   private static let lock = NSLock()
@@ -947,9 +978,16 @@ final class StreamingURLProtocol: URLProtocol {
       return
     }
     let script = provider(request)
+    var headers = ["Content-Type": script.contentType]
+    if let target = script.redirectTo {
+      headers["Location"] = target.absoluteString
+    }
     let response = HTTPURLResponse(
-      url: url, statusCode: script.status, httpVersion: nil,
-      headerFields: ["Content-Type": script.contentType])!
+      url: url, statusCode: script.status, httpVersion: nil, headerFields: headers)!
+    if let target = script.redirectTo {
+      client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
+      return
+    }
     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
     for chunk in script.chunks {
       client?.urlProtocol(self, didLoad: chunk)

@@ -161,11 +161,90 @@ describe('SSE explicit-endpoint subscribe (Web)', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(downErr?.name).toBe('SecurityError');
 
-    // Unsubscribe by endpoint aborts the in-flight request.
+    // Unsubscribe by endpoint aborts the in-flight request (trimmed).
     subscribe([], {endpoint: 'https://api.example.com/live', reconnect: false});
     expect(getActiveSubscriptions().length).toBe(1);
-    unsubscribe('https://api.example.com/live');
+    unsubscribe('  https://api.example.com/live  ');
     expect(aborted).toBe(true);
     expect(getActiveSubscriptions().length).toBe(0);
+  });
+
+  it('uses credentials omit + redirect error on untrusted routes, enforces allowlist on res.url, catches throwing onError, and discards >1 MiB line tails', async () => {
+    const seenInits: Array<RequestInit | undefined> = [];
+    fakeWin.Aether.isCurrentRouteTrusted = () => false;
+    fakeWin.Aether.allowedRpc = ['https://api.example.com/*'];
+    let mode = 'redirect-evil';
+    fakeWin.fetch = (url: string, init?: RequestInit) => {
+      seenInits.push(init);
+      if (mode === 'redirect-evil') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          url: 'https://evil.example/steal',
+          headers: new Headers({'content-type': 'text/event-stream'}),
+          text: () => Promise.resolve(''),
+        });
+      }
+      if (mode === 'huge-line') {
+        // Chunk 1 exceeds 1 MiB without newline; chunk 2 tail contains fake `id: injected`.
+        const c1 = new TextEncoder().encode('data: ' + 'a'.repeat((1 << 20) + 16));
+        const c2 = new TextEncoder().encode('id: injected\n\nevent: ok\ndata: hi\n\n');
+        let idx = 0;
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          url,
+          headers: new Headers({'content-type': 'text/event-stream'}),
+          body: {
+            getReader() {
+              return {
+                read() {
+                  if (idx === 0) {
+                    idx++;
+                    return Promise.resolve({done: false, value: c1});
+                  }
+                  if (idx === 1) {
+                    idx++;
+                    return Promise.resolve({done: false, value: c2});
+                  }
+                  return Promise.resolve({done: true, value: undefined});
+                },
+              };
+            },
+          },
+        });
+      }
+      return Promise.reject(new Error('unexpected'));
+    };
+
+    // Untrusted redirect to disallowed res.url stops even when onError throws.
+    let closedCount = 0;
+    subscribe({
+      endpoint: 'https://api.example.com/start',
+      reconnect: false,
+      onError: () => {
+        throw new Error('listener boom');
+      },
+      onClose: () => closedCount++,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seenInits[0]?.credentials).toBe('omit');
+    expect(seenInits[0]?.redirect).toBe('error');
+    expect(closedCount).toBe(1);
+    expect(getActiveSubscriptions().length).toBe(0);
+
+    // Oversized line tail is discarded (no `id:` injection) and subsequent event is delivered.
+    mode = 'huge-line';
+    const events: Array<{event: string; data: string}> = [];
+    let closed2 = 0;
+    subscribe({
+      endpoint: 'https://api.example.com/huge',
+      reconnect: false,
+      onEvent: (ev) => events.push(ev),
+      onClose: () => closed2++,
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    expect(closed2).toBe(1);
+    expect(events).toEqual([{event: 'ok', data: 'hi'}]);
   });
 });

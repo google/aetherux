@@ -115,6 +115,18 @@ function subscribeExplicitEndpoint(
   options: SseSubscriptionOptions,
 ): () => void {
   const win = window as any;
+  const isTrusted = isRuntimeRouteTrusted(win);
+  const allow = win?.Aether?.allowedRpc ?? win?.[AE.ID_SYSTEM]?.allowed_rpc;
+  const safeError = (err: unknown) => {
+    try {
+      options.onError?.(err);
+    } catch (_) {}
+  };
+  const cancelBody = (res: Response) => {
+    try {
+      Promise.resolve(res.body?.cancel?.()).catch(() => {});
+    } catch (_) {}
+  };
   let url: URL;
   try {
     url = new URL(
@@ -122,25 +134,22 @@ function subscribeExplicitEndpoint(
       effectiveOrigin() || window.location.href,
     );
   } catch (_) {
-    options.onError?.(new Error('Invalid SSE endpoint URL'));
+    safeError(new Error('Invalid SSE endpoint URL'));
     return () => {};
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     const err = new Error('SecurityError: Only http(s) URLs may be subscribed to');
     err.name = 'SecurityError';
-    options.onError?.(err);
+    safeError(err);
     return () => {};
   }
-  if (!isRuntimeRouteTrusted(win)) {
-    const allow = win?.Aether?.allowedRpc ?? win?.[AE.ID_SYSTEM]?.allowed_rpc;
-    if (!isRpcAllowed(url.toString(), allow)) {
-      const err = new Error(
-        `SecurityError: SSE subscription to '${url.toString()}' is blocked by RPC allowlist`,
-      );
-      err.name = 'SecurityError';
-      options.onError?.(err);
-      return () => {};
-    }
+  if (!isTrusted && !isRpcAllowed(url.toString(), allow)) {
+    const err = new Error(
+      `SecurityError: SSE subscription to '${url.toString()}' is blocked by RPC allowlist`,
+    );
+    err.name = 'SecurityError';
+    safeError(err);
+    return () => {};
   }
   if (typeof window.fetch !== 'function') {
     return () => {};
@@ -208,20 +217,33 @@ function subscribeExplicitEndpoint(
         method: 'GET',
         headers,
         cache: 'no-store',
-        credentials: 'same-origin',
+        credentials: isTrusted ? 'same-origin' : 'omit',
+        ...(isTrusted ? {} : {redirect: 'error' as RequestRedirect}),
         ...(controller ? {signal: controller.signal} : {}),
       });
       if (closed) return;
-      if (url.protocol === 'https:' && res.url && res.url.startsWith('http://')) {
+      if (url.protocol === 'https:' && res.url && !/^https:/i.test(res.url)) {
+        cancelBody(res);
         const err = new Error('SecurityError: Redirect from https to http is not allowed');
         err.name = 'SecurityError';
-        options.onError?.(err);
+        safeError(err);
+        stop(true);
+        return;
+      }
+      if (!isTrusted && res.url && !isRpcAllowed(res.url, allow)) {
+        cancelBody(res);
+        const err = new Error(
+          `SecurityError: SSE redirect to '${res.url}' is blocked by RPC allowlist`,
+        );
+        err.name = 'SecurityError';
+        safeError(err);
         stop(true);
         return;
       }
       if (!res.ok) {
+        cancelBody(res);
         subscription.status = 'offline';
-        options.onError?.(new Error(`SSE subscribe failed with HTTP ${res.status}`));
+        safeError(new Error(`SSE subscribe failed with HTTP ${res.status}`));
         if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
           stop(true);
           return;
@@ -231,8 +253,9 @@ function subscribeExplicitEndpoint(
       }
       const ct = res.headers?.get?.('content-type');
       if (ct && !ct.toLowerCase().startsWith('text/event-stream')) {
+        cancelBody(res);
         subscription.status = 'offline';
-        options.onError?.(new Error(`SSE subscribe rejected: Content-Type ${ct}`));
+        safeError(new Error(`SSE subscribe rejected: Content-Type ${ct}`));
         scheduleOrClose();
         return;
       }
@@ -241,6 +264,7 @@ function subscribeExplicitEndpoint(
       try {
         options.onConnected?.({transport: 'sse'});
       } catch (_) {}
+      if (closed) return;
 
       let buf = '';
       let sawFirst = false;
@@ -249,6 +273,7 @@ function subscribeExplicitEndpoint(
       let dataBytes = 0;
       let hasData = false;
       let dropEvent = false;
+      let discardingLine = false;
       const dispatch = () => {
         if (hasData && !dropEvent && !closed) {
           const ev = {event: evName || 'message', data: dataLines.join('\n')};
@@ -298,7 +323,11 @@ function subscribeExplicitEndpoint(
           const ch = buf.charCodeAt(i);
           if (ch === 10 || ch === 13) {
             if (ch === 13 && i + 1 === buf.length) break;
-            feedLine(buf.slice(start, i));
+            if (discardingLine) {
+              discardingLine = false;
+            } else {
+              feedLine(buf.slice(start, i));
+            }
             if (ch === 13 && buf.charCodeAt(i + 1) === 10) i++;
             start = i + 1;
             if (closed) return;
@@ -307,6 +336,7 @@ function subscribeExplicitEndpoint(
         buf = buf.slice(start);
         if (buf.length > MAX_EXPLICIT_SSE_EVENT_BYTES) {
           buf = '';
+          discardingLine = true;
           dropEvent = true;
         }
       };
@@ -321,18 +351,22 @@ function subscribeExplicitEndpoint(
           }
         }
         if (dec && !closed) feedText(dec.decode());
-        if (buf.endsWith('\r') && !closed) feedLine(buf.slice(0, -1));
+        if (buf.endsWith('\r') && !closed) {
+          if (discardingLine) discardingLine = false;
+          else feedLine(buf.slice(0, -1));
+        }
       } else {
         feedText(await res.text());
-        if (buf.endsWith('\r') && !closed) feedLine(buf.slice(0, -1));
+        if (buf.endsWith('\r') && !closed) {
+          if (discardingLine) discardingLine = false;
+          else feedLine(buf.slice(0, -1));
+        }
       }
       scheduleOrClose();
     } catch (err) {
       if (closed) return;
       subscription.status = 'offline';
-      try {
-        options.onError?.(err);
-      } catch (_) {}
+      safeError(err);
       scheduleOrClose();
     }
   };
@@ -372,7 +406,7 @@ export function subscribe(
         ? [channels]
         : [];
   const channelList = rawChannels
-    .map((c) => interpolateChannelName(String(c).trim()))
+    .map((c) => interpolateChannelName(String(c == null ? '' : c).trim()))
     .filter((c) => c.length > 0);
   const rawEndpoint =
     typeof opts.endpoint === 'string' ? opts.endpoint.trim() : '';
@@ -679,13 +713,31 @@ export function subscribe(
   };
 
   es.onerror = (err) => {
-    if (options.reconnect === false) {
-      notifyOffline(err);
-      unsubscribe(subKey);
-      try {
-        options.onClose?.();
-      } catch (_) {}
-      return;
+    const snapshot = Array.from(subscription.listeners);
+    const oneShot = snapshot.filter((l) => l.reconnect === false);
+    if (oneShot.length > 0) {
+      for (const l of oneShot) {
+        if (!subscription.listeners.has(l)) continue;
+        try {
+          l.onError?.(err);
+        } catch (_) {}
+        const stillPresent = subscription.listeners.delete(l);
+        if (stillPresent) {
+          try {
+            l.onClose?.();
+          } catch (_) {}
+        }
+      }
+      if (subscription.listeners.size === 0) {
+        if (activeSubscriptions.get(subKey) === subscription) {
+          unsubscribe(subKey);
+        } else {
+          subscription.cancelPendingOps?.();
+          subscription.stopFallback?.();
+          subscription.eventSource.close();
+        }
+        return;
+      }
     }
     console.debug(
       '📡 [Aether SSE]',
@@ -908,24 +960,26 @@ function handlePushMessage(
  * Unsubscribes from an active channel subscription by key.
  */
 export function unsubscribe(subKey: string): void {
-  const closeOne = (key: string, sub: ActiveSubscription) => {
+  const key = String(subKey || '').trim();
+  if (!key) return;
+  const closeOne = (k: string, sub: ActiveSubscription) => {
     console.debug(
       '📡 [Aether SSE]',
-      `Closing SSE subscription for channels: ${key}`,
+      `Closing SSE subscription for channels: ${k}`,
     );
     sub.cancelPendingOps?.();
     sub.stopFallback?.();
     sub.eventSource.close();
-    activeSubscriptions.delete(key);
+    activeSubscriptions.delete(k);
   };
-  const sub = activeSubscriptions.get(subKey);
+  const sub = activeSubscriptions.get(key);
   if (sub) {
-    closeOne(subKey, sub);
+    closeOne(key, sub);
     return;
   }
-  for (const [key, entry] of Array.from(activeSubscriptions.entries())) {
-    if (entry.rawEndpoint === subKey || entry.endpoint === subKey) {
-      closeOne(key, entry);
+  for (const [k, entry] of Array.from(activeSubscriptions.entries())) {
+    if (entry.rawEndpoint === key || entry.endpoint === key) {
+      closeOne(k, entry);
     }
   }
 }

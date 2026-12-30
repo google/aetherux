@@ -210,7 +210,10 @@ empty and `endpoint` is non-empty, clients connect to `endpoint` verbatim
 SSE event (`{ event, data }`, including non-JSON text payloads) to `onEvent`
 without implicitly mutating `StateStore`, and apply the same `https://`,
 `sandbox.allow_loopback_http`, `allowed_rpc`, and redirect-downgrade rules as
-`fetch`. Pass `reconnect: false` (default `true`) to stop cleanly on EOF or
+`fetch`. `sandbox.allow_loopback_http` applies to native clients; on Web,
+browsers enforce their own mixed-content and CORS rules (untrusted Web routes
+use `credentials: 'omit'`, `redirect: 'error'`, and `allowed_rpc`, while trusted
+Web `fetch` uses `redirect: 'follow'`). Pass `reconnect: false` (default `true`) to stop cleanly on EOF or
 error without reconnecting and fire optional `onClose`.
 
 ## Offline cold start and live streaming

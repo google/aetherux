@@ -234,7 +234,11 @@ CPU 負荷の高い処理や大きなペイロード（圧縮、QR コード生�
 付けずに `endpoint` へそのまま接続し、すべての名前付き SSE イベント（JSON 以外の
 テキストを含む `{ event, data }`）を `StateStore` を暗黙に変更せずに `onEvent` へ
 転送します。`https://`、`sandbox.allow_loopback_http`、`allowed_rpc`、および
-リダイレクト ダウングレード禁止のルールは `fetch` と同じです。`reconnect: false`
+リダイレクト ダウングレード禁止のルールは `fetch` と同じです。`sandbox.allow_loopback_http`
+はネイティブ クライアントに適用されます。Web ではブラウザー独自の混在コンテンツおよび
+CORS ルールが適用され、信頼されていない Web ルートでは `credentials: 'omit'`、
+`redirect: 'error'`、`allowed_rpc` が使われ、信頼された Web の `fetch` では
+`redirect: 'follow'` が使われます。`reconnect: false`
 （デフォルト `true`）を指定すると、EOF またはエラー時に再接続せずに終了し、
 任意の `onClose` を呼び出します。
 

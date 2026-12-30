@@ -199,14 +199,15 @@ private let defaultScriptFetchMaxBytes = 256 * 1024
 private let maxScriptFetchResponseHeaders = 128
 private let maxScriptFetchResponseHeaderBytes = 32 * 1024
 
-private let crossOriginStrippedHeaders: Set<String> = [
+internal let crossOriginStrippedHeaders: Set<String> = [
   "authorization", "proxy-authorization", "cookie", "x-api-key", "x-goog-api-key",
+  "last-event-id", "x-aether-platform", "x-aether-client-version",
 ]
 private let redirectGetStrippedBodyHeaders: Set<String> = [
   "content-type", "content-encoding", "content-language", "content-location",
 ]
 
-private func sameHttpOrigin(_ a: URL, _ b: URL) -> Bool {
+internal func sameHttpOrigin(_ a: URL, _ b: URL) -> Bool {
   let schemeA = a.scheme?.lowercased() ?? ""
   let schemeB = b.scheme?.lowercased() ?? ""
   let hostA = a.host?.lowercased() ?? ""
@@ -1956,7 +1957,13 @@ public final class SseSubscriptionRegistry: @unchecked Sendable {
   public static let shared = SseSubscriptionRegistry()
   private let lock = NSLock()
   private let entries = NSMapTable<StateStore, SubscriptionBox>.weakToStrongObjects()
-  private var _sessionConfiguration: URLSessionConfiguration = .default
+  private var _sessionConfiguration: URLSessionConfiguration = {
+    let config = URLSessionConfiguration.ephemeral
+    config.httpShouldSetCookies = false
+    config.httpCookieAcceptPolicy = .never
+    config.urlCache = nil
+    return config
+  }()
 
   private final class SubscriptionBox {
     var clients: [String: SseClient] = [:]

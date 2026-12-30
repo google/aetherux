@@ -339,12 +339,14 @@ class SseClient(
       }
     }
     var attempt = 0
+    var cancelled = false
     try {
       outer@ while (isActive) {
         var connection: HttpURLConnection? = null
         try {
           var currentUrl = subscribeUrl(channelQuery)
           var sawHttps = currentUrl.protocol.equals("https", ignoreCase = true)
+          var sendOriginHeaders = true
           var status = -1
           var redirectDenied = false
           for (hop in 0..10) {
@@ -355,12 +357,14 @@ class SseClient(
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "text/event-stream")
                 setRequestProperty("Cache-Control", "no-cache")
-                if (!verbatimEndpoint) {
+                if (!verbatimEndpoint && sendOriginHeaders) {
                   setRequestProperty("X-Aether-Platform", "android")
                   setRequestProperty("X-Aether-Client-Version", clientVersion)
                 }
-                lastEventId?.let { id ->
-                  if (id.isNotEmpty()) setRequestProperty("Last-Event-ID", id)
+                if (sendOriginHeaders) {
+                  lastEventId?.let { id ->
+                    if (id.isNotEmpty()) setRequestProperty("Last-Event-ID", id)
+                  }
                 }
                 connectTimeout = 10000
                 readTimeout = 60000
@@ -377,8 +381,11 @@ class SseClient(
                     null
                   }
                 if (nextUrl != null) {
+                  val nextScheme = nextUrl.protocol.lowercase()
                   val denial =
-                    if (sawHttps && !nextUrl.protocol.equals("https", ignoreCase = true)) {
+                    if (nextScheme != "http" && nextScheme != "https") {
+                      "SecurityError: Only http(s) URLs may be subscribed to"
+                    } else if (sawHttps && nextScheme != "https") {
                       "SecurityError: Redirect from https to http is not allowed"
                     } else {
                       redirectDenialReason?.invoke(
@@ -393,10 +400,13 @@ class SseClient(
                     redirectDenied = true
                     break
                   }
+                  if (!sameHttpOrigin(currentUrl, nextUrl)) {
+                    sendOriginHeaders = false
+                  }
                   activeConnection.compareAndSet(connection, null)
                   connection.disconnect()
                   connection = null
-                  if (nextUrl.protocol.equals("https", ignoreCase = true)) sawHttps = true
+                  if (nextScheme == "https") sawHttps = true
                   currentUrl = nextUrl
                   continue
                 }
@@ -422,7 +432,7 @@ class SseClient(
 
           attempt = 0
           Log.v { "Connected to Aether SSE channel stream: $label" }
-          val reader = BufferedReader(InputStreamReader(activeConn.inputStream))
+          val reader = BufferedReader(InputStreamReader(activeConn.inputStream, Charsets.UTF_8))
           var currentEvent = "message"
           val currentData = StringBuilder()
           var hasData = false
@@ -463,8 +473,13 @@ class SseClient(
             delay(backoff)
           }
         } catch (_: CancellationException) {
+          cancelled = true
           break
         } catch (e: Exception) {
+          if (closed || !isActive) {
+            cancelled = true
+            break
+          }
           onError?.let { cb -> runOnMain { cb(e.message ?: "SSE connection error") } }
           if (!autoReconnect) break
           val backoff = computeBackoffMs(attempt++)
@@ -476,7 +491,7 @@ class SseClient(
         }
       }
     } finally {
-      if (!closed) {
+      if (!closed && !cancelled && isActive) {
         onClose?.let { cb -> runOnMain { cb() } }
       }
     }

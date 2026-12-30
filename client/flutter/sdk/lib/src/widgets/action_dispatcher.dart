@@ -4998,8 +4998,15 @@ final class ActionDispatcher {
         : pathPart;
     final route = currentRoutePath.isNotEmpty ? currentRoutePath : '/index';
 
+    final autoReconnect = !(call.sseNoReconnect ?? false);
+    final isVerbatim = channels.isEmpty && rawEndpoint.isNotEmpty;
+    late final SseClient client;
+
     void onEvent(SseEvent ev) {
-      if (_disposed || cb.isEmpty || !_sseSubscriptions.containsKey(subId)) {
+      if (_disposed ||
+          stateStore.isDisposed ||
+          cb.isEmpty ||
+          !identical(_sseSubscriptions[subId], client)) {
         return;
       }
       final envelope = jsonEncode(<String, String>{
@@ -5016,7 +5023,9 @@ final class ActionDispatcher {
     }
 
     void onPushBatch(List<String> batch) {
-      if (!_disposed && !stateStore.isDisposed) {
+      if (!_disposed &&
+          !stateStore.isDisposed &&
+          identical(_sseSubscriptions[subId], client)) {
         stateStore.applyPushJsonBatch(
           batch,
           isTrusted: stateStore.isRouteTrusted,
@@ -5025,7 +5034,10 @@ final class ActionDispatcher {
     }
 
     void onError(String err) {
-      if (_disposed || cb.isEmpty || !_sseSubscriptions.containsKey(subId)) {
+      if (_disposed ||
+          stateStore.isDisposed ||
+          cb.isEmpty ||
+          !identical(_sseSubscriptions[subId], client)) {
         return;
       }
       final envelope = jsonEncode(<String, String>{
@@ -5040,15 +5052,13 @@ final class ActionDispatcher {
       );
     }
 
-    final autoReconnect = !(call.sseNoReconnect ?? false);
-    final isVerbatim = channels.isEmpty && rawEndpoint.isNotEmpty;
-    late final SseClient client;
     void onClose() {
-      if (identical(_sseSubscriptions[subId], client)) {
+      final wasCurrent = identical(_sseSubscriptions[subId], client);
+      if (wasCurrent) {
         _sseSubscriptions.remove(subId);
         unawaited(client.dispose());
       }
-      if (!_disposed && cb.isNotEmpty) {
+      if (wasCurrent && !_disposed && !stateStore.isDisposed && cb.isNotEmpty) {
         unawaited(
           _resolvePluginResult(
             ClientPluginResult.http(cb, 200, '{"kind":"closed"}'),

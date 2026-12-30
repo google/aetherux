@@ -1736,6 +1736,20 @@ declare module 'aether' {
     reload(): void;
   }
 
+  /** Options for `Aether.subscribe`. */
+  export interface SseSubscriptionOptions {
+    endpoint?: string;
+    reconnect?: boolean;
+    onEvent?: (event: {event: string; data: string}) => void;
+    onClose?: () => void;
+    onConnected?: (info: any) => void;
+    onConnecting?: () => void;
+    onStateDelta?: (delta: any) => void;
+    onLayoutResponse?: (response: any) => void;
+    onError?: (error: any) => void;
+    [key: string]: any;
+  }
+
   /**
    * Normalized entity cache. **Web only.**
    *
@@ -2025,15 +2039,26 @@ declare module 'aether' {
     /** Web only. */
     entities?: EntityStoreAPI;
     /**
-     * Server-sent-event subscription; returns an unsubscribe fn.
-     * Supports `endpoint`, `onConnected`, `onStateDelta`, `onLayoutResponse`,
-     * `onEvent` (native runtimes), and `onError` in `options`.
+     * Server-sent-event subscription; returns an unsubscribe callback.
+     * Accepts a channel name/list, or empty/omitted channels (`[]`, `null`, or
+     * options-first) with an explicit `options.endpoint` to connect verbatim.
+     * Supports `endpoint`, `reconnect` (default `true`), `onEvent` (all named
+     * events on Web and native), `onClose`, `onConnected`, `onConnecting`,
+     * `onStateDelta`, `onLayoutResponse`, and `onError`.
      */
     subscribe?(
-      channels: string | string[],
-      options?: Record<string, any>,
+      channels:
+        | string
+        | string[]
+        | null
+        | undefined
+        | SseSubscriptionOptions,
+      options?: SseSubscriptionOptions,
     ): () => void;
-    /** Unsubscribes an active SSE subscription by id or channel key. */
+    /**
+     * Unsubscribes an active SSE subscription by id, channel key, or explicit
+     * endpoint URL.
+     */
     unsubscribe?(subscriptionKey: string): void;
     /** Unsubscribes all active SSE subscriptions owned by this realm. */
     unsubscribeAll?(): void;

@@ -237,7 +237,11 @@ forma literal (sin añadir `?channels=`, `platform` ni `route`), reenvían todos
 los eventos SSE con nombre (`{ event, data }`, incluidos textos que no son JSON)
 a `onEvent` sin mutar `StateStore` implícitamente, y aplican las mismas reglas
 de `https://`, `sandbox.allow_loopback_http`, `allowed_rpc` y bloqueo de
-descenso en redirecciones que `fetch`. Pasa `reconnect: false` (predeterminado
+descenso en redirecciones que `fetch`. `sandbox.allow_loopback_http` aplica solo
+a los clientes nativos; en la Web, los navegadores aplican sus propias reglas de
+contenido mixto y CORS (las rutas Web no confiables usan `credentials: 'omit'`,
+`redirect: 'error'` y `allowed_rpc`, mientras que `fetch` en rutas Web
+confiables usa `redirect: 'follow'`). Pasa `reconnect: false` (predeterminado
 `true`) para detener la conexión limpiamente al llegar a EOF o error sin
 reconectar e invocar `onClose` si se proporciona.
 

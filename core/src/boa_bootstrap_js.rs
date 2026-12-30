@@ -90,7 +90,7 @@ const __aether_sse__ = Object.freeze((function() {
   return {
     subscribe: function(channels, options) {
       const hasObjFirst = channels && typeof channels === 'object' && !Array.isArray(channels);
-      const opts = (options && typeof options === 'object') ? options : (hasObjFirst ? channels : {});
+      const opts = hasObjFirst ? channels : ((options && typeof options === 'object') ? options : {});
       const raw = hasObjFirst ? [] : (Array.isArray(channels) ? channels : (channels ? [channels] : []));
       const channelList = [];
       for (let i = 0; i < raw.length; i++) {
@@ -102,9 +102,10 @@ const __aether_sse__ = Object.freeze((function() {
         return function() {};
       }
       const reconnect = opts.reconnect !== false;
-      const subKey = channelList.length > 0 ? channelList.slice().sort().join(',') : endpoint;
+      const isEndpoint = channelList.length === 0;
+      const subKey = isEndpoint ? endpoint : channelList.slice().sort().join(',');
       const id = 'sse_' + (++seq) + '_' + Math.random().toString(36).substring(2, 9);
-      subs[id] = { key: subKey };
+      subs[id] = { key: subKey, isEndpoint: isEndpoint };
       globalThis._aether_callbacks[id] = function(success, result) {
         if (!subs[id]) return;
         if (!success) {
@@ -181,7 +182,7 @@ const __aether_sse__ = Object.freeze((function() {
       const ids = Object.keys(subs);
       for (let i = 0; i < ids.length; i++) {
         const id = ids[i];
-        if (subs[id] && (subs[id].key === key || (normalized && subs[id].key === normalized))) {
+        if (subs[id] && (subs[id].key === key || (!subs[id].isEndpoint && normalized && subs[id].key === normalized))) {
           unsubscribeById(id);
         }
       }

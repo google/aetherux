@@ -423,6 +423,7 @@ final class SseClient {
     try {
       var currentUri = buildSubscriptionUri();
       var sawHttps = currentUri.scheme.toLowerCase() == 'https';
+      var sendOriginHeaders = true;
       HttpClientResponse? resp;
       for (var hop = 0; hop <= 10; hop++) {
         final req = await _httpClient.getUrl(currentUri);
@@ -435,12 +436,14 @@ final class SseClient {
         req.headers
           ..set(HttpHeaders.acceptHeader, 'text/event-stream')
           ..set(HttpHeaders.cacheControlHeader, 'no-cache');
-        if (!verbatimEndpoint) {
+        if (!verbatimEndpoint && sendOriginHeaders) {
           req.headers
             ..set('X-Aether-Platform', 'flutter')
             ..set('X-Aether-Client-Version', clientVersion);
         }
-        if (_lastEventId != null && _lastEventId!.isNotEmpty) {
+        if (sendOriginHeaders &&
+            _lastEventId != null &&
+            _lastEventId!.isNotEmpty) {
           req.headers.set('Last-Event-ID', _lastEventId!);
         }
 
@@ -467,14 +470,21 @@ final class SseClient {
             }
             if (nextUri != null) {
               final nextScheme = nextUri.scheme.toLowerCase();
-              final denial = (sawHttps && nextScheme != 'https')
-                  ? 'SecurityError: Redirect from https to http is not allowed'
-                  : redirectDenialReason?.call(
-                      nextUri,
-                      initialScheme: sawHttps
-                          ? 'https'
-                          : currentUri.scheme.toLowerCase(),
-                    );
+              final String? denial;
+              if (nextScheme != 'http' && nextScheme != 'https') {
+                denial =
+                    'SecurityError: Only http(s) URLs may be subscribed to';
+              } else if (sawHttps && nextScheme != 'https') {
+                denial =
+                    'SecurityError: Redirect from https to http is not allowed';
+              } else {
+                denial = redirectDenialReason?.call(
+                  nextUri,
+                  initialScheme: sawHttps
+                      ? 'https'
+                      : currentUri.scheme.toLowerCase(),
+                );
+              }
               if (denial != null) {
                 await candidate.drain<void>();
                 if (_running && !_disposed) {
@@ -482,6 +492,11 @@ final class SseClient {
                   _finishStopped();
                 }
                 return;
+              }
+              if (currentUri.scheme.toLowerCase() != nextScheme ||
+                  currentUri.host.toLowerCase() != nextUri.host.toLowerCase() ||
+                  currentUri.port != nextUri.port) {
+                sendOriginHeaders = false;
               }
               await candidate.drain<void>();
               if (nextScheme == 'https') {

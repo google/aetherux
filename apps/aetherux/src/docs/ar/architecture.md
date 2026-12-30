@@ -220,7 +220,11 @@ Boa مضمّنة محمية بحدود في `core/src/constants.rs` حتى لا 
 إضافة `?channels=` أو `platform` أو `route`)، ويمررون جميع أحداث SSE المسماة
 (`{ event, data }` بما في ذلك النصوص غير JSON) إلى `onEvent` دون تعديل
 `StateStore` ضمنياً، ويطبقون قواعد `https://` و`sandbox.allow_loopback_http`
-و`allowed_rpc` وحظر خفض إعادة التوجيه نفسها المطبقة على `fetch`. مرّر
+و`allowed_rpc` وحظر خفض إعادة التوجيه نفسها المطبقة على `fetch`. ينطبق
+`sandbox.allow_loopback_http` على العملاء الأصليين؛ أما على الويب فتفرض
+المتصفحات قواعد المحتوى المختلط وCORS الخاصة بها (تستخدم مسارات الويب غير
+الموثوقة `credentials: 'omit'` و`redirect: 'error'` و`allowed_rpc`، بينما
+تستخدم `fetch` في مسارات الويب الموثوقة `redirect: 'follow'`). مرّر
 `reconnect: false` (الافتراضي `true`) للتوقف بنظافة عند نهاية البث أو الخطأ دون
 إعادة الاتصال واستدعاء `onClose` الاختيارية.
 
