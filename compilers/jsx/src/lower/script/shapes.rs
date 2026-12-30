@@ -386,6 +386,127 @@ impl<'a> Shapes<'a> {
         self.call(self.member(self.ident("Aether"), "ref", false), [self.str_lit(id)], false)
     }
 
+    /// `Aether.helpers.K` as a `SimpleAssignmentTarget`, for handler writes
+    /// to mutable (`let` / `var`) module-level bindings published with live
+    /// getter/setter accessors on `Aether.helpers`.
+    pub(super) fn helper_assignment_target(&self, name: &str) -> SimpleAssignmentTarget<'a> {
+        let helpers = self.member(self.ident("Aether"), "helpers", false);
+        if is_identifier_name(name) {
+            let property = IdentifierName::new(SPAN, self.text(name), self);
+            SimpleAssignmentTarget::new_static_member_expression(
+                SPAN, helpers, property, false, self,
+            )
+        } else {
+            let key = self.str_lit(name);
+            SimpleAssignmentTarget::new_computed_member_expression(SPAN, helpers, key, false, self)
+        }
+    }
+
+    /// `{ k: { get() { return k; }, set(__ae_v) { k = __ae_v; }, configurable: true, enumerable: true }, ... }`
+    /// for `Object.defineProperties(__ae_g.Aether.helpers, ...)` so handlers
+    /// running outside the module block read and mutate module-level `let`/`var`
+    /// bindings live.
+    pub(super) fn mutable_helper_descriptors<'n>(
+        &self,
+        names: impl IntoIterator<Item = &'n str>,
+    ) -> Expression<'a> {
+        let props = self.vec_from(names.into_iter().map(|name| {
+            let key = if is_identifier_name(name) {
+                PropertyKey::new_static_identifier(SPAN, self.text(name), self)
+            } else {
+                PropertyKey::from(self.str_lit(name))
+            };
+            let param_name = if name == "__ae_v" { "__ae_val" } else { "__ae_v" };
+            let getter_params = FormalParameters::boxed(
+                SPAN,
+                FormalParameterKind::UniqueFormalParameters,
+                self.vec(),
+                None,
+                self,
+            );
+            let getter_body = FunctionBody::boxed(
+                SPAN,
+                self.vec::<Directive<'a>>(),
+                self.vec_from([self.return_stmt(self.ident(name))]),
+                self,
+            );
+            let getter = Expression::new_function_expression(
+                SPAN,
+                FunctionType::FunctionExpression,
+                None,
+                false,
+                false,
+                false,
+                None,
+                None,
+                getter_params,
+                None,
+                Some(getter_body),
+                self,
+            );
+            let setter_params = FormalParameters::boxed(
+                SPAN,
+                FormalParameterKind::UniqueFormalParameters,
+                self.vec_from([self.param(param_name)]),
+                None,
+                self,
+            );
+            let setter_body = FunctionBody::boxed(
+                SPAN,
+                self.vec::<Directive<'a>>(),
+                self.vec_from([self.expr_stmt(self.assign_named(name, self.ident(param_name)))]),
+                self,
+            );
+            let setter = Expression::new_function_expression(
+                SPAN,
+                FunctionType::FunctionExpression,
+                None,
+                false,
+                false,
+                false,
+                None,
+                None,
+                setter_params,
+                None,
+                Some(setter_body),
+                self,
+            );
+            let mk_prop = |k: &str, v: Expression<'a>| {
+                ObjectPropertyKind::new_object_property(
+                    SPAN,
+                    PropertyKind::Init,
+                    PropertyKey::new_static_identifier(SPAN, self.text(k), self),
+                    v,
+                    false,
+                    false,
+                    false,
+                    self,
+                )
+            };
+            let desc = Expression::new_object_expression(
+                SPAN,
+                self.vec_from([
+                    mk_prop("get", getter),
+                    mk_prop("set", setter),
+                    mk_prop("configurable", self.bool_lit(true)),
+                    mk_prop("enumerable", self.bool_lit(true)),
+                ]),
+                self,
+            );
+            ObjectPropertyKind::new_object_property(
+                SPAN,
+                PropertyKind::Init,
+                key,
+                desc,
+                false,
+                false,
+                false,
+                self,
+            )
+        }));
+        Expression::new_object_expression(SPAN, props, self)
+    }
+
     /// `Aether.helpers.K`: a helper of the module as a handler payload,
     /// which runs outside the module's scope, reaches it. The module
     /// publishes every helper there as it declares it.

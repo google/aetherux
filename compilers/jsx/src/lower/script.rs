@@ -82,8 +82,10 @@ impl<'a> Lowerer<'a> {
         let mut fold = Fold::new(self, ScriptKind::Handler, self.walk.module, self.scope.view);
         let body = fold.handler_payload(expr, trigger);
         let text = emit::program_text(fold.sh, body, 0);
+        let hoisted = std::mem::take(&mut fold.hoisted_hook_fns);
         let (fallbacks, overflow, nodes) = fold.into_findings();
         self.record_script_findings(fallbacks, overflow, nodes);
+        self.record_hoisted_hook_fns(hoisted);
         text
     }
 
@@ -162,6 +164,8 @@ impl<'a> Lowerer<'a> {
         // the global object as the developer's names are.
         let mount_statements = std::mem::take(&mut self.helpers.mount_statements);
         let mount_names = std::mem::take(&mut self.helpers.mount_names);
+        let (pre_hook_statements, mut custom_hook_names) =
+            self.helpers.custom_hook_fns.take_statements_and_names();
         let state_init_statements = std::mem::take(&mut self.helpers.state_init_statements);
         let derivation_statements = std::mem::take(&mut self.helpers.derivation_statements);
         let derives = !derivation_statements.is_empty();
@@ -180,19 +184,22 @@ impl<'a> Lowerer<'a> {
         // shared by two components winning (`bindings_named`). An inlined
         // component's setter is per instance and gets no `const`: the fold
         // spells it where it is used (`module_bindings_named`).
-        let mut aliases = std::collections::BTreeMap::new();
-        let mut camera_requests = std::collections::BTreeMap::new();
-        let mut setters = std::collections::BTreeMap::new();
+        let mut aliases: std::collections::BTreeMap<String, RouterHookKind> =
+            std::collections::BTreeMap::new();
+        let mut camera_requests: std::collections::BTreeMap<String, Option<String>> =
+            std::collections::BTreeMap::new();
+        let mut setters: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
         for (name, binding) in self.module_bindings_named() {
             match binding {
                 Binding::Router(kind) => {
-                    aliases.insert(name, *kind);
+                    aliases.insert(name.to_owned(), *kind);
                 }
                 Binding::CameraPermissionRequest { target_state_key } => {
-                    camera_requests.insert(name, target_state_key.as_deref());
+                    camera_requests.insert(name.to_owned(), target_state_key.clone());
                 }
                 Binding::StateSetter { key } => {
-                    setters.insert(name, key.as_str());
+                    setters.insert(name.to_owned(), key.clone());
                 }
                 _ => {}
             }
@@ -204,10 +211,10 @@ impl<'a> Lowerer<'a> {
             let ask = sh.call(sh.ident("__ae_request_camera_permission"), [], false);
             body.push(sh.const_named("r", sh.await_expr(ask)));
             if let Some(key) = permission_key {
-                body.push(sh.expr_stmt(sh.write(key, sh.ident("r"))));
+                body.push(sh.expr_stmt(sh.write(&key, sh.ident("r"))));
             }
             body.push(sh.return_stmt(sh.ident("r")));
-            rest.push(sh.const_named(request, sh.arrow_block(true, [], body)));
+            rest.push(sh.const_named(&request, sh.arrow_block(true, [], body)));
         }
 
         let mut block = sh.vec();
@@ -232,6 +239,7 @@ impl<'a> Lowerer<'a> {
                 block.push(ns_stmt);
             }
         }
+        let mut comp_block = sh.vec();
         for &(module, stmt) in &statements[module_stmt_count..] {
             let copy = stmt.clone_in_with_semantic_ids(self.allocator);
             fold.collect_locals_stmt(&copy, module, true);
@@ -240,9 +248,58 @@ impl<'a> Lowerer<'a> {
             let mut one = sh.vec_from([copy]);
             fold.visit_statements(&mut one);
             for folded in one {
-                block.push(folded);
+                comp_block.push(folded);
             }
         }
+        let newly_hoisted = std::mem::take(&mut fold.hoisted_hook_fns);
+        let (mut fallbacks, mut overflow, mut nodes) = fold.into_findings();
+        let prev_mod_len = self.helpers.module_statements.len();
+        for item in &newly_hoisted {
+            self.demand_reads(item.fn_module, true, |reads| {
+                oxc_ast_visit::Visit::visit_expression(reads, item.fn_expr);
+            });
+        }
+        let extra_mod_stmts: Vec<ModuleStatement<'a>> =
+            self.helpers.module_statements[prev_mod_len..].to_vec();
+        let mut newly_hoisted_stmts = sh.vec();
+        if extra_mod_stmts.is_empty() {
+            for item in newly_hoisted {
+                newly_hoisted_stmts.push(item.stmt);
+                custom_hook_names.push(item.hoisted_name);
+            }
+        } else {
+            let mut extra_fold =
+                Fold::new(self, ScriptKind::Module, ModuleId::ROUTE, View::default());
+            extra_fold.nodes = nodes;
+            for &(module, stmt) in &extra_mod_stmts {
+                let copy = stmt.clone_in_with_semantic_ids(self.allocator);
+                extra_fold.collect_locals_stmt(&copy, module, true);
+                extra_fold.module = module;
+                extra_fold.project_markup =
+                    self.helpers.projected.contains(&(module, stmt.span().start));
+                let mut one = sh.vec_from([copy]);
+                extra_fold.visit_statements(&mut one);
+                for folded in one {
+                    block.push(folded);
+                }
+            }
+            for item in newly_hoisted {
+                extra_fold.module = item.fn_module;
+                extra_fold.view = item.fn_view;
+                let folded = extra_fold.folded_copy(item.fn_expr);
+                newly_hoisted_stmts.push(sh.const_named(&item.hoisted_name, folded));
+                custom_hook_names.push(item.hoisted_name);
+            }
+            let (ef, eo, en) = extra_fold.into_findings();
+            fallbacks.extend(ef);
+            if overflow.is_none() {
+                overflow = eo;
+            }
+            nodes = en;
+        }
+        block.extend(pre_hook_statements);
+        block.extend(newly_hoisted_stmts);
+        block.extend(comp_block);
         for stmt in mount_statements {
             block.push(stmt);
         }
@@ -263,18 +320,30 @@ impl<'a> Lowerer<'a> {
         // other name's publish with it, so each such name keeps a publish of
         // its own: `try { __ae_g.Aether.helpers["k"] = k; } catch (e) {}`.
         let declared = top_level_declared_names(&block);
+        let mutable_declared = top_level_mutable_declared_names(&block);
         let (published, undeclared): (Vec<&str>, Vec<&str>) = promoted_names
             .iter()
+            .chain(custom_hook_names.iter())
             .chain(mount_names.iter())
             .map(String::as_str)
             .partition(|name| declared.contains(*name));
-        if !published.is_empty() {
+        let (mutable_published, immutable_published): (Vec<&str>, Vec<&str>) =
+            published.into_iter().partition(|name| mutable_declared.contains(*name));
+        if !immutable_published.is_empty() {
             let assign = sh.call(
                 sh.member(sh.ident("Object"), "assign", false),
-                [helpers(), sh.object_of_bindings(published)],
+                [helpers(), sh.object_of_bindings(immutable_published)],
                 false,
             );
             block.push(sh.try_swallow(sh.vec_from([sh.expr_stmt(assign)])));
+        }
+        if !mutable_published.is_empty() {
+            let define = sh.call(
+                sh.member(sh.ident("Object"), "defineProperties", false),
+                [helpers(), sh.mutable_helper_descriptors(mutable_published)],
+                false,
+            );
+            block.push(sh.try_swallow(sh.vec_from([sh.expr_stmt(define)])));
         }
         for name in undeclared {
             let publish = sh.assign_computed(helpers(), sh.str_lit(name), sh.ident(name));
@@ -302,8 +371,8 @@ impl<'a> Lowerer<'a> {
         // see them, so one the program does not name is dead.
         let words = identifier_words(&program);
         let mut decls = sh.vec();
-        for (name, kind) in aliases {
-            if words.contains(name) {
+        for (name, kind) in &aliases {
+            if words.contains(name.as_str()) {
                 let handle = match kind {
                     RouterHookKind::Router => "__ae_router",
                     RouterHookKind::Navigate => "__ae_navigate",
@@ -311,8 +380,8 @@ impl<'a> Lowerer<'a> {
                 decls.push(sh.const_named(name, sh.ident(handle)));
             }
         }
-        for (name, full_key) in setters {
-            if words.contains(name) {
+        for (name, full_key) in &setters {
+            if words.contains(name.as_str()) {
                 decls.push(sh.const_named(name, sh.setter(full_key)));
             }
         }
@@ -329,7 +398,6 @@ impl<'a> Lowerer<'a> {
         text.push_str(&program);
         text.push_str("})();");
 
-        let (fallbacks, overflow, nodes) = fold.into_findings();
         self.record_script_findings(fallbacks, overflow, nodes);
         if derives && self.opts.trusted {
             // First paint: the derived keys this module computes for certain
@@ -450,8 +518,10 @@ impl<'a> Lowerer<'a> {
             view.body.map(|b| self.scope.bodies[b.index()].module).unwrap_or(self.walk.module);
         let mut fold = Fold::new(self, ScriptKind::Module, module, view);
         let folded = fold.folded_copy(expr);
+        let hoisted = std::mem::take(&mut fold.hoisted_hook_fns);
         let (fallbacks, overflow, nodes) = fold.into_findings();
         self.record_script_findings(fallbacks, overflow, nodes);
+        self.record_hoisted_hook_fns(hoisted);
         folded
     }
 
@@ -1257,6 +1327,17 @@ impl<'c, 'a> Fold<'c, 'a> {
         trigger: &str,
     ) -> ArenaVec<'a, Statement<'a>> {
         let sh = self.sh;
+        if let Some(hoisted_name) = self.maybe_hoist_custom_hook_fn(self.view, expr) {
+            let handed = param_value_for_trigger(trigger);
+            let returns_value = matches!(trigger, "onExecute" | "onToolCall");
+            let arg = self.param_expr(&handed);
+            let call = sh.call(sh.helper(&hoisted_name), [arg], false);
+            return sh.vec_from([if returns_value {
+                sh.return_stmt(call)
+            } else {
+                sh.expr_stmt(call)
+            }]);
+        }
         let mut copy = expr.clone_in_with_semantic_ids(self.cx.allocator);
         fold::unwrap_wrappers(&mut copy);
         self.collect_locals_expr(&copy, self.module);
@@ -1482,6 +1563,25 @@ fn top_level_declared_names(stmts: &[Statement<'_>]) -> std::collections::HashSe
                 }
             }
             _ => {}
+        }
+    }
+    names
+}
+
+/// The top-level mutable (`let` / `var`) names `stmts` declare, so
+/// [`Lowerer::module_script`] publishes them on `Aether.helpers` as live
+/// getter/setter accessors rather than one-time `Object.assign` copies.
+fn top_level_mutable_declared_names(stmts: &[Statement<'_>]) -> std::collections::HashSet<String> {
+    let mut names = std::collections::HashSet::new();
+    for stmt in stmts {
+        if let Statement::VariableDeclaration(decl) = stmt {
+            if decl.kind != VariableDeclarationKind::Const {
+                for declarator in &decl.declarations {
+                    for id in declarator.id.get_binding_identifiers() {
+                        names.insert(id.name.to_string());
+                    }
+                }
+            }
         }
     }
     names

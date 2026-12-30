@@ -139,6 +139,10 @@ pub(super) struct Helpers<'a> {
     /// values, and -- not being functions -- not in `names`, which AE2101
     /// lists.
     pub(super) module_values: Vec<String>,
+    /// Module-level `let` / `var` symbols (route or imported) whose published
+    /// entries on `Aether.helpers` must use live getter/setter accessors and
+    /// whose assignments in handler payloads rewrite to `Aether.helpers.<name>`.
+    pub(super) mutable_symbols: HashSet<(ModuleId, SymbolId)>,
     /// Claimed identifier names for imported modules referenced as whole
     /// namespace objects (`import * as ns` passed as a value or inspected via
     /// `Object.keys(ns)`).
@@ -151,6 +155,10 @@ pub(super) struct Helpers<'a> {
     pub(super) mount_statements: Vec<Statement<'a>>,
     pub(super) mount_names: Vec<String>,
     pub(super) mount_count: u32,
+    /// Lazily hoisted JS-tier functions defined inside inlined custom hooks
+    /// (`lower/custom_hooks.rs`), emitted once per hook instance into
+    /// `script_module` and published on `Aether.helpers`.
+    pub(super) custom_hook_fns: custom_hooks::CustomHookHelpers<'a>,
     /// Numbers the timers of timer effects and the reactive effects
     /// (`lower/mount.rs`), so their ids are unique on the screen.
     pub(super) timer_count: u32,
@@ -296,6 +304,12 @@ impl<'a> Lowerer<'a> {
                     }
                 }
             }
+            let is_mutable_var = var_decl.kind != VariableDeclarationKind::Const;
+            if is_mutable_var {
+                if let Some(sym) = id.symbol_id.get() {
+                    self.helpers.mutable_symbols.insert((self.walk.module, sym));
+                }
+            }
             if is_function_valued(init) {
                 if self.is_component_initializer(&name, init) {
                     self.components.names.insert(name.clone());
@@ -362,6 +376,12 @@ impl<'a> Lowerer<'a> {
             };
             if self.module().functions.declared.contains_key(id.name.as_str()) {
                 continue;
+            }
+            let is_mutable_var = var_decl.kind != VariableDeclarationKind::Const;
+            if is_mutable_var {
+                if let Some(sym) = id.symbol_id.get() {
+                    self.helpers.mutable_symbols.insert((self.walk.module, sym));
+                }
             }
             if is_function_valued(init) {
                 if !self.is_component_initializer(id.name.as_str(), init)
@@ -755,8 +775,23 @@ impl<'a> Lowerer<'a> {
                 continue;
             }
             self.helpers.module_statements.push((module, decl.stmt));
+            let is_mutable_var = matches!(
+                decl.stmt,
+                Statement::VariableDeclaration(vd) if vd.kind != VariableDeclarationKind::Const
+            ) || matches!(
+                decl.stmt,
+                Statement::ExportDeclaration(exp)
+                    if matches!(
+                        &exp.declaration,
+                        Declaration::VariableDeclaration(vd)
+                            if vd.kind != VariableDeclarationKind::Const
+                    )
+            );
             for &(name, _, declared) in &decl.names {
                 let Some(declared) = declared else { continue };
+                if is_mutable_var {
+                    self.helpers.mutable_symbols.insert((module, declared));
+                }
                 // No span: AE2101 would resolve it in the route's file.
                 let claimed = self.claim_helper_name((module, declared), name);
                 if decl.helper {
@@ -967,7 +1002,9 @@ impl<'a> Lowerer<'a> {
             for (key, stmt) in chosen {
                 self.helpers.stripped.remove(&key);
                 self.helpers.projected_by_symbol.insert(key, stmt);
-                let Some(name) = self.helpers.emitted.get(&key).cloned() else { continue };
+                let Some(name) = self.helpers.emitted.get(&key).cloned() else {
+                    continue;
+                };
                 if !self.helpers.projected.insert((key.0, stmt.span().start)) {
                     // Another name of the same statement brought it in.
                     names.push(name);
@@ -2026,6 +2063,18 @@ impl<'a> Lowerer<'a> {
             return None;
         };
         Some(crate::fix::import_insertion(module.program, known.source, tag_name, default))
+    }
+
+    pub(super) fn truncate_inlined_body(&mut self, bodies_mark: usize, frames_mark: usize) {
+        // The next sibling body is pushed under the same id; truncate any
+        // custom-hook bodies and frames opened inside this inlined component.
+        self.scope.bodies.truncate(bodies_mark);
+        self.scope.frames.truncate(frames_mark);
+        self.scope.instance_state.retain(|&(body, _), _| body.index() < bodies_mark);
+        // A truncated custom-hook body's id is reused by the next sibling
+        // body, which must not inherit the custom-hook allowances.
+        self.scope.custom_hook_bodies.retain(|body| body.index() < bodies_mark);
+        self.helpers.custom_hook_fns.truncate_bodies(bodies_mark);
     }
 
     /// Finds the innermost live `BodyId` in `self.scope.bodies[..bodies_len]`

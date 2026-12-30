@@ -1517,17 +1517,7 @@ impl<'a> Lowerer<'a> {
         self.audit_inlined_components();
         self.mark_phase(Phase::Lower);
 
-        if !self.walk.inlined_custom_hooks.is_empty() {
-            helper_statements.retain(|stmt| {
-                !self.walk.inlined_custom_hooks.contains(&(ModuleId::ROUTE, stmt.span()))
-            });
-            self.helpers
-                .module_statements
-                .retain(|(m, stmt)| !self.walk.inlined_custom_hooks.contains(&(*m, stmt.span())));
-            self.helpers
-                .statements
-                .retain(|(m, stmt)| !self.walk.inlined_custom_hooks.contains(&(*m, stmt.span())));
-        }
+        self.strip_inlined_custom_hooks(&mut helper_statements, &mut export_function_names);
 
         self.write_lifecycle_scopes();
         self.prune_and_commit_derived_bindings(root_node.as_view());
@@ -1543,6 +1533,7 @@ impl<'a> Lowerer<'a> {
             if self.helpers.script_used
                 || has_uninlined_helpers
                 || !self.helpers.mount_statements.is_empty()
+                || self.helpers.custom_hook_fns.has_statements()
                 || !self.helpers.state_init_statements.is_empty()
                 || !self.helpers.derivation_statements.is_empty()
                 || !self.helpers.namespace_names.is_empty()
@@ -1856,14 +1847,7 @@ impl<'a> Lowerer<'a> {
         self.exit_scope_frame();
         self.scope.view = saved_view;
         if !self.walk.inline_stack.is_empty() {
-            // The next sibling body is pushed under the same id; truncate any
-            // custom-hook bodies and frames opened inside this inlined component.
-            self.scope.bodies.truncate(bodies_mark);
-            self.scope.frames.truncate(frames_mark);
-            self.scope.instance_state.retain(|&(body, _), _| body.index() < bodies_mark);
-            // A truncated custom-hook body's id is reused by the next sibling
-            // body, which must not inherit the custom-hook allowances.
-            self.scope.custom_hook_bodies.retain(|body| body.index() < bodies_mark);
+            self.truncate_inlined_body(bodies_mark, frames_mark);
         }
         result
     }

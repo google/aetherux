@@ -100,7 +100,7 @@ pub(super) struct Fold<'c, 'a> {
     pub(super) fallbacks: Vec<Fallback>,
     /// Nodes visited by the screen's scripts so far, this fold included:
     /// the count starts where the previous fold left it.
-    nodes: u32,
+    pub(super) nodes: u32,
     /// Where the node budget ran out, if it did.
     pub(super) overflow: Option<(ModuleId, Span)>,
     /// Inside a function body that reads state after a setter wrote it:
@@ -113,6 +113,9 @@ pub(super) struct Fold<'c, 'a> {
     /// ([`Lowerer::project_stripped_constants`]): its markup and component
     /// references become `null` instead of being reported.
     pub(super) project_markup: bool,
+    /// Custom-hook JS functions lazily folded during this fold pass, to be
+    /// appended into `script_module` / `Aether.helpers` once the fold finishes.
+    pub(super) hoisted_hook_fns: Vec<custom_hooks::HoistedHookFn<'a>>,
 }
 
 impl<'c, 'a> Fold<'c, 'a> {
@@ -133,6 +136,7 @@ impl<'c, 'a> Fold<'c, 'a> {
             snapshots: Vec::new(),
             scoping_locale: false,
             project_markup: false,
+            hoisted_hook_fns: Vec::new(),
         }
     }
 
@@ -345,6 +349,24 @@ impl<'c, 'a> Fold<'c, 'a> {
         }
     }
 
+    /// When folding a handler payload, returns the emitted `Aether.helpers` name
+    /// if `ident` refers to a mutable (`let`/`var`) module-level variable
+    /// declared in the current module (not shadowed by a local or prop).
+    fn mutable_helper_name(&self, ident: &IdentifierReference<'_>) -> Option<&'c str> {
+        if !matches!(self.kind, ScriptKind::Handler)
+            || self.is_local(ident)
+            || self.is_substituted(ident.name.as_str())
+        {
+            return None;
+        }
+        let key = self.symbol_of(ident)?;
+        let canonical = self.cx.canonical_symbol(key);
+        if canonical.0 != self.module || !self.cx.helpers.mutable_symbols.contains(&canonical) {
+            return None;
+        }
+        self.cx.emitted_name(key)
+    }
+
     /// The prop or component constant `name` is bound to, with the view it
     /// was written in. While a component is being lowered that is the frames
     /// in sight from the current view; once lowering has finished and the
@@ -502,6 +524,48 @@ impl<'c, 'a> Fold<'c, 'a> {
     /// what its declaration is classified as -- a state value or hook alias,
     /// a setter, a router alias, a resource `refetch`, a `useRef` binding;
     /// a helper or module constant; a legacy platform global.
+    /// If `expr` in `view` is a registered custom-hook callable, ensures it is
+    /// folded once into `script_module` / `Aether.helpers` and returns its
+    /// hoisted identifier name (`__ae_hook_<inst>__<name>`).
+    pub(super) fn maybe_hoist_custom_hook_fn(
+        &mut self,
+        view: View,
+        expr: &'a Expression<'a>,
+    ) -> Option<String> {
+        if !self.cx.opts.scripting {
+            return None;
+        }
+        let body = view.body?;
+        let (callable, _) = modules::unwrap_callable_expr(expr);
+        let ptr = callable as *const Expression<'a> as usize;
+        let claim = self.cx.helpers.custom_hook_fns.claim_for_hoist(body, ptr)?;
+        match claim {
+            custom_hooks::HoistClaim::AlreadyEmitted(name) => Some(name),
+            custom_hooks::HoistClaim::EmitNow { hoisted_name, fn_view, fn_module, fn_expr } => {
+                let mut inner = Fold::new(self.cx, ScriptKind::Module, fn_module, fn_view);
+                inner.nodes = self.nodes;
+                let folded = inner.folded_copy(fn_expr);
+                let inner_hoisted = std::mem::take(&mut inner.hoisted_hook_fns);
+                let (fallbacks, overflow, nodes) = inner.into_findings();
+                self.nodes = nodes;
+                self.fallbacks.extend(fallbacks);
+                if self.overflow.is_none() {
+                    self.overflow = overflow;
+                }
+                self.hoisted_hook_fns.extend(inner_hoisted);
+                let stmt = self.sh.const_named(&hoisted_name, folded);
+                self.hoisted_hook_fns.push(custom_hooks::HoistedHookFn {
+                    hoisted_name: hoisted_name.clone(),
+                    stmt,
+                    fn_view,
+                    fn_module,
+                    fn_expr,
+                });
+                Some(hoisted_name)
+            }
+        }
+    }
+
     fn resolve_identifier(&mut self, ident: &IdentifierReference<'a>) -> Option<Expression<'a>> {
         let name = ident.name.as_str();
         if self.substituting.iter().any(|(v, n)| *v == self.view && n == name) {
@@ -523,6 +587,12 @@ impl<'c, 'a> Fold<'c, 'a> {
         if let Some(bound) = self.bound_value(name) {
             match bound.value {
                 BoundValue::Expression(expr) => {
+                    if let Some(hoisted_name) = self.maybe_hoist_custom_hook_fn(bound.view, expr) {
+                        return Some(match self.kind {
+                            ScriptKind::Handler => self.sh.helper(&hoisted_name),
+                            ScriptKind::Module => self.sh.ident(&hoisted_name),
+                        });
+                    }
                     if let Expression::Identifier(id) = expr.get_inner_expression() {
                         if let Some(&(orig_expr, orig_view)) =
                             self.cx.state.cel_derived_ast.get(id.name.as_str())
@@ -807,6 +877,69 @@ impl<'c, 'a> Fold<'c, 'a> {
             });
         }
         None
+    }
+
+    /// Resolves a static/indexed member access on a whole-object custom hook
+    /// binding (e.g. `const form = useForm(); form.submit(...)` or `form.text`)
+    /// directly to the hook's returned leaf expression instead of materializing
+    /// the entire returned object literal at every member access.
+    fn resolve_custom_hook_member_expr(
+        &self,
+        expr: &Expression<'a>,
+    ) -> Option<(&'a str, &'a Expression<'a>, View)> {
+        let mut segs: Vec<PathSeg<'a>> = Vec::new();
+        let mut cur = expr.get_inner_expression();
+        let root = loop {
+            match cur {
+                Expression::StaticMemberExpression(mem) if !mem.optional => {
+                    segs.push(PathSeg::Prop(mem.property.name.as_str()));
+                    cur = mem.object.get_inner_expression();
+                }
+                Expression::ComputedMemberExpression(mem) if !mem.optional => {
+                    segs.push(match mem.expression.get_inner_expression() {
+                        Expression::NumericLiteral(n)
+                            if n.value >= 0.0 && n.value.fract() == 0.0 =>
+                        {
+                            PathSeg::Index(n.value as usize)
+                        }
+                        Expression::StringLiteral(s) => PathSeg::Prop(s.value.as_str()),
+                        _ => return None,
+                    });
+                    cur = mem.object.get_inner_expression();
+                }
+                Expression::Identifier(ident) => break ident,
+                _ => return None,
+            }
+        };
+        if segs.is_empty() || self.is_local(root) {
+            return None;
+        }
+        let root_name = root.name.as_str();
+        if self.substituting.iter().any(|(v, n)| *v == self.view && n == root_name) {
+            return None;
+        }
+        let bound = self.bound_value(root_name)?;
+        let BoundValue::Expression(root_expr) = bound.value else {
+            return None;
+        };
+        if !bound.view.body.is_some_and(|b| self.cx.scope.custom_hook_bodies.contains(&b)) {
+            return None;
+        }
+        segs.reverse();
+        let (leaf_expr, leaf_view) =
+            self.cx.resolve_custom_hook_member(root_expr, bound.view, &segs, 8)?;
+        Some((root_name, leaf_expr, leaf_view))
+    }
+
+    fn fold_custom_hook_member(&mut self, expr: &Expression<'a>) -> Option<Expression<'a>> {
+        let (root_name, leaf_expr, leaf_view) = self.resolve_custom_hook_member_expr(expr)?;
+        if let Some(hoisted_name) = self.maybe_hoist_custom_hook_fn(leaf_view, leaf_expr) {
+            return Some(match self.kind {
+                ScriptKind::Handler => self.sh.helper(&hoisted_name),
+                ScriptKind::Module => self.sh.ident(&hoisted_name),
+            });
+        }
+        Some(self.substitute(root_name, leaf_expr, leaf_view))
     }
 
     /// The state key the setter `ident` writes, when `ident` is one that
@@ -1139,16 +1272,29 @@ impl<'c, 'a> Fold<'c, 'a> {
         let Expression::CallExpression(call) = expr else {
             return None;
         };
-        let Expression::Identifier(ident) = call.callee.get_inner_expression() else {
-            return None;
+        let (full_key, setter_name, setter_span) = match call.callee.get_inner_expression() {
+            Expression::Identifier(ident) => {
+                (self.setter_key(ident)?, ident.name.to_string(), ident.span)
+            }
+            callee => {
+                let (_, leaf_expr, leaf_view) = self.resolve_custom_hook_member_expr(callee)?;
+                let Expression::Identifier(ident) = leaf_expr.get_inner_expression() else {
+                    return None;
+                };
+                let leaf_mod = self.module_of(leaf_view);
+                let Binding::StateSetter { key } =
+                    self.cx.binding_of_in_view(leaf_mod, ident, leaf_view.body)?
+                else {
+                    return None;
+                };
+                (key.clone(), ident.name.to_string(), callee.span())
+            }
         };
-        let full_key = self.setter_key(ident)?;
         if call.arguments.len() > 1
             || matches!(call.arguments.first(), Some(Argument::SpreadElement(_)))
         {
             return None;
         }
-        let (setter_name, setter_span) = (ident.name.to_string(), ident.span);
         self.refuse_repeater_scoped(&setter_name, &full_key, setter_span);
         let sh = self.sh;
         let mut value =
@@ -1576,7 +1722,9 @@ impl<'c, 'a> Fold<'c, 'a> {
                         return;
                     }
                     if call.arguments.len() == opt_idx {
-                        let Some(locale_js) = self.scoped_handler_locale() else { return };
+                        let Some(locale_js) = self.scoped_handler_locale() else {
+                            return;
+                        };
                         let opts = self.object_lit([("locale", locale_js)]);
                         call.arguments.push(Argument::from(opts));
                         return;
@@ -1587,7 +1735,9 @@ impl<'c, 'a> Fold<'c, 'a> {
                         return;
                     };
                     if is_undef_or_null(arg_expr) {
-                        let Some(locale_js) = self.scoped_handler_locale() else { return };
+                        let Some(locale_js) = self.scoped_handler_locale() else {
+                            return;
+                        };
                         let opts = self.object_lit([("locale", locale_js)]);
                         if let Some(slot) = call.arguments.get_mut(opt_idx) {
                             *slot = Argument::from(opts);
@@ -1625,7 +1775,9 @@ impl<'c, 'a> Fold<'c, 'a> {
                             self.cx.push_scoped_locale_skipped(fn_name, call_span);
                             return;
                         }
-                        let Some(locale_js) = self.scoped_handler_locale() else { return };
+                        let Some(locale_js) = self.scoped_handler_locale() else {
+                            return;
+                        };
                         let prop = self.object_prop("locale", locale_js);
                         if let Some(Expression::ObjectExpression(obj_mut)) =
                             call.arguments.get_mut(opt_idx).and_then(|a| a.as_expression_mut())
@@ -1640,7 +1792,9 @@ impl<'c, 'a> Fold<'c, 'a> {
                             self.cx.push_scoped_locale_skipped(fn_name, call_span);
                             return;
                         }
-                        let Some(locale_js) = self.scoped_handler_locale() else { return };
+                        let Some(locale_js) = self.scoped_handler_locale() else {
+                            return;
+                        };
                         let opts = if preset.trim().is_empty() {
                             self.object_lit([("locale", locale_js)])
                         } else {
@@ -1919,6 +2073,10 @@ impl<'c, 'a> VisitMut<'a> for Fold<'c, 'a> {
             return;
         }
         if let Some(new) = self.fold_namespace_member(expr) {
+            *expr = new;
+            return;
+        }
+        if let Some(new) = self.fold_custom_hook_member(expr) {
             *expr = new;
             return;
         }
@@ -2372,20 +2530,49 @@ impl<'c, 'a> VisitMut<'a> for Fold<'c, 'a> {
         unwrap_target(target, self.sh);
         if let SimpleAssignmentTarget::AssignmentTargetIdentifier(ident) = target {
             self.check_assignment_name(ident);
+            if let Some(emitted) = self.mutable_helper_name(ident) {
+                *target = self.sh.helper_assignment_target(emitted);
+                return;
+            }
             self.visit_identifier_reference(ident);
             return;
         }
         walk_mut::walk_simple_assignment_target(self, target);
     }
 
-    fn visit_assignment_target_property_identifier(
-        &mut self,
-        property: &mut AssignmentTargetPropertyIdentifier<'a>,
-    ) {
-        self.check_assignment_name(&property.binding);
-        if let Some(init) = &mut property.init {
-            self.visit_expression(init);
+    fn visit_assignment_target_property(&mut self, property: &mut AssignmentTargetProperty<'a>) {
+        if let AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(ident_prop) = property {
+            self.check_assignment_name(&ident_prop.binding);
+            if let Some(emitted) = self.mutable_helper_name(&ident_prop.binding) {
+                let sh = self.sh;
+                let key_name = ident_prop.binding.name.as_str();
+                let key = if aether_web_ssr::js::is_identifier_name(key_name) {
+                    PropertyKey::new_static_identifier(SPAN, sh.text(key_name), &sh)
+                } else {
+                    PropertyKey::from(sh.str_lit(key_name))
+                };
+                let target = AssignmentTarget::from(sh.helper_assignment_target(emitted));
+                let binding = if let Some(init) = &mut ident_prop.init {
+                    self.visit_expression(init);
+                    let default = init.take_in(&sh);
+                    AssignmentTargetMaybeDefault::new_assignment_target_with_default(
+                        SPAN, target, default, &sh,
+                    )
+                } else {
+                    AssignmentTargetMaybeDefault::from(target)
+                };
+                *property = AssignmentTargetProperty::new_assignment_target_property_property(
+                    SPAN, key, binding, false, &sh,
+                );
+                return;
+            }
+            self.visit_identifier_reference(&mut ident_prop.binding);
+            if let Some(init) = &mut ident_prop.init {
+                self.visit_expression(init);
+            }
+            return;
         }
+        walk_mut::walk_assignment_target_property(self, property);
     }
 
     /// In the module, a reference to a hoisted declaration is spelled with
@@ -2396,7 +2583,9 @@ impl<'c, 'a> VisitMut<'a> for Fold<'c, 'a> {
         if !matches!(self.kind, ScriptKind::Module) || self.is_local(ident) {
             return;
         }
-        let Some(key) = self.symbol_of(ident) else { return };
+        let Some(key) = self.symbol_of(ident) else {
+            return;
+        };
         let cx: &'c Lowerer<'a> = self.cx;
         if let Some(emitted) = cx.emitted_name(key) {
             if emitted != ident.name.as_str() {
@@ -2410,7 +2599,9 @@ impl<'c, 'a> VisitMut<'a> for Fold<'c, 'a> {
         if !matches!(self.kind, ScriptKind::Module) {
             return;
         }
-        let Some(symbol) = ident.symbol_id.get() else { return };
+        let Some(symbol) = ident.symbol_id.get() else {
+            return;
+        };
         if let Some(emitted) = self.cx.helpers.emitted.get(&(self.module, symbol)) {
             if emitted != ident.name.as_str() {
                 ident.name = self.sh.text(emitted).into();

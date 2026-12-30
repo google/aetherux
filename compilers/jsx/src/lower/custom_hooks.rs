@@ -19,7 +19,375 @@
 
 use super::*;
 
+pub(super) struct HoistedHookFn<'a> {
+    pub(super) hoisted_name: String,
+    pub(super) stmt: Statement<'a>,
+    pub(super) fn_view: View,
+    pub(super) fn_module: ModuleId,
+    pub(super) fn_expr: &'a Expression<'a>,
+}
+
+pub(super) enum HoistClaim<'a> {
+    AlreadyEmitted(String),
+    EmitNow {
+        hoisted_name: String,
+        fn_view: View,
+        fn_module: ModuleId,
+        fn_expr: &'a Expression<'a>,
+    },
+}
+
+struct CustomHookFn<'a> {
+    view: View,
+    module: ModuleId,
+    expr: &'a Expression<'a>,
+    hoisted_name: String,
+}
+
+/// Lazily hoisted JS-tier functions defined inside inlined custom hooks
+/// (`use*`). Registered while a custom hook body is lowered (outside repeater
+/// templates) and folded once on first JS reference into `script_module` /
+/// `Aether.helpers` so multiple call sites share a single function definition
+/// instead of duplicating the compiled body at every call site.
+///
+/// Only the `'static` `claimed` set sits behind `RefCell` so `Lowerer<'a>`
+/// stays covariant in `'a`.
+#[derive(Default)]
+pub(super) struct CustomHookHelpers<'a> {
+    entries: Vec<CustomHookFn<'a>>,
+    by_body_expr: HashMap<(BodyId, usize), usize>,
+    body_instances: HashMap<BodyId, String>,
+    used_names: HashSet<String>,
+    claimed: RefCell<HashSet<usize>>,
+    statements: Vec<Statement<'a>>,
+    names: Vec<String>,
+}
+
+impl<'a> CustomHookHelpers<'a> {
+    pub(super) fn register_body_instance(&mut self, body: BodyId, inst: String) {
+        self.body_instances.insert(body, inst);
+    }
+
+    pub(super) fn register(
+        &mut self,
+        body: BodyId,
+        view: View,
+        module: ModuleId,
+        expr: &'a Expression<'a>,
+        local_name: &str,
+    ) {
+        let (callable, _) = modules::unwrap_callable_expr(expr);
+        if expr_uses_this(callable) {
+            return;
+        }
+        let ptr = callable as *const Expression<'a> as usize;
+        if self.by_body_expr.contains_key(&(body, ptr)) {
+            return;
+        }
+        let Some(inst) = self.body_instances.get(&body) else {
+            return;
+        };
+        let safe_local: String = local_name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '$' { c } else { '_' })
+            .collect();
+        let safe_local = if safe_local.is_empty() { "fn" } else { safe_local.as_str() };
+        let base = format!("__ae_hook_{inst}__{safe_local}");
+        let hoisted_name = if self.used_names.insert(base.clone()) {
+            base
+        } else {
+            let mut n = 2usize;
+            loop {
+                let cand = format!("{base}_{n}");
+                if self.used_names.insert(cand.clone()) {
+                    break cand;
+                }
+                n += 1;
+            }
+        };
+        let idx = self.entries.len();
+        self.entries.push(CustomHookFn { view, module, expr: callable, hoisted_name });
+        self.by_body_expr.insert((body, ptr), idx);
+    }
+
+    pub(super) fn claim_for_hoist(&self, body: BodyId, ptr: usize) -> Option<HoistClaim<'a>> {
+        let &idx = self.by_body_expr.get(&(body, ptr))?;
+        let entry = self.entries.get(idx)?;
+        if !self.claimed.borrow_mut().insert(idx) {
+            return Some(HoistClaim::AlreadyEmitted(entry.hoisted_name.clone()));
+        }
+        Some(HoistClaim::EmitNow {
+            hoisted_name: entry.hoisted_name.clone(),
+            fn_view: entry.view,
+            fn_module: entry.module,
+            fn_expr: entry.expr,
+        })
+    }
+
+    pub(super) fn push_hoisted(&mut self, hoisted_name: String, stmt: Statement<'a>) {
+        self.statements.push(stmt);
+        self.names.push(hoisted_name);
+    }
+
+    pub(super) fn take_statements_and_names(&mut self) -> (Vec<Statement<'a>>, Vec<String>) {
+        (std::mem::take(&mut self.statements), std::mem::take(&mut self.names))
+    }
+
+    pub(super) fn has_statements(&self) -> bool {
+        !self.statements.is_empty()
+    }
+
+    pub(super) fn truncate_bodies(&mut self, bodies_mark: usize) {
+        self.by_body_expr.retain(|&(body, _), _| body.index() < bodies_mark);
+        self.body_instances.retain(|&body, _| body.index() < bodies_mark);
+    }
+}
+
 impl<'a> Lowerer<'a> {
+    fn register_custom_hook_fn(
+        &mut self,
+        body: BodyId,
+        view: View,
+        module: ModuleId,
+        expr: &'a Expression<'a>,
+        local_name: &str,
+    ) {
+        if self.walk.in_repeater > 0 {
+            return;
+        }
+        self.helpers.custom_hook_fns.register(body, view, module, expr, local_name);
+    }
+
+    fn register_returned_hook_fns(
+        &mut self,
+        body: BodyId,
+        view: View,
+        module: ModuleId,
+        expr: &'a Expression<'a>,
+        fallback_name: &str,
+        depth: usize,
+    ) {
+        if depth == 0 || self.walk.in_repeater > 0 {
+            return;
+        }
+        let (unwrapped, _) = modules::unwrap_callable_expr(expr);
+        match unwrapped {
+            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => {
+                let name = if fallback_name.is_empty() { "fn" } else { fallback_name };
+                self.register_custom_hook_fn(body, view, module, unwrapped, name);
+            }
+            Expression::ObjectExpression(obj) => {
+                for prop in &obj.properties {
+                    let ObjectPropertyKind::ObjectProperty(p) = prop else {
+                        continue;
+                    };
+                    if p.computed || p.method {
+                        continue;
+                    }
+                    let key = match &p.key {
+                        PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
+                        PropertyKey::Identifier(id) => Some(id.name.as_str()),
+                        PropertyKey::StringLiteral(s) => Some(s.value.as_str()),
+                        _ => None,
+                    };
+                    if let Some(k) = key {
+                        let next_name = if fallback_name.is_empty() {
+                            k.to_string()
+                        } else {
+                            format!("{fallback_name}_{k}")
+                        };
+                        self.register_returned_hook_fns(
+                            body,
+                            view,
+                            module,
+                            &p.value,
+                            &next_name,
+                            depth - 1,
+                        );
+                    }
+                }
+            }
+            Expression::ArrayExpression(arr) => {
+                for (i, elem) in arr.elements.iter().enumerate() {
+                    if let Some(e) = elem.as_expression() {
+                        let next_name = if fallback_name.is_empty() {
+                            format!("item_{i}")
+                        } else {
+                            format!("{fallback_name}_{i}")
+                        };
+                        self.register_returned_hook_fns(
+                            body,
+                            view,
+                            module,
+                            e,
+                            &next_name,
+                            depth - 1,
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Resolves a member path directly through a custom hook's return object
+    /// or tuple without synthesizing new AST nodes or detaching methods that
+    /// rely on `this`.
+    pub(super) fn resolve_custom_hook_member(
+        &self,
+        expr: &'a Expression<'a>,
+        view: View,
+        path: &[PathSeg<'a>],
+        depth: usize,
+    ) -> Option<(&'a Expression<'a>, View)> {
+        if depth == 0 {
+            return None;
+        }
+        let unwrapped = expr.without_parentheses();
+        let Some((seg, rest)) = path.split_first() else {
+            return Some((expr, view));
+        };
+        if let Expression::Identifier(id) = unwrapped {
+            if let Some(Bound { value: BoundValue::Expression(bound_expr), view: bound_view }) =
+                self.bound_in(id.name.as_str(), view)
+            {
+                if !(std::ptr::eq(bound_expr, expr) && bound_view == view) {
+                    return self.resolve_custom_hook_member(
+                        bound_expr,
+                        bound_view,
+                        path,
+                        depth - 1,
+                    );
+                }
+            }
+        }
+        match (unwrapped, seg) {
+            (Expression::ObjectExpression(obj), PathSeg::Prop(key)) => {
+                let mut found: Option<(&'a Expression<'a>, View)> = None;
+                for prop in &obj.properties {
+                    match prop {
+                        ObjectPropertyKind::ObjectProperty(p) => {
+                            if p.computed {
+                                return None;
+                            }
+                            let k = match &p.key {
+                                PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
+                                PropertyKey::Identifier(id) => Some(id.name.as_str()),
+                                PropertyKey::StringLiteral(s) => Some(s.value.as_str()),
+                                _ => None,
+                            };
+                            if k == Some(*key) {
+                                if p.method || expr_uses_this(&p.value) {
+                                    return None;
+                                }
+                                found = Some((&p.value, view));
+                            }
+                        }
+                        ObjectPropertyKind::SpreadProperty(spread) => {
+                            let mut spread_entries = Vec::new();
+                            if !self.expand_spread_props(
+                                &spread.argument,
+                                view,
+                                &mut spread_entries,
+                            ) {
+                                return None;
+                            }
+                            for (k, bound, _) in spread_entries {
+                                if k == *key {
+                                    if let BoundValue::Expression(e) = bound.value {
+                                        if expr_uses_this(e) {
+                                            return None;
+                                        }
+                                        found = Some((e, bound.view));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                let (prop_expr, prop_view) = found?;
+                self.resolve_custom_hook_member(prop_expr, prop_view, rest, depth - 1)
+            }
+            (Expression::ArrayExpression(arr), PathSeg::Index(i)) => {
+                let elem = arr.elements.get(*i)?.as_expression()?;
+                self.resolve_custom_hook_member(elem, view, rest, depth - 1)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn record_hoisted_hook_fns(&mut self, hoisted: Vec<HoistedHookFn<'a>>) {
+        for item in hoisted {
+            self.helpers.custom_hook_fns.push_hoisted(item.hoisted_name, item.stmt);
+            self.demand_reads(item.fn_module, true, |reads| {
+                oxc_ast_visit::Visit::visit_expression(reads, item.fn_expr);
+            });
+        }
+    }
+
+    /// Removes inlined custom-hook declarations from the script module's
+    /// statement lists and drops their stripped names from `export_function_names`
+    /// and `helpers.names` so the module does not emit dead
+    /// `Aether.helpers["useX"] = useX` publish assignments.
+    pub(super) fn strip_inlined_custom_hooks(
+        &mut self,
+        helper_statements: &mut Vec<&'a Statement<'a>>,
+        export_function_names: &mut Vec<String>,
+    ) {
+        if self.walk.inlined_custom_hooks.is_empty() {
+            return;
+        }
+        let mut removed_names: HashSet<String> = HashSet::new();
+        let collect_names = |stmt: &Statement<'a>, out: &mut HashSet<String>| {
+            let decl = match stmt {
+                Statement::ExportDeclaration(e) => Some(&e.declaration),
+                other => other.as_declaration(),
+            };
+            match decl {
+                Some(Declaration::FunctionDeclaration(f)) => {
+                    if let Some(id) = &f.id {
+                        out.insert(id.name.to_string());
+                    }
+                }
+                Some(Declaration::VariableDeclaration(vd)) => {
+                    for d in &vd.declarations {
+                        for id in d.id.get_binding_identifiers() {
+                            out.insert(id.name.to_string());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        };
+        helper_statements.retain(|stmt| {
+            if self.walk.inlined_custom_hooks.contains(&(ModuleId::ROUTE, stmt.span())) {
+                collect_names(stmt, &mut removed_names);
+                false
+            } else {
+                true
+            }
+        });
+        self.helpers.module_statements.retain(|(m, stmt)| {
+            if self.walk.inlined_custom_hooks.contains(&(*m, stmt.span())) {
+                collect_names(stmt, &mut removed_names);
+                false
+            } else {
+                true
+            }
+        });
+        self.helpers.statements.retain(|(m, stmt)| {
+            if self.walk.inlined_custom_hooks.contains(&(*m, stmt.span())) {
+                collect_names(stmt, &mut removed_names);
+                false
+            } else {
+                true
+            }
+        });
+        if !removed_names.is_empty() {
+            export_function_names.retain(|n| !removed_names.contains(n));
+            self.helpers.names.retain(|n| !removed_names.contains(n));
+        }
+    }
     /// Whether `name` follows the React custom hook naming convention (`use`
     /// followed by an uppercase ASCII letter) and is not a built-in framework
     /// hook.
@@ -180,9 +548,29 @@ impl<'a> Lowerer<'a> {
         };
 
         let inst = self.next_instance_path(declared_name);
+        let inst_name = inst.clone();
         self.walk.instances.push(inst);
         self.walk.inlining_hooks.push(hook_key);
         let prev_module = self.enter_module(home_mod);
+        if home_mod != ModuleId::ROUTE {
+            // An imported custom hook whose body contains JSX is classified as
+            // `Binding::Component` rather than `Binding::Helper`, so the early
+            // route `demand_reads` skipped its body. Demand its module reads
+            // before lowering its body or folding any handlers/effects inside it
+            // so colliding private helpers and mutable `let`/`var` bindings in
+            // `home_mod` claim `$N` names first.
+            self.demand_reads(home_mod, true, |reads| {
+                oxc_ast_visit::Visit::visit_formal_parameters(reads, helper.params);
+                if let Some(expr) = helper.body_expr {
+                    oxc_ast_visit::Visit::visit_expression(reads, expr);
+                }
+                if let Some(stmts) = helper.body_stmts {
+                    for stmt in stmts {
+                        oxc_ast_visit::Visit::visit_statement(reads, stmt);
+                    }
+                }
+            });
+        }
 
         let mut hook_param_scope: HashMap<&'a str, FrameBinding<'a>> = HashMap::new();
         for (idx, param) in helper.params.items.iter().enumerate() {
@@ -244,6 +632,9 @@ impl<'a> Lowerer<'a> {
         };
         let hook_body_id = BodyId::new(self.scope.bodies.len());
         self.scope.custom_hook_bodies.insert(hook_body_id);
+        if self.walk.in_repeater == 0 {
+            self.helpers.custom_hook_fns.register_body_instance(hook_body_id, inst_name);
+        }
         self.scope.bodies.push(Body {
             module: home_mod,
             scope: hook_scope,
@@ -295,6 +686,13 @@ impl<'a> Lowerer<'a> {
                                     ) {
                                         if let BindingPattern::BindingIdentifier(id) = &decl.id {
                                             self.classify(id.symbol_id.get(), Binding::BodyConst);
+                                            self.register_custom_hook_fn(
+                                                hook_body_id,
+                                                hook_final_view,
+                                                home_mod,
+                                                callable,
+                                                id.name.as_str(),
+                                            );
                                             hook_locals.insert(
                                                 id.name.as_str(),
                                                 FrameBinding::own(BoundValue::Expression(callable)),
@@ -319,6 +717,13 @@ impl<'a> Lowerer<'a> {
                             if let Some(id) = &func_decl.id {
                                 let fn_expr = self.function_as_expression(func_decl.as_ref());
                                 self.classify(id.symbol_id.get(), Binding::BodyConst);
+                                self.register_custom_hook_fn(
+                                    hook_body_id,
+                                    hook_final_view,
+                                    home_mod,
+                                    fn_expr,
+                                    id.name.as_str(),
+                                );
                                 let fb = FrameBinding::own(BoundValue::Expression(fn_expr));
                                 hook_locals.insert(id.name.as_str(), fb);
                                 self.scope.frames[hook_body_frame.index()]
@@ -395,6 +800,10 @@ impl<'a> Lowerer<'a> {
                     }
                 }
             }
+        }
+
+        if let Some(ret) = ret_expr {
+            self.register_returned_hook_fns(hook_body_id, hook_final_view, home_mod, ret, "", 4);
         }
 
         self.walk.inlining_hooks.pop();
@@ -564,6 +973,23 @@ impl<'a> Lowerer<'a> {
             break;
         }
 
+        if let Some(body) = cur_view.body {
+            if self.scope.custom_hook_bodies.contains(&body) {
+                let (callable, _) = modules::unwrap_callable_expr(cur_expr);
+                if matches!(
+                    callable,
+                    Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+                ) {
+                    self.register_custom_hook_fn(
+                        body,
+                        cur_view,
+                        self.body_module(Some(body)),
+                        callable,
+                        binding.name,
+                    );
+                }
+            }
+        }
         self.classify_in(caller_mod, binding.symbol, Binding::BodyConst);
         caller_locals.insert(
             binding.name,
@@ -761,4 +1187,16 @@ impl<'a> Lowerer<'a> {
             self.enter_module(prev);
         }
     }
+}
+
+fn expr_uses_this(expr: &Expression<'_>) -> bool {
+    struct ThisFinder(bool);
+    impl<'a> oxc_ast_visit::Visit<'a> for ThisFinder {
+        fn visit_this_expression(&mut self, _: &oxc_ast::ast::ThisExpression) {
+            self.0 = true;
+        }
+    }
+    let mut finder = ThisFinder(false);
+    oxc_ast_visit::Visit::visit_expression(&mut finder, expr);
+    finder.0
 }
