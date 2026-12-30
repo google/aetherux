@@ -34,6 +34,7 @@ import {
 
 // Build define: true only in production builds where every route is trusted.
 declare const ALL_ROUTES_TRUSTED: boolean;
+declare const HAS_BLOBS: boolean;
 
 // The client-header `Aether.fetch` this plugin's requests go through.
 installAetherFetch();
@@ -1420,6 +1421,25 @@ export async function executeSingleCommand(
         ),
         ...(files && files.length > 0 ? {files} : {}),
       };
+      if (typeof HAS_BLOBS === 'undefined' || HAS_BLOBS) {
+        const rawBlobId = cmd.blob_id ?? cmd.blobId;
+        if (typeof rawBlobId === 'string' && rawBlobId.length > 0) {
+          if (!isTrusted || Boolean(win.Aether?.mcpApp?.isActive)) {
+            console.debug(
+              '🛡️ [SecurityError] share with blobId is blocked on untrusted route',
+            );
+            break;
+          }
+          shareData.blobId = rawBlobId;
+          if (!win.Aether?.share) {
+            await ensureDevicePlugin();
+          }
+          if (win.Aether?.share) {
+            await win.Aether.share(shareData);
+          }
+          break;
+        }
+      }
       if (!win.Aether?.share && files && files.length > 0) {
         await ensureDevicePlugin();
       }

@@ -1455,7 +1455,8 @@ pub(in crate::html) fn extract_single_command_js_inner(
         } else {
             crate::js::quote(p.dialog_title().to_str().unwrap_or(""))
         };
-        if p.files().is_empty() {
+        let blob_id = p.blob_id().to_str().unwrap_or("");
+        if p.files().is_empty() && blob_id.is_empty() {
             Some(format!(
                 "((window.Aether?.isCurrentRouteTrusted?.() || (navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true)) && navigator.share?.({{ title: {}, text: {}, url: {}, dialogTitle: {} }}))",
                 title_js,
@@ -1502,18 +1503,36 @@ pub(in crate::html) fn extract_single_command_js_inner(
                 }
                 files_js.push(format!("{{ {} }}", fields.join(", ")));
             }
-            Some(format!(
-                "((window.Aether?.isCurrentRouteTrusted?.() || (navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true)) && (window.Aether?.share ? window.Aether.share({{ title: {}, text: {}, url: {}, dialogTitle: {}, files: [{}] }}) : navigator.share?.({{ title: {}, text: {}, url: {}, dialogTitle: {} }})))",
-                title_js,
-                text_js,
-                url_js,
-                dialog_title_js,
-                files_js.join(", "),
-                title_js,
-                text_js,
-                url_js,
-                dialog_title_js
-            ))
+            if !blob_id.is_empty() {
+                let blob_id_js = crate::js::quote(blob_id);
+                let files_part = if files_js.is_empty() {
+                    String::new()
+                } else {
+                    format!(", files: [{}]", files_js.join(", "))
+                };
+                Some(format!(
+                    "(window.Aether?.isCurrentRouteTrusted?.() && !window.Aether?.mcpApp?.isActive && window.Aether?.share?.({{ title: {}, text: {}, url: {}, dialogTitle: {}{}, blobId: {} }}))",
+                    title_js,
+                    text_js,
+                    url_js,
+                    dialog_title_js,
+                    files_part,
+                    blob_id_js
+                ))
+            } else {
+                Some(format!(
+                    "((window.Aether?.isCurrentRouteTrusted?.() || (navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true)) && (window.Aether?.share ? window.Aether.share({{ title: {}, text: {}, url: {}, dialogTitle: {}, files: [{}] }}) : navigator.share?.({{ title: {}, text: {}, url: {}, dialogTitle: {} }})))",
+                    title_js,
+                    text_js,
+                    url_js,
+                    dialog_title_js,
+                    files_js.join(", "),
+                    title_js,
+                    text_js,
+                    url_js,
+                    dialog_title_js
+                ))
+            }
         }
     } else if t == layout_rust_proto::CommandType::Camera {
         let p = cmd.camera_params();

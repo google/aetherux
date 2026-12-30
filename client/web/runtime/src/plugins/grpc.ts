@@ -36,6 +36,8 @@
 import {StateWriteSource} from '../constants';
 import {applyStateDeltaViaStatePlugin, isRpcAllowed} from './common';
 
+declare const HAS_BLOBS: boolean;
+
 /** gRPC status codes this module produces itself. */
 export const GRPC_UNKNOWN = 2;
 export const GRPC_DEADLINE_EXCEEDED = 4;
@@ -677,6 +679,12 @@ function decodeCommand(buf: Uint8Array): Record<string, unknown> {
               return true;
             });
             ((p.files ||= []) as Array<Record<string, unknown>>).push(f);
+          } else if (
+            (typeof HAS_BLOBS === 'undefined' || HAS_BLOBS) &&
+            n === 10 &&
+            w === 2
+          ) {
+            p.blob_id = textDecoder.decode(sub.bytes());
           } else return false;
           return true;
         });

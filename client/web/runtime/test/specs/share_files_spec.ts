@@ -350,4 +350,60 @@ describeDom('Aether.share files', () => {
     expect(shared[0].files[0].type).toBe('application/pdf');
     expect(await readFileText(page, shared[0].files[0])).toBe('%PDF-1.4');
   });
+
+  it('forwards COMMAND_TYPE_SHARE blob_id on trusted routes and blocks untrusted/MCP guests', async () => {
+    page = bootGoldenPage('blank/index');
+    const calls: any[] = [];
+    let navCalls = 0;
+    const nav = page.window.navigator as any;
+    nav.share = async () => {
+      navCalls++;
+    };
+    (page.Aether as any).share = async (d: any) => {
+      calls.push(d);
+    };
+    page.Aether.setCommandTableEntry('share_blob', [
+      {
+        type: 'COMMAND_TYPE_SHARE',
+        share_params: {
+          title: 'Scene',
+          blob_id: 'blob_12345678-1234-4123-8123-123456789abc',
+        },
+      },
+    ]);
+
+    await page.Aether.runCommandsRef('share_blob', page.document.body);
+    expect(calls.length).toBe(1);
+    expect(calls[0].title).toBe('Scene');
+    expect(calls[0].blobId).toBe('blob_12345678-1234-4123-8123-123456789abc');
+    expect(navCalls).toBe(0);
+
+    // Untrusted route must block blob_id even when userActivation is active.
+    nav.userActivation = {isActive: true};
+    const origTrusted = page.Aether.isCurrentRouteTrusted;
+    (page.Aether as any).isCurrentRouteTrusted = () => false;
+    try {
+      await page.Aether.runCommandsRef('share_blob', page.document.body);
+    } finally {
+      (page.Aether as any).isCurrentRouteTrusted = origTrusted;
+    }
+    expect(calls.length).toBe(1);
+    expect(navCalls).toBe(0);
+
+    // MCP App guest must block blob_id even on a trusted route.
+    const origMcp = (page.Aether as any).mcpApp;
+    (page.Aether as any).mcpApp = {isActive: true};
+    try {
+      await page.Aether.runCommandsRef('share_blob', page.document.body);
+    } finally {
+      (page.Aether as any).mcpApp = origMcp;
+    }
+    expect(calls.length).toBe(1);
+    expect(navCalls).toBe(0);
+
+    // Must not fall back to navigator.share when Aether.share is absent.
+    (page.Aether as any).share = undefined;
+    await page.Aether.runCommandsRef('share_blob', page.document.body);
+    expect(navCalls).toBe(0);
+  });
 });

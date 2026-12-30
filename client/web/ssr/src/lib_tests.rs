@@ -1098,6 +1098,44 @@ fn test_share_files_command_web_lowering() {
 }
 
 #[test]
+fn test_share_blob_id_command_web_lowering() {
+    use crate::layout_rust_proto::{Command, CommandType, ShareFile, ShareParams};
+
+    let mut cmd = Command::new();
+    cmd.set_type(CommandType::Share);
+    let mut p = ShareParams::new();
+    p.set_title("Model");
+    p.set_blob_id("blob_12345678-1234-4123-8123-123456789abc");
+    cmd.set_share_params(p);
+
+    let js = html::commands::extract_single_command_js(&cmd.as_view()).expect("share blob lower");
+    assert!(js.contains("window.Aether?.isCurrentRouteTrusted?.()"), "got: {js}");
+    assert!(js.contains("!window.Aether?.mcpApp?.isActive"), "got: {js}");
+    assert!(js.contains("window.Aether?.share?.("), "got: {js}");
+    assert!(js.contains("blobId: \"blob_12345678-1234-4123-8123-123456789abc\""), "got: {js}");
+    assert!(!js.contains("navigator.share"), "must not fall back to navigator.share: {js}");
+    assert!(!js.contains("navigator.userActivation"), "must require trusted route: {js}");
+    assert!(!js.contains("files: ["), "got: {js}");
+
+    let mut cmd2 = Command::new();
+    cmd2.set_type(CommandType::Share);
+    let mut p2 = ShareParams::new();
+    p2.set_title("Bundle");
+    p2.set_blob_id("blob_00000000-0000-4000-8000-000000000001");
+    let mut f = ShareFile::new();
+    f.set_filename("note.txt");
+    f.set_mime_type("text/plain");
+    p2.files_mut().push(f);
+    cmd2.set_share_params(p2);
+
+    let js2 =
+        html::commands::extract_single_command_js(&cmd2.as_view()).expect("share blob+files lower");
+    assert!(js2.contains("files: ["), "got: {js2}");
+    assert!(js2.contains("blobId: \"blob_00000000-0000-4000-8000-000000000001\""), "got: {js2}");
+    assert!(!js2.contains("navigator.share"), "got: {js2}");
+}
+
+#[test]
 fn test_patch_entities_command_web_lowering() {
     use crate::layout_rust_proto::{
         entity_patch, Command, CommandType, EntityField, EntityPatch, PatchEntitiesParams,
