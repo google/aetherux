@@ -179,22 +179,36 @@ pub struct Inherited {
     pub block_flow: bool,
     /// The parent is a scroll with a `scroll_item_height` (rule 13).
     pub scroll_item: Option<ScrollItemSize>,
+    /// The main axis of a `.ae-stack` parent, in which a scroll flexes (rule 14).
+    pub stack_axis: Option<FlexAxis>,
 }
 
 impl Inherited {
     /// The screen root, under the `.ae-screen` wrapper.
     pub const fn root(direction: TextDirection) -> Self {
-        Self { direction, parent: None, no_shrink: false, block_flow: false, scroll_item: None }
+        Self {
+            direction,
+            parent: None,
+            no_shrink: false,
+            block_flow: false,
+            scroll_item: None,
+            stack_axis: None,
+        }
     }
 
     /// What the children of `node` inherit, given what `node` inherited.
     pub fn for_children_of(node: UINodeView<'_>, inherited: Inherited) -> Self {
         let resolved = resolved_style(node);
         let ls = resolved.view();
-        let (no_shrink, block_flow, scroll_item) = if is_transparent(node) {
+        let (no_shrink, block_flow, scroll_item, stack_axis) = if is_transparent(node) {
             // No element on Web: the children are the DOM children of
             // `node`'s parent, so its child rules apply to them.
-            (inherited.no_shrink, inherited.block_flow, inherited.scroll_item)
+            (
+                inherited.no_shrink,
+                inherited.block_flow,
+                inherited.scroll_item,
+                inherited.stack_axis,
+            )
         } else {
             let (kind, ov) = kind_of_with(node, ls, inherited);
             let block_flow = ov == DisplayOverride::Block;
@@ -204,7 +218,9 @@ impl Inherited {
                 let axis = aether_style_kv::flex_axis(ls.direction());
                 ScrollItemSize { horizontal: axis == Some(FlexAxis::Row), dp: item }
             });
-            (no_shrink, block_flow, scroll_item)
+            let stack_axis = (kind == Kind::Stack)
+                .then(|| aether_style_kv::flex_axis(ls.direction()).unwrap_or(FlexAxis::Column));
+            (no_shrink, block_flow, scroll_item, stack_axis)
         };
         Self {
             direction: resolve_direction(ls.layout_direction(), inherited.direction),
@@ -212,6 +228,7 @@ impl Inherited {
             no_shrink,
             block_flow,
             scroll_item,
+            stack_axis,
         }
     }
 }
@@ -680,6 +697,14 @@ pub(super) fn computed_layout_uncached(
     if ov == DisplayOverride::None {
         s.display = Display::None;
     }
+    // Rule 14: a scroll fills what its stack has left (`flex: 1 1 0%`), and in a stack with no size
+    // of its own on that axis it is as long as its content.
+    let flexes_in_stack = if kind == Kind::Scroll { inherited.stack_axis } else { None };
+    match flexes_in_stack {
+        Some(FlexAxis::Row) => s.size.width = Dimension::Auto,
+        Some(FlexAxis::Column) => s.size.height = Dimension::Auto,
+        None => {}
+    }
 
     // Rule 1: sizes.
     let dim =
@@ -726,7 +751,8 @@ pub(super) fn computed_layout_uncached(
     // Rule 11: flex factors. A negative factor is invalid CSS, so the
     // declaration is dropped and the default stands. Direct children of an
     // authored `display: block` container are in block flow, not flex items.
-    let grow = ls.flex_grow();
+    let default_grow = if flexes_in_stack.is_some() { 1.0 } else { 0.0 };
+    let grow = if ls.flex_grow() == 0.0 { default_grow } else { ls.flex_grow() };
     s.flex_grow = if !inherited.block_flow && grow.is_finite() && grow > 0.0 { grow } else { 0.0 };
     // Rule 7: SSR emits `flex-basis: 0%` on a growing item (the solver's basis for
     // `flex_grow > 0`). Its minimum stays CSS `auto`: the content-based minimum (Flexbox

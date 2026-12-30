@@ -45,6 +45,8 @@ import androidx.compose.ui.node.ParentDataModifierNode
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -96,6 +98,11 @@ internal data class FlexItemData(
   val clipsWidth: Boolean = false,
   val clipsHeight: Boolean = false,
   /**
+   * Whether the item is a vertical scroll. A lazy one cannot say how tall its content is, so where
+   * its height depends on that (a column with no height of its own) it counts as empty.
+   */
+  val scrollsHeight: Boolean = false,
+  /**
    * The item's resolved padding + border insets, used to floor its border-box `minWidth`,
    * `minHeight`, `width`, `height`, and `flex-basis` (including `flex-basis: 0%` when `flexGrow >
    * 0`) at `padding + border` per CSS Box Sizing Level 3 §3.1 (`box-sizing: border-box`) and CSS
@@ -103,25 +110,6 @@ internal data class FlexItemData(
    */
   val paddingAndBorder: TypedEdgeInsets? = null,
 )
-
-/**
- * Typed `LayoutStyle.inset` of an out-of-flow child. Unset (`auto`) edges are `null`. Logical
- * `start`/`end` win over physical `left`/`right`, as in [UpbNode.effectiveInsetLeftDp].
- */
-internal data class AbsoluteInsets(
-  val left: Dp? = null,
-  val top: Dp? = null,
-  val right: Dp? = null,
-  val bottom: Dp? = null,
-  val start: Dp? = null,
-  val end: Dp? = null,
-) {
-  fun effectiveLeft(dir: LayoutDirection): Dp? =
-    (if (dir == LayoutDirection.Rtl) end else start) ?: left
-
-  fun effectiveRight(dir: LayoutDirection): Dp? =
-    (if (dir == LayoutDirection.Rtl) start else end) ?: right
-}
 
 /**
  * The main-axis size of an eager `ScrollView`'s viewport, which the scroll modifier hides from its
@@ -182,7 +170,8 @@ internal class FlexItemNode(var data: FlexItemData) : Modifier.Node(), ParentDat
  *   container's box. A set inset pins its edge (opposing insets with no size stretch it); with both
  *   insets on an axis `auto` it takes its static position, placed as if it were the container's
  *   only item (`justify_content` on the main axis, `align_self`/`align_items` on the cross axis).
- *   The container is the containing block.
+ *   The containing block is the container's padding box, or the screen for `fixed`
+ *   ([measureOutOfFlow]).
  */
 internal class FlexMeasurePolicy(
   private val isHorizontal: Boolean,
@@ -204,6 +193,8 @@ internal class FlexMeasurePolicy(
   private val rowGapFraction: Float? = null,
   private val columnGapFraction: Float? = null,
   private val alignContent: String? = null,
+  /** The container's padding, which its modifiers apply outside this layout. */
+  private val padding: TypedEdgeInsets? = null,
 ) : MeasurePolicy {
 
   // A pending SUSPENSE's content stays composed but is neither measured nor placed (README §7
@@ -223,81 +214,54 @@ internal class FlexMeasurePolicy(
     val inFlow = measurables.filter { (it.parentData as? FlexItemData)?.absolute == null }
     val outOfFlow = measurables.filter { (it.parentData as? FlexItemData)?.absolute != null }
     val flow = measureInFlow(inFlow, constraints)
-    val w = flow.width
-    val h = flow.height
-    for (m in outOfFlow) (m.parentData as FlexItemData).containingBlock?.widthPx = w
-    val placed = outOfFlow.map { measureAbsolute(it, w, h) }
+    val content = IntSize(flow.width, flow.height)
+    val placed =
+      outOfFlow.map { child ->
+        val item = child.parentData as FlexItemData
+        measureOutOfFlow(child, item, content, padding) { staticPosition(item, it, content) }
+      }
     // Positioned boxes paint above in-flow ones in CSS, so they are placed last.
-    return layout(w, h, flow.alignmentLines) {
+    return layout(content.width, content.height, flow.alignmentLines) {
       flow.placeChildren()
-      for (a in placed) a.placeable.place(a.x, a.y)
+      for (child in placed) child.place(this)
     }
   }
 
-  private class AbsolutePlacement(val placeable: Placeable, val x: Int, val y: Int)
-
-  /** Sizes and places one out-of-flow child in a [containerW] x [containerH] containing block. */
-  private fun MeasureScope.measureAbsolute(
-    measurable: Measurable,
-    containerW: Int,
-    containerH: Int,
-  ): AbsolutePlacement {
-    val s = measurable.parentData as FlexItemData
-    val a = s.absolute!!
-    val leftDp = a.effectiveLeft(layoutDirection)
-    val rightDp = a.effectiveRight(layoutDirection)
-    val l = leftDp?.roundToPx()
-    val r = rightDp?.roundToPx()
-    val t = a.top?.roundToPx()
-    val b = a.bottom?.roundToPx()
-    val hasW = s.isFullWidth || s.widthDp != null || s.widthFraction != null
-    val hasH = s.heightDp != null || s.heightFraction != null
-    // Opposing insets with no size fix the (margin-box) size; otherwise it shrinks to fit.
-    val stretchW =
-      if (!hasW && l != null && r != null) (containerW - l - r).coerceAtLeast(0) else null
-    val stretchH =
-      if (!hasH && t != null && b != null) (containerH - t - b).coerceAtLeast(0) else null
-    val p =
-      measurable.measure(
-        Constraints(
-          minWidth = stretchW ?: 0,
-          maxWidth = stretchW ?: containerW,
-          minHeight = stretchH ?: 0,
-          maxHeight = stretchH ?: containerH,
-        )
-      )
-
-    // Static position: placed as if it were the container's only item.
+  /**
+   * The place (in the container's content box) of an out-of-flow child with no insets: as if it
+   * were the container's only item (CSS Flexbox §4.1).
+   */
+  private fun MeasureScope.staticPosition(
+    s: FlexItemData,
+    size: IntSize,
+    container: IntSize,
+  ): IntOffset {
+    val (containerW, containerH) = container
     val align = (s.alignSelf ?: alignItems)?.trim()?.lowercase()
     val isRtl = layoutDirection == LayoutDirection.Rtl
-    val staticX: Int
-    val staticY: Int
-    if (isHorizontal) {
-      val main =
-        computeMainPositions(intArrayOf(p.width), containerW, 0, justifyContent, isRtl, isReverse)[
-          0]
-      val relMain = if (isReverse) containerW - p.width - main else main
-      staticX = if (isRtl) containerW - p.width - relMain else relMain
-      val cOff = resolveCrossAlignOffset(align, containerH - p.height, isRtl)
-      staticY = if (isWrapReverse) containerH - p.height - cOff else cOff
+    val mainSize = if (isHorizontal) size.width else size.height
+    val containerMain = if (isHorizontal) containerW else containerH
+    val start =
+      computeMainPositions(
+        intArrayOf(mainSize),
+        containerMain,
+        0,
+        justifyContent,
+        isRtl,
+        isReverse,
+      )[0]
+    val main = if (isReverse) containerMain - mainSize - start else start
+    return if (isHorizontal) {
+      val offset = resolveCrossAlignOffset(align, containerH - size.height, isRtl)
+      IntOffset(
+        x = if (isRtl) containerW - size.width - main else main,
+        y = if (isWrapReverse) containerH - size.height - offset else offset,
+      )
     } else {
-      val cOff = resolveCrossAlignOffset(align, containerW - p.width, isRtl)
-      val relCross = if (isWrapReverse) containerW - p.width - cOff else cOff
-      staticX = if (isRtl) containerW - p.width - relCross else relCross
-      val main =
-        computeMainPositions(intArrayOf(p.height), containerH, 0, justifyContent, isRtl, isReverse)[
-          0]
-      staticY = if (isReverse) containerH - p.height - main else main
+      val offset = resolveCrossAlignOffset(align, containerW - size.width, isRtl)
+      val cross = if (isWrapReverse) containerW - size.width - offset else offset
+      IntOffset(x = if (isRtl) containerW - size.width - cross else cross, y = main)
     }
-    val x = l ?: r?.let { containerW - it - p.width } ?: staticX
-    val y = t ?: b?.let { containerH - it - p.height } ?: staticY
-
-    // The child's own modifier chain already offsets it by its insets (`absoluteOffset` in
-    // `AetherHost`, anchor + offset, as `Box` parents use it), so place the anchor.
-    val selfOffX =
-      (if (leftDp != null && leftDp != 0.dp) leftDp else -(rightDp ?: 0.dp)).roundToPx()
-    val selfOffY = (if (a.top != null && a.top != 0.dp) a.top else -(a.bottom ?: 0.dp)).roundToPx()
-    return AbsolutePlacement(p, x - selfOffX, y - selfOffY)
   }
 
   private fun MeasureScope.measureInFlow(
@@ -863,6 +827,19 @@ internal class FlexMeasurePolicy(
       if (content > minMainBound[i]) minMainBound[i] = content
     }
 
+    // The base height of a growing item that clips, such as a horizontal scroll, in a column with
+    // no height to grow into (one inside a vertical scroll): its content, as its `flex-basis: 0%`
+    // has nothing to be a percentage of.
+    fun contentHeight(i: Int): Int {
+      val outer =
+        try {
+          measurables[i].maxIntrinsicHeight(explicitCross[i]?.plus(mCross[i]) ?: crossMax)
+        } catch (e: IllegalStateException) {
+          0
+        }
+      return maxOf(outer - mMain[i], padBorderMain[i])
+    }
+
     // Pass 1: Resolve non-growing, auto-main-size children's flexBasis.
     // Compose measures each child at most once per pass. When a child's single `measure()` call
     // must wait for a later pass — either Pass 2 after flex shrinking in a multi-item bounded row,
@@ -871,7 +848,8 @@ internal class FlexMeasurePolicy(
     fun measureAutoMain(i: Int, cMaxM: Int) {
       val expC = explicitCross[i]
       val deferForStretch = !exactCross && n > 1 && childStretchCross[i] && expC == null
-      val deferForShrink = isHorizontal && hasBoundedMain && n > 1 && specs[i].flexShrink > 0f
+      val flexesAgainstBound = hasBoundedMain || scrollViewport != null
+      val deferForShrink = isHorizontal && flexesAgainstBound && n > 1 && specs[i].flexShrink > 0f
       if (deferForStretch || deferForShrink) {
         val crossPx =
           when {
@@ -946,7 +924,18 @@ internal class FlexMeasurePolicy(
         }
         hypMain[i] = b.coerceIn(minMainBound[i], maxMainBound[i])
       } else if (s.flexGrow > 0f && !(contentSizedGrow && explicitMain[i] == null)) {
-        val b = padBorderMain[i]
+        val b =
+          if (
+            !isHorizontal &&
+              !hasBoundedMain &&
+              scrollViewport == null &&
+              s.clipsHeight &&
+              !s.scrollsHeight
+          ) {
+            contentHeight(i)
+          } else {
+            padBorderMain[i]
+          }
         baseMain[i] = b
         applyAutoMinMain(i)
         hypMain[i] = b.coerceIn(minMainBound[i], maxMainBound[i])
@@ -1366,12 +1355,13 @@ internal class FlexMeasurePolicy(
       val maxM = b.maxMain
       val expM = b.specifiedMain
       val expC = b.expCross
-      val clipsM = if (isHorizontal) s.clipsWidth else s.clipsHeight
 
+      // With no definite size to be a percentage of, a growing item's `flex-basis: 0%` is its
+      // content, even when it clips.
       val borderM =
         when {
           expM != null -> expM
-          s.flexGrow > 0f && clipsM -> 0.coerceIn(minM, maxM)
+          s.flexGrow > 0f && !isHorizontal && s.scrollsHeight -> 0.coerceIn(minM, maxM)
           else -> {
             val childCross =
               if (expC != null) (expC + mCross).coerceAtMost(crossBound) else crossBound
@@ -2141,31 +2131,11 @@ private val DefaultFlexItemElement =
   )
 
 private val DefaultScrollFlexItemElement =
-  FlexItemElement(
-    FlexItemData(
-      flexGrow = 1f,
-      flexShrink = 1f,
-      alignSelf = null,
-      isFullWidth = false,
-      widthDp = null,
-      widthFraction = null,
-      heightDp = null,
-      heightFraction = null,
-      minWidthDp = null,
-      maxWidthDp = null,
-      minHeightDp = null,
-      maxHeightDp = null,
-      minWidthFraction = null,
-      maxWidthFraction = null,
-      minHeightFraction = null,
-      maxHeightFraction = null,
-      margin = null,
-      aspectRatio = null,
-      hasExplicitWidth = false,
-      hasExplicitHeight = false,
-      absolute = null,
-    )
-  )
+  FlexItemElement(FlexItemData(flexGrow = 1f, clipsHeight = true, scrollsHeight = true))
+
+/** [DefaultScrollFlexItemElement] for a horizontal scroll. */
+private val DefaultRowScrollFlexItemElement =
+  FlexItemElement(FlexItemData(flexGrow = 1f, clipsHeight = true))
 
 /** [measurables] without hidden pending-suspense content ([isSuspenseHidden]). */
 internal fun <M : IntrinsicMeasurable> withoutSuspenseHidden(measurables: List<M>): List<M> =
@@ -2296,7 +2266,11 @@ internal fun buildStackChildFlexModifier(
           return DefaultFlexItemElement
         }
         return if (childNodeType == ClientNodeType.SCROLL_VIEW) {
-          DefaultScrollFlexItemElement
+          if ((childFlags and RENDER_FLAG_IS_HORIZONTAL_STACK) != 0L) {
+            DefaultRowScrollFlexItemElement
+          } else {
+            DefaultScrollFlexItemElement
+          }
         } else {
           DefaultFlexItemElement
         }
@@ -2365,6 +2339,23 @@ private fun buildStackChildFlexModifierUncached(
   viewportState: AetherHostState,
   inScroll: Boolean = false,
 ): Modifier {
+  val element =
+    FlexItemElement(
+      buildFlexItemData(child, vp, childFlags, isHorizontal, lean, viewportState, inScroll)
+    )
+  return withStackingOrder(element, child, vp, childFlags)
+}
+
+/** The style of [child] that its parent's layout needs. */
+internal fun buildFlexItemData(
+  child: UpbNode,
+  vp: Long,
+  childFlags: Long,
+  isHorizontal: Boolean,
+  lean: Boolean,
+  viewportState: AetherHostState,
+  inScroll: Boolean = false,
+): FlexItemData {
   val childHasLayout = (childFlags and RENDER_FLAG_HAS_LAYOUT_STYLE) != 0L
   val alignSelf =
     if (
@@ -2398,7 +2389,7 @@ private fun buildStackChildFlexModifierUncached(
       childNodeType == ClientNodeType.DATE_PICKER
   val isScrollContainer =
     childIsScrollView ||
-      child.isVerticallyScrollableStack(vp, childFlags, childNodeType, lean = lean)
+      child.isScrollableStack(vp, childFlags, childNodeType, lean = lean)
   val hasPadding =
     (!lean || (childFlags and RENDER_FLAG_STYLE_PADDING) != 0L) &&
       !isScrollContainer &&
@@ -2561,22 +2552,9 @@ private fun buildStackChildFlexModifierUncached(
 
   val hasPosOrAlign = (childFlags and RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT) != 0L
   val posCode = if (childHasLayout && hasPosOrAlign) child.positionVal(vp) else 0
-  val isAbsolute = posCode == 2 || posCode == 3
-  val hasInset = !lean || (childFlags and RENDER_FLAG_STYLE_INSET) != 0L
   val absolute =
-    if (isAbsolute) {
-      if (childHasLayout && hasInset) {
-        AbsoluteInsets(
-          left = child.insetLeftDp(vp, viewportState),
-          top = child.insetTopDp(vp, viewportState),
-          right = child.insetRightDp(vp, viewportState),
-          bottom = child.insetBottomDp(vp, viewportState),
-          start = child.insetStartDp(vp, viewportState),
-          end = child.insetEndDp(vp, viewportState),
-        )
-      } else {
-        AbsoluteInsets()
-      }
+    if (posCode == 2 || posCode == 3) {
+      child.absoluteInsets(vp, viewportState, childFlags, fixed = posCode == 3)
     } else {
       null
     }
@@ -2585,6 +2563,9 @@ private fun buildStackChildFlexModifierUncached(
   // `overflow-x` / `overflow-y` win over `overflow`; anything but `visible` (1) clips.
   var clipsWidth = childIsScrollView
   var clipsHeight = isScrollContainer
+  val scrollsHeight =
+    if (childIsScrollView) child.directionStr(vp) != "horizontal"
+    else child.isVerticallyScrollableStack(vp, childFlags, childNodeType, lean = lean)
   if ((flexGrow > 0f || flexShrink > 0f) && childHasLayout && !childIsScrollView) {
     val overflow = child.overflowVal(vp)
     val ox = child.overflowXVal(vp).takeIf { it != 0 } ?: overflow
@@ -2606,48 +2587,45 @@ private fun buildStackChildFlexModifierUncached(
     }
   }
 
-  val element =
-    FlexItemElement(
-      FlexItemData(
-        flexGrow = flexGrow,
-        flexShrink = flexShrink,
-        flexBasisDp = flexBasisDp,
-        flexBasisFraction = flexBasisFraction,
-        alignSelf = alignSelf,
-        isFullWidth = if (hasBoundsWTransition) false else isFullWidth,
-        widthDp = if (hasBoundsWTransition) null else widthDp,
-        widthFraction = if (hasBoundsWTransition) null else widthFraction,
-        heightDp = if (hasBoundsHTransition) null else heightDp,
-        heightFraction = if (hasBoundsHTransition) null else heightFraction,
-        minWidthDp = minWidthDp,
-        maxWidthDp = maxWidthDp,
-        minHeightDp = minHeightDp,
-        maxHeightDp = maxHeightDp,
-        minWidthFraction = minWidthFraction,
-        maxWidthFraction = maxWidthFraction,
-        minHeightFraction = minHeightFraction,
-        maxHeightFraction = maxHeightFraction,
-        margin = margin,
-        aspectRatio = aspectRatio,
-        hasExplicitWidth = hasExplicitWidth || hasBoundsWTransition,
-        hasExplicitHeight = hasExplicitHeight || hasBoundsHTransition,
-        absolute = absolute,
-        containingBlock =
-          if (
-            childHasLayout &&
-              (childFlags and (RENDER_FLAG_STYLE_PADDING or RENDER_FLAG_STYLE_MARGIN)) != 0L &&
-              child.hasPercentageEdge(vp)
-          ) {
-            ContainingBlock()
-          } else {
-            null
-          },
-        clipsWidth = clipsWidth,
-        clipsHeight = clipsHeight,
-        paddingAndBorder = paddingAndBorder,
-      )
-    )
-  return withStackingOrder(element, child, vp, childFlags)
+  return FlexItemData(
+    flexGrow = flexGrow,
+    flexShrink = flexShrink,
+    flexBasisDp = flexBasisDp,
+    flexBasisFraction = flexBasisFraction,
+    alignSelf = alignSelf,
+    isFullWidth = if (hasBoundsWTransition) false else isFullWidth,
+    widthDp = if (hasBoundsWTransition) null else widthDp,
+    widthFraction = if (hasBoundsWTransition) null else widthFraction,
+    heightDp = if (hasBoundsHTransition) null else heightDp,
+    heightFraction = if (hasBoundsHTransition) null else heightFraction,
+    minWidthDp = minWidthDp,
+    maxWidthDp = maxWidthDp,
+    minHeightDp = minHeightDp,
+    maxHeightDp = maxHeightDp,
+    minWidthFraction = minWidthFraction,
+    maxWidthFraction = maxWidthFraction,
+    minHeightFraction = minHeightFraction,
+    maxHeightFraction = maxHeightFraction,
+    margin = margin,
+    aspectRatio = aspectRatio,
+    hasExplicitWidth = hasExplicitWidth || hasBoundsWTransition,
+    hasExplicitHeight = hasExplicitHeight || hasBoundsHTransition,
+    absolute = absolute,
+    containingBlock =
+      if (
+        childHasLayout &&
+          (childFlags and (RENDER_FLAG_STYLE_PADDING or RENDER_FLAG_STYLE_MARGIN)) != 0L &&
+          child.hasPercentageEdge(vp)
+      ) {
+        ContainingBlock()
+      } else {
+        null
+      },
+    clipsWidth = clipsWidth,
+    clipsHeight = clipsHeight,
+    scrollsHeight = scrollsHeight,
+    paddingAndBorder = paddingAndBorder,
+  )
 }
 
 /**

@@ -509,6 +509,9 @@ struct NodeLayoutPriorityModifier: ViewModifier {
   }
 }
 
+/// Named coordinate space of the screen, which `position: fixed` nodes are placed in.
+let aetherScreenSpace = "\u{1}aether_screen"
+
 /// Resolved `position: absolute` geometry for one node, consumed by
 /// `AbsolutePositioningModifier`.
 struct AbsoluteLayout {
@@ -519,13 +522,50 @@ struct AbsoluteLayout {
   let widthIsMatch: Bool
   let heightCg: CGFloat?
   let heightIsMatch: Bool
-  let posLeft: CGFloat?
-  let posRight: CGFloat?
-  let posTop: CGFloat?
-  let posBottom: CGFloat?
-  let alignment: Alignment
-  let offsetX: CGFloat
-  let offsetY: CGFloat
+  var posLeft: CGFloat?
+  var posRight: CGFloat?
+  var posTop: CGFloat?
+  var posBottom: CGFloat?
+  var alignment: Alignment
+  var offsetX: CGFloat
+  var offsetY: CGFloat
+  /// `position: fixed`: the containing block is the screen.
+  var isFixed: Bool = false
+  /// Percentage insets, to add to the lengths above once the containing block's size is known.
+  var fractions = InsetFractions()
+  /// The parent's padding, which is part of the containing block of an absolute child.
+  var parentPadding = CGSize.zero
+  var isRtl: Bool = false
+
+  /// Whether the geometry depends on the size or the place of the containing block.
+  var readsContainingBlock: Bool { return isFixed || !fractions.isEmpty }
+
+  /// This layout with its percentage insets resolved in a containing block of `size`.
+  func resolved(in size: CGSize) -> AbsoluteLayout {
+    let left = (isRtl ? fractions.trailing : fractions.leading).map { $0 * size.width }
+    let right = (isRtl ? fractions.leading : fractions.trailing).map { $0 * size.width }
+    let top = fractions.top.map { $0 * size.height }
+    let bottom = fractions.bottom.map { $0 * size.height }
+    var result = self
+    // The static position on an axis with no inset is the container's start.
+    result.alignment = Alignment(
+      horizontal: posLeft == nil && posRight == nil ? .leading : alignment.horizontal,
+      vertical: posTop == nil && posBottom == nil ? .top : alignment.vertical)
+    if isStretchedHorizontally {
+      result.posLeft = (posLeft ?? 0.0) + (fractions.leading ?? 0.0) * size.width
+      result.posRight = (posRight ?? 0.0) + (fractions.trailing ?? 0.0) * size.width
+    } else {
+      // `offsetX` / `offsetY` move the node from the edge it is aligned to.
+      result.offsetX += left ?? right.map { -$0 } ?? 0.0
+    }
+    if isStretchedVertically {
+      result.posTop = (posTop ?? 0.0) + (top ?? 0.0)
+      result.posBottom = (posBottom ?? 0.0) + (bottom ?? 0.0)
+    } else {
+      result.offsetY += top ?? bottom.map { -$0 } ?? 0.0
+    }
+    return result
+  }
 }
 
 // MARK: - Node decoration modifiers
@@ -544,30 +584,67 @@ struct AbsolutePositioningModifier: ViewModifier {
   @ViewBuilder
   func body(content: Content) -> some View {
     if let layout = layout {
-      // The capture sits inside `.offset`, which its GeometryReader frame already reflects; on a
-      // stretched axis it excludes the inset padding, which is not part of the node's box.
-      let h = layout.isStretchedHorizontally
-      let v = layout.isStretchedVertically
-      vertical(horizontal(content, layout), layout)
-        .modifier(
-          BoundsCaptureModifier(
-            isEnabled: !captureNodeId.isEmpty,
-            nodeId: captureNodeId,
-            margin: EdgeInsets(
-              top: captureMargin.top + (v ? layout.posTop ?? 0.0 : 0.0),
-              leading: captureMargin.leading + (h ? layout.posLeft ?? 0.0 : 0.0),
-              bottom: captureMargin.bottom + (v ? layout.posBottom ?? 0.0 : 0.0),
-              trailing: captureMargin.trailing + (h ? layout.posRight ?? 0.0 : 0.0)
-            ),
-            offsetStart: 0.0,
-            offsetTop: 0.0
-          )
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: layout.alignment)
-        .offset(x: layout.offsetX, y: layout.offsetY)
+      if layout.readsContainingBlock {
+        GeometryReader { geo in
+          let block = containingBlock(of: layout, in: geo)
+          positioned(content, layout.resolved(in: block.size))
+            .frame(
+              width: max(0.0, block.width - layout.parentPadding.width),
+              height: max(0.0, block.height - layout.parentPadding.height)
+            )
+            .offset(x: block.minX, y: block.minY)
+        }
+      } else {
+        positioned(content, layout)
+      }
     } else {
       content
     }
+  }
+
+  /// The containing block in the coordinates of `geo`, the box the parent gives this node: that box
+  /// plus the parent's padding, or for a `fixed` node the screen. An axis with no inset keeps the
+  /// parent's box, where the node has its static position.
+  private func containingBlock(of layout: AbsoluteLayout, in geo: GeometryProxy) -> CGRect {
+    guard layout.isFixed else {
+      return CGRect(
+        x: 0.0, y: 0.0,
+        width: geo.size.width + layout.parentPadding.width,
+        height: geo.size.height + layout.parentPadding.height)
+    }
+    let screen = aetherViewportBounds().size
+    let origin = geo.frame(in: .named(aetherScreenSpace)).origin
+    let hasInsetH = layout.posLeft != nil || layout.posRight != nil
+    let hasInsetV = layout.posTop != nil || layout.posBottom != nil
+    return CGRect(
+      x: hasInsetH ? -origin.x : 0.0,
+      y: hasInsetV ? -origin.y : 0.0,
+      width: hasInsetH ? screen.width : geo.size.width,
+      height: hasInsetV ? screen.height : geo.size.height)
+  }
+
+  private func positioned(_ content: Content, _ layout: AbsoluteLayout) -> some View {
+    // The capture sits inside `.offset`, which its GeometryReader frame already reflects; on a
+    // stretched axis it excludes the inset padding, which is not part of the node's box.
+    let h = layout.isStretchedHorizontally
+    let v = layout.isStretchedVertically
+    return vertical(horizontal(content, layout), layout)
+      .modifier(
+        BoundsCaptureModifier(
+          isEnabled: !captureNodeId.isEmpty,
+          nodeId: captureNodeId,
+          margin: EdgeInsets(
+            top: captureMargin.top + (v ? layout.posTop ?? 0.0 : 0.0),
+            leading: captureMargin.leading + (h ? layout.posLeft ?? 0.0 : 0.0),
+            bottom: captureMargin.bottom + (v ? layout.posBottom ?? 0.0 : 0.0),
+            trailing: captureMargin.trailing + (h ? layout.posRight ?? 0.0 : 0.0)
+          ),
+          offsetStart: 0.0,
+          offsetTop: 0.0
+        )
+      )
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: layout.alignment)
+      .offset(x: layout.offsetX, y: layout.offsetY)
   }
 
   @ViewBuilder
@@ -709,6 +786,40 @@ struct AlignSelfModifier: ViewModifier {
 }
 
 extension UpbNode {
+  /// Whether this node is a row `STACK` that scrolls its items sideways (`overflow-x: auto|scroll`,
+  /// or `overflow`). Mirrors Android `isHorizontallyScrollableRow` (`NodeStyleModifiers.kt`).
+  func isHorizontallyScrollableStack(
+    vp: Int64,
+    flags: UInt64,
+    nodeType: ClientNodeType,
+    precomputed: Bool = PerfFlags.precomputedTreeAndAbi
+  ) -> Bool {
+    guard nodeType == .stack, (flags & RENDER_FLAG_HAS_LAYOUT_STYLE) != 0 else { return false }
+    let isHorizontal =
+      precomputed
+      ? (flags & RENDER_FLAG_IS_HORIZONTAL_STACK) != 0
+      : ((flags & RENDER_FLAG_HAS_CONTAINER_LAYOUT) != 0
+        && directionVal(vp: vp) == STACK_DIRECTION_HORIZONTAL)
+    guard isHorizontal, !flexWrapVal(vp: vp) else { return false }
+    let overflowX = overflowXVal(vp: vp)
+    let mode = overflowX != 0 ? overflowX : overflowVal(vp: vp)
+    return mode == 3 || mode == 4
+  }
+
+  /// Whether this node is a `STACK` that scrolls its own content on either axis. It applies its
+  /// padding inside the scroll.
+  func isScrollableStack(
+    vp: Int64,
+    flags: UInt64,
+    nodeType: ClientNodeType,
+    precomputed: Bool = PerfFlags.precomputedTreeAndAbi
+  ) -> Bool {
+    return isVerticallyScrollableStack(
+      vp: vp, flags: flags, nodeType: nodeType, precomputed: precomputed)
+      || isHorizontallyScrollableStack(
+        vp: vp, flags: flags, nodeType: nodeType, precomputed: precomputed)
+  }
+
   /// Whether this node is a vertical `STACK` that scrolls its own content along the Y axis via
   /// CSS `overflow-y: auto|scroll` / `overflow: auto|scroll` (`3` or `4`, e.g. `.ae-doc-main` and
   /// `.ae-doc-sidebar`). Mirrors Android `isVerticallyScrollableStack` (`NodeStyleModifiers.kt`).

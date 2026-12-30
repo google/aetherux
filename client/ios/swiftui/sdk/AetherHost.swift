@@ -892,6 +892,8 @@ public struct AetherHost: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       .clipped()
+      // `position: fixed` nodes are placed in this space (`AbsolutePositioningModifier`).
+      .coordinateSpace(name: aetherScreenSpace)
       // The viewport root is the outermost bounds root (§17.7).
       .aetherBoundsRoot()
       // Lazy views measure against this canvas, not the window (STATE_SEMANTICS.md §28).

@@ -691,7 +691,7 @@ internal fun buildDecoratedPaintAndPositionModifier(
         nodeType == ClientNodeType.DATE_PICKER
     val isScrollContainer =
       nodeType == ClientNodeType.SCROLL_VIEW ||
-        node.isVerticallyScrollableStack(styleVp, renderFlags, nodeType, lean)
+        node.isScrollableStack(styleVp, renderFlags, nodeType, lean)
     val effectiveBgColor = if (isButtonNode) Color.Transparent else activeBgColor
     val effectiveBackdropBlurDp = if (isButtonNode) null else backdropBlurRadiusDp
     val effectiveBlurredTintColor = if (isButtonNode) Color.Transparent else blurredTintColor

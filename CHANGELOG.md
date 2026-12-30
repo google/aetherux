@@ -27,6 +27,15 @@ tagging.
 
 ### Fixed
 
+*   Styles that worked on mobile web but not on Android and iOS now lay out the
+    same: `position: fixed` inside any container, percentage insets
+    (`left: 50%`), an absolute child of a `Box` stretched between its insets
+    (Android), rows with `overflow-x: auto`, and column buttons. An absolute
+    child of a padded stack is placed from the padding edge, as on web.
+
+*   A horizontal `ScrollView` in a column with no height of its own is as tall
+    as its content on Android and in the shared layout solver.
+
 *   `aether logs --follow` now respects `--epoch`, including epoch zero.
 
 *   `aether logs --level all` includes DEBUG entries in both buffered and

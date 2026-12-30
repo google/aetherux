@@ -22,11 +22,11 @@
 package com.google.aetherux.render
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -152,6 +152,15 @@ internal fun shouldFillWidthForNode(
       return false
     }
     if (alignSelf != "stretch") {
+      // A button centers its children unless its style says otherwise, so they do not stretch.
+      if (
+        hasParent &&
+          (if (parentFlags != UNKNOWN_RENDER_FLAGS) renderFlagsNodeType(parentFlags)
+          else UpbNode(parentHandle).nodeTypeVal(vp)) == ClientNodeType.BUTTON &&
+          UpbNode(parentHandle).alignItemsStr(vp) != "stretch"
+      ) {
+        return false
+      }
       if (lean) {
         if ((parentFlags and RENDER_FLAG_HAS_NON_STRETCH_ALIGN_ITEMS) != 0L) {
           return false
@@ -461,44 +470,11 @@ private val CSS_SELF_ALIGNMENT_KEYWORDS =
   )
 
 internal fun resolveChildBoxAlignment(
-  child: UpbNode,
-  vp: Long,
-  viewportState: AetherHostState?,
-  childFlags: Long,
   alignSelf: String?,
-  layoutDirection: androidx.compose.ui.unit.LayoutDirection,
   justifySelf: String? = null,
   boxAlignItems: String? = null,
   boxJustifyItems: String? = null,
 ): Alignment? {
-  if ((childFlags and RENDER_FLAG_STYLE_INSET) != 0L) {
-    val posCode = child.positionVal(vp)
-    if (posCode == 2 || posCode == 3) {
-      val effDir =
-        (if ((childFlags and RENDER_FLAG_HAS_SEMANTICS_EXTRAS) != 0L) child.layoutDirectionVal(vp)
-        else null) ?: layoutDirection
-      val hasLeft = child.effectiveInsetLeftDp(vp, viewportState, effDir) != null
-      val hasRight = !hasLeft && child.effectiveInsetRightDp(vp, viewportState, effDir) != null
-      val hasTop = child.insetTopDp(vp, viewportState) != null
-      val hasBottom = !hasTop && child.insetBottomDp(vp, viewportState) != null
-      if (hasLeft || hasRight || hasBottom || hasTop) {
-        return when {
-          hasLeft && hasBottom -> androidx.compose.ui.AbsoluteAlignment.BottomLeft
-          hasLeft -> androidx.compose.ui.AbsoluteAlignment.TopLeft
-          hasRight && hasBottom -> androidx.compose.ui.AbsoluteAlignment.BottomRight
-          hasRight -> androidx.compose.ui.AbsoluteAlignment.TopRight
-          hasBottom ->
-            if (effDir == androidx.compose.ui.unit.LayoutDirection.Rtl)
-              androidx.compose.ui.AbsoluteAlignment.BottomRight
-            else androidx.compose.ui.AbsoluteAlignment.BottomLeft
-          else ->
-            if (effDir == androidx.compose.ui.unit.LayoutDirection.Rtl)
-              androidx.compose.ui.AbsoluteAlignment.TopRight
-            else androidx.compose.ui.AbsoluteAlignment.TopLeft
-        }
-      }
-    }
-  }
   val a = alignSelf?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "auto" }
   val j = justifySelf?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "auto" }
   if (j != null || (a != null && a in CSS_SELF_ALIGNMENT_KEYWORDS)) {
@@ -777,12 +753,7 @@ internal fun RenderBoxNode(
                 }
               val align =
                 resolveChildBoxAlignment(
-                  child,
-                  vp,
-                  viewportState,
-                  childFlags,
                   alignSelf,
-                  boxLayoutDir,
                   justifySelf =
                     if (
                       if (lean) (childFlags and RENDER_FLAG_HAS_ALIGN_SELF) != 0L
@@ -800,7 +771,14 @@ internal fun RenderBoxNode(
               val alignedMod = if (align != null) Modifier.align(align) else Modifier
               val childModifier =
                 withStackingOrder(
-                  if (childFillsWidth) alignedMod.fillMaxWidth() else alignedMod,
+                  if (child.isOutOfFlow(vp, childFlags)) {
+                    val item = buildFlexItemData(child, vp, childFlags, false, lean, viewportState)
+                    Modifier.matchParentSize().outOfFlow(item, null, align ?: contentAlignment)
+                  } else if (childFillsWidth) {
+                    alignedMod.fillMaxWidth()
+                  } else {
+                    alignedMod
+                  },
                   child,
                   vp,
                   childFlags,
@@ -924,8 +902,6 @@ internal fun RenderBoxNode(
     }
   }
 
-  // NOTE: absolutely-positioned children (position/top/left/bottom/right) were previously
-  // driven by custom_styles. They need typed LayoutStyle fields (schema gap).
   val boxHasDefiniteWidth =
     shouldFillWidth || (renderFlags and RENDER_FLAG_HAS_EXPLICIT_WIDTH) != 0L
   val boxHasDefiniteHeight = (renderFlags and RENDER_FLAG_HAS_EXPLICIT_HEIGHT) != 0L
@@ -963,12 +939,7 @@ internal fun RenderBoxNode(
         }
       val align =
         resolveChildBoxAlignment(
-          child,
-          vp,
-          viewportState,
-          childFlags,
           alignSelf,
-          boxLayoutDir,
           justifySelf =
             if (
               if (lean) (childFlags and RENDER_FLAG_HAS_ALIGN_SELF) != 0L
@@ -985,9 +956,7 @@ internal fun RenderBoxNode(
         boxHasDefiniteWidth &&
           shouldFillWidthForNode(child, node.handle, vp, childFlags, renderFlags)
       val childType = renderFlagsNodeType(childFlags, child, vp)
-      val childIsAbsolute =
-        (childFlags and RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT) != 0L &&
-          child.positionVal(vp).let { it == 2 || it == 3 }
+      val childIsOutOfFlow = child.isOutOfFlow(vp, childFlags)
       val normAlignSelf = alignSelf?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "auto" }
       val normBoxAlignItems =
         alignItems?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "auto" }
@@ -1003,7 +972,7 @@ internal fun RenderBoxNode(
           }
         }
       val childEligibleToFillHeight =
-        !childIsAbsolute &&
+        !childIsOutOfFlow &&
           verticalStretches &&
           (childType == ClientNodeType.BOX ||
             isStackLayout(childType) ||
@@ -1014,25 +983,6 @@ internal fun RenderBoxNode(
               it.top?.isAuto != true && it.bottom?.isAuto != true
             } != false)
       val childFillsHeight = boxHasDefiniteHeight && childEligibleToFillHeight
-      var absPadOffX = 0.dp
-      var absPadOffY = 0.dp
-      if (
-        boxPad != null &&
-          (childFlags and RENDER_FLAG_STYLE_INSET) != 0L &&
-          child.positionVal(vp) == 2
-      ) {
-        val effDir =
-          (if ((childFlags and RENDER_FLAG_HAS_SEMANTICS_EXTRAS) != 0L) child.layoutDirectionVal(vp)
-          else null) ?: boxLayoutDir
-        val hasLeft = child.effectiveInsetLeftDp(vp, viewportState, effDir) != null
-        val hasRight = !hasLeft && child.effectiveInsetRightDp(vp, viewportState, effDir) != null
-        val hasTop = child.insetTopDp(vp, viewportState) != null
-        val hasBottom = !hasTop && child.insetBottomDp(vp, viewportState) != null
-        if (hasLeft) absPadOffX = -(boxPad.effectiveLeft(boxLayoutDir)?.dp ?: 0.dp)
-        else if (hasRight) absPadOffX = boxPad.effectiveRight(boxLayoutDir)?.dp ?: 0.dp
-        if (hasTop) absPadOffY = -(boxPad.top?.dp ?: 0.dp)
-        else if (hasBottom) absPadOffY = boxPad.bottom?.dp ?: 0.dp
-      }
       val alignedMod = if (align != null) Modifier.align(align) else Modifier
       val sizedChildMod =
         if (!childFillsHeight && childEligibleToFillHeight) {
@@ -1054,6 +1004,10 @@ internal fun RenderBoxNode(
         }
       val baseChildMod =
         when {
+          childIsOutOfFlow -> {
+            val item = buildFlexItemData(child, vp, childFlags, false, lean, viewportState)
+            Modifier.matchParentSize().outOfFlow(item, boxPad, align ?: contentAlignment)
+          }
           childFillsWidth && childFillsHeight -> alignedMod.fillMaxSize()
           childFillsWidth && !boxHasDefiniteHeight && childEligibleToFillHeight ->
             sizedChildMod.fillMaxWidth()
@@ -1061,22 +1015,16 @@ internal fun RenderBoxNode(
           childFillsHeight -> alignedMod.fillMaxHeight()
           else -> sizedChildMod
         }
-      val positionedChildMod =
-        if (absPadOffX != 0.dp || absPadOffY != 0.dp) {
-          baseChildMod.then(Modifier.absoluteOffset(x = absPadOffX, y = absPadOffY))
-        } else {
-          baseChildMod
-        }
       val childModifier =
         withStackingOrder(
           if (childCount > 1) {
-            positionedChildMod.aetherBackdropContributor(
+            baseChildMod.aetherBackdropContributor(
               scope = viewportState.backdropBlurScope,
               parentHandle = node.handle,
               childIndex = currentChildIdx,
             )
           } else {
-            positionedChildMod
+            baseChildMod
           },
           child,
           vp,
@@ -1252,6 +1200,8 @@ internal fun RenderStackNodeLayout(
       val child = activeNode.child(vp, 0)
       val childFlags = child.renderFlags(vp)
       if ((childFlags and RENDER_FLAG_FLATTENABLE) == 0L) break
+      // A scrolling row keeps its own scroll.
+      if (activeNode.isHorizontallyScrollableRow(vp, activeFlags)) break
       if (lean) {
         if ((childFlags and RENDER_FLAG_MAY_BE_INVALIDATED) != 0L) {
           rememberNodeVersion(viewportState, child).intValue
@@ -1332,6 +1282,38 @@ internal fun RenderStackNodeLayout(
     !isHorizontal &&
       hasLayoutStyle &&
       (activeNode.overflowYVal(vp) in 3..4 || activeNode.overflowVal(vp) in 3..4)
+  val isScrollableRow = activeNode.isHorizontallyScrollableRow(vp, activeFlags)
+  // A row's items flex against the visible width and scroll what still does not fit.
+  val viewportMain =
+    if (isScrollableRow) {
+      remember(activeNode.handle) { ScrollViewportMain(horizontal = true) }
+        .also {
+          it.paddingMainDp =
+            if (contentPaddingModifier === Modifier) 0f
+            else scrollPaddingMainDp(activeNode, vp, viewportState, horizontal = true)
+        }
+    } else {
+      null
+    }
+  if (viewportMain != null) {
+    val rowScrollState = rememberScrollState()
+    if (activeNodeId.isNotEmpty()) {
+      DisposableEffect(activeNodeId, rowScrollState, viewportState) {
+        ScrollRegistry.registerNodeScrollState(
+          activeNodeId,
+          rowScrollState,
+          isHorizontal = true,
+          viewportState = viewportState,
+        )
+        onDispose { ScrollRegistry.unregisterNodeScrollTarget(activeNodeId, viewportState) }
+      }
+    }
+    activeModifier =
+      activeModifier
+        .then(viewportMain.captureModifier)
+        .horizontalScroll(rowScrollState)
+        .then(contentPaddingModifier)
+  }
   if (isVerticallyScrollableStack) {
     val stackScrollState = rememberScrollState()
     val viewportId = env?.scrollViewportId ?: ScrollRegistry.idFor(viewportState)
@@ -1367,6 +1349,15 @@ internal fun RenderStackNodeLayout(
     env?.hasScrollContainer = true
   }
 
+  val hasOverlappingStackChild = (activeFlags and RENDER_FLAG_HAS_ABSOLUTE_CHILD) != 0L
+  // An out-of-flow child is placed against the padding box, which this layout is inside.
+  val outOfFlowPadding =
+    if (hasOverlappingStackChild && !isVerticallyScrollableStack && !isScrollableRow) {
+      activeNode.paddingInsets(vp, viewportState, activeFlags)
+    } else {
+      null
+    }
+
   val measurePolicy =
     remember(
       isHorizontal,
@@ -1382,6 +1373,8 @@ internal fun RenderStackNodeLayout(
       justifyContent,
       alignItems,
       alignContent,
+      outOfFlowPadding,
+      viewportMain,
     ) {
       FlexMeasurePolicy(
         isHorizontal = isHorizontal,
@@ -1397,11 +1390,12 @@ internal fun RenderStackNodeLayout(
         alignContent = alignContent,
         isReverse = isReverse,
         isWrapReverse = isWrapReverse,
+        padding = outOfFlowPadding,
+        scrollViewport = viewportMain,
       )
     }
 
   val isEach = renderFlagsNodeType(activeFlags) == ClientNodeType.EACH
-  val hasOverlappingStackChild = (activeFlags and RENDER_FLAG_HAS_ABSOLUTE_CHILD) != 0L
   Layout(
     modifier = activeModifier,
     measurePolicy = measurePolicy,

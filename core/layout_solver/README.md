@@ -965,7 +965,10 @@ Rules that are easy to miss:
         its tree children, in tree pre-order, with `hoisted = true`; the solver
         places it like an absolute child. The search stops at nested `SCREEN`s,
         `display: none` subtrees and leaves. Phase 3 writes the hoisted records
-        after the tree-child records.
+        after the tree-child records. The native Compose and SwiftUI trees
+        don't hoist: a `fixed` node stays in its parent and is offset to its
+        place on the screen (`FixedFrame`, `AbsolutePositioningModifier`), so an
+        ancestor that clips still clips it.
     -   **9b. Reverse carriers.** `LayoutStyle.flex_reverse` (from `row-reverse`
         / `column-reverse`; `direction` keeps the canonical axis) →
         `ComputedLayout.flex_reverse`; `LayoutStyle.flex_wrap_reverse` (from
@@ -999,6 +1002,12 @@ Rules that are easy to miss:
     as Web's `:where(.ae-scroll.ae-col[ae-row-height]) > *` (`height:
     var(--ae-row-height)`, the row variant `width`) does. Flattened wrappers
     pass it through to their children.
+
+14. **A scroll in a stack.** A `SCROLL_VIEW` whose parent is a `STACK` gets
+    `flex: 1 1 0%` and an `auto` size along the stack's axis, unless it authors
+    them, as Web's `.ae-stack.ae-col > .ae-scroll` (and `.ae-row`) rules do. It
+    fills what a sized stack has left, and is as long as its content in a stack
+    with no size of its own.
 
 ## 8. Deliberately out of scope
 

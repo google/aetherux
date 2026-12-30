@@ -100,7 +100,44 @@ fun RenderComposeNode(
     } else {
       node.resolveVp().let { if (it != 0L) it else viewportState.getRawHandleOrZero() }
     }
-  val parentHandle = parent?.handle ?: INVALID_NODE_HANDLE
+  if (parent == null) {
+    WithFixedFrame(node, targetVp, viewportState, modifier) {
+      RenderComposeNodeInViewport(
+        node = node,
+        targetVp = targetVp,
+        viewportState = viewportState,
+        stateStore = stateStore,
+        modifier = it,
+        layoutCache = layoutCache,
+        parentHandle = INVALID_NODE_HANDLE,
+        navigationListener = navigationListener,
+      )
+    }
+  } else {
+    RenderComposeNodeInViewport(
+      node = node,
+      targetVp = targetVp,
+      viewportState = viewportState,
+      stateStore = stateStore,
+      modifier = modifier,
+      layoutCache = layoutCache,
+      parentHandle = parent.handle,
+      navigationListener = navigationListener,
+    )
+  }
+}
+
+@Composable
+private fun RenderComposeNodeInViewport(
+  node: UpbNode,
+  targetVp: Long,
+  viewportState: AetherHostState,
+  stateStore: StateStore,
+  modifier: Modifier,
+  layoutCache: LayoutCache?,
+  parentHandle: Long,
+  navigationListener: NavigationListener?,
+) {
   val lean = PerfFlags.leanComposeNode
   val existingViewportScope = LocalViewportCoroutineScope.current
   val rootViewportScope = existingViewportScope ?: rememberCoroutineScope()
@@ -439,7 +476,7 @@ internal fun RenderComposeNodeLean(node: UpbNode, modifier: Modifier, env: LeanR
       if (
         (decorationBits and RENDER_FLAG_STYLE_PADDING) != 0L &&
           (nodeType == ClientNodeType.SCROLL_VIEW ||
-            node.isVerticallyScrollableStack(styleVp, renderFlags, nodeType, lean = true))
+            node.isScrollableStack(styleVp, renderFlags, nodeType, lean = true))
       ) {
         Modifier.resolvePaddingModifier(node, styleVp, viewportState, renderFlags, isMargin = false)
       } else {

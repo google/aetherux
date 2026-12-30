@@ -60,6 +60,9 @@ internal struct FlexItemSpec: Equatable {
   /// Whether a horizontal (`left`/`right`/`start`/`end`) or vertical (`top`/`bottom`) inset is set.
   var absoluteHasInsetH: Bool = false
   var absoluteHasInsetV: Bool = false
+  /// The node reads its containing block (`AbsoluteLayout.readsContainingBlock`), so it fills the
+  /// box it is given and has no size of its own to find a static position with.
+  var absoluteFillsContainer: Bool = false
   /// Whether the item is a scroll container or clips (`overflow` other than `visible`) on that
   /// axis. Its automatic minimum size there is 0 rather than its content size (CSS Flexbox
   /// §4.5); see `FlexStackLayout`.
@@ -289,15 +292,20 @@ private func computeStackChildFlexSpec(
     nodeType == .dialog || nodeType == .drawer
     || ((flags & RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT) != 0 && node.isPositionAbsolute(vp: vp))
   let hasInset = isAbsolute && (flags & STYLE_MASK_INSET) != 0
+  let insetFractions =
+    hasInset
+    ? node.insetFractions(vp: vp, layoutDirection: layoutDirection) : InsetFractions()
   let absoluteHasInsetH =
     hasInset
-    && (node.insetLeftCgFloat(vp: vp, viewportState: viewportState) != nil
+    && (insetFractions.leading != nil || insetFractions.trailing != nil
+      || node.insetLeftCgFloat(vp: vp, viewportState: viewportState) != nil
       || node.insetRightCgFloat(vp: vp, viewportState: viewportState) != nil
       || node.insetStartCgFloat(vp: vp, viewportState: viewportState) != nil
       || node.insetEndCgFloat(vp: vp, viewportState: viewportState) != nil)
   let absoluteHasInsetV =
     hasInset
-    && (node.insetTopCgFloat(vp: vp, viewportState: viewportState) != nil
+    && (insetFractions.top != nil || insetFractions.bottom != nil
+      || node.insetTopCgFloat(vp: vp, viewportState: viewportState) != nil
       || node.insetBottomCgFloat(vp: vp, viewportState: viewportState) != nil)
 
   // Growing and shrinking items resolve their automatic minimum. `overflow-x` / `overflow-y` win
@@ -305,7 +313,7 @@ private func computeStackChildFlexSpec(
   let isScrollView = nodeType == .scrollView
   let isScrollContainer =
     isScrollView
-    || node.isVerticallyScrollableStack(
+    || node.isScrollableStack(
       vp: vp, flags: flags, nodeType: nodeType, precomputed: precomputed)
   var clipsWidth = isScrollView
   var clipsHeight = isScrollContainer
@@ -379,6 +387,8 @@ private func computeStackChildFlexSpec(
     isAbsolute: isAbsolute,
     absoluteHasInsetH: absoluteHasInsetH,
     absoluteHasInsetV: absoluteHasInsetV,
+    absoluteFillsContainer: isAbsolute
+      && (node.isPositionFixed(vp: vp) || !insetFractions.isEmpty),
     clipsWidth: clipsWidth,
     clipsHeight: clipsHeight,
     paddingAndBorderH: paddingAndBorderH,
@@ -514,6 +524,8 @@ struct EagerScrollContentReporter: View {
 /// `ScrollViewportMain`).
 final class ScrollViewportBox: @unchecked Sendable {
   var main: CGFloat? = nil
+  /// Main-axis padding inside the scroll, which the content does not flex into.
+  var padding: CGFloat = 0.0
 }
 
 /// Passes its one subview (a `ScrollView`) through unchanged, recording the viewport's main size
@@ -668,7 +680,9 @@ internal struct FlexStackLayout: SwiftUI.Layout {
 
     let specs = flow.map { subviews[$0][FlexItemLayoutKey.self] }
     let scrollMain: CGFloat? = {
-      guard let box = scrollViewport, let m = box.main, m.isFinite, m > 0 else { return nil }
+      guard let box = scrollViewport, let viewport = box.main, viewport.isFinite else { return nil }
+      let m = viewport - box.padding
+      guard m > 0 else { return nil }
       if let pm = isRow ? proposedW : proposedH, pm.isFinite { return nil }
       return m
     }()
@@ -1378,7 +1392,7 @@ internal struct FlexStackLayout: SwiftUI.Layout {
       guard spec.isAbsolute else { continue }
       var dx: CGFloat = 0.0
       var dy: CGFloat = 0.0
-      if !spec.absoluteHasInsetH || !spec.absoluteHasInsetV {
+      if !spec.absoluteFillsContainer, !spec.absoluteHasInsetH || !spec.absoluteHasInsetV {
         let content = sub.sizeThatFits(.unspecified)
         let rawSelf = spec.alignSelf ?? ""
         let align =

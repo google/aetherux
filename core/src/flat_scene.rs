@@ -1872,8 +1872,13 @@ impl LayoutHost for FlatLayoutHost<'_, '_> {
             self.ctx.fail(SCENE_FALLBACK_LAYOUT);
             return echo(Size::ZERO);
         };
+        // The host lays out a scroll's items, so a scroll is measured as an empty box. One with no
+        // height of its own is as tall as those items, so they have to be measured here.
+        let has_height = known.height.is_some()
+            || c.style.size.height != aether_layout_solver::style::Dimension::Auto;
         if matches!(c.style.display, Display::Flex | Display::Overlay)
             && !(!self.ctx.headless
+                && has_height
                 && self.ctx.tree.node(c.handle).is_some_and(|n| is_opaque_leaf(n.r#type())))
         {
             if self.ctx.tree.child_count(c.handle) == 0 {

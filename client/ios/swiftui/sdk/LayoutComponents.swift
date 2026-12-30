@@ -368,7 +368,7 @@ private func unwrapPureLayoutStackChain(
             | RENDER_FLAG_HAS_NON_STRETCH_ALIGN_ITEMS))
         != 0
         || effectiveNode.flexReverseVal(vp: vp)
-        || effectiveNode.isVerticallyScrollableStack(
+        || effectiveNode.isScrollableStack(
           vp: vp, flags: effectiveFlags, nodeType: .stack, precomputed: precomputed)
       if outerInvalid { break }
       if (effectiveFlags & RENDER_FLAG_HAS_JUSTIFY_CONTENT) != 0 {
@@ -383,7 +383,7 @@ private func unwrapPureLayoutStackChain(
         (childFlags & ((1 << 41) - 1) & ~flattenableInnerStackAllowedFlags) == 0,
         (childFlags & RENDER_FLAG_HAS_FLEX_WRAP) == 0,
         !child.flexReverseVal(vp: vp),
-        !child.isVerticallyScrollableStack(
+        !child.isScrollableStack(
           vp: vp, flags: childFlags, nodeType: .stack, precomputed: precomputed)
       else { break }
       if (childFlags & STYLE_MASK_PADDING) != 0 {
@@ -678,6 +678,11 @@ private func renderAetherStackNodeCore(
   let isWrapReverse = isWrapped && node.flexWrapReverseVal(vp: vp)
   let isVerticallyScrollable = node.isVerticallyScrollableStack(
     vp: vp, flags: flags, nodeType: .stack, precomputed: precomputed)
+  // A scrolling row's items flex against its visible width, and scroll what still does not fit.
+  let rowViewport: ScrollViewportBox? =
+    node.isHorizontallyScrollableStack(
+      vp: vp, flags: flags, nodeType: .stack, precomputed: precomputed)
+    ? ScrollViewportBox() : nil
   let siblings = identifiedSiblings(kids, vp: vp)
 
   let hasSizeBounds = (outerFlags & RENDER_FLAG_HAS_SIZE_CONSTRAINTS) != 0
@@ -790,6 +795,7 @@ private func renderAetherStackNodeCore(
       ? hasDefiniteWidth : (isVerticallyScrollable ? false : hasDefiniteHeight),
     hasDefiniteCross: isHorizontal ? hasDefiniteHeight : hasDefiniteWidth,
     layoutDirection: stackLayoutDir,
+    scrollViewport: rowViewport,
     hasAuthoredMain: isHorizontal
       ? hasAbsoluteWidth : (isVerticallyScrollable ? false : hasAbsoluteHeight)
   ) {
@@ -834,23 +840,33 @@ private func renderAetherStackNodeCore(
     GlassClusterModifier(
       isEnabled: hasGlassSiblingCluster && spacingVal <= 24.0, spacing: spacingVal))
 
-  if isVerticallyScrollable {
+  // The padding of a stack that scrolls, which scrolls with its content.
+  let scrollContentPadding =
+    ((isVerticallyScrollable || rowViewport != nil) && (flags & STYLE_MASK_PADDING) != 0)
+    ? resolveNodeInsets(
+      node: node,
+      vp: vp,
+      viewportState: context.viewportState,
+      parentSize: node.hasPercentageEdge(vp: vp, isMargin: false)
+        ? staticContainingBlockWidth(of: node, vp: vp, viewportState: context.viewportState)
+        : nil,
+      isMargin: false,
+      layoutDirection: stackLayoutDir
+    )
+    : EdgeInsets()
+
+  if let rowViewport {
+    let _ = (rowViewport.padding = scrollContentPadding.leading + scrollContentPadding.trailing)
+    ScrollView(.horizontal, showsIndicators: false) {
+      flexStack
+        .padding(scrollContentPadding)
+        .aetherBoundsRoot()
+    }
+    .modifier(ScrollViewportProbeModifier(box: rowViewport, horizontal: true))
+  } else if isVerticallyScrollable {
     let nodeId = node.id(vp: vp)
     let scrollKey = nodeId.isEmpty ? "stack_scroll_\(node.handle)" : nodeId
     let viewportId = String(describing: ObjectIdentifier(context.stateStore))
-    let scrollContentPadding =
-      (flags & STYLE_MASK_PADDING) != 0
-      ? resolveNodeInsets(
-        node: node,
-        vp: vp,
-        viewportState: context.viewportState,
-        parentSize: node.hasPercentageEdge(vp: vp, isMargin: false)
-          ? staticContainingBlockWidth(of: node, vp: vp, viewportState: context.viewportState)
-          : nil,
-        isMargin: false,
-        layoutDirection: stackLayoutDir
-      )
-      : EdgeInsets()
     ScrollViewReader { proxy in
       ScrollView(.vertical, showsIndicators: true) {
         flexStack
@@ -1194,28 +1210,25 @@ private func renderAetherPlainBoxNodeBody(
       }
     }
   } else if hasAbsoluteChildren {
-    let kids = node.children(vp: vp)
-    GeometryReader { geo in
-      ZStack(
-        alignment: resolveBoxZStackAlignment(
-          alignItems: node.alignItemsStr(vp: vp), justifyItems: node.justifyItemsStr(vp: vp))
-      ) {
-        ForEach(identifiedSiblings(kids, vp: vp)) { sibling in
-          RenderSwiftUINode(
-            node: sibling.node,
-            viewportState: context.viewportState,
-            stateStore: context.stateStore,
-            navigationListener: context.navigationListener,
-            parentType: .box,
-            parentDirection: STACK_DIRECTION_UNSPECIFIED,
-            parent: node,
-            parentWidth: geo.size.width,
-            parentHeight: geo.size.height,
-            renderEnv: context.renderEnv
-          )
-          .zIndex(sibling.node.stackingZIndex(vp: vp))
+    let siblings = identifiedSiblings(node.children(vp: vp), vp: vp)
+    if boxTakesContentHeight(node: node, vp: vp, boxFlags: boxFlags, context: context) {
+      // The in-flow children size the Box, and the others are placed against that size.
+      let layers = splitOutOfFlowLayers(siblings, vp: vp)
+      let alignment = resolveBoxZStackAlignment(
+        alignItems: node.alignItemsStr(vp: vp), justifyItems: node.justifyItemsStr(vp: vp))
+      let fillsWidth = boxHasDefiniteOrStretchedWidth(
+        box: node, boxFlags: boxFlags, vp: vp, viewportState: context.viewportState)
+      ZStack(alignment: alignment) {
+        Color.clear.frame(width: 0, height: 0)
+        ForEach(layers.inFlow) { sibling in
+          renderBoxChild(sibling, of: node, vp: vp, size: nil, context: context)
         }
       }
+      .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: alignment)
+      .background { boxLayer(layers.below, of: node, vp: vp, context: context) }
+      .overlay { boxLayer(layers.above, of: node, vp: vp, context: context) }
+    } else {
+      boxLayer(siblings, of: node, vp: vp, context: context)
     }
   } else if PerfFlags.flattenBoxStack && !PerfFlags.captureLayoutBounds,
     !ComponentRegistry.shared.hasHostOverride(for: .box),
@@ -1275,6 +1288,70 @@ private func renderAetherPlainBoxNodeBody(
       }
     }
   }
+}
+
+/// Whether a Box with out-of-flow children is as tall as its in-flow ones: it has no height of its
+/// own, and its parent (the screen, or a column it does not grow in) gives it none.
+private func boxTakesContentHeight(
+  node: UpbNode, vp: Int64, boxFlags: UInt64, context: SwiftUIComponentContext
+) -> Bool {
+  let sizing =
+    RENDER_FLAG_HAS_EXPLICIT_HEIGHT | RENDER_FLAG_HAS_MIN_MAX_HEIGHT
+    | RENDER_FLAG_HAS_ASPECT_RATIO_OR_FLEX
+  guard (boxFlags & sizing) == 0, !node.isPositionAbsolute(vp: vp) else { return false }
+  return context.parent == nil
+    || (isStackLayout(context.parentType) && context.parentDirection != STACK_DIRECTION_HORIZONTAL)
+}
+
+/// A Box's children as its in-flow ones and the out-of-flow ones that draw below and above them, in
+/// (z-index, DOM order) order.
+private func splitOutOfFlowLayers(
+  _ siblings: [SiblingIdentity], vp: Int64
+) -> (below: [SiblingIdentity], inFlow: [SiblingIdentity], above: [SiblingIdentity]) {
+  let inFlow = siblings.filter { !$0.node.isPositionAbsolute(vp: vp) }
+  let outOfFlow = siblings.filter { $0.node.isPositionAbsolute(vp: vp) }
+  guard let first = inFlow.first else { return ([], [], outOfFlow) }
+  let firstZ = first.node.stackingZIndex(vp: vp)
+  let isBelow = { (sibling: SiblingIdentity) -> Bool in
+    let z = sibling.node.stackingZIndex(vp: vp)
+    return z < firstZ || (z == firstZ && sibling.index < first.index)
+  }
+  return (outOfFlow.filter(isBelow), inFlow, outOfFlow.filter { !isBelow($0) })
+}
+
+/// Children of a Box laid over the whole box they are given.
+private func boxLayer(
+  _ siblings: [SiblingIdentity], of node: UpbNode, vp: Int64, context: SwiftUIComponentContext
+) -> some View {
+  GeometryReader { geo in
+    ZStack(
+      alignment: resolveBoxZStackAlignment(
+        alignItems: node.alignItemsStr(vp: vp), justifyItems: node.justifyItemsStr(vp: vp))
+    ) {
+      ForEach(siblings) { sibling in
+        renderBoxChild(sibling, of: node, vp: vp, size: geo.size, context: context)
+      }
+    }
+  }
+}
+
+private func renderBoxChild(
+  _ sibling: SiblingIdentity, of node: UpbNode, vp: Int64, size: CGSize?,
+  context: SwiftUIComponentContext
+) -> some View {
+  RenderSwiftUINode(
+    node: sibling.node,
+    viewportState: context.viewportState,
+    stateStore: context.stateStore,
+    navigationListener: context.navigationListener,
+    parentType: .box,
+    parentDirection: STACK_DIRECTION_UNSPECIFIED,
+    parent: node,
+    parentWidth: size?.width,
+    parentHeight: size?.height,
+    renderEnv: context.renderEnv
+  )
+  .zIndex(sibling.node.stackingZIndex(vp: vp))
 }
 
 /// Box (`.ae-box`, a 1x1 CSS grid overlay) child alignment, matching Web: `align-items` is the

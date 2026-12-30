@@ -519,6 +519,9 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
       _paintEpochState
         ?: androidx.compose.runtime.mutableIntStateOf(paintEpoch).also { _paintEpochState = it }
 
+  /** The screen that `position: fixed` nodes are placed against ([OutOfFlowPlacement]). */
+  internal var fixedFrame: FixedFrame? = null
+
   private var _flexItemModifierSlots: Array<FlexItemModifierCacheEntry?>? = null
   internal val flexItemModifierSlots: Array<FlexItemModifierCacheEntry?>
     get() =

@@ -54,6 +54,7 @@ fn typed_builtins_lay_out_like_their_layout_kind() {
         no_shrink: false,
         block_flow: false,
         scroll_item: None,
+        stack_axis: None,
     };
     let pairs = [
         (NodeType::AppBar, NodeType::Stack),
@@ -121,6 +122,7 @@ fn node_types_map_to_web_primitives() {
         no_shrink: false,
         block_flow: false,
         scroll_item: None,
+        stack_axis: None,
     };
     // Below the root, `<main>` is `.ae-block`: a flex column.
     let block = style_of(&main, in_stack);
@@ -215,6 +217,7 @@ fn flex_factors_and_scroll_children() {
         no_shrink: true,
         block_flow: false,
         scroll_item: None,
+        stack_axis: None,
     };
     let plain = node("p", NodeType::Box);
     assert_eq!(style_of(&plain, LTR_ROOT).flex_shrink, 1.0);

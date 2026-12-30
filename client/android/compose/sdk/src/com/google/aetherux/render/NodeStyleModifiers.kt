@@ -597,17 +597,40 @@ internal fun UpbNode.isVerticallyScrollableStack(
   lean: Boolean = PerfFlags.leanComposeNode,
 ): Boolean {
   if (nodeType != ClientNodeType.STACK) return false
-  val hasContainerLayout = (renderFlags and RENDER_FLAG_HAS_CONTAINER_LAYOUT) != 0L
-  val isHorizontal =
-    if (lean) {
-      (renderFlags and RENDER_FLAG_IS_HORIZONTAL_STACK) != 0L
-    } else {
-      hasContainerLayout && (directionStr(vp) ?: "vertical") == "horizontal"
-    }
-  if (isHorizontal) return false
+  if (isHorizontalStack(vp, renderFlags, lean)) return false
   val hasLayoutStyle = (renderFlags and RENDER_FLAG_HAS_LAYOUT_STYLE) != 0L
   return hasLayoutStyle && (overflowYVal(vp) in 3..4 || overflowVal(vp) in 3..4)
 }
+
+private fun UpbNode.isHorizontalStack(vp: Long, renderFlags: Long, lean: Boolean): Boolean =
+  if (lean) {
+    (renderFlags and RENDER_FLAG_IS_HORIZONTAL_STACK) != 0L
+  } else {
+    (renderFlags and RENDER_FLAG_HAS_CONTAINER_LAYOUT) != 0L && directionStr(vp) == "horizontal"
+  }
+
+/** Whether the node is a row that scrolls its items sideways (`overflow-x: auto` or `scroll`). */
+internal fun UpbNode.isHorizontallyScrollableRow(
+  vp: Long,
+  renderFlags: Long,
+  lean: Boolean = PerfFlags.leanComposeNode,
+): Boolean {
+  if ((renderFlags and RENDER_FLAG_HAS_LAYOUT_STYLE) == 0L) return false
+  if (!isHorizontalStack(vp, renderFlags, lean) || flexWrapVal(vp)) return false
+  val overflowX = overflowXVal(vp)
+  return (if (overflowX != 0) overflowX else overflowVal(vp)) in 3..4
+}
+
+/** Whether the node is a stack that scrolls its own content, which applies its padding inside. */
+internal fun UpbNode.isScrollableStack(
+  vp: Long,
+  renderFlags: Long,
+  nodeType: ClientNodeType,
+  lean: Boolean = PerfFlags.leanComposeNode,
+): Boolean =
+  nodeType == ClientNodeType.STACK &&
+    (isVerticallyScrollableStack(vp, renderFlags, nodeType, lean) ||
+      isHorizontallyScrollableRow(vp, renderFlags, lean))
 
 internal fun buildLeanVisualModifier(
   node: UpbNode,
@@ -719,7 +742,7 @@ internal fun buildLeanVisualModifier(
       nodeType == ClientNodeType.DATE_PICKER
   val isScrollContainer =
     nodeType == ClientNodeType.SCROLL_VIEW ||
-      node.isVerticallyScrollableStack(styleVp, renderFlags, nodeType, lean = true)
+      node.isScrollableStack(styleVp, renderFlags, nodeType, lean = true)
   if (merged) {
     val needMargin = (renderFlags and RENDER_FLAG_STYLE_MARGIN) != 0L
     val needPadding =
@@ -2187,7 +2210,7 @@ internal fun rememberDecoratedNodeModifiers(
   if ((renderFlags and PADDING_OR_BORDER_FLAGS) != 0L) {
     val isScrollContainer =
       nodeType == ClientNodeType.SCROLL_VIEW ||
-        node.isVerticallyScrollableStack(styleVp, renderFlags, nodeType, lean)
+        node.isScrollableStack(styleVp, renderFlags, nodeType, lean)
     val skipsOuterBoxPadding =
       isScrollContainer ||
         nodeType == ClientNodeType.BUTTON ||

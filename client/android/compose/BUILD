@@ -257,6 +257,7 @@ android_library(
         "test/LifecycleScopesTest.kt",
         "test/McpAppHostTest.kt",
         "test/OfflineQueueTest.kt",
+        "test/OutOfFlowLayoutTest.kt",
     ],
     deps = [
         ":aether_client_android_sdk",
@@ -344,6 +345,31 @@ android_local_test(
     manifest = "test/AndroidManifest.xml",
     tags = ["local"],
     test_class = "com.google.aetherux.AgentToolsTest",
+    deps = [
+        ":aether_client_android_test_lib",
+        "//client/android/devtools:aether_devtools_cc",
+        "//client/core/android:aether_client_core_shared_cc",
+    ],
+)
+
+# Out-of-flow children, scrolling rows and column buttons, against boxes measured in Chrome.
+android_local_test(
+    name = "aether_out_of_flow_layout_test",
+    size = "medium",
+    data = [
+        "//client/core/android:aether_client_core_shared",
+        # `libaether_devtools.so`, which links the screens the tests build (TestLinker.kt).
+        "//client/android/devtools:aether_devtools",
+    ],
+    env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
+    jvm_flags = [
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
+        "-Drobolectric.graphicsMode=NATIVE",
+    ],
+    local = 1,
+    manifest = "test/AndroidManifest.xml",
+    tags = ["local"],
+    test_class = "com.google.aetherux.OutOfFlowLayoutTest",
     deps = [
         ":aether_client_android_test_lib",
         "//client/android/devtools:aether_devtools_cc",

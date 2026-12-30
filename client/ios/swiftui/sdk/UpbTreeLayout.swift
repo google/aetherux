@@ -954,6 +954,41 @@ extension UpbNode {
     return p == 2 || p == 3
   }
 
+  /// True for `POSITION_TYPE_FIXED`: placed against the screen rather than the parent.
+  func isPositionFixed(vp: Int64) -> Bool {
+    return positionVal(vp: vp) == 3
+  }
+
+  /// The percentage insets of the node, as fractions; `nil` for an edge set any other way. Logical
+  /// `start` / `end` win over physical `left` / `right`.
+  func insetFractions(vp: Int64, layoutDirection: LayoutDirection) -> InsetFractions {
+    var physicalLeft: CGFloat?
+    var physicalRight: CGFloat?
+    var result = InsetFractions()
+    if hasLayoutStyleInsetTopPercentage(vp: vp) {
+      result.top = CGFloat(layoutStyleInsetTopPercentage(vp: vp))
+    }
+    if hasLayoutStyleInsetBottomPercentage(vp: vp) {
+      result.bottom = CGFloat(layoutStyleInsetBottomPercentage(vp: vp))
+    }
+    if hasLayoutStyleInsetLeftPercentage(vp: vp) {
+      physicalLeft = CGFloat(layoutStyleInsetLeftPercentage(vp: vp))
+    }
+    if hasLayoutStyleInsetRightPercentage(vp: vp) {
+      physicalRight = CGFloat(layoutStyleInsetRightPercentage(vp: vp))
+    }
+    let isRtl = layoutDirection == .rightToLeft
+    result.leading = isRtl ? physicalRight : physicalLeft
+    result.trailing = isRtl ? physicalLeft : physicalRight
+    if hasLayoutStyleInsetStartPercentage(vp: vp) {
+      result.leading = CGFloat(layoutStyleInsetStartPercentage(vp: vp))
+    }
+    if hasLayoutStyleInsetEndPercentage(vp: vp) {
+      result.trailing = CGFloat(layoutStyleInsetEndPercentage(vp: vp))
+    }
+    return result
+  }
+
   public func insetTopCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleInsetTopDp(vp: vp) { return CGFloat(layoutStyleInsetTopDp(vp: vp)) }
@@ -1079,6 +1114,16 @@ extension UpbNode {
     return overflowVal(vp: vp) == 2 || overflowXVal(vp: vp) == 2 || overflowYVal(vp: vp) == 2
   }
 
+}
+
+/// Percentage insets of an out-of-flow node (`UpbNode.insetFractions`), 0...1.
+struct InsetFractions: Equatable {
+  var leading: CGFloat? = nil
+  var trailing: CGFloat? = nil
+  var top: CGFloat? = nil
+  var bottom: CGFloat? = nil
+
+  var isEmpty: Bool { self == InsetFractions() }
 }
 
 /// A parsed CSS `transform-origin` (2D): on each axis a fraction of the box

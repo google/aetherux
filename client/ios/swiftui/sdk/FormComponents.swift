@@ -1044,8 +1044,14 @@ internal func renderAetherButtonNode(
     Button(action: onPress) {
       Group {
         if !kids.isEmpty {
-          let gap = node.gapCgFloat(vp: vp, viewportState: context.viewportState) ?? 0
-          HStack(alignment: .center, spacing: gap) {
+          let gap = node.gapCgFloat(vp: vp, viewportState: context.viewportState)
+          // Web spaces the children of a flex button by 8px unless its style has a gap.
+          let layout =
+            node.directionVal(vp: vp) == STACK_DIRECTION_VERTICAL
+            ? AnyLayout(
+              VStackLayout(alignment: buttonColumnAlignment(node, vp: vp), spacing: gap ?? 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: gap ?? 0))
+          layout {
             ForEach(identifiedSiblings(kids, vp: vp)) { sibling in
               RenderSwiftUINode(
                 node: sibling.node,
@@ -1118,6 +1124,16 @@ internal func renderAetherButtonNode(
         }
       }
     }
+}
+
+/// The cross-axis alignment of a `flex-direction: column` button: centered, as web's `button` rule,
+/// unless its `align-items` says otherwise.
+private func buttonColumnAlignment(_ node: UpbNode, vp: Int64) -> HorizontalAlignment {
+  switch node.alignItemsStr(vp: vp)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+  case "flex-start", "start", "stretch": return .leading
+  case "flex-end", "end": return .trailing
+  default: return .center
+  }
 }
 
 /// Renders a childless button's direct `text_value` label, applying both its own and any hovered /

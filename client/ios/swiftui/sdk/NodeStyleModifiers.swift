@@ -606,22 +606,26 @@ extension NodeRenderer {
 
     let hasInset = (flags & STYLE_MASK_INSET) != 0
     let posTop = hasInset ? node.insetTopCgFloat(vp: vp, viewportState: viewportState) : nil
+    let isFixedNode =
+      (flags & RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT) != 0 && node.isPositionFixed(vp: vp)
+    // A percentage inset is a set edge of length 0 here; `AbsoluteLayout.resolved` adds its length.
+    let insetFractions =
+      (hasInset && node.isPositionAbsolute(vp: vp))
+      ? node.insetFractions(vp: vp, layoutDirection: effectiveLayoutDirection) : InsetFractions()
     let parsedPosLeading =
-      hasInset
-      ? node.effectiveInsetLeadingCgFloat(
-        vp: vp, viewportState: viewportState, layoutDirection: effectiveLayoutDirection) : nil
+      (hasInset
+        ? node.effectiveInsetLeadingCgFloat(
+          vp: vp, viewportState: viewportState, layoutDirection: effectiveLayoutDirection) : nil)
+      ?? insetFractions.leading.map { _ in 0.0 }
     let parsedPosTrailing =
-      hasInset
-      ? node.effectiveInsetTrailingCgFloat(
-        vp: vp, viewportState: viewportState, layoutDirection: effectiveLayoutDirection) : nil
+      (hasInset
+        ? node.effectiveInsetTrailingCgFloat(
+          vp: vp, viewportState: viewportState, layoutDirection: effectiveLayoutDirection) : nil)
+      ?? insetFractions.trailing.map { _ in 0.0 }
     let parsedPosPhysLeft =
-      hasInset
-      ? node.effectiveInsetLeftCgFloat(
-        vp: vp, viewportState: viewportState, layoutDirection: effectiveLayoutDirection) : nil
+      effectiveLayoutDirection == .rightToLeft ? parsedPosTrailing : parsedPosLeading
     let parsedPosPhysRight =
-      hasInset
-      ? node.effectiveInsetRightCgFloat(
-        vp: vp, viewportState: viewportState, layoutDirection: effectiveLayoutDirection) : nil
+      effectiveLayoutDirection == .rightToLeft ? parsedPosLeading : parsedPosTrailing
 
     // Each physical corner takes its logical corner (RTL-mapped), else its physical one, else the
     // uniform radius; whichever wins is a length or a percentage.
@@ -702,22 +706,26 @@ extension NodeRenderer {
     // `Alignment` (.leading / .trailing) and `.padding(.leading / .trailing)` flip in RTL, so
     // they use `parsedPosLeading` / `parsedPosTrailing`. `.offset(x:)` is in physical coordinates
     // (+x is physical right), so `offsetX` uses `parsedPosPhysLeft` / `parsedPosPhysRight`.
-    // When parent is a padded `Box`, its `ZStack` sits inside the `Box`'s padding box while CSS
+    // When parent is a padded `Box` or stack, its content sits inside the padding box while CSS
     // anchors `position: absolute` children to the `Box`'s padding edge (which in CSS includes
     // padding, whereas our `Box` modifier already inset the `ZStack` by `padding`). Subtracting
     // the parent `Box`'s padding from authored insets aligns `top: 0; left: 0` with the `Box`'s
     // border/padding box edge.
     let parentBoxPad: EdgeInsets = {
-      guard isAbsNode, parentType == .box, let p = parent,
+      guard isAbsNode, !isFixedNode, let p = parent,
+        parentType == .box
+          || (parentType == .stack
+            && !p.isScrollableStack(vp: vp, flags: p.renderFlags(vp: vp), nodeType: .stack)),
         (p.renderFlags(vp: vp) & STYLE_MASK_PADDING) != 0
       else { return EdgeInsets() }
       return effectiveRenderer.resolvePadding(node: p, isMargin: false)
     }()
     let parentBoxPhysLeftPad = isRtl ? parentBoxPad.trailing : parentBoxPad.leading
     let parentBoxPhysRightPad = isRtl ? parentBoxPad.leading : parentBoxPad.trailing
-    let parsedPosTop = posTop
+    let parsedPosTop = posTop ?? insetFractions.top.map { _ in 0.0 }
     let parsedPosBottom =
-      hasInset ? node.insetBottomCgFloat(vp: vp, viewportState: viewportState) : nil
+      (hasInset ? node.insetBottomCgFloat(vp: vp, viewportState: viewportState) : nil)
+      ?? insetFractions.bottom.map { _ in 0.0 }
 
     let isStretchedHorizontally = isAbsNode && parsedPosLeading != nil && parsedPosTrailing != nil
     let isStretchedVertically = isAbsNode && parsedPosTop != nil && parsedPosBottom != nil
@@ -760,13 +768,13 @@ extension NodeRenderer {
     let transitionDuration: Double =
       hasTransitionOrAnim ? Double(node.transitionDurationMsVal(vp: vp)) / 1000.0 : 0.0
 
-    let isVerticallyScrollableStack = node.isVerticallyScrollableStack(
+    let isScrollableStack = node.isScrollableStack(
       vp: vp, flags: flags, nodeType: nodeTypeVal, precomputed: precomputed)
-    // A vertically scrollable `STACK` applies its authored padding inside its inner `ScrollView`
+    // A scrollable `STACK` applies its authored padding inside its inner `ScrollView`
     // (`renderAetherStackNodeCore`) so the padding scrolls with the content, matching Android's
     // `NodeStyleModifiers.kt` (`shouldApplyPaddingInModifier`).
     let authoredPadding =
-      ((flags & STYLE_MASK_PADDING) != 0 && !isVerticallyScrollableStack)
+      ((flags & STYLE_MASK_PADDING) != 0 && !isScrollableStack)
       ? effectiveRenderer.resolvePadding(node: node, isMargin: false) : EdgeInsets()
     // CSS `box-sizing: border-box` lays content out inside the border, while the border painters
     // only stroke over the box, so the legacy layout insets the content by the (static) border
@@ -1168,7 +1176,12 @@ extension NodeRenderer {
         posRight: parsedPosTrailing.map { $0 - parentBoxPad.trailing },
         posTop: parsedPosTop.map { $0 - parentBoxPad.top },
         posBottom: parsedPosBottom.map { $0 - parentBoxPad.bottom },
-        alignment: alignment, offsetX: offsetX, offsetY: offsetY)
+        alignment: alignment, offsetX: offsetX, offsetY: offsetY,
+        isFixed: isFixedNode, fractions: insetFractions,
+        parentPadding: CGSize(
+          width: parentBoxPad.leading + parentBoxPad.trailing,
+          height: parentBoxPad.top + parentBoxPad.bottom),
+        isRtl: isRtl)
       : nil
 
     let triggerAnimation: Animation? = {

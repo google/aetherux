@@ -171,7 +171,8 @@ impl Tree {
             nodes: vec![TreeNode { id: String::new(), style: screen_style, children: vec![] }],
         };
         let root = tree.add(screen.root(), TextDirection::Ltr, None);
-        tree.nodes[0].children.push(root);
+        // `add` hoisted the `fixed` nodes; the screen's own child comes before them.
+        tree.nodes[0].children.insert(0, root);
         tree
     }
 
@@ -179,7 +180,7 @@ impl Tree {
         &mut self,
         node: UINodeView<'_>,
         inherited: TextDirection,
-        parent: Option<Kind>,
+        parent: Option<(Kind, FlexAxis)>,
     ) -> usize {
         let kind = match node.r#type() {
             NodeType::Stack => Kind::Stack,
@@ -213,11 +214,21 @@ impl Tree {
         if node.hidden() {
             s.display = Display::None;
         }
+        // The axis along which `.ae-stack > .ae-scroll` is `flex: 1 1 0%` (README §7 rule 14).
+        let flexes_in_stack = match parent {
+            Some((Kind::Stack, axis)) if kind == Kind::Scroll => Some(axis),
+            _ => None,
+        };
         if kind == Kind::Scroll {
             // `.ae-scroll`: 100% × 100%, `min-*: 0`, scrolls on its axis.
             s.size = Size::new(Dimension::Percent(1.0), Dimension::Percent(1.0));
             s.min_size = Size::new(Dimension::Length(0.0), Dimension::Length(0.0));
             s.overflow = Size::new(Overflow::Clip, Overflow::Clip);
+        }
+        match flexes_in_stack {
+            Some(FlexAxis::Row) => s.size.width = Dimension::Auto,
+            Some(FlexAxis::Column) => s.size.height = Dimension::Auto,
+            None => {}
         }
 
         let dim =
@@ -246,9 +257,12 @@ impl Tree {
 
         // Growing items keep CSS `min-*: auto` (the content-based automatic minimum).
         s.flex_grow = ls.flex_grow().max(0.0);
+        if flexes_in_stack.is_some() && ls.flex_grow() == 0.0 {
+            s.flex_grow = 1.0;
+        }
         s.flex_shrink = if ls.has_flex_shrink() && ls.flex_shrink() >= 0.0 {
             ls.flex_shrink()
-        } else if parent == Some(Kind::Scroll) {
+        } else if matches!(parent, Some((Kind::Scroll, _))) {
             // `:where(.ae-scroll.ae-col, .ae-scroll.ae-row) > * { flex-shrink: 0 }` (P6).
             0.0
         } else {
@@ -332,14 +346,21 @@ impl Tree {
         }
 
         let index = self.nodes.len();
+        let axis = s.flex_direction;
+        // Rule 9a: the screen lays out every `fixed` node, in tree order.
+        if s.position == Position::Fixed {
+            self.nodes[0].children.push(index);
+        }
         self.nodes.push(TreeNode {
             id: node.id().to_str().unwrap_or("").to_string(),
             style: s,
             children: vec![],
         });
         for child in node.children() {
-            let c = self.add(child, direction, Some(kind));
-            self.nodes[index].children.push(c);
+            let c = self.add(child, direction, Some((kind, axis)));
+            if self.nodes[c].style.position != Position::Fixed {
+                self.nodes[index].children.push(c);
+            }
         }
         index
     }

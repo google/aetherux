@@ -1498,18 +1498,21 @@ fun AetherHost(
                       LocalBoundsRoot provides frameBoundsRoot,
                       LocalBoundsAncestorOffset provides null,
                     ) {
-                      RenderComposeNodeSingle(
-                        node = rootNode,
-                        viewportState = viewportState,
-                        stateStore = stateStore,
-                        layoutCache = layoutCache,
-                        // The page canvas, like the web `color_scheme` layer on <body>: a layout
-                        // without its own background shows the scheme's, not the host surface.
-                        modifier =
-                          Modifier.background(Theme.colorScheme.background)
-                            .then(frameBoundsRoot.modifier),
-                        navigationListener = navigationListener,
-                      )
+                      // The page canvas, like the web `color_scheme` layer on <body>: a layout
+                      // without its own background shows the scheme's, not the host surface.
+                      val canvas =
+                        Modifier.background(Theme.colorScheme.background)
+                          .then(frameBoundsRoot.modifier)
+                      WithFixedFrame(rootNode, frameVp, viewportState, canvas) { screenModifier ->
+                        RenderComposeNodeSingle(
+                          node = rootNode,
+                          viewportState = viewportState,
+                          stateStore = stateStore,
+                          layoutCache = layoutCache,
+                          modifier = screenModifier,
+                          navigationListener = navigationListener,
+                        )
+                      }
                     }
                   }
                 }

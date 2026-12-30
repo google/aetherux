@@ -784,7 +784,7 @@ class FlexLayoutBoundsTest {
     // Tier B floors are against the themed Web reference (app tokens and global stylesheet
     // applied, conformance/flex_layout_conformance_test.rs).
     assertThat(run.tierAPassed).isEqualTo(76)
-    assertThat(run.tierAMatched1dp).isEqualTo(315)
+    assertThat(run.tierAMatched1dp).isEqualTo(337)
     // Measured against the corpus regenerated with every node's id kept and no desktop
     // scrollbar gutter (flex_layout_conformance_test.rs); the routes now carry 16 fewer
     // structural containers than when these floors were first set (Lesson 16's editor
@@ -864,7 +864,7 @@ class FlexLayoutBoundsTest {
     )
     val fixed = allowlist.filter { it !in diverged }.sorted()
     assertThat(fast.tierAPassed).isEqualTo(76)
-    assertThat(fast.tierAMatched1dp).isEqualTo(315)
+    assertThat(fast.tierAMatched1dp).isEqualTo(337)
     // Lazy lists only compose what is on screen (the first 640dp), so the fast path captures
     // fewer route nodes than the eager standard tree. Floors measured when the mode was added.
     assertThat(fast.structCaptured).isAtLeast(FAST_STRUCT_CAPTURED_FLOOR)

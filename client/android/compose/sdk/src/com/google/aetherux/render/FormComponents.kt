@@ -85,6 +85,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -2228,6 +2229,53 @@ internal fun buttonContentTextStyle(
       lineHeightStyle = outer.lineHeightStyle,
     )
 
+/** Whether the button's style makes its children flex items (`display: flex` or a direction). */
+private fun UpbNode.isFlexButton(vp: Long): Boolean {
+  if (type(vp) == 0 || !isValid) return false
+  val display = CssKeywords.of(CssKeywords.CSS_DISPLAY, layoutStyleDisplay(vp))
+  return display == "flex" || display == "inline-flex" || directionStr(vp) != null
+}
+
+/**
+ * The flex layout of a button's children: centered on both axes and 8dp apart unless the button's
+ * style says otherwise, as web's `button` rule (client/web/runtime/src/aether-components.web.css).
+ */
+@Composable
+private fun rememberButtonFlexPolicy(
+  node: UpbNode,
+  vp: Long,
+  viewportState: AetherHostState,
+  isRow: Boolean,
+): FlexMeasurePolicy {
+  val spacing = node.gapDp(vp, viewportState) ?: 8.dp
+  val rowSpacing = node.rowGapDp(vp, viewportState)
+  val columnSpacing = node.columnGapDp(vp, viewportState)
+  val justifyContent = node.justifyContentStr(vp) ?: "center"
+  val alignItems = node.alignItemsStr(vp) ?: "center"
+  val isReverse = node.flexReverseVal(vp)
+  return remember(
+    isRow,
+    spacing,
+    rowSpacing,
+    columnSpacing,
+    justifyContent,
+    alignItems,
+    isReverse,
+  ) {
+    FlexMeasurePolicy(
+      isHorizontal = isRow,
+      isWrapped = false,
+      spacing = spacing,
+      rowSpacing = rowSpacing,
+      columnSpacing = columnSpacing,
+      gapFraction = null,
+      justifyContent = justifyContent,
+      alignItems = alignItems,
+      isReverse = isReverse,
+    )
+  }
+}
+
 @Composable
 @NonRestartableComposable
 internal fun RenderButtonNode(
@@ -2477,7 +2525,17 @@ internal fun RenderButtonNode(
   // `ButtonDefaults`' disabled container, in the theme's `onSurface` (the flat painter's too).
   val disabledContainerColor = aetherColorScheme.onSurface.copy(alpha = 0.12f)
   val propagateChildTextColor = hasExplicitVariant || typedFg != null
-  val content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+  // Web's `button` is a centered flex row; an authored `display: flex` / `flex-direction` makes its
+  // children flex items with the button's own direction, gap and alignment.
+  val laysOutFlex = childCount > 0 && node.isFlexButton(vp)
+  val isRow = laysOutFlex && node.directionStr(vp) != "vertical"
+  fun childModifier(child: UpbNode): Modifier =
+    if (laysOutFlex) {
+      buildStackChildFlexModifier(child, vp, child.renderFlags(vp), isRow, lean, viewportState)
+    } else {
+      Modifier
+    }
+  val content: @Composable () -> Unit = {
     if (childCount > 0) {
       if (propagateChildTextColor) {
         val buttonInteractionColor = InteractionTextColor(node.id(vp), resolvedContentColor)
@@ -2491,7 +2549,7 @@ internal fun RenderButtonNode(
               node = child,
               viewportState = viewportState,
               stateStore = stateStore,
-              modifier = Modifier,
+              modifier = childModifier(child),
               parentHandle = node.handle,
               layoutCache = layoutCache,
               navigationListener = navigationListener,
@@ -2506,7 +2564,7 @@ internal fun RenderButtonNode(
                 node = child,
                 viewportState = viewportState,
                 stateStore = stateStore,
-                modifier = Modifier,
+                modifier = childModifier(child),
                 parentHandle = node.handle,
                 layoutCache = layoutCache,
                 navigationListener = navigationListener,
@@ -2520,7 +2578,7 @@ internal fun RenderButtonNode(
               node = child,
               viewportState = viewportState,
               stateStore = stateStore,
-              modifier = Modifier,
+              modifier = childModifier(child),
               parentHandle = node.handle,
               layoutCache = layoutCache,
               navigationListener = navigationListener,
@@ -2534,7 +2592,7 @@ internal fun RenderButtonNode(
             node = child,
             viewportState = viewportState,
             stateStore = stateStore,
-            modifier = Modifier,
+            modifier = childModifier(child),
             parentHandle = node.handle,
             layoutCache = layoutCache,
             navigationListener = navigationListener,
@@ -2718,12 +2776,22 @@ internal fun RenderButtonNode(
             androidx.compose.material3.MaterialTheme.typography.labelLarge,
           ),
       ) {
-        Row(
-          modifier = rowMinSizeModifier.padding(contentPadding),
-          horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-          verticalAlignment = Alignment.CenterVertically,
-          content = content,
-        )
+        val contentModifier = rowMinSizeModifier.padding(contentPadding)
+        if (laysOutFlex) {
+          Layout(
+            content = content,
+            modifier = contentModifier,
+            measurePolicy = rememberButtonFlexPolicy(node, vp, viewportState, isRow),
+          )
+        } else {
+          Row(
+            modifier = contentModifier,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            content()
+          }
+        }
       }
     }
   }

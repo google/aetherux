@@ -643,7 +643,9 @@ internal fun UpbNode.flexContainingBlock(
   if ((renderFlags and (RENDER_FLAG_STYLE_PADDING or RENDER_FLAG_STYLE_MARGIN)) == 0L) return null
   if (modifier === Modifier || !hasPercentageEdge(vp)) return null
   return modifier.foldIn<ContainingBlock?>(null) { acc, element ->
-    acc ?: (element as? FlexItemElement)?.data?.containingBlock
+    acc
+      ?: (element as? FlexItemElement)?.data?.containingBlock
+      ?: (element as? OutOfFlowElement)?.data?.containingBlock
   }
 }
 
@@ -1081,6 +1083,61 @@ fun UpbNode.insetEndDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   else if (hasLayoutStyleInsetEndTokenKey(vp))
     resolveTokenKeyToDp(layoutStyleInsetEndTokenKey(vp), viewportState)
   else null
+
+/** Whether the node is `position: absolute` or `fixed`. */
+internal fun UpbNode.isOutOfFlow(vp: Long, renderFlags: Long): Boolean =
+  (renderFlags and RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT) != 0L &&
+    positionVal(vp).let { it == 2 || it == 3 }
+
+/** The insets of a `position: absolute` / `fixed` node, percentages included. */
+internal fun UpbNode.absoluteInsets(
+  vp: Long,
+  viewportState: AetherHostState,
+  renderFlags: Long,
+  fixed: Boolean,
+): AbsoluteInsets {
+  val direction =
+    if ((renderFlags and RENDER_FLAG_HAS_SEMANTICS_EXTRAS) != 0L) layoutDirectionVal(vp) else null
+  val screen = viewportState.fixedFrame
+  if ((renderFlags and RENDER_FLAG_STYLE_INSET) == 0L) {
+    return AbsoluteInsets(fixed = fixed, screen = screen, direction = direction)
+  }
+  fun edge(dp: Dp?, hasPercentage: Boolean, percentage: () -> Float): TypedEdge? =
+    when {
+      dp != null -> TypedEdge.ofDp(dp.value)
+      hasPercentage -> TypedEdge(fraction = percentage())
+      else -> null
+    }
+  return AbsoluteInsets(
+    left =
+      edge(insetLeftDp(vp, viewportState), hasLayoutStyleInsetLeftPercentage(vp)) {
+        layoutStyleInsetLeftPercentage(vp)
+      },
+    top =
+      edge(insetTopDp(vp, viewportState), hasLayoutStyleInsetTopPercentage(vp)) {
+        layoutStyleInsetTopPercentage(vp)
+      },
+    right =
+      edge(insetRightDp(vp, viewportState), hasLayoutStyleInsetRightPercentage(vp)) {
+        layoutStyleInsetRightPercentage(vp)
+      },
+    bottom =
+      edge(insetBottomDp(vp, viewportState), hasLayoutStyleInsetBottomPercentage(vp)) {
+        layoutStyleInsetBottomPercentage(vp)
+      },
+    start =
+      edge(insetStartDp(vp, viewportState), hasLayoutStyleInsetStartPercentage(vp)) {
+        layoutStyleInsetStartPercentage(vp)
+      },
+    end =
+      edge(insetEndDp(vp, viewportState), hasLayoutStyleInsetEndPercentage(vp)) {
+        layoutStyleInsetEndPercentage(vp)
+      },
+    fixed = fixed,
+    screen = screen,
+    direction = direction,
+  )
+}
 
 /**
  * Resolves the physical left inset for [layoutDirection]. Logical `inset_start` (in LTR) or
