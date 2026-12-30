@@ -25,6 +25,11 @@ tagging.
 
 ## [Unreleased]
 
+### Changed
+
+*   `aether fit` scores each candidate about twice as fast, with the same
+    scores.
+
 ### Fixed
 
 *   Styles that worked on mobile web but not on Android and iOS now lay out the
@@ -314,9 +319,6 @@ tagging.
     keeps its duration with an overshooting ease-out.
 
 ## [0.1.0] - 2026-12-05
-
-*   `aether fit` scores each candidate about twice as fast, with the same
-    scores.
 
 ### Added
 
