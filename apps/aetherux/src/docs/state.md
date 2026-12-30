@@ -42,8 +42,8 @@ seeds `state.data` at compile time; missing or malformed JSON fails with
 | Purpose | Compose (`.kt`) | SwiftUI (`.swift`) | JSX (`.tsx`) | Flutter (`.dart`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Screen state** | `remember { mutableStateOf(...) }` | `@State` | `useState(init)` | `State<T>` fields + `setState` |
-| **Session state** | `rememberSessionState(key, init)` | `@SceneStorage(key)` | `useSession(init)` | `@SessionState` |
-| **Persistent storage** | `rememberStorageState(key, init)` | `@AppStorage(key)` | `useStorage(init)` | `@PersistentState` |
+| **Session state** | `rememberSessionState(key, init)` | `@SceneStorage(key)` | `useSession(init)` / `useSession(key, init)` | `@SessionState` |
+| **Persistent storage** | `rememberStorageState(key, init)` | `@AppStorage(key)` | `useStorage(init)` / `useStorage(key, init)` | `@PersistentState` |
 | **Cached HTTP query** | `rememberQuery(id, url)` | `@AetherQuery(id, url:)` | `useQuery(id, url, opts?)` | `@QueryResource` |
 | **Normalized entity** | `rememberEntity(type, id)` | `@AetherEntity(type, id:)` | `useEntity(type, id)` | `@EntityResource` |
 | **Entity collection** | `rememberEntitySet(id, opts)` | `@AetherEntitySet(id, ...)` | `useEntitySet(id, opts)` | `@EntitySetResource` |
@@ -63,6 +63,20 @@ Compiler constraints on state declarations:
     (`Each`). Declaring `useState` inside a repeated child component shares one
     state slot across every row (`AE1090`); store per-item state on the list
     record, in a map keyed by item ID, or via `useEntity`.
+*   **Custom hook and component state scoping (`AE1111`, `AE1112`)**: Aether
+    inlines custom hooks (`use*`) and child components statically at compile
+    time. `useState` declared inside a custom hook or child component is scoped
+    per call site (`<Name>_N__<var>`) so multiple instances stay independent;
+    use the hook's returned state and setter bindings instead of literal
+    `Aether.read("var")` / `Aether.write("var", ...)` calls (`AE1112`).
+    `useStorage` and `useSession` always stay global (`storage.<key>`,
+    `session.<key>`) with no instance prefix so persisted settings survive
+    refactoring; pass an explicit flat identifier key
+    (`useStorage("density", "cozy")`, `useSession("tab", "inbox")`, validated
+    by `AE1111`) when sharing or parameterizing a storage hook. JavaScript-tier
+    handlers inside custom hooks hoist once per hook instance into the route's
+    script module rather than duplicating at every call site, while pure typed
+    handlers stay zero-JS.
 *   **Typed bindings (`AE1042`–`AE1044`, `AE1058`)**: Multi-select choice lists
     must bind to array state rather than scalar strings (`AE1042`, `AE1043`).
     Unsupported binding expressions or list filters emit `AE1058` or `AE1044`.

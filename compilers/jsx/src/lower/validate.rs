@@ -2432,6 +2432,7 @@ impl<'a> Lowerer<'a> {
             })
             .collect();
         self.report_unreachable_jsx_identifiers(&found);
+        self.audit_unscoped_instance_state_keys(program, &unrendered);
     }
 
     /// [`Self::audit_jsx_expression_identifiers`] for the components of

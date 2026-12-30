@@ -43,8 +43,8 @@ JSON المفقود أو المشوه إلى فشل البناء بالرمز `A
 | الغرض | Compose (`.kt`) | SwiftUI (`.swift`) | JSX (`.tsx`) | Flutter (`.dart`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **حالة الشاشة** | `remember { mutableStateOf(...) }` | `@State` | `useState(init)` | حقول `State<T>` + `setState` |
-| **حالة الجلسة** | `rememberSessionState(key, init)` | `@SceneStorage(key)` | `useSession(init)` | `@SessionState` |
-| **التخزين الدائم** | `rememberStorageState(key, init)` | `@AppStorage(key)` | `useStorage(init)` | `@PersistentState` |
+| **حالة الجلسة** | `rememberSessionState(key, init)` | `@SceneStorage(key)` | `useSession(init)` / `useSession(key, init)` | `@SessionState` |
+| **التخزين الدائم** | `rememberStorageState(key, init)` | `@AppStorage(key)` | `useStorage(init)` / `useStorage(key, init)` | `@PersistentState` |
 | **استعلام HTTP مخزّن مؤقتاً** | `rememberQuery(id, url)` | `@AetherQuery(id, url:)` | `useQuery(id, url, opts?)` | `@QueryResource` |
 | **كيان مُطبَّع** | `rememberEntity(type, id)` | `@AetherEntity(type, id:)` | `useEntity(type, id)` | `@EntityResource` |
 | **مجموعة كيانات** | `rememberEntitySet(id, opts)` | `@AetherEntitySet(id, ...)` | `useEntitySet(id, opts)` | `@EntitySetResource` |
@@ -65,6 +65,16 @@ JSON المفقود أو المشوه إلى فشل البناء بالرمز `A
     خانة حالة واحدة عبر كل صف (`AE1090`)؛ خزِّن الحالة الخاصة بكل عنصر في
     سجل القائمة نفسه، أو في خريطة مفهرسة بمعرّف العنصر، أو عبر
     `useEntity`.
+*   **نطاق الحالة في الخطافات المخصصة والمكونات (`AE1111`، `AE1112`)**:
+    يدمج Aether الخطافات المخصصة (`use*`) والمكونات الفرعية بشكل ثابت وقت
+    التصريف. يُخصَّص `useState` داخل خطاف مخصص أو مكون فرعي لكل موضع استدعاء
+    (`<Name>_N__<var>`) لعزل النسخ عن بعضها؛ استخدم القيمة ودالة التحديث
+    المُعادَتين من الخطاف بدلاً من `Aether.read("var")` / `Aether.write("var", ...)`
+    (`AE1112`). أما `useStorage` و`useSession` فتظلان عالميتين دائماً
+    (`storage.<key>`، `session.<key>`) دون بادئة نسخة، وتدعمان مفتاحاً صريحاً
+    مسطحاً (`useStorage("density", "cozy")`, يتحقق منه `AE1111`). كما تُرفع
+    دوال JS داخل الخطافات المخصصة مرة واحدة لكل نسخة خطاف في وحدة السكربت
+    بدلاً من تكرارها في كل موضع استدعاء.
 *   **الارتباطات ذات الأنواع المحددة (`AE1042`-`AE1044`، `AE1058`)**: يجب
     أن ترتبط قوائم الاختيار المتعدد بحالة من نوع مصفوفة بدلاً من السلاسل
     النصية المفردة (`AE1042`، `AE1043`). تُصدر تعبيرات الربط أو مرشحات

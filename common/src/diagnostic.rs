@@ -392,6 +392,10 @@ diagnostic_codes! {
     // The explicit key passed to two-argument `useStorage(key, init)` or
     // `useSession(key, init)` is not a statically foldable flat identifier key.
     InvalidStorageKey => "AE1111", "Invalid Storage or Session Key", "state";
+    // A script calls `Aether.read("x")` or `Aether.write("x", ...)` with a bare
+    // literal key `"x"` that does not exist at screen scope, while one or more
+    // instance-scoped state keys (`<HookOrComponent>_N__x`) exist. A warning.
+    UnscopedInstanceStateKey => "AE1112", "Unscoped Instance State Key", "state";
 
     // 2xxx: scripting, actions, helpers and the Kotlin FIR compiler.
     KotlinCompilerError => "AE2001", "Kotlin Compiler Error", "android";

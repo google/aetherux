@@ -457,3 +457,130 @@ fn invalid_explicit_use_storage_and_use_session_keys_emit_ae1111() {
         );
     }
 }
+
+#[test]
+fn unscoped_instance_state_key_warns_for_bare_aether_read_and_write() {
+    let tsx = r#"
+        function useCompose() {
+            const [composeTo, setComposeTo] = useState("");
+            return { composeTo, setComposeTo };
+        }
+        export default function App() {
+            const { composeTo, setComposeTo } = useCompose();
+            const [topLevel, setTopLevel] = useState("ok");
+            const [saved, setSaved] = useStorage("saved_draft", "");
+            const badScript = () => {
+                while (false) {}
+                const cur = Aether.read("composeTo");
+                Aether.write("composeTo", cur || "a@b.com");
+                // Valid reads/writes must not trigger AE1112:
+                const top = Aether.read("topLevel");
+                const persisted = Aether.read("storage.saved_draft");
+                const sysTheme = Aether.read("sys.theme");
+                const explicit = Aether.read("useCompose_0__composeTo");
+                setTopLevel(top || persisted || sysTheme || explicit || "");
+                setSaved("x");
+            };
+            return (
+                <VStack id="root">
+                    <Text id="t1">{composeTo}</Text>
+                    <Text id="t2">{topLevel}</Text>
+                    <Text id="t3">{saved}</Text>
+                    <Button id="b1" onClick={badScript}>Inspect</Button>
+                    <Button id="b2" onClick={() => setComposeTo("direct@example.com")}>Direct</Button>
+                </VStack>
+            );
+        }
+    "#;
+    let mut sink = DiagnosticSink::new();
+    let pb = compile_tsx_with_sink(tsx, Path::new("unscoped_key.tsx"), &mut sink)
+        .unwrap_or_else(|_| panic!("{}", sink.to_text()));
+    assert!(!pb.is_empty());
+    let ae1112: Vec<_> = sink.diagnostics().iter().filter(|d| d.code == "AE1112").collect();
+    assert_eq!(ae1112.len(), 2, "expected 2 AE1112 warnings, got:\n{}", sink.to_text());
+    assert!(ae1112.iter().all(|d| d.severity == DiagnosticSeverity::Warning));
+    assert!(ae1112.iter().all(|d| d.message.contains("useCompose_0__composeTo")));
+}
+
+#[test]
+fn unscoped_instance_state_key_silent_when_top_level_key_or_normal_setters_used() {
+    let tsx = r#"
+        function usePanel() {
+            const [open, setOpen] = useState(false);
+            return { open, setOpen };
+        }
+        export default function App() {
+            const [open, setTopOpen] = useState(false);
+            const panel = usePanel();
+            const inspect = () => {
+                while (false) {}
+                Aether.write("open", !Aether.read("open"));
+            };
+            return (
+                <VStack id="root">
+                    <Text id="t1">{open ? "1" : "0"}</Text>
+                    <Text id="t2">{panel.open ? "1" : "0"}</Text>
+                    <Button id="b1" onClick={inspect}>Toggle Top</Button>
+                    <Button id="b2" onClick={() => { setTopOpen(true); panel.setOpen(true); }}>Both</Button>
+                </VStack>
+            );
+        }
+    "#;
+    let mut sink = DiagnosticSink::new();
+    let _ = compile_tsx_with_sink(tsx, Path::new("scoped_ok.tsx"), &mut sink)
+        .unwrap_or_else(|_| panic!("{}", sink.to_text()));
+    assert!(
+        !sink.diagnostics().iter().any(|d| d.code == "AE1112"),
+        "unexpected AE1112:\n{}",
+        sink.to_text()
+    );
+}
+
+#[test]
+fn unscoped_instance_state_key_warns_inside_imported_custom_hook() {
+    let hooks_src = r#"
+        export function useImportedCompose() {
+            const [draftBody, setDraftBody] = useState("");
+            const bad = () => {
+                while (false) {}
+                Aether.write("draftBody", "oops");
+            };
+            return { draftBody, setDraftBody, bad };
+        }
+    "#;
+    let page_tsx = r#"
+        import { useImportedCompose } from "./hooks";
+        export default function App() {
+            const { draftBody, bad } = useImportedCompose();
+            return (
+                <VStack id="root">
+                    <Text id="t">{draftBody}</Text>
+                    <Button id="b" onClick={bad}>Run</Button>
+                </VStack>
+            );
+        }
+    "#;
+    let files: HashMap<PathBuf, String> =
+        [(PathBuf::from("/app/hooks.ts"), hooks_src.to_owned())].into_iter().collect();
+    let resolver = MemoryFileResolver::new(files);
+    let opts = CompileOptions {
+        profile: CompilerProfile::Parity,
+        scripting: true,
+        trust: Trust::Trusted,
+        resolve_dir: Some(Path::new("/app")),
+        initial_state: None,
+        component_libraries: &[],
+    };
+    let mut sink = DiagnosticSink::new();
+    let pb = compile(
+        Source::Text { text: page_tsx, path: Path::new("/app/index.tsx") },
+        &resolver,
+        &opts,
+        &mut sink,
+    )
+    .unwrap_or_else(|_| panic!("{}", sink.to_text()));
+    assert!(!pb.is_empty());
+    let ae1112: Vec<_> = sink.diagnostics().iter().filter(|d| d.code == "AE1112").collect();
+    assert_eq!(ae1112.len(), 1, "expected 1 AE1112 warning, got:\n{}", sink.to_text());
+    assert!(ae1112[0].message.contains("useImportedCompose_0__draftBody"), "{}", ae1112[0].message);
+}

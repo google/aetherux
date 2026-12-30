@@ -573,4 +573,192 @@ impl<'a> Lowerer<'a> {
             }),
         );
     }
+
+    /// Emits `AE1112` when a script calls `Aether.read("k")` or
+    /// `Aether.write("k", ...)` with a bare literal key `"k"` that is not a
+    /// top-level screen state key while one or more instance-scoped state keys
+    /// (`<HookOrComponent>_N__k`) exist.
+    pub(super) fn audit_unscoped_instance_state_keys(
+        &mut self,
+        program: &Program<'a>,
+        unrendered_route_spans: &[Span],
+    ) {
+        use oxc_ast_visit::Visit as _;
+
+        let mut scoped_by_leaf: HashMap<String, Vec<String>> = HashMap::new();
+        for full_key in self.state.initial.keys() {
+            if full_key.contains('.') || full_key.starts_with("__ae_") {
+                continue;
+            }
+            let Some((prefix, leaf)) = full_key.rsplit_once("__") else {
+                continue;
+            };
+            if leaf.is_empty() || prefix.is_empty() {
+                continue;
+            }
+            let has_instance_suffix = prefix.rsplit_once('_').is_some_and(|(head, idx)| {
+                !head.is_empty() && !idx.is_empty() && idx.bytes().all(|b| b.is_ascii_digit())
+            });
+            if !has_instance_suffix {
+                continue;
+            }
+            scoped_by_leaf.entry(leaf.to_owned()).or_default().push(full_key.clone());
+        }
+        if scoped_by_leaf.is_empty() {
+            return;
+        }
+        for keys in scoped_by_leaf.values_mut() {
+            keys.sort();
+            keys.dedup();
+        }
+
+        #[derive(Default)]
+        struct StoreLiteralCallCollector {
+            calls: Vec<(&'static str, String, Span)>,
+        }
+        impl<'v> oxc_ast_visit::Visit<'v> for StoreLiteralCallCollector {
+            fn visit_call_expression(&mut self, call: &CallExpression<'v>) {
+                if let Expression::StaticMemberExpression(mem) = call.callee.without_parentheses() {
+                    let method = match mem.property.name.as_str() {
+                        "read" => Some("read"),
+                        "write" => Some("write"),
+                        _ => None,
+                    };
+                    let is_aether = match mem.object.without_parentheses() {
+                        Expression::Identifier(id) => id.name.as_str() == "Aether",
+                        Expression::StaticMemberExpression(parent) => {
+                            parent.property.name.as_str() == "Aether"
+                                && matches!(
+                                    parent.object.without_parentheses(),
+                                    Expression::Identifier(id)
+                                        if matches!(id.name.as_str(), "window" | "globalThis")
+                                )
+                        }
+                        _ => false,
+                    };
+                    if let (Some(method), true) = (method, is_aether) {
+                        if let Some(first_arg) =
+                            call.arguments.first().and_then(|a| a.as_expression())
+                        {
+                            let lit_key = match first_arg.without_parentheses() {
+                                Expression::StringLiteral(s) => Some(s.value.as_str().to_owned()),
+                                Expression::TemplateLiteral(tpl) if tpl.expressions.is_empty() => {
+                                    tpl.quasis.first().map(|q| {
+                                        q.value
+                                            .cooked
+                                            .as_ref()
+                                            .map(|c| c.as_str())
+                                            .unwrap_or(q.value.raw.as_str())
+                                            .to_owned()
+                                    })
+                                }
+                                _ => None,
+                            };
+                            if let Some(key) = lit_key {
+                                self.calls.push((method, key, first_arg.span()));
+                            }
+                        }
+                    }
+                }
+                oxc_ast_visit::walk::walk_call_expression(self, call);
+            }
+        }
+
+        let mut findings: Vec<(ModuleId, &'static str, String, Span)> = Vec::new();
+        let mut route_collector = StoreLiteralCallCollector::default();
+        route_collector.visit_program(program);
+        for (method, key, span) in route_collector.calls {
+            if !unrendered_route_spans.iter().any(|s| span.start >= s.start && span.end <= s.end) {
+                findings.push((ModuleId::ROUTE, method, key, span));
+            }
+        }
+
+        let mut imported_mods: Vec<ModuleId> = Vec::new();
+        for &(m, _) in &self.walk.inlined {
+            if m != ModuleId::ROUTE && !imported_mods.contains(&m) {
+                imported_mods.push(m);
+            }
+        }
+        for &(m, _) in &self.helpers.module_statements {
+            if m != ModuleId::ROUTE && !imported_mods.contains(&m) {
+                imported_mods.push(m);
+            }
+        }
+        for &(m, _) in &self.walk.inlined_custom_hooks {
+            if m != ModuleId::ROUTE && !imported_mods.contains(&m) {
+                imported_mods.push(m);
+            }
+        }
+        for m in imported_mods {
+            let mut mod_collector = StoreLiteralCallCollector::default();
+            for &(im, func) in &self.walk.inlined {
+                if im == m {
+                    mod_collector.visit_function(func, oxc_syntax::scope::ScopeFlags::Function);
+                }
+            }
+            for &(sm, stmt) in &self.helpers.module_statements {
+                if sm == m {
+                    mod_collector.visit_statement(stmt);
+                }
+            }
+            for stmt in &self.graph.modules[m.index()].program.body {
+                if self.walk.inlined_custom_hooks.contains(&(m, stmt.span())) {
+                    mod_collector.visit_statement(stmt);
+                }
+            }
+            for (method, key, span) in mod_collector.calls {
+                findings.push((m, method, key, span));
+            }
+        }
+
+        let mut seen: HashSet<(ModuleId, Span)> = HashSet::new();
+        for (module, method, key, span) in findings {
+            if !seen.insert((module, span)) {
+                continue;
+            }
+            if key.is_empty()
+                || key.contains('.')
+                || key.contains("__")
+                || key.starts_with('_')
+                || self.state.initial.contains_key(&key)
+            {
+                continue;
+            }
+            let Some(matches) = scoped_by_leaf.get(&key) else {
+                continue;
+            };
+            let msg = if matches.len() == 1 {
+                format!(
+                    "`Aether.{method}(\"{key}\")` targets an uninitialized top-level key, while `{}` is instance-scoped state declared inside a custom hook or child component.",
+                    matches[0]
+                )
+            } else {
+                let joined =
+                    matches.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ");
+                format!(
+                    "`Aether.{method}(\"{key}\")` targets an uninitialized top-level key, while instance-scoped state keys ({joined}) exist for `{key}`."
+                )
+            };
+            let prev = self.enter_module(module);
+            let file = self.walk.file_path.to_string_lossy().to_string();
+            let resolved = self.resolve_source_span(
+                span.start as usize,
+                span.end.saturating_sub(span.start) as usize,
+            );
+            let diag = AetherDiagnostic::warning_code(
+                DiagnosticCode::UnscopedInstanceStateKey,
+                msg,
+                file,
+            )
+            .with_explanation(
+                "Aether scopes `useState` declared inside custom hooks and child components per call site (`<Name>_N__<var>`) so multiple instances do not overwrite each other. Reading or writing the bare local name via `Aether.read` / `Aether.write` misses that scoped key.",
+            )
+            .with_suggested_fix(
+                "Use the hook's returned state value and setter directly, lift state that must be addressed by a literal string key to the route root, or use `useStorage(\"key\", init)` / `useSession(\"key\", init)` for shared global keys.",
+            )
+            .with_span(resolved);
+            self.push_diagnostic_once(diag);
+            self.enter_module(prev);
+        }
+    }
 }

@@ -45,8 +45,8 @@ falla con `AE1063`).
 | Propósito | Compose (`.kt`) | SwiftUI (`.swift`) | JSX (`.tsx`) | Flutter (`.dart`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Estado de pantalla** | `remember { mutableStateOf(...) }` | `@State` | `useState(init)` | Campos `State<T>` + `setState` |
-| **Estado de sesión** | `rememberSessionState(key, init)` | `@SceneStorage(key)` | `useSession(init)` | `@SessionState` |
-| **Almacenamiento persistente** | `rememberStorageState(key, init)` | `@AppStorage(key)` | `useStorage(init)` | `@PersistentState` |
+| **Estado de sesión** | `rememberSessionState(key, init)` | `@SceneStorage(key)` | `useSession(init)` / `useSession(key, init)` | `@SessionState` |
+| **Almacenamiento persistente** | `rememberStorageState(key, init)` | `@AppStorage(key)` | `useStorage(init)` / `useStorage(key, init)` | `@PersistentState` |
 | **Consulta HTTP en caché** | `rememberQuery(id, url)` | `@AetherQuery(id, url:)` | `useQuery(id, url, opts?)` | `@QueryResource` |
 | **Entidad normalizada** | `rememberEntity(type, id)` | `@AetherEntity(type, id:)` | `useEntity(type, id)` | `@EntityResource` |
 | **Colección de entidades** | `rememberEntitySet(id, opts)` | `@AetherEntitySet(id, ...)` | `useEntitySet(id, opts)` | `@EntitySetResource` |
@@ -70,6 +70,18 @@ Restricciones del compilador sobre las declaraciones de estado:
     comparte una sola ranura de estado entre todas las filas (`AE1090`);
     almacena el estado por elemento en el registro de la lista, en un mapa
     indexado por ID de elemento o mediante `useEntity`.
+*   **Alcance de estado en hooks personalizados y componentes (`AE1111`, `AE1112`)**:
+    Aether expande los hooks personalizados (`use*`) y componentes secundarios
+    de forma estática en tiempo de compilación. `useState` declarado dentro de
+    un hook personalizado o componente secundario recibe un prefijo por punto
+    de llamada (`<Name>_N__<var>`) para aislar cada instancia; usa los valores
+    y setters devueltos por el hook en lugar de `Aether.read("var")` /
+    `Aether.write("var", ...)` (`AE1112`). `useStorage` y `useSession` siempre
+    permanecen globales (`storage.<key>`, `session.<key>`) sin prefijo de
+    instancia; pasa una clave plana explícita (`useStorage("density", "cozy")`,
+    validada por `AE1111`) para compartir o parametrizar claves persistentes.
+    Los manejadores JS de hooks personalizados se elevan una sola vez por
+    instancia al módulo de script de la ruta.
 *   **Vinculaciones tipadas (`AE1042`–`AE1044`, `AE1058`)**: Las listas de
     opciones de selección múltiple deben vincularse a un estado de arreglo
     en lugar de cadenas escalares (`AE1042`, `AE1043`). Las expresiones de

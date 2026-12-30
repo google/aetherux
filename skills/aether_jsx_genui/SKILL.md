@@ -64,6 +64,14 @@ functional prompt.
         `.map(...)` / `.filter(...)` so every tap in the verification script
         immediately updates the rendered UI. Only mount effects
         (`useEffect(fn, [])`) are supported (`AE2107`).
+    -   Inside custom hooks (`use*`) and subcomponents, `useState` is scoped
+        per call site (`<Name>_N__<var>`) so multiple instances stay
+        independent—use the returned getter/setter rather than literal
+        `Aether.read("var")` / `Aether.write("var", ...)` (`AE1112`).
+        `useStorage` and `useSession` stay global (`storage.<key>`,
+        `session.<key>`) without instance prefixes and accept an optional
+        explicit flat key (`useStorage("key", init)`, `useSession("key", init)`,
+        validated by `AE1111`).
 3.  **JSX Placement & Subcomponents (`AE1047` / `AE1058`)**:
     -   Local `const` JSX bindings (`const header = <div>...</div>;`), static
         JSX lookup maps/arrays (`const VIEWS = { a: <PaneA />, b: <PaneB /> };`

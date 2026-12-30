@@ -44,8 +44,8 @@ Aether は Common Expression Language（CEL）の AST と宣言的な
 | 用途 | Compose (`.kt`) | SwiftUI (`.swift`) | JSX (`.tsx`) | Flutter (`.dart`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **画面状態** | `remember { mutableStateOf(...) }` | `@State` | `useState(init)` | `State<T>` フィールド + `setState` |
-| **セッション状態** | `rememberSessionState(key, init)` | `@SceneStorage(key)` | `useSession(init)` | `@SessionState` |
-| **永続ストレージ** | `rememberStorageState(key, init)` | `@AppStorage(key)` | `useStorage(init)` | `@PersistentState` |
+| **セッション状態** | `rememberSessionState(key, init)` | `@SceneStorage(key)` | `useSession(init)` / `useSession(key, init)` | `@SessionState` |
+| **永続ストレージ** | `rememberStorageState(key, init)` | `@AppStorage(key)` | `useStorage(init)` / `useStorage(key, init)` | `@PersistentState` |
 | **キャッシュ付き HTTP クエリ** | `rememberQuery(id, url)` | `@AetherQuery(id, url:)` | `useQuery(id, url, opts?)` | `@QueryResource` |
 | **正規化エンティティ** | `rememberEntity(type, id)` | `@AetherEntity(type, id:)` | `useEntity(type, id)` | `@EntityResource` |
 | **エンティティコレクション** | `rememberEntitySet(id, opts)` | `@AetherEntitySet(id, ...)` | `useEntitySet(id, opts)` | `@EntitySetResource` |
@@ -67,6 +67,16 @@ Aether は Common Expression Language（CEL）の AST と宣言的な
     （`AE1090`）。アイテム単位の状態は、リストレコード上、アイテム
     ID をキーとするマップ内、または `useEntity` 経由で保持して
     ください。
+*   **カスタムフックとコンポーネントの状態スコープ（`AE1111`、`AE1112`）**:
+    Aether はカスタムフック（`use*`）と子コンポーネントをコンパイル時に静的に
+    インライン展開します。カスタムフックや子コンポーネント内の `useState` は
+    呼び出し箇所ごとにスコープされるため（`<Name>_N__<var>`）、リテラルキーの
+    `Aether.read("var")` / `Aether.write("var", ...)` ではなくフックが返す値と
+    セッターを使用してください（`AE1112`）。一方、`useStorage` と `useSession`
+    はインスタンス接頭辞なしで常にグローバル（`storage.<key>`、`session.<key>`）
+    に保持され、明示的なフラットキー（`useStorage("density", "cozy")`、`AE1111`
+    で検証）も指定できます。カスタムフック内の JS ハンドラは呼び出し箇所ごとに
+    複製されず、フックインスタンスごとに 1 度だけスクリプトモジュールへ巻き上げられます。
 *   **型付きバインディング（`AE1042`–`AE1044`、`AE1058`）**:
     複数選択の選択肢リストは、スカラー文字列ではなく配列の状態に
     バインドする必要があります（`AE1042`、`AE1043`）。未サポートの

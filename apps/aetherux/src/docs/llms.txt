@@ -95,9 +95,9 @@
 ## 3. Data, State, Host Embedding & Agent Tools
 
 - **Local, Session & Persistent State**:
-  - `const [count, setCount] = useState(0);`
-  - `const [draft, setDraft] = useSession("");` (`session.draft`)
-  - `const [saved, setSaved] = useStorage("");` (`storage.saved`)
+  - `const [count, setCount] = useState(0);` (scoped per call site as `<Name>_N__<var>` inside custom hooks/subcomponents; use the returned getter/setter instead of literal `Aether.read("var")`, `AE1112`)
+  - `const [draft, setDraft] = useSession("");` / `useSession("draft", "")` (`session.draft`; stays global inside custom hooks, explicit flat key validated by `AE1111`)
+  - `const [saved, setSaved] = useStorage("");` / `useStorage("saved", "")` (`storage.saved`; stays global inside custom hooks, explicit flat key validated by `AE1111`)
 - **Offline Mock Data & Server Queries**:
   - Place a sidecar `<route>.mock.json` next to `<route>.kt|.swift|.tsx|.dart` to seed offline state or mock query payloads.
   - `const [items, { loading, error, refetch }] = useQuery("flights", "/api/flights");`
