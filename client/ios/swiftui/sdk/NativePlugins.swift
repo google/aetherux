@@ -1060,7 +1060,7 @@ public func dispatchNativePluginCall(
       titleCallback = nil
     }
     let isTitleAllowedNow: (@Sendable () -> Bool)? = allowTitle
-      ? { [weak store] in
+      ? { @Sendable [weak store] in
         guard let store else { return false }
         return RouteTrustRegistry.shared.trust(for: store).isTrusted
           && !McpAppGuestRegistry.shared.isGuest(store)
