@@ -389,6 +389,9 @@ diagnostic_codes! {
     // `allow-popups-to-escape-sandbox`, `allow-storage-access-by-user-activation`)
     // or `allow-same-origin` on an untrusted route.
     UnsafeSandboxToken => "AE1110", "Unsafe Sandbox Token", "web";
+    // The explicit key passed to two-argument `useStorage(key, init)` or
+    // `useSession(key, init)` is not a statically foldable flat identifier key.
+    InvalidStorageKey => "AE1111", "Invalid Storage or Session Key", "state";
 
     // 2xxx: scripting, actions, helpers and the Kotlin FIR compiler.
     KotlinCompilerError => "AE2001", "Kotlin Compiler Error", "android";

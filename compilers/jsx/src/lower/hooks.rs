@@ -142,6 +142,17 @@ fn unreserved_state_key(key: String) -> String {
     }
 }
 
+/// Whether `key` is a valid flat identifier segment for `storage.<key>` /
+/// `session.<key>` (`[A-Za-z_$][A-Za-z0-9_$]*`, no `.` or `-`).
+fn is_valid_flat_store_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == '_' || first == '$')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+}
+
 /// The store a `useState`-family value lives in, by hook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StateStore {
@@ -237,6 +248,9 @@ pub(crate) struct StateDecl<'a> {
     pub(crate) setter: Option<HookName<'a>>,
     /// `useActionState`'s third: the pending flag.
     pub(crate) pending: Option<HookName<'a>>,
+    /// Optional explicit key from two-argument `useStorage(key, initial)` or
+    /// `useSession(key, initial)`.
+    pub(crate) explicit_key: Option<&'a Expression<'a>>,
     /// The initial value as written, from the argument the store keeps it
     /// in.
     pub(crate) initial: Option<&'a Expression<'a>>,
@@ -462,6 +476,14 @@ pub(crate) fn parse_hook<'a>(
     Some(match hook {
         "useState" | "useSession" | "useStorage" | "useOptimistic" | "useActionState" => {
             let store = StateStore::of(hook)?;
+            let (explicit_key, initial) =
+                if matches!(store, StateStore::Session | StateStore::Storage)
+                    && call.arguments.len() >= 2
+                {
+                    (expr_arg(call, 0), expr_arg(call, 1))
+                } else {
+                    (None, expr_arg(call, store.initial_arg()))
+                };
             HookDecl::State(StateDecl {
                 store,
                 value: at(&[PathSeg::Index(0)]),
@@ -471,7 +493,8 @@ pub(crate) fn parse_hook<'a>(
                 } else {
                     None
                 },
-                initial: expr_arg(call, store.initial_arg()),
+                explicit_key,
+                initial,
                 span: call.span,
             })
         }
@@ -1799,8 +1822,88 @@ impl<'a> Lowerer<'a> {
         self.state.scroll_links.push((target, kind, key));
     }
 
+    fn resolve_explicit_store_key(
+        &mut self,
+        store: StateStore,
+        key_expr: &'a Expression<'a>,
+    ) -> Option<String> {
+        let hook = if store == StateStore::Storage { "useStorage" } else { "useSession" };
+        let prefix = store.prefix();
+        let raw_opt = match self.initial_state_json(key_expr) {
+            Some(serde_json::Value::String(s)) => Some(s),
+            Some(_) => None,
+            None => {
+                if matches!(
+                    key_expr.without_parentheses(),
+                    Expression::TemplateLiteral(_) | Expression::BinaryExpression(_)
+                ) {
+                    self.extract_static_expr_value(key_expr).map(Cow::into_owned)
+                } else {
+                    None
+                }
+            }
+        };
+        let Some(raw) = raw_opt else {
+            self.report_invalid_storage_key(
+                hook,
+                key_expr.span(),
+                format!(
+                    "The explicit key passed to `{hook}(key, initialValue)` must be a compile-time string literal, module constant, or literal hook/component argument."
+                ),
+                format!(
+                    "Pass a static flat key string, e.g. `{hook}(\"my_key\", initialValue)`."
+                ),
+            );
+            return None;
+        };
+        let clean = raw.strip_prefix(prefix).unwrap_or(&raw);
+        if is_valid_flat_store_key(clean) {
+            return Some(format!("{prefix}{clean}"));
+        }
+        let suggested: String = clean
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '$' { c } else { '_' })
+            .collect();
+        let suggested = if suggested.is_empty()
+            || suggested.chars().next().is_some_and(|c| c.is_ascii_digit())
+        {
+            format!("key_{suggested}")
+        } else {
+            suggested
+        };
+        self.report_invalid_storage_key(
+            hook,
+            key_expr.span(),
+            format!(
+                "`{hook}({raw:?}, ...)` uses an invalid storage key: `{clean}` must be a single flat identifier (`[A-Za-z_$][A-Za-z0-9_$]*`, no `.` or `-`)."
+            ),
+            format!("Use a flat identifier key such as `{hook}(\"{suggested}\", ...)`."),
+        );
+        None
+    }
+
+    fn report_invalid_storage_key(
+        &mut self,
+        hook: &str,
+        span: Span,
+        message: String,
+        suggested_fix: String,
+    ) {
+        let file = self.walk.file_path.to_string_lossy().to_string();
+        let diag = AetherDiagnostic::error_code(DiagnosticCode::InvalidStorageKey, message, file)
+            .with_explanation(format!(
+                "`{hook}` stores values at `<scope>.<key>` where every client (CEL, Web SSR, SQLite, localStorage) reads `<key>` as a single flat identifier segment."
+            ))
+            .with_suggested_fix(suggested_fix)
+            .with_span(self.resolve_source_span(
+                span.start as usize,
+                span.end.saturating_sub(span.start) as usize,
+            ));
+        self.sink.push(diag);
+    }
+
     fn record_state(&mut self, decl: StateDecl<'a>) {
-        let StateDecl { store, value, setter, pending, initial, span } = decl;
+        let StateDecl { store, value, setter, pending, explicit_key, initial, span } = decl;
         let prefix = store.prefix();
         let instance = match store {
             StateStore::Session | StateStore::Storage => None,
@@ -1808,7 +1911,10 @@ impl<'a> Lowerer<'a> {
                 self.walk.instances.last().cloned()
             }
         };
-        let scoped = instance.is_some();
+        let resolved_explicit_key =
+            explicit_key.and_then(|key_expr| self.resolve_explicit_store_key(store, key_expr));
+        let scoped = instance.is_some()
+            || (resolved_explicit_key.is_some() && !self.walk.instances.is_empty());
         if store == StateStore::State {
             if let Some(sys_key) = initial.and_then(viewport_state_initializer_key) {
                 if let Some(value) = value {
@@ -1829,24 +1935,32 @@ impl<'a> Lowerer<'a> {
             }
         }
         let var_label = value.as_ref().map_or("state", |v| v.name);
-        let key = match value {
-            Some(value) => {
-                let name = format!("{prefix}{}", value.name);
-                let full_key = match &instance {
-                    Some(path) => instance_key(path, &name),
-                    None => unreserved_state_key(name),
-                };
+        let key = if let Some(full_key) = resolved_explicit_key {
+            if let Some(value) = value {
                 let binding = Binding::StateValue { key: full_key.clone() };
                 self.classify_state(value.symbol, binding, scoped);
-                full_key
             }
-            None => {
-                let id = self.state.anonymous;
-                self.state.anonymous += 1;
-                let name = format!("{prefix}_ae_state_{id}");
-                match &instance {
-                    Some(path) => instance_key(path, &name),
-                    None => name,
+            full_key
+        } else {
+            match value {
+                Some(value) => {
+                    let name = format!("{prefix}{}", value.name);
+                    let full_key = match &instance {
+                        Some(path) => instance_key(path, &name),
+                        None => unreserved_state_key(name),
+                    };
+                    let binding = Binding::StateValue { key: full_key.clone() };
+                    self.classify_state(value.symbol, binding, scoped);
+                    full_key
+                }
+                None => {
+                    let id = self.state.anonymous;
+                    self.state.anonymous += 1;
+                    let name = format!("{prefix}_ae_state_{id}");
+                    match &instance {
+                        Some(path) => instance_key(path, &name),
+                        None => name,
+                    }
                 }
             }
         };

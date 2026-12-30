@@ -43,8 +43,8 @@ fn test_use_router_and_navigate_and_link() {
         "#;
 
     let pb_bytes = compile_str(tsx).expect("Failed to compile TSX with useRouter/useNavigate/Link");
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
 
     let root = screen.root();
     assert_eq!(root.children().len(), 7);
@@ -109,8 +109,8 @@ fn test_use_router_in_helper_function() {
             }
         "#;
     let pb_bytes = compile_str(tsx).expect("Failed to compile TSX with router helper");
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
     let script_mod = &readable_js(screen.script_module().to_str().unwrap());
     // `router` is an ordinary lexical binding again.
     //
@@ -177,8 +177,8 @@ fn test_router_hook_aliases_bind_to_the_right_value() {
             }
         "#;
     let pb_bytes = compile_str(tsx).expect("Failed to compile TSX with aliased router hooks");
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
     let script_mod = &readable_js(screen.script_module().to_str().unwrap());
 
     assert!(
@@ -218,8 +218,8 @@ fn test_use_ref_and_focus_lowering() {
         "#;
 
     let pb_bytes = compile_str(tsx).expect("Failed to compile TSX with useRef");
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
 
     let root = screen.root();
     assert_eq!(root.children().len(), 2);
@@ -290,4 +290,170 @@ fn scroll_linked_opacity_and_transform_render_scroll_driven_animations() {
     assert!(css.contains(":root{timeline-scope:--ae-sl-"), "{css}");
     assert!(!css.contains("background-color:red"), "a color stays the runtime's: {css}");
     assert!(html.contains("ae-slc-"), "the consumer takes the animation class: {html}");
+}
+
+#[test]
+fn explicit_two_arg_use_storage_and_use_session_keys_lower_across_hooks_and_ssr() {
+    let tsx = r#"
+        const DENSITY_KEY = "gmail_density";
+        function useDraft(draftKey: string) {
+            const [text, setText] = useStorage(draftKey, "");
+            const clear = () => setText("");
+            return { text, setText, clear };
+        }
+        function useWizardStep() {
+            return useSession("session.wizard_step", 1);
+        }
+        export default function App() {
+            const [density, setDensity] = useStorage(DENSITY_KEY, "cozy");
+            const [, setFlag] = useStorage("storage.feature_flag", false);
+            const [legacy, setLegacy] = useStorage("alice");
+            const [step, setStep] = useWizardStep();
+            const compose = useDraft("compose_draft");
+            const reply = useDraft("reply_draft");
+            const logAll = () => {
+                while (false) {}
+                setDensity("compact");
+                setStep(step + 1);
+                compose.setText("hello");
+                reply.setText("world");
+            };
+            return (
+                <VStack id="root">
+                    <Text id="density_txt">{density}</Text>
+                    <Text id="legacy_txt">{legacy}</Text>
+                    <Text id="step_txt">{step}</Text>
+                    <Text id="compose_txt">{compose.text}</Text>
+                    <Text id="reply_txt">{reply.text}</Text>
+                    <Button id="density_btn" onClick={() => setDensity("compact")}>D</Button>
+                    <Button id="flag_btn" onClick={() => setFlag(true)}>F</Button>
+                    <Button id="legacy_btn" onClick={() => setLegacy("bob")}>L</Button>
+                    <Button id="compose_clear" onClick={compose.clear}>CC</Button>
+                    <Button id="reply_clear" onClick={reply.clear}>RC</Button>
+                    <Button id="log_btn" onClick={logAll}>Log</Button>
+                </VStack>
+            );
+        }
+    "#;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let pb = compile_tsx_with_sink(tsx, Path::new("storage_keys.tsx"), &mut sink)
+        .unwrap_or_else(|_| panic!("{}", sink.to_text()));
+    let errors: Vec<_> = sink
+        .diagnostics()
+        .iter()
+        .filter(|d| d.severity >= aether_web_ssr::DiagnosticSeverity::Error)
+        .collect();
+    assert!(errors.is_empty(), "unexpected errors:\n{}", sink.to_text());
+
+    use aether_web_ssr::ProtoParse as _;
+    let screen = aether_web_ssr::UIScreen::parse(&pb).expect("parse pb");
+    let init = screen.initial_state();
+    assert_eq!(
+        init.get("storage.gmail_density").map(|v| v.string_value().to_str().unwrap()),
+        Some("cozy")
+    );
+    assert!(init.get("storage.density").is_none(), "must use explicit key, not variable name");
+    assert_eq!(init.get("storage.feature_flag").map(|v| v.bool_value()), Some(false));
+    assert_eq!(
+        init.get("storage.legacy").map(|v| v.string_value().to_str().unwrap()),
+        Some("alice")
+    );
+    assert_eq!(init.get("session.wizard_step").map(|v| v.int_value()), Some(1));
+    assert_eq!(
+        init.get("storage.compose_draft").map(|v| v.string_value().to_str().unwrap()),
+        Some("")
+    );
+    assert_eq!(
+        init.get("storage.reply_draft").map(|v| v.string_value().to_str().unwrap()),
+        Some("")
+    );
+
+    let root = screen.root();
+    let set_key_of = |idx: usize| {
+        root.children()
+            .get(idx)
+            .unwrap()
+            .actions()
+            .get(0)
+            .unwrap()
+            .commands()
+            .get(0)
+            .unwrap()
+            .set_state_params()
+            .key()
+            .to_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(set_key_of(5), "storage.gmail_density");
+    assert_eq!(set_key_of(6), "storage.feature_flag");
+    assert_eq!(set_key_of(7), "storage.legacy");
+    // Two calls to `useDraft` must keep distinct per-instance explicit storage keys.
+    assert_eq!(set_key_of(8), "storage.compose_draft");
+    assert_eq!(set_key_of(9), "storage.reply_draft");
+
+    let script = screen.script_module().to_str().unwrap();
+    assert!(script.contains("storage.gmail_density"), "{script}");
+    assert!(script.contains("session.wizard_step"), "{script}");
+    assert!(script.contains("storage.compose_draft"), "{script}");
+    assert!(script.contains("storage.reply_draft"), "{script}");
+
+    let artifacts = ssr_artifacts(&pb, "/storage_keys");
+    assert!(
+        artifacts.shell_root_html.contains("cozy")
+            && artifacts.route_scripts.page_js.contains("gmail_density"),
+        "SSR output missing explicit storage key:\nhtml={}\njs={}",
+        artifacts.shell_root_html,
+        artifacts.route_scripts.page_js
+    );
+}
+
+#[test]
+fn invalid_explicit_use_storage_and_use_session_keys_emit_ae1111() {
+    for (label, tsx) in [
+        (
+            "dotted",
+            r#"export default function App() {
+                const [v, setV] = useStorage("gmail.density", "cozy");
+                return <Button onClick={() => setV("x")}>{v}</Button>;
+            }"#,
+        ),
+        (
+            "hyphen",
+            r#"export default function App() {
+                const [v, setV] = useSession("active-tab", "inbox");
+                return <Button onClick={() => setV("x")}>{v}</Button>;
+            }"#,
+        ),
+        (
+            "empty",
+            r#"export default function App() {
+                const [v, setV] = useStorage("storage.", "cozy");
+                return <Button onClick={() => setV("x")}>{v}</Button>;
+            }"#,
+        ),
+        (
+            "dynamic",
+            r#"export default function App() {
+                const [k] = useState("dyn");
+                const [v, setV] = useStorage(k, "cozy");
+                return <Button onClick={() => setV("x")}>{v}</Button>;
+            }"#,
+        ),
+        (
+            "non_string",
+            r#"export default function App() {
+                const [v, setV] = useStorage(123, "cozy");
+                return <Button onClick={() => setV("x")}>{v}</Button>;
+            }"#,
+        ),
+    ] {
+        let mut sink = aether_web_ssr::DiagnosticSink::new();
+        let _ = compile_tsx_with_sink(tsx, Path::new("bad_key.tsx"), &mut sink);
+        assert!(
+            sink.diagnostics().iter().any(|d| d.code == "AE1111"),
+            "case `{label}` expected AE1111, got:\n{}",
+            sink.to_text()
+        );
+    }
 }
