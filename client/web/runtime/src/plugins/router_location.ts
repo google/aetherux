@@ -276,6 +276,7 @@ export function installRouterLocation(win: any, router: any): () => void {
     baseHash = hash;
     baseTagged = Boolean(meta && typeof meta.r === 'number');
     routeId = baseTagged && meta ? meta.r : nextRouteId++;
+    if (routeId >= nextRouteId) nextRouteId = routeId + 1;
     seq = baseTagged && meta && typeof meta.s === 'number' ? meta.s : 0;
     const entry: InternalEntry = {
       pathname,
@@ -294,6 +295,28 @@ export function installRouterLocation(win: any, router: any): () => void {
   const onSpaNav = (e?: any): void => {
     if (disposed) return;
     const wl = readWindowLocation(win);
+    const hs = win?.history?.state as any;
+    if (e?.detail?.isPopState) {
+      // On cross-route `popstate`, keep the restored `win.location` (including `base_path`,
+      // `search`, `hash`) and `__aeLoc` `routeId`/`stateJson` instead of overwriting with
+      // `detail.route`.
+      if (
+        cur &&
+        wl.pathname === cur.pathname &&
+        wl.search === cur.search &&
+        wl.hash === cur.hash &&
+        (!hs?.__aetherLoc || hs.__aeLoc?.r === routeId)
+      ) {
+        return;
+      }
+      seed(undefined, false);
+      return;
+    }
+    // If an `aether:navigation-complete` listener already called `pushLocation`/`replaceLocation`
+    // for this freshly-seeded route, don't wipe it on the follow-up `__ae_loc_sync()`.
+    if (!e && hs?.__aetherLoc && hs.__aeLoc?.r === routeId && baseTagged) {
+      return;
+    }
     const detailRoute = e?.detail && typeof e.detail.route === 'string' ? e.detail.route : undefined;
     const useDetail = Boolean(
       detailRoute && cur && wl.pathname === cur.pathname && wl.search === cur.search && wl.hash === cur.hash,
@@ -358,6 +381,7 @@ export function installRouterLocation(win: any, router: any): () => void {
     }
     if (st && st.__aetherLoc && st.__aeLoc && st.__aeLoc.r === routeId) {
       const meta = st.__aeLoc as LocMeta;
+      const prevSeq = seq;
       seq = typeof meta.s === 'number' ? meta.s : seq;
       const prevTitle = cur.title;
       const next: InternalEntry = {
@@ -368,9 +392,14 @@ export function installRouterLocation(win: any, router: any): () => void {
         hasTitle: meta.hasTitle === true,
         title: meta.hasTitle ? String(meta.title ?? '') : '',
       };
+      const unchanged =
+        next.search === cur.search &&
+        next.hash === cur.hash &&
+        next.stateJson === cur.stateJson &&
+        meta.s === prevSeq;
       cur = next;
       if (next.hasTitle && next.title !== prevTitle) applyDocTitle(next.title);
-      emit('pop', next);
+      if (!unchanged) emit('pop', next);
       return;
     }
     if (wl.search !== cur.search || wl.hash !== cur.hash) {

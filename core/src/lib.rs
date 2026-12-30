@@ -592,6 +592,8 @@ pub fn gated_state_key_str(
     if auth_state::is_read_only_auth_state_key(raw_key)
         || notifications_state::is_read_only_notifications_state_key(raw_key)
         || mcp_apps::is_read_only_mcp_state_key(raw_key)
+        || raw_key == "_aether_loc_route"
+        || raw_key == "_aether_loc_epoch"
     {
         return None;
     }

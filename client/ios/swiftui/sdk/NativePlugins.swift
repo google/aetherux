@@ -2219,7 +2219,7 @@ public final class RouterLocationRegistry: @unchecked Sendable {
     if let hIdx = raw.firstIndex(of: "#") {
       beforeHash = raw[..<hIdx]
       let next = raw.index(after: hIdx)
-      hash = next < raw.endIndex ? String(raw[hIdx...]) : ""
+      hash = next < raw.endIndex ? truncateUtf8(String(raw[hIdx...]), maxBytes: maxHashBytes) : ""
     } else {
       beforeHash = raw[...]
       hash = ""
@@ -2227,7 +2227,10 @@ public final class RouterLocationRegistry: @unchecked Sendable {
     if let qIdx = beforeHash.firstIndex(of: "?") {
       let pathname = truncateUtf8(String(beforeHash[..<qIdx]), maxBytes: maxPathnameBytes)
       let next = beforeHash.index(after: qIdx)
-      let search = next < beforeHash.endIndex ? String(beforeHash[qIdx...]) : ""
+      let search =
+        next < beforeHash.endIndex
+        ? truncateUtf8(String(beforeHash[qIdx...]), maxBytes: maxSearchBytes)
+        : ""
       return (pathname, search, hash)
     }
     return (truncateUtf8(String(beforeHash), maxBytes: maxPathnameBytes), "", hash)

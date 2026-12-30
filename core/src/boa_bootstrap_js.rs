@@ -244,7 +244,35 @@ const __aether_router_loc__ = Object.freeze((function() {
     }
   }
 
-  function getStoreState() {
+  function flushPending(st) {
+    if (st.pendingUnsub.length > 0) {
+      const ids = st.pendingUnsub.splice(0, st.pendingUnsub.length);
+      for (let i = 0; i < ids.length; i++) {
+        globalThis._aether_plugin_queue.push({
+          plugin: 'router',
+          method: 'locationUnsubscribe',
+          callbackId: '',
+          params: { subscriptionId: ids[i] }
+        });
+      }
+    }
+    if (st.needsSub) {
+      st.needsSub = false;
+      if (st.listeners.length > 0 || st.hasPushed) ensureSubscribed(st);
+    }
+  }
+
+  function dropOrDefer(st, canMutate) {
+    if (!st.subId) return;
+    if (canMutate) {
+      dropCallback(st, true);
+    } else {
+      st.pendingUnsub.push(st.subId);
+      dropCallback(st, false);
+    }
+  }
+
+  function getStoreState(canMutate) {
     const ctx = __aether_router_loc_context__();
     const sid = ctx && typeof ctx.storeId === 'string' ? ctx.storeId : '0';
     const epoch = ctx && typeof ctx.epoch === 'string' ? ctx.epoch : '0:';
@@ -268,6 +296,8 @@ const __aether_router_loc__ = Object.freeze((function() {
         subId: null,
         hasPushed: false,
         listeners: [],
+        pendingUnsub: [],
+        needsSub: false,
         cur: { pathname: p.pathname, search: p.search, hash: p.hash, stateJson: 'null', hasTitle: false, title: '' }
       };
       storeStates[sid] = st;
@@ -286,21 +316,27 @@ const __aether_router_loc__ = Object.freeze((function() {
       st.seedRoute = route;
       st.activeRoute = activeRoute;
       st.hasPushed = false;
+      st.pendingUnsub = [];
+      st.needsSub = false;
       for (let i = 0; i < st.listeners.length; i++) st.listeners[i].active = false;
       st.listeners = [];
       dropCallback(st, false);
       st.cur = { pathname: p.pathname, search: p.search, hash: p.hash, stateJson: 'null', hasTitle: false, title: '' };
-    } else if (activeRoute && activeRoute !== st.activeRoute && (st.activeRoute !== '' || parseRoute(activeRoute).pathname !== parseRoute(st.seedRoute).pathname)) {
-      // In-page `<Router>` switch even when `_aether_loc_route` remains set to the host deep link.
-      // Keep `st.seedRoute = route` so subsequent calls do not re-seed back from `_aether_loc_route`.
+    } else if (activeRoute && st.activeRoute !== '' && activeRoute !== st.activeRoute) {
+      // In-page `<Router>` switch (from one non-empty route to another) while `_aether_loc_route`
+      // stays on the host deep link. Keep `st.seedRoute = route` so subsequent reads do not
+      // re-seed back from `_aether_loc_route`. Transitioning `'' -> initial` preserves deep-link
+      // query params when `<Router initial="/home">` mounts after the first read.
       const p = parseRoute(activeRoute);
       st.activeRoute = activeRoute;
       st.seedRoute = route;
       st.hasPushed = false;
-      const hadSub = !!st.subId;
-      dropCallback(st, hadSub);
+      dropOrDefer(st, canMutate);
       st.cur = { pathname: p.pathname, search: p.search, hash: p.hash, stateJson: 'null', hasTitle: false, title: '' };
-      if (st.listeners.length > 0) ensureSubscribed(st);
+      if (st.listeners.length > 0) {
+        if (canMutate) ensureSubscribed(st);
+        else st.needsSub = true;
+      }
     } else {
       if (activeRoute !== st.activeRoute) st.activeRoute = activeRoute;
       if (route !== st.seedRoute) {
@@ -308,12 +344,15 @@ const __aether_router_loc__ = Object.freeze((function() {
         const p = parseRoute(route);
         st.seedRoute = route;
         st.hasPushed = false;
-        const hadSub = !!st.subId;
-        dropCallback(st, hadSub);
+        dropOrDefer(st, canMutate);
         st.cur = { pathname: p.pathname, search: p.search, hash: p.hash, stateJson: 'null', hasTitle: false, title: '' };
-        if (st.listeners.length > 0) ensureSubscribed(st);
+        if (st.listeners.length > 0) {
+          if (canMutate) ensureSubscribed(st);
+          else st.needsSub = true;
+        }
       }
     }
+    if (canMutate) flushPending(st);
     return st;
   }
 
@@ -442,7 +481,7 @@ const __aether_router_loc__ = Object.freeze((function() {
     if (o.pathname !== undefined) {
       throw new TypeError('SecurityError: same-route location update cannot change pathname');
     }
-    const st = getStoreState();
+    const st = getStoreState(true);
     const base = st.cur;
     const nextSearch = o.query !== undefined ? mergeSearch(base.search, o.query) : base.search;
     let nextHash = base.hash;
@@ -505,12 +544,12 @@ const __aether_router_loc__ = Object.freeze((function() {
   }
 
   return {
-    location: function() { return snapshot(getStoreState().cur); },
+    location: function() { return snapshot(getStoreState(false).cur); },
     pushLocation: function(opts) { update(opts, false); },
     replaceLocation: function(opts) { update(opts, true); },
     onLocationChange: function(cb) {
       if (typeof cb !== 'function') return function() {};
-      const st = getStoreState();
+      const st = getStoreState(true);
       const entry = { fn: cb, active: true };
       st.listeners.push(entry);
       try {

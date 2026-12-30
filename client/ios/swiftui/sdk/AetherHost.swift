@@ -629,7 +629,10 @@ public struct AetherHost: View {
             }
           }
           .transition(activeScreenTransition)
-          .modifier(LocationBackToolbarModifier(active: canPopLocation, stateStore: stateStore))
+          .modifier(
+            LocationBackToolbarModifier(
+              active: canPopLocation && internalPath.last == frame, stateStore: stateStore)
+          )
         }
       }
       .onValueChange(of: internalPath) { newPath in

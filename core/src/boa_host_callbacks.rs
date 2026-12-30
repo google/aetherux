@@ -1023,11 +1023,17 @@ fn write_canonical_json_value(
 /// `{ toJSON() { return { self: x }; } }` throw `TypeError: Converting circular structure to JSON`
 /// instead of overflowing the worker stack inside Boa's `JSON.stringify`. Running in Rust also
 /// avoids Boa's 10,000-iteration loop cap on valid `< 256 KiB` objects with `> 10,000` keys.
+// Stay comfortably below `SECURITY_SCRIPT_MAX_NATIVE_WORK_UNITS` (1_000_000) so pathological
+// key blocks reject with a catchable `RangeError` before tripping the script-wide work budget.
+#[cfg(feature = "boa_scripting")]
+const MAX_CANONICAL_JSON_SCANNED_KEY_BYTES: usize = 2 * SECURITY_SCRIPT_MAX_VALUE_BYTES;
+
 #[cfg(feature = "boa_scripting")]
 fn write_canonical_js_value(
     val: &JsValue,
     out: &mut String,
     seen: &mut Vec<JsObject>,
+    scanned_key_bytes: &mut usize,
     depth: usize,
     context: &mut Context,
 ) -> JsResult<bool> {
@@ -1060,8 +1066,21 @@ fn write_canonical_js_value(
             out.push_str("null");
         }
     } else if let Some(s) = val.as_string() {
+        // O(1) UTF-16 length fast-reject before allocating a UTF-8 copy (every UTF-16 code unit
+        // produces at least one UTF-8/JSON byte).
+        if s.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES
+            || out.len().saturating_add(s.len()) > SECURITY_SCRIPT_MAX_VALUE_BYTES
+        {
+            return Err(JsNativeError::range()
+                .with_message(format!(
+                    "Location state exceeds maximum size ({SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes)"
+                ))
+                .into());
+        }
         let raw = s.to_std_string_escaped();
-        if raw.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES {
+        if raw.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES
+            || out.len().saturating_add(raw.len()) > SECURITY_SCRIPT_MAX_VALUE_BYTES
+        {
             return Err(JsNativeError::range()
                 .with_message(format!(
                     "Location state exceeds maximum size ({SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes)"
@@ -1088,7 +1107,14 @@ fn write_canonical_js_value(
                 let to_json = obj.get(JsString::from("toJSON"), context)?;
                 if let Some(to_json_fn) = to_json.as_object().filter(|f| f.is_callable()) {
                     let replaced = to_json_fn.call(val, &[], context)?;
-                    return write_canonical_js_value(&replaced, out, seen, depth + 1, context);
+                    return write_canonical_js_value(
+                        &replaced,
+                        out,
+                        seen,
+                        scanned_key_bytes,
+                        depth + 1,
+                        context,
+                    );
                 }
                 if obj.is_array() {
                     let len_f = obj
@@ -1111,7 +1137,14 @@ fn write_canonical_js_value(
                             out.push(',');
                         }
                         let elem = obj.get(i, context)?;
-                        if !write_canonical_js_value(&elem, out, seen, depth + 1, context)? {
+                        if !write_canonical_js_value(
+                            &elem,
+                            out,
+                            seen,
+                            scanned_key_bytes,
+                            depth + 1,
+                            context,
+                        )? {
                             out.push_str("null");
                         }
                         if out.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES {
@@ -1148,10 +1181,38 @@ fn write_canonical_js_value(
                             .into());
                     }
                     check_script_budget("native_canonical_json_object", (klen as u64).max(1))?;
-                    keys.reserve(klen);
+                    keys.reserve(klen.min(4096));
                     for i in 0..klen {
                         let kv = keys_arr.get(i, context)?;
-                        keys.push(kv.to_string(context)?.to_std_string_escaped());
+                        let ks = kv.to_string(context)?;
+                        // Fast-reject before converting to UTF-8 and cap cumulative scanned key
+                        // bytes so objects with many large `undefined`-valued keys cannot OOM.
+                        if ks.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES
+                            || scanned_key_bytes.saturating_add(ks.len())
+                                > MAX_CANONICAL_JSON_SCANNED_KEY_BYTES
+                        {
+                            return Err(JsNativeError::range()
+                                .with_message(format!(
+                                    "Location state exceeds maximum size \
+                                     ({SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes)"
+                                ))
+                                .into());
+                        }
+                        let k = ks.to_std_string_escaped();
+                        let charged = k.len().max(1);
+                        *scanned_key_bytes = scanned_key_bytes.saturating_add(charged);
+                        if k.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES
+                            || *scanned_key_bytes > MAX_CANONICAL_JSON_SCANNED_KEY_BYTES
+                        {
+                            return Err(JsNativeError::range()
+                                .with_message(format!(
+                                    "Location state exceeds maximum size \
+                                     ({SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes)"
+                                ))
+                                .into());
+                        }
+                        check_script_budget("native_canonical_json_key", charged as u64)?;
+                        keys.push(k);
                     }
                 }
                 keys.sort_unstable();
@@ -1168,7 +1229,22 @@ fn write_canonical_js_value(
                     })?;
                     out.push_str(&enc_k);
                     out.push(':');
-                    if write_canonical_js_value(&pv, out, seen, depth + 1, context)? {
+                    if out.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES {
+                        return Err(JsNativeError::range()
+                            .with_message(format!(
+                                "Location state exceeds maximum size \
+                                 ({SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes)"
+                            ))
+                            .into());
+                    }
+                    if write_canonical_js_value(
+                        &pv,
+                        out,
+                        seen,
+                        scanned_key_bytes,
+                        depth + 1,
+                        context,
+                    )? {
                         written = true;
                         if out.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES {
                             return Err(JsNativeError::range()
@@ -1212,7 +1288,8 @@ pub(crate) fn native_canonical_json(
     let val = args.first().cloned().unwrap_or_else(JsValue::undefined);
     let mut out = String::new();
     let mut seen = Vec::new();
-    if !write_canonical_js_value(&val, &mut out, &mut seen, 0, context)? {
+    let mut scanned_key_bytes = 0usize;
+    if !write_canonical_js_value(&val, &mut out, &mut seen, &mut scanned_key_bytes, 0, context)? {
         return Ok(JsValue::undefined());
     }
     Ok(JsValue::from(JsString::from(out)))

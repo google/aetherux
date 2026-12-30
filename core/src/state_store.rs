@@ -932,6 +932,11 @@ impl StateStore {
             self.pending_list_deltas.lock_recover().remove(&key);
             self.parsed_json_cache.write_recover().remove(&key);
         }
+        // Internal same-route location bookkeeping written by native hosts: never fire
+        // `StateChangeDrain` listeners, persistence, or derived-binding refreshes.
+        if key == "_aether_loc_route" || key == "_aether_loc_epoch" {
+            return;
+        }
         self.sync_persistent_storage(&key, Some(&value));
         self.index_class_override(&key, Some(&value));
         self.publish_change(key, value);

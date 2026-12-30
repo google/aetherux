@@ -1100,30 +1100,72 @@ fn test_router_replace_and_same_route_location_in_boa() {
         Some("TypeError,TypeError|{\"a\":{\"v\":7},\"b\":{\"v\":7},\"d\":\"1970-01-01T00:00:00.000Z\"}")
     );
 
-    // 2g. In-page `sys.active_route` switch while `_aether_loc_route` is set emits unsubscribe,
-    //     while filling in the matching pathname on initial `<Router>` mount preserves query.
+    // 2g. Host deep-link query survives initial `<Router initial="/home">` mount (even when the
+    //     initial pathname differs); subsequent in-page `sys.active_route` switch updates
+    //     `location()` without queueing plugin calls (safe in read-only CanvasDraw) and flushes
+    //     `locationUnsubscribe` on the next mutable call. Also verify `_aether_loc_*` writes from
+    //     scripts are rejected and native writes stay quiet (no pending state changes).
     let store3 = std::sync::Arc::new(StateStore::new());
+    let _ = store3.poll_state_changes();
     store3.set_state("_aether_loc_route".to_string(), "/app?foo=1".to_string());
+    store3.set_state("_aether_loc_epoch".to_string(), "1".to_string());
+    assert!(!store3.has_pending_state_changes());
     let engine3 = AotEngine::new(store3.clone(), None);
     let _ = engine3.evaluate_script(
-        "Aether.router.onLocationChange(function() {}); Aether.write('s3_0', Aether.router.location().search);".to_string(),
+        "Aether.router.onLocationChange(function() {}); Aether.write('_aether_loc_route', '/evil'); Aether.write('_aether_loc_epoch', '999'); Aether.write('s3_0', Aether.router.location().search);".to_string(),
         "system".to_string(),
     );
+    assert_eq!(store3.get_state("_aether_loc_route".to_string()).as_deref(), Some("/app?foo=1"));
+    assert_eq!(store3.get_state("_aether_loc_epoch".to_string()).as_deref(), Some("1"));
     assert_eq!(store3.get_state("s3_0".to_string()).as_deref(), Some("?foo=1"));
-    store3.set_state("sys.active_route".to_string(), "/app".to_string());
+    // Initial `<Router initial="/home">` mount (`"" -> "/home"`) preserves `?foo=1`.
+    store3.set_state("sys.active_route".to_string(), "/home".to_string());
     let _ = engine3.evaluate_script(
-        "Aether.write('s3_1', Aether.router.location().search);".to_string(),
+        "Aether.write('s3_1', Aether.router.location().pathname + Aether.router.location().search);".to_string(),
         "system".to_string(),
     );
-    assert_eq!(store3.get_state("s3_1".to_string()).as_deref(), Some("?foo=1"));
+    assert_eq!(store3.get_state("s3_1".to_string()).as_deref(), Some("/app?foo=1"));
+    // Subsequent switch `"/home" -> "/tab2"`: read-only `location()` queues zero plugin calls.
     store3.set_state("sys.active_route".to_string(), "/tab2".to_string());
-    let s3_sw = engine3.evaluate_script(
+    let s3_ro = engine3.evaluate_script(
         "Aether.write('s3_2', Aether.router.location().pathname + Aether.router.location().search);".to_string(),
         "system".to_string(),
     );
-    let s3_resp = layout_proto::ScriptExecutionResponse::parse(&s3_sw).unwrap();
+    let s3_ro_resp = layout_proto::ScriptExecutionResponse::parse(&s3_ro).unwrap();
     assert_eq!(store3.get_state("s3_2".to_string()).as_deref(), Some("/tab2"));
-    assert!(s3_resp.plugin_calls().iter().any(|c| c.has_router_location_unsubscribe()));
+    assert!(s3_ro_resp.plugin_calls().is_empty());
+    // Next mutable call flushes the deferred `locationUnsubscribe`.
+    let s3_mut = engine3.evaluate_script(
+        "Aether.router.replaceLocation({ hash: '#x' });".to_string(),
+        "system".to_string(),
+    );
+    let s3_mut_resp = layout_proto::ScriptExecutionResponse::parse(&s3_mut).unwrap();
+    assert!(s3_mut_resp.plugin_calls().iter().any(|c| c.has_router_location_unsubscribe()));
+
+    // 2h. Many large `undefined`-valued keys and huge string keys/values reject cleanly with RangeError.
+    let oom_bytes = engine3.evaluate_script(
+        r#"
+        let errs = [];
+        const bigKey = {};
+        const pad = 'k'.repeat(200000);
+        for (let i = 0; i < 8; i++) bigKey[pad + i] = undefined;
+        try { Aether.router.pushLocation({ state: bigKey }); } catch (e) { errs.push(e.name); }
+        const hugeStr = 's'.repeat(300000);
+        try { Aether.router.pushLocation({ state: hugeStr }); } catch (e) { errs.push(e.name); }
+        const hugeOneKey = {};
+        hugeOneKey['x'.repeat(300000)] = undefined;
+        try { Aether.router.pushLocation({ state: hugeOneKey }); } catch (e) { errs.push(e.name); }
+        Aether.write('oom_errs', errs.join(','));
+        "#
+        .to_string(),
+        "system".to_string(),
+    );
+    let oom_resp = layout_proto::ScriptExecutionResponse::parse(&oom_bytes).unwrap();
+    assert!(oom_resp.error().is_empty(), "oom script failed: {}", oom_resp.error());
+    assert_eq!(
+        store3.get_state("oom_errs".to_string()).as_deref(),
+        Some("RangeError,RangeError,RangeError")
+    );
 
     // 3. Untrusted route allows updateLocation (same-route) without allowedRpc, but drops router.replace.
     let u_bytes = engine.evaluate_script_sandboxed(

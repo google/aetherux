@@ -739,6 +739,8 @@ pub(crate) fn native_write_value(
     if crate::auth_state::is_read_only_auth_state_key(&key)
         || crate::notifications_state::is_read_only_notifications_state_key(&key)
         || crate::mcp_apps::is_read_only_mcp_state_key(&key)
+        || key == "_aether_loc_route"
+        || key == "_aether_loc_epoch"
     {
         return Ok(val);
     }

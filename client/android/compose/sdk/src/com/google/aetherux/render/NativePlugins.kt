@@ -1670,10 +1670,16 @@ internal object RouterLocationRegistry {
 
   private fun parseRoute(raw: String): Triple<String, String, String> {
     val hIdx = raw.indexOf('#')
-    val hash = if (hIdx >= 0 && hIdx + 1 < raw.length) raw.substring(hIdx) else ""
+    val hash =
+      if (hIdx >= 0 && hIdx + 1 < raw.length) truncateUtf8(raw.substring(hIdx), MAX_HASH_BYTES) else ""
     val beforeHash = if (hIdx >= 0) raw.substring(0, hIdx) else raw
     val qIdx = beforeHash.indexOf('?')
-    val search = if (qIdx >= 0 && qIdx + 1 < beforeHash.length) beforeHash.substring(qIdx) else ""
+    val search =
+      if (qIdx >= 0 && qIdx + 1 < beforeHash.length) {
+        truncateUtf8(beforeHash.substring(qIdx), MAX_SEARCH_BYTES)
+      } else {
+        ""
+      }
     val pathname = truncateUtf8(if (qIdx >= 0) beforeHash.substring(0, qIdx) else beforeHash, MAX_PATHNAME_BYTES)
     return Triple(pathname, search, hash)
   }

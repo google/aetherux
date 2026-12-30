@@ -109,6 +109,7 @@ let currentSys = Object.freeze({
   fontScale: 1,
 });
 let guestCtx = null;
+let resetSandboxLocationForRoute = null;
 
 /** Clamps guest timers: at least 50 ms, and at most 3 pending at once. */
 function installTimerClamp() {
@@ -413,6 +414,16 @@ function buildSandboxAetherContext(stateSnapshot) {
     }
     locEmit(replace ? 'replace' : 'push', next);
   };
+  resetSandboxLocationForRoute = (nextRoute) => {
+    const r = typeof nextRoute === 'string' ? nextRoute : '';
+    if (r === locSeedRoute) return;
+    locSeedRoute = r;
+    for (const item of locListeners) item.active = false;
+    locListeners.length = 0;
+    locStack.length = 0;
+    locStack.push(locMakeBase(r));
+    locIdx = 0;
+  };
   const routerShim = {
     push: (target, options) => postHostRpc('NAVIGATE', {target, options}),
     replace: (target, options) =>
@@ -429,17 +440,8 @@ function buildSandboxAetherContext(stateSnapshot) {
       if (locIdx < locStack.length - 1) { locIdx++; locEmit('pop', locStack[locIdx]); return; }
       postHostRpc('NAVIGATE', {target: 1});
     },
-    reload: () => postHostRpc('RELOAD', {}),
-    _resetLocationForRoute: (nextRoute) => {
-      const r = typeof nextRoute === 'string' ? nextRoute : '';
-      if (r === locSeedRoute) return;
-      locSeedRoute = r;
-      for (const item of locListeners) item.active = false;
-      locListeners.length = 0;
-      locStack.length = 0;
-      locStack.push(locMakeBase(r));
-      locIdx = 0;
-    },
+    // No-op in untrusted sandbox (host reload is not exposed to untrusted routes).
+    reload: () => {},
     location: () => locPublic(locStack[locIdx]),
     pushLocation: (opts) => locUpdate(opts, false),
     replaceLocation: (opts) => locUpdate(opts, true),
@@ -835,7 +837,9 @@ function refreshContext(state, sysInfo) {
     const nextRoute = typeof stateStore['sys.active_route'] === 'string'
       ? stateStore['sys.active_route']
       : (currentSys && typeof currentSys.route === 'string' ? currentSys.route : undefined);
-    if (nextRoute !== undefined) guestCtx.router?._resetLocationForRoute?.(nextRoute);
+    if (nextRoute !== undefined && typeof resetSandboxLocationForRoute === 'function') {
+      resetSandboxLocationForRoute(nextRoute);
+    }
   }
   guestCtx.sys = currentSys;
   if (currentSys && currentSys.messages) {

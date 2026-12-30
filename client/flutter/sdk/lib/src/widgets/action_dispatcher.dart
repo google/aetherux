@@ -5220,11 +5220,13 @@ final class ActionDispatcher {
 
   static (String, String, String) _parseLocationRoute(String raw) {
     final hIdx = raw.indexOf('#');
-    final hash = hIdx >= 0 && hIdx + 1 < raw.length ? raw.substring(hIdx) : '';
+    final hash = hIdx >= 0 && hIdx + 1 < raw.length
+        ? _truncateUtf8(raw.substring(hIdx), _maxLocationHashBytes)
+        : '';
     final beforeHash = hIdx >= 0 ? raw.substring(0, hIdx) : raw;
     final qIdx = beforeHash.indexOf('?');
     final search = qIdx >= 0 && qIdx + 1 < beforeHash.length
-        ? beforeHash.substring(qIdx)
+        ? _truncateUtf8(beforeHash.substring(qIdx), _maxLocationSearchBytes)
         : '';
     final pathname = _truncateUtf8(
       qIdx >= 0 ? beforeHash.substring(0, qIdx) : beforeHash,

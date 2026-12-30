@@ -1387,6 +1387,7 @@ async function navigateInternal(
             rawTotalBytes: (data as any)?.rawTotalBytes || 0,
             cacheTier: cacheTier || (isCacheHit ? 'Client Memory' : undefined),
             isCacheHit: Boolean(isCacheHit),
+            isPopState: Boolean(options?.isPopState),
           },
         }),
       );

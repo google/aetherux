@@ -262,6 +262,41 @@ describe('Same-route Aether.router location (Web)', () => {
     circ.toJSON = () => circ;
     expect(() => router.pushLocation({state: circ})).toThrowError(TypeError);
 
+    // 7. Cross-route popstate from /settings to /sub/viewer?k=1#cam1 (with base_path, state, and
+    //    routeId) is NOT wiped by the subsequent `aether:navigation-complete` (`isPopState: true`),
+    //    and a second same-route Back returns to /sub/viewer?k=1.
+    win.history.pushState({route: '/viewer'}, '', 'https://example.com/sub/viewer?k=1');
+    win.__ae_loc_sync();
+    router.pushLocation({hash: '#cam1', state: {navId: 42}, title: 'Cam 1'});
+    const subCam1State = win.history.state;
+    win.history.pushState({route: '/settings'}, '', 'https://example.com/sub/settings');
+    win.__ae_loc_sync();
+    expect(router.location().pathname).toBe('/sub/settings');
+    const popEvents: string[] = [];
+    const unsubPop = router.onLocationChange((loc: any, info: any) => {
+      if (info.source === 'pop') popEvents.push(`${loc.pathname}${loc.search}${loc.hash}`);
+    });
+    // First Back: /sub/settings -> /sub/viewer?k=1#cam1 (cross-route popstate).
+    router.back();
+    expect(router.location().pathname).toBe('/sub/viewer');
+    expect(router.location().search).toBe('?k=1');
+    expect(router.location().hash).toBe('#cam1');
+    expect(router.location().state).toEqual({navId: 42});
+    // `spa.ts` finishes async restore and dispatches `aether:navigation-complete` with bare route.
+    win.dispatch('aether:navigation-complete', {detail: {route: '/viewer', isPopState: true}});
+    expect(router.location().pathname).toBe('/sub/viewer');
+    expect(router.location().search).toBe('?k=1');
+    expect(router.location().hash).toBe('#cam1');
+    expect(router.location().state).toEqual({navId: 42});
+    expect(win.__ae_loc_is_same_route({state: subCam1State})).toBe(true);
+    // Second Back: /sub/viewer?k=1#cam1 -> /sub/viewer?k=1 (same-route pop).
+    router.back();
+    expect(router.location().pathname).toBe('/sub/viewer');
+    expect(router.location().search).toBe('?k=1');
+    expect(router.location().hash).toBe('');
+    expect(popEvents).toEqual(['/sub/viewer?k=1']);
+    unsubPop();
+
     dispose();
   });
 });
