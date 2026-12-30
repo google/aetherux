@@ -447,6 +447,7 @@ public final class RouteTrustRegistry: @unchecked Sendable {
     lock.unlock()
     SseSubscriptionRegistry.shared.closeAll(for: stateStore)
     ActiveFetchRegistry.shared.cancelAll(for: stateStore)
+    RouterLocationRegistry.shared.clear(for: stateStore)
   }
 
   public func trust(for stateStore: StateStore) -> RouteTrust {

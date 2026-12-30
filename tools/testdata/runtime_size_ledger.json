@@ -13,7 +13,7 @@
   "source_bundle_ratchets": {
     "core_rust_sources": {
       "min_files": 80,
-      "raw_bytes": 6275069,
+      "raw_bytes": 6326728,
       "tolerance_bytes": 49152
     },
     "android_sdk_sources": {
@@ -23,7 +23,7 @@
     },
     "ios_sdk_sources": {
       "min_files": 75,
-      "raw_bytes": 4002818,
+      "raw_bytes": 4042111,
       "tolerance_bytes": 32768
     },
     "flutter_sdk_sources": {

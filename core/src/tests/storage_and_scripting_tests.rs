@@ -918,6 +918,95 @@ fn test_lesson_navigation_script() {
 
 #[test]
 #[cfg(feature = "boa_scripting")]
+fn test_router_replace_and_same_route_location_in_boa() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    BoaRuntime::reset_context();
+    let store = std::sync::Arc::new(StateStore::new());
+    store.set_state("sys.active_route".to_string(), "/viewer?keep=1&drop=2#init".to_string());
+    let engine = AotEngine::new(store.clone(), None);
+
+    // 1. Seeded from sys.active_route, merges query, dedups reordered state keys,
+    //    preserves state on replaceLocation, rejects pathname/oversized payloads, and
+    //    disallows `rloc_` callbackId on http.fetch.
+    let bytes = engine.evaluate_script(
+        r#"
+        const init = Aether.router.location();
+        Aether.write('init', init.pathname + '|' + init.search + '|' + init.hash);
+        globalThis.__events = [];
+        const unsub = Aether.router.onLocationChange(function(loc, info) {
+            globalThis.__events.push(info.source + ':' + loc.search + loc.hash + ':' + JSON.stringify(loc.state));
+        });
+        Aether.router.pushLocation({ query: { drop: null, m: 'a b' }, hash: 's=1', state: { b: 2, a: 1 }, title: 'T1' });
+        Aether.router.pushLocation({ state: { a: 1, b: 2 } }); // duplicate
+        Aether.router.replaceLocation({ hash: '' }); // preserves state
+        Aether.router.replace('/next', { transition: 'fade' });
+        let errs = [];
+        try { Aether.router.pushLocation({ pathname: '/evil' }); } catch (e) { errs.push(e.message.indexOf('SecurityError') >= 0 ? 'path' : 'bad'); }
+        try { Aether.router.pushLocation({ state: { x: 'a'.repeat(270000) } }); } catch (e) { errs.push(e.name); }
+        try { Aether.router.pushLocation({ state: { x: 'é'.repeat(200000) } }); } catch (e) { errs.push(e.name); }
+        try { Aether.router.pushLocation({ title: 't'.repeat(5000) }); } catch (e) { errs.push(e.name); }
+        globalThis._aether_callbacks['rloc_spoof'] = function(ok, res) { Aether.write('spoof', ok ? 'ok' : String(res.error)); };
+        globalThis._aether_plugin_queue.push({ plugin: 'http', method: 'fetch', callbackId: 'rloc_spoof', params: { url: 'https://example.com' } });
+        Aether.write('errs', errs.join(','));
+        Aether.write('evs', globalThis.__events.join('|'));
+        globalThis.__unsub = unsub;
+        "#
+        .to_string(),
+        "system".to_string(),
+    );
+    let resp = layout_proto::ScriptExecutionResponse::parse(&bytes).unwrap();
+    assert!(resp.error().is_empty(), "unexpected error: {}", resp.error());
+    assert_eq!(store.get_state("init".to_string()).as_deref(), Some("/viewer|?keep=1&drop=2|#init"));
+    assert_eq!(store.get_state("errs".to_string()).as_deref(), Some("path,RangeError,RangeError,RangeError"));
+    assert!(store.get_state("spoof".to_string()).unwrap_or_default().contains("SecurityError"));
+    assert_eq!(
+        store.get_state("evs".to_string()).as_deref(),
+        Some("push:?keep=1&m=a+b#s=1:{\"a\":1,\"b\":2}|replace:?keep=1&m=a+b:{\"a\":1,\"b\":2}")
+    );
+    // Plugin calls: LocationSubscribe, UpdateLocation(push), UpdateLocation(replace), RouterReplace.
+    let calls = resp.plugin_calls();
+    assert_eq!(calls.len(), 4);
+    let sub_cb = calls.get(0).unwrap().callback_id().to_string();
+    assert!(sub_cb.starts_with("rloc_"));
+    assert_eq!(calls.get(1).unwrap().router_update_location().search(), "?keep=1&m=a+b");
+    assert_eq!(calls.get(1).unwrap().router_update_location().hash(), "#s=1");
+    assert!(!calls.get(1).unwrap().router_update_location().replace());
+    assert!(calls.get(2).unwrap().router_update_location().replace());
+    assert_eq!(calls.get(2).unwrap().router_update_location().hash(), "");
+    assert_eq!(calls.get(3).unwrap().router_replace().path(), "/next");
+
+    // 2. Delivering a pop envelope updates cached location() and notifies listener.
+    let mut http = layout_proto::HttpFetchResponse::new();
+    http.set_status(200);
+    http.set_body(r##"{"pathname":"/viewer","search":"?keep=1&drop=2","hash":"#init","stateJson":"null","hasTitle":false,"title":"","source":"pop","depth":1}"##);
+    let mut pr = layout_proto::PluginResult::new();
+    pr.set_callback_id(sub_cb);
+    pr.set_http(http);
+    engine.resolve_plugin_result(pr.serialize().unwrap());
+    let after = engine.evaluate_script(
+        "Aether.write('cur', Aether.router.location().search + Aether.router.location().hash); Aether.write('evs2', globalThis.__events.join('|')); globalThis.__unsub();".to_string(),
+        "system".to_string(),
+    );
+    let after_resp = layout_proto::ScriptExecutionResponse::parse(&after).unwrap();
+    assert_eq!(store.get_state("cur".to_string()).as_deref(), Some("?keep=1&drop=2#init"));
+    assert!(store.get_state("evs2".to_string()).unwrap_or_default().ends_with("pop:?keep=1&drop=2#init:null"));
+    assert_eq!(after_resp.plugin_calls().len(), 1);
+    assert!(after_resp.plugin_calls().get(0).unwrap().has_router_location_unsubscribe());
+
+    // 3. Untrusted route allows updateLocation (same-route) without allowedRpc, but drops router.replace.
+    let u_bytes = engine.evaluate_script_sandboxed(
+        "Aether.router.pushLocation({ hash: '#u' }); Aether.router.replace('/secret');".to_string(),
+        "/untrusted".to_string(),
+        false,
+        vec![],
+    );
+    let u_resp = layout_proto::ScriptExecutionResponse::parse(&u_bytes).unwrap();
+    assert!(u_resp.plugin_calls().iter().any(|c| c.has_router_update_location()));
+    assert!(!u_resp.plugin_calls().iter().any(|c| c.has_router_replace()));
+}
+
+#[test]
+#[cfg(feature = "boa_scripting")]
 fn test_set_interval_and_clear_interval_in_boa_runtime() {
     let _worker = crate::boa_runtime::script_worker_guard();
     BoaRuntime::reset_context();

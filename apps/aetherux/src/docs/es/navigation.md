@@ -86,6 +86,44 @@ vista, aunque exista una página con la misma ruta, y funciona igual
 tanto en un servidor como en un alojamiento estático servido desde una
 subruta.
 
+### Ubicación en la misma ruta y `replace`
+
+Para actualizar `?query`, `#hash`, el `state` del historial o el `title` de la
+página sin volver a descargar ni desmontar la pantalla actual (por ejemplo, en
+alojamientos estáticos, bajo un `base_path` o con vistas nativas con estado),
+usa `Aether.router` (o `useRouter()`):
+
+*   `location()`: devuelve `{ pathname, search, hash, state, title? }` para la
+    entrada activa (inicializada desde la URL actual o la ruta de enlace
+    profundo inicial).
+*   `pushLocation({ query?, hash?, state?, title? })`: añade una entrada de
+    historial en la misma ruta. En `query`, las cadenas asignan la clave, `null`
+    la elimina y las claves omitidas se conservan. En `hash`, una cadena (con o
+    sin `#`) fija el fragmento, `null` o `""` lo borra y omitirlo lo conserva.
+    Las llamadas consecutivas idénticas (`pathname + search + hash` y `state`)
+    se deduplican.
+*   `replaceLocation({ query?, hash?, state?, title? })`: actualiza la entrada
+    actual en su lugar sin apilar. Si se omite `state`, pasa a `null` en push y
+    conserva el `state` de la entrada actual en replace.
+*   `onLocationChange((loc, { source }) => ...)`: se suscribe a los eventos
+    `'push'`, `'replace'` y `'pop'` (Atrás/Adelante del navegador, ediciones
+    manuales de hash, botón Atrás en Android, regreso en iOS, `PopScope` en
+    Flutter) y devuelve una función para cancelar la suscripción.
+*   `replace(path, { transition? })`: reemplaza la ruta actual en entornos Web y
+    nativos (igual que `push`).
+
+`pushLocation` y `replaceLocation` nunca cambian el origen, el esquema ni el
+`pathname` (pasar `pathname` lanza `TypeError`). En la Web, estos ayudantes se
+incluyen con el plugin `hooks` (funcionan con `"spa": false`), conservan
+`base_path`, restauran el `document.title` guardado en `popstate` y recurren a
+una pila en memoria en orígenes opacos (`SecurityError`). En rutas no confiables
+y en invitados MCP App, nunca se modifican la barra de direcciones ni el título:
+el historial permanece estrictamente en memoria. Las cargas están acotadas
+(`256 KiB` para `state` serializado, `64 KiB` para `search` y `hash`, `4 KiB`
+para `title` y `200` entradas en la pila en memoria). En Android, iOS y Flutter,
+apilar activa la intercepción nativa de retroceso y la desactiva al volver a la
+profundidad `1`.
+
 ## Caché de diseño de tres niveles y SWR (`revalidate`)
 
 Los clientes resuelven los diseños en tres niveles: **Nivel 1** (caché

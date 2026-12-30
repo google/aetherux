@@ -1580,6 +1580,13 @@ final class ClientPluginCall {
     this.sseNoReconnect,
     this.hostFunctionId,
     this.hostArgsJson,
+    this.locationSearch,
+    this.locationHash,
+    this.locationStateJson,
+    this.locationHasTitle,
+    this.locationTitle,
+    this.locationReplace,
+    this.locationSubscriptionId,
   });
 
   factory ClientPluginCall.read(UpbBinaryCursor c) {
@@ -1736,6 +1743,31 @@ final class ClientPluginCall {
           requestTag: tag,
           httpRequestId: c.readString(),
         );
+      case 25:
+        return ClientPluginCall(
+          callbackId: callbackId,
+          requestTag: tag,
+          path: c.readString(),
+          transition: c.readInt32(),
+        );
+      case 26:
+        return ClientPluginCall(
+          callbackId: callbackId,
+          requestTag: tag,
+          locationSearch: c.readString(),
+          locationHash: c.readString(),
+          locationStateJson: c.readString(),
+          locationHasTitle: c.readBool(),
+          locationTitle: c.readString(),
+          locationReplace: c.readBool(),
+        );
+      case 27:
+      case 28:
+        return ClientPluginCall(
+          callbackId: callbackId,
+          requestTag: tag,
+          locationSubscriptionId: c.readString(),
+        );
       default:
         return ClientPluginCall(callbackId: callbackId, requestTag: tag);
     }
@@ -1774,6 +1806,13 @@ final class ClientPluginCall {
   final bool? sseNoReconnect;
   final String? hostFunctionId;
   final String? hostArgsJson;
+  final String? locationSearch;
+  final String? locationHash;
+  final String? locationStateJson;
+  final bool? locationHasTitle;
+  final String? locationTitle;
+  final bool? locationReplace;
+  final String? locationSubscriptionId;
 }
 
 /// Decoded `ScriptExecutionResponse` from `c_aether_aot_evaluate_script_sandboxed`

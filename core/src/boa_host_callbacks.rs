@@ -38,6 +38,8 @@ pub(crate) fn plugin_allowed(allowed_rpc: &[String], plugin: &str, method: &str)
     if ALWAYS_ALLOWED_PLUGINS.contains(&plugin)
         || (plugin == "sse" && method == "unsubscribe")
         || (plugin == "http" && method == "abort")
+        || (plugin == "router"
+            && matches!(method, "updateLocation" | "locationSubscribe" | "locationUnsubscribe"))
     {
         return true;
     }
@@ -54,8 +56,12 @@ pub fn plugin_call_capability(call: &PluginCall) -> (&'static str, &'static str)
     use crate::layout_proto::plugin_call::RequestOneof;
     match call.request() {
         RequestOneof::RouterPush(_) => ("router", "push"),
+        RequestOneof::RouterReplace(_) => ("router", "replace"),
         RequestOneof::RouterPop(_) => ("router", "pop"),
         RequestOneof::RouterReload(_) => ("router", "reload"),
+        RequestOneof::RouterUpdateLocation(_) => ("router", "updateLocation"),
+        RequestOneof::RouterLocationSubscribe(_) => ("router", "locationSubscribe"),
+        RequestOneof::RouterLocationUnsubscribe(_) => ("router", "locationUnsubscribe"),
         RequestOneof::SystemRefresh(_) => ("system", "refresh"),
         RequestOneof::OpenUrl(_) => ("open_url", "open"),
         RequestOneof::Camera(cam) => match cam.action() {
@@ -352,6 +358,107 @@ pub(crate) fn build_plugin_call(
             req.set_transition(screen_transition_from_token(&transition_str));
             call.set_router_push(req);
         }
+        ("router", "replace") => {
+            let path = obj_string(params_obj, "path", context)?.unwrap_or_default();
+            let transition_str = obj_string(params_obj, "transition", context)?.unwrap_or_default();
+            extra_bytes += path.len() + transition_str.len();
+            let mut req = crate::layout_proto::RouterReplaceRequest::new();
+            req.set_path(path);
+            req.set_transition(screen_transition_from_token(&transition_str));
+            call.set_router_replace(req);
+        }
+        ("router", "updateLocation") => {
+            if let Some(obj) = params_obj {
+                let pval = obj.get(JsString::from("pathname"), context)?;
+                if !pval.is_undefined() {
+                    return Err(JsNativeError::typ()
+                        .with_message("SecurityError: same-route location update cannot change pathname")
+                        .into());
+                }
+            }
+            let search = obj_string(params_obj, "search", context)?.unwrap_or_default();
+            let hash = obj_string(params_obj, "hash", context)?.unwrap_or_default();
+            let raw_state = obj_string(params_obj, "stateJson", context)?.unwrap_or_default();
+            let state_json = if raw_state.is_empty() { "null".to_string() } else { raw_state };
+            let has_title = obj_bool(params_obj, "hasTitle", context)?.unwrap_or(false);
+            let title = if has_title {
+                obj_string(params_obj, "title", context)?.unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let replace = obj_bool(params_obj, "replace", context)?.unwrap_or(false);
+            if (!search.is_empty() && !search.starts_with('?'))
+                || (!hash.is_empty() && !hash.starts_with('#'))
+            {
+                return Err(JsNativeError::typ()
+                    .with_message("Invalid search or hash in router.updateLocation")
+                    .into());
+            }
+            if search.len() > SECURITY_MAX_LOCATION_SEARCH_BYTES {
+                return Err(JsNativeError::range()
+                    .with_message(format!(
+                        "Location search exceeds maximum size ({SECURITY_MAX_LOCATION_SEARCH_BYTES} bytes)"
+                    ))
+                    .into());
+            }
+            if hash.len() > SECURITY_MAX_LOCATION_HASH_BYTES {
+                return Err(JsNativeError::range()
+                    .with_message(format!(
+                        "Location hash exceeds maximum size ({SECURITY_MAX_LOCATION_HASH_BYTES} bytes)"
+                    ))
+                    .into());
+            }
+            if state_json.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES {
+                return Err(JsNativeError::range()
+                    .with_message(format!(
+                        "Location state exceeds maximum size ({SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes)"
+                    ))
+                    .into());
+            }
+            if title.len() > SECURITY_MAX_LOCATION_TITLE_BYTES {
+                return Err(JsNativeError::range()
+                    .with_message(format!(
+                        "Location title exceeds maximum size ({SECURITY_MAX_LOCATION_TITLE_BYTES} bytes)"
+                    ))
+                    .into());
+            }
+            extra_bytes += search.len() + hash.len() + state_json.len() + title.len();
+            let mut req = crate::layout_proto::RouterUpdateLocationRequest::new();
+            req.set_search(search);
+            req.set_hash(hash);
+            req.set_state_json(state_json);
+            req.set_update_title(has_title);
+            req.set_title(title);
+            req.set_replace(replace);
+            call.set_router_update_location(req);
+        }
+        ("router", "locationSubscribe") => {
+            let subscription_id =
+                obj_string(params_obj, "subscriptionId", context)?.unwrap_or_default();
+            if subscription_id.is_empty()
+                || subscription_id.len() > SECURITY_MAX_LOCATION_SUBSCRIPTION_ID_BYTES
+                || !callback_id.starts_with("rloc_")
+            {
+                return Ok(None);
+            }
+            extra_bytes += subscription_id.len();
+            let mut req = crate::layout_proto::RouterLocationSubscribeRequest::new();
+            req.set_subscription_id(subscription_id);
+            call.set_router_location_subscribe(req);
+        }
+        ("router", "locationUnsubscribe") => {
+            let subscription_id =
+                obj_string(params_obj, "subscriptionId", context)?.unwrap_or_default();
+            if subscription_id.is_empty()
+                || subscription_id.len() > SECURITY_MAX_LOCATION_SUBSCRIPTION_ID_BYTES
+            {
+                return Ok(None);
+            }
+            extra_bytes += subscription_id.len();
+            let mut req = crate::layout_proto::RouterLocationUnsubscribeRequest::new();
+            req.set_subscription_id(subscription_id);
+            call.set_router_location_unsubscribe(req);
+        }
         ("router", "pop") => {
             call.set_router_pop(crate::layout_proto::RouterPopRequest::new());
         }
@@ -455,10 +562,10 @@ pub(crate) fn build_plugin_call(
                 }
                 Ok(n.floor().clamp(1.0, max_val as f64) as u32)
             };
-            if callback_id.starts_with("sse_") {
+            if callback_id.starts_with("sse_") || callback_id.starts_with("rloc_") {
                 reject_blocked_callback(
                     callback_id,
-                    "SecurityError: fetch callbackId may not use reserved 'sse_' prefix",
+                    "SecurityError: fetch callbackId may not use reserved 'sse_' or 'rloc_' prefix",
                     context,
                 );
                 return Ok(None);

@@ -64,6 +64,9 @@ import type {
   PickerProps,
   ProgressProps,
   RouterInstance,
+  RouterLocation as AetherRouterLocation,
+  RouterLocationChangeInfo as AetherRouterLocationChangeInfo,
+  UpdateLocationOptions as AetherUpdateLocationOptions,
   ScreenProps,
   ScrollViewProps,
   CollapsingHeaderProps,
@@ -78,6 +81,9 @@ declare global {
   type AudioProps = AetherAudioProps;
   type DividerProps = AetherDividerProps;
   type McpAppExport = AetherMcpAppExport;
+  type RouterLocation = AetherRouterLocation;
+  type RouterLocationChangeInfo = AetherRouterLocationChangeInfo;
+  type UpdateLocationOptions = AetherUpdateLocationOptions;
   type McpAppProps = AetherMcpAppProps;
   type MediaPipEvent = AetherMediaPipEvent;
   type MediaRemotePlaybackEvent = AetherMediaRemotePlaybackEvent;

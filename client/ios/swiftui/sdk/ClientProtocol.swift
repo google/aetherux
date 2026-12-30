@@ -1529,6 +1529,28 @@ public struct ClientPluginCall: Hashable, Sendable {
     public var transition: ScreenTransition = .unspecified
     public init() {}
   }
+  public struct RouterReplaceRequest: Hashable, Sendable {
+    public var path: String = ""
+    public var transition: ScreenTransition = .unspecified
+    public init() {}
+  }
+  public struct RouterUpdateLocationRequest: Hashable, Sendable {
+    public var search: String = ""
+    public var hash: String = ""
+    public var stateJson: String = "null"
+    public var hasTitle: Bool = false
+    public var title: String = ""
+    public var replace: Bool = false
+    public init() {}
+  }
+  public struct RouterLocationSubscribeRequest: Hashable, Sendable {
+    public var subscriptionID: String = ""
+    public init() {}
+  }
+  public struct RouterLocationUnsubscribeRequest: Hashable, Sendable {
+    public var subscriptionID: String = ""
+    public init() {}
+  }
   public struct OpenUrlRequest: Hashable, Sendable {
     public var url: String = ""
     public init() {}
@@ -1613,8 +1635,12 @@ public struct ClientPluginCall: Hashable, Sendable {
 
   public enum OneOf_Request: Hashable, Sendable {
     case routerPush(RouterPushRequest)
+    case routerReplace(RouterReplaceRequest)
     case routerPop
     case routerReload
+    case routerUpdateLocation(RouterUpdateLocationRequest)
+    case routerLocationSubscribe(RouterLocationSubscribeRequest)
+    case routerLocationUnsubscribe(RouterLocationUnsubscribeRequest)
     case systemRefresh
     case openURL(OpenUrlRequest)
     case camera(ClientCameraParams)
@@ -1723,6 +1749,28 @@ public struct ClientPluginCall: Hashable, Sendable {
       var r = HttpAbortRequest()
       r.requestID = c.str()
       request = .httpAbort(r)
+    case 25:
+      var r = RouterReplaceRequest()
+      r.path = c.str()
+      r.transition = clientEnum(c.i32(), .unspecified)
+      request = .routerReplace(r)
+    case 26:
+      var r = RouterUpdateLocationRequest()
+      r.search = c.str()
+      r.hash = c.str()
+      r.stateJson = c.str()
+      r.hasTitle = c.bool()
+      r.title = c.str()
+      r.replace = c.bool()
+      request = .routerUpdateLocation(r)
+    case 27:
+      var r = RouterLocationSubscribeRequest()
+      r.subscriptionID = c.str()
+      request = .routerLocationSubscribe(r)
+    case 28:
+      var r = RouterLocationUnsubscribeRequest()
+      r.subscriptionID = c.str()
+      request = .routerLocationUnsubscribe(r)
     default: request = nil
     }
   }

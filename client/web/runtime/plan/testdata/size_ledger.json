@@ -58,7 +58,7 @@
           }
         }
       },
-      "min_gz_bytes": 39540,
+      "min_gz_bytes": 39584,
       "modules": [
         "aether.ts",
         "app_base.ts",
@@ -90,7 +90,7 @@
           }
         }
       },
-      "min_gz_bytes": 46516,
+      "min_gz_bytes": 46565,
       "modules": [
         "aether.ts",
         "app_base.ts",
@@ -113,7 +113,7 @@
     {
       "name": "blank_template",
       "config_file": "AETHER_BLANK_APP_CONFIG",
-      "min_gz_bytes": 95270,
+      "min_gz_bytes": 97772,
       "modules": [
         "aether.ts",
         "app_base.ts",
@@ -137,6 +137,7 @@
         "plugins/range_stream.ts",
         "plugins/route_cache.ts",
         "plugins/route_document.ts",
+        "plugins/router_location.ts",
         "plugins/rpc.ts",
         "plugins/spa.ts",
         "plugins/state.ts",
@@ -150,7 +151,7 @@
     {
       "name": "aetherux",
       "config_file": "AETHER_UX_APP_CONFIG",
-      "min_gz_bytes": 115796,
+      "min_gz_bytes": 118337,
       "modules": [
         "aether.ts",
         "app_base.ts",
@@ -177,6 +178,7 @@
         "plugins/range_stream.ts",
         "plugins/route_cache.ts",
         "plugins/route_document.ts",
+        "plugins/router_location.ts",
         "plugins/rpc.ts",
         "plugins/spa.ts",
         "plugins/sse.ts",
@@ -192,7 +194,7 @@
     {
       "name": "aether_studio",
       "config_file": "AETHER_STUDIO_APP_CONFIG",
-      "min_gz_bytes": 62697,
+      "min_gz_bytes": 65211,
       "modules": [
         "aether.ts",
         "app_base.ts",
@@ -207,6 +209,7 @@
         "plugins/hooks.ts",
         "plugins/range_patching.ts",
         "plugins/range_stream.ts",
+        "plugins/router_location.ts",
         "plugins/sse.ts",
         "plugins/state.ts",
         "plugins/storage.ts",

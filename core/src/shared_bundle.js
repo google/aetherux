@@ -51,6 +51,12 @@
         path: route,
         transition: (options && options.transition) || ""
       });
+    },
+    replace: function(route, options) {
+      enqueue("router", "replace", {
+        path: route,
+        transition: (options && options.transition) || ""
+      });
     }
   });
   g.Aether = api;

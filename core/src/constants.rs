@@ -113,6 +113,16 @@ pub const SECURITY_MAX_FETCH_RESPONSE_HEADERS: usize = 128;
 
 /// Maximum total UTF-8 bytes (sum of names and values) across `http.fetch` response headers.
 pub const SECURITY_MAX_FETCH_RESPONSE_HEADER_BYTES: usize = 32 * 1024;
+/// Maximum UTF-8 byte length of a same-route `Aether.router` location `search` string.
+pub const SECURITY_MAX_LOCATION_SEARCH_BYTES: usize = 64 * 1024;
+/// Maximum UTF-8 byte length of a same-route `Aether.router` location `hash` string.
+pub const SECURITY_MAX_LOCATION_HASH_BYTES: usize = 64 * 1024;
+/// Maximum UTF-8 byte length of a same-route `Aether.router` location `title` string.
+pub const SECURITY_MAX_LOCATION_TITLE_BYTES: usize = 4 * 1024;
+/// Maximum UTF-8 byte length of a `router.locationSubscribe` subscription identifier.
+pub const SECURITY_MAX_LOCATION_SUBSCRIPTION_ID_BYTES: usize = 128;
+/// Maximum per-route in-memory same-route location stack depth.
+pub const SECURITY_MAX_LOCATION_STACK_DEPTH: usize = 200;
 
 /// Largest console message a script may emit (1 KiB). Longer messages are
 /// truncated at a character boundary before they reach the log.

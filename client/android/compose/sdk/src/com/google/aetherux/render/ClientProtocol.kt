@@ -1362,6 +1362,24 @@ data class ClientRouterPushRequest(
   val transition: ScreenTransition = ScreenTransition.SCREEN_TRANSITION_UNSPECIFIED,
 )
 
+data class ClientRouterReplaceRequest(
+  val path: String = "",
+  val transition: ScreenTransition = ScreenTransition.SCREEN_TRANSITION_UNSPECIFIED,
+)
+
+data class ClientRouterUpdateLocationRequest(
+  val search: String = "",
+  val hash: String = "",
+  val stateJson: String = "null",
+  val hasTitle: Boolean = false,
+  val title: String = "",
+  val replace: Boolean = false,
+)
+
+data class ClientRouterLocationSubscribeRequest(val subscriptionId: String = "")
+
+data class ClientRouterLocationUnsubscribeRequest(val subscriptionId: String = "")
+
 data class ClientOpenUrlRequest(val url: String = "")
 
 data class ClientBiometricAuthRequest(val reason: String = "")
@@ -1432,11 +1450,19 @@ class ClientPluginCall(
   private val _sseUnsubscribe: ClientSseUnsubscribeRequest? = null,
   private val _hostInvoke: ClientHostInvokeRequest? = null,
   private val _httpAbort: ClientHttpAbortRequest? = null,
+  private val _routerReplace: ClientRouterReplaceRequest? = null,
+  private val _routerUpdateLocation: ClientRouterUpdateLocationRequest? = null,
+  private val _routerLocationSubscribe: ClientRouterLocationSubscribeRequest? = null,
+  private val _routerLocationUnsubscribe: ClientRouterLocationUnsubscribeRequest? = null,
 ) {
   enum class RequestCase {
     ROUTER_PUSH,
+    ROUTER_REPLACE,
     ROUTER_POP,
     ROUTER_RELOAD,
+    ROUTER_UPDATE_LOCATION,
+    ROUTER_LOCATION_SUBSCRIBE,
+    ROUTER_LOCATION_UNSUBSCRIBE,
     SYSTEM_REFRESH,
     OPEN_URL,
     CAMERA,
@@ -1516,6 +1542,18 @@ class ClientPluginCall(
 
   val httpAbort: ClientHttpAbortRequest
     get() = _httpAbort ?: ClientHttpAbortRequest()
+
+  val routerReplace: ClientRouterReplaceRequest
+    get() = _routerReplace ?: ClientRouterReplaceRequest()
+
+  val routerUpdateLocation: ClientRouterUpdateLocationRequest
+    get() = _routerUpdateLocation ?: ClientRouterUpdateLocationRequest()
+
+  val routerLocationSubscribe: ClientRouterLocationSubscribeRequest
+    get() = _routerLocationSubscribe ?: ClientRouterLocationSubscribeRequest()
+
+  val routerLocationUnsubscribe: ClientRouterLocationUnsubscribeRequest
+    get() = _routerLocationUnsubscribe ?: ClientRouterLocationUnsubscribeRequest()
 
   companion object {
     val DEFAULT = ClientPluginCall()
@@ -2914,6 +2952,46 @@ internal object ClientProtocolDecoder {
           callbackId = callbackId,
           requestCase = ClientPluginCall.RequestCase.HTTP_ABORT,
           _httpAbort = ClientHttpAbortRequest(requestId = c.readString()),
+        )
+      25 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.ROUTER_REPLACE,
+          _routerReplace =
+            ClientRouterReplaceRequest(
+              path = c.readString(),
+              transition =
+                ScreenTransition.forNumber(c.readInt())
+                  ?: ScreenTransition.SCREEN_TRANSITION_UNSPECIFIED,
+            ),
+        )
+      26 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.ROUTER_UPDATE_LOCATION,
+          _routerUpdateLocation =
+            ClientRouterUpdateLocationRequest(
+              search = c.readString(),
+              hash = c.readString(),
+              stateJson = c.readString(),
+              hasTitle = c.readBool(),
+              title = c.readString(),
+              replace = c.readBool(),
+            ),
+        )
+      27 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.ROUTER_LOCATION_SUBSCRIBE,
+          _routerLocationSubscribe =
+            ClientRouterLocationSubscribeRequest(subscriptionId = c.readString()),
+        )
+      28 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.ROUTER_LOCATION_UNSUBSCRIBE,
+          _routerLocationUnsubscribe =
+            ClientRouterLocationUnsubscribeRequest(subscriptionId = c.readString()),
         )
       else -> ClientPluginCall(callbackId = callbackId)
     }

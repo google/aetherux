@@ -488,6 +488,7 @@ public struct AetherHost: View {
   @State private var redrawTrigger = UUID()
   @State private var navigationStack: [ScreenFrame] = []
   @State private var internalPath: [ScreenFrame] = []
+  @State private var canPopLocation = false
   private let frameHistory = RouterFrameHistory()
   private let agentToolsAttachment = AgentToolsAttachmentTracker()
   @State private var activeScreenTransition: AnyTransition = .identity
@@ -591,6 +592,28 @@ public struct AetherHost: View {
             }
           }
           .transition(activeScreenTransition)
+          .navigationBarBackButtonHidden(canPopLocation)
+          .toolbar {
+            if canPopLocation {
+              #if os(iOS)
+                ToolbarItem(placement: .navigationBarLeading) {
+                  Button {
+                    _ = RouterLocationRegistry.shared.pop(for: stateStore)
+                  } label: {
+                    Image(systemName: "chevron.backward")
+                  }
+                }
+              #else
+                ToolbarItem(placement: .navigation) {
+                  Button {
+                    _ = RouterLocationRegistry.shared.pop(for: stateStore)
+                  } label: {
+                    Image(systemName: "chevron.backward")
+                  }
+                }
+              #endif
+            }
+          }
         }
       }
       .onValueChange(of: internalPath) { newPath in
@@ -740,6 +763,7 @@ public struct AetherHost: View {
     // than the previous route's.
     stateStore.setRouteTrusted(trusted: false)
     _ = stateStore.resetRouteState()
+    RouterLocationRegistry.shared.clear(for: stateStore)
     RouteTrustRegistry.shared.register(targetTrust, for: stateStore)
     do {
       try applyAetherLayout(
@@ -913,6 +937,7 @@ public struct AetherHost: View {
         RouteTrustRegistry.shared.register(currentTrust, for: stateStore)
         ViewportRegistry.shared.register(viewportState, for: stateStore)
         ViewportOverlayRegistry.shared.register(activeOverlayVpState, for: stateStore)
+        canPopLocation = RouterLocationRegistry.shared.canPop(for: stateStore)
         onViewAppear(geometry: geometry)
       }
       .onDisappear {
@@ -977,6 +1002,11 @@ public struct AetherHost: View {
         NotificationCenter.default.publisher(for: RuntimeEnv.stateStorePatchTrigger)
       ) { _ in
         handleStateStorePatchTrigger()
+      }
+      .onReceive(
+        NotificationCenter.default.publisher(for: RouterLocationRegistry.didChangeNotification)
+      ) { _ in
+        canPopLocation = RouterLocationRegistry.shared.canPop(for: stateStore)
       }
       .onReceive(StateChangeDrain.drain(for: stateStore).events) { event in
         handleDrainedChanges(event)

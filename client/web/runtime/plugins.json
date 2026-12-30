@@ -71,5 +71,5 @@
     {"name": "notifications", "load": ["lazy"], "optional": ["state"]},
     {"name": "hooks", "load": ["bundle"], "optional": ["media"]}
   ],
-  "helpers": ["route_document"]
+  "helpers": ["route_document", "router_location"]
 }

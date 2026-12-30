@@ -17,6 +17,7 @@
 
 import {AE} from '../constants';
 import {registerPlugin} from './common';
+import {installRouterLocation} from './router_location';
 
 function requirePluginError(plugin: string, feature: string): Error {
   return new Error(
@@ -42,6 +43,7 @@ export function initHooks(_ctx?: any): void {
     forward: () => Aether.navigate?.(1),
   };
   Aether.router = routerInstance;
+  installRouterLocation(win, routerInstance);
   // `win.router` and `win.navigate` are gone with the other legacy bare
   // globals. The hooks stay: `useRouter` is the idiomatic spelling a developer
   // should author, and `useNavigate` exists because generated code reaches for

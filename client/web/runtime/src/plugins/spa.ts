@@ -2068,6 +2068,13 @@ if (typeof window !== 'undefined') {
         }
       }
 
+      if (
+        !e.state?.inPageRoute &&
+        (window as any).__ae_loc_is_same_route?.(e)
+      ) {
+        return;
+      }
+
       const targetRoute =
         e.state?.route ||
         window.location.pathname +

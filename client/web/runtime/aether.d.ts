@@ -1565,6 +1565,39 @@ declare module 'aether' {
     [option: string]: unknown;
   }
 
+  /** Snapshot of the current route's same-route location entry. */
+  export interface RouterLocation {
+    pathname: string;
+    /** Query string (`""` or starting with `"?"`). */
+    search: string;
+    /** Fragment string (`""` or starting with `"#"`). */
+    hash: string;
+    /** Bounded JSON-serializable state (`<= 256 KiB`), or `null`. */
+    state: Record<string, unknown> | null;
+    /** Saved title associated with this entry, when provided. */
+    title?: string;
+  }
+
+  /** Metadata passed as the second argument to `onLocationChange` callbacks. */
+  export interface RouterLocationChangeInfo {
+    source: 'pop' | 'push' | 'replace';
+  }
+
+  /**
+   * Options for `pushLocation` and `replaceLocation` (same-route only;
+   * `pathname`, origin, and scheme are always preserved).
+   * - `query`: string sets a key, `null` deletes it, omitted/`undefined` preserves it.
+   * - `hash`: string (with or without leading `"#"`) sets it, `null`/`""` clears it, omitted preserves it.
+   * - `state`: JSON-serializable object (`<= 256 KiB`) or `null`; omitted defaults to `null` on push and preserves the current state on replace.
+   * - `title`: updates the route/document title (`<= 4 KiB`) on trusted non-guest routes; omitted leaves it untouched (restored on pop).
+   */
+  export interface UpdateLocationOptions {
+    query?: Record<string, string | null | undefined>;
+    hash?: string | null;
+    state?: Record<string, unknown> | null;
+    title?: string | null;
+  }
+
   export interface RouterInstance {
     push(route: string, options?: RouterOptions): void;
     replace(route: string, options?: RouterOptions): void;
@@ -1572,6 +1605,16 @@ declare module 'aether' {
     pop?(): void;
     forward?(): void;
     reload(): void;
+    /** Returns the current same-route location snapshot (requires `hooks` plugin on Web; works with `"spa": false`). */
+    location?(): RouterLocation;
+    /** Pushes a same-route location entry without refetching or unmounting the route. */
+    pushLocation?(options?: UpdateLocationOptions): void;
+    /** Replaces the current same-route location entry in place. */
+    replaceLocation?(options?: UpdateLocationOptions): void;
+    /** Subscribes to same-route location changes (`push`, `replace`, `pop`); returns an unsubscribe callback. */
+    onLocationChange?(
+      cb: (location: RouterLocation, info: RouterLocationChangeInfo) => void,
+    ): () => void;
   }
   export type NavigateFunction = (
     target: string | number,
@@ -1732,8 +1775,16 @@ declare module 'aether' {
   /** The mobile router. See `RouterInstance` for the web shape. */
   export interface NativeRouterInstance {
     push(path: string, options?: {transition?: string}): void;
+    replace(path: string, options?: {transition?: string}): void;
+    back(): void;
     pop(): void;
     reload(): void;
+    location(): RouterLocation;
+    pushLocation(options?: UpdateLocationOptions): void;
+    replaceLocation(options?: UpdateLocationOptions): void;
+    onLocationChange(
+      cb: (location: RouterLocation, info: RouterLocationChangeInfo) => void,
+    ): () => void;
   }
 
   /** Options for `Aether.subscribe`. */

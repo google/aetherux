@@ -3599,6 +3599,34 @@ message RouterPushRequest {
   ScreenTransition transition = 2;
 }
 
+message RouterReplaceRequest {
+  string path = 1;
+  ScreenTransition transition = 2;
+}
+
+message RouterUpdateLocationRequest {
+  // Normalized query string ("" or starts with "?"; <= 64 KiB).
+  string search = 1;
+  // Normalized fragment string ("" or starts with "#"; <= 64 KiB).
+  string hash = 2;
+  // JSON-encoded state payload ("null" when absent; <= 256 KiB).
+  string state_json = 3;
+  // Whether `title` was explicitly supplied (false leaves title unchanged).
+  bool update_title = 4;
+  // Optional document/route title (<= 4 KiB).
+  string title = 5;
+  // false = push new same-route entry, true = replace current entry.
+  bool replace = 6;
+}
+
+message RouterLocationSubscribeRequest {
+  string subscription_id = 1;
+}
+
+message RouterLocationUnsubscribeRequest {
+  string subscription_id = 1;
+}
+
 message RouterPopRequest {}
 
 message RouterReloadRequest {}
@@ -3705,6 +3733,10 @@ message PluginCall {
     SseUnsubscribeRequest sse_unsubscribe = 30;
     HostInvokeRequest host_invoke = 31;
     HttpAbortRequest http_abort = 32;
+    RouterReplaceRequest router_replace = 33;
+    RouterUpdateLocationRequest router_update_location = 34;
+    RouterLocationSubscribeRequest router_location_subscribe = 35;
+    RouterLocationUnsubscribeRequest router_location_unsubscribe = 36;
   }
 }
 

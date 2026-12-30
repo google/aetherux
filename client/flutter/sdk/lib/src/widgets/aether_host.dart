@@ -187,84 +187,99 @@ final class _AetherHostState extends State<AetherHost> {
     final effectivePlatform =
         widget.platformOverride ?? PlatformScope.of(context);
 
-    return MediaQuery(
-      data: effectiveMqData,
-      child: PlatformScope(
-        platform: effectivePlatform,
-        child: CupertinoTheme(
-          data: CupertinoThemeData(
-            brightness: isDark ? Brightness.dark : Brightness.light,
-            primaryColor: primaryColor,
-          ),
-          child: Directionality(
-            textDirection: resolvedDir,
-            child: DefaultTextStyle(
-              style: TextStyle(
-                fontFamily:
-                    AppFonts.instance.defaultFamilyFor(monospace: false) ??
-                    'AetherRoboto',
-                fontFamilyFallback: aetherDefaultFontFallback,
-                fontSize: 14,
-                color: defaultTextColor,
-              ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final vw =
-                      constraints.hasBoundedWidth && constraints.maxWidth > 0
-                      ? constraints.maxWidth
-                      : mqSize.width;
-                  final vh =
-                      constraints.hasBoundedHeight && constraints.maxHeight > 0
-                      ? constraints.maxHeight
-                      : mqSize.height;
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.controller.actionDispatcher.canPopLocation,
+      builder: (context, canPopLocation, child) {
+        return PopScope(
+          canPop: !canPopLocation,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) {
+              widget.controller.actionDispatcher.popLocation();
+            }
+          },
+          child: child!,
+        );
+      },
+      child: MediaQuery(
+        data: effectiveMqData,
+        child: PlatformScope(
+          platform: effectivePlatform,
+          child: CupertinoTheme(
+            data: CupertinoThemeData(
+              brightness: isDark ? Brightness.dark : Brightness.light,
+              primaryColor: primaryColor,
+            ),
+            child: Directionality(
+              textDirection: resolvedDir,
+              child: DefaultTextStyle(
+                style: TextStyle(
+                  fontFamily:
+                      AppFonts.instance.defaultFamilyFor(monospace: false) ??
+                      'AetherRoboto',
+                  fontFamilyFallback: aetherDefaultFontFallback,
+                  fontSize: 14,
+                  color: defaultTextColor,
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final vw =
+                        constraints.hasBoundedWidth && constraints.maxWidth > 0
+                        ? constraints.maxWidth
+                        : mqSize.width;
+                    final vh =
+                        constraints.hasBoundedHeight &&
+                            constraints.maxHeight > 0
+                        ? constraints.maxHeight
+                        : mqSize.height;
 
-                  widget.controller.updateEnvironment(
-                    viewportWidth: vw,
-                    viewportHeight: vh,
-                    fontScale: fontScale,
-                    isDark: systemIsDark,
-                    isHighContrast: isHighContrast,
-                    reduceMotion: reduceMotion,
-                    safeAreaInsets: safeAreaInsets,
-                    textDirection: resolvedDir,
-                    fromBuild: true,
-                  );
+                    widget.controller.updateEnvironment(
+                      viewportWidth: vw,
+                      viewportHeight: vh,
+                      fontScale: fontScale,
+                      isDark: systemIsDark,
+                      isHighContrast: isHighContrast,
+                      reduceMotion: reduceMotion,
+                      safeAreaInsets: safeAreaInsets,
+                      textDirection: resolvedDir,
+                      fromBuild: true,
+                    );
 
-                  final rootNode = widget.controller.viewportPtr != 0
-                      ? widget.controller.tree.root
-                      : UpbNode.none;
+                    final rootNode = widget.controller.viewportPtr != 0
+                        ? widget.controller.tree.root
+                        : UpbNode.none;
 
-                  return LazyViewportScope(
-                    rootKey: _viewportBoundsRootKey,
-                    size: Size(vw, vh),
-                    child: BoundsRootScope(
+                    return LazyViewportScope(
                       rootKey: _viewportBoundsRootKey,
-                      child: Stack(
-                        key: _viewportBoundsRootKey,
-                        fit: StackFit.passthrough,
-                        children: <Widget>[
-                          if (rootNode.isValid)
-                            KeyedSubtree(
-                              key: ValueKey<int>(_treeGenerationEpoch),
-                              child: buildAetherFlexContainer(
-                                controller: widget.controller,
-                                containerHandle: aetherScreenWrapperHandle,
-                                textDirection: resolvedDir,
-                                debugOnBuild: widget.debugOnNodeBuild,
-                              ),
-                            )
-                          else
-                            const SizedBox.shrink(),
-                          _ModalOverlayLayer(
-                            controller: widget.controller,
-                            textDirection: resolvedDir,
-                            debugOnNodeBuild: widget.debugOnNodeBuild,
-                          ),
-                        ],
+                      size: Size(vw, vh),
+                      child: BoundsRootScope(
+                        rootKey: _viewportBoundsRootKey,
+                        child: Stack(
+                          key: _viewportBoundsRootKey,
+                          fit: StackFit.passthrough,
+                          children: <Widget>[
+                            if (rootNode.isValid)
+                              KeyedSubtree(
+                                key: ValueKey<int>(_treeGenerationEpoch),
+                                child: buildAetherFlexContainer(
+                                  controller: widget.controller,
+                                  containerHandle: aetherScreenWrapperHandle,
+                                  textDirection: resolvedDir,
+                                  debugOnBuild: widget.debugOnNodeBuild,
+                                ),
+                              )
+                            else
+                              const SizedBox.shrink(),
+                            _ModalOverlayLayer(
+                              controller: widget.controller,
+                              textDirection: resolvedDir,
+                              debugOnNodeBuild: widget.debugOnNodeBuild,
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),

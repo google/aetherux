@@ -914,6 +914,7 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
     }
     SseSubscriptionRegistry.closeAll(this)
     ActiveFetchRegistry.cancelAll(this)
+    RouterLocationRegistry.clear(this)
     if (handle != 0L) {
       NativeReaper.release {
         if (unregisterListeners) nativeUnregisterListeners(handle)

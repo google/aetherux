@@ -1654,4 +1654,90 @@ void main() {
     expect(ctrl.stateStore.getString('injected'), isNull);
     expect(ctrl.actionDispatcher.activeSseSubscriptionCount, 0);
   });
+
+  test('Aether.router same-route location stack and replace parity', () async {
+    ClientAction makeScript(String payload) => ClientAction(
+      trigger: 'onTap',
+      scriptPayload: payload,
+      commands: const <ClientCommand>[],
+      debounceMs: 0,
+      throttleMs: 0,
+      rowScope: Uint8List(0),
+      once: false,
+      intersectionRatio: 0.0,
+      intersectionDirection: 0,
+      dwellMs: 0,
+      visibilityGroup: '',
+    );
+    Future<void> pollUntil(
+      bool Function() done, {
+      String Function()? why,
+    }) async {
+      for (var i = 0; i < 200; i++) {
+        if (done()) return;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(done(), isTrue, reason: why?.call());
+    }
+
+    final titles = <String>[];
+    final ctrl = RuntimeController(isTrustedRoute: true);
+    addTearDown(ctrl.dispose);
+    ctrl.addListener(() {
+      if (ctrl.title.isNotEmpty) {
+        titles.add(ctrl.title);
+      }
+    });
+    ctrl.actionDispatcher.currentRoutePath = '/viewer?keep=1&drop=2#init';
+    ctrl.stateStore.setString('sys.active_route', '/viewer?keep=1&drop=2#init');
+
+    await ctrl.actionDispatcher.dispatchAction(
+      makeScript('''
+        const init = Aether.router.location();
+        Aether.write('loc_init', init.pathname + '|' + init.search + '|' + init.hash);
+        globalThis.__pops = [];
+        Aether.router.onLocationChange(function(loc, info) {
+          if (info.source === 'pop') {
+            globalThis.__pops.push(loc.search + loc.hash + ':' + JSON.stringify(loc.state));
+            Aether.write('loc_pops', globalThis.__pops.join('|'));
+          }
+        });
+        Aether.router.pushLocation({ query: { drop: null, model: 'a.glb' }, hash: 's=1', state: { navId: 1 }, title: 'Model A' });
+        Aether.router.pushLocation({ state: { navId: 1 } });
+        Aether.router.replaceLocation({ hash: '' });
+        Aether.router.pushLocation({ state: { navId: 2 }, title: 'Model B' });
+      '''),
+    );
+
+    expect(
+      ctrl.stateStore.getString('loc_init'),
+      '/viewer|?keep=1&drop=2|#init',
+    );
+    expect(ctrl.actionDispatcher.locationStackDepth, 3);
+    expect(ctrl.actionDispatcher.canPopLocation.value, isTrue);
+    expect(titles, containsAll(<String>['Model A', 'Model B']));
+
+    expect(ctrl.actionDispatcher.popLocation(), isTrue);
+    expect(ctrl.actionDispatcher.popLocation(), isTrue);
+    expect(ctrl.actionDispatcher.canPopLocation.value, isFalse);
+    expect(ctrl.actionDispatcher.popLocation(), isFalse);
+
+    await pollUntil(
+      () => (ctrl.stateStore.getString('loc_pops') ?? '').contains('null'),
+      why: () => 'loc_pops=${ctrl.stateStore.getString('loc_pops')}',
+    );
+    expect(
+      ctrl.stateStore.getString('loc_pops'),
+      '?keep=1&model=a.glb:{"navId":1}|?keep=1&drop=2#init:null',
+    );
+
+    // clearLocationStack resets depth and canPopLocation.
+    await ctrl.actionDispatcher.dispatchAction(
+      makeScript("Aether.router.pushLocation({ hash: '#x' });"),
+    );
+    expect(ctrl.actionDispatcher.canPopLocation.value, isTrue);
+    ctrl.actionDispatcher.clearLocationStack();
+    expect(ctrl.actionDispatcher.canPopLocation.value, isFalse);
+    expect(ctrl.actionDispatcher.locationStackDepth, 0);
+  });
 }

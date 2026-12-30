@@ -102,6 +102,38 @@ iOS では、アプリの外部リンクのポリシーに従います。
 そのビューを指し、サーバー上でもサブパス配下の
 静的ホスト上でも同じように動作します。
 
+### 同一ルート内のロケーション同期と `replace`
+
+現在の画面を再取得・アンマウントせずに `?query`、`#hash`、履歴の `state`、
+またはページの `title` を更新するには（静的ホスト、`base_path` 配下、状態を持つ
+ネイティブ ビューなど）、`Aether.router`（または `useRouter()`）を使用します。
+
+*   `location()`: 現在のエントリの `{ pathname, search, hash, state, title? }` を
+    返します（現在の URL または初期ディープリンク ルートから初期化されます）。
+*   `pushLocation({ query?, hash?, state?, title? })`: 同一ルート内の履歴エントリを
+    追加します。`query` では文字列が設定、`null` が削除、省略されたキーは保持されます。
+    `hash` では文字列（`#` の有無は不問）が設定、`null` または `""` が削除、省略時は
+    保持されます。連続する同一の push（`pathname + search + hash` と `state` が一致）は
+    重複排除されます。
+*   `replaceLocation({ query?, hash?, state?, title? })`: 新しいエントリを追加せず、
+    現在のエントリをその場で更新します。`state` を省略すると push では `null`、
+    replace では現在のエントリの `state` が保持されます。
+*   `onLocationChange((loc, { source }) => ...)`: `'push'`、`'replace'`、`'pop'`
+    イベント（ブラウザの戻る/進む、手動ハッシュ編集、Android の戻る操作、iOS の
+    戻る操作、Flutter の `PopScope`）を購読し、解除コールバックを返します。
+*   `replace(path, { transition? })`: Web およびネイティブ ランタイムで現在のルートを
+    置換します（`push` と対称）。
+
+`pushLocation` と `replaceLocation` はオリジン、スキーム、`pathname` を一切変更しません
+（`pathname` を渡すと `TypeError` を送出します）。Web ではこれらのヘルパーは `hooks`
+プラグインに含まれ（`"spa": false` でも動作）、`base_path` を維持し、`popstate` 時に
+保存済みの `document.title` を復元し、不透明オリジン（`SecurityError`）ではインメモリ
+スタックへフォールバックします。信頼されていないルートおよび MCP App ゲストでは、
+アドレスバーとタイトルは変更されず、履歴は完全にインメモリに留まります。ペイロードには
+上限があります（シリアライズ済み `state` `256 KiB`、`search` / `hash` 各 `64 KiB`、
+`title` `4 KiB`、インメモリ スタック `200` 件）。Android、iOS、Flutter では push により
+ネイティブの戻るインターセプトが有効になり、スタック深さが `1` に戻ると解除されます。
+
 ## 3 層レイアウトキャッシュと SWR（`revalidate`）
 
 クライアントは 3 つの層でレイアウトを解決します。

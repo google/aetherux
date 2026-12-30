@@ -1418,6 +1418,9 @@ final class RuntimeController extends ChangeNotifier {
       stateStore.isRouteTrusted = isTrusted;
     }
     if (routePath != null && routePath.isNotEmpty) {
+      if (_currentPath != routePath) {
+        actionDispatcher.clearLocationStack();
+      }
       _currentPath = routePath;
       actionDispatcher
         ..currentRoutePath = routePath

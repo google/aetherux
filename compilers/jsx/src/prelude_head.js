@@ -74,9 +74,9 @@
   const Aether = g.Aether;
   const __ae_sysv = (k) => (g.Aether && g.Aether.sys ? g.Aether.sys[k] : undefined);
   const __ae_navigate = (to, opts) => g.Aether?.navigate?.(to, opts);
-  const __ae_router_fallback = { push: (to, opts) => __ae_navigate(to, opts), replace: (to, opts) => __ae_navigate(to, Object.assign({}, opts, { replace: true })), back: () => __ae_navigate(-1), forward: () => __ae_navigate(1) };
+  const __ae_router_fallback = { push: (to, opts) => __ae_navigate(to, opts), replace: (to, opts) => __ae_navigate(to, Object.assign({}, opts, { replace: true })), back: () => __ae_navigate(-1), pop: () => __ae_navigate(-1), forward: () => __ae_navigate(1), reload: () => {}, location: () => ({ pathname: '', search: '', hash: '', state: null }), pushLocation: () => {}, replaceLocation: () => {}, onLocationChange: () => () => {} };
   const __ae_live_router = () => { const r = g.Aether && g.Aether.router; return r && r !== __ae_router ? r : __ae_router_fallback; };
-  const __ae_router = { push: (to, opts) => __ae_live_router().push(to, opts), replace: (to, opts) => __ae_live_router().replace(to, opts), back: () => __ae_live_router().back(), forward: () => __ae_live_router().forward() };
+  const __ae_router = { push: (to, opts) => __ae_live_router().push(to, opts), replace: (to, opts) => __ae_live_router().replace(to, opts), back: () => { const r = __ae_live_router(); return (r.back || r.pop || (() => __ae_navigate(-1))).call(r); }, pop: () => { const r = __ae_live_router(); return (r.pop || r.back || (() => __ae_navigate(-1))).call(r); }, forward: () => { const r = __ae_live_router(); return (r.forward || (() => __ae_navigate(1))).call(r); }, reload: () => __ae_live_router().reload?.(), location: () => (__ae_live_router().location || __ae_router_fallback.location)(), pushLocation: (opts) => __ae_live_router().pushLocation?.(opts), replaceLocation: (opts) => __ae_live_router().replaceLocation?.(opts), onLocationChange: (cb) => (__ae_live_router().onLocationChange || __ae_router_fallback.onLocationChange)(cb) };
   const __ae_useRouter = () => __ae_router;
   const __ae_useNavigate = () => (to, opts) => __ae_navigate(to, opts);
   if (!g.useRouter) g.useRouter = __ae_useRouter;

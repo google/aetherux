@@ -324,6 +324,78 @@ function buildSandboxAetherContext(stateSnapshot) {
     postToPage({type: AE.IPC_HOST_RPC, rpcId: id, actionType, payload});
     return id;
   };
+  const locStack = [{pathname: '', search: '', hash: '', stateJson: 'null', hasTitle: false, title: ''}];
+  let locIdx = 0;
+  const locListeners = [];
+  const locStable = (v, seen) => {
+    if (v === null) return 'null';
+    const t = typeof v;
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (t === 'number') return Number.isFinite(v) ? String(v) : 'null';
+    if (t === 'string') return JSON.stringify(v);
+    if (t === 'bigint') throw new TypeError('Do not know how to serialize a BigInt');
+    if (t !== 'object') return undefined;
+    if (typeof v.toJSON === 'function') return locStable(v.toJSON(), seen);
+    if (seen.indexOf(v) >= 0) throw new TypeError('Converting circular structure to JSON');
+    seen.push(v);
+    const out = Array.isArray(v)
+      ? '[' + v.map((x) => { const s = locStable(x, seen); return s === undefined ? 'null' : s; }).join(',') + ']'
+      : '{' + Object.keys(v).sort().reduce((acc, k) => { const s = locStable(v[k], seen); if (s !== undefined) acc.push(JSON.stringify(k) + ':' + s); return acc; }, []).join(',') + '}';
+    seen.pop();
+    return out;
+  };
+  const locPublic = (e) => {
+    let st = null;
+    if (e.stateJson !== 'null') { try { st = JSON.parse(e.stateJson); } catch (_) { st = null; } }
+    const out = {pathname: e.pathname, search: e.search, hash: e.hash, state: st};
+    if (e.hasTitle) out.title = e.title;
+    return out;
+  };
+  const locEmit = (source, e) => {
+    for (const item of locListeners.slice()) {
+      if (!item.active) continue;
+      try { item.fn(locPublic(e), {source}); } catch (_) {}
+    }
+  };
+  const locBytes = (s) => (typeof TextEncoder === 'function' ? new TextEncoder().encode(s).byteLength : s.length * 3);
+  const locUpdate = (opts, replace) => {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    if (o.pathname !== undefined) throw new TypeError('SecurityError: same-route location update cannot change pathname');
+    const base = locStack[locIdx];
+    let search = base.search;
+    if (o.query && typeof o.query === 'object') {
+      const p = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+      for (const k of Object.keys(o.query)) {
+        const v = o.query[k];
+        if (v === undefined) continue;
+        if (v === null) p.delete(k); else p.set(k, String(v));
+      }
+      const s = p.toString();
+      search = s ? '?' + s : '';
+    }
+    let hash = base.hash;
+    if (o.hash !== undefined) {
+      if (o.hash === null || o.hash === '') hash = '';
+      else { const hs = String(o.hash); hash = hs === '#' ? '' : (hs.startsWith('#') ? hs : '#' + hs); }
+    }
+    let stateJson = o.state === undefined ? (replace ? base.stateJson : 'null') : (o.state === null ? 'null' : locStable(o.state, []));
+    if (stateJson === undefined) throw new TypeError('Location state must be JSON-serializable');
+    const hasTitle = o.title !== undefined && o.title !== null;
+    const title = hasTitle ? String(o.title) : '';
+    if (locBytes(search) > 65536 || locBytes(hash) > 65536 || locBytes(stateJson) > 262144 || (hasTitle && locBytes(title) > 4096)) {
+      throw new RangeError('Location payload exceeds maximum size');
+    }
+    if (!replace && search === base.search && hash === base.hash && stateJson === base.stateJson) return;
+    const next = {pathname: base.pathname, search, hash, stateJson, hasTitle: hasTitle ? true : (replace ? base.hasTitle : false), title: hasTitle ? title : (replace ? base.title : '')};
+    if (replace) locStack[locIdx] = next;
+    else {
+      if (locIdx < locStack.length - 1) locStack.length = locIdx + 1;
+      locStack.push(next);
+      if (locStack.length > 200) locStack.shift();
+      locIdx = locStack.length - 1;
+    }
+    locEmit(replace ? 'replace' : 'push', next);
+  };
   const routerShim = {
     push: (target, options) => postHostRpc('NAVIGATE', {target, options}),
     replace: (target, options) =>
@@ -331,8 +403,23 @@ function buildSandboxAetherContext(stateSnapshot) {
         target,
         options: Object.assign({}, options || {}, {replace: true}),
       }),
-    back: () => postHostRpc('NAVIGATE', {target: -1}),
-    forward: () => postHostRpc('NAVIGATE', {target: 1}),
+    back: () => {
+      if (locIdx > 0) { locIdx--; locEmit('pop', locStack[locIdx]); return; }
+      postHostRpc('NAVIGATE', {target: -1});
+    },
+    forward: () => {
+      if (locIdx < locStack.length - 1) { locIdx++; locEmit('pop', locStack[locIdx]); return; }
+      postHostRpc('NAVIGATE', {target: 1});
+    },
+    location: () => locPublic(locStack[locIdx]),
+    pushLocation: (opts) => locUpdate(opts, false),
+    replaceLocation: (opts) => locUpdate(opts, true),
+    onLocationChange: (cb) => {
+      if (typeof cb !== 'function') return () => {};
+      const item = {fn: cb, active: true};
+      locListeners.push(item);
+      return () => { item.active = false; const i = locListeners.indexOf(item); if (i >= 0) locListeners.splice(i, 1); };
+    },
   };
   const stripStatePrefix = (p) => (p.startsWith('state.') ? p.slice(6) : p);
   const isStorageKey = (p) =>

@@ -2471,4 +2471,60 @@ extension AetherHostTests {
       store.getState(key: "delta_key") == "applied_first"
     }
   }
+
+  func testRouterReplaceAndSameRouteLocationStack() throws {
+    let store = StateStore()
+    let engine = AotEngine(store: store, layoutCache: nil)
+    let trust = RouteTrust(isTrusted: true, currentRoute: "/viewer?keep=1&drop=2#init")
+    RouteTrustRegistry.shared.register(trust, for: store)
+    defer { RouteTrustRegistry.shared.unregister(store) }
+    store.setState(key: "sys.active_route", value: "/viewer?keep=1&drop=2#init")
+
+    let script = """
+      const init = Aether.router.location();
+      Aether.write('loc_init', init.pathname + '|' + init.search + '|' + init.hash);
+      globalThis.__pops = [];
+      Aether.router.onLocationChange(function(loc, info) {
+        if (info.source === 'pop') {
+          globalThis.__pops.push(loc.search + loc.hash + ':' + JSON.stringify(loc.state));
+          Aether.write('loc_pops', globalThis.__pops.join('|'));
+        }
+      });
+      Aether.router.pushLocation({ query: { drop: null, model: 'a.glb' }, hash: 's=1', state: { navId: 1 }, title: 'Model A' });
+      Aether.router.pushLocation({ state: { navId: 1 } });
+      Aether.router.replaceLocation({ hash: '' });
+      Aether.router.pushLocation({ state: { navId: 2 }, title: 'Model B' });
+      """
+    let data = engine.evaluateScriptSandboxedInRowScope(
+      script: script, namespaceId: "loc-test", isTrusted: true, allowedRpc: [], rowScope: Data())
+    let resp = try ClientScriptExecutionResponse(serializedBytes: data)
+    XCTAssertEqual(store.getState(key: "loc_init"), "/viewer|?keep=1&drop=2|#init")
+    let ctx = PluginCallContext(engine: engine, trust: trust, stateStore: store, namespace: "loc-test")
+    for call in resp.pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: ctx)
+    }
+    XCTAssertEqual(RouterLocationRegistry.shared.depth(for: store), 3)
+    XCTAssertTrue(RouterLocationRegistry.shared.canPop(for: store))
+    XCTAssertTrue(RouterLocationRegistry.shared.pop(for: store))
+    XCTAssertTrue(RouterLocationRegistry.shared.pop(for: store))
+    XCTAssertFalse(RouterLocationRegistry.shared.canPop(for: store))
+    XCTAssertFalse(RouterLocationRegistry.shared.pop(for: store))
+    waitUntil("location pop events delivered") {
+      store.getState(key: "loc_pops")?.contains("null") == true
+    }
+    XCTAssertEqual(
+      store.getState(key: "loc_pops"),
+      "?keep=1&model=a.glb:{\"navId\":1}|?keep=1&drop=2#init:null")
+
+    let rData = engine.evaluateScriptSandboxedInRowScope(
+      script: "Aether.router.replace('/next', { transition: 'fade' });",
+      namespaceId: "loc-test", isTrusted: true, allowedRpc: [], rowScope: Data())
+    let rResp = try ClientScriptExecutionResponse(serializedBytes: rData)
+    XCTAssertEqual(rResp.pluginCalls.count, 1)
+    if case .routerReplace(let req)? = rResp.pluginCalls[0].request {
+      XCTAssertEqual(req.path, "/next")
+    } else {
+      XCTFail("expected .routerReplace")
+    }
+  }
 }

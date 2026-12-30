@@ -390,6 +390,82 @@ def _http_fetch_flutter() -> list[str]:
   )
 
 
+def _router_location_boa() -> list[str]:
+  return _check_all(
+      ("core", "src", "boa_bootstrap_js.rs"),
+      [
+          ("router.replace method", r"method:\s*'replace'"),
+          ("router.updateLocation method", r"method:\s*'updateLocation'"),
+          ("router.locationSubscribe method", r"method:\s*'locationSubscribe'"),
+          ("router.locationUnsubscribe method", r"method:\s*'locationUnsubscribe'"),
+      ],
+  )
+
+
+def _router_location_web() -> list[str]:
+  return _check_all(
+      ("client", "web", "runtime", "src", "plugins", "router_location.ts"),
+      [
+          ("installRouterLocation", r"export\s+function\s+installRouterLocation\b"),
+          ("pushLocation", r"router\.pushLocation\s*="),
+          ("replaceLocation", r"router\.replaceLocation\s*="),
+          ("onLocationChange", r"router\.onLocationChange\s*="),
+      ],
+  )
+
+
+def _router_location_android() -> list[str]:
+  return _router_location_boa() + _check_all(
+      (
+          "client",
+          "android",
+          "compose",
+          "sdk",
+          "src",
+          "com",
+          "google",
+          "aetherux",
+          "render",
+          "NativePlugins.kt",
+      ),
+      [
+          ("ROUTER_REPLACE arm", r"RequestCase\.ROUTER_REPLACE\b"),
+          ("ROUTER_UPDATE_LOCATION arm", r"RequestCase\.ROUTER_UPDATE_LOCATION\b"),
+          ("RouterLocationRegistry", r"object\s+RouterLocationRegistry\b"),
+      ],
+  )
+
+
+def _router_location_ios() -> list[str]:
+  return _router_location_boa() + _check_all(
+      ("client", "ios", "swiftui", "sdk", "NativePlugins.swift"),
+      [
+          ("routerReplace arm", r"case\s+\.routerReplace\b"),
+          ("routerUpdateLocation arm", r"case\s+\.routerUpdateLocation\b"),
+          ("RouterLocationRegistry", r"class\s+RouterLocationRegistry\b"),
+      ],
+  )
+
+
+def _router_location_flutter() -> list[str]:
+  return _router_location_boa() + _check_all(
+      (
+          "client",
+          "flutter",
+          "sdk",
+          "lib",
+          "src",
+          "widgets",
+          "action_dispatcher.dart",
+      ),
+      [
+          ("RouterReplace tag 25", r"case\s+25:"),
+          ("RouterUpdateLocation tag 26", r"case\s+26:"),
+          ("popLocation", r"bool\s+popLocation\s*\("),
+      ],
+  )
+
+
 _CHECKS: dict[str, dict[str, Callable[[], list[str]]]] = {
     "device.showFilePicker": {
         "web": _file_picker_web,
@@ -414,6 +490,12 @@ _CHECKS: dict[str, dict[str, Callable[[], list[str]]]] = {
         "android": _http_fetch_android,
         "ios": _http_fetch_ios,
         "flutter": _http_fetch_flutter,
+    },
+    "router.location": {
+        "web": _router_location_web,
+        "android": _router_location_android,
+        "ios": _router_location_ios,
+        "flutter": _router_location_flutter,
     },
 }
 

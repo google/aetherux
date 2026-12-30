@@ -47,6 +47,7 @@ import './route_document_spec';
 import './route_policy_spec';
 import './route_trust_spec';
 import './route_url_spec';
+import './router_location_spec';
 import './sandbox_spec';
 import './sse_explicit_spec';
 import './scroll_container_spec';

@@ -824,6 +824,9 @@ public func handleProtoCommand(
       if let guestHandle = McpAppGuestRegistry.shared.handle(for: stateStore) {
         let router = RouterRegistry.shared.router(for: stateStore)
         if params.historyDelta < 0 {
+          if RouterLocationRegistry.shared.pop(for: stateStore) {
+            return
+          }
           let steps = abs(Int(params.historyDelta))
           let currentActive = stateStore.getState(key: "sys.active_route") ?? ""
           if let inPageTarget = inPageBackTarget(
@@ -879,6 +882,9 @@ public func handleProtoCommand(
       // developer host's origin session does).
       let router = RouterRegistry.shared.router(for: stateStore)
       if params.historyDelta < 0 {
+        if RouterLocationRegistry.shared.pop(for: stateStore) {
+          return
+        }
         let steps = abs(Int(params.historyDelta))
         let currentActive = stateStore.getState(key: "sys.active_route") ?? ""
         if let inPageTarget = inPageBackTarget(

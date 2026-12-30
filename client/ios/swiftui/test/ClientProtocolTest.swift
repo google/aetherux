@@ -257,6 +257,28 @@ final class ClientProtocolTests: XCTestCase {
     else { return XCTFail() }
     XCTAssertEqual(a.requestID, "fetch_1")
 
+    var rep = Aetherux_Protocol_PluginCall()
+    rep.routerReplace.path = "/next"
+    guard case .routerReplace(let rr)? = try ClientPluginCall(serializedBytes: rep.serializedData()).request
+    else { return XCTFail() }
+    XCTAssertEqual(rr.path, "/next")
+
+    var upd = Aetherux_Protocol_PluginCall()
+    upd.routerUpdateLocation.search = "?a=1"
+    upd.routerUpdateLocation.hash = "#h"
+    upd.routerUpdateLocation.stateJson = "{\"k\":1}"
+    upd.routerUpdateLocation.updateTitle = true
+    upd.routerUpdateLocation.title = "T"
+    upd.routerUpdateLocation.replace = true
+    guard case .routerUpdateLocation(let ul)? = try ClientPluginCall(serializedBytes: upd.serializedData()).request
+    else { return XCTFail() }
+    XCTAssertEqual(ul.search, "?a=1")
+    XCTAssertEqual(ul.hash, "#h")
+    XCTAssertEqual(ul.stateJson, "{\"k\":1}")
+    XCTAssertTrue(ul.hasTitle)
+    XCTAssertEqual(ul.title, "T")
+    XCTAssertTrue(ul.replace)
+
     var pop = Aetherux_Protocol_PluginCall()
     pop.routerPop = Aetherux_Protocol_RouterPopRequest()
     XCTAssertEqual(try ClientPluginCall(serializedBytes: pop.serializedData()).request, .routerPop)

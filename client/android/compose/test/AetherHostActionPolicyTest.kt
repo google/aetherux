@@ -2313,4 +2313,128 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       store.close()
     }
   }
+
+  @Test
+  fun testRouterReplaceAndSameRouteLocationStack() {
+    val store = StateStore().apply { setRouteTrusted(true) }
+    val engine = AotEngine(store)
+    val vp = trustedViewportState().apply {
+      isTrusted = true
+      currentRoute = "/viewer?keep=1&drop=2#init"
+    }
+    store.setState("sys.active_route", "/viewer?keep=1&drop=2#init")
+    val titles = java.util.Collections.synchronizedList(ArrayList<String>())
+    val navCalls = java.util.Collections.synchronizedList(ArrayList<Pair<String, Boolean>>())
+    val navListener =
+      object : com.google.aetherux.adapter.NavigationListener {
+        override fun onNavigate(url: String, replace: Boolean) {
+          navCalls.add(url to replace)
+        }
+
+        override fun onTitleChanged(title: String) {
+          titles.add(title)
+        }
+      }
+    val canPopHistory = java.util.Collections.synchronizedList(ArrayList<Boolean>())
+    val unsubCanPop =
+      com.google.aetherux.render.RouterLocationRegistry.observeCanPop(store) {
+        canPopHistory.add(it)
+      }
+    val bgJob = kotlinx.coroutines.SupervisorJob()
+    val bgScope = kotlinx.coroutines.CoroutineScope(bgJob + kotlinx.coroutines.Dispatchers.Default)
+    try {
+      // 1. Seeded from deep link, push/dedup/replace, and pop round-trip.
+      val script =
+        """
+        const init = Aether.router.location();
+        Aether.write('loc_init', init.pathname + '|' + init.search + '|' + init.hash);
+        globalThis.__pops = [];
+        Aether.router.onLocationChange(function(loc, info) {
+          if (info.source === 'pop') {
+            globalThis.__pops.push(loc.search + loc.hash + ':' + JSON.stringify(loc.state));
+            Aether.write('loc_pops', globalThis.__pops.join('|'));
+          }
+        });
+        Aether.router.pushLocation({ query: { drop: null, model: 'a.glb' }, hash: 's=1', state: { navId: 1 }, title: 'Model A' });
+        Aether.router.pushLocation({ state: { navId: 1 } }); // duplicate, ignored
+        Aether.router.replaceLocation({ hash: '' }); // preserves state
+        Aether.router.pushLocation({ state: { navId: 2 }, title: 'Model B' });
+        let pathErr = '';
+        try { Aether.router.pushLocation({ pathname: '/evil' }); } catch (e) { pathErr = String(e.message); }
+        let sizeErr = '';
+        try { Aether.router.pushLocation({ state: { big: 'x'.repeat(270000) } }); } catch (e) { sizeErr = String(e.name); }
+        Aether.write('loc_errs', pathErr.indexOf('SecurityError') >= 0 ? 'ok:' + sizeErr : 'bad');
+        """.trimIndent()
+      val resp = engine.evaluateScript(script, "loc-test", true, listOf())
+      assertThat(store.getState("loc_init")).isEqualTo("/viewer|?keep=1&drop=2|#init")
+      assertThat(store.getState("loc_errs")).isEqualTo("ok:RangeError")
+      for (c in resp.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(
+          c,
+          engine,
+          vp,
+          bgScope,
+          stateStore = store,
+          navigationListener = navListener,
+        )
+      }
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.depth(store)).isEqualTo(3)
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isTrue()
+
+      // Pop back from depth 3 -> 2 -> 1.
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.pop(store)).isTrue()
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.pop(store)).isTrue()
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isFalse()
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.pop(store)).isFalse()
+
+      val deadline = System.currentTimeMillis() + 3000
+      while (System.currentTimeMillis() < deadline && store.getState("loc_pops")?.contains("null") != true) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(15)
+      }
+      assertThat(store.getState("loc_pops"))
+        .isEqualTo("?keep=1&model=a.glb:{\"navId\":1}|?keep=1&drop=2#init:null")
+      assertThat(canPopHistory.last()).isFalse()
+
+      // 2. router.replace emits RouterReplace with replace = true.
+      val rResp = engine.evaluateScript(
+        "Aether.router.replace('/next', { transition: 'fade' });",
+        "loc-test",
+        true,
+        listOf(),
+      )
+      assertThat(rResp.pluginCallsList).hasSize(1)
+      assertThat(rResp.pluginCallsList[0].requestCase)
+        .isEqualTo(com.google.aetherux.render.ClientPluginCall.RequestCase.ROUTER_REPLACE)
+      assertThat(rResp.pluginCallsList[0].routerReplace.path).isEqualTo("/next")
+
+      // 3. Untrusted route does not invoke navigationListener.onTitleChanged.
+      vp.isTrusted = false
+      val titlesBefore = titles.size
+      val uResp = engine.evaluateScript(
+        "Aether.router.pushLocation({ hash: '#u', title: 'Spoof' });",
+        "loc-untrusted",
+        false,
+        listOf(),
+      )
+      for (c in uResp.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(
+          c,
+          engine,
+          vp,
+          bgScope,
+          stateStore = store,
+          navigationListener = navListener,
+        )
+      }
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      assertThat(titles.size).isEqualTo(titlesBefore)
+    } finally {
+      unsubCanPop()
+      bgJob.cancel()
+      vp.close()
+      engine.close()
+      store.close()
+    }
+  }
 }

@@ -892,6 +892,28 @@ pub fn write_plugin_call(buf: &mut Vec<u8>, call: lp::PluginCallView<'_>) {
             write_byte(buf, 24);
             write_str(buf, ha.request_id().as_bytes());
         }
+        RequestOneof::RouterReplace(rr) => {
+            write_byte(buf, 25);
+            write_str(buf, rr.path().as_bytes());
+            write_i32(buf, i32::from(rr.transition()));
+        }
+        RequestOneof::RouterUpdateLocation(ul) => {
+            write_byte(buf, 26);
+            write_str(buf, ul.search().as_bytes());
+            write_str(buf, ul.hash().as_bytes());
+            write_str(buf, ul.state_json().as_bytes());
+            write_bool(buf, ul.update_title());
+            write_str(buf, ul.title().as_bytes());
+            write_bool(buf, ul.replace());
+        }
+        RequestOneof::RouterLocationSubscribe(ls) => {
+            write_byte(buf, 27);
+            write_str(buf, ls.subscription_id().as_bytes());
+        }
+        RequestOneof::RouterLocationUnsubscribe(lu) => {
+            write_byte(buf, 28);
+            write_str(buf, lu.subscription_id().as_bytes());
+        }
         _ => write_byte(buf, 0),
     }
 }

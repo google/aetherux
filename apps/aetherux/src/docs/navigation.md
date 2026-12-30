@@ -78,6 +78,42 @@ A path the screen's router declares always means that view, even when a page
 with the same path exists, and it works the same on a server and on a static
 host under a base path.
 
+### Same-route location and `replace`
+
+To update `?query`, `#hash`, history `state`, or the page `title` without
+fetching or unmounting the current screen (for example on static hosts, under a
+`base_path`, or around stateful native views), use `Aether.router` (or
+`useRouter()`):
+
+*   `location()`: returns `{ pathname, search, hash, state, title? }` for the
+    active entry (seeded from the current URL or initial deep-link route).
+*   `pushLocation({ query?, hash?, state?, title? })`: pushes a same-route
+    history entry. In `query`, string values set a key, `null` deletes it, and
+    omitted keys are preserved. In `hash`, a string (with or without `#`) sets
+    the fragment, `null` or `""` clears it, and omitting it preserves it.
+    Consecutive identical pushes (`pathname + search + hash` and `state`) are
+    deduplicated.
+*   `replaceLocation({ query?, hash?, state?, title? })`: updates the current
+    entry in place without pushing. Omitted `state` defaults to `null` on push
+    and preserves the current entry's `state` on replace.
+*   `onLocationChange((loc, { source }) => ...)`: subscribes to `'push'`,
+    `'replace'`, and `'pop'` events (browser Back/Forward, manual hash edits,
+    Android system Back, iOS back, Flutter `PopScope`) and returns an
+    unsubscribe callback.
+*   `replace(path, { transition? })`: replaces the current route across Web and
+    native runtimes (matching `push`).
+
+`pushLocation` and `replaceLocation` never change origin, scheme, or `pathname`
+(passing `pathname` throws `TypeError`). On Web, these helpers ship with the
+`hooks` plugin (they work with `"spa": false`), preserve `base_path`, restore
+saved `document.title` values on `popstate`, and fall back to an in-memory stack
+on opaque origins (`SecurityError`). On untrusted routes and MCP App guests,
+the address bar and title are never mutated — history stays strictly in memory.
+Payloads are bounded (`256 KiB` serialized `state`, `64 KiB` `search` and
+`hash`, `4 KiB` `title`, `200` in-memory stack entries). On Android, iOS, and
+Flutter, pushing activates the native back intercept and disengages it again
+when the stack returns to depth `1`.
+
 ## Three-tier layout cache and SWR (`revalidate`)
 
 Clients resolve layouts across three tiers: **Tier 1** (in-memory session

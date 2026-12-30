@@ -549,6 +549,17 @@ final class ActionDispatcher {
   SseClientFactory? sseClientFactory;
 
   final Map<String, SseClient> _sseSubscriptions = <String, SseClient>{};
+  final List<_RouterLocationEntry> _locationStack = <_RouterLocationEntry>[];
+  final Map<String, String> _locationSubscribers = <String, String>{};
+  bool _locationCanMutateTitle = false;
+
+  /// Notifies host widgets (`PopScope`) when the same-route location stack can pop.
+  final ValueNotifier<bool> canPopLocation = ValueNotifier<bool>(false);
+
+  static const int _maxLocationStackDepth = 200;
+  static const int _maxLocationSearchBytes = 64 * 1024;
+  static const int _maxLocationHashBytes = 64 * 1024;
+  static const int _maxLocationTitleBytes = 4 * 1024;
 
   /// Number of active script-owned `Aether.subscribe()` streams.
   int get activeSseSubscriptionCount => _sseSubscriptions.length;
@@ -832,6 +843,9 @@ final class ActionDispatcher {
       fetch.cancel();
     }
     _activeFetches.clear();
+    _locationStack.clear();
+    _locationSubscribers.clear();
+    canPopLocation.dispose();
   }
 
   /// Dispatches [action] originating from [nodeKey] (for debounce/throttle/`once`
@@ -1541,6 +1555,9 @@ final class ActionDispatcher {
     bool isTrusted,
     BuildContext? context,
   ) async {
+    if (p.historyDelta < 0 && popLocation()) {
+      return;
+    }
     if (p.historyDelta < 0 && routerPtr != 0) {
       if (isMcpAppGuest) {
         return;
@@ -4332,6 +4349,9 @@ final class ActionDispatcher {
           );
         }
       case 3: // GoBack
+        if (popLocation()) {
+          break;
+        }
         if (routerPtr != 0 && core.c_aether_router_pop(routerPtr) != 0) {
           _drainRouterCommands();
         }
@@ -4397,6 +4417,37 @@ final class ActionDispatcher {
         );
       case 24: // HttpAbort
         _handleHttpAbortPlugin(call);
+      case 25: // RouterReplace
+        final path = call.path ?? '';
+        if (path.isNotEmpty) {
+          await _handleNavigate(
+            NavigateCommandPayload(
+              screenId: path,
+              replace: true,
+              historyDelta: 0,
+              prefetchStrategy: 0,
+              transition: call.transition ?? 0,
+            ),
+            Uint8List(0),
+            isTrusted,
+            context,
+          );
+        }
+      case 26: // RouterUpdateLocation
+        _handleRouterUpdateLocationPlugin(call, isTrusted: isTrusted);
+      case 27: // RouterLocationSubscribe
+        final subId = call.locationSubscriptionId ?? '';
+        if (!_disposed &&
+            !stateStore.isDisposed &&
+            subId.isNotEmpty &&
+            call.callbackId.isNotEmpty) {
+          _locationSubscribers[subId] = call.callbackId;
+        }
+      case 28: // RouterLocationUnsubscribe
+        final subId = call.locationSubscriptionId ?? '';
+        if (subId.isNotEmpty) {
+          _locationSubscribers.remove(subId);
+        }
     }
   }
 
@@ -5121,4 +5172,156 @@ final class ActionDispatcher {
       unawaited(client.dispose());
     }
   }
+
+  /// Current depth of the per-route same-route location stack (for tests/hosts).
+  int get locationStackDepth => _locationStack.length;
+
+  /// Clears the per-route same-route location stack and listeners on route change.
+  void clearLocationStack() {
+    _locationStack.clear();
+    _locationSubscribers.clear();
+    _locationCanMutateTitle = false;
+    if (!_disposed && canPopLocation.value) {
+      canPopLocation.value = false;
+    }
+  }
+
+  static (String, String, String) _parseLocationRoute(String raw) {
+    final hIdx = raw.indexOf('#');
+    final hash = hIdx >= 0 && hIdx + 1 < raw.length ? raw.substring(hIdx) : '';
+    final beforeHash = hIdx >= 0 ? raw.substring(0, hIdx) : raw;
+    final qIdx = beforeHash.indexOf('?');
+    final search = qIdx >= 0 && qIdx + 1 < beforeHash.length
+        ? beforeHash.substring(qIdx)
+        : '';
+    final pathname = qIdx >= 0 ? beforeHash.substring(0, qIdx) : beforeHash;
+    return (pathname, search, hash);
+  }
+
+  void _handleRouterUpdateLocationPlugin(
+    ClientPluginCall call, {
+    required bool isTrusted,
+  }) {
+    if (_disposed || stateStore.isDisposed) {
+      return;
+    }
+    final rawSearch = call.locationSearch ?? '';
+    final rawHash = call.locationHash ?? '';
+    final normSearch = rawSearch == '?' ? '' : rawSearch;
+    final normHash = rawHash == '#' ? '' : rawHash;
+    final rawState = call.locationStateJson ?? 'null';
+    final normState = rawState.isEmpty ? 'null' : rawState;
+    final hasTitle = call.locationHasTitle ?? false;
+    final title = hasTitle ? (call.locationTitle ?? '') : '';
+    final replace = call.locationReplace ?? false;
+    if ((normSearch.isNotEmpty && !normSearch.startsWith('?')) ||
+        (normHash.isNotEmpty && !normHash.startsWith('#')) ||
+        utf8.encode(normSearch).length > _maxLocationSearchBytes ||
+        utf8.encode(normHash).length > _maxLocationHashBytes ||
+        utf8.encode(normState).length > _maxHostInvokeValueBytes ||
+        (hasTitle && utf8.encode(title).length > _maxLocationTitleBytes)) {
+      return;
+    }
+    if (_locationStack.isEmpty) {
+      final seedRoute = currentRoutePath.isNotEmpty
+          ? currentRoutePath
+          : (stateStore.getString('sys.active_route') ?? '');
+      final (pathname, search, hash) = _parseLocationRoute(seedRoute);
+      _locationStack.add(
+        _RouterLocationEntry(
+          pathname: pathname,
+          search: search,
+          hash: hash,
+          stateJson: 'null',
+          hasTitle: false,
+          title: '',
+        ),
+      );
+    }
+    final top = _locationStack.last;
+    if (!replace &&
+        top.search == normSearch &&
+        top.hash == normHash &&
+        top.stateJson == normState) {
+      return;
+    }
+    final entry = _RouterLocationEntry(
+      pathname: top.pathname,
+      search: normSearch,
+      hash: normHash,
+      stateJson: normState,
+      hasTitle: hasTitle ? true : (replace ? top.hasTitle : false),
+      title: hasTitle ? title : (replace ? top.title : ''),
+    );
+    if (replace) {
+      _locationStack[_locationStack.length - 1] = entry;
+    } else {
+      if (_locationStack.length >= _maxLocationStackDepth) {
+        _locationStack.removeAt(0);
+      }
+      _locationStack.add(entry);
+    }
+    if (isTrusted && !isMcpAppGuest) {
+      _locationCanMutateTitle = true;
+      if (hasTitle) {
+        onTitleChanged?.call(title);
+      }
+    }
+    final canPop = _locationStack.length > 1;
+    if (!_disposed && canPopLocation.value != canPop) {
+      canPopLocation.value = canPop;
+    }
+  }
+
+  /// Pops the top same-route location entry when depth > 1 and notifies Boa.
+  bool popLocation() {
+    if (_disposed || stateStore.isDisposed || _locationStack.length <= 1) {
+      return false;
+    }
+    _locationStack.removeLast();
+    final prev = _locationStack.last;
+    final canPop = _locationStack.length > 1;
+    if (canPopLocation.value != canPop) {
+      canPopLocation.value = canPop;
+    }
+    if (_locationCanMutateTitle && prev.hasTitle) {
+      onTitleChanged?.call(prev.title);
+    }
+    final envelope = jsonEncode(<String, Object>{
+      'pathname': prev.pathname,
+      'search': prev.search,
+      'hash': prev.hash,
+      'stateJson': prev.stateJson,
+      'hasTitle': prev.hasTitle,
+      'title': prev.title,
+      'source': 'pop',
+      'depth': _locationStack.length,
+    });
+    for (final cbId in _locationSubscribers.values.toList()) {
+      if (!_disposed && !stateStore.isDisposed && cbId.isNotEmpty) {
+        unawaited(
+          _resolvePluginResult(ClientPluginResult.http(cbId, 200, envelope)),
+        );
+      }
+    }
+    return true;
+  }
+}
+
+final class _RouterLocationEntry {
+  const _RouterLocationEntry({
+    required this.pathname,
+    required this.search,
+    required this.hash,
+    required this.stateJson,
+    required this.hasTitle,
+    required this.title,
+  });
+
+  final String pathname;
+  final String search;
+  final String hash;
+  final String stateJson;
+  final bool hasTitle;
+  final String title;
 }
