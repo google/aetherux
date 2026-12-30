@@ -29,6 +29,9 @@ pub fn is_client_owned_state_key(key: &str) -> bool {
             && !key.starts_with(aether_literal_json::EXPERIMENT_FLAG_PREFIX))
 }
 
+pub(crate) static NEXT_STATE_STORE_ID: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+
 /// The reactive key/value store behind bindings, derivations and handlers.
 ///
 /// Writes are O(1): a write takes the map's write lock, updates one entry
@@ -184,6 +187,12 @@ pub struct StateStore {
     /// Per-embed guest context installed on isolated child `StateStore` instances
     /// hosting native `.pb` `<McpApp>` embeds (`core/src/mcp_apps.rs`).
     pub(crate) mcp_app_guest: Mutex<Option<crate::mcp_apps::McpAppGuestContext>>,
+    /// Monotonic, never-recycled identifier for this `StateStore` instance (isolates per-window
+    /// same-route router location state inside the shared `"trusted"` Boa realm).
+    pub(crate) store_id: u64,
+    /// Monotonic generation bumped on `reset_route_state()` so Boa drops stale location
+    /// subscriptions and re-seeds on route swaps or same-path reloads.
+    pub(crate) location_epoch: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Clone, Debug)]
@@ -376,6 +385,8 @@ impl StateStore {
             watched_paths: std::sync::RwLock::new(HashMap::new()),
             watched_path_count: std::sync::atomic::AtomicUsize::new(0),
             mcp_app_guest: Mutex::new(None),
+            store_id: NEXT_STATE_STORE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            location_epoch: std::sync::atomic::AtomicU64::new(0),
         };
         store.seed_default_auth_state();
         store.seed_default_notifications_state();
@@ -1007,6 +1018,7 @@ impl StateStore {
     /// server `state_delta` is restored.
     /// Returns the removed keys, so a host mirroring values can clear them.
     pub fn reset_route_state(&self) -> Vec<String> {
+        self.location_epoch.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.clear_untrusted_arena();
         self.entity_bindings.lock_recover().clear();
         self.projected_entity_fields.lock_recover().clear();

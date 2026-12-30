@@ -114,7 +114,9 @@ usa `Aether.router` (o `useRouter()`):
 
 `pushLocation` y `replaceLocation` nunca cambian el origen, el esquema ni el
 `pathname` (pasar `pathname` lanza `TypeError`). En la Web, estos ayudantes se
-incluyen con el plugin `hooks` (funcionan con `"spa": false`), conservan
+incluyen con `"web": { "plugins": { "hooks": true } }` (ya habilitado en las
+plantillas predeterminadas y en `aether_studio`; funcionan con `"spa": false`
+sin cargar la descarga SPA multirruta), conservan
 `base_path`, restauran el `document.title` guardado en `popstate` y recurren a
 una pila en memoria en orígenes opacos (`SecurityError`). En rutas no confiables
 y en invitados MCP App, nunca se modifican la barra de direcciones ni el título:

@@ -2473,12 +2473,19 @@ extension AetherHostTests {
   }
 
   func testRouterReplaceAndSameRouteLocationStack() throws {
+    func waitUntil(_ label: String, timeout: TimeInterval = 5.0, _ predicate: () -> Bool) {
+      let deadline = Date().addingTimeInterval(timeout)
+      while !predicate() && Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.005)
+      }
+      XCTAssertTrue(predicate(), "Timed out waiting for \(label)")
+    }
     let store = StateStore()
-    let engine = AotEngine(store: store, layoutCache: nil)
+    store.setRouteTrusted(trusted: true)
+    let engine = AotEngine(stateStore: store, layoutCache: nil)
     let trust = RouteTrust(isTrusted: true, currentRoute: "/viewer?keep=1&drop=2#init")
     RouteTrustRegistry.shared.register(trust, for: store)
     defer { RouteTrustRegistry.shared.unregister(store) }
-    store.setState(key: "sys.active_route", value: "/viewer?keep=1&drop=2#init")
 
     let script = """
       const init = Aether.router.location();
@@ -2526,5 +2533,29 @@ extension AetherHostTests {
     } else {
       XCTFail("expected .routerReplace")
     }
+
+    // Same-path clear bumps epoch so Boa re-seeds and re-subscribes.
+    RouterLocationRegistry.shared.clear(for: store)
+    XCTAssertFalse(RouterLocationRegistry.shared.canPop(for: store))
+    let rcData = engine.evaluateScriptSandboxedInRowScope(
+      script: "Aether.write('re_h', Aether.router.location().hash); Aether.router.pushLocation({ hash: '#z' });",
+      namespaceId: "loc-test", isTrusted: true, allowedRpc: [], rowScope: Data())
+    let rcResp = try ClientScriptExecutionResponse(serializedBytes: rcData)
+    XCTAssertEqual(store.getState(key: "re_h"), "#init")
+    XCTAssertTrue(rcResp.pluginCalls.contains { if case .routerLocationSubscribe? = $0.request { return true }; return false })
+
+    // Untrusted updateLocation never stores title on the stack.
+    let uTrust = RouteTrust(isTrusted: false, currentRoute: "/viewer")
+    RouteTrustRegistry.shared.register(uTrust, for: store)
+    var upd = ClientPluginCall.RouterUpdateLocationRequest()
+    upd.hash = "#spoof"
+    upd.hasTitle = true
+    upd.title = "Spoof"
+    var uCall = ClientPluginCall()
+    uCall.request = .routerUpdateLocation(upd)
+    AetherUXSdk.dispatchNativePluginCall(
+      call: uCall,
+      context: PluginCallContext(engine: engine, trust: uTrust, stateStore: store, namespace: "loc-u"))
+    XCTAssertEqual(RouterLocationRegistry.shared.current(for: store)?.hasTitle, false)
   }
 }

@@ -1619,6 +1619,11 @@ impl StateStore {
                     .as_ref()
                     .map(crate::mcp_apps::McpAppGuestContext::fork_without_pending),
             ),
+            store_id: crate::state_store::NEXT_STATE_STORE_ID
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            location_epoch: std::sync::atomic::AtomicU64::new(
+                self.location_epoch.load(std::sync::atomic::Ordering::Relaxed),
+            ),
         }
     }
 

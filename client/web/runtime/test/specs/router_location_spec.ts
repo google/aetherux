@@ -210,4 +210,58 @@ describe('Same-route Aether.router location (Web)', () => {
       dispose();
     }
   });
+
+  it('handles SPA cross-route Back, same-pathname SPA nav, replace-then-push title, untitled intermediate title restore, inPageRoute preservation, and circular toJSON', () => {
+    const win = makeFakeWindow('https://example.com/viewer');
+    const router: any = {back: () => win.go(-1), forward: () => win.go(1)};
+    const dispose = installRouterLocation(win, router);
+
+    // 1. replaceLocation then pushLocation does not clobber replaced title.
+    router.replaceLocation({hash: '#r', title: 'Replaced'});
+    router.pushLocation({hash: '#p', title: 'Pushed'});
+    router.back();
+    expect(win.document.title).toBe('Replaced');
+
+    // 2. Initial -> untitled intermediate -> 'B' -> pop restores 'Replaced'.
+    router.pushLocation({hash: '#untitled'});
+    expect(win.document.title).toBe('Replaced');
+    router.pushLocation({hash: '#b', title: 'B'});
+    expect(win.document.title).toBe('B');
+    router.back();
+    expect(win.location.hash).toBe('#untitled');
+    expect(win.document.title).toBe('Replaced');
+
+    // 3. Preserves inPageRoute/subroute on pushLocation.
+    win.history.replaceState({inPageRoute: true, subroute: '/details', route: '/viewer'}, '', 'https://example.com/viewer');
+    router.pushLocation({hash: '#cam1'});
+    const cam1State = win.history.state;
+    expect(cam1State.inPageRoute).toBe(true);
+    expect(cam1State.subroute).toBe('/details');
+    expect(win.__ae_loc_is_same_route({state: cam1State})).toBe(true);
+
+    // 4. Cross-route SPA nav + Back to /viewer#cam1 is NOT swallowed as same-route.
+    win.history.pushState({route: '/settings'}, '', 'https://example.com/settings');
+    win.dispatch('aether:navigation-complete', {detail: {route: '/settings'}});
+    expect(router.location().pathname).toBe('/settings');
+    expect(win.__ae_loc_is_same_route({state: cam1State})).toBe(false);
+    // Even after browser updates location back to /viewer#cam1, routeId differs.
+    const checkBeforePop = {state: cam1State};
+    win.history.replaceState(cam1State, '', 'https://example.com/viewer#cam1');
+    expect(win.__ae_loc_is_same_route(checkBeforePop)).toBe(false);
+
+    // 5. Same-pathname SPA nav updates search via aether:navigation-complete.
+    win.history.pushState({route: '/app?tab=1'}, '', 'https://example.com/app?tab=1');
+    win.__ae_loc_sync();
+    expect(router.location().search).toBe('?tab=1');
+    win.history.pushState({route: '/app?tab=2'}, '', 'https://example.com/app?tab=2');
+    win.dispatch('aether:navigation-complete', {detail: {route: '/app?tab=2'}});
+    expect(router.location().search).toBe('?tab=2');
+
+    // 6. Circular toJSON throws TypeError instead of overflowing the stack.
+    const circ: any = {};
+    circ.toJSON = () => circ;
+    expect(() => router.pushLocation({state: circ})).toThrowError(TypeError);
+
+    dispose();
+  });
 });

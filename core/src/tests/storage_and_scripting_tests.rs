@@ -947,6 +947,11 @@ fn test_router_replace_and_same_route_location_in_boa() {
         try { Aether.router.pushLocation({ title: 't'.repeat(5000) }); } catch (e) { errs.push(e.name); }
         globalThis._aether_callbacks['rloc_spoof'] = function(ok, res) { Aether.write('spoof', ok ? 'ok' : String(res.error)); };
         globalThis._aether_plugin_queue.push({ plugin: 'http', method: 'fetch', callbackId: 'rloc_spoof', params: { url: 'https://example.com' } });
+        globalThis._aether_callbacks['rloc_sse_spoof'] = function(ok, res) { Aether.write('sse_spoof', ok ? 'ok' : String(res.error)); };
+        globalThis._aether_plugin_queue.push({ plugin: 'sse', method: 'subscribe', callbackId: 'rloc_sse_spoof', params: { subscriptionId: 's1', endpoint: 'https://example.com/ev' } });
+        const circ = {};
+        circ.self = circ;
+        try { Aether.router.pushLocation({ state: circ }); } catch (e) { errs.push(e.name); }
         Aether.write('errs', errs.join(','));
         Aether.write('evs', globalThis.__events.join('|'));
         globalThis.__unsub = unsub;
@@ -957,8 +962,9 @@ fn test_router_replace_and_same_route_location_in_boa() {
     let resp = layout_proto::ScriptExecutionResponse::parse(&bytes).unwrap();
     assert!(resp.error().is_empty(), "unexpected error: {}", resp.error());
     assert_eq!(store.get_state("init".to_string()).as_deref(), Some("/viewer|?keep=1&drop=2|#init"));
-    assert_eq!(store.get_state("errs".to_string()).as_deref(), Some("path,RangeError,RangeError,RangeError"));
+    assert_eq!(store.get_state("errs".to_string()).as_deref(), Some("path,RangeError,RangeError,RangeError,TypeError"));
     assert!(store.get_state("spoof".to_string()).unwrap_or_default().contains("SecurityError"));
+    assert!(store.get_state("sse_spoof".to_string()).unwrap_or_default().contains("SecurityError"));
     assert_eq!(
         store.get_state("evs".to_string()).as_deref(),
         Some("push:?keep=1&m=a+b#s=1:{\"a\":1,\"b\":2}|replace:?keep=1&m=a+b:{\"a\":1,\"b\":2}")
@@ -978,20 +984,146 @@ fn test_router_replace_and_same_route_location_in_boa() {
     // 2. Delivering a pop envelope updates cached location() and notifies listener.
     let mut http = layout_proto::HttpFetchResponse::new();
     http.set_status(200);
-    http.set_body(r##"{"pathname":"/viewer","search":"?keep=1&drop=2","hash":"#init","stateJson":"null","hasTitle":false,"title":"","source":"pop","depth":1}"##);
+    http.set_body(r##"{"kind":"pop","pathname":"/viewer","search":"?keep=1&drop=2","hash":"#init","stateJson":"null","hasTitle":false,"title":"","source":"pop","depth":1}"##);
     let mut pr = layout_proto::PluginResult::new();
-    pr.set_callback_id(sub_cb);
+    pr.set_callback_id(sub_cb.clone());
     pr.set_http(http);
     engine.resolve_plugin_result(pr.serialize().unwrap());
     let after = engine.evaluate_script(
-        "Aether.write('cur', Aether.router.location().search + Aether.router.location().hash); Aether.write('evs2', globalThis.__events.join('|')); globalThis.__unsub();".to_string(),
+        "Aether.write('cur', Aether.router.location().search + Aether.router.location().hash); Aether.write('evs2', globalThis.__events.join('|'));".to_string(),
         "system".to_string(),
     );
-    let after_resp = layout_proto::ScriptExecutionResponse::parse(&after).unwrap();
+    let _ = after;
     assert_eq!(store.get_state("cur".to_string()).as_deref(), Some("?keep=1&drop=2#init"));
     assert!(store.get_state("evs2".to_string()).unwrap_or_default().ends_with("pop:?keep=1&drop=2#init:null"));
-    assert_eq!(after_resp.plugin_calls().len(), 1);
-    assert!(after_resp.plugin_calls().get(0).unwrap().has_router_location_unsubscribe());
+
+    // 2b. Near-max JSON-escaped pop envelope (quotes/control chars) is NOT dropped.
+    let big_state = serde_json::json!({ "s": "\"".repeat(100_000) }).to_string();
+    let big_hash = format!("#{}", "\u{0001}".repeat(50_000));
+    let big_env = serde_json::json!({
+        "kind": "pop",
+        "pathname": "/viewer",
+        "search": "?k=1",
+        "hash": big_hash,
+        "stateJson": big_state,
+        "hasTitle": true,
+        "title": "Big",
+        "source": "pop",
+        "depth": 1,
+    })
+    .to_string();
+    let mut big_http = layout_proto::HttpFetchResponse::new();
+    big_http.set_status(200);
+    big_http.set_body(big_env);
+    let mut big_pr = layout_proto::PluginResult::new();
+    big_pr.set_callback_id(sub_cb);
+    big_pr.set_http(big_http);
+    engine.resolve_plugin_result(big_pr.serialize().unwrap());
+    let big_after = engine.evaluate_script(
+        "Aether.write('big_ok', String(Aether.router.location().hash.length)); globalThis.__unsub();".to_string(),
+        "system".to_string(),
+    );
+    let big_after_resp = layout_proto::ScriptExecutionResponse::parse(&big_after).unwrap();
+    assert_eq!(store.get_state("big_ok".to_string()).as_deref(), Some("50001"));
+    assert_eq!(big_after_resp.plugin_calls().len(), 1);
+    assert!(big_after_resp.plugin_calls().get(0).unwrap().has_router_location_unsubscribe());
+
+    // 2c. Rejected multi-byte pushLocation without listener does NOT leak locationSubscribe.
+    let rej_bytes = engine.evaluate_script(
+        "let r = ''; try { Aether.router.pushLocation({ hash: '#' + 'é'.repeat(40000) }); } catch (e) { r = e.name; } Aether.write('mb_rej', r);".to_string(),
+        "system".to_string(),
+    );
+    let rej_resp = layout_proto::ScriptExecutionResponse::parse(&rej_bytes).unwrap();
+    assert_eq!(store.get_state("mb_rej".to_string()).as_deref(), Some("RangeError"));
+    assert!(rej_resp.plugin_calls().is_empty());
+
+    // 2d. Multi-store isolation in the shared trusted realm + reset_route_state epoch bump.
+    let store2 = std::sync::Arc::new(StateStore::new());
+    store2.set_state("_aether_loc_route".to_string(), "/other?x=9".to_string());
+    let engine2 = AotEngine::new(store2.clone(), None);
+    let _ = engine2.evaluate_script(
+        "Aether.write('s2', Aether.router.location().pathname + Aether.router.location().search);".to_string(),
+        "system".to_string(),
+    );
+    assert_eq!(store2.get_state("s2".to_string()).as_deref(), Some("/other?x=9"));
+    assert_eq!(store.get_state("cur".to_string()).as_deref(), Some("?keep=1&drop=2#init"));
+    store.reset_route_state();
+    let _ = engine.evaluate_script(
+        "Aether.write('after_reset', Aether.router.location().search + Aether.router.location().hash);".to_string(),
+        "system".to_string(),
+    );
+    assert_eq!(store.get_state("after_reset".to_string()).as_deref(), Some("?keep=1&drop=2#init"));
+
+    // 2e. Canonical JSON serialization handles >10k keys in Rust without hitting Boa's 10k loop cap.
+    let many_keys_json = format!(
+        "{{{}}}",
+        (0..10_500).rev().map(|i| format!("\"k{i:05}\":1")).collect::<Vec<_>>().join(",")
+    );
+    let many_script = format!(
+        "const obj = {many_keys_json}; Aether.router.pushLocation({{ hash: '#many', state: obj }});"
+    );
+    let many_bytes = engine.evaluate_script(many_script, "system".to_string());
+    let many_resp = layout_proto::ScriptExecutionResponse::parse(&many_bytes).unwrap();
+    assert!(many_resp.error().is_empty(), "many keys failed: {}", many_resp.error());
+    assert!(
+        many_resp
+            .plugin_calls()
+            .get(0)
+            .unwrap()
+            .router_update_location()
+            .state_json()
+            .as_bytes()
+            .starts_with(b"{\"k00000\":1")
+    );
+
+    // 2f. `toJSON()` cycle detection & sibling refs (matching Web `router_location.ts`).
+    let tj_bytes = engine.evaluate_script(
+        r#"
+        let tjErrs = [];
+        const selfTj = { ok: 1 };
+        selfTj.toJSON = function() { return selfTj; };
+        try { Aether.router.pushLocation({ hash: '#tj1', state: selfTj }); } catch (e) { tjErrs.push(e.name); }
+        const wrapTj = {};
+        wrapTj.toJSON = function() { return { self: wrapTj }; };
+        try { Aether.router.pushLocation({ hash: '#tj2', state: wrapTj }); } catch (e) { tjErrs.push(e.name); }
+        const shared = { v: 7 };
+        Aether.router.pushLocation({ hash: '#tj3', state: { b: shared, a: shared, d: new Date(0) } });
+        Aether.write('tj_state', tjErrs.join(',') + '|' + JSON.stringify(Aether.router.location().state));
+        "#
+        .to_string(),
+        "system".to_string(),
+    );
+    let tj_resp = layout_proto::ScriptExecutionResponse::parse(&tj_bytes).unwrap();
+    assert!(tj_resp.error().is_empty(), "toJSON script failed: {}", tj_resp.error());
+    assert_eq!(
+        store.get_state("tj_state".to_string()).as_deref(),
+        Some("TypeError,TypeError|{\"a\":{\"v\":7},\"b\":{\"v\":7},\"d\":\"1970-01-01T00:00:00.000Z\"}")
+    );
+
+    // 2g. In-page `sys.active_route` switch while `_aether_loc_route` is set emits unsubscribe,
+    //     while filling in the matching pathname on initial `<Router>` mount preserves query.
+    let store3 = std::sync::Arc::new(StateStore::new());
+    store3.set_state("_aether_loc_route".to_string(), "/app?foo=1".to_string());
+    let engine3 = AotEngine::new(store3.clone(), None);
+    let _ = engine3.evaluate_script(
+        "Aether.router.onLocationChange(function() {}); Aether.write('s3_0', Aether.router.location().search);".to_string(),
+        "system".to_string(),
+    );
+    assert_eq!(store3.get_state("s3_0".to_string()).as_deref(), Some("?foo=1"));
+    store3.set_state("sys.active_route".to_string(), "/app".to_string());
+    let _ = engine3.evaluate_script(
+        "Aether.write('s3_1', Aether.router.location().search);".to_string(),
+        "system".to_string(),
+    );
+    assert_eq!(store3.get_state("s3_1".to_string()).as_deref(), Some("?foo=1"));
+    store3.set_state("sys.active_route".to_string(), "/tab2".to_string());
+    let s3_sw = engine3.evaluate_script(
+        "Aether.write('s3_2', Aether.router.location().pathname + Aether.router.location().search);".to_string(),
+        "system".to_string(),
+    );
+    let s3_resp = layout_proto::ScriptExecutionResponse::parse(&s3_sw).unwrap();
+    assert_eq!(store3.get_state("s3_2".to_string()).as_deref(), Some("/tab2"));
+    assert!(s3_resp.plugin_calls().iter().any(|c| c.has_router_location_unsubscribe()));
 
     // 3. Untrusted route allows updateLocation (same-route) without allowedRpc, but drops router.replace.
     let u_bytes = engine.evaluate_script_sandboxed(

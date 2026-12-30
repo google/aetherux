@@ -439,6 +439,9 @@ public final class RouteTrustRegistry: @unchecked Sendable {
     entries.setObject(RouteTrustBox(trust), forKey: stateStore)
     lock.unlock()
     stateStore.setRouteTrusted(trusted: trust.isTrusted)
+    if !trust.currentRoute.isEmpty {
+      RouterLocationRegistry.shared.seedRoute(trust.currentRoute, for: stateStore)
+    }
   }
 
   public func unregister(_ stateStore: StateStore) {

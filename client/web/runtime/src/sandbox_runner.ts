@@ -324,7 +324,22 @@ function buildSandboxAetherContext(stateSnapshot) {
     postToPage({type: AE.IPC_HOST_RPC, rpcId: id, actionType, payload});
     return id;
   };
-  const locStack = [{pathname: '', search: '', hash: '', stateJson: 'null', hasTitle: false, title: ''}];
+  const locEncoder = typeof TextEncoder === 'function' ? new TextEncoder() : null;
+  const locParseRoute = (raw) => {
+    const str = typeof raw === 'string' ? raw : '';
+    const hIdx = str.indexOf('#');
+    const hash = hIdx >= 0 && hIdx + 1 < str.length ? str.slice(hIdx) : '';
+    const beforeHash = hIdx >= 0 ? str.slice(0, hIdx) : str;
+    const qIdx = beforeHash.indexOf('?');
+    const search = qIdx >= 0 && qIdx + 1 < beforeHash.length ? beforeHash.slice(qIdx) : '';
+    const pathname = qIdx >= 0 ? beforeHash.slice(0, qIdx) : beforeHash;
+    return {pathname, search, hash};
+  };
+  const locMakeBase = (raw) => Object.assign(locParseRoute(raw), {stateJson: 'null', hasTitle: false, title: ''});
+  let locSeedRoute = typeof stateSnapshot['sys.active_route'] === 'string'
+    ? stateSnapshot['sys.active_route']
+    : (currentSys && typeof currentSys.route === 'string' ? currentSys.route : '');
+  const locStack = [locMakeBase(locSeedRoute)];
   let locIdx = 0;
   const locListeners = [];
   const locStable = (v, seen) => {
@@ -335,14 +350,16 @@ function buildSandboxAetherContext(stateSnapshot) {
     if (t === 'string') return JSON.stringify(v);
     if (t === 'bigint') throw new TypeError('Do not know how to serialize a BigInt');
     if (t !== 'object') return undefined;
-    if (typeof v.toJSON === 'function') return locStable(v.toJSON(), seen);
     if (seen.indexOf(v) >= 0) throw new TypeError('Converting circular structure to JSON');
     seen.push(v);
-    const out = Array.isArray(v)
-      ? '[' + v.map((x) => { const s = locStable(x, seen); return s === undefined ? 'null' : s; }).join(',') + ']'
-      : '{' + Object.keys(v).sort().reduce((acc, k) => { const s = locStable(v[k], seen); if (s !== undefined) acc.push(JSON.stringify(k) + ':' + s); return acc; }, []).join(',') + '}';
-    seen.pop();
-    return out;
+    try {
+      if (typeof v.toJSON === 'function') return locStable(v.toJSON(), seen);
+      return Array.isArray(v)
+        ? '[' + v.map((x) => { const s = locStable(x, seen); return s === undefined ? 'null' : s; }).join(',') + ']'
+        : '{' + Object.keys(v).sort().reduce((acc, k) => { const s = locStable(v[k], seen); if (s !== undefined) acc.push(JSON.stringify(k) + ':' + s); return acc; }, []).join(',') + '}';
+    } finally {
+      seen.pop();
+    }
   };
   const locPublic = (e) => {
     let st = null;
@@ -357,7 +374,7 @@ function buildSandboxAetherContext(stateSnapshot) {
       try { item.fn(locPublic(e), {source}); } catch (_) {}
     }
   };
-  const locBytes = (s) => (typeof TextEncoder === 'function' ? new TextEncoder().encode(s).byteLength : s.length * 3);
+  const locBytes = (s) => (locEncoder ? locEncoder.encode(s).byteLength : s.length * 3);
   const locUpdate = (opts, replace) => {
     const o = opts && typeof opts === 'object' ? opts : {};
     if (o.pathname !== undefined) throw new TypeError('SecurityError: same-route location update cannot change pathname');
@@ -407,9 +424,21 @@ function buildSandboxAetherContext(stateSnapshot) {
       if (locIdx > 0) { locIdx--; locEmit('pop', locStack[locIdx]); return; }
       postHostRpc('NAVIGATE', {target: -1});
     },
+    pop: () => routerShim.back(),
     forward: () => {
       if (locIdx < locStack.length - 1) { locIdx++; locEmit('pop', locStack[locIdx]); return; }
       postHostRpc('NAVIGATE', {target: 1});
+    },
+    reload: () => postHostRpc('RELOAD', {}),
+    _resetLocationForRoute: (nextRoute) => {
+      const r = typeof nextRoute === 'string' ? nextRoute : '';
+      if (r === locSeedRoute) return;
+      locSeedRoute = r;
+      for (const item of locListeners) item.active = false;
+      locListeners.length = 0;
+      locStack.length = 0;
+      locStack.push(locMakeBase(r));
+      locIdx = 0;
     },
     location: () => locPublic(locStack[locIdx]),
     pushLocation: (opts) => locUpdate(opts, false),
@@ -802,6 +831,11 @@ function refreshContext(state, sysInfo) {
   if (!guestCtx) {
     guestCtx = buildSandboxAetherContext(stateStore);
     installSandboxGlobals(guestCtx);
+  } else {
+    const nextRoute = typeof stateStore['sys.active_route'] === 'string'
+      ? stateStore['sys.active_route']
+      : (currentSys && typeof currentSys.route === 'string' ? currentSys.route : undefined);
+    if (nextRoute !== undefined) guestCtx.router?._resetLocationForRoute?.(nextRoute);
   }
   guestCtx.sys = currentSys;
   if (currentSys && currentSys.messages) {

@@ -113,6 +113,8 @@ pub const SECURITY_MAX_FETCH_RESPONSE_HEADERS: usize = 128;
 
 /// Maximum total UTF-8 bytes (sum of names and values) across `http.fetch` response headers.
 pub const SECURITY_MAX_FETCH_RESPONSE_HEADER_BYTES: usize = 32 * 1024;
+/// Maximum UTF-8 byte length of a same-route `Aether.router` location `pathname` string.
+pub const SECURITY_MAX_LOCATION_PATHNAME_BYTES: usize = 16 * 1024;
 /// Maximum UTF-8 byte length of a same-route `Aether.router` location `search` string.
 pub const SECURITY_MAX_LOCATION_SEARCH_BYTES: usize = 64 * 1024;
 /// Maximum UTF-8 byte length of a same-route `Aether.router` location `hash` string.

@@ -334,6 +334,10 @@ fun AetherHost(
           viewportState.restoreRouteTrust(trust)
         }
         stateStore.setRouteTrusted(viewportState.isTrusted)
+        RouterLocationRegistry.seedRoute(
+          stateStore,
+          trust?.route?.takeIf { it.isNotEmpty() } ?: viewportState.currentRoute,
+        )
         // The new generation reaches Compose only after step 2a: the first frame of the new tree
         // shows its derived state and what its lifecycle scopes' mount actions wrote, never the
         // bare initial state (STATE_SEMANTICS.md §11.1).
@@ -1227,6 +1231,10 @@ fun AetherHost(
       androidx.compose.runtime.mutableStateOf(RouterLocationRegistry.canPop(stateStore))
     }
   androidx.compose.runtime.DisposableEffect(stateStore) {
+    val initialRoute = viewportState.currentRoute
+    if (initialRoute.isNotEmpty()) {
+      RouterLocationRegistry.seedRoute(stateStore, initialRoute)
+    }
     val unsubscribe =
       RouterLocationRegistry.observeCanPop(stateStore) { canPop ->
         canPopLocation.value = canPop

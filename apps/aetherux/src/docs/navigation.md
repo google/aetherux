@@ -104,8 +104,10 @@ fetching or unmounting the current screen (for example on static hosts, under a
     native runtimes (matching `push`).
 
 `pushLocation` and `replaceLocation` never change origin, scheme, or `pathname`
-(passing `pathname` throws `TypeError`). On Web, these helpers ship with the
-`hooks` plugin (they work with `"spa": false`), preserve `base_path`, restore
+(passing `pathname` throws `TypeError`). On Web, these helpers ship with
+`"web": { "plugins": { "hooks": true } }` (already enabled in the default
+templates and `aether_studio`; works with `"spa": false` without pulling in
+multi-route SPA fetching), preserve `base_path`, restore
 saved `document.title` values on `popstate`, and fall back to an in-memory stack
 on opaque origins (`SecurityError`). On untrusted routes and MCP App guests,
 the address bar and title are never mutated — history stays strictly in memory.

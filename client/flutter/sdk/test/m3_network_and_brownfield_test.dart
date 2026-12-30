@@ -1689,7 +1689,7 @@ void main() {
       }
     });
     ctrl.actionDispatcher.currentRoutePath = '/viewer?keep=1&drop=2#init';
-    ctrl.stateStore.setString('sys.active_route', '/viewer?keep=1&drop=2#init');
+    ctrl.actionDispatcher.initialRouteTitle = 'InitTitle';
 
     await ctrl.actionDispatcher.dispatchAction(
       makeScript('''
@@ -1731,7 +1731,7 @@ void main() {
       '?keep=1&model=a.glb:{"navId":1}|?keep=1&drop=2#init:null',
     );
 
-    // clearLocationStack resets depth and canPopLocation.
+    // clearLocationStack resets depth and canPopLocation, and bumps epoch so Boa re-seeds.
     await ctrl.actionDispatcher.dispatchAction(
       makeScript("Aether.router.pushLocation({ hash: '#x' });"),
     );
@@ -1739,5 +1739,67 @@ void main() {
     ctrl.actionDispatcher.clearLocationStack();
     expect(ctrl.actionDispatcher.canPopLocation.value, isFalse);
     expect(ctrl.actionDispatcher.locationStackDepth, 0);
+    await ctrl.actionDispatcher.dispatchAction(
+      makeScript("Aether.write('re_hash', Aether.router.location().hash);"),
+    );
+    expect(ctrl.stateStore.getString('re_hash'), '#init');
+
+    // Untitled intermediate push restores prior trusted title on pop; untrusted push cannot spoof title.
+    titles.clear();
+    await ctrl.actionDispatcher.dispatchAction(
+      makeScript('''
+        Aether.router.pushLocation({ hash: '#u1' });
+        Aether.router.pushLocation({ hash: '#b1', title: 'B1' });
+      '''),
+    );
+    expect(titles.last, 'B1');
+    expect(ctrl.actionDispatcher.popLocation(), isTrue);
+    expect(ctrl.title, 'InitTitle');
+    ctrl.stateStore.isRouteTrusted = false;
+    await ctrl.actionDispatcher.dispatchAction(
+      makeScript(
+        "Aether.router.pushLocation({ hash: '#spoof', title: 'Spoof' });",
+      ),
+    );
+    expect(titles.contains('Spoof'), isFalse);
+    // Flip back to trusted, push T3, pop back to #spoof — Spoof must NOT be restored.
+    ctrl.stateStore.isRouteTrusted = true;
+    await ctrl.actionDispatcher.dispatchAction(
+      makeScript("Aether.router.pushLocation({ hash: '#t3', title: 'T3' });"),
+    );
+    expect(ctrl.actionDispatcher.popLocation(), isTrue);
+    expect(ctrl.title, isNot('Spoof'));
+    expect(titles.contains('Spoof'), isFalse);
+
+    // Multi-step historyDelta == -2 pops both location entries cleanly.
+    final repCtrl = RuntimeController(isTrustedRoute: true);
+    addTearDown(repCtrl.dispose);
+    await repCtrl.actionDispatcher.dispatchAction(
+      makeScript(
+        "Aether.router.pushLocation({ hash: '#a' }); Aether.router.pushLocation({ hash: '#b' });",
+      ),
+    );
+    expect(repCtrl.actionDispatcher.locationStackDepth, 3);
+    await repCtrl.actionDispatcher.dispatchCommands(
+      const <ClientCommand>[
+        ClientCommand(
+          commandType: 3,
+          payloadTag: 3,
+          payload: NavigateCommandPayload(
+            screenId: '',
+            replace: false,
+            historyDelta: -2,
+            prefetchStrategy: 0,
+            transition: 0,
+          ),
+          once: false,
+        ),
+      ],
+      rowScope: Uint8List(0),
+      isTrusted: true,
+      depth: 0,
+    );
+    expect(repCtrl.actionDispatcher.locationStackDepth, 1);
+    expect(repCtrl.actionDispatcher.canPopLocation.value, isFalse);
   });
 }

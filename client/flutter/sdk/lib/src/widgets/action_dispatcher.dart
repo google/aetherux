@@ -517,7 +517,17 @@ final class ActionDispatcher {
   String currentOrigin = 'https://aether.local';
 
   /// Active route path used to scope untrusted resource invalidations.
-  String currentRoutePath = '/';
+  String _currentRoutePath = '/';
+  String get currentRoutePath => _currentRoutePath;
+  set currentRoutePath(String value) {
+    _currentRoutePath = value;
+    if (!_disposed && !stateStore.isDisposed && value.isNotEmpty) {
+      stateStore.setStringQuiet('_aether_loc_route', value);
+    }
+  }
+
+  /// Initial route title seeded by [RuntimeController] when applying a layout.
+  String initialRouteTitle = '';
 
   /// Registered in-page route patterns for `isKnownInPageRoute`.
   Set<String> knownRoutes = <String>{'/'};
@@ -551,12 +561,13 @@ final class ActionDispatcher {
   final Map<String, SseClient> _sseSubscriptions = <String, SseClient>{};
   final List<_RouterLocationEntry> _locationStack = <_RouterLocationEntry>[];
   final Map<String, String> _locationSubscribers = <String, String>{};
-  bool _locationCanMutateTitle = false;
+  int _locationEpoch = 0;
 
   /// Notifies host widgets (`PopScope`) when the same-route location stack can pop.
   final ValueNotifier<bool> canPopLocation = ValueNotifier<bool>(false);
 
   static const int _maxLocationStackDepth = 200;
+  static const int _maxLocationPathnameBytes = 16 * 1024;
   static const int _maxLocationSearchBytes = 64 * 1024;
   static const int _maxLocationHashBytes = 64 * 1024;
   static const int _maxLocationTitleBytes = 4 * 1024;
@@ -1555,19 +1566,25 @@ final class ActionDispatcher {
     bool isTrusted,
     BuildContext? context,
   ) async {
-    if (p.historyDelta < 0 && popLocation()) {
-      return;
-    }
-    if (p.historyDelta < 0 && routerPtr != 0) {
-      if (isMcpAppGuest) {
+    if (p.historyDelta < 0) {
+      var remaining = -p.historyDelta;
+      while (remaining > 0 && popLocation()) {
+        remaining--;
+      }
+      if (remaining == 0) {
         return;
       }
-      var popped = false;
-      for (var i = 0; i < -p.historyDelta; i++) {
-        popped = core.c_aether_router_pop(routerPtr) != 0 || popped;
-      }
-      if (popped) {
-        _drainRouterCommands();
+      if (routerPtr != 0) {
+        if (isMcpAppGuest) {
+          return;
+        }
+        var popped = false;
+        for (var i = 0; i < remaining; i++) {
+          popped = core.c_aether_router_pop(routerPtr) != 0 || popped;
+        }
+        if (popped) {
+          _drainRouterCommands();
+        }
       }
       return;
     }
@@ -5180,10 +5197,25 @@ final class ActionDispatcher {
   void clearLocationStack() {
     _locationStack.clear();
     _locationSubscribers.clear();
-    _locationCanMutateTitle = false;
+    _locationEpoch++;
+    if (!_disposed && !stateStore.isDisposed) {
+      stateStore.setStringQuiet('_aether_loc_epoch', '$_locationEpoch');
+    }
     if (!_disposed && canPopLocation.value) {
       canPopLocation.value = false;
     }
+  }
+
+  static String _truncateUtf8(String value, int maxBytes) {
+    final bytes = utf8.encode(value);
+    if (bytes.length <= maxBytes) {
+      return value;
+    }
+    var end = maxBytes;
+    while (end > 0 && (bytes[end] & 0xC0) == 0x80) {
+      end--;
+    }
+    return utf8.decode(bytes.sublist(0, end), allowMalformed: true);
   }
 
   static (String, String, String) _parseLocationRoute(String raw) {
@@ -5194,7 +5226,10 @@ final class ActionDispatcher {
     final search = qIdx >= 0 && qIdx + 1 < beforeHash.length
         ? beforeHash.substring(qIdx)
         : '';
-    final pathname = qIdx >= 0 ? beforeHash.substring(0, qIdx) : beforeHash;
+    final pathname = _truncateUtf8(
+      qIdx >= 0 ? beforeHash.substring(0, qIdx) : beforeHash,
+      _maxLocationPathnameBytes,
+    );
     return (pathname, search, hash);
   }
 
@@ -5211,30 +5246,36 @@ final class ActionDispatcher {
     final normHash = rawHash == '#' ? '' : rawHash;
     final rawState = call.locationStateJson ?? 'null';
     final normState = rawState.isEmpty ? 'null' : rawState;
-    final hasTitle = call.locationHasTitle ?? false;
-    final title = hasTitle ? (call.locationTitle ?? '') : '';
+    final allowTitle = isTrusted && !isMcpAppGuest;
+    final effHasTitle = allowTitle && (call.locationHasTitle ?? false);
+    final effTitle = effHasTitle ? (call.locationTitle ?? '') : '';
     final replace = call.locationReplace ?? false;
     if ((normSearch.isNotEmpty && !normSearch.startsWith('?')) ||
         (normHash.isNotEmpty && !normHash.startsWith('#')) ||
         utf8.encode(normSearch).length > _maxLocationSearchBytes ||
         utf8.encode(normHash).length > _maxLocationHashBytes ||
         utf8.encode(normState).length > _maxHostInvokeValueBytes ||
-        (hasTitle && utf8.encode(title).length > _maxLocationTitleBytes)) {
+        (effHasTitle &&
+            utf8.encode(effTitle).length > _maxLocationTitleBytes)) {
       return;
     }
     if (_locationStack.isEmpty) {
-      final seedRoute = currentRoutePath.isNotEmpty
-          ? currentRoutePath
-          : (stateStore.getString('sys.active_route') ?? '');
+      final seedRoute = _currentRoutePath.isNotEmpty
+          ? _currentRoutePath
+          : (stateStore.getString('_aether_loc_route') ??
+                stateStore.getString('sys.active_route') ??
+                '');
       final (pathname, search, hash) = _parseLocationRoute(seedRoute);
+      final initHasTitle = allowTitle && initialRouteTitle.isNotEmpty;
       _locationStack.add(
         _RouterLocationEntry(
           pathname: pathname,
           search: search,
           hash: hash,
           stateJson: 'null',
-          hasTitle: false,
-          title: '',
+          hasTitle: initHasTitle,
+          title: initHasTitle ? initialRouteTitle : '',
+          allowTitle: initHasTitle,
         ),
       );
     }
@@ -5245,13 +5286,16 @@ final class ActionDispatcher {
         top.stateJson == normState) {
       return;
     }
+    final inheritTitle =
+        allowTitle && !effHasTitle && top.allowTitle && top.hasTitle;
     final entry = _RouterLocationEntry(
       pathname: top.pathname,
       search: normSearch,
       hash: normHash,
       stateJson: normState,
-      hasTitle: hasTitle ? true : (replace ? top.hasTitle : false),
-      title: hasTitle ? title : (replace ? top.title : ''),
+      hasTitle: effHasTitle || inheritTitle,
+      title: effHasTitle ? effTitle : (inheritTitle ? top.title : ''),
+      allowTitle: effHasTitle || inheritTitle,
     );
     if (replace) {
       _locationStack[_locationStack.length - 1] = entry;
@@ -5261,11 +5305,8 @@ final class ActionDispatcher {
       }
       _locationStack.add(entry);
     }
-    if (isTrusted && !isMcpAppGuest) {
-      _locationCanMutateTitle = true;
-      if (hasTitle) {
-        onTitleChanged?.call(title);
-      }
+    if (effHasTitle && (!top.hasTitle || top.title != effTitle)) {
+      onTitleChanged?.call(effTitle);
     }
     final canPop = _locationStack.length > 1;
     if (!_disposed && canPopLocation.value != canPop) {
@@ -5278,22 +5319,27 @@ final class ActionDispatcher {
     if (_disposed || stateStore.isDisposed || _locationStack.length <= 1) {
       return false;
     }
-    _locationStack.removeLast();
+    final popped = _locationStack.removeLast();
     final prev = _locationStack.last;
     final canPop = _locationStack.length > 1;
     if (canPopLocation.value != canPop) {
       canPopLocation.value = canPop;
     }
-    if (_locationCanMutateTitle && prev.hasTitle) {
+    if (prev.allowTitle &&
+        prev.hasTitle &&
+        stateStore.isRouteTrusted &&
+        !isMcpAppGuest &&
+        (!popped.hasTitle || prev.title != popped.title)) {
       onTitleChanged?.call(prev.title);
     }
     final envelope = jsonEncode(<String, Object>{
+      'kind': 'pop',
       'pathname': prev.pathname,
       'search': prev.search,
       'hash': prev.hash,
       'stateJson': prev.stateJson,
-      'hasTitle': prev.hasTitle,
-      'title': prev.title,
+      'hasTitle': prev.hasTitle && prev.allowTitle,
+      'title': prev.allowTitle ? prev.title : '',
       'source': 'pop',
       'depth': _locationStack.length,
     });
@@ -5316,6 +5362,7 @@ final class _RouterLocationEntry {
     required this.stateJson,
     required this.hasTitle,
     required this.title,
+    this.allowTitle = false,
   });
 
   final String pathname;
@@ -5324,4 +5371,5 @@ final class _RouterLocationEntry {
   final String stateJson;
   final bool hasTitle;
   final String title;
+  final bool allowTitle;
 }

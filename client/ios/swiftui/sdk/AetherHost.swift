@@ -470,6 +470,39 @@ enum MemoryPressure {
   }
 }
 
+private struct LocationBackToolbarModifier: ViewModifier {
+  let active: Bool
+  let stateStore: StateStore
+
+  func body(content: Content) -> some View {
+    content
+      .navigationBarBackButtonHidden(active)
+      .toolbar {
+        if active {
+          #if os(iOS)
+            ToolbarItem(placement: .navigationBarLeading) {
+              Button {
+                _ = RouterLocationRegistry.shared.pop(for: stateStore)
+              } label: {
+                Image(systemName: "chevron.backward")
+              }
+              .accessibilityLabel("Back")
+            }
+          #else
+            ToolbarItem(placement: .navigation) {
+              Button {
+                _ = RouterLocationRegistry.shared.pop(for: stateStore)
+              } label: {
+                Image(systemName: "chevron.backward")
+              }
+              .accessibilityLabel("Back")
+            }
+          #endif
+        }
+      }
+  }
+}
+
 /// Progressive SwiftUI canvas container
 public struct AetherHost: View {
   private var viewportState: AetherHostState
@@ -577,6 +610,10 @@ public struct AetherHost: View {
           }
         }
         .transition(activeScreenTransition)
+        .modifier(
+          LocationBackToolbarModifier(
+            active: canPopLocation && internalPath.isEmpty, stateStore: stateStore)
+        )
         .navigationDestination(for: ScreenFrame.self) { frame in
           VStack {
             let frameVp = frame.frameViewportState ?? viewportState
@@ -592,28 +629,7 @@ public struct AetherHost: View {
             }
           }
           .transition(activeScreenTransition)
-          .navigationBarBackButtonHidden(canPopLocation)
-          .toolbar {
-            if canPopLocation {
-              #if os(iOS)
-                ToolbarItem(placement: .navigationBarLeading) {
-                  Button {
-                    _ = RouterLocationRegistry.shared.pop(for: stateStore)
-                  } label: {
-                    Image(systemName: "chevron.backward")
-                  }
-                }
-              #else
-                ToolbarItem(placement: .navigation) {
-                  Button {
-                    _ = RouterLocationRegistry.shared.pop(for: stateStore)
-                  } label: {
-                    Image(systemName: "chevron.backward")
-                  }
-                }
-              #endif
-            }
-          }
+          .modifier(LocationBackToolbarModifier(active: canPopLocation, stateStore: stateStore))
         }
       }
       .onValueChange(of: internalPath) { newPath in
@@ -656,6 +672,7 @@ public struct AetherHost: View {
           .transition(
             dynamicScreenTransition(for: stateStore, fallbackToken: activeToken)
           )
+          .modifier(LocationBackToolbarModifier(active: canPopLocation, stateStore: stateStore))
         } else {
           Text("Loading structural node: \(rootId)...")
         }

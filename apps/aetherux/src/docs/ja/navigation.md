@@ -125,8 +125,10 @@ iOS では、アプリの外部リンクのポリシーに従います。
     置換します（`push` と対称）。
 
 `pushLocation` と `replaceLocation` はオリジン、スキーム、`pathname` を一切変更しません
-（`pathname` を渡すと `TypeError` を送出します）。Web ではこれらのヘルパーは `hooks`
-プラグインに含まれ（`"spa": false` でも動作）、`base_path` を維持し、`popstate` 時に
+（`pathname` を渡すと `TypeError` を送出します）。Web ではこれらのヘルパーは
+`"web": { "plugins": { "hooks": true } }` で有効になります（既定テンプレートと
+`aether_studio` では有効化済み、マルチルート SPA を読み込まず `"spa": false` でも
+動作）。`base_path` を維持し、`popstate` 時に
 保存済みの `document.title` を復元し、不透明オリジン（`SecurityError`）ではインメモリ
 スタックへフォールバックします。信頼されていないルートおよび MCP App ゲストでは、
 アドレスバーとタイトルは変更されず、履歴は完全にインメモリに留まります。ペイロードには

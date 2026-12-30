@@ -1605,7 +1605,7 @@ declare module 'aether' {
     pop?(): void;
     forward?(): void;
     reload(): void;
-    /** Returns the current same-route location snapshot (requires `hooks` plugin on Web; works with `"spa": false`). */
+    /** Returns the current same-route location snapshot (on Web, enable `"web": { "plugins": { "hooks": true } }`; works with `"spa": false`). */
     location?(): RouterLocation;
     /** Pushes a same-route location entry without refetching or unmounting the route. */
     pushLocation?(options?: UpdateLocationOptions): void;

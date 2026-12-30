@@ -504,7 +504,7 @@ fn create_boa_context() -> Result<Context, String> {
 /// realm, then freezes them.
 #[cfg(feature = "boa_scripting")]
 fn install_host_bindings(context: &mut Context) -> Result<(), String> {
-    let natives: [(&str, usize, fn(&JsValue, &[JsValue], &mut Context) -> JsResult<JsValue>); 19] = [
+    let natives: [(&str, usize, fn(&JsValue, &[JsValue], &mut Context) -> JsResult<JsValue>); 21] = [
         ("__aether_read_value__", 1, native_read_value),
         ("__aether_write_value__", 2, native_write_value),
         ("__aether_get_entity__", 2, native_get_entity),
@@ -512,6 +512,8 @@ fn install_host_bindings(context: &mut Context) -> Result<(), String> {
         ("__aether_enqueue_plugin__", 4, native_enqueue_plugin),
         ("__aether_mcp_app_call__", 3, native_mcp_app_call),
         ("__aether_console_log__", 2, native_console_log),
+        ("__aether_router_loc_context__", 0, native_router_loc_context),
+        ("__aether_canonical_json__", 1, native_canonical_json),
         ("__aether_format_number__", 2, native_format_number),
         ("__aether_parse_number__", 2, native_parse_number),
         ("__aether_format_date_time__", 2, native_format_date_time),

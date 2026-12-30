@@ -92,23 +92,24 @@ function stableSerialize(val: unknown, seen: unknown[]): string | undefined {
   if (t === 'bigint') throw new TypeError('Do not know how to serialize a BigInt');
   if (t !== 'object') return undefined;
   const obj = val as Record<string, unknown>;
-  if (typeof obj.toJSON === 'function') {
-    return stableSerialize((obj.toJSON as () => unknown)(), seen);
-  }
   if (seen.indexOf(val) >= 0) {
     throw new TypeError('Converting circular structure to JSON');
   }
   seen.push(val);
-  let out: string;
-  if (Array.isArray(val)) {
-    out =
-      '[' +
-      val.map((item) => {
-        const s = stableSerialize(item, seen);
-        return s === undefined ? 'null' : s;
-      }).join(',') +
-      ']';
-  } else {
+  try {
+    if (typeof obj.toJSON === 'function') {
+      return stableSerialize((obj.toJSON as () => unknown)(), seen);
+    }
+    if (Array.isArray(val)) {
+      return (
+        '[' +
+        val.map((item) => {
+          const s = stableSerialize(item, seen);
+          return s === undefined ? 'null' : s;
+        }).join(',') +
+        ']'
+      );
+    }
     const keys = Object.keys(obj).sort();
     const parts: string[] = [];
     for (let i = 0; i < keys.length; i++) {
@@ -116,10 +117,10 @@ function stableSerialize(val: unknown, seen: unknown[]): string | undefined {
       const s = stableSerialize(obj[k], seen);
       if (s !== undefined) parts.push(JSON.stringify(k) + ':' + s);
     }
-    out = '{' + parts.join(',') + '}';
+    return '{' + parts.join(',') + '}';
+  } finally {
+    seen.pop();
   }
-  seen.pop();
-  return out;
 }
 
 function isPlainRecord(v: unknown): v is Record<string, unknown> {
@@ -253,22 +254,35 @@ export function installRouterLocation(win: any, router: any): () => void {
     return true;
   };
 
-  const seed = (): InternalEntry => {
+  const seed = (overrideRoute?: string, forceNewRouteId = false): InternalEntry => {
     const wl = readWindowLocation(win);
-    const meta = win?.history?.state?.__aetherLoc ? (win.history.state.__aeLoc as LocMeta | undefined) : undefined;
+    let pathname = wl.pathname;
+    let search = wl.search;
+    let hash = wl.hash;
+    if (typeof overrideRoute === 'string' && overrideRoute.length > 0) {
+      try {
+        const u = new URL(overrideRoute, win.location?.href || 'http://localhost');
+        pathname = u.pathname;
+        search = u.search === '?' ? '' : u.search;
+        hash = u.hash === '#' ? '' : u.hash;
+      } catch (_) {}
+    }
+    const meta = !forceNewRouteId && win?.history?.state?.__aetherLoc
+      ? (win.history.state.__aeLoc as LocMeta | undefined)
+      : undefined;
     const docTitle = typeof win?.document?.title === 'string' ? win.document.title : '';
     baseTitle = docTitle;
-    baseSearch = wl.search;
-    baseHash = wl.hash;
+    baseSearch = search;
+    baseHash = hash;
     baseTagged = Boolean(meta && typeof meta.r === 'number');
     routeId = baseTagged && meta ? meta.r : nextRouteId++;
     seq = baseTagged && meta && typeof meta.s === 'number' ? meta.s : 0;
     const entry: InternalEntry = {
-      pathname: wl.pathname,
-      search: wl.search,
-      hash: wl.hash,
+      pathname,
+      search,
+      hash,
       stateJson: meta && typeof meta.stateJson === 'string' ? meta.stateJson : 'null',
-      hasTitle: meta ? meta.hasTitle === true : docTitle.length > 0,
+      hasTitle: meta ? meta.hasTitle === true : true,
       title: meta && meta.hasTitle ? String(meta.title ?? '') : docTitle,
     };
     cur = entry;
@@ -277,7 +291,18 @@ export function installRouterLocation(win: any, router: any): () => void {
     return entry;
   };
 
+  const onSpaNav = (e?: any): void => {
+    if (disposed) return;
+    const wl = readWindowLocation(win);
+    const detailRoute = e?.detail && typeof e.detail.route === 'string' ? e.detail.route : undefined;
+    const useDetail = Boolean(
+      detailRoute && cur && wl.pathname === cur.pathname && wl.search === cur.search && wl.hash === cur.hash,
+    );
+    seed(useDetail ? detailRoute : undefined, true);
+  };
+
   const ensureCurrent = (): InternalEntry => {
+    if (canUseBrowserHistory()) bind();
     const wl = readWindowLocation(win);
     if (!cur || wl.pathname !== cur.pathname) {
       return seed();
@@ -334,6 +359,7 @@ export function installRouterLocation(win: any, router: any): () => void {
     if (st && st.__aetherLoc && st.__aeLoc && st.__aeLoc.r === routeId) {
       const meta = st.__aeLoc as LocMeta;
       seq = typeof meta.s === 'number' ? meta.s : seq;
+      const prevTitle = cur.title;
       const next: InternalEntry = {
         pathname: wl.pathname,
         search: wl.search,
@@ -343,12 +369,13 @@ export function installRouterLocation(win: any, router: any): () => void {
         title: meta.hasTitle ? String(meta.title ?? '') : '',
       };
       cur = next;
-      if (next.hasTitle) applyDocTitle(next.title);
+      if (next.hasTitle && next.title !== prevTitle) applyDocTitle(next.title);
       emit('pop', next);
       return;
     }
     if (wl.search !== cur.search || wl.hash !== cur.hash) {
       const returningToBase = wl.search === baseSearch && wl.hash === baseHash;
+      const prevTitle = cur.title;
       const restoredTitle = returningToBase && baseTitle !== null ? baseTitle : cur.title;
       const next: InternalEntry = {
         pathname: wl.pathname,
@@ -359,7 +386,7 @@ export function installRouterLocation(win: any, router: any): () => void {
         title: restoredTitle,
       };
       cur = next;
-      if (returningToBase && baseTitle !== null) applyDocTitle(baseTitle);
+      if (returningToBase && baseTitle !== null && baseTitle !== prevTitle) applyDocTitle(baseTitle);
       emit('pop', next);
     }
   };
@@ -386,7 +413,9 @@ export function installRouterLocation(win: any, router: any): () => void {
     bound = true;
     win.addEventListener('popstate', onPopState);
     win.addEventListener('hashchange', onHashChange);
+    win.addEventListener('aether:navigation-complete', onSpaNav);
     win.__ae_loc_is_same_route = isSameRoutePop;
+    win.__ae_loc_sync = onSpaNav;
   };
 
   const pushOrReplaceMemory = (entry: InternalEntry, replace: boolean): void => {
@@ -465,20 +494,23 @@ export function installRouterLocation(win: any, router: any): () => void {
       return;
     }
 
+    const mutableBrowser = canUseBrowserHistory();
     const next: InternalEntry = {
       pathname: base.pathname,
       search: nextSearch,
       hash: nextHash,
       stateJson: nextStateJson,
-      hasTitle: hasTitle ? true : replace ? base.hasTitle : false,
-      title: hasTitle ? nextTitle : replace ? base.title : '',
+      hasTitle: mutableBrowser ? (hasTitle ? true : base.hasTitle) : false,
+      title: mutableBrowser ? (hasTitle ? nextTitle : base.title) : '',
     };
 
-    if (canUseBrowserHistory()) {
+    if (mutableBrowser) {
       bind();
       try {
         if (!replace && !baseTagged) {
-          const initTitle = baseTitle ?? (typeof win.document?.title === 'string' ? win.document.title : '');
+          const initTitle = base.hasTitle
+            ? base.title
+            : (baseTitle ?? (typeof win.document?.title === 'string' ? win.document.title : ''));
           const baseMeta: LocMeta = {
             r: routeId,
             s: seq,
@@ -492,6 +524,7 @@ export function installRouterLocation(win: any, router: any): () => void {
             win.location.href,
           );
           baseTagged = true;
+          baseTitle = initTitle;
         }
         const nextSeq = replace ? seq : seq + 1;
         const nextMeta: LocMeta = {
@@ -501,19 +534,27 @@ export function installRouterLocation(win: any, router: any): () => void {
           hasTitle: next.hasTitle,
           title: next.title,
         };
+        const prevHist = win.history.state;
         const wrapped = wrapHistoryState(
-          replace ? win.history.state : undefined,
+          replace ? prevHist : undefined,
           nextMeta,
           parseState(next.stateJson),
         );
-        // Preserve SPA `route` metadata on push so cross-route Back stays intact.
-        const prevRoute = win.history.state?.route;
-        if (!replace && typeof prevRoute === 'string') {
-          wrapped.route = prevRoute;
+        // Preserve SPA `route` and in-page `<Router historyMode="browser">` metadata on push.
+        if (!replace && isPlainRecord(prevHist)) {
+          if (typeof prevHist.route === 'string') wrapped.route = prevHist.route;
+          if (prevHist.inPageRoute) wrapped.inPageRoute = prevHist.inPageRoute;
+          if (typeof prevHist.subroute === 'string') wrapped.subroute = prevHist.subroute;
         }
         const nextUrl = buildSameRouteUrl(win, next.pathname, next.search, next.hash);
         if (replace) {
           win.history.replaceState(wrapped, '', nextUrl);
+          baseTagged = true;
+          if (seq === 0) {
+            baseTitle = next.hasTitle ? next.title : baseTitle;
+            baseSearch = next.search;
+            baseHash = next.hash;
+          }
         } else {
           win.history.pushState(wrapped, '', nextUrl);
           seq = nextSeq;
@@ -589,10 +630,14 @@ export function installRouterLocation(win: any, router: any): () => void {
     if (bound && typeof win?.removeEventListener === 'function') {
       win.removeEventListener('popstate', onPopState);
       win.removeEventListener('hashchange', onHashChange);
+      win.removeEventListener('aether:navigation-complete', onSpaNav);
       bound = false;
     }
     if (win.__ae_loc_is_same_route === isSameRoutePop) {
       delete win.__ae_loc_is_same_route;
+    }
+    if (win.__ae_loc_sync === onSpaNav) {
+      delete win.__ae_loc_sync;
     }
     if (win.__ae_loc_dispose === dispose) {
       delete win.__ae_loc_dispose;

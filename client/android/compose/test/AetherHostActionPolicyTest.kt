@@ -2322,7 +2322,7 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       isTrusted = true
       currentRoute = "/viewer?keep=1&drop=2#init"
     }
-    store.setState("sys.active_route", "/viewer?keep=1&drop=2#init")
+    com.google.aetherux.render.RouterLocationRegistry.seedRoute(store, "/viewer?keep=1&drop=2#init")
     val titles = java.util.Collections.synchronizedList(ArrayList<String>())
     val navCalls = java.util.Collections.synchronizedList(ArrayList<Pair<String, Boolean>>())
     val navListener =
@@ -2407,8 +2407,18 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       assertThat(rResp.pluginCallsList[0].requestCase)
         .isEqualTo(com.google.aetherux.render.ClientPluginCall.RequestCase.ROUTER_REPLACE)
       assertThat(rResp.pluginCallsList[0].routerReplace.path).isEqualTo("/next")
+      com.google.aetherux.render.dispatchNativePluginCall(
+        rResp.pluginCallsList[0],
+        engine,
+        vp,
+        bgScope,
+        stateStore = store,
+        navigationListener = navListener,
+      )
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      assertThat(navCalls).contains("/next" to true)
 
-      // 3. Untrusted route does not invoke navigationListener.onTitleChanged.
+      // 3. Untrusted push with title never stores/mutates title even after flipping back to trusted.
       vp.isTrusted = false
       val titlesBefore = titles.size
       val uResp = engine.evaluateScript(
@@ -2427,8 +2437,52 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
           navigationListener = navListener,
         )
       }
+      vp.isTrusted = true
+      val t2Resp = engine.evaluateScript(
+        "Aether.router.pushLocation({ hash: '#t2', title: 'Trusted2' });",
+        "loc-test",
+        true,
+        listOf(),
+      )
+      for (c in t2Resp.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(
+          c,
+          engine,
+          vp,
+          bgScope,
+          stateStore = store,
+          navigationListener = navListener,
+        )
+      }
+      com.google.aetherux.render.RouterLocationRegistry.pop(store)
       org.robolectric.shadows.ShadowLooper.idleMainLooper()
-      assertThat(titles.size).isEqualTo(titlesBefore)
+      assertThat(titles.none { it == "Spoof" }).isTrue()
+      assertThat(titles.size).isAtLeast(titlesBefore)
+
+      // 4. Same-path clear resets stack and bumps epoch so Boa re-subscribes.
+      com.google.aetherux.render.RouterLocationRegistry.clear(store)
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isFalse()
+      val afterClear = engine.evaluateScript(
+        "Aether.write('re_loc', Aether.router.location().hash); Aether.router.pushLocation({ hash: '#z' });",
+        "loc-test",
+        true,
+        listOf(),
+      )
+      assertThat(store.getState("re_loc")).isEqualTo("#init")
+      assertThat(
+        afterClear.pluginCallsList.any {
+          it.requestCase == com.google.aetherux.render.ClientPluginCall.RequestCase.ROUTER_LOCATION_SUBSCRIBE
+        }
+      ).isTrue()
+
+      // 5. store.close() clears stack and notifies canPop observers false.
+      for (c in afterClear.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(c, engine, vp, bgScope, stateStore = store)
+      }
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isTrue()
+      store.close()
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isFalse()
+      assertThat(canPopHistory.last()).isFalse()
     } finally {
       unsubCanPop()
       bgJob.cancel()

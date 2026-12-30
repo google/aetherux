@@ -2510,9 +2510,15 @@ private fun dispatchProtoCommand(
       val isForwardNavigation = historyDelta >= 1 || url == "router:forward"
       val guestHandle = McpAppGuestRegistry.get(stateStore)
       if (guestHandle != null && !url.startsWith("#")) {
-        if (historyDelta <= -1 && RouterLocationRegistry.pop(stateStore)) {
-          onStateChanged?.invoke()
-          return
+        if (historyDelta <= -1) {
+          var remaining = (-historyDelta).coerceAtLeast(1)
+          while (remaining > 0 && RouterLocationRegistry.pop(stateStore)) {
+            remaining--
+          }
+          if (remaining == 0) {
+            onStateChanged?.invoke()
+            return
+          }
         }
         if (url.isNotEmpty() && !isForwardNavigation) {
           var targetUrl = url
@@ -2533,11 +2539,15 @@ private fun dispatchProtoCommand(
         return
       }
       if (historyDelta <= -1) {
-        if (RouterLocationRegistry.pop(stateStore)) {
+        var remaining = (-historyDelta).coerceAtLeast(1)
+        while (remaining > 0 && RouterLocationRegistry.pop(stateStore)) {
+          remaining--
+        }
+        if (remaining == 0) {
           onStateChanged?.invoke()
           return
         }
-        val steps = (-historyDelta).coerceAtLeast(1)
+        val steps = remaining
         val currentActive = stateStore.getState("sys.active_route") ?: safePath
         // Inside a `<Router>`, the active sub-route is `sys.active_route` (in-page routes never
         // reach the engine router's screen stack), so back returns to the previous in-page

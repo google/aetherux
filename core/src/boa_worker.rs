@@ -1243,17 +1243,18 @@ pub(crate) fn plugin_result_to_js(result: &PluginResult, context: &mut Context) 
         PayloadOneof::Http(http) => {
             let raw = http.body().as_bytes();
             let cb_id = result.callback_id().to_str().unwrap_or("");
-            // Only SSE stream envelopes (`sse_`, disallowed as an `http.fetch` callbackId) are
-            // exempt from the per-value cap. Router location pop envelopes (`rloc_`, also
-            // disallowed for `http.fetch`) may carry a JSON-escaped 256 KiB `stateJson` plus
-            // `search`/`hash`/`title`, so they use the combined envelope ceiling. All other
-            // replies (including custom `http.fetch` callbackIds and `mcp_cb_`) stay capped at
-            // `SECURITY_SCRIPT_MAX_VALUE_BYTES`.
+            // Only SSE stream envelopes (`sse_`, disallowed on non-`sse.subscribe` calls) are
+            // exempt from the per-value cap. Router location pop envelopes (`rloc_`, disallowed
+            // on non-`router.locationSubscribe` calls) may carry a JSON-escaped 256 KiB valid JSON
+            // `stateJson` (<= 2x expansion) plus `pathname`/`search`/`hash`/`title` strings
+            // (<= 6x expansion for `\u00xx` control chars and slashes). All other replies stay
+            // capped at `SECURITY_SCRIPT_MAX_VALUE_BYTES`.
             let max_body_bytes = if cb_id.starts_with("rloc_") {
                 2 * SECURITY_SCRIPT_MAX_VALUE_BYTES
-                    + SECURITY_MAX_LOCATION_SEARCH_BYTES
-                    + SECURITY_MAX_LOCATION_HASH_BYTES
-                    + SECURITY_MAX_LOCATION_TITLE_BYTES
+                    + 6 * (SECURITY_MAX_LOCATION_SEARCH_BYTES
+                        + SECURITY_MAX_LOCATION_HASH_BYTES
+                        + SECURITY_MAX_LOCATION_TITLE_BYTES
+                        + SECURITY_MAX_LOCATION_PATHNAME_BYTES)
                     + 4096
             } else {
                 SECURITY_SCRIPT_MAX_VALUE_BYTES
