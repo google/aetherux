@@ -263,6 +263,50 @@ await Aether.secureStorage?.remove('openai');
     CSP、厳密な `allowedHosts`、`redirect: 'error'`、および `get()` の非提供に
     依存します。
 
+### セッション単位の不透明な Blob ハンドル（`Aether.blobs`）
+
+`SECURITY_SCRIPT_MAX_VALUE_BYTES`（`256 KiB`）を緩めることなく大容量のバイナリ
+（カメラ撮影、選択した PDF/画像、生成 PNG）を Boa ヒープ外に保つため、ホストは
+バイナリを `StateStore` 単位の `AetherBlobRegistry` に保存し、スクリプトには
+`< 500 B` の `BlobHandle` JSON メタデータ
+（`{ blobId, mimeType, byteLength, name? }`）のみを渡します。
+
+*   **スコープと分離**: `Aether.blobs.*`（`stat`、`release`、`url`）、
+    `Aether.device.showFilePicker({ returnHandles: true })`、
+    `Aether.share({ blobId })`、および `fetch()` の blob オプションは信頼済み
+    かつ非 MCP App ゲストのルートのみに制限されます。不透明な `blob_<uuid>` ID は
+    所有する `StateStore` と `(isTrusted, isMcpGuest, sessionOrigin)`（Web では
+    `window.location.origin`）に紐づきます。ネイティブ SDK では `512 KiB` 以下
+    の blob はメモリ上に保持され、それ以上は専用の一時ファイルへ書き出されます。
+    一時ファイルは `release()` 時および破棄時（Android の `StateStore.close()`、
+    iOS/macOS の `RouteTrustRegistry.shared.unregister(_:)`、Flutter の
+    `ActionDispatcher.dispose()`、Web の `pagehide` / `dispose()`）に削除されます。
+*   **上限とサニタイズ**: ストアあたりの既定上限は `128 MiB`（`setMaxStoreBytes`
+    で変更可能）かつ `512` 個です。`mimeType` は小文字の `type/subtype` に正規化
+    され（既定 `application/octet-stream`、最大 `256` バイト）、`name` はパス
+    区切り文字、引用符、`..`、制御文字を除去します（最大 `255` バイト）。
+*   **`fetch()` の生成と消費**: `responseType: 'blob'`（`maxBytes` で制限、既定
+    `32 MiB`、残りストア上限を超過不可）を指定すると、レスポンスを直接レジストリ
+    へストリームして `{ ok, status, headers, blob }` を返します。リクエスト本文
+    （`GET`/`HEAD` では不可、相互排他）には `bodyBlobId`（生バイナリ）、
+    `bodyMultipart`（最大 `64` パート）、または空でない文字列 `body` テンプレート
+    と組み合わせる `bodyBlobSubstitutions`（`1..128` バイトの印字可能 ASCII キー
+    最大 `16` 個、`'base64'` または `'utf8'`、最長一致・単一パス置換、合計最大
+    `64` 箇所かつ展開後最大 `128 MiB`）を使用できます。ネイティブ SDK は
+    `301`/`302`/`303` の `GET` 変換時に blob 本文を破棄し、クロスオリジン
+    `307`/`308` リダイレクトでは `SecurityError` でフェイルクローズします。
+    Web では blob リクエスト本文がある場合に常に `redirect: 'error'` を強制します。
+*   **描画とホスト関数**: `Aether.blobs.url(blobId)` はネイティブで
+    `aether-blob://<blobId>`、Web で遅延生成の `blob:` オブジェクト URL を返し
+    ます（`<Image>` は SVG を除く安全なラスター MIME タイプ
+    `png`/`jpeg`/`gif`/`webp`/`avif` のみ許可し、共有画像キャッシュをバイパス
+    します）。ネイティブの `Aether.host()` ハンドラーは `AetherBlobRegistry` の
+    `register` / `registerFile` / `read` / `stat` / `release` / `releaseAll` を
+    呼び出します。Web は `"web": { "plugins": { "blobs": true } }` によるオプト
+    イン（`showFilePicker`/`share` のラップには `"device": true` を併用）で、
+    Web ホスト関数向けに `Aether.blobs.register` と `Aether.blobs.read` を提供
+    します。
+
 ### スクリプト実行上限と明示的エンドポイント SSE
 
 ネイティブ ランタイム（Android、iOS、Flutter）は、単一のハンドラーが描画を

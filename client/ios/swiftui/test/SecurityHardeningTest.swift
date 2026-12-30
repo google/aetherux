@@ -1191,6 +1191,173 @@ class SecurityHardeningTests: XCTestCase {
     XCTAssertNotNil(outLb)
     XCTAssertNil(outLb?.value(forHTTPHeaderField: "X-My-Custom-Secret"))
   }
+
+  func testOpaqueBlobHandlesLifecycleFetchAndSecurity() throws {
+    let store = StateStore()
+    store.setRouteTrusted(trusted: true)
+    let otherStore = StateStore()
+    otherStore.setRouteTrusted(trusted: true)
+    let engine = AotEngine(stateStore: store, layoutCache: nil)
+    let trust = RouteTrust(isTrusted: true, currentRoute: "/studio")
+    RouteTrustRegistry.shared.register(trust, for: store)
+    RouteTrustRegistry.shared.register(trust, for: otherStore)
+    defer {
+      RouteTrustRegistry.shared.unregister(store)
+      RouteTrustRegistry.shared.unregister(otherStore)
+    }
+
+    // 1. Small in-memory + large temp-file spill (> 512 KiB) + isolation + budget + releaseAll.
+    let small = try AetherBlobRegistry.shared.register(
+      store: store, data: Data("hello-blob".utf8), mimeType: "text/plain", name: "../hi.txt")
+    XCTAssertTrue(AetherBlobRegistry.isValidBlobId(small.blobId))
+    XCTAssertEqual(small.name, "hi.txt")
+    XCTAssertEqual(AetherBlobRegistry.shared.read(store: store, blobId: small.blobId), Data("hello-blob".utf8))
+    XCTAssertNil(AetherBlobRegistry.shared.stat(store: otherStore, blobId: small.blobId))
+    XCTAssertNil(
+      AetherBlobRegistry.shared.stat(
+        store: store, blobId: small.blobId,
+        owner: BlobOwner(isTrusted: true, isMcpGuest: false, sessionOrigin: "https://other.test")))
+    XCTAssertNil(
+      AetherBlobRegistry.shared.stat(
+        store: store, blobId: small.blobId,
+        owner: BlobOwner(isTrusted: false, isMcpGuest: false)))
+    XCTAssertFalse(AetherBlobRegistry.shared.release(store: otherStore, blobId: small.blobId))
+
+    let bigData = Data(repeating: 0xAB, count: 600 * 1024)
+    let big = try AetherBlobRegistry.shared.register(
+      store: store, data: bigData, mimeType: "image/png", name: "big.png")
+    let bigURL = try XCTUnwrap(AetherBlobRegistry.shared.backingFileURL(store: store, blobId: big.blobId))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: bigURL.path))
+    XCTAssertEqual(AetherBlobRegistry.shared.read(store: store, blobId: big.blobId), bigData)
+    XCTAssertTrue(AetherBlobRegistry.shared.release(store: store, blobId: big.blobId))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: bigURL.path))
+    XCTAssertNil(AetherBlobRegistry.shared.stat(store: store, blobId: big.blobId))
+
+    // Budget enforcement + teardown unlink via RouteTrustRegistry.unregister.
+    let cappedStore = StateStore()
+    AetherBlobRegistry.shared.setMaxStoreBytes(for: cappedStore, maxBytes: 1024)
+    XCTAssertThrowsError(
+      try AetherBlobRegistry.shared.register(store: cappedStore, data: Data(repeating: 1, count: 2048))
+    )
+    AetherBlobRegistry.shared.setMaxStoreBytes(for: cappedStore, maxBytes: 2 * 1024 * 1024)
+    let leaked = try AetherBlobRegistry.shared.register(store: cappedStore, data: bigData)
+    let leakedURL = try XCTUnwrap(
+      AetherBlobRegistry.shared.backingFileURL(store: cappedStore, blobId: leaked.blobId))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: leakedURL.path))
+    RouteTrustRegistry.shared.unregister(cappedStore)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: leakedURL.path))
+
+    // 2. Single-pass substitutions (no re-scan), base64 + utf8, multipart, and expansion cap.
+    let b0 = try AetherBlobRegistry.shared.register(
+      store: store, data: Data("__B1__".utf8), mimeType: "text/plain")
+    let b1 = try AetherBlobRegistry.shared.register(
+      store: store, data: Data("NOPE".utf8), mimeType: "text/plain")
+    var s0 = ClientPluginCall.BlobSubstitution()
+    s0.placeholder = "__B0__"
+    s0.blobID = b0.blobId
+    s0.encoding = "utf8"
+    var s1 = ClientPluginCall.BlobSubstitution()
+    s1.placeholder = "__B1__"
+    s1.blobID = b1.blobId
+    s1.encoding = "base64"
+    let subMat = try AetherBlobRegistry.shared.materializeSubstitutions(
+      store: store, template: "A=__B0__&B=__B1__", subs: [s0, s1], owner: BlobOwner())
+    defer { subMat.cleanup() }
+    guard case .data(let subData, _) = subMat else { return XCTFail("expected inline data") }
+    XCTAssertEqual(String(data: subData, encoding: .utf8), "A=__B1__&B=Tk9QRQ==")
+
+    var mp0 = ClientPluginCall.MultipartPart()
+    mp0.name = "note"
+    mp0.value = "hi"
+    var mp1 = ClientPluginCall.MultipartPart()
+    mp1.name = "file"
+    mp1.blobID = small.blobId
+    mp1.filename = "x.txt"
+    let mpMat = try AetherBlobRegistry.shared.materializeMultipart(
+      store: store, parts: [mp0, mp1], owner: BlobOwner())
+    defer { mpMat.cleanup() }
+    guard case .data(let mpData, let mpCT) = mpMat else { return XCTFail("expected inline multipart") }
+    XCTAssertTrue((mpCT ?? "").hasPrefix("multipart/form-data; boundary=----AetherBlob"))
+    let mpStr = String(data: mpData, encoding: .utf8) ?? ""
+    XCTAssertTrue(mpStr.contains("filename=\"x.txt\""))
+    XCTAssertTrue(mpStr.contains("hello-blob"))
+
+    // 3. ScriptFetchRedirectGuard: cross-origin 307/308 rejected when hasBlobBody; 302 drops body.
+    let rg = ScriptFetchRedirectGuard(
+      policy: ScriptFetchPolicy(trust: trust, initialScheme: "https"), hasBlobBody: true)
+    let dummyTask = scriptFetchSession.dataTask(with: URL(string: "https://api.example.com/a")!)
+    let r307 = HTTPURLResponse(
+      url: URL(string: "https://api.example.com/a")!, statusCode: 307, httpVersion: nil,
+      headerFields: nil)!
+    var req307 = URLRequest(url: URL(string: "https://other.example.com/b")!)
+    req307.httpMethod = "POST"
+    var out307: URLRequest? = req307
+    rg.urlSession(scriptFetchSession, task: dummyTask, willPerformHTTPRedirection: r307, newRequest: req307) {
+      out307 = $0
+    }
+    XCTAssertNil(out307)
+    XCTAssertTrue((rg.rejectedError ?? "").contains("SecurityError"))
+
+    let rg302 = ScriptFetchRedirectGuard(
+      policy: ScriptFetchPolicy(trust: trust, initialScheme: "https"), hasBlobBody: true)
+    let r302 = HTTPURLResponse(
+      url: URL(string: "https://api.example.com/a")!, statusCode: 302, httpVersion: nil,
+      headerFields: nil)!
+    var req302 = URLRequest(url: URL(string: "https://api.example.com/b")!)
+    req302.httpMethod = "GET"
+    req302.httpBody = Data("x".utf8)
+    req302.setValue("1", forHTTPHeaderField: "Content-Length")
+    req302.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+    var out302: URLRequest?
+    rg302.urlSession(scriptFetchSession, task: dummyTask, willPerformHTTPRedirection: r302, newRequest: req302) {
+      out302 = $0
+    }
+    XCTAssertNotNil(out302)
+    XCTAssertNil(out302?.httpBody)
+    XCTAssertNil(out302?.value(forHTTPHeaderField: "Content-Length"))
+    XCTAssertNil(out302?.value(forHTTPHeaderField: "Content-Type"))
+
+    // 4. fetch responseType:'blob' > 256 KiB via MockURLProtocol + legacy empty-callback release.
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockURLProtocol.self]
+    let testSession = URLSession(
+      configuration: config, delegate: ScriptFetchRedirectGuard(policy: nil), delegateQueue: nil)
+    ActiveFetchRegistry.shared.sessionOverride = testSession
+    let dlPayload = Data(repeating: 0x5A, count: 600 * 1024)
+    MockURLProtocol.requestHandler = { req in
+      let resp = HTTPURLResponse(
+        url: req.url!, statusCode: 200, httpVersion: nil,
+        headerFields: ["Content-Type": "image/png"])!
+      return (resp, dlPayload)
+    }
+    defer {
+      ActiveFetchRegistry.shared.sessionOverride = nil
+      MockURLProtocol.requestHandler = nil
+      testSession.invalidateAndCancel()
+    }
+    let ctx = PluginCallContext(engine: engine, trust: trust, stateStore: store, namespace: "blob-t")
+    let evalBytes = engine.evaluateScriptSandboxedInRowScope(
+      script:
+        "fetch('https://api.example.com/pic', { responseType: 'blob' }).then(function(r) { Aether.write('dl_id', r.blob.blobId); Aether.write('dl_len', String(r.blob.byteLength)); });",
+      namespaceId: "blob-t", isTrusted: true, allowedRpc: [], rowScope: Data())
+    let evalResp = try ClientScriptExecutionResponse(serializedBytes: evalBytes)
+    for c in evalResp.pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: c, context: ctx)
+    }
+    let deadline = Date().addingTimeInterval(5.0)
+    while store.getState(key: "dl_id") == nil && Date() < deadline {
+      Thread.sleep(forTimeInterval: 0.005)
+    }
+    let dlId = try XCTUnwrap(store.getState(key: "dl_id"))
+    XCTAssertEqual(store.getState(key: "dl_len"), String(dlPayload.count))
+    XCTAssertEqual(AetherBlobRegistry.shared.read(store: store, blobId: dlId), dlPayload)
+
+    // Empty callbackId still executes release (via legacy JSON dispatch).
+    AetherUXSdk.dispatchNativePluginCall(
+      plugin: "blobs", method: "release", callbackId: "",
+      params: "{\"blobId\":\"\(dlId)\"}", context: ctx)
+    XCTAssertNil(AetherBlobRegistry.shared.stat(store: store, blobId: dlId))
+  }
 }
 
 private final class LockedRequestBox: @unchecked Sendable {

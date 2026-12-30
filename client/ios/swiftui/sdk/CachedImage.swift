@@ -1089,6 +1089,9 @@ struct CachedImage: View {
   var loadsLazily: Bool = false
   /// How a network download is made: priority, credentials and referrer (`fetchImage`).
   var fetchOptions: ImageFetchOptions = .default
+  /// Owning `StateStore` and `BlobOwner` for resolving `aether-blob://` URIs (never cached globally).
+  var stateStore: StateStore? = nil
+  var blobOwner: BlobOwner? = nil
 
   @State private var uiImage: PlatformImage? = nil
   /// The `urlString` that `uiImage` was loaded for, so a URL change drops the previous bitmap
@@ -1116,7 +1119,8 @@ struct CachedImage: View {
   ) -> PlatformImage? {
     if let loaded, loadedUrl == url { return loaded }
     if hasPostProcess { return nil }
-    guard !url.isEmpty, !url.hasPrefix("asset://") else { return nil }
+    guard !url.isEmpty, !url.hasPrefix("asset://"), !url.hasPrefix(AetherBlobRegistry.urlPrefix)
+    else { return nil }
     return ImageCache.memoryCache.object(
       forKey: ImageCache.cacheKey(for: url, scope: scope) as NSString)
   }
@@ -1271,6 +1275,24 @@ struct CachedImage: View {
   ) async -> PlatformImage? {
     if requested.isEmpty {
       return nil
+    }
+
+    if requested.hasPrefix(AetherBlobRegistry.urlPrefix) {
+      guard let blobId = AetherBlobRegistry.extractBlobIdFromUrl(requested),
+        let store = stateStore,
+        let owner = blobOwner
+      else {
+        return nil
+      }
+      return await runDetachedImageLoad {
+        guard let handle = AetherBlobRegistry.shared.stat(store: store, blobId: blobId, owner: owner),
+          AetherBlobRegistry.isSafeImageMime(handle.mimeType),
+          let data = AetherBlobRegistry.shared.read(store: store, blobId: blobId, owner: owner)
+        else {
+          return nil
+        }
+        return ImageCache.decodeImage(from: data)
+      }
     }
 
     if requested.hasPrefix("data:image") {

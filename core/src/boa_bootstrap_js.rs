@@ -755,10 +755,21 @@ globalThis.Aether = {
   },
   device: {
     showFilePicker: function(options) {
+      const wantsHandles = Boolean(options && typeof options === 'object' && options.returnHandles);
       return new Promise(function(resolve, reject) {
         const id = 'cb_' + Math.random().toString(36).substring(2, 9);
         globalThis._aether_callbacks[id] = function(success, result) {
-          if (success) { resolve(result); } else { reject(result); }
+          if (!success) { reject(result); return; }
+          if (wantsHandles) {
+            try {
+              const raw = result && typeof result.body === 'string' ? result.body : '[]';
+              resolve(JSON.parse(raw));
+            } catch (err) {
+              reject(err);
+            }
+            return;
+          }
+          resolve(result);
         };
         globalThis._aether_plugin_queue.push({
           plugin: 'device',
@@ -1322,6 +1333,57 @@ globalThis.Aether = {
       return callSecureStorage('remove', { key: key }, false);
     }
   });
+  let _blobSeq = 0;
+  function makeBlobError(message) {
+    const msg = String(message || 'Blob error');
+    const err = new Error(msg);
+    if (msg.indexOf('SecurityError:') === 0) err.name = 'SecurityError';
+    return err;
+  }
+  function callBlobs(method, blobId, mode) {
+    if (typeof blobId !== 'string') {
+      return Promise.reject(new TypeError('Aether.blobs.' + method + ': blobId must be a string'));
+    }
+    if (isMcpActive()) {
+      return Promise.reject(
+        makeBlobError('SecurityError: Aether.blobs is only available on trusted routes')
+      );
+    }
+    return new Promise(function(resolve, reject) {
+      const cbId = 'blob_' + (++_blobSeq) + '_' + Math.random().toString(36).substring(2, 9);
+      globalThis._aether_callbacks[cbId] = function(success, result) {
+        if (!success) {
+          reject(makeBlobError(result && result.error ? result.error : 'Blob error'));
+          return;
+        }
+        const body = result && typeof result.body === 'string' ? result.body : '';
+        if (mode === 'json') {
+          if (!body || body === 'null') { resolve(null); return; }
+          try { resolve(JSON.parse(body)); } catch (err) { reject(err); }
+        } else if (mode === 'url') {
+          resolve(body ? body : null);
+        } else {
+          resolve(undefined);
+        }
+      };
+      try {
+        globalThis._aether_plugin_queue.push({
+          plugin: 'blobs',
+          method: method,
+          callbackId: cbId,
+          params: { blobId: blobId }
+        });
+      } catch (err) {
+        delete globalThis._aether_callbacks[cbId];
+        reject(makeBlobError(err && err.message ? err.message : 'Blob call failed'));
+      }
+    });
+  }
+  Aether.blobs = Object.freeze({
+    stat: function(blobId) { return callBlobs('stat', blobId, 'json'); },
+    release: function(blobId) { return callBlobs('release', blobId, 'void'); },
+    url: function(blobId) { return callBlobs('url', blobId, 'url'); }
+  });
   globalThis.__aether_invoke_mcp_teardown__ = function() {
     if (_mcpStopped) return;
     const handlers = _mcpTeardownHandlers.slice();
@@ -1587,6 +1649,7 @@ globalThis.aether = globalThis.Aether;
     let opts;
     let signal;
     let wireOpts;
+    let wantsBlobResponse = false;
     try {
       opts = (options && typeof options === 'object') ? options : {};
       signal = opts.signal;
@@ -1601,6 +1664,12 @@ globalThis.aether = globalThis.Aether;
       if (opts.maxBytes !== undefined) wireOpts.maxBytes = opts.maxBytes;
       if (opts.cache !== undefined) wireOpts.cache = opts.cache;
       if (opts.secretHeaders !== undefined) wireOpts.secretHeaders = opts.secretHeaders;
+      if (opts.responseType !== undefined) wireOpts.responseType = opts.responseType;
+      if (opts.bodyBlobId !== undefined) wireOpts.bodyBlobId = opts.bodyBlobId;
+      if (opts.bodyMultipart !== undefined) wireOpts.bodyMultipart = opts.bodyMultipart;
+      if (opts.bodyBlobSubstitutions !== undefined) wireOpts.bodyBlobSubstitutions = opts.bodyBlobSubstitutions;
+      wantsBlobResponse = wireOpts.responseType !== undefined && wireOpts.responseType !== null &&
+        String(wireOpts.responseType).trim().toLowerCase() === 'blob';
     } catch (err) {
       return Promise.reject(err);
     }
@@ -1638,6 +1707,22 @@ globalThis.aether = globalThis.Aether;
         settled = true;
         cleanup();
         if (success) {
+          if (wantsBlobResponse) {
+            let handle = null;
+            try {
+              handle = result.body ? JSON.parse(result.body) : null;
+            } catch (err) {
+              reject(err);
+              return;
+            }
+            resolve({
+              ok: result.status >= 200 && result.status < 300,
+              status: result.status,
+              headers: makeFetchHeaders(result.headers),
+              blob: handle
+            });
+            return;
+          }
           resolve({
             ok: result.status >= 200 && result.status < 300,
             status: result.status,

@@ -807,6 +807,7 @@ data class ClientShareParams(
   val urlExpr: ClientExpr? = null,
   val dialogTitleExpr: ClientExpr? = null,
   val filesList: List<ClientShareFile> = emptyList(),
+  val blobId: String = "",
 )
 
 data class ClientCameraParams(
@@ -1397,6 +1398,19 @@ data class ClientSecretHeaderRef(
   val prefix: String = "",
 )
 
+data class ClientMultipartPart(
+  val name: String = "",
+  val value: String = "",
+  val blobId: String = "",
+  val filename: String = "",
+)
+
+data class ClientBlobSubstitution(
+  val placeholder: String = "",
+  val blobId: String = "",
+  val encoding: String = "",
+)
+
 data class ClientHttpFetchRequest(
   val url: String = "",
   val method: String = "",
@@ -1407,6 +1421,10 @@ data class ClientHttpFetchRequest(
   val requestId: String = "",
   val cacheMode: String = "",
   val secretHeadersList: List<ClientSecretHeaderRef> = emptyList(),
+  val responseType: String = "",
+  val bodyBlobId: String = "",
+  val bodyMultipartList: List<ClientMultipartPart> = emptyList(),
+  val bodyBlobSubstitutionsList: List<ClientBlobSubstitution> = emptyList(),
 )
 
 data class ClientSecureStorageSetRequest(
@@ -1422,11 +1440,18 @@ data class ClientSecureStorageHasRequest(val key: String = "")
 
 data class ClientSecureStorageRemoveRequest(val key: String = "")
 
+data class ClientBlobStatRequest(val blobId: String = "")
+
+data class ClientBlobReleaseRequest(val blobId: String = "")
+
+data class ClientBlobUrlRequest(val blobId: String = "")
+
 data class ClientHttpAbortRequest(val requestId: String = "")
 
 data class ClientFilePickerRequest(
   val mimeTypesList: List<String> = emptyList(),
   val multiple: Boolean = false,
+  val returnHandles: Boolean = false,
 )
 
 data class ClientSseSubscribeRequest(
@@ -1480,6 +1505,9 @@ class ClientPluginCall(
   private val _secureStorageSet: ClientSecureStorageSetRequest? = null,
   private val _secureStorageHas: ClientSecureStorageHasRequest? = null,
   private val _secureStorageRemove: ClientSecureStorageRemoveRequest? = null,
+  private val _blobStat: ClientBlobStatRequest? = null,
+  private val _blobRelease: ClientBlobReleaseRequest? = null,
+  private val _blobUrl: ClientBlobUrlRequest? = null,
 ) {
   enum class RequestCase {
     ROUTER_PUSH,
@@ -1512,6 +1540,9 @@ class ClientPluginCall(
     SECURE_STORAGE_SET,
     SECURE_STORAGE_HAS,
     SECURE_STORAGE_REMOVE,
+    BLOB_STAT,
+    BLOB_RELEASE,
+    BLOB_URL,
     REQUEST_NOT_SET,
   }
 
@@ -1592,6 +1623,15 @@ class ClientPluginCall(
 
   val secureStorageRemove: ClientSecureStorageRemoveRequest
     get() = _secureStorageRemove ?: ClientSecureStorageRemoveRequest()
+
+  val blobStat: ClientBlobStatRequest
+    get() = _blobStat ?: ClientBlobStatRequest()
+
+  val blobRelease: ClientBlobReleaseRequest
+    get() = _blobRelease ?: ClientBlobReleaseRequest()
+
+  val blobUrl: ClientBlobUrlRequest
+    get() = _blobUrl ?: ClientBlobUrlRequest()
 
   companion object {
     val DEFAULT = ClientPluginCall()
@@ -2474,6 +2514,7 @@ internal object ClientProtocolDecoder {
     val dialogTitleExpr = readNullableExpr(c)
     val fileCount = c.readInt().coerceAtLeast(0)
     val files = if (fileCount == 0) emptyList() else List(fileCount) { readShareFile(c) }
+    val blobId = c.readString()
     return ClientShareParams(
       title = title,
       text = text,
@@ -2484,6 +2525,7 @@ internal object ClientProtocolDecoder {
       urlExpr = urlExpr,
       dialogTitleExpr = dialogTitleExpr,
       filesList = files,
+      blobId = blobId,
     )
   }
 
@@ -2928,6 +2970,53 @@ internal object ClientProtocolDecoder {
                     }
                   }
                 },
+              responseType = c.readString(),
+              bodyBlobId = c.readString(),
+              bodyMultipartList =
+                run {
+                  val n = c.readInt()
+                  if (n < 0) {
+                    throw IllegalArgumentException("Cursor multipart parts count is negative")
+                  }
+                  if (n == 0) emptyList()
+                  else {
+                    if (n > c.remaining / 16) {
+                      throw IllegalArgumentException(
+                        "Cursor multipart parts count exceeds remaining bytes"
+                      )
+                    }
+                    List(n) {
+                      ClientMultipartPart(
+                        name = c.readString(),
+                        value = c.readString(),
+                        blobId = c.readString(),
+                        filename = c.readString(),
+                      )
+                    }
+                  }
+                },
+              bodyBlobSubstitutionsList =
+                run {
+                  val n = c.readInt()
+                  if (n < 0) {
+                    throw IllegalArgumentException("Cursor blob substitutions count is negative")
+                  }
+                  if (n == 0) emptyList()
+                  else {
+                    if (n > c.remaining / 12) {
+                      throw IllegalArgumentException(
+                        "Cursor blob substitutions count exceeds remaining bytes"
+                      )
+                    }
+                    List(n) {
+                      ClientBlobSubstitution(
+                        placeholder = c.readString(),
+                        blobId = c.readString(),
+                        encoding = c.readString(),
+                      )
+                    }
+                  }
+                },
             ),
         )
       13 ->
@@ -2965,7 +3054,11 @@ internal object ClientProtocolDecoder {
           callbackId = callbackId,
           requestCase = ClientPluginCall.RequestCase.FILE_PICKER,
           _filePicker =
-            ClientFilePickerRequest(mimeTypesList = readStringList(c), multiple = c.readBool()),
+            ClientFilePickerRequest(
+              mimeTypesList = readStringList(c),
+              multiple = c.readBool(),
+              returnHandles = c.readBool(),
+            ),
         )
       19 -> {
         val targetNodeId = c.readString()
@@ -3078,6 +3171,24 @@ internal object ClientProtocolDecoder {
           callbackId = callbackId,
           requestCase = ClientPluginCall.RequestCase.SECURE_STORAGE_REMOVE,
           _secureStorageRemove = ClientSecureStorageRemoveRequest(key = c.readString()),
+        )
+      32 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.BLOB_STAT,
+          _blobStat = ClientBlobStatRequest(blobId = c.readString()),
+        )
+      33 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.BLOB_RELEASE,
+          _blobRelease = ClientBlobReleaseRequest(blobId = c.readString()),
+        )
+      34 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.BLOB_URL,
+          _blobUrl = ClientBlobUrlRequest(blobId = c.readString()),
         )
       else -> ClientPluginCall(callbackId = callbackId)
     }

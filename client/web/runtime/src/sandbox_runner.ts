@@ -213,6 +213,23 @@ function sandboxedFetch(url, options) {
       err.name = 'SecurityError';
       return Promise.reject(err);
     }
+    const isBlobField = (v) =>
+      v !== undefined &&
+      v !== null &&
+      v !== '' &&
+      !(Array.isArray(v) && v.length === 0) &&
+      !(typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0);
+    if (
+      (typeof opts.responseType === 'string' &&
+        opts.responseType.trim().toLowerCase() === 'blob') ||
+      isBlobField(opts.bodyBlobId) ||
+      isBlobField(opts.bodyMultipart) ||
+      isBlobField(opts.bodyBlobSubstitutions)
+    ) {
+      const err = new Error('SecurityError: blob fetch options are only available on trusted routes');
+      err.name = 'SecurityError';
+      return Promise.reject(err);
+    }
   } catch (err) {
     return Promise.reject(err);
   }

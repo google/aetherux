@@ -48,6 +48,8 @@ export const SECURITY_SAFE_URL =
 // reactive bindings, matching SSR `safe_image_url` and Android/iOS `<Image>`
 // decoders while rejecting `data:image/svg+xml`, `data:text/html`, and `blob:`.
 // Prefix-only match avoids O(N) regex scanning of multi-MB base64 captures.
+declare const HAS_BLOBS: boolean;
+
 const SAFE_IMG_DATA =
   /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,/i;
 export const SECURITY_HANDLER_ATTRIBUTE = /^on/i;
@@ -59,7 +61,9 @@ export function isSafeBoundUrl(
 ): boolean {
   return (
     SECURITY_SAFE_URL.test(url) ||
-    (SAFE_IMG_DATA.test(url) &&
+    ((((typeof HAS_BLOBS === 'undefined' || HAS_BLOBS) &&
+      Boolean((el?.ownerDocument?.defaultView as any)?.__ae_blob_urls?.has(url))) ||
+      SAFE_IMG_DATA.test(url)) &&
       /^(?:img:(?:(?:ae-)?src|ae-(?:full-res|lazy))|video:(?:ae-)?poster)$/i.test(
         `${el?.localName}:${attr}`,
       ))

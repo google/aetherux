@@ -1384,6 +1384,10 @@ fn test_secure_storage_and_secret_headers_in_boa() {
     assert_eq!(read_str(&cursor_buf, &mut pos), "x-api-key");
     assert_eq!(read_str(&cursor_buf, &mut pos), "openai.key");
     assert_eq!(read_str(&cursor_buf, &mut pos), "");
+    assert_eq!(read_str(&cursor_buf, &mut pos), ""); // response_type
+    assert_eq!(read_str(&cursor_buf, &mut pos), ""); // body_blob_id
+    assert_eq!(read_i32(&cursor_buf, &mut pos), 0); // body_multipart
+    assert_eq!(read_i32(&cursor_buf, &mut pos), 0); // body_blob_substitutions
     assert_eq!(pos, cursor_buf.len());
 
     // 1b. Exact 16 KiB boundary value is accepted.
@@ -1564,4 +1568,223 @@ fn test_set_interval_and_clear_interval_in_boa_runtime() {
     )
     .unwrap();
     assert!(u_flush.plugin_calls().is_empty());
+}
+
+#[test]
+fn test_opaque_blob_handles_and_fetch_in_boa() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    BoaRuntime::reset_context();
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+    let bid = "blob_11111111-2222-4333-8444-555555555555";
+    let bid2 = "blob_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+    // 1. Trusted route: stat/url/release, fetch responseType:'blob' (> 256 KiB maxBytes allowed),
+    //    bodyBlobId, bodyMultipart, bodyBlobSubstitutions (base64 + utf8), showFilePicker(returnHandles),
+    //    share({ blobId }), prefix spoofing, and validation rejections.
+    let bytes = engine.evaluate_script(
+        format!(
+            r#"
+            Aether.blobs.stat('{bid}').then(function(h) {{ Aether.write('st', JSON.stringify(h)); }});
+            Aether.blobs.stat('{bid2}').then(function(h) {{ Aether.write('st_null', String(h)); }});
+            Aether.blobs.url('{bid}').then(function(u) {{ Aether.write('u', String(u)); }});
+            Aether.blobs.release('{bid}').then(function() {{ Aether.write('rel', '1'); }});
+            fetch('https://api.example.com/img', {{ responseType: 'blob', maxBytes: 4 * 1024 * 1024 }})
+                .then(function(r) {{ Aether.write('fr', r.status + ':' + r.blob.blobId + ':' + r.blob.byteLength); }});
+            fetch('https://api.example.com/raw', {{ method: 'PUT', bodyBlobId: '{bid}' }});
+            fetch('https://api.example.com/mp', {{
+                method: 'POST',
+                bodyMultipart: [
+                    {{ name: 'prompt', value: 'hi' }},
+                    {{ name: 'file', blobId: '{bid}', filename: '../a.png' }}
+                ]
+            }});
+            fetch('https://api.example.com/sub', {{
+                method: 'POST',
+                body: '{{"a":"__B0__","b":"__B1__"}}',
+                bodyBlobSubstitutions: {{
+                    '__B0__': {{ blobId: '{bid}', encoding: 'base64' }},
+                    '__B1__': {{ blobId: '{bid2}', encoding: 'utf8' }}
+                }}
+            }});
+            Aether.device.showFilePicker({{ mimeTypes: ['image/png'], multiple: true, returnHandles: true }})
+                .then(function(list) {{ Aether.write('fp', String(list.length) + ':' + list[0].blobId); }});
+            Aether.share({{ title: 't', blobId: '{bid}' }});
+
+            const bad = [];
+            function rec(label, p) {{
+                p.then(function() {{ bad.push(label + ':ok'); }})
+                 .catch(function(e) {{ bad.push(label + ':' + (e && e.name || 'Error')); }});
+            }}
+            rec('bad_id', Aether.blobs.stat('not-a-blob'));
+            rec('mutex1', fetch('https://api.example.com/x', {{ method: 'POST', bodyBlobId: '{bid}', body: 'hi' }}));
+            rec('mutex2', fetch('https://api.example.com/x', {{ method: 'POST', bodyBlobId: '{bid}', bodyMultipart: [{{ name: 'a', value: '1' }}] }}));
+            rec('sub_empty_body', fetch('https://api.example.com/x', {{ method: 'POST', bodyBlobSubstitutions: {{ '__B__': {{ blobId: '{bid}', encoding: 'base64' }} }} }}));
+            rec('get_body', fetch('https://api.example.com/x', {{ method: 'GET', bodyBlobId: '{bid}' }}));
+            rec('head_body', fetch('https://api.example.com/x', {{ method: 'HEAD', bodyBlobId: '{bid}' }}));
+            rec('bad_rt', fetch('https://api.example.com/x', {{ responseType: 'arraybuffer' }}));
+            rec('bad_enc', fetch('https://api.example.com/x', {{ method: 'POST', body: '__B__', bodyBlobSubstitutions: {{ '__B__': {{ blobId: '{bid}', encoding: 'hex' }} }} }}));
+            rec('occ_65', fetch('https://api.example.com/x', {{ method: 'POST', body: 'X'.repeat(65), bodyBlobSubstitutions: {{ 'X': {{ blobId: '{bid}', encoding: 'utf8' }} }} }}));
+            const subs17 = {{}};
+            for (let i = 0; i < 17; i++) subs17['__K' + i + '__'] = {{ blobId: '{bid}', encoding: 'utf8' }};
+            rec('sub_17', fetch('https://api.example.com/x', {{ method: 'POST', body: 'x', bodyBlobSubstitutions: subs17 }}));
+            const mp65 = [];
+            for (let i = 0; i < 65; i++) mp65.push({{ name: 'p' + i, value: 'v' }});
+            rec('mp_65', fetch('https://api.example.com/x', {{ method: 'POST', bodyMultipart: mp65 }}));
+            globalThis._aether_callbacks['blob_spoof'] = function(ok, res) {{ Aether.write('blob_spoof', ok ? 'ok' : String(res.error)); }};
+            globalThis._aether_plugin_queue.push({{ plugin: 'http', method: 'fetch', callbackId: 'blob_spoof', params: {{ url: 'https://example.com' }} }});
+            globalThis._aether_callbacks['sec_on_blob'] = function(ok, res) {{ Aether.write('sec_on_blob', ok ? 'ok' : String(res.error)); }};
+            globalThis._aether_plugin_queue.push({{ plugin: 'blobs', method: 'stat', callbackId: 'sec_on_blob', params: {{ blobId: '{bid}' }} }});
+            globalThis.__bad = bad;
+            "#
+        ),
+        "system".to_string(),
+    );
+    let resp = layout_proto::ScriptExecutionResponse::parse(&bytes).unwrap();
+    assert!(resp.error().is_empty(), "unexpected error: {}", resp.error());
+    assert!(store.get_state("blob_spoof".to_string()).unwrap_or_default().contains("SecurityError"));
+    assert!(store.get_state("sec_on_blob".to_string()).unwrap_or_default().contains("SecurityError"));
+
+    let calls = resp.plugin_calls();
+    assert_eq!(calls.len(), 10, "expected 10 calls, got {}", calls.len());
+    assert!(calls.get(0).unwrap().callback_id().to_str().unwrap().starts_with("blob_"));
+    assert_eq!(calls.get(0).unwrap().blob_stat().blob_id(), bid);
+    assert_eq!(calls.get(2).unwrap().blob_url().blob_id(), bid);
+    assert_eq!(calls.get(3).unwrap().blob_release().blob_id(), bid);
+    let f_blob = calls.get(4).unwrap().http_fetch();
+    assert_eq!(f_blob.response_type(), "blob");
+    assert_eq!(f_blob.max_bytes(), 4 * 1024 * 1024);
+    assert_eq!(calls.get(5).unwrap().http_fetch().body_blob_id(), bid);
+    let f_mp = calls.get(6).unwrap().http_fetch();
+    assert_eq!(f_mp.body_multipart().len(), 2);
+    assert_eq!(f_mp.body_multipart().get(1).unwrap().blob_id(), bid);
+    let f_sub = calls.get(7).unwrap().http_fetch();
+    assert_eq!(f_sub.body_blob_substitutions().len(), 2);
+    assert!(calls.get(8).unwrap().file_picker().return_handles());
+    assert_eq!(calls.get(9).unwrap().share().blob_id(), bid);
+
+    // Resolve replies and confirm Boa parses metadata handles.
+    let resolve_http = |cb: &str, body: &str| {
+        let mut h = layout_proto::HttpFetchResponse::new();
+        h.set_status(200);
+        h.set_body(body);
+        let mut pr = layout_proto::PluginResult::new();
+        pr.set_callback_id(cb);
+        pr.set_http(h);
+        engine.resolve_plugin_result(pr.serialize().unwrap());
+    };
+    resolve_http(
+        calls.get(0).unwrap().callback_id().to_str().unwrap(),
+        &format!(r#"{{"blobId":"{bid}","mimeType":"image/png","byteLength":123}}"#),
+    );
+    resolve_http(calls.get(1).unwrap().callback_id().to_str().unwrap(), "null");
+    resolve_http(
+        calls.get(2).unwrap().callback_id().to_str().unwrap(),
+        &format!("aether-blob://{bid}"),
+    );
+    resolve_http(calls.get(3).unwrap().callback_id().to_str().unwrap(), "");
+    resolve_http(
+        calls.get(4).unwrap().callback_id().to_str().unwrap(),
+        &format!(r#"{{"blobId":"{bid2}","mimeType":"image/png","byteLength":999999}}"#),
+    );
+    resolve_http(
+        calls.get(8).unwrap().callback_id().to_str().unwrap(),
+        &format!(r#"[{{"blobId":"{bid}","mimeType":"image/png","byteLength":42,"name":"a.png"}}]"#),
+    );
+    let _ = engine.evaluate_script(
+        "Aether.write('bad_summary', globalThis.__bad.join(','));".to_string(),
+        "system".to_string(),
+    );
+    assert!(store.get_state("st".to_string()).unwrap_or_default().contains(bid));
+    assert_eq!(store.get_state("st_null".to_string()).as_deref(), Some("null"));
+    assert_eq!(store.get_state("u".to_string()).as_deref(), Some(&format!("aether-blob://{bid}") as &str));
+    assert_eq!(store.get_state("rel".to_string()).as_deref(), Some("1"));
+    assert_eq!(store.get_state("fr".to_string()).as_deref(), Some(&format!("200:{bid2}:999999") as &str));
+    assert_eq!(store.get_state("fp".to_string()).as_deref(), Some(&format!("1:{bid}") as &str));
+    let summary = store.get_state("bad_summary".to_string()).unwrap_or_default();
+    assert!(!summary.contains(":ok"), "bad_summary: {summary}");
+    for lbl in ["bad_id:", "mutex1:", "mutex2:", "sub_empty_body:", "get_body:", "head_body:", "bad_rt:", "bad_enc:", "occ_65:", "sub_17:", "mp_65:"] {
+        assert!(summary.contains(lbl), "missing {lbl} in {summary}");
+    }
+
+    // 2. cursor_codec round-trip for tags 32, 33, 34, 12, 18, and 16 (ShareParams.blob_id).
+    let mut cursor_buf = Vec::new();
+    crate::cursor_codec::write_script_execution_response(&mut cursor_buf, resp.as_view());
+    assert!(cursor_buf.len() > 200);
+    let mut pos = 0usize;
+    let read_u8 = |b: &[u8], p: &mut usize| -> u8 { let v = b[*p]; *p += 1; v };
+    let read_i32 = |b: &[u8], p: &mut usize| -> i32 {
+        let v = i32::from_le_bytes(b[*p..*p + 4].try_into().unwrap());
+        *p += 4;
+        v
+    };
+    let read_str = |b: &[u8], p: &mut usize| -> String {
+        let len = i32::from_le_bytes(b[*p..*p + 4].try_into().unwrap()) as usize;
+        *p += 4;
+        let s = std::str::from_utf8(&b[*p..*p + len]).unwrap().to_string();
+        *p += len;
+        s
+    };
+    let _ = read_str(&cursor_buf, &mut pos);
+    let _ = read_str(&cursor_buf, &mut pos);
+    assert_eq!(read_i32(&cursor_buf, &mut pos), 10);
+    let _ = read_str(&cursor_buf, &mut pos);
+    assert_eq!(read_u8(&cursor_buf, &mut pos), 32); // BlobStat
+    assert_eq!(read_str(&cursor_buf, &mut pos), bid);
+    let _ = read_str(&cursor_buf, &mut pos);
+    assert_eq!(read_u8(&cursor_buf, &mut pos), 32);
+    assert_eq!(read_str(&cursor_buf, &mut pos), bid2);
+    let _ = read_str(&cursor_buf, &mut pos);
+    assert_eq!(read_u8(&cursor_buf, &mut pos), 34); // BlobUrl
+    assert_eq!(read_str(&cursor_buf, &mut pos), bid);
+    let _ = read_str(&cursor_buf, &mut pos);
+    assert_eq!(read_u8(&cursor_buf, &mut pos), 33); // BlobRelease
+    assert_eq!(read_str(&cursor_buf, &mut pos), bid);
+
+    // 3. Untrusted route & trusted-route MCP App guest are both blocked.
+    let u_bytes = engine.evaluate_script_sandboxed(
+        format!(
+            r#"
+            Aether.blobs.stat('{bid}').catch(function(e) {{ Aether.write('sandbox.ub', e.name); }});
+            fetch('https://api.example.com/img', {{ responseType: 'blob' }}).catch(function(e) {{ Aether.write('sandbox.uf', e.name); }});
+            globalThis._aether_callbacks['u_raw'] = function(ok, res) {{ Aether.write('sandbox.ur', ok ? 'ok' : String(res.error)); }};
+            globalThis._aether_plugin_queue.push({{ plugin: 'http', method: 'fetch', callbackId: 'u_raw', params: {{ url: 'https://api.example.com/x', bodyBlobId: '{bid}' }} }});
+            Aether.share({{ blobId: '{bid}' }});
+            Aether.device.showFilePicker({{ returnHandles: true }}).catch(function(e) {{ Aether.write('sandbox.up', e.name); }});
+            "#
+        ),
+        "/untrusted-blob".to_string(),
+        false,
+        vec!["https://api.example.com/*".to_string(), "http.fetch".to_string()],
+    );
+    let u_resp = layout_proto::ScriptExecutionResponse::parse(&u_bytes).unwrap();
+    assert!(u_resp.plugin_calls().is_empty(), "untrusted emitted {} calls", u_resp.plugin_calls().len());
+    assert_eq!(store.get_state("sandbox.ub".to_string()).as_deref(), Some("SecurityError"));
+    assert_eq!(store.get_state("sandbox.uf".to_string()).as_deref(), Some("SecurityError"));
+    assert!(store.get_state("sandbox.ur".to_string()).unwrap_or_default().contains("SecurityError"));
+
+    let guest_store = std::sync::Arc::new(StateStore::new());
+    guest_store.set_route_trusted(true);
+    *guest_store.mcp_app_guest.lock().unwrap() = Some(crate::mcp_apps::McpAppGuestContext {
+        embed_id: "embed_blob".to_string(),
+        namespace: "mcp:blob".to_string(),
+        trusted: true,
+        connect_domains: vec!["https://api.example.com".to_string()],
+        pending_requests: Vec::new(),
+    });
+    let guest_engine = AotEngine::new(guest_store.clone(), None);
+    let g_bytes = guest_engine.evaluate_script(
+        format!(
+            r#"
+            Aether.blobs.stat('{bid}').catch(function(e) {{ Aether.write('gb', e.name); }});
+            fetch('https://api.example.com/img', {{ responseType: 'blob' }}).catch(function(e) {{ Aether.write('gf', e.name); }});
+            Aether.share({{ blobId: '{bid}' }});
+            "#
+        ),
+        "mcp:blob".to_string(),
+    );
+    let g_resp = layout_proto::ScriptExecutionResponse::parse(&g_bytes).unwrap();
+    assert!(g_resp.plugin_calls().is_empty(), "guest emitted {} calls", g_resp.plugin_calls().len());
+    assert_eq!(guest_store.get_state("gb".to_string()).as_deref(), Some("SecurityError"));
+    assert_eq!(guest_store.get_state("gf".to_string()).as_deref(), Some("SecurityError"));
 }

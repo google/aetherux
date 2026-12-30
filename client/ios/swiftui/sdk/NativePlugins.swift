@@ -129,6 +129,8 @@ func untrustedRouteDenial(
       ? nil : "SecurityError: Share on an untrusted route needs a user gesture"
   case ("secureStorage", _):
     return "SecurityError: Aether.secureStorage is only available on trusted routes"
+  case ("blobs", _):
+    return "SecurityError: Aether.blobs is only available on trusted routes"
   default:
     return nil
   }
@@ -321,6 +323,8 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
   private var currentPolicy: ScriptFetchPolicy?
   private var secretHeaderAllowedHosts: [String: Set<String>]
   private let allowLoopbackForSecrets: Bool
+  private var hasBlobBody: Bool
+  private var rejectedRedirectError: String?
 
   var policy: ScriptFetchPolicy? {
     lock.lock()
@@ -328,14 +332,22 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
     return currentPolicy
   }
 
+  var rejectedError: String? {
+    lock.lock()
+    defer { lock.unlock() }
+    return rejectedRedirectError
+  }
+
   init(
     policy: ScriptFetchPolicy?,
     secretHeaderAllowedHosts: [String: Set<String>] = [:],
-    allowLoopbackForSecrets: Bool = false
+    allowLoopbackForSecrets: Bool = false,
+    hasBlobBody: Bool = false
   ) {
     self.currentPolicy = policy
     self.secretHeaderAllowedHosts = secretHeaderAllowedHosts
     self.allowLoopbackForSecrets = allowLoopbackForSecrets
+    self.hasBlobBody = hasBlobBody
     super.init()
   }
 
@@ -378,10 +390,23 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
     }
     lock.lock()
     let activeSecrets = secretHeaderAllowedHosts
+    let currentHasBlobBody = hasBlobBody
     lock.unlock()
+    let sourceURL = response.url ?? task.currentRequest?.url ?? task.originalRequest?.url
+    let isCrossOrigin = sourceURL.map { !sameHttpOrigin($0, target) } ?? true
+    if currentHasBlobBody && (response.statusCode == 307 || response.statusCode == 308)
+      && isCrossOrigin
+    {
+      let msg = "SecurityError: cross-origin redirect with blob body is not allowed"
+      lock.lock()
+      rejectedRedirectError = msg
+      lock.unlock()
+      RuntimeEnv.shared.logger.error("[Security] Redirect blocked: \(msg, privacy: .public)")
+      completionHandler(nil)
+      return
+    }
     var mutableRequest = request
-    if let sourceURL = response.url ?? task.currentRequest?.url ?? task.originalRequest?.url,
-      !sameHttpOrigin(sourceURL, target),
+    if isCrossOrigin,
       let fields = mutableRequest.allHTTPHeaderFields
     {
       for key in fields.keys {
@@ -420,15 +445,25 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
         lock.unlock()
       }
     }
-    if [301, 302, 303].contains(response.statusCode),
-      mutableRequest.httpBody == nil,
-      let fields = mutableRequest.allHTTPHeaderFields
-    {
-      for key in fields.keys
-      where redirectGetStrippedBodyHeaders.contains(
-        key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
-      {
-        mutableRequest.setValue(nil, forHTTPHeaderField: key)
+    if [301, 302, 303].contains(response.statusCode) {
+      let switchedToGet =
+        mutableRequest.httpMethod?.uppercased() == "GET" || mutableRequest.httpBody == nil
+      if switchedToGet {
+        if currentHasBlobBody {
+          lock.lock()
+          hasBlobBody = false
+          lock.unlock()
+        }
+        mutableRequest.httpBody = nil
+        mutableRequest.httpBodyStream = nil
+        if let fields = mutableRequest.allHTTPHeaderFields {
+          for key in fields.keys {
+            let lower = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if redirectGetStrippedBodyHeaders.contains(lower) || lower == "content-length" {
+              mutableRequest.setValue(nil, forHTTPHeaderField: key)
+            }
+          }
+        }
       }
     }
     completionHandler(mutableRequest)
@@ -444,12 +479,21 @@ internal final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, 
     let headers: [String: String]
   }
 
+  struct BlobResponseTarget: Sendable {
+    let store: StateStore
+    let owner: BlobOwner
+  }
+
   private let redirectGuard: ScriptFetchRedirectGuard
-  private let maxBytes: Int
+  private let maxBytes: Int64
+  private let responseBlobTarget: BlobResponseTarget?
   private let onComplete: @Sendable (Int, Result<Outcome, Error>, Bool) -> Void
   private let lock = NSLock()
   private var httpResponse: HTTPURLResponse?
   private var buffer = Data()
+  private var receivedBytes: Int64 = 0
+  private var tempFileURL: URL?
+  private var tempFileHandle: FileHandle?
   private var overflowError: String?
   private var timedOut = false
   private var timeoutWorkItem: DispatchWorkItem?
@@ -457,18 +501,29 @@ internal final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, 
 
   init(
     policy: ScriptFetchPolicy,
-    maxBytes: Int,
+    maxBytes: Int64,
     secretHeaderAllowedHosts: [String: Set<String>] = [:],
     allowLoopbackForSecrets: Bool = false,
+    hasBlobBody: Bool = false,
+    responseBlobTarget: BlobResponseTarget? = nil,
     onComplete: @escaping @Sendable (Int, Result<Outcome, Error>, Bool) -> Void
   ) {
     self.redirectGuard = ScriptFetchRedirectGuard(
       policy: policy,
       secretHeaderAllowedHosts: secretHeaderAllowedHosts,
-      allowLoopbackForSecrets: allowLoopbackForSecrets)
+      allowLoopbackForSecrets: allowLoopbackForSecrets,
+      hasBlobBody: hasBlobBody)
     self.maxBytes = maxBytes
+    self.responseBlobTarget = responseBlobTarget
     self.onComplete = onComplete
     super.init()
+  }
+
+  deinit {
+    try? tempFileHandle?.close()
+    if let url = tempFileURL {
+      try? FileManager.default.removeItem(at: url)
+    }
   }
 
   func startTimeout(milliseconds: UInt32, task: URLSessionTask) {
@@ -529,7 +584,13 @@ internal final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, 
       completionHandler(.cancel)
       return
     }
-    if response.expectedContentLength > Int64(maxBytes) {
+    if let rejected = redirectGuard.rejectedError {
+      overflowError = rejected
+      lock.unlock()
+      completionHandler(.cancel)
+      return
+    }
+    if response.expectedContentLength > maxBytes {
       overflowError = "Response exceeds maxBytes (\(maxBytes) bytes)"
       lock.unlock()
       completionHandler(.cancel)
@@ -541,19 +602,77 @@ internal final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, 
 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
     let maxBytes = self.maxBytes
+    let spillToDisk = self.responseBlobTarget != nil
     lock.lock()
     if overflowError != nil || finished {
       lock.unlock()
       return
     }
-    if buffer.count + data.count > maxBytes {
+    let nextBytes = receivedBytes + Int64(data.count)
+    if nextBytes > maxBytes {
       overflowError = "Response exceeds maxBytes (\(maxBytes) bytes)"
       buffer.removeAll(keepingCapacity: false)
+      let fh = tempFileHandle
+      let url = tempFileURL
+      tempFileHandle = nil
+      tempFileURL = nil
       lock.unlock()
+      try? fh?.close()
+      if let url { try? FileManager.default.removeItem(at: url) }
       dataTask.cancel()
       return
     }
+    if spillToDisk {
+      if let fh = tempFileHandle {
+        do {
+          try fh.write(contentsOf: data)
+          receivedBytes = nextBytes
+          lock.unlock()
+        } catch {
+          overflowError = "Failed to write response blob"
+          let url = tempFileURL
+          tempFileHandle = nil
+          tempFileURL = nil
+          lock.unlock()
+          try? fh.close()
+          if let url { try? FileManager.default.removeItem(at: url) }
+          dataTask.cancel()
+        }
+        return
+      }
+      if nextBytes > Int64(AetherBlobRegistry.tempFileThresholdBytes) {
+        var createdURL: URL? = nil
+        var createdFH: FileHandle? = nil
+        do {
+          let dst = try AetherBlobRegistry.createTempFileURL(subdirectory: "aether_blobs")
+          createdURL = dst
+          FileManager.default.createFile(atPath: dst.path, contents: nil)
+          let fh = try FileHandle(forWritingTo: dst)
+          createdFH = fh
+          if !buffer.isEmpty {
+            try fh.write(contentsOf: buffer)
+          }
+          try fh.write(contentsOf: data)
+          buffer.removeAll(keepingCapacity: false)
+          tempFileURL = dst
+          tempFileHandle = fh
+          receivedBytes = nextBytes
+          lock.unlock()
+        } catch {
+          overflowError = "Failed to write response blob"
+          buffer.removeAll(keepingCapacity: false)
+          tempFileHandle = nil
+          tempFileURL = nil
+          lock.unlock()
+          try? createdFH?.close()
+          if let url = createdURL { try? FileManager.default.removeItem(at: url) }
+          dataTask.cancel()
+        }
+        return
+      }
+    }
     buffer.append(data)
+    receivedBytes = nextBytes
     lock.unlock()
   }
 
@@ -564,22 +683,34 @@ internal final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, 
       return
     }
     finished = true
-    let overflow = overflowError
+    let overflow = overflowError ?? redirectGuard.rejectedError
     let wasTimedOut = timedOut
     let work = timeoutWorkItem
     timeoutWorkItem = nil
     let resp = httpResponse
     let bytes = buffer
+    let totalBytes = receivedBytes
+    let fh = tempFileHandle
+    let tmpURL = tempFileURL
     buffer.removeAll(keepingCapacity: false)
+    tempFileHandle = nil
+    tempFileURL = nil
     lock.unlock()
     work?.cancel()
+    try? fh?.close()
+
+    let cleanupTemp: () -> Void = {
+      if let tmpURL { try? FileManager.default.removeItem(at: tmpURL) }
+    }
 
     let taskID = task.taskIdentifier
     if let overflow {
+      cleanupTemp()
       onComplete(taskID, .failure(ScriptFetchError(message: overflow)), false)
       return
     }
     if wasTimedOut {
+      cleanupTemp()
       onComplete(
         taskID,
         .failure(ScriptFetchError(message: "TimeoutError: The operation timed out.")),
@@ -587,6 +718,7 @@ internal final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, 
       return
     }
     if let error {
+      cleanupTemp()
       let nsErr = error as NSError
       let isCancelled = nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled
       if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorTimedOut {
@@ -604,7 +736,42 @@ internal final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, 
     case .success(let sanitized):
       headers = sanitized
     case .failure(let err):
+      cleanupTemp()
       onComplete(taskID, .failure(err), false)
+      return
+    }
+    if let blobTarget = responseBlobTarget {
+      let contentType = headers["content-type"] ?? "application/octet-stream"
+      do {
+        let handle: BlobHandle
+        if let tmpURL {
+          handle = try AetherBlobRegistry.shared.registerOwnedTempFile(
+            store: blobTarget.store,
+            tempURL: tmpURL,
+            byteLength: totalBytes,
+            mimeType: contentType,
+            owner: blobTarget.owner)
+        } else {
+          handle = try AetherBlobRegistry.shared.register(
+            store: blobTarget.store,
+            data: bytes,
+            mimeType: contentType,
+            owner: blobTarget.owner)
+        }
+        onComplete(
+          taskID,
+          .success(
+            Outcome(
+              status: resp?.statusCode ?? 200,
+              body: AetherBlobRegistry.handleToJson(handle),
+              headers: headers)),
+          false)
+      } catch {
+        onComplete(
+          taskID,
+          .failure(ScriptFetchError(message: error.localizedDescription)),
+          false)
+      }
       return
     }
     let body = String(data: bytes, encoding: .utf8) ?? ""
@@ -845,6 +1012,12 @@ func untrustedRouteDenial(
   case .share:
     return untrustedRouteDenial(
       plugin: "share", method: "send", hasUserActivation: hasUserActivation)
+  case .blobStat:
+    return untrustedRouteDenial(plugin: "blobs", method: "stat")
+  case .blobRelease:
+    return untrustedRouteDenial(plugin: "blobs", method: "release")
+  case .blobUrl:
+    return untrustedRouteDenial(plugin: "blobs", method: "url")
   default:
     return nil
   }
@@ -885,6 +1058,9 @@ func pluginCallName(_ request: ClientPluginCall.OneOf_Request) -> String {
   case .secureStorageSet: return "secureStorage.set"
   case .secureStorageHas: return "secureStorage.has"
   case .secureStorageRemove: return "secureStorage.remove"
+  case .blobStat: return "blobs.stat"
+  case .blobRelease: return "blobs.release"
+  case .blobUrl: return "blobs.url"
   }
 }
 
@@ -1031,6 +1207,16 @@ public func dispatchNativePluginCall(
     resolve(success: true, ["status": "ok"])
 
   case .share(let req):
+    if !req.blobID.isEmpty {
+      if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
+        reject("SecurityError: sharing blobs is only available on trusted routes")
+        return
+      }
+      guard AetherBlobRegistry.isValidBlobId(req.blobID) else {
+        reject("share: blobId is invalid")
+        return
+      }
+    }
     var cmd = ClientCommand()
     cmd.type = .share
     cmd.shareParams = req
@@ -1415,6 +1601,61 @@ public func dispatchNativePluginCall(
       }
     }
 
+  case .blobStat(let req):
+    if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
+      reject("SecurityError: Aether.blobs is only available on trusted routes")
+      return
+    }
+    guard AetherBlobRegistry.isValidBlobId(req.blobID) else {
+      reject("Aether.blobs.stat: blobId is invalid")
+      return
+    }
+    guard !callbackId.isEmpty else { return }
+    let owner = BlobOwner(isTrusted: true, isMcpGuest: false, sessionOrigin: trust.sessionOrigin)
+    let body =
+      AetherBlobRegistry.shared.stat(store: store, blobId: req.blobID, owner: owner)
+      .map(AetherBlobRegistry.handleToJson) ?? "null"
+    var next = context
+    if !dispatchWindow.isOpen { next.chainDepth = 0 }
+    resolvePluginResult(
+      next, ClientPluginResult(callbackID: callbackId, payload: .http(status: 200, body: body, headers: [:])))
+
+  case .blobRelease(let req):
+    if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
+      reject("SecurityError: Aether.blobs is only available on trusted routes")
+      return
+    }
+    guard AetherBlobRegistry.isValidBlobId(req.blobID) else {
+      reject("Aether.blobs.release: blobId is invalid")
+      return
+    }
+    let owner = BlobOwner(isTrusted: true, isMcpGuest: false, sessionOrigin: trust.sessionOrigin)
+    AetherBlobRegistry.shared.release(store: store, blobId: req.blobID, owner: owner)
+    guard !callbackId.isEmpty else { return }
+    var next = context
+    if !dispatchWindow.isOpen { next.chainDepth = 0 }
+    resolvePluginResult(
+      next, ClientPluginResult(callbackID: callbackId, payload: .http(status: 200, body: "", headers: [:])))
+
+  case .blobUrl(let req):
+    if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
+      reject("SecurityError: Aether.blobs is only available on trusted routes")
+      return
+    }
+    guard AetherBlobRegistry.isValidBlobId(req.blobID) else {
+      reject("Aether.blobs.url: blobId is invalid")
+      return
+    }
+    guard !callbackId.isEmpty else { return }
+    let owner = BlobOwner(isTrusted: true, isMcpGuest: false, sessionOrigin: trust.sessionOrigin)
+    let body =
+      AetherBlobRegistry.shared.stat(store: store, blobId: req.blobID, owner: owner) != nil
+      ? "\(AetherBlobRegistry.urlPrefix)\(req.blobID)" : ""
+    var next = context
+    if !dispatchWindow.isOpen { next.chainDepth = 0 }
+    resolvePluginResult(
+      next, ClientPluginResult(callbackID: callbackId, payload: .http(status: 200, body: body, headers: [:])))
+
   case .hostInvoke(let req):
     let functionID = req.functionID
     let argsJson = req.argsJson
@@ -1540,6 +1781,61 @@ public func dispatchNativePluginCall(
         store.setState(key: "sys.device.file_picker.uri", value: first.uri)
         store.setState(key: "sys.device.file_picker.name", value: first.name)
       }
+      if req.returnHandles {
+        guard !callbackId.isEmpty else { return }
+        if files.isEmpty {
+          var next = context
+          if !dispatchWindow.isOpen { next.chainDepth = 0 }
+          resolvePluginResult(
+            next,
+            ClientPluginResult(
+              callbackID: callbackId, payload: .http(status: 200, body: "[]", headers: [:])))
+          return
+        }
+        let owner = BlobOwner(
+          isTrusted: true, isMcpGuest: false, sessionOrigin: trust.sessionOrigin)
+        let cb = callbackId
+        let ctx = context
+        DispatchQueue.global(qos: .userInitiated).async {
+          var created: [BlobHandle] = []
+          created.reserveCapacity(files.count)
+          do {
+            for f in files {
+              guard let fileURL = URL(string: f.uri), fileURL.isFileURL else {
+                throw BlobRegistryError.invalidArgument("Unsupported picked file URI scheme")
+              }
+              let scoped = fileURL.startAccessingSecurityScopedResource()
+              defer {
+                if scoped { fileURL.stopAccessingSecurityScopedResource() }
+              }
+              let handle = try AetherBlobRegistry.shared.registerFile(
+                store: store,
+                url: fileURL,
+                mimeType: AetherBlobRegistry.guessMimeFromName(f.name),
+                name: f.name,
+                owner: owner)
+              created.append(handle)
+            }
+            var next = ctx
+            next.chainDepth = 0
+            resolvePluginResult(
+              next,
+              ClientPluginResult(
+                callbackID: cb,
+                payload: .http(
+                  status: 200, body: AetherBlobRegistry.handlesToJson(created), headers: [:])))
+          } catch {
+            for h in created {
+              AetherBlobRegistry.shared.release(store: store, blobId: h.blobId, owner: owner)
+            }
+            var next = ctx
+            next.chainDepth = 0
+            resolvePluginResult(
+              next, ClientPluginResult(callbackID: cb, payload: .error(error.localizedDescription)))
+          }
+        }
+        return
+      }
       resolveJson(success: true, aetherFilePickerResultJson(files))
     }
 
@@ -1657,6 +1953,41 @@ public func dispatchNativePluginCall(
       reject(reason)
       return
     }
+    let responseType = req.responseType.trimmingCharacters(in: .whitespacesAndNewlines)
+      .lowercased()
+    guard responseType.isEmpty || responseType == "text" || responseType == "blob" else {
+      reject("fetch: responseType must be 'text' or 'blob'")
+      return
+    }
+    let wantsBlobResponse = responseType == "blob"
+    let hasBodyBlob = !req.bodyBlobID.isEmpty
+    let hasBodyMultipart = !req.bodyMultipart.isEmpty
+    let hasBodySubs = !req.bodyBlobSubstitutions.isEmpty
+    let hasAnyBlobBody = hasBodyBlob || hasBodyMultipart || hasBodySubs
+    if wantsBlobResponse || hasAnyBlobBody {
+      if !trust.isTrusted || policy.isMcpGuest {
+        reject("SecurityError: blob fetch options are only available on trusted routes")
+        return
+      }
+    }
+    let bodyModeCount = (hasBodyBlob ? 1 : 0) + (hasBodyMultipart ? 1 : 0) + (hasBodySubs ? 1 : 0)
+    if bodyModeCount > 1 {
+      reject("fetch: bodyBlobId, bodyMultipart, and bodyBlobSubstitutions are mutually exclusive")
+      return
+    }
+    if (hasBodyBlob || hasBodyMultipart) && !req.body.isEmpty {
+      reject("fetch: body cannot be combined with bodyBlobId or bodyMultipart")
+      return
+    }
+    if hasBodySubs && req.body.isEmpty {
+      reject("fetch: bodyBlobSubstitutions requires a non-empty body template string")
+      return
+    }
+    let methodUpper = (req.method.isEmpty ? "GET" : req.method).uppercased()
+    if hasAnyBlobBody && (methodUpper == "GET" || methodUpper == "HEAD") {
+      reject("fetch: request with GET/HEAD method cannot have a body")
+      return
+    }
     var urlRequest = URLRequest(url: url)
     urlRequest.httpMethod = req.method.isEmpty ? "GET" : req.method
     let effectiveTimeoutMs =
@@ -1683,16 +2014,29 @@ public func dispatchNativePluginCall(
     if (cacheMode == "no-store" || cacheMode == "no-cache") && !hasCacheControl {
       urlRequest.setValue(cacheMode, forHTTPHeaderField: "Cache-Control")
     }
-    if !req.body.isEmpty {
+    if !req.body.isEmpty && !hasBodySubs {
       urlRequest.httpBody = Data(req.body.utf8)
     }
     let allowLoopbackForSecrets =
       trust.isTrusted && !policy.isMcpGuest && trust.sessionOrigin == nil
       && (trust.allowLoopbackHttp || RuntimeEnv.shared.appPolicy.allowLoopbackHttp)
-    let effectiveMaxBytes =
-      req.maxBytes > 0
-      ? Int(Swift.min(req.maxBytes, UInt32(defaultScriptFetchMaxBytes)))
-      : defaultScriptFetchMaxBytes
+    let blobOwner = BlobOwner(
+      isTrusted: true, isMcpGuest: false, sessionOrigin: trust.sessionOrigin)
+    let responseBlobTarget: ScriptFetchTaskDelegate.BlobResponseTarget? =
+      wantsBlobResponse
+      ? ScriptFetchTaskDelegate.BlobResponseTarget(store: store, owner: blobOwner) : nil
+    let effectiveMaxBytes: Int64
+    if wantsBlobResponse {
+      let rem = AetherBlobRegistry.shared.remainingBytes(for: store)
+      let requested =
+        req.maxBytes > 0 ? Int64(req.maxBytes) : AetherBlobRegistry.defaultFetchMaxBytes
+      effectiveMaxBytes = Swift.min(requested, Swift.min(rem, AetherBlobRegistry.defaultMaxStoreBytes))
+    } else {
+      effectiveMaxBytes =
+        req.maxBytes > 0
+        ? Int64(Swift.min(req.maxBytes, UInt32(defaultScriptFetchMaxBytes)))
+        : Int64(defaultScriptFetchMaxBytes)
+    }
     let reqID = req.requestID.isEmpty ? callbackId : req.requestID
     let baseRequest = urlRequest
 
@@ -1701,16 +2045,46 @@ public func dispatchNativePluginCall(
       injectedSecretHeaders: [String: Set<String>],
       injectedSecretValues: [String],
       pendingToken: UInt64?,
-      timeoutMs: UInt32
+      timeoutMs: UInt32,
+      requestBody: AetherBlobRegistry.MaterializedBody? = nil,
+      overrideContentType: Bool = false
     ) {
       var finalRequest = request
       finalRequest.timeoutInterval = TimeInterval(timeoutMs) / 1000.0
+      var uploadFileURL: URL? = nil
+      if let body = requestBody {
+        let ct: String?
+        switch body {
+        case .data(let d, let mime):
+          finalRequest.httpBody = d
+          ct = mime
+        case .file(let fURL, let len, let mime):
+          finalRequest.httpBody = nil
+          finalRequest.setValue(String(len), forHTTPHeaderField: "Content-Length")
+          uploadFileURL = fURL
+          ct = mime
+        }
+        if let ct, !ct.isEmpty {
+          let existingKeys = (finalRequest.allHTTPHeaderFields ?? [:]).keys.filter {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "content-type"
+          }
+          if overrideContentType {
+            for k in existingKeys { finalRequest.setValue(nil, forHTTPHeaderField: k) }
+            finalRequest.setValue(ct, forHTTPHeaderField: "Content-Type")
+          } else if existingKeys.isEmpty {
+            finalRequest.setValue(ct, forHTTPHeaderField: "Content-Type")
+          }
+        }
+      }
       let delegate = ScriptFetchTaskDelegate(
         policy: policy,
         maxBytes: effectiveMaxBytes,
         secretHeaderAllowedHosts: injectedSecretHeaders,
-        allowLoopbackForSecrets: allowLoopbackForSecrets) {
+        allowLoopbackForSecrets: allowLoopbackForSecrets,
+        hasBlobBody: hasAnyBlobBody,
+        responseBlobTarget: responseBlobTarget) {
         taskID, outcome, isCancelled in
+        requestBody?.cleanup()
         let wasTracked =
           reqID.isEmpty
           ? false
@@ -1735,7 +2109,12 @@ public func dispatchNativePluginCall(
         }
       }
       let session = ActiveFetchRegistry.shared.sessionOverride ?? scriptFetchSession
-      let task = session.dataTask(with: finalRequest)
+      let task: URLSessionTask =
+        if let fURL = uploadFileURL {
+          session.uploadTask(with: finalRequest, fromFile: fURL)
+        } else {
+          session.dataTask(with: finalRequest)
+        }
       // Attach the task-specific delegate before registering/promoting so a concurrent cancel()
       // never observes the task without its delegate attached. The task keeps it alive until it
       // completes (cleared below if a pending token was already cancelled before resume).
@@ -1746,6 +2125,7 @@ public func dispatchNativePluginCall(
             store: store, requestID: reqID, token: tok, task: task)
         else {
           task.delegate = nil
+          requestBody?.cleanup()
           return
         }
       } else if !reqID.isEmpty {
@@ -1755,7 +2135,7 @@ public func dispatchNativePluginCall(
       task.resume()
     }
 
-    if req.secretHeaders.isEmpty {
+    if req.secretHeaders.isEmpty && !hasAnyBlobBody {
       launchTask(
         baseRequest,
         injectedSecretHeaders: [:],
@@ -1763,57 +2143,61 @@ public func dispatchNativePluginCall(
         pendingToken: nil,
         timeoutMs: effectiveTimeoutMs)
     } else {
-      if !trust.isTrusted || policy.isMcpGuest {
-        reject("SecurityError: secretHeaders are only allowed on trusted routes")
-        return
-      }
-      guard req.secretHeaders.count <= SecureStorageRegistry.maxSecretHeaders else {
-        reject(
-          "fetch: secretHeaders exceeds maximum of \(SecureStorageRegistry.maxSecretHeaders) entries"
-        )
-        return
-      }
-      let initialHost = url.host ?? ""
-      let normInitialHost = SecureStorageRegistry.normalizeHost(initialHost)
-      let initialSchemeOk =
-        scheme == "https"
-        || (scheme == "http" && allowLoopbackForSecrets && isStrictLoopbackHost(initialHost))
-      guard initialSchemeOk, let hostMatch = normInitialHost else {
-        reject("SecurityError: secretHeaders require https (or allowlisted loopback http)")
-        return
-      }
-      var seenNames: Set<String> = []
       var validatedRefs: [ValidatedSecretHeaderRef] = []
-      validatedRefs.reserveCapacity(req.secretHeaders.count)
-      for ref in req.secretHeaders {
-        guard SecureStorageRegistry.isValidHeaderToken(ref.headerName) else {
-          reject("fetch: secretHeaders headerName is not a valid HTTP header token")
+      let initialHost = url.host ?? ""
+      var hostMatchOpt: String? = nil
+      if !req.secretHeaders.isEmpty {
+        if !trust.isTrusted || policy.isMcpGuest {
+          reject("SecurityError: secretHeaders are only allowed on trusted routes")
           return
         }
-        let lower = ref.headerName.lowercased()
-        if SecureStorageRegistry.isForbiddenSecretHeader(lower) {
-          reject("SecurityError: header '\(ref.headerName)' may not be set via secretHeaders")
-          return
-        }
-        if !seenNames.insert(lower).inserted {
-          reject("fetch: duplicate secretHeaders entry '\(ref.headerName)'")
-          return
-        }
-        guard SecureStorageRegistry.isValidKey(ref.secretKey) else {
-          reject("fetch: secretHeaders secretKey is invalid")
-          return
-        }
-        guard
-          ref.prefix.utf8.count <= SecureStorageRegistry.maxPrefixBytes
-            && SecureStorageRegistry.isPrintableAscii(ref.prefix)
-        else {
+        guard req.secretHeaders.count <= SecureStorageRegistry.maxSecretHeaders else {
           reject(
-            "fetch: secretHeaders prefix must contain only printable ASCII characters (0x20-0x7E)")
+            "fetch: secretHeaders exceeds maximum of \(SecureStorageRegistry.maxSecretHeaders) entries"
+          )
           return
         }
-        validatedRefs.append(
-          ValidatedSecretHeaderRef(
-            headerName: ref.headerName, lower: lower, secretKey: ref.secretKey, prefix: ref.prefix))
+        let normInitialHost = SecureStorageRegistry.normalizeHost(initialHost)
+        let initialSchemeOk =
+          scheme == "https"
+          || (scheme == "http" && allowLoopbackForSecrets && isStrictLoopbackHost(initialHost))
+        guard initialSchemeOk, let hostMatch = normInitialHost else {
+          reject("SecurityError: secretHeaders require https (or allowlisted loopback http)")
+          return
+        }
+        hostMatchOpt = hostMatch
+        var seenNames: Set<String> = []
+        validatedRefs.reserveCapacity(req.secretHeaders.count)
+        for ref in req.secretHeaders {
+          guard SecureStorageRegistry.isValidHeaderToken(ref.headerName) else {
+            reject("fetch: secretHeaders headerName is not a valid HTTP header token")
+            return
+          }
+          let lower = ref.headerName.lowercased()
+          if SecureStorageRegistry.isForbiddenSecretHeader(lower) {
+            reject("SecurityError: header '\(ref.headerName)' may not be set via secretHeaders")
+            return
+          }
+          if !seenNames.insert(lower).inserted {
+            reject("fetch: duplicate secretHeaders entry '\(ref.headerName)'")
+            return
+          }
+          guard SecureStorageRegistry.isValidKey(ref.secretKey) else {
+            reject("fetch: secretHeaders secretKey is invalid")
+            return
+          }
+          guard
+            ref.prefix.utf8.count <= SecureStorageRegistry.maxPrefixBytes
+              && SecureStorageRegistry.isPrintableAscii(ref.prefix)
+          else {
+            reject(
+              "fetch: secretHeaders prefix must contain only printable ASCII characters (0x20-0x7E)")
+            return
+          }
+          validatedRefs.append(
+            ValidatedSecretHeaderRef(
+              headerName: ref.headerName, lower: lower, secretKey: ref.secretKey, prefix: ref.prefix))
+        }
       }
       let ns = SecureStorageRegistry.namespace(sessionOrigin: trust.sessionOrigin)
       let pendingToken: UInt64? =
@@ -1821,6 +2205,11 @@ public func dispatchNativePluginCall(
       let startUptime = DispatchTime.now().uptimeNanoseconds
       let budgetNs = UInt64(effectiveTimeoutMs) * 1_000_000
       let refsSnapshot = validatedRefs
+      let hostMatchSnapshot = hostMatchOpt
+      let bodyBlobID = req.bodyBlobID
+      let bodyMultipart = req.bodyMultipart
+      let bodySubs = req.bodyBlobSubstitutions
+      let bodyTemplate = req.body
       SecureStorageRegistry.queue.async {
         let isStillActive: () -> Bool = {
           guard let tok = pendingToken else { return true }
@@ -1845,56 +2234,90 @@ public func dispatchNativePluginCall(
           rejectIfActive("TimeoutError: The operation timed out.")
           return
         }
-        let backend = SecureStorageRegistry.shared.backend
         var mutableRequest = baseRequest
         var injectedSecretHeaders: [String: Set<String>] = [:]
         var injectedSecretValues: [String] = []
-        for ref in refsSnapshot {
+        if !refsSnapshot.isEmpty, let hostMatch = hostMatchSnapshot {
+          let backend = SecureStorageRegistry.shared.backend
+          for ref in refsSnapshot {
+            guard isStillActive() else { return }
+            if remainingTimeoutMs() == nil {
+              rejectIfActive("TimeoutError: The operation timed out.")
+              return
+            }
+            let entryOpt: SecureStorageEntry?
+            do {
+              entryOpt = try backend.get(namespace: ns, key: ref.secretKey)
+            } catch {
+              rejectIfActive("Failed to read secret '\(ref.secretKey)'")
+              return
+            }
+            guard isStillActive() else { return }
+            guard let entry = entryOpt else {
+              rejectIfActive("Secret '\(ref.secretKey)' was not found in secure storage")
+              return
+            }
+            let allowedSet = Set(
+              entry.allowedHosts.compactMap { SecureStorageRegistry.normalizeHost($0) })
+            guard allowedSet.contains(hostMatch) else {
+              rejectIfActive(
+                "SecurityError: secret '\(ref.secretKey)' is not allowed for host '\(initialHost)'")
+              return
+            }
+            guard SecureStorageRegistry.isPrintableAscii(entry.value) else {
+              rejectIfActive("Secret '\(ref.secretKey)' contains invalid characters")
+              return
+            }
+            if let existingFields = mutableRequest.allHTTPHeaderFields {
+              for existingKey in existingFields.keys
+              where existingKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                == ref.lower
+              {
+                mutableRequest.setValue(nil, forHTTPHeaderField: existingKey)
+              }
+            }
+            let combined = ref.prefix + entry.value
+            injectedSecretValues.append(combined)
+            if entry.value != combined {
+              injectedSecretValues.append(entry.value)
+            }
+            mutableRequest.setValue(combined, forHTTPHeaderField: ref.headerName)
+            injectedSecretHeaders[ref.lower] = allowedSet
+          }
+        }
+        var requestBody: AetherBlobRegistry.MaterializedBody? = nil
+        var overrideContentType = false
+        if hasAnyBlobBody {
           guard isStillActive() else { return }
           if remainingTimeoutMs() == nil {
             rejectIfActive("TimeoutError: The operation timed out.")
             return
           }
-          let entryOpt: SecureStorageEntry?
           do {
-            entryOpt = try backend.get(namespace: ns, key: ref.secretKey)
-          } catch {
-            rejectIfActive("Failed to read secret '\(ref.secretKey)'")
-            return
-          }
-          guard isStillActive() else { return }
-          guard let entry = entryOpt else {
-            rejectIfActive("Secret '\(ref.secretKey)' was not found in secure storage")
-            return
-          }
-          let allowedSet = Set(
-            entry.allowedHosts.compactMap { SecureStorageRegistry.normalizeHost($0) })
-          guard allowedSet.contains(hostMatch) else {
-            rejectIfActive(
-              "SecurityError: secret '\(ref.secretKey)' is not allowed for host '\(initialHost)'")
-            return
-          }
-          guard SecureStorageRegistry.isPrintableAscii(entry.value) else {
-            rejectIfActive("Secret '\(ref.secretKey)' contains invalid characters")
-            return
-          }
-          if let existingFields = mutableRequest.allHTTPHeaderFields {
-            for existingKey in existingFields.keys
-            where existingKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-              == ref.lower
-            {
-              mutableRequest.setValue(nil, forHTTPHeaderField: existingKey)
+            if hasBodyBlob {
+              requestBody = try AetherBlobRegistry.shared.materializeRawBlob(
+                store: store, blobId: bodyBlobID, owner: blobOwner)
+            } else if hasBodyMultipart {
+              requestBody = try AetherBlobRegistry.shared.materializeMultipart(
+                store: store, parts: bodyMultipart, owner: blobOwner)
+              overrideContentType = true
+            } else if hasBodySubs {
+              requestBody = try AetherBlobRegistry.shared.materializeSubstitutions(
+                store: store, template: bodyTemplate, subs: bodySubs, owner: blobOwner)
             }
+          } catch {
+            rejectIfActive(
+              SecureStorageRegistry.redactSecrets(
+                error.localizedDescription, secrets: injectedSecretValues))
+            return
           }
-          let combined = ref.prefix + entry.value
-          injectedSecretValues.append(combined)
-          if entry.value != combined {
-            injectedSecretValues.append(entry.value)
+          guard isStillActive() else {
+            requestBody?.cleanup()
+            return
           }
-          mutableRequest.setValue(combined, forHTTPHeaderField: ref.headerName)
-          injectedSecretHeaders[ref.lower] = allowedSet
         }
         guard let remMs = remainingTimeoutMs() else {
+          requestBody?.cleanup()
           rejectIfActive("TimeoutError: The operation timed out.")
           return
         }
@@ -1903,7 +2326,9 @@ public func dispatchNativePluginCall(
           injectedSecretHeaders: injectedSecretHeaders,
           injectedSecretValues: injectedSecretValues,
           pendingToken: pendingToken,
-          timeoutMs: remMs)
+          timeoutMs: remMs,
+          requestBody: requestBody,
+          overrideContentType: overrideContentType)
       }
     }
 
@@ -2063,6 +2488,7 @@ private func legacyPluginRequest(
     if let text = params["text"] as? String { req.text = text }
     if let url = params["url"] as? String { req.url = url }
     if let dialogTitle = params["dialogTitle"] as? String { req.dialogTitle = dialogTitle }
+    if let blobId = params["blobId"] as? String { req.blobID = blobId }
     if let rawFiles = params["files"] as? [[String: Any]] {
       var totalBytes = 0
       for entry in rawFiles.prefix(shareMaxFilesTrusted) {
@@ -2173,6 +2599,7 @@ private func legacyPluginRequest(
     var req = ClientPluginCall.FilePickerRequest()
     req.mimeTypes = (params["mimeTypes"] as? [Any])?.compactMap { $0 as? String } ?? []
     req.multiple = params["multiple"] as? Bool ?? false
+    req.returnHandles = (params["returnHandles"] as? Bool) == true
     return .request(.filePicker(req))
 
   case "camera":
@@ -2229,11 +2656,86 @@ private func legacyPluginRequest(
       if let t = options["timeoutMs"] as? NSNumber, t.doubleValue.isFinite, t.doubleValue > 0 {
         req.timeoutMs = UInt32(Swift.min(Swift.max(1.0, t.doubleValue.rounded(.down)), Double(maxScriptFetchTimeoutMs)))
       }
+      if let rawRt = options["responseType"], !(rawRt is NSNull) {
+        guard let rt = rawRt as? String else {
+          return .invalid("fetch: responseType must be 'text' or 'blob'")
+        }
+        req.responseType = rt
+      }
+      let rtNorm = req.responseType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       if let m = options["maxBytes"] as? NSNumber, m.doubleValue.isFinite, m.doubleValue > 0 {
-        req.maxBytes = UInt32(Swift.min(Swift.max(1.0, m.doubleValue.rounded(.down)), Double(defaultScriptFetchMaxBytes)))
+        let cap =
+          rtNorm == "blob"
+          ? Double(AetherBlobRegistry.defaultMaxStoreBytes) : Double(defaultScriptFetchMaxBytes)
+        req.maxBytes = UInt32(Swift.min(Swift.max(1.0, m.doubleValue.rounded(.down)), cap))
       }
       req.requestID = options["requestId"] as? String ?? ""
       req.cacheMode = options["cache"] as? String ?? ""
+      if let rawBlob = options["bodyBlobId"], !(rawBlob is NSNull) {
+        guard let bid = rawBlob as? String else {
+          return .invalid("fetch: bodyBlobId must be a string")
+        }
+        req.bodyBlobID = bid
+      }
+      if let rawMp = options["bodyMultipart"], !(rawMp is NSNull) {
+        guard let arr = rawMp as? [Any] else {
+          return .invalid("fetch: bodyMultipart must be an array")
+        }
+        guard arr.count <= AetherBlobRegistry.maxMultipartParts else {
+          return .invalid(
+            "fetch: bodyMultipart exceeds maximum of \(AetherBlobRegistry.maxMultipartParts) parts")
+        }
+        for rawItem in arr {
+          guard let item = rawItem as? [String: Any], let name = item["name"] as? String else {
+            return .invalid("fetch: bodyMultipart entries must be objects with a string name")
+          }
+          var mp = ClientPluginCall.MultipartPart()
+          mp.name = name
+          if let v = item["value"], !(v is NSNull) {
+            guard let vs = v as? String else {
+              return .invalid("fetch: bodyMultipart value must be a string")
+            }
+            mp.value = vs
+          }
+          if let b = item["blobId"], !(b is NSNull) {
+            guard let bs = b as? String else {
+              return .invalid("fetch: bodyMultipart blobId must be a string")
+            }
+            mp.blobID = bs
+          }
+          if let fn = item["filename"], !(fn is NSNull) {
+            guard let fns = fn as? String else {
+              return .invalid("fetch: bodyMultipart filename must be a string")
+            }
+            mp.filename = fns
+          }
+          req.bodyMultipart.append(mp)
+        }
+      }
+      if let rawSubs = options["bodyBlobSubstitutions"], !(rawSubs is NSNull) {
+        guard let dict = rawSubs as? [String: Any] else {
+          return .invalid("fetch: bodyBlobSubstitutions must be an object")
+        }
+        guard dict.count <= AetherBlobRegistry.maxSubstitutions else {
+          return .invalid(
+            "fetch: bodyBlobSubstitutions exceeds maximum of \(AetherBlobRegistry.maxSubstitutions) entries"
+          )
+        }
+        for (placeholder, rawSpec) in dict {
+          guard let spec = rawSpec as? [String: Any],
+            let bid = spec["blobId"] as? String,
+            let enc = spec["encoding"] as? String
+          else {
+            return .invalid(
+              "fetch: bodyBlobSubstitutions entries must have string blobId and encoding")
+          }
+          var bs = ClientPluginCall.BlobSubstitution()
+          bs.placeholder = placeholder
+          bs.blobID = bid
+          bs.encoding = enc
+          req.bodyBlobSubstitutions.append(bs)
+        }
+      }
       if let rawSecrets = options["secretHeaders"], !(rawSecrets is NSNull) {
         guard let rawArr = rawSecrets as? [Any] else {
           return .invalid("fetch: secretHeaders must be an array of objects")
@@ -2360,6 +2862,27 @@ private func legacyPluginRequest(
       var req = ClientPluginCall.SecureStorageRemoveRequest()
       req.key = key
       return .request(.secureStorageRemove(req))
+    default:
+      return unsupportedMethod
+    }
+
+  case "blobs":
+    guard let blobId = params["blobId"] as? String else {
+      return .invalid("Aether.blobs.\(method): blobId is invalid")
+    }
+    switch method {
+    case "stat":
+      var req = ClientPluginCall.BlobStatRequest()
+      req.blobID = blobId
+      return .request(.blobStat(req))
+    case "release":
+      var req = ClientPluginCall.BlobReleaseRequest()
+      req.blobID = blobId
+      return .request(.blobRelease(req))
+    case "url":
+      var req = ClientPluginCall.BlobUrlRequest()
+      req.blobID = blobId
+      return .request(.blobUrl(req))
     default:
       return unsupportedMethod
     }

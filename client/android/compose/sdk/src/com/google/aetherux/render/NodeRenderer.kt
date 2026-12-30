@@ -584,6 +584,7 @@ internal fun RenderComposeNodeLean(node: UpbNode, modifier: Modifier, env: LeanR
             viewportState = viewportState,
             layoutCache = env.layoutCache,
             env = env,
+            stateStore = env.stateStore,
           )
           return
         }
@@ -1408,6 +1409,7 @@ private fun RenderNodeComponentBody(
             viewportState = viewportState,
             layoutCache = layoutCache,
             env = env,
+            stateStore = stateStore,
           )
           fastPathHandled = true
         }

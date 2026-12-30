@@ -19,6 +19,7 @@ import './aria_state_spec';
 import './attr_spec_spec';
 import './attributed_spec';
 import './auth_spec';
+import './blobs_spec';
 import './booted_page_spec';
 import './bound_color_spec';
 import './canvas2d_spec';

@@ -294,6 +294,65 @@ final class ClientProtocolTests: XCTestCase {
     else { return XCTFail() }
     XCTAssertEqual(ssm.key, "openai")
 
+    let bid = "blob_11111111-2222-4333-8444-555555555555"
+    var bs = Aetherux_Protocol_PluginCall()
+    bs.callbackID = "blob_1"
+    bs.blobStat.blobID = bid
+    guard case .blobStat(let bsr)? = try ClientPluginCall(serializedBytes: bs.serializedData()).request
+    else { return XCTFail() }
+    XCTAssertEqual(bsr.blobID, bid)
+
+    var br = Aetherux_Protocol_PluginCall()
+    br.blobRelease.blobID = bid
+    guard case .blobRelease(let brr)? = try ClientPluginCall(serializedBytes: br.serializedData()).request
+    else { return XCTFail() }
+    XCTAssertEqual(brr.blobID, bid)
+
+    var bu = Aetherux_Protocol_PluginCall()
+    bu.blobUrl.blobID = bid
+    guard case .blobUrl(let bur)? = try ClientPluginCall(serializedBytes: bu.serializedData()).request
+    else { return XCTFail() }
+    XCTAssertEqual(bur.blobID, bid)
+
+    var fp = Aetherux_Protocol_PluginCall()
+    fp.filePicker.mimeTypes = ["image/png"]
+    fp.filePicker.multiple = true
+    fp.filePicker.returnHandles = true
+    guard case .filePicker(let fpr)? = try ClientPluginCall(serializedBytes: fp.serializedData()).request
+    else { return XCTFail() }
+    XCTAssertTrue(fpr.returnHandles)
+
+    var sh = Aetherux_Protocol_PluginCall()
+    sh.share.title = "T"
+    sh.share.blobID = bid
+    guard case .share(let shr)? = try ClientPluginCall(serializedBytes: sh.serializedData()).request
+    else { return XCTFail() }
+    XCTAssertEqual(shr.blobID, bid)
+
+    var bhf = Aetherux_Protocol_PluginCall()
+    bhf.httpFetch.url = "https://api.example.com/upload"
+    bhf.httpFetch.method = "POST"
+    bhf.httpFetch.responseType = "blob"
+    bhf.httpFetch.bodyBlobID = bid
+    var mp = Aetherux_Protocol_MultipartPart()
+    mp.name = "f"
+    mp.blobID = bid
+    mp.filename = "a.png"
+    bhf.httpFetch.bodyMultipart = [mp]
+    var sub = Aetherux_Protocol_BlobSubstitution()
+    sub.placeholder = "__B__"
+    sub.blobID = bid
+    sub.encoding = "base64"
+    bhf.httpFetch.bodyBlobSubstitutions = [sub]
+    guard case .httpFetch(let bhfr)? = try ClientPluginCall(serializedBytes: bhf.serializedData()).request
+    else { return XCTFail() }
+    XCTAssertEqual(bhfr.responseType, "blob")
+    XCTAssertEqual(bhfr.bodyBlobID, bid)
+    XCTAssertEqual(bhfr.bodyMultipart.count, 1)
+    XCTAssertEqual(bhfr.bodyMultipart[0].filename, "a.png")
+    XCTAssertEqual(bhfr.bodyBlobSubstitutions.count, 1)
+    XCTAssertEqual(bhfr.bodyBlobSubstitutions[0].encoding, "base64")
+
     var abort = Aetherux_Protocol_PluginCall()
     abort.httpAbort.requestID = "fetch_1"
     guard case .httpAbort(let a)? = try ClientPluginCall(serializedBytes: abort.serializedData()).request

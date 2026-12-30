@@ -247,6 +247,53 @@ await Aether.secureStorage?.remove('openai');
     الأصل نفسه وCSP و`allowedHosts` الصارمة و`redirect: 'error'` وعدم وجود
     `get()`.
 
+### مقابض البيانات الثنائية المبهمة على نطاق الجلسة (`Aether.blobs`)
+
+لإبقاء الحمولات الثنائية الكبيرة (التقاطات الكاميرا، ملفات PDF/الصور المختارة،
+صور PNG المُولَّدة) خارج كومة Boa المضمّنة دون إضعاف
+`SECURITY_SCRIPT_MAX_VALUE_BYTES` (`256 KiB`)، يخزن المضيف البيانات الثنائية
+في سجل `AetherBlobRegistry` محصور بـ `StateStore` ولا يمرر للنصوص البرمجية سوى
+بيانات وصفية JSON من نوع `BlobHandle` بحجم `< 500 B`
+(`{ blobId, mimeType, byteLength, name? }`):
+
+*   **النطاق والعزل**: تقتصر واجهات `Aether.blobs.*` (`stat` و`release` و`url`)
+    و`Aether.device.showFilePicker({ returnHandles: true })` و
+    `Aether.share({ blobId })` وخيارات blob في `fetch()` على المسارات الموثوقة
+    التي ليست ضيفاً لـ MCP App. يرتبط كل معرّف مبهم `blob_<uuid>` بـ `StateStore`
+    المالك وبالمجموعة `(isTrusted, isMcpGuest, sessionOrigin)` (و
+    `window.location.origin` على الويب). في حزم SDK الأصلية تبقى الكائنات حتى
+    `512 KiB` في الذاكرة، وتُكتب الأكبر منها إلى ملفات مؤقتة خاصة تُحذف عند
+    `release()` وعند التفكيك (`StateStore.close()` على Android، و
+    `RouteTrustRegistry.shared.unregister(_:)` على iOS/macOS، و
+    `ActionDispatcher.dispose()` على Flutter، و`pagehide` / `dispose()` على
+    الويب).
+*   **الحدود والتعقيم**: الميزانية الافتراضية لكل مخزن هي `128 MiB` (قابلة للضبط
+    عبر `setMaxStoreBytes`) و`512` كائناً. يُطبَّع `mimeType` إلى أحرف صغيرة
+    بصيغة `type/subtype` (افتراضياً `application/octet-stream`، بحد أقصى `256`
+    بايت)، ويزيل `name` فواصل المسارات وعلامات الاقتباس و`..` وأحرف التحكم (بحد
+    أقصى `255` بايت).
+*   **منتجو ومستهلكو `fetch()`**: مرّر `responseType: 'blob'` (محدود بـ
+    `maxBytes`، افتراضياً `32 MiB`، دون تجاوز الميزانية المتبقية للمخزن) لبث
+    الاستجابة مباشرة إلى السجل واستلام `{ ok, status, headers, blob }`. لأجسام
+    الطلبات (غير المسموح بها في `GET`/`HEAD` والمتنافية فيما بينها)، مرّر
+    `bodyBlobId` (ثنائي خام)، أو `bodyMultipart` (حتى `64` جزءاً نصياً/ثنائياً)،
+    أو `bodyBlobSubstitutions` مع قالب نصي غير فارغ في `body` (حتى `16` مفتاح
+    ASCII قابل للطباعة بطول `1..128` بايت، بترميز `'base64'` أو `'utf8'`، مع
+    استبدال أحادي المرور بأولوية المفتاح الأطول وبحد أقصى `64` موضعاً وحجم موسّع
+    `128 MiB`). تسقط حزم SDK الأصلية أجسام blob عند التحويل `301`/`302`/`303`
+    إلى `GET` وتفشل بخطأ `SecurityError` في عمليات إعادة التوجيه عبر الأصول
+    `307`/`308`؛ بينما يفرض الويب `redirect: 'error'` عند وجود جسم طلب blob.
+*   **العرض ودوال المضيف**: يعيد `Aether.blobs.url(blobId)` الرابط
+    `aether-blob://<blobId>` على المنصات الأصلية ورابط كائن `blob:` مؤجلاً على
+    الويب (يقبله `<Image>` فقط لأنواع الصور النقطية الآمنة
+    `png`/`jpeg`/`gif`/`webp`/`avif` مع استبعاد SVG وتجاوز ذاكرة التخزين
+    المؤقت المشتركة للصور). تستدعي معالجات `Aether.host()` الأصلية دوال
+    `AetherBlobRegistry` (`register` / `registerFile` / `read` / `stat` /
+    `release` / `releaseAll`)؛ وعلى الويب تكون الميزة اختيارية عبر
+    `"web": { "plugins": { "blobs": true } }` (مع `"device": true` لتغليف
+    `showFilePicker`/`share`) وتوفر `Aether.blobs.register` و
+    `Aether.blobs.read` لدوال المضيف على الويب.
+
 ### حدود تشغيل النصوص البرمجية وSSE بنقطة نهاية صريحة
 
 تشغّل بيئات التشغيل الأصلية (Android وiOS وFlutter) نصوص الشاشة داخل بيئة عزل

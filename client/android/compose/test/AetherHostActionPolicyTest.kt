@@ -27,6 +27,11 @@ import com.google.aetherux.render.urlConnectionFactory
 import com.google.common.truth.Truth.assertThat
 import java.io.File
 import java.io.FileOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -2950,6 +2955,257 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       guestStore.close()
       vp.close()
       engine.close()
+      store.close()
+    }
+  }
+
+  @Test
+  fun opaqueBlobHandlesLifecycleFetchAndSecurity() {
+    val application = org.robolectric.RuntimeEnvironment.getApplication()
+    val store = StateStore().apply { setRouteTrusted(true) }
+    val otherStore = StateStore().apply { setRouteTrusted(true) }
+    val engine = AotEngine(store)
+    val vp = trustedViewportState().apply {
+      isTrusted = true
+      currentRoute = "/studio"
+    }
+    val reg = com.google.aetherux.render.AetherBlobRegistry
+    val prevFactory = urlConnectionFactory
+    val prevPicker = com.google.aetherux.adapter.DeviceHardware.filePickerAdapter
+    val bgJob = kotlinx.coroutines.SupervisorJob()
+    val bgScope = kotlinx.coroutines.CoroutineScope(bgJob + kotlinx.coroutines.Dispatchers.Default)
+
+    val bigPayload = ByteArray(600 * 1024) { (it and 0xff).toByte() }
+    val seenBodies = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    val seenMethods = java.util.concurrent.ConcurrentHashMap<String, String>()
+    val seenHeaders = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+
+    urlConnectionFactory = { url ->
+      object : java.net.HttpURLConnection(url) {
+        private val reqHeaders = LinkedHashMap<String, String>()
+        private val outBuf = java.io.ByteArrayOutputStream()
+        override fun setRequestProperty(key: String?, value: String?) {
+          if (key != null && value != null) reqHeaders[key.lowercase()] = value
+        }
+        override fun getOutputStream(): java.io.OutputStream = outBuf
+        override fun connect() {}
+        override fun disconnect() {}
+        override fun usingProxy(): Boolean = false
+        override fun getResponseCode(): Int {
+          seenBodies[url.path] = outBuf.toByteArray()
+          seenMethods[url.path] = requestMethod
+          seenHeaders[url.path] = LinkedHashMap(reqHeaders)
+          return when (url.path) {
+            "/r302" -> 302
+            "/r307" -> 307
+            else -> 200
+          }
+        }
+        override fun getHeaderField(name: String?): String? = when {
+          name.equals("Location", ignoreCase = true) && url.path == "/r302" ->
+            "https://api.example.com/after302"
+          name.equals("Location", ignoreCase = true) && url.path == "/r307" ->
+            "https://evil.example.com/after307"
+          name.equals("Content-Type", ignoreCase = true) && url.path == "/download" -> "image/png"
+          else -> null
+        }
+        override fun getHeaderFields(): Map<String, List<String>> =
+          if (url.path == "/download") mapOf("Content-Type" to listOf("image/png")) else emptyMap()
+        override fun getContentLengthLong(): Long =
+          if (url.path == "/download") bigPayload.size.toLong() else 2L
+        override fun getInputStream(): java.io.InputStream =
+          if (url.path == "/download") java.io.ByteArrayInputStream(bigPayload)
+          else "ok".byteInputStream()
+      }
+    }
+
+    fun awaitKey(s: StateStore, key: String, timeoutMs: Long = 5000L): String? {
+      val deadline = System.currentTimeMillis() + timeoutMs
+      while (System.currentTimeMillis() < deadline && s.getState(key) == null) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(10)
+      }
+      return s.getState(key)
+    }
+
+    try {
+      // 1. Register, stat, read, temp-file spill (> 512 KiB), cross-store/owner isolation, budget.
+      val small = reg.register(
+        store,
+        "hello-android".toByteArray(),
+        mimeType = "text/plain",
+        name = "../note.txt",
+        context = application,
+      )
+      assertEquals("note.txt", small.name)
+      assertNull(reg.stat(otherStore, small.blobId))
+      assertNull(
+        reg.stat(
+          store,
+          small.blobId,
+          com.google.aetherux.render.BlobOwner(sessionOrigin = "https://other.test"),
+        ),
+      )
+      assertNull(
+        reg.stat(
+          store,
+          small.blobId,
+          com.google.aetherux.render.BlobOwner(isTrusted = false),
+        ),
+      )
+      assertFalse(reg.release(otherStore, small.blobId))
+
+      val big = reg.register(store, bigPayload, mimeType = "image/png", context = application)
+      val bigFile = reg.backingFileForTesting(store, big.blobId)
+      assertNotNull(bigFile)
+      assertTrue(bigFile!!.exists())
+      assertTrue(reg.read(store, big.blobId)!!.contentEquals(bigPayload))
+      assertTrue(reg.release(store, big.blobId))
+      assertFalse(bigFile.exists())
+
+      // Budget rejection + StateStore.close() unlink.
+      val capped = StateStore().apply { setRouteTrusted(true) }
+      reg.setMaxStoreBytes(capped, 600 * 1024L)
+      var threwBudget = false
+      try {
+        reg.register(capped, ByteArray(700 * 1024), context = application)
+      } catch (_: com.google.aetherux.render.BlobBudgetExceededException) {
+        threwBudget = true
+      }
+      assertTrue(threwBudget)
+      reg.setMaxStoreBytes(capped, 2 * 1024 * 1024L)
+      val leaked = reg.register(capped, bigPayload, context = application)
+      val leakedFile = reg.backingFileForTesting(capped, leaked.blobId)!!
+      assertTrue(leakedFile.exists())
+      capped.close()
+      assertFalse(leakedFile.exists())
+
+      // 2. fetch responseType:'blob' > 256 KiB, raw, multipart, single-pass substitutions,
+      //    302 drop, cross-origin 307 SecurityError.
+      val b0 = reg.register(store, "__B1__".toByteArray(), mimeType = "text/plain", context = application)
+      val b1 = reg.register(store, "NOPE".toByteArray(), mimeType = "text/plain", context = application)
+      val fetchResp = engine.evaluateScript(
+        """
+        Promise.all([
+          fetch('https://api.example.com/download', { responseType: 'blob' }).then(r => {
+            Aether.write('dl_id', r.blob.blobId);
+            Aether.write('dl_len', String(r.blob.byteLength));
+          }),
+          fetch('https://api.example.com/raw', { method: 'PUT', bodyBlobId: '${small.blobId}' }),
+          fetch('https://api.example.com/mp', { method: 'POST', bodyMultipart: [
+            { name: 'k', value: 'v' },
+            { name: 'f', blobId: '${small.blobId}', filename: 'hi.txt' }
+          ]}),
+          fetch('https://api.example.com/sub', { method: 'POST', body: 'A=__B0__&B=__B1__', bodyBlobSubstitutions: {
+            '__B0__': { blobId: '${b0.blobId}', encoding: 'utf8' },
+            '__B1__': { blobId: '${b1.blobId}', encoding: 'base64' }
+          }}),
+          fetch('https://api.example.com/r302', { method: 'POST', bodyBlobId: '${small.blobId}' }),
+          fetch('https://api.example.com/r307', { method: 'POST', bodyBlobId: '${small.blobId}' }).catch(e => {
+            Aether.write('r307_err', String(e.message || e));
+          })
+        ]).then(() => Aether.write('done_fetch', '1'));
+        """.trimIndent(),
+        "blob-test",
+        true,
+        listOf(),
+      )
+      for (c in fetchResp.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(c, engine, vp, bgScope, stateStore = store)
+      }
+      assertEquals("1", awaitKey(store, "done_fetch"))
+      val dlId = store.getState("dl_id")!!
+      assertEquals(bigPayload.size.toString(), store.getState("dl_len"))
+      assertTrue(reg.read(store, dlId)!!.contentEquals(bigPayload))
+      assertEquals("hello-android", String(seenBodies["/raw"]!!))
+      assertTrue((seenHeaders["/mp"]?.get("content-type") ?: "").startsWith("multipart/form-data; boundary="))
+      assertTrue(String(seenBodies["/mp"]!!).contains("hello-android"))
+      assertEquals("A=__B1__&B=Tk9QRQ==", String(seenBodies["/sub"]!!))
+      assertEquals("GET", seenMethods["/after302"])
+      assertEquals(0, seenBodies["/after302"]!!.size)
+      assertTrue((store.getState("r307_err") ?: "").contains("SecurityError"))
+      assertFalse(seenBodies.containsKey("/after307"))
+
+      // 3. showFilePicker({ returnHandles: true }).
+      val tmpFile = java.io.File.createTempFile("aether_fp_", ".png", application.cacheDir)
+      tmpFile.writeBytes(byteArrayOf(1, 2, 3, 4))
+      com.google.aetherux.adapter.DeviceHardware.filePickerAdapter =
+        object : com.google.aetherux.adapter.FilePickerAdapter {
+          override fun showFilePicker(
+            options: com.google.aetherux.adapter.FilePickerOptions,
+            callback: (List<com.google.aetherux.adapter.PickedFile>?) -> Unit,
+          ) {
+            callback(listOf(com.google.aetherux.adapter.PickedFile(tmpFile.toURI().toString(), "pic.png")))
+          }
+        }
+      val fpResp = engine.evaluateScript(
+        "Aether.device.showFilePicker({ returnHandles: true }).then(l => Aether.write('fp_id', l[0].blobId + ':' + l[0].mimeType));",
+        "blob-test",
+        true,
+        listOf(),
+      )
+      for (c in fpResp.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(c, engine, vp, bgScope, context = application, stateStore = store)
+      }
+      assertTrue((awaitKey(store, "fp_id") ?: "").endsWith(":image/png"))
+      tmpFile.delete()
+
+      // 4. loadImageSource rejects SVG and cross-store aether-blob://.
+      val svg = reg.register(store, "<svg/>".toByteArray(), mimeType = "image/svg+xml", context = application)
+      kotlinx.coroutines.runBlocking {
+        val svgRes = com.google.aetherux.render.loadImageSource(
+          url = "aether-blob://${svg.blobId}",
+          nodeId = "img1",
+          androidCtx = application,
+          layoutCache = null,
+          stateStore = store,
+          blobOwner = com.google.aetherux.render.BlobOwner(),
+        )
+        assertNull(svgRes.bitmap)
+        val crossRes = com.google.aetherux.render.loadImageSource(
+          url = "aether-blob://$dlId",
+          nodeId = "img2",
+          androidCtx = application,
+          layoutCache = null,
+          stateStore = otherStore,
+          blobOwner = com.google.aetherux.render.BlobOwner(),
+        )
+        assertNull(crossRes.bitmap)
+      }
+
+      // 5. ClientProtocolDecoder rejects negative multipart/substitution counts.
+      val bb = java.nio.ByteBuffer.allocate(256).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+      bb.putInt(0) // callbackId
+      bb.put(12.toByte()) // HttpFetch
+      bb.putInt(0) // url
+      bb.putInt(0) // method
+      bb.putInt(0) // headers count
+      bb.putInt(0) // body
+      bb.putInt(0) // timeoutMs
+      bb.putInt(0) // maxBytes
+      bb.putInt(0) // requestId
+      bb.putInt(0) // cacheMode
+      bb.putInt(0) // secretHeaders count
+      bb.putInt(0) // responseType
+      bb.putInt(0) // bodyBlobId
+      bb.putInt(-1) // negative bodyMultipart count
+      val rawCursor = bb.array().copyOf(bb.position())
+      var threwNeg = false
+      try {
+        com.google.aetherux.render.ClientProtocolDecoder.readPluginCall(
+          com.google.aetherux.render.UpbBinaryCursor(rawCursor),
+        )
+      } catch (_: IllegalArgumentException) {
+        threwNeg = true
+      }
+      assertTrue(threwNeg)
+    } finally {
+      com.google.aetherux.adapter.DeviceHardware.filePickerAdapter = prevPicker
+      urlConnectionFactory = prevFactory
+      bgJob.cancel()
+      vp.close()
+      engine.close()
+      otherStore.close()
       store.close()
     }
   }

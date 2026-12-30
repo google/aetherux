@@ -139,6 +139,30 @@ pub const SECURITY_MAX_FETCH_SECRET_HEADERS: usize = 16;
 pub const SECURITY_MAX_FETCH_SECRET_HEADER_NAME_BYTES: usize = 128;
 /// Maximum UTF-8 byte length of a `secretHeaders[].prefix` string.
 pub const SECURITY_MAX_FETCH_SECRET_HEADER_PREFIX_BYTES: usize = 128;
+/// Default total per-store byte budget for session-scoped opaque `BlobHandle`s (128 MiB).
+pub const SECURITY_MAX_BLOB_STORE_BYTES: usize = 128 * 1024 * 1024;
+/// Maximum number of live blobs retained per `StateStore`.
+pub const SECURITY_MAX_BLOB_COUNT: usize = 512;
+/// Default per-request response byte cap for `http.fetch(..., { responseType: 'blob' })` (32 MiB).
+pub const SECURITY_DEFAULT_BLOB_FETCH_MAX_BYTES: usize = 32 * 1024 * 1024;
+/// Blobs strictly larger than this threshold spill to private cache/temp files (512 KiB).
+pub const SECURITY_BLOB_TEMP_FILE_THRESHOLD_BYTES: usize = 512 * 1024;
+/// Maximum byte length of a sanitized `BlobHandle.mimeType`.
+pub const SECURITY_MAX_BLOB_MIME_BYTES: usize = 256;
+/// Maximum byte length of a sanitized `BlobHandle.name`.
+pub const SECURITY_MAX_BLOB_NAME_BYTES: usize = 255;
+/// Maximum number of parts in `http.fetch(..., { bodyMultipart })`.
+pub const SECURITY_MAX_FETCH_MULTIPART_PARTS: usize = 64;
+/// Maximum byte length of a `bodyMultipart[].name` field.
+pub const SECURITY_MAX_FETCH_MULTIPART_NAME_BYTES: usize = 256;
+/// Maximum number of entries in `http.fetch(..., { bodyBlobSubstitutions })`.
+pub const SECURITY_MAX_FETCH_BLOB_SUBSTITUTIONS: usize = 16;
+/// Maximum byte length of a `bodyBlobSubstitutions` placeholder key.
+pub const SECURITY_MAX_FETCH_BLOB_SUB_KEY_BYTES: usize = 128;
+/// Maximum total placeholder occurrences across a single `bodyBlobSubstitutions` template.
+pub const SECURITY_MAX_FETCH_BLOB_SUB_OCCURRENCES: usize = 64;
+/// Maximum total expanded request body byte length after `bodyBlobSubstitutions` (128 MiB).
+pub const SECURITY_MAX_FETCH_EXPANDED_BODY_BYTES: usize = 128 * 1024 * 1024;
 
 /// Largest console message a script may emit (1 KiB). Longer messages are
 /// truncated at a character boundary before they reach the log.

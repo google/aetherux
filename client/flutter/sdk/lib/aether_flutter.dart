@@ -27,6 +27,7 @@ export 'src/state/state_bridge.dart';
 export 'src/widgets/action_dispatcher.dart';
 export 'src/widgets/aether_host.dart';
 export 'src/widgets/auth_offline_telemetry.dart';
+export 'src/widgets/blob_registry.dart';
 export 'src/widgets/cached_image.dart';
 export 'src/widgets/collapsing_header.dart'
     show

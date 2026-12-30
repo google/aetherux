@@ -540,6 +540,82 @@ def _secure_storage_flutter() -> list[str]:
   )
 
 
+def _blobs_boa() -> list[str]:
+  return _check_all(
+      ("core", "src", "boa_bootstrap_js.rs"),
+      [
+          ("Aether.blobs", r"Aether\.blobs\s*="),
+          ("bodyBlobId forwarding", r"wireOpts\.bodyBlobId"),
+          ("returnHandles", r"returnHandles"),
+      ],
+  )
+
+
+def _blobs_web() -> list[str]:
+  return _check_all(
+      ("client", "web", "runtime", "src", "plugins", "blobs.ts"),
+      [
+          ("installBlobs", r"export function installBlobs"),
+          ("__ae_blob_urls", r"__ae_blob_urls"),
+      ],
+  )
+
+
+def _blobs_android() -> list[str]:
+  return _blobs_boa() + _check_all(
+      (
+          "client",
+          "android",
+          "compose",
+          "sdk",
+          "src",
+          "com",
+          "google",
+          "aetherux",
+          "render",
+          "NativePlugins.kt",
+      ),
+      [
+          ("BLOB_STAT", r"RequestCase\.BLOB_STAT\b"),
+          ("BLOB_RELEASE", r"RequestCase\.BLOB_RELEASE\b"),
+          ("BLOB_URL", r"RequestCase\.BLOB_URL\b"),
+          ("AetherBlobRegistry", r"AetherBlobRegistry"),
+      ],
+  )
+
+
+def _blobs_ios() -> list[str]:
+  return _blobs_boa() + _check_all(
+      ("client", "ios", "swiftui", "sdk", "NativePlugins.swift"),
+      [
+          ("blobStat", r"case\s+\.blobStat\b"),
+          ("blobRelease", r"case\s+\.blobRelease\b"),
+          ("blobUrl", r"case\s+\.blobUrl\b"),
+          ("AetherBlobRegistry", r"AetherBlobRegistry"),
+      ],
+  )
+
+
+def _blobs_flutter() -> list[str]:
+  return _blobs_boa() + _check_all(
+      (
+          "client",
+          "flutter",
+          "sdk",
+          "lib",
+          "src",
+          "widgets",
+          "action_dispatcher.dart",
+      ),
+      [
+          ("case 32 BlobStat", r"case\s+32:\s*//\s*BlobStat"),
+          ("case 33 BlobRelease", r"case\s+33:\s*//\s*BlobRelease"),
+          ("case 34 BlobUrl", r"case\s+34:\s*//\s*BlobUrl"),
+          ("AetherBlobRegistry", r"AetherBlobRegistry"),
+      ],
+  )
+
+
 _CHECKS: dict[str, dict[str, Callable[[], list[str]]]] = {
     "device.showFilePicker": {
         "web": _file_picker_web,
@@ -576,6 +652,12 @@ _CHECKS: dict[str, dict[str, Callable[[], list[str]]]] = {
         "android": _secure_storage_android,
         "ios": _secure_storage_ios,
         "flutter": _secure_storage_flutter,
+    },
+    "blobs": {
+        "web": _blobs_web,
+        "android": _blobs_android,
+        "ios": _blobs_ios,
+        "flutter": _blobs_flutter,
     },
 }
 

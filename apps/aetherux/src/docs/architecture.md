@@ -238,6 +238,53 @@ await Aether.secureStorage?.remove('openai');
     without a backend or passphrase, so Web relies on same-origin isolation,
     CSP, strict `allowedHosts`, `redirect: 'error'`, and omitting `get()`.
 
+### Session-scoped opaque blob handles (`Aether.blobs`)
+
+To keep large binary payloads (camera captures, picked PDFs/images, generated
+PNGs) out of the embedded Boa heap without weakening
+`SECURITY_SCRIPT_MAX_VALUE_BYTES` (`256 KiB`), hosts store binary payloads in a
+`StateStore`-scoped `AetherBlobRegistry` and hand scripts only `< 500 B`
+`BlobHandle` JSON metadata (`{ blobId, mimeType, byteLength, name? }`):
+
+*   **Scope & isolation**: `Aether.blobs.*` (`stat`, `release`, `url`),
+    `Aether.device.showFilePicker({ returnHandles: true })`,
+    `Aether.share({ blobId })`, and `fetch()` blob options are restricted to
+    trusted, non-MCP-guest routes. Each opaque `blob_<uuid>` ID is scoped to
+    its owning `StateStore` and `(isTrusted, isMcpGuest, sessionOrigin)` tuple
+    (and `window.location.origin` on Web). Blobs up to `512 KiB` remain in
+    memory on native SDKs; larger blobs spill to private temp files that are
+    unlinked on `release()` and on teardown (`StateStore.close()` on Android,
+    `RouteTrustRegistry.shared.unregister(_:)` on iOS/macOS,
+    `ActionDispatcher.dispose()` on Flutter, and `pagehide` / `dispose()` on
+    Web).
+*   **Budgets & sanitization**: Default per-store budget is `128 MiB`
+    (configurable via `setMaxStoreBytes`) and `512` blobs. `mimeType` is
+    normalized to lowercase `type/subtype` (defaulting to
+    `application/octet-stream`, max `256` bytes) and `name` strips path
+    separators, quotes, `..`, and control characters (max `255` bytes).
+*   **`fetch()` producers & consumers**: Pass `responseType: 'blob'` (bounded
+    by `maxBytes`, default `32 MiB`, never exceeding remaining store budget) to
+    stream a response directly into the registry and receive
+    `{ ok, status, headers, blob }`. For request bodies (disallowed on
+    `GET`/`HEAD` and mutually exclusive with one another), pass `bodyBlobId`
+    (raw binary), `bodyMultipart` (up to `64` text/blob parts), or
+    `bodyBlobSubstitutions` paired with a non-empty string `body` template (up
+    to `16` printable-ASCII placeholder keys of `1..128` bytes, `'base64'` or
+    `'utf8'` encoding, single-pass longest-key-first replacement capped at `64`
+    total occurrences and `128 MiB` expanded size). Native SDKs drop blob
+    bodies on `301`/`302`/`303` downgrades to `GET` and fail closed with
+    `SecurityError` on cross-origin `307`/`308` redirects; Web forces
+    `redirect: 'error'` whenever a blob request body is present.
+*   **Rendering & host functions**: `Aether.blobs.url(blobId)` returns
+    `aether-blob://<blobId>` on native and a lazy `blob:` object URL on Web
+    (accepted by `<Image>` only for safe raster MIME types
+    `png`/`jpeg`/`gif`/`webp`/`avif`, excluding SVG, and bypassing shared image
+    caches). Native `Aether.host()` handlers call `AetherBlobRegistry`
+    `register` / `registerFile` / `read` / `stat` / `release` / `releaseAll`;
+    Web is opt-in via `"web": { "plugins": { "blobs": true } }` (alongside
+    `"device": true` for `showFilePicker`/`share` wrapping) and exposes
+    `Aether.blobs.register` and `Aether.blobs.read` for Web host functions.
+
 ### Script runtime ceilings and explicit-endpoint SSE
 
 Native runtimes (Android, iOS, Flutter) execute screen scripts inside an

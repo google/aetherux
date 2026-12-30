@@ -3936,7 +3936,7 @@ private fun dispatchProtoCommand(
             sp.dialogTitle
           }
         val dialogTitle = rawDialogTitle.ifEmpty { "Share Link" }
-        if (sp.filesList.isNotEmpty()) {
+        if (sp.filesList.isNotEmpty() || sp.blobId.isNotEmpty()) {
           val resolvedFiles =
             sp.filesList.map { f ->
               val fname =
@@ -3970,6 +3970,12 @@ private fun dispatchProtoCommand(
                 dataString = fdataStr,
                 url = furl,
               )
+            }.let { list ->
+              if (sp.blobId.isNotEmpty()) {
+                list + ResolvedShareFileSpec("", "", ByteArray(0), "", "", blobId = sp.blobId)
+              } else {
+                list
+              }
             }
           dispatchShareFiles(
             context = context,

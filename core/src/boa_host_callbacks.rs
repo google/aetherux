@@ -96,6 +96,9 @@ pub fn plugin_call_capability(call: &PluginCall) -> (&'static str, &'static str)
         RequestOneof::SecureStorageSet(_) => ("secureStorage", "set"),
         RequestOneof::SecureStorageHas(_) => ("secureStorage", "has"),
         RequestOneof::SecureStorageRemove(_) => ("secureStorage", "remove"),
+        RequestOneof::BlobStat(_) => ("blobs", "stat"),
+        RequestOneof::BlobRelease(_) => ("blobs", "release"),
+        RequestOneof::BlobUrl(_) => ("blobs", "url"),
         _ => ("", ""),
     }
 }
@@ -348,6 +351,77 @@ fn is_valid_secure_storage_key(key: &str) -> bool {
 #[cfg(feature = "boa_scripting")]
 fn is_printable_ascii(s: &str) -> bool {
     s.bytes().all(|b| (0x20..=0x7E).contains(&b))
+}
+
+#[cfg(feature = "boa_scripting")]
+fn is_valid_blob_id(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.len() != 41 || !bytes.starts_with(b"blob_") {
+        return false;
+    }
+    let u = &bytes[5..];
+    for (i, &b) in u.iter().enumerate() {
+        if matches!(i, 8 | 13 | 18 | 23) {
+            if b != b'-' {
+                return false;
+            }
+        } else if !matches!(b, b'0'..=b'9' | b'a'..=b'f') {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(feature = "boa_scripting")]
+fn is_valid_multipart_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= SECURITY_MAX_FETCH_MULTIPART_NAME_BYTES
+        && s.bytes().all(|b| (0x20..=0x7E).contains(&b) && b != b'"' && b != b'\\')
+}
+
+#[cfg(feature = "boa_scripting")]
+fn sanitize_blob_filename(raw: &str) -> String {
+    let mut cleaned = String::with_capacity(raw.len().min(SECURITY_MAX_BLOB_NAME_BYTES));
+    let mut last_dot = false;
+    for ch in raw.chars() {
+        if ch <= '\x1F' || ch == '\x7F' || ch == '/' || ch == '\\' || ch == '"' || ch == '\0' {
+            last_dot = false;
+            continue;
+        }
+        if ch == '.' && last_dot {
+            continue;
+        }
+        if cleaned.len() + ch.len_utf8() > SECURITY_MAX_BLOB_NAME_BYTES {
+            break;
+        }
+        cleaned.push(ch);
+        last_dot = ch == '.';
+    }
+    cleaned.trim_matches('.').trim().to_string()
+}
+
+#[cfg(feature = "boa_scripting")]
+fn count_substitution_occurrences(template: &[u8], keys: &[&[u8]]) -> usize {
+    if template.is_empty() || keys.is_empty() {
+        return 0;
+    }
+    let mut sorted: Vec<&[u8]> = keys.to_vec();
+    sorted.sort_by(|a, b| b.len().cmp(&a.len()));
+    let mut pos = 0usize;
+    let mut count = 0usize;
+    while pos < template.len() {
+        let rest = &template[pos..];
+        if let Some(k) = sorted.iter().find(|k| rest.starts_with(k)) {
+            count += 1;
+            if count > SECURITY_MAX_FETCH_BLOB_SUB_OCCURRENCES {
+                return count;
+            }
+            pos += k.len();
+        } else {
+            pos += 1;
+        }
+    }
+    count
 }
 
 /// Validates and normalizes an exact hostname for `secureStorage.set(..., { allowedHosts })`.
@@ -702,10 +776,27 @@ pub(crate) fn build_plugin_call(
                 );
                 return Ok(None);
             }
+            let raw_response_type = match obj_string(options_obj.as_ref(), "responseType", context)? {
+                Some(r) if !r.is_empty() => r,
+                _ => obj_string(params_obj, "responseType", context)?.unwrap_or_default(),
+            };
+            let response_type = raw_response_type.trim().to_ascii_lowercase();
+            if !matches!(response_type.as_str(), "" | "text" | "blob") {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!("fetch: unsupported responseType '{raw_response_type}'"),
+                    context,
+                );
+                return Ok(None);
+            }
+            let max_bytes_cap = if response_type == "blob" {
+                SECURITY_MAX_BLOB_STORE_BYTES as u32
+            } else {
+                SECURITY_SCRIPT_MAX_VALUE_BYTES as u32
+            };
             let timeout_ms =
                 read_u32_opt("timeoutMs", SECURITY_SCRIPT_MAX_FETCH_TIMEOUT_MS, context)?;
-            let max_bytes =
-                read_u32_opt("maxBytes", SECURITY_SCRIPT_MAX_VALUE_BYTES as u32, context)?;
+            let max_bytes = read_u32_opt("maxBytes", max_bytes_cap, context)?;
             let request_id = match obj_string(options_obj.as_ref(), "requestId", context)? {
                 Some(r) if !r.is_empty() => r,
                 _ => obj_string(params_obj, "requestId", context)?.unwrap_or_default(),
@@ -734,7 +825,15 @@ pub(crate) fn build_plugin_call(
                 );
                 return Ok(None);
             }
-            extra_bytes += url.len() + method_str.len() + body.len() + request_id.len() + cache_mode.len();
+            let method_upper = method_str.trim().to_ascii_uppercase();
+            let body_is_empty = body.is_empty();
+            let body_bytes_snapshot = body.clone();
+            extra_bytes += url.len()
+                + method_str.len()
+                + body.len()
+                + request_id.len()
+                + cache_mode.len()
+                + response_type.len();
             let mut req = crate::layout_proto::HttpFetchRequest::new();
             req.set_url(url);
             req.set_method(method_str);
@@ -743,6 +842,372 @@ pub(crate) fn build_plugin_call(
             req.set_max_bytes(max_bytes);
             req.set_request_id(request_id);
             req.set_cache_mode(cache_mode);
+            if !response_type.is_empty() {
+                req.set_response_type(response_type.as_str());
+            }
+            let body_blob_id = match obj_string(options_obj.as_ref(), "bodyBlobId", context)? {
+                Some(b) if !b.is_empty() => b,
+                _ => obj_string(params_obj, "bodyBlobId", context)?.unwrap_or_default(),
+            };
+            let get_opt_or_param = |key: &str, ctx: &mut Context| -> JsResult<JsValue> {
+                if let Some(opt) = options_obj.as_ref() {
+                    let v = opt.get(JsString::from(key), ctx)?;
+                    if !v.is_null_or_undefined() {
+                        return Ok(v);
+                    }
+                }
+                if let Some(p) = params_obj {
+                    let v = p.get(JsString::from(key), ctx)?;
+                    if !v.is_null_or_undefined() {
+                        return Ok(v);
+                    }
+                }
+                Ok(JsValue::undefined())
+            };
+            let multipart_val = get_opt_or_param("bodyMultipart", context)?;
+            let subs_val = get_opt_or_param("bodyBlobSubstitutions", context)?;
+            let has_blob_body = !body_blob_id.is_empty();
+            let has_multipart = !multipart_val.is_null_or_undefined()
+                && !multipart_val.as_object().is_some_and(|o| {
+                    o.is_array()
+                        && o.get(JsString::from("length"), context)
+                            .ok()
+                            .and_then(|l| l.to_number(context).ok())
+                            .is_some_and(|n| n == 0.0)
+                });
+            let has_subs = !subs_val.is_null_or_undefined();
+            if (response_type == "blob" || has_blob_body || has_multipart || has_subs)
+                && (!is_trusted || is_mcp_guest)
+            {
+                reject_blocked_callback(
+                    callback_id,
+                    "SecurityError: blob fetch options are only allowed on trusted routes",
+                    context,
+                );
+                return Ok(None);
+            }
+            if has_subs && body_is_empty {
+                reject_blocked_callback(
+                    callback_id,
+                    "fetch: bodyBlobSubstitutions requires a non-empty body template",
+                    context,
+                );
+                return Ok(None);
+            }
+            let body_modes = usize::from(!body_is_empty || has_subs)
+                + usize::from(has_blob_body)
+                + usize::from(has_multipart);
+            if body_modes > 1 {
+                reject_blocked_callback(
+                    callback_id,
+                    "fetch: body, bodyBlobId, bodyMultipart, and bodyBlobSubstitutions are \
+                     mutually exclusive (except body with bodyBlobSubstitutions)",
+                    context,
+                );
+                return Ok(None);
+            }
+            if (has_blob_body || has_multipart || has_subs)
+                && matches!(method_upper.as_str(), "GET" | "HEAD")
+            {
+                reject_blocked_callback(
+                    callback_id,
+                    "fetch: GET/HEAD requests may not include a blob body",
+                    context,
+                );
+                return Ok(None);
+            }
+            if has_blob_body {
+                if !is_valid_blob_id(&body_blob_id) {
+                    reject_blocked_callback(callback_id, "fetch: bodyBlobId is invalid", context);
+                    return Ok(None);
+                }
+                extra_bytes += body_blob_id.len();
+                req.set_body_blob_id(body_blob_id);
+            }
+            if has_multipart {
+                let Some(arr) = multipart_val.as_object().filter(|o| o.is_array()) else {
+                    reject_blocked_callback(
+                        callback_id,
+                        "fetch: bodyMultipart must be an array",
+                        context,
+                    );
+                    return Ok(None);
+                };
+                let len_f = arr
+                    .get(JsString::from("length"), context)?
+                    .to_number(context)
+                    .unwrap_or(0.0);
+                let len = if len_f.is_finite() && len_f > 0.0 { len_f as usize } else { 0 };
+                if len > SECURITY_MAX_FETCH_MULTIPART_PARTS {
+                    reject_blocked_callback(
+                        callback_id,
+                        &format!(
+                            "fetch: bodyMultipart exceeds maximum of \
+                             {SECURITY_MAX_FETCH_MULTIPART_PARTS} parts"
+                        ),
+                        context,
+                    );
+                    return Ok(None);
+                }
+                let mut total_inline_bytes: usize = 0;
+                for i in 0..len {
+                    let item = arr.get(i, context)?;
+                    let Some(item_obj) = item.as_object() else {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: each bodyMultipart entry must be an object",
+                            context,
+                        );
+                        return Ok(None);
+                    };
+                    let name_val = item_obj.get(JsString::from("name"), context)?;
+                    let Some(name_js) = name_val.as_string() else {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: bodyMultipart part name must be a string",
+                            context,
+                        );
+                        return Ok(None);
+                    };
+                    let Ok(name) = read_bounded_js_string(
+                        &JsValue::from(name_js.clone()),
+                        SECURITY_MAX_FETCH_MULTIPART_NAME_BYTES,
+                        context,
+                    )? else {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: bodyMultipart part name exceeds maximum length",
+                            context,
+                        );
+                        return Ok(None);
+                    };
+                    if !is_valid_multipart_name(&name) {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: bodyMultipart part name is invalid",
+                            context,
+                        );
+                        return Ok(None);
+                    }
+                    let val_raw = item_obj.get(JsString::from("value"), context)?;
+                    let blob_raw = item_obj.get(JsString::from("blobId"), context)?;
+                    let has_val = !val_raw.is_null_or_undefined();
+                    let has_pblob = !blob_raw.is_null_or_undefined();
+                    if has_val && has_pblob {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: bodyMultipart part cannot specify both value and blobId",
+                            context,
+                        );
+                        return Ok(None);
+                    }
+                    let mut mp = crate::layout_proto::MultipartPart::new();
+                    mp.set_name(name.as_str());
+                    extra_bytes += name.len();
+                    if has_pblob {
+                        let Some(b_js) = blob_raw.as_string() else {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: bodyMultipart blobId must be a string",
+                                context,
+                            );
+                            return Ok(None);
+                        };
+                        let Ok(bid) =
+                            read_bounded_js_string(&JsValue::from(b_js.clone()), 64, context)?
+                        else {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: bodyMultipart blobId is invalid",
+                                context,
+                            );
+                            return Ok(None);
+                        };
+                        if !is_valid_blob_id(&bid) {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: bodyMultipart blobId is invalid",
+                                context,
+                            );
+                            return Ok(None);
+                        }
+                        extra_bytes += bid.len();
+                        mp.set_blob_id(bid);
+                        let fn_raw = item_obj.get(JsString::from("filename"), context)?;
+                        if !fn_raw.is_null_or_undefined() {
+                            let Some(fn_js) = fn_raw.as_string() else {
+                                reject_blocked_callback(
+                                    callback_id,
+                                    "fetch: bodyMultipart filename must be a string",
+                                    context,
+                                );
+                                return Ok(None);
+                            };
+                            let Ok(raw_fn) = read_bounded_js_string(
+                                &JsValue::from(fn_js.clone()),
+                                SECURITY_MAX_BLOB_NAME_BYTES * 4,
+                                context,
+                            )? else {
+                                reject_blocked_callback(
+                                    callback_id,
+                                    "fetch: bodyMultipart filename exceeds maximum length",
+                                    context,
+                                );
+                                return Ok(None);
+                            };
+                            let clean_fn = sanitize_blob_filename(&raw_fn);
+                            extra_bytes += clean_fn.len();
+                            mp.set_filename(clean_fn);
+                        }
+                    } else if has_val {
+                        let Some(v_js) = val_raw.as_string() else {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: bodyMultipart value must be a string",
+                                context,
+                            );
+                            return Ok(None);
+                        };
+                        let Ok(v_str) = read_bounded_js_string(
+                            &JsValue::from(v_js.clone()),
+                            SECURITY_SCRIPT_MAX_VALUE_BYTES,
+                            context,
+                        )? else {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: bodyMultipart value exceeds maximum size",
+                                context,
+                            );
+                            return Ok(None);
+                        };
+                        total_inline_bytes = total_inline_bytes.saturating_add(v_str.len());
+                        if total_inline_bytes > SECURITY_SCRIPT_MAX_VALUE_BYTES {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: bodyMultipart inline values exceed maximum size",
+                                context,
+                            );
+                            return Ok(None);
+                        }
+                        extra_bytes += v_str.len();
+                        mp.set_value(v_str);
+                    }
+                    req.body_multipart_mut().push(mp);
+                }
+            }
+            if has_subs {
+                let Some(sub_obj) = subs_val.as_object().filter(|o| !o.is_array()) else {
+                    reject_blocked_callback(
+                        callback_id,
+                        "fetch: bodyBlobSubstitutions must be an object",
+                        context,
+                    );
+                    return Ok(None);
+                };
+                let keys = sub_obj.own_property_keys(context)?;
+                if keys.len() > SECURITY_MAX_FETCH_BLOB_SUBSTITUTIONS {
+                    reject_blocked_callback(
+                        callback_id,
+                        &format!(
+                            "fetch: bodyBlobSubstitutions exceeds maximum of \
+                             {SECURITY_MAX_FETCH_BLOB_SUBSTITUTIONS} entries"
+                        ),
+                        context,
+                    );
+                    return Ok(None);
+                }
+                let mut key_strings: Vec<String> = Vec::with_capacity(keys.len());
+                for k in keys {
+                    let k_str = k.to_string();
+                    if k_str.is_empty()
+                        || k_str.len() > SECURITY_MAX_FETCH_BLOB_SUB_KEY_BYTES
+                        || !is_printable_ascii(&k_str)
+                    {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: bodyBlobSubstitutions placeholder key must be 1..128 \
+                             printable ASCII characters",
+                            context,
+                        );
+                        return Ok(None);
+                    }
+                    let entry_val = sub_obj.get(k, context)?;
+                    let Some(entry_obj) = entry_val.as_object() else {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: each bodyBlobSubstitutions entry must be an object",
+                            context,
+                        );
+                        return Ok(None);
+                    };
+                    let b_raw = entry_obj.get(JsString::from("blobId"), context)?;
+                    let Some(b_js) = b_raw.as_string() else {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: bodyBlobSubstitutions blobId must be a string",
+                            context,
+                        );
+                        return Ok(None);
+                    };
+                    let Ok(bid) =
+                        read_bounded_js_string(&JsValue::from(b_js.clone()), 64, context)?
+                    else {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: bodyBlobSubstitutions blobId is invalid",
+                            context,
+                        );
+                        return Ok(None);
+                    };
+                    if !is_valid_blob_id(&bid) {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: bodyBlobSubstitutions blobId is invalid",
+                            context,
+                        );
+                        return Ok(None);
+                    }
+                    let enc_raw = entry_obj.get(JsString::from("encoding"), context)?;
+                    let Some(enc_js) = enc_raw.as_string() else {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: bodyBlobSubstitutions encoding must be 'base64' or 'utf8'",
+                            context,
+                        );
+                        return Ok(None);
+                    };
+                    let enc = enc_js.to_std_string_escaped();
+                    if !matches!(enc.as_str(), "base64" | "utf8") {
+                        reject_blocked_callback(
+                            callback_id,
+                            "fetch: bodyBlobSubstitutions encoding must be 'base64' or 'utf8'",
+                            context,
+                        );
+                        return Ok(None);
+                    }
+                    extra_bytes += k_str.len() + bid.len() + enc.len();
+                    let mut bs = crate::layout_proto::BlobSubstitution::new();
+                    bs.set_placeholder(k_str.as_str());
+                    bs.set_blob_id(bid);
+                    bs.set_encoding(enc);
+                    req.body_blob_substitutions_mut().push(bs);
+                    key_strings.push(k_str);
+                }
+                let key_slices: Vec<&[u8]> = key_strings.iter().map(|s| s.as_bytes()).collect();
+                if count_substitution_occurrences(body_bytes_snapshot.as_bytes(), &key_slices)
+                    > SECURITY_MAX_FETCH_BLOB_SUB_OCCURRENCES
+                {
+                    reject_blocked_callback(
+                        callback_id,
+                        &format!(
+                            "fetch: bodyBlobSubstitutions exceeds maximum of \
+                             {SECURITY_MAX_FETCH_BLOB_SUB_OCCURRENCES} occurrences"
+                        ),
+                        context,
+                    );
+                    return Ok(None);
+                }
+            }
             let secret_headers_val = {
                 let from_opt = match options_obj.as_ref() {
                     Some(opt) => {
@@ -1029,6 +1494,23 @@ pub(crate) fn build_plugin_call(
             req.set_text(text);
             req.set_url(url);
             req.set_dialog_title(dialog_title);
+            let share_blob_id = obj_string(params_obj, "blobId", context)?.unwrap_or_default();
+            if !share_blob_id.is_empty() {
+                if !is_trusted || is_mcp_guest {
+                    reject_blocked_callback(
+                        callback_id,
+                        "SecurityError: sharing blobs is only available on trusted routes",
+                        context,
+                    );
+                    return Ok(None);
+                }
+                if !is_valid_blob_id(&share_blob_id) {
+                    reject_blocked_callback(callback_id, "share: blobId is invalid", context);
+                    return Ok(None);
+                }
+                extra_bytes += share_blob_id.len();
+                req.set_blob_id(share_blob_id);
+            }
             if let Some(p_obj) = params_obj {
                 let files_val = p_obj.get(JsString::from("files"), context)?;
                 if let Some(arr_obj) = files_val.as_object() {
@@ -1110,12 +1592,22 @@ pub(crate) fn build_plugin_call(
         ("device", "showFilePicker") => {
             let mime_types = obj_string_vec(params_obj, "mimeTypes", context)?;
             let multiple = obj_bool(params_obj, "multiple", context)?.unwrap_or(false);
+            let return_handles = obj_bool(params_obj, "returnHandles", context)?.unwrap_or(false);
+            if return_handles && (!is_trusted || is_mcp_guest) {
+                reject_blocked_callback(
+                    callback_id,
+                    "SecurityError: File picker is blocked on untrusted routes",
+                    context,
+                );
+                return Ok(None);
+            }
             let mut req = crate::layout_proto::FilePickerRequest::new();
             for mime in mime_types {
                 extra_bytes += mime.len();
                 req.mime_types_mut().push(mime);
             }
             req.set_multiple(multiple);
+            req.set_return_handles(return_handles);
             call.set_file_picker(req);
         }
         ("node", "blur" | "click" | "scrollIntoView") => {
@@ -1473,6 +1965,59 @@ pub(crate) fn build_plugin_call(
                 let mut req = crate::layout_proto::SecureStorageRemoveRequest::new();
                 req.set_key(key);
                 call.set_secure_storage_remove(req);
+            }
+        }
+        ("blobs", "stat") | ("blobs", "release") | ("blobs", "url") => {
+            if !is_trusted || is_mcp_guest {
+                reject_blocked_callback(
+                    callback_id,
+                    "SecurityError: Aether.blobs is only available on trusted routes",
+                    context,
+                );
+                return Ok(None);
+            }
+            let id_val = params_obj
+                .map(|p| p.get(JsString::from("blobId"), context))
+                .transpose()?
+                .unwrap_or_else(JsValue::undefined);
+            let Some(id_js) = id_val.as_string() else {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!("Aether.blobs.{method}: blobId must be a string"),
+                    context,
+                );
+                return Ok(None);
+            };
+            let Ok(blob_id) = read_bounded_js_string(&JsValue::from(id_js.clone()), 64, context)?
+            else {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!("Aether.blobs.{method}: blobId is invalid"),
+                    context,
+                );
+                return Ok(None);
+            };
+            if !is_valid_blob_id(&blob_id) {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!("Aether.blobs.{method}: blobId is invalid"),
+                    context,
+                );
+                return Ok(None);
+            }
+            extra_bytes += blob_id.len();
+            if method == "stat" {
+                let mut req = crate::layout_proto::BlobStatRequest::new();
+                req.set_blob_id(blob_id);
+                call.set_blob_stat(req);
+            } else if method == "release" {
+                let mut req = crate::layout_proto::BlobReleaseRequest::new();
+                req.set_blob_id(blob_id);
+                call.set_blob_release(req);
+            } else {
+                let mut req = crate::layout_proto::BlobUrlRequest::new();
+                req.set_blob_id(blob_id);
+                call.set_blob_url(req);
             }
         }
         _ => {
@@ -1976,6 +2521,14 @@ pub(crate) fn native_enqueue_plugin(
         );
         return Ok(JsValue::undefined());
     }
+    if callback_id.starts_with("blob_") && plugin != "blobs" {
+        reject_blocked_callback(
+            &callback_id,
+            "SecurityError: callbackId may not use reserved 'blob_' prefix",
+            context,
+        );
+        return Ok(JsValue::undefined());
+    }
     let params_obj = args.get(3).and_then(|v| v.as_object());
     let fetch_url = if plugin == "http" && method == "fetch" {
         Some(obj_string(params_obj.as_ref(), "url", context)?.unwrap_or_default())
@@ -2012,6 +2565,51 @@ pub(crate) fn native_enqueue_plugin(
 
     let is_host_invoke = plugin == "host" && method == "invoke";
     let is_secure_storage = plugin == "secureStorage";
+    let is_blobs = plugin == "blobs";
+    let fetch_has_blob_opts = if plugin == "http" && method == "fetch" {
+        let opt_obj = params_obj
+            .as_ref()
+            .map(|p| p.get(JsString::from("options"), context))
+            .transpose()?
+            .and_then(|v| v.as_object());
+        let rt = obj_string(opt_obj.as_ref(), "responseType", context)?
+            .filter(|s| !s.is_empty())
+            .or_else(|| obj_string(params_obj.as_ref(), "responseType", context).ok().flatten())
+            .unwrap_or_default();
+        let has_rt_blob = rt.trim().eq_ignore_ascii_case("blob");
+        let has_field = |k: &str, ctx: &mut Context| -> JsResult<bool> {
+            let v1 = opt_obj.as_ref().map(|o| o.get(JsString::from(k), ctx)).transpose()?;
+            let v2 = params_obj.as_ref().map(|p| p.get(JsString::from(k), ctx)).transpose()?;
+            let v = v1.filter(|x| !x.is_null_or_undefined()).or(v2);
+            let Some(val) = v else { return Ok(false) };
+            if val.is_null_or_undefined() {
+                return Ok(false);
+            }
+            if let Some(s) = val.as_string() {
+                return Ok(!s.is_empty());
+            }
+            if let Some(o) = val.as_object() {
+                if o.is_array() {
+                    let n = o
+                        .get(JsString::from("length"), ctx)
+                        .ok()
+                        .and_then(|l| l.to_number(ctx).ok())
+                        .unwrap_or(0.0);
+                    return Ok(n > 0.0);
+                }
+            }
+            Ok(true)
+        };
+        has_rt_blob
+            || has_field("bodyBlobId", context)?
+            || has_field("bodyMultipart", context)?
+            || has_field("bodyBlobSubstitutions", context)?
+    } else {
+        false
+    };
+    let share_has_blob_id = plugin == "share"
+        && method == "send"
+        && obj_string(params_obj.as_ref(), "blobId", context)?.is_some_and(|s| !s.is_empty());
     let mut blocked_reason: Option<&'static str> = None;
     let mut is_trusted = false;
     let mut is_mcp_guest = false;
@@ -2036,6 +2634,28 @@ pub(crate) fn native_enqueue_plugin(
             if fetch_has_secret_headers && (!is_trusted || is_mcp_guest) {
                 blocked_reason =
                     Some("SecurityError: secretHeaders are only allowed on trusted routes");
+                return false;
+            }
+            if is_blobs {
+                if !is_trusted || is_mcp_guest {
+                    blocked_reason =
+                        Some("SecurityError: Aether.blobs is only available on trusted routes");
+                    return false;
+                }
+                if state.plugin_calls.len() >= SECURITY_MAX_PLUGIN_CALLS_PER_BATCH {
+                    blocked_reason = Some("Aether.blobs: plugin call batch limit exceeded");
+                    return false;
+                }
+                return true;
+            }
+            if fetch_has_blob_opts && (!is_trusted || is_mcp_guest) {
+                blocked_reason =
+                    Some("SecurityError: blob fetch options are only allowed on trusted routes");
+                return false;
+            }
+            if share_has_blob_id && (!is_trusted || is_mcp_guest) {
+                blocked_reason =
+                    Some("SecurityError: sharing blobs is only available on trusted routes");
                 return false;
             }
             if is_host_invoke {
@@ -2082,6 +2702,8 @@ pub(crate) fn native_enqueue_plugin(
                 blocked_reason = Some("Aether.host: no active script state");
             } else if is_secure_storage {
                 blocked_reason = Some("Aether.secureStorage: no active script state");
+            } else if is_blobs {
+                blocked_reason = Some("Aether.blobs: no active script state");
             }
             false
         }

@@ -98,6 +98,7 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
   /// ``CachedImage`` and triggers `setNeedsDisplay()` on `host` as each image lands.
   internal final class FlatImageLoader: FlatImageSource, @unchecked Sendable {
     private weak var host: UIView?
+    weak var stateStore: StateStore?
     var layoutCache: LayoutCache?
     private var loaded: [String: FlatLoadedImage] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
@@ -129,15 +130,18 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
 
     private func start(_ url: String) {
       if loaded[url] != nil || tasks[url] != nil { return }
-      if let cached = ImageCache.memoryCache.object(
-        forKey: ImageCache.cacheKey(for: url, scope: imageScope) as NSString)
+      let isBlob = url.hasPrefix(AetherBlobRegistry.urlPrefix)
+      if !isBlob,
+        let cached = ImageCache.memoryCache.object(
+          forKey: ImageCache.cacheKey(for: url, scope: imageScope) as NSString)
       {
         loaded[url] = FlatLoadedImage(uiImage: cached)
         return
       }
       let scope = imageScope
+      let store = stateStore
       tasks[url] = Task { @MainActor [weak self] in
-        let image = await Self.resolveImage(url: url, scope: scope)
+        let image = await Self.resolveImage(url: url, scope: scope, stateStore: store)
         guard !Task.isCancelled, let self else { return }
         self.tasks.removeValue(forKey: url)
         if let image {
@@ -147,7 +151,29 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
       }
     }
 
-    private static func resolveImage(url: String, scope: UInt64) async -> UIImage? {
+    private static func resolveImage(url: String, scope: UInt64, stateStore: StateStore? = nil)
+      async -> UIImage?
+    {
+      if url.hasPrefix(AetherBlobRegistry.urlPrefix) {
+        guard let store = stateStore,
+          let blobId = AetherBlobRegistry.extractBlobIdFromUrl(url)
+        else { return nil }
+        let trust = RouteTrustRegistry.shared.trust(for: store)
+        let isGuest = McpAppGuestRegistry.shared.isGuest(store)
+        guard trust.isTrusted && !isGuest else { return nil }
+        let owner = BlobOwner(
+          isTrusted: true, isMcpGuest: false, sessionOrigin: trust.sessionOrigin)
+        guard
+          let handle = AetherBlobRegistry.shared.stat(store: store, blobId: blobId, owner: owner),
+          AetherBlobRegistry.isSafeImageMime(handle.mimeType)
+        else { return nil }
+        return await Task.detached(priority: .userInitiated) { () -> UIImage? in
+          guard
+            let data = AetherBlobRegistry.shared.read(store: store, blobId: blobId, owner: owner)
+          else { return nil }
+          return ImageCache.decodeImage(from: data)
+        }.value
+      }
       let (key, resolved) = ImageCache.source(for: url, scope: scope)
       if ImageCache.isHostSource(url) {
         if let img = await ImageCache.loadHostSource(url, scope: scope) {
@@ -205,8 +231,9 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
 
     func image(url: String) -> FlatLoadedImage? {
       if let hit = loaded[url] { return hit }
-      if let cached = ImageCache.memoryCache.object(
-        forKey: ImageCache.cacheKey(for: url, scope: imageScope) as NSString)
+      if !url.hasPrefix(AetherBlobRegistry.urlPrefix),
+        let cached = ImageCache.memoryCache.object(
+          forKey: ImageCache.cacheKey(for: url, scope: imageScope) as NSString)
       {
         let wrapped = FlatLoadedImage(uiImage: cached)
         loaded[url] = wrapped
@@ -572,8 +599,12 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
     private let replayer = FlatSceneReplayer()
     private var _images: FlatImageLoader?
     var images: FlatImageLoader {
-      if let existing = _images { return existing }
+      if let existing = _images {
+        existing.stateStore = env.stateStore
+        return existing
+      }
       let loader = FlatImageLoader(host: self)
+      loader.stateStore = env.stateStore
       _images = loader
       return loader
     }

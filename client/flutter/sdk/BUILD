@@ -170,6 +170,7 @@ dart_library(
         "lib/src/widgets/action_dispatcher.dart",
         "lib/src/widgets/aether_host.dart",
         "lib/src/widgets/auth_offline_telemetry.dart",
+        "lib/src/widgets/blob_registry.dart",
         "lib/src/widgets/cached_image.dart",
         "lib/src/widgets/catalog_icon_data.dart",
         "lib/src/widgets/collapsing_header.dart",

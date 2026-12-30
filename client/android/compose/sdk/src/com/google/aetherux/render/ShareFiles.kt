@@ -67,6 +67,7 @@ internal data class ResolvedShareFileSpec(
   val dataBytes: ByteArray,
   val dataString: String,
   val url: String,
+  val blobId: String = "",
 )
 
 private data class MaterializedShareFile(
@@ -360,6 +361,60 @@ internal fun dispatchShareFiles(
         if (remaining <= 0) break
         val payload: Pair<ByteArray, String?>? =
           when {
+            spec.blobId.isNotEmpty() -> {
+              if (!trusted || isGuest) {
+                Log.w("SecurityError: sharing blobs is only available on trusted routes")
+                null
+              } else {
+                val owner =
+                  BlobOwner(
+                    isTrusted = trusted,
+                    isMcpGuest = isGuest,
+                    sessionOrigin = viewportState?.sessionOrigin,
+                  )
+                val opened = AetherBlobRegistry.openInputStream(stateStore, spec.blobId, owner)
+                if (opened == null || opened.first.byteLength > remaining.toLong()) {
+                  opened?.second?.close()
+                  null
+                } else {
+                  val (handle, stream) = opened
+                  val mimeType =
+                    spec.mimeType.ifEmpty { handle.mimeType.ifEmpty { "application/octet-stream" } }
+                  val safeName =
+                    sanitizeShareFilename(
+                      spec.filename.ifEmpty { handle.name },
+                      mimeType,
+                      usedNames,
+                    )
+                  if (!runDir.exists()) runDir.mkdirs()
+                  val outFile = File(runDir, safeName)
+                  try {
+                    stream.use { input ->
+                      java.io.FileOutputStream(outFile).use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        var copied = 0L
+                        while (true) {
+                          val n = input.read(buf)
+                          if (n < 0) break
+                          copied += n.toLong()
+                          if (copied > remaining.toLong()) {
+                            throw java.io.IOException("Blob exceeds share limit")
+                          }
+                          output.write(buf, 0, n)
+                        }
+                        totalBytes += copied.toInt()
+                      }
+                    }
+                    val uri = FileProvider.getUriForFile(appContext, authority, outFile)
+                    materialized.add(MaterializedShareFile(safeName, mimeType, uri))
+                  } catch (e: Exception) {
+                    Log.w("Failed to stage shared blob '$safeName': ${e.message}")
+                    outFile.delete()
+                  }
+                  continue
+                }
+              }
+            }
             spec.dataBytes.isNotEmpty() ->
               if (spec.dataBytes.size <= remaining) spec.dataBytes to null else null
             spec.dataString.isNotEmpty() -> decodeShareDataString(spec.dataString, remaining)

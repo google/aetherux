@@ -66,6 +66,11 @@ import type {
   RouterInstance,
   RouterLocation as AetherRouterLocation,
   RouterLocationChangeInfo as AetherRouterLocationChangeInfo,
+  BlobFetchResponse as AetherBlobFetchResponse,
+  BlobHandle as AetherBlobHandle,
+  BlobsAPI as AetherBlobsAPI,
+  BlobSubstitution as AetherBlobSubstitution,
+  MultipartPart as AetherMultipartPart,
   SecretHeaderRef as AetherSecretHeaderRef,
   SecureStorageSetOptions as AetherSecureStorageSetOptions,
   SecureStorageAPI as AetherSecureStorageAPI,
@@ -86,6 +91,11 @@ declare global {
   type McpAppExport = AetherMcpAppExport;
   type RouterLocation = AetherRouterLocation;
   type RouterLocationChangeInfo = AetherRouterLocationChangeInfo;
+  type BlobFetchResponse = AetherBlobFetchResponse;
+  type BlobHandle = AetherBlobHandle;
+  type BlobsAPI = AetherBlobsAPI;
+  type BlobSubstitution = AetherBlobSubstitution;
+  type MultipartPart = AetherMultipartPart;
   type SecretHeaderRef = AetherSecretHeaderRef;
   type SecureStorageSetOptions = AetherSecureStorageSetOptions;
   type SecureStorageAPI = AetherSecureStorageAPI;
@@ -510,6 +520,14 @@ declare global {
      * and forces `redirect: 'error'`).
      */
     secretHeaders?: AetherSecretHeaderRef[];
+    /** Set to `'blob'` to stream the response into `Aether.blobs` (trusted routes only). */
+    responseType?: 'text' | 'blob';
+    /** Stream a single host-owned blob as the raw request body. */
+    bodyBlobId?: string;
+    /** Stream a `multipart/form-data` request body mixing text fields and blobs. */
+    bodyMultipart?: AetherMultipartPart[];
+    /** Single-pass placeholder substitution into a string `body` template. */
+    bodyBlobSubstitutions?: Record<string, AetherBlobSubstitution>;
   }
 
   // --- Storage Globals (Auto-salvaged to Aether state/storage) ---

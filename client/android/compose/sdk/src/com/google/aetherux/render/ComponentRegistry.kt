@@ -811,6 +811,7 @@ object ComponentRegistry {
     viewportState: AetherHostState?,
     layoutCache: LayoutCache?,
     env: LeanRenderEnv? = null,
+    stateStore: StateStore? = null,
   ) {
     com.google.aetherux.render.RenderImageNode(
       node = node,
@@ -820,6 +821,7 @@ object ComponentRegistry {
       viewportState = viewportState,
       layoutCache = layoutCache,
       env = env,
+      stateStore = stateStore,
     )
   }
 

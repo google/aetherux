@@ -2088,8 +2088,8 @@ public func handleProtoCommand(
         let text = evalExpr(params.textExpr, params.text)
         let urlStr = evalExpr(params.urlExpr, params.url)
         let dialogTitle = evalExpr(params.dialogTitleExpr, params.dialogTitle)
-        if !params.files.isEmpty {
-          let specs = params.files.map { f in
+        if !params.files.isEmpty || !params.blobID.isEmpty {
+          var specs = params.files.map { f in
             ResolvedShareFileSpec(
               filename: evalExpr(f.filenameExpr, f.filename),
               mimeType: evalExpr(f.mimeTypeExpr, f.mimeType),
@@ -2097,6 +2097,12 @@ public func handleProtoCommand(
               dataString: f.dataExpr != nil ? evalExpr(f.dataExpr, "") : "",
               url: evalExpr(f.urlExpr, f.url)
             )
+          }
+          if !params.blobID.isEmpty {
+            specs.append(
+              ResolvedShareFileSpec(
+                filename: "", mimeType: "", dataBytes: Data(), dataString: "", url: "",
+                blobID: params.blobID))
           }
           dispatchShareFiles(
             title: title,

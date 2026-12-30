@@ -1462,6 +1462,54 @@ declare module 'aether' {
     remove(key: string): Promise<void>;
   }
 
+  /** Lightweight metadata (< 500 B) for a host-owned binary blob. */
+  export interface BlobHandle {
+    blobId: string;
+    mimeType: string;
+    byteLength: number;
+    name?: string;
+  }
+
+  /** One entry of `fetch(..., { bodyMultipart })`. */
+  export interface MultipartPart {
+    name: string;
+    value?: string;
+    blobId?: string;
+    filename?: string;
+  }
+
+  /** One placeholder mapping of `fetch(..., { bodyBlobSubstitutions })`. */
+  export interface BlobSubstitution {
+    blobId: string;
+    encoding: 'base64' | 'utf8';
+  }
+
+  /** Response returned by `fetch(..., { responseType: 'blob' })`. */
+  export interface BlobFetchResponse {
+    ok: boolean;
+    status: number;
+    headers: Headers;
+    blob: BlobHandle;
+  }
+
+  /**
+   * Session-scoped opaque binary blob handles (trusted, non-MCP-guest routes only).
+   * On Web, enable `"web": { "plugins": { "blobs": true } }`.
+   */
+  export interface BlobsAPI {
+    stat(blobId: string): Promise<BlobHandle | null>;
+    release(blobId: string): Promise<void>;
+    /** Returns `aether-blob://<blobId>` on native or a lazy `blob:` URL on Web. */
+    url(blobId: string): Promise<string | null>;
+    /** Host-side registration (Web host functions only; native uses `AetherBlobRegistry`). */
+    register?(
+      data: Blob | Uint8Array | ArrayBuffer,
+      options?: {mimeType?: string; name?: string},
+    ): Promise<BlobHandle>;
+    /** Host-side readback (Web host functions only; native uses `AetherBlobRegistry`). */
+    read?(blobId: string): Promise<Blob | null>;
+  }
+
   export interface ShareFile {
     filename: string;
     mimeType?: string;
@@ -1477,6 +1525,8 @@ declare module 'aether' {
     url?: string;
     dialogTitle?: string;
     files?: ShareFile[];
+    /** Share a host-owned blob from `Aether.blobs` (trusted routes only). */
+    blobId?: string;
   }
 
   export interface ShareAPI {
@@ -1777,6 +1827,8 @@ declare module 'aether' {
   export interface FilePickerOptions {
     mimeTypes?: string[];
     multiple?: boolean;
+    /** Return opaque `BlobHandle[]` instead of inline file URIs (trusted routes only). */
+    returnHandles?: boolean;
     [option: string]: unknown;
   }
 
@@ -1794,6 +1846,7 @@ declare module 'aether' {
 
   /** Cross-platform device APIs (trusted routes only; promise-based). */
   export interface DeviceAPI {
+    showFilePicker(options: FilePickerOptions & {returnHandles: true}): Promise<BlobHandle[]>;
     showFilePicker(options?: FilePickerOptions): Promise<FilePickerResult>;
   }
 
@@ -2041,6 +2094,11 @@ declare module 'aether' {
      * under `web.plugins`.
      */
     secureStorage?: SecureStorageAPI;
+    /**
+     * Session-scoped opaque binary blob handles (trusted, non-MCP-guest routes only).
+     * On Web, requires `"blobs": true` under `web.plugins`.
+     */
+    blobs?: BlobsAPI;
     /** Credential-provider auth commands (`STATE_SEMANTICS.md` §22). */
     auth: AuthAPI;
     /** Push notification commands (`STATE_SEMANTICS.md` §25). */
@@ -2300,6 +2358,7 @@ declare module 'aether' {
   export const haptics: HapticsAPI;
   export const clipboard: ClipboardAPI;
   export const secureStorage: SecureStorageAPI;
+  export const blobs: BlobsAPI;
   export const share: ShareAPI;
   export const dialog: DialogAPI;
   export const sys: SysInfo;
@@ -2444,6 +2503,7 @@ declare module 'aether' {
     haptics: typeof haptics;
     clipboard: typeof clipboard;
     secureStorage: typeof secureStorage;
+    blobs: typeof blobs;
     share: typeof share;
     dialog: typeof dialog;
     camera: typeof camera;

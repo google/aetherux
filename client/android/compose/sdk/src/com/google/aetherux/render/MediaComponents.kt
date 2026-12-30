@@ -619,7 +619,17 @@ internal fun RenderImageNode(
   viewportState: AetherHostState?,
   layoutCache: LayoutCache?,
   env: LeanRenderEnv? = null,
+  stateStore: StateStore? = null,
 ) {
+  val resolvedStateStore = stateStore ?: env?.stateStore
+  val blobOwner =
+    if (resolvedStateStore != null) {
+      BlobOwner(
+        isTrusted = viewportState?.isTrusted ?: false,
+        isMcpGuest = McpAppGuestRegistry.isGuest(resolvedStateStore),
+        sessionOrigin = viewportState?.sessionOrigin,
+      )
+    } else null
   // The app this node belongs to ([ImageCache.source]), for as long as it is composed.
   val imageScope = remember { LayoutCache.activeSession.scope }
   val lean = PerfFlags.leanComposeNode
@@ -678,7 +688,7 @@ internal fun RenderImageNode(
   if (!needsSlotWidth && !isZoomable && !hasPostProcess) {
     val fastUrl =
       if (srcsetAttr == null) rawUrl else resolveDensityVariant(rawUrl, srcsetAttr, density)
-    if (fastUrl.isNotEmpty()) {
+    if (fastUrl.isNotEmpty() && !fastUrl.startsWith(AetherBlobRegistry.URL_PREFIX)) {
       val cachedImageBitmap = bitmapCache.getImageBitmap(ImageCache.cacheKey(fastUrl, imageScope))
       if (cachedImageBitmap != null) {
         var fastModifier = layoutModifier
@@ -858,6 +868,8 @@ internal fun RenderImageNode(
         postProcessProps,
         fetchOptions,
         imageScope,
+        resolvedStateStore,
+        blobOwner,
       )
     if (loaded.skipped) return@LaunchedEffect
     if (loaded.failed && !errorPlaceholderVal.isNullOrEmpty() && errorPlaceholderVal != url) {
@@ -1032,6 +1044,7 @@ internal fun ComponentRegistry.registerMediaComponents() {
       viewportState = context.viewportState,
       layoutCache = context.layoutCache,
       env = env,
+      stateStore = context.stateStore,
     )
   }
 
@@ -2752,8 +2765,11 @@ internal suspend fun loadImageSource(
   postProcessProps: Map<String, String> = emptyMap(),
   fetchOptions: ImageFetchOptions = ImageFetchOptions.DEFAULT,
   scope: Long? = null,
+  stateStore: StateStore? = null,
+  blobOwner: BlobOwner? = null,
 ): LoadedImageSource {
-  val rawLoaded = loadRawImageSource(url, nodeId, androidCtx, layoutCache, fetchOptions, scope)
+  val rawLoaded =
+    loadRawImageSource(url, nodeId, androidCtx, layoutCache, fetchOptions, scope, stateStore, blobOwner)
   val rawBitmap = rawLoaded.bitmap ?: return rawLoaded
   val postProcessor = PlatformAdapterRegistry.imagePostProcessor ?: return rawLoaded
   if (postProcessProps.isEmpty()) return rawLoaded
@@ -2771,8 +2787,24 @@ private suspend fun loadRawImageSource(
   layoutCache: LayoutCache?,
   fetchOptions: ImageFetchOptions,
   scope: Long?,
+  stateStore: StateStore? = null,
+  blobOwner: BlobOwner? = null,
 ): LoadedImageSource {
   if (url.isEmpty()) return LoadedImageSource(failed = true)
+  if (url.startsWith(AetherBlobRegistry.URL_PREFIX)) {
+    val blobId =
+      AetherBlobRegistry.extractBlobIdFromUrl(url) ?: return LoadedImageSource(failed = true)
+    val store = stateStore ?: return LoadedImageSource(failed = true)
+    val owner = blobOwner ?: return LoadedImageSource(failed = true)
+    val bmp =
+      withContext(Dispatchers.IO) {
+        val handle = AetherBlobRegistry.stat(store, blobId, owner) ?: return@withContext null
+        if (!AetherBlobRegistry.isSafeImageMime(handle.mimeType)) return@withContext null
+        val bytes = AetherBlobRegistry.read(store, blobId, owner) ?: return@withContext null
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+      }
+    return if (bmp != null) LoadedImageSource(bitmap = bmp) else LoadedImageSource(failed = true)
+  }
   if (url.startsWith("data:image")) {
     val bmp = decodeDataUriBitmap(url)
     return if (bmp != null) LoadedImageSource(bitmap = bmp) else LoadedImageSource(failed = true)

@@ -95,6 +95,8 @@ internal class FlatImageLoader(
   private val scopeProvider: () -> CoroutineScope,
 ) : FlatImageSource {
   var layoutCache: LayoutCache? = null
+  var stateStore: StateStore? = null
+  var viewportState: AetherHostState? = null
   private var loaded: HashMap<String, FlatLoadedImage>? = null
   private var jobs: HashMap<String, Job>? = null
   /** The app this view belongs to ([ImageCache.source]). */
@@ -122,12 +124,24 @@ internal class FlatImageLoader(
     val loadedMap = loaded ?: HashMap<String, FlatLoadedImage>().also { loaded = it }
     val jobsMap = jobs ?: HashMap<String, Job>().also { jobs = it }
     if (loadedMap.containsKey(url) || jobsMap.containsKey(url)) return
-    bitmapCache[ImageCache.cacheKey(url, imageScope)]?.let {
-      loadedMap[url] = FlatLoadedImage(it, null)
-      return
+    if (!url.startsWith(AetherBlobRegistry.URL_PREFIX)) {
+      bitmapCache[ImageCache.cacheKey(url, imageScope)]?.let {
+        loadedMap[url] = FlatLoadedImage(it, null)
+        return
+      }
     }
     val ctx = host.context
     val cache = layoutCache
+    val store = stateStore
+    val vpState = viewportState
+    val owner =
+      if (store != null) {
+        BlobOwner(
+          isTrusted = vpState?.isTrusted ?: false,
+          isMcpGuest = McpAppGuestRegistry.isGuest(store),
+          sessionOrigin = vpState?.sessionOrigin,
+        )
+      } else null
     jobsMap[url] =
       scopeProvider().launch {
         val result =
@@ -138,6 +152,8 @@ internal class FlatImageLoader(
               androidCtx = ctx,
               layoutCache = cache,
               scope = imageScope,
+              stateStore = store,
+              blobOwner = owner,
             )
           } catch (_: Exception) {
             null
@@ -502,7 +518,13 @@ internal class FlatHostView(
     FlatSceneReplayer().apply { iconFontScale = context.resources.configuration.fontScale }
   private var _images: FlatImageLoader? = null
   internal val images: FlatImageLoader
-    get() = _images ?: FlatImageLoader(this) { scope ?: env.coroutineScope }.also { _images = it }
+    get() =
+      (_images
+          ?: FlatImageLoader(this) { scope ?: env.coroutineScope }.also { _images = it })
+        .also {
+          it.stateStore = env.stateStore
+          it.viewportState = env.viewportState
+        }
 
   private var a11y: FlatA11yHelper? = null
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop

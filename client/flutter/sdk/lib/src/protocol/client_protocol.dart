@@ -54,6 +54,7 @@ final class UpbBinaryCursor {
 
   int get offset => _offset;
   int get length => _bytes.length;
+  int get remaining => _bytes.length - _offset;
   bool get isAtEnd => _offset >= _bytes.length;
 
   void _require(int count) {
@@ -796,6 +797,7 @@ final class ShareCommandPayload extends ClientCommandPayload {
     this.urlExpr,
     this.filesStateKeyExpr,
     this.files = const <ShareFilePayload>[],
+    this.blobId = '',
   });
 
   final String title;
@@ -807,6 +809,7 @@ final class ShareCommandPayload extends ClientCommandPayload {
   final ClientExpr? urlExpr;
   final ClientExpr? filesStateKeyExpr;
   final List<ShareFilePayload> files;
+  final String blobId;
 
   /// Optional chooser dialog title (`ShareParams.dialog_title`).
   String get dialogTitle => filesStateKey;
@@ -1087,6 +1090,7 @@ ShareCommandPayload _readSharePayload(UpbBinaryCursor c) {
           fileCount,
           (_) => _readShareFilePayload(c),
         );
+  final blobId = c.readString();
   return ShareCommandPayload(
     title: title,
     text: text,
@@ -1097,6 +1101,7 @@ ShareCommandPayload _readSharePayload(UpbBinaryCursor c) {
     urlExpr: urlExpr,
     filesStateKeyExpr: dialogTitleExpr,
     files: files,
+    blobId: blobId,
   );
 }
 
@@ -1557,6 +1562,34 @@ final class ClientSecretHeaderRef {
   final String prefix;
 }
 
+/// One `HttpFetchRequest.body_multipart` part decoded from `cursor_codec`.
+final class ClientMultipartPart {
+  const ClientMultipartPart({
+    required this.name,
+    this.value = '',
+    this.blobId = '',
+    this.filename = '',
+  });
+
+  final String name;
+  final String value;
+  final String blobId;
+  final String filename;
+}
+
+/// One `HttpFetchRequest.body_blob_substitutions` entry decoded from `cursor_codec`.
+final class ClientBlobSubstitution {
+  const ClientBlobSubstitution({
+    required this.placeholder,
+    required this.blobId,
+    required this.encoding,
+  });
+
+  final String placeholder;
+  final String blobId;
+  final String encoding;
+}
+
 /// Decoded `PluginCall` from `cursor_codec::write_plugin_call`.
 final class ClientPluginCall {
   const ClientPluginCall({
@@ -1577,6 +1610,10 @@ final class ClientPluginCall {
     this.httpRequestId,
     this.httpCacheMode,
     this.httpSecretHeaders,
+    this.httpResponseType,
+    this.httpBodyBlobId,
+    this.httpBodyMultipart,
+    this.httpBodyBlobSubstitutions,
     this.clipboard,
     this.dialog,
     this.haptic,
@@ -1584,6 +1621,7 @@ final class ClientPluginCall {
     this.focus,
     this.filePickerMimeTypes,
     this.filePickerMultiple,
+    this.filePickerReturnHandles,
     this.nodeMethodTargetId,
     this.nodeMethodKind,
     this.scrollIntoView,
@@ -1604,6 +1642,7 @@ final class ClientPluginCall {
     this.secureStorageKey,
     this.secureStorageValue,
     this.secureStorageAllowedHosts,
+    this.blobId,
   });
 
   factory ClientPluginCall.read(UpbBinaryCursor c) {
@@ -1667,6 +1706,9 @@ final class ClientPluginCall {
         final requestId = c.readString();
         final cacheMode = c.readString();
         final secretCount = c.readInt32();
+        if (secretCount < 0 || secretCount > c.remaining ~/ 12) {
+          throw FormatException('Invalid secretHeaders count: $secretCount');
+        }
         final secretHeaders = <ClientSecretHeaderRef>[];
         for (var i = 0; i < secretCount; i++) {
           secretHeaders.add(
@@ -1674,6 +1716,39 @@ final class ClientPluginCall {
               headerName: c.readString(),
               secretKey: c.readString(),
               prefix: c.readString(),
+            ),
+          );
+        }
+        final responseType = c.readString();
+        final bodyBlobId = c.readString();
+        final multipartCount = c.readInt32();
+        if (multipartCount < 0 || multipartCount > c.remaining ~/ 16) {
+          throw FormatException('Invalid bodyMultipart count: $multipartCount');
+        }
+        final bodyMultipart = <ClientMultipartPart>[];
+        for (var i = 0; i < multipartCount; i++) {
+          bodyMultipart.add(
+            ClientMultipartPart(
+              name: c.readString(),
+              value: c.readString(),
+              blobId: c.readString(),
+              filename: c.readString(),
+            ),
+          );
+        }
+        final subCount = c.readInt32();
+        if (subCount < 0 || subCount > c.remaining ~/ 12) {
+          throw FormatException(
+            'Invalid bodyBlobSubstitutions count: $subCount',
+          );
+        }
+        final bodyBlobSubs = <ClientBlobSubstitution>[];
+        for (var i = 0; i < subCount; i++) {
+          bodyBlobSubs.add(
+            ClientBlobSubstitution(
+              placeholder: c.readString(),
+              blobId: c.readString(),
+              encoding: c.readString(),
             ),
           );
         }
@@ -1691,6 +1766,14 @@ final class ClientPluginCall {
           httpSecretHeaders: secretHeaders.isEmpty
               ? null
               : List<ClientSecretHeaderRef>.unmodifiable(secretHeaders),
+          httpResponseType: responseType,
+          httpBodyBlobId: bodyBlobId,
+          httpBodyMultipart: bodyMultipart.isEmpty
+              ? null
+              : List<ClientMultipartPart>.unmodifiable(bodyMultipart),
+          httpBodyBlobSubstitutions: bodyBlobSubs.isEmpty
+              ? null
+              : List<ClientBlobSubstitution>.unmodifiable(bodyBlobSubs),
         );
       case 13:
         return ClientPluginCall(
@@ -1728,6 +1811,7 @@ final class ClientPluginCall {
           requestTag: tag,
           filePickerMimeTypes: c.readStringList(),
           filePickerMultiple: c.readBool(),
+          filePickerReturnHandles: c.readBool(),
         );
       case 19:
         final targetId = c.readString();
@@ -1821,6 +1905,14 @@ final class ClientPluginCall {
           requestTag: tag,
           secureStorageKey: c.readString(),
         );
+      case 32:
+      case 33:
+      case 34:
+        return ClientPluginCall(
+          callbackId: callbackId,
+          requestTag: tag,
+          blobId: c.readString(),
+        );
       default:
         return ClientPluginCall(callbackId: callbackId, requestTag: tag);
     }
@@ -1843,6 +1935,10 @@ final class ClientPluginCall {
   final String? httpRequestId;
   final String? httpCacheMode;
   final List<ClientSecretHeaderRef>? httpSecretHeaders;
+  final String? httpResponseType;
+  final String? httpBodyBlobId;
+  final List<ClientMultipartPart>? httpBodyMultipart;
+  final List<ClientBlobSubstitution>? httpBodyBlobSubstitutions;
   final ClipboardCommandPayload? clipboard;
   final DialogCommandPayload? dialog;
   final HapticCommandPayload? haptic;
@@ -1850,6 +1946,7 @@ final class ClientPluginCall {
   final FocusNodeCommandPayload? focus;
   final List<String>? filePickerMimeTypes;
   final bool? filePickerMultiple;
+  final bool? filePickerReturnHandles;
   final String? nodeMethodTargetId;
   final int? nodeMethodKind;
   final ScrollIntoViewCommandPayload? scrollIntoView;
@@ -1870,6 +1967,7 @@ final class ClientPluginCall {
   final String? secureStorageKey;
   final String? secureStorageValue;
   final List<String>? secureStorageAllowedHosts;
+  final String? blobId;
 }
 
 /// Decoded `ScriptExecutionResponse` from `c_aether_aot_evaluate_script_sandboxed`

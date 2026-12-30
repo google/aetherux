@@ -87,6 +87,23 @@ struct ResolvedShareFileSpec: Sendable {
   let dataBytes: Data
   let dataString: String
   let url: String
+  let blobID: String
+
+  init(
+    filename: String,
+    mimeType: String,
+    dataBytes: Data,
+    dataString: String,
+    url: String,
+    blobID: String = ""
+  ) {
+    self.filename = filename
+    self.mimeType = mimeType
+    self.dataBytes = dataBytes
+    self.dataString = dataString
+    self.url = url
+    self.blobID = blobID
+  }
 }
 
 /// Sanitizes an author-provided filename to a safe basename without path traversal or unsafe
@@ -391,6 +408,46 @@ func dispatchShareFiles(
       if remaining <= 0 { break }
 
       let payload: (Data, String?)?
+      if !spec.blobID.isEmpty {
+        guard trust.isTrusted && !isMcpGuest else { continue }
+        let owner = BlobOwner(
+          isTrusted: trust.isTrusted, isMcpGuest: isMcpGuest, sessionOrigin: trust.sessionOrigin)
+        guard
+          let handle = AetherBlobRegistry.shared.stat(
+            store: stateStore, blobId: spec.blobID, owner: owner),
+          handle.byteLength <= Int64(remaining)
+        else { continue }
+        let mimeType =
+          spec.mimeType.isEmpty
+          ? (handle.mimeType.isEmpty ? "application/octet-stream" : handle.mimeType)
+          : spec.mimeType
+        let safeName = sanitizeShareFilename(
+          spec.filename.isEmpty ? handle.name : spec.filename, mimeType: mimeType, used: &usedNames)
+        if !createdDir {
+          try? fm.createDirectory(at: runDir, withIntermediateDirectories: true)
+          createdDir = true
+        }
+        let outURL = runDir.appendingPathComponent(safeName)
+        do {
+          if let srcURL = AetherBlobRegistry.shared.backingFileURL(
+            store: stateStore, blobId: spec.blobID, owner: owner)
+          {
+            try fm.copyItem(at: srcURL, to: outURL)
+          } else if let data = AetherBlobRegistry.shared.read(
+            store: stateStore, blobId: spec.blobID, owner: owner),
+            data.count <= remaining
+          {
+            try data.write(to: outURL, options: .atomic)
+          } else {
+            continue
+          }
+          totalBytes += Int(handle.byteLength)
+          items.append(outURL)
+        } catch {
+          try? fm.removeItem(at: outURL)
+        }
+        continue
+      }
       if !spec.dataBytes.isEmpty {
         payload = spec.dataBytes.count <= remaining ? (spec.dataBytes, nil) : nil
       } else if !spec.dataString.isEmpty {

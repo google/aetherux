@@ -298,6 +298,7 @@ pub fn write_share_params(buf: &mut Vec<u8>, p: lp::ShareParamsView<'_>) {
     for f in files.iter() {
         write_share_file(buf, f);
     }
+    write_str(buf, p.blob_id().as_bytes());
 }
 
 pub fn write_camera_params(buf: &mut Vec<u8>, p: lp::CameraParamsView<'_>) {
@@ -831,6 +832,23 @@ pub fn write_plugin_call(buf: &mut Vec<u8>, call: lp::PluginCallView<'_>) {
                 write_str(buf, sh.secret_key().as_bytes());
                 write_str(buf, sh.prefix().as_bytes());
             }
+            write_str(buf, hf.response_type().as_bytes());
+            write_str(buf, hf.body_blob_id().as_bytes());
+            let parts = hf.body_multipart();
+            write_i32(buf, parts.len() as i32);
+            for part in parts.iter() {
+                write_str(buf, part.name().as_bytes());
+                write_str(buf, part.value().as_bytes());
+                write_str(buf, part.blob_id().as_bytes());
+                write_str(buf, part.filename().as_bytes());
+            }
+            let subs = hf.body_blob_substitutions();
+            write_i32(buf, subs.len() as i32);
+            for sub in subs.iter() {
+                write_str(buf, sub.placeholder().as_bytes());
+                write_str(buf, sub.blob_id().as_bytes());
+                write_str(buf, sub.encoding().as_bytes());
+            }
         }
         RequestOneof::Clipboard(clip) => {
             write_byte(buf, 13);
@@ -860,6 +878,7 @@ pub fn write_plugin_call(buf: &mut Vec<u8>, call: lp::PluginCallView<'_>) {
                 write_str(buf, m.as_bytes());
             }
             write_bool(buf, fp.multiple());
+            write_bool(buf, fp.return_handles());
         }
         RequestOneof::NodeMethod(nm) => {
             write_byte(buf, 19);
@@ -938,6 +957,18 @@ pub fn write_plugin_call(buf: &mut Vec<u8>, call: lp::PluginCallView<'_>) {
         RequestOneof::SecureStorageRemove(sr) => {
             write_byte(buf, 31);
             write_str(buf, sr.key().as_bytes());
+        }
+        RequestOneof::BlobStat(bs) => {
+            write_byte(buf, 32);
+            write_str(buf, bs.blob_id().as_bytes());
+        }
+        RequestOneof::BlobRelease(br) => {
+            write_byte(buf, 33);
+            write_str(buf, br.blob_id().as_bytes());
+        }
+        RequestOneof::BlobUrl(bu) => {
+            write_byte(buf, 34);
+            write_str(buf, bu.blob_id().as_bytes());
         }
         _ => write_byte(buf, 0),
     }

@@ -336,6 +336,8 @@ fn build_in(
         && !opts.all_lazy_chunks
         && !plan.has("sandbox");
     flags.push(format!("--define:ALL_ROUTES_TRUSTED={all_trusted}"));
+    let has_blobs = plan.has("blobs");
+    flags.push(format!("--define:HAS_BLOBS={has_blobs}"));
 
     // The sandbox runner, when the app can load the sandbox.
     let mut runner_define = Vec::new();

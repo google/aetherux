@@ -628,6 +628,7 @@ public struct ClientShareParams: Hashable, Sendable {
   public var urlExpr: ClientExpr? = nil
   public var dialogTitleExpr: ClientExpr? = nil
   public var files: [ClientShareFile] = []
+  public var blobID: String = ""
   public init() {}
 }
 
@@ -1016,6 +1017,7 @@ extension ClientShareParams {
     urlExpr = c.optional { ClientExpr(cursor: &$0) }
     dialogTitleExpr = c.optional { ClientExpr(cursor: &$0) }
     files = c.list { ClientShareFile(cursor: &$0) }
+    blobID = c.str()
   }
 }
 
@@ -1573,6 +1575,19 @@ public struct ClientPluginCall: Hashable, Sendable {
     public var prefix: String = ""
     public init() {}
   }
+  public struct MultipartPart: Hashable, Sendable {
+    public var name: String = ""
+    public var value: String = ""
+    public var blobID: String = ""
+    public var filename: String = ""
+    public init() {}
+  }
+  public struct BlobSubstitution: Hashable, Sendable {
+    public var placeholder: String = ""
+    public var blobID: String = ""
+    public var encoding: String = ""
+    public init() {}
+  }
   public struct HttpFetchRequest: Hashable, Sendable {
     public var url: String = ""
     public var method: String = ""
@@ -1583,6 +1598,10 @@ public struct ClientPluginCall: Hashable, Sendable {
     public var requestID: String = ""
     public var cacheMode: String = ""
     public var secretHeaders: [SecretHeaderRef] = []
+    public var responseType: String = ""
+    public var bodyBlobID: String = ""
+    public var bodyMultipart: [MultipartPart] = []
+    public var bodyBlobSubstitutions: [BlobSubstitution] = []
     public init() {}
   }
   public struct SecureStorageSetRequest: Hashable, Sendable, CustomStringConvertible,
@@ -1605,6 +1624,18 @@ public struct ClientPluginCall: Hashable, Sendable {
     public var key: String = ""
     public init() {}
   }
+  public struct BlobStatRequest: Hashable, Sendable {
+    public var blobID: String = ""
+    public init() {}
+  }
+  public struct BlobReleaseRequest: Hashable, Sendable {
+    public var blobID: String = ""
+    public init() {}
+  }
+  public struct BlobUrlRequest: Hashable, Sendable {
+    public var blobID: String = ""
+    public init() {}
+  }
   public struct HttpAbortRequest: Hashable, Sendable {
     public var requestID: String = ""
     public init() {}
@@ -1612,6 +1643,7 @@ public struct ClientPluginCall: Hashable, Sendable {
   public struct FilePickerRequest: Hashable, Sendable {
     public var mimeTypes: [String] = []
     public var multiple: Bool = false
+    public var returnHandles: Bool = false
     public init() {}
   }
   public struct SseSubscribeRequest: Hashable, Sendable {
@@ -1691,6 +1723,9 @@ public struct ClientPluginCall: Hashable, Sendable {
     case secureStorageSet(SecureStorageSetRequest)
     case secureStorageHas(SecureStorageHasRequest)
     case secureStorageRemove(SecureStorageRemoveRequest)
+    case blobStat(BlobStatRequest)
+    case blobRelease(BlobReleaseRequest)
+    case blobUrl(BlobUrlRequest)
   }
 
   public var callbackID: String = ""
@@ -1748,6 +1783,23 @@ public struct ClientPluginCall: Hashable, Sendable {
         sh.prefix = $0.str()
         return sh
       }
+      r.responseType = c.str()
+      r.bodyBlobID = c.str()
+      r.bodyMultipart = c.list {
+        var mp = MultipartPart()
+        mp.name = $0.str()
+        mp.value = $0.str()
+        mp.blobID = $0.str()
+        mp.filename = $0.str()
+        return mp
+      }
+      r.bodyBlobSubstitutions = c.list {
+        var bs = BlobSubstitution()
+        bs.placeholder = $0.str()
+        bs.blobID = $0.str()
+        bs.encoding = $0.str()
+        return bs
+      }
       request = .httpFetch(r)
     case 13: request = .clipboard(ClientClipboardParams(cursor: &c))
     case 14: request = .dialog(ClientDialogParams(cursor: &c))
@@ -1758,6 +1810,7 @@ public struct ClientPluginCall: Hashable, Sendable {
       var r = FilePickerRequest()
       r.mimeTypes = c.list { $0.str() }
       r.multiple = c.bool()
+      r.returnHandles = c.bool()
       request = .filePicker(r)
     case 19:
       var r = NodeMethodRequest()
@@ -1822,6 +1875,18 @@ public struct ClientPluginCall: Hashable, Sendable {
       var r = SecureStorageRemoveRequest()
       r.key = c.str()
       request = .secureStorageRemove(r)
+    case 32:
+      var r = BlobStatRequest()
+      r.blobID = c.str()
+      request = .blobStat(r)
+    case 33:
+      var r = BlobReleaseRequest()
+      r.blobID = c.str()
+      request = .blobRelease(r)
+    case 34:
+      var r = BlobUrlRequest()
+      r.blobID = c.str()
+      request = .blobUrl(r)
     default: request = nil
     }
   }

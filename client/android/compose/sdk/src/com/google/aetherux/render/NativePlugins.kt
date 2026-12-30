@@ -541,6 +541,64 @@ private fun dispatchNativePluginCallWithDepth(
             !isGuest &&
             viewportState?.sessionOrigin == null &&
             (viewportState?.allowLoopbackHttp == true || RouteResolver.appPolicy.allowLoopbackHttp)
+        val blobOwner =
+          BlobOwner(
+            isTrusted = isTrusted,
+            isMcpGuest = isGuest,
+            sessionOrigin = viewportState?.sessionOrigin,
+          )
+        val responseType = req.responseType.trim().lowercase()
+        if (responseType !in setOf("", "text", "blob")) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "fetch: unsupported responseType '${req.responseType}'"),
+            scope,
+          )
+          return
+        }
+        val wantsBlobResponse = responseType == "blob"
+        val hasRawBody = req.body.isNotEmpty()
+        val hasBlobBody = req.bodyBlobId.isNotEmpty()
+        val hasMultipart = req.bodyMultipartList.isNotEmpty()
+        val hasSubs = req.bodyBlobSubstitutionsList.isNotEmpty()
+        if ((wantsBlobResponse || hasBlobBody || hasMultipart || hasSubs) && (!isTrusted || isGuest)) {
+          val msg = "SecurityError: blob fetch options are only allowed on trusted routes"
+          Log.w(msg)
+          resolvePluginOnJsThread(engine, pluginError(callbackId, msg), scope)
+          return
+        }
+        if (hasSubs && !hasRawBody) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "fetch: bodyBlobSubstitutions requires a non-empty body template"),
+            scope,
+          )
+          return
+        }
+        val bodyModeCount =
+          (if (hasRawBody || hasSubs) 1 else 0) +
+            (if (hasBlobBody) 1 else 0) +
+            (if (hasMultipart) 1 else 0)
+        if (bodyModeCount > 1) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(
+              callbackId,
+              "fetch: body, bodyBlobId, bodyMultipart, and bodyBlobSubstitutions are mutually exclusive (except body with bodyBlobSubstitutions)",
+            ),
+            scope,
+          )
+          return
+        }
+        val initialMethodUpper = req.method.ifEmpty { "GET" }.uppercase()
+        if ((hasBlobBody || hasMultipart || hasSubs) && initialMethodUpper in setOf("GET", "HEAD")) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "fetch: GET/HEAD requests may not include a blob body"),
+            scope,
+          )
+          return
+        }
         val secretNamespace =
           if (req.secretHeadersList.isNotEmpty()) {
             SecureStorageRegistry.namespace(context, viewportState?.sessionOrigin)
@@ -550,9 +608,20 @@ private fun dispatchNativePluginCallWithDepth(
         val effectiveTimeout =
           if (req.timeoutMs > 0) req.timeoutMs.coerceAtMost(MAX_FETCH_TIMEOUT_MS)
           else DEFAULT_FETCH_TIMEOUT_MS
-        val effectiveMaxBytes =
-          if (req.maxBytes > 0) req.maxBytes.coerceAtMost(MAX_HOST_INVOKE_VALUE_BYTES)
-          else MAX_HOST_INVOKE_VALUE_BYTES
+        val effectiveMaxBytesLong: Long =
+          if (wantsBlobResponse) {
+            val reqCap =
+              if (req.maxBytes > 0) {
+                req.maxBytes.toLong().coerceAtMost(AetherBlobRegistry.DEFAULT_MAX_STORE_BYTES)
+              } else {
+                AetherBlobRegistry.DEFAULT_FETCH_MAX_BYTES
+              }
+            reqCap.coerceAtMost(AetherBlobRegistry.remainingBytes(stateStore))
+          } else {
+            (if (req.maxBytes > 0) req.maxBytes.coerceAtMost(MAX_HOST_INVOKE_VALUE_BYTES)
+            else MAX_HOST_INVOKE_VALUE_BYTES).toLong()
+          }
+        val effectiveMaxBytes = effectiveMaxBytesLong.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val reqId = req.requestId.ifEmpty { callbackId }
         val cacheMode = req.cacheMode.trim().lowercase()
         val active = ActiveFetch()
@@ -569,6 +638,15 @@ private fun dispatchNativePluginCallWithDepth(
               var currentUrl = resolvedUrl
               var currentMethod = req.method.ifEmpty { "GET" }.uppercase()
               var currentBody = req.body
+              var activeBlobBodyId = req.bodyBlobId
+              var activeBlobBodyLen = 0L
+              var activeMultipart = req.bodyMultipartList
+              var multipartBoundary = ""
+              var multipartTotalLen = 0L
+              val multipartPartHeaders = ArrayList<ByteArray>()
+              val multipartPartBlobIds = ArrayList<String?>()
+              val multipartPartInline = ArrayList<ByteArray?>()
+              var activePlannedSubs: AetherBlobRegistry.PlannedSubstitution? = null
               var sawHttps = initialScheme == "https"
               val currentHeaders = LinkedHashMap<String, String>()
               for ((k, v) in req.headersMap) {
@@ -720,6 +798,134 @@ private fun dispatchNativePluginCallWithDepth(
                   injectedSecretHeaders[lower] = allowedSet
                 }
               }
+              if (hasBlobBody) {
+                if (!AetherBlobRegistry.isValidBlobId(activeBlobBodyId)) {
+                  resolvePluginOnJsThread(
+                    engine,
+                    pluginError(callbackId, "fetch: bodyBlobId is invalid"),
+                    scope,
+                  )
+                  return@launch
+                }
+                val handle = AetherBlobRegistry.stat(stateStore, activeBlobBodyId, blobOwner)
+                if (handle == null) {
+                  resolvePluginOnJsThread(
+                    engine,
+                    pluginError(callbackId, "fetch: blob '$activeBlobBodyId' was not found"),
+                    scope,
+                  )
+                  return@launch
+                }
+                activeBlobBodyLen = handle.byteLength
+                if (currentHeaders.keys.none { it.trim().equals("content-type", ignoreCase = true) }) {
+                  currentHeaders["Content-Type"] = handle.mimeType
+                }
+              } else if (hasMultipart) {
+                if (activeMultipart.size > AetherBlobRegistry.MAX_MULTIPART_PARTS) {
+                  resolvePluginOnJsThread(
+                    engine,
+                    pluginError(
+                      callbackId,
+                      "fetch: bodyMultipart exceeds maximum of ${AetherBlobRegistry.MAX_MULTIPART_PARTS} parts",
+                    ),
+                    scope,
+                  )
+                  return@launch
+                }
+                multipartBoundary = AetherBlobRegistry.generateMultipartBoundary()
+                val crlf = "\r\n".toByteArray(Charsets.UTF_8)
+                var total = 0L
+                for (part in activeMultipart) {
+                  if (!AetherBlobRegistry.isValidMultipartName(part.name)) {
+                    resolvePluginOnJsThread(
+                      engine,
+                      pluginError(callbackId, "fetch: bodyMultipart part name is invalid"),
+                      scope,
+                    )
+                    return@launch
+                  }
+                  if (part.blobId.isNotEmpty() && part.value.isNotEmpty()) {
+                    resolvePluginOnJsThread(
+                      engine,
+                      pluginError(
+                        callbackId,
+                        "fetch: bodyMultipart part cannot specify both value and blobId",
+                      ),
+                      scope,
+                    )
+                    return@launch
+                  }
+                  if (part.blobId.isNotEmpty()) {
+                    val h = AetherBlobRegistry.stat(stateStore, part.blobId, blobOwner)
+                    if (h == null) {
+                      resolvePluginOnJsThread(
+                        engine,
+                        pluginError(callbackId, "fetch: blob '${part.blobId}' was not found"),
+                        scope,
+                      )
+                      return@launch
+                    }
+                    val fn =
+                      AetherBlobRegistry.sanitizeName(part.filename.ifEmpty { h.name })
+                        .ifEmpty { "blob" }
+                    val hdr =
+                      "--$multipartBoundary\r\nContent-Disposition: form-data; name=\"${part.name}\"; filename=\"$fn\"\r\nContent-Type: ${h.mimeType}\r\n\r\n"
+                        .toByteArray(Charsets.UTF_8)
+                    multipartPartHeaders.add(hdr)
+                    multipartPartBlobIds.add(part.blobId)
+                    multipartPartInline.add(null)
+                    total += hdr.size.toLong() + h.byteLength + crlf.size.toLong()
+                  } else {
+                    val hdr =
+                      "--$multipartBoundary\r\nContent-Disposition: form-data; name=\"${part.name}\"\r\n\r\n"
+                        .toByteArray(Charsets.UTF_8)
+                    val vBytes = part.value.toByteArray(Charsets.UTF_8)
+                    multipartPartHeaders.add(hdr)
+                    multipartPartBlobIds.add(null)
+                    multipartPartInline.add(vBytes)
+                    total += hdr.size.toLong() + vBytes.size.toLong() + crlf.size.toLong()
+                  }
+                  if (total > AetherBlobRegistry.MAX_EXPANDED_BODY_BYTES) {
+                    resolvePluginOnJsThread(
+                      engine,
+                      pluginError(
+                        callbackId,
+                        "fetch: multipart body exceeds maximum of ${AetherBlobRegistry.MAX_EXPANDED_BODY_BYTES} bytes",
+                      ),
+                      scope,
+                    )
+                    return@launch
+                  }
+                }
+                val closing = "--$multipartBoundary--\r\n".toByteArray(Charsets.UTF_8)
+                total += closing.size.toLong()
+                multipartTotalLen = total
+                currentHeaders.keys.removeAll { it.trim().equals("content-type", ignoreCase = true) }
+                currentHeaders["Content-Type"] = "multipart/form-data; boundary=$multipartBoundary"
+              } else if (hasSubs) {
+                try {
+                  activePlannedSubs =
+                    AetherBlobRegistry.planSubstitutions(
+                      currentBody.toByteArray(Charsets.UTF_8),
+                      req.bodyBlobSubstitutionsList,
+                      stateStore,
+                      blobOwner,
+                    )
+                } catch (e: Exception) {
+                  resolvePluginOnJsThread(
+                    engine,
+                    pluginError(
+                      callbackId,
+                      SecureStorageRegistry.redactSecrets(
+                        e.message ?: "fetch: invalid bodyBlobSubstitutions",
+                        injectedSecretValues,
+                      ),
+                    ),
+                    scope,
+                  )
+                  return@launch
+                }
+              }
               for (hop in 0..MAX_FETCH_REDIRECTS) {
                 if (active.aborted) return@launch
                 val remMs =
@@ -767,7 +973,72 @@ private fun dispatchNativePluginCallWithDepth(
                   conn.useCaches = false
                   if (!hasCacheControl) conn.setRequestProperty("Cache-Control", cacheMode)
                 }
+                val hasActiveBlobBody =
+                  activeBlobBodyId.isNotEmpty() ||
+                    activeMultipart.isNotEmpty() ||
+                    activePlannedSubs != null
                 if (
+                  hasActiveBlobBody &&
+                    currentMethod in setOf("POST", "PUT", "PATCH", "DELETE")
+                ) {
+                  conn.doOutput = true
+                  val exactLen =
+                    when {
+                      activeBlobBodyId.isNotEmpty() -> activeBlobBodyLen
+                      activeMultipart.isNotEmpty() -> multipartTotalLen
+                      else -> activePlannedSubs!!.totalBytes
+                    }
+                  if (exactLen > 0L) {
+                    conn.setFixedLengthStreamingMode(exactLen)
+                  }
+                  conn.outputStream.use { os ->
+                    when {
+                      activeBlobBodyId.isNotEmpty() -> {
+                        val opened =
+                          AetherBlobRegistry.openInputStream(stateStore, activeBlobBodyId, blobOwner)
+                            ?: throw java.io.IOException("fetch: blob '$activeBlobBodyId' was not found")
+                        opened.second.use { it.copyTo(os, 16 * 1024) }
+                      }
+                      activeMultipart.isNotEmpty() -> {
+                        val crlf = "\r\n".toByteArray(Charsets.UTF_8)
+                        for (i in multipartPartHeaders.indices) {
+                          os.write(multipartPartHeaders[i])
+                          val bid = multipartPartBlobIds[i]
+                          if (bid != null) {
+                            val opened =
+                              AetherBlobRegistry.openInputStream(stateStore, bid, blobOwner)
+                                ?: throw java.io.IOException("fetch: blob '$bid' was not found")
+                            opened.second.use { it.copyTo(os, 16 * 1024) }
+                          } else {
+                            os.write(multipartPartInline[i]!!)
+                          }
+                          os.write(crlf)
+                        }
+                        os.write("--$multipartBoundary--\r\n".toByteArray(Charsets.UTF_8))
+                      }
+                      else -> {
+                        for (seg in activePlannedSubs!!.segments) {
+                          when (seg) {
+                            is AetherBlobRegistry.BodySegment.Literal ->
+                              os.write(seg.bytes, seg.offset, seg.length)
+                            is AetherBlobRegistry.BodySegment.Blob -> {
+                              val opened =
+                                AetherBlobRegistry.openInputStream(stateStore, seg.blobId, blobOwner)
+                                  ?: throw java.io.IOException("fetch: blob '${seg.blobId}' was not found")
+                              opened.second.use { input ->
+                                if (seg.base64) {
+                                  AetherBlobRegistry.writeBase64Stream(input, os)
+                                } else {
+                                  input.copyTo(os, 16 * 1024)
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                } else if (
                   currentBody.isNotEmpty() &&
                     currentMethod in setOf("POST", "PUT", "PATCH", "DELETE")
                 ) {
@@ -798,6 +1069,27 @@ private fun dispatchNativePluginCallWithDepth(
                           isGuest = false,
                         )
                       if (hopDenial == null) {
+                        if (
+                          responseCode in setOf(307, 308) &&
+                            (activeBlobBodyId.isNotEmpty() ||
+                              activeMultipart.isNotEmpty() ||
+                              activePlannedSubs != null) &&
+                            !sameHttpOrigin(parsedCurrent, parsedNext)
+                        ) {
+                          conn.disconnect()
+                          active.conn = null
+                          if (!active.aborted) {
+                            resolvePluginOnJsThread(
+                              engine,
+                              pluginError(
+                                callbackId,
+                                "SecurityError: cross-origin redirect with blob body is not allowed",
+                              ),
+                              scope,
+                            )
+                          }
+                          return@launch
+                        }
                         conn.disconnect()
                         active.conn = null
                         if (!sameHttpOrigin(parsedCurrent, parsedNext)) {
@@ -830,14 +1122,17 @@ private fun dispatchNativePluginCallWithDepth(
                         }
                         if (parsedNext.protocol.equals("https", ignoreCase = true)) sawHttps = true
                         currentUrl = nextUrl
-                        if (
-                          responseCode in setOf(301, 302, 303) &&
-                            currentMethod !in setOf("GET", "HEAD")
-                        ) {
-                          currentMethod = "GET"
+                        if (responseCode in setOf(301, 302, 303)) {
+                          if (currentMethod !in setOf("GET", "HEAD")) {
+                            currentMethod = "GET"
+                          }
                           currentBody = ""
+                          activeBlobBodyId = ""
+                          activeMultipart = emptyList()
+                          activePlannedSubs = null
                           currentHeaders.keys.removeAll {
-                            it.trim().lowercase() in redirectGetStrippedBodyHeaders
+                            val l = it.trim().lowercase()
+                            l in redirectGetStrippedBodyHeaders || l == "content-length"
                           }
                         }
                         continue
@@ -905,6 +1200,60 @@ private fun dispatchNativePluginCallWithDepth(
                   } catch (_: Exception) {
                     conn.errorStream
                   }
+                if (wantsBlobResponse) {
+                  val mime = responseHeaders["content-type"] ?: "application/octet-stream"
+                  val handle =
+                    try {
+                      val input = stream ?: java.io.ByteArrayInputStream(ByteArray(0))
+                      input.use {
+                        AetherBlobRegistry.registerStream(
+                          store = stateStore,
+                          input = it,
+                          maxBytes = effectiveMaxBytesLong,
+                          mimeType = mime,
+                          context = context,
+                          owner = blobOwner,
+                          onChunkCheck = {
+                            if (active.aborted) throw kotlinx.coroutines.CancellationException()
+                            if (active.timedOut || remainingTimeoutMs() == null) {
+                              throw java.net.SocketTimeoutException("The operation timed out.")
+                            }
+                          },
+                        )
+                      }
+                    } catch (e: BlobBudgetExceededException) {
+                      conn.disconnect()
+                      if (!active.aborted && !active.timedOut) {
+                        resolvePluginOnJsThread(
+                          engine,
+                          pluginError(callbackId, e.message ?: "Response exceeds maxBytes"),
+                          scope,
+                        )
+                      } else if (active.timedOut && !active.aborted) {
+                        throw java.net.SocketTimeoutException("The operation timed out.")
+                      }
+                      return@launch
+                    }
+                  if (active.timedOut && !active.aborted) {
+                    AetherBlobRegistry.release(stateStore, handle.blobId, blobOwner)
+                    throw java.net.SocketTimeoutException("The operation timed out.")
+                  }
+                  if (active.aborted) {
+                    AetherBlobRegistry.release(stateStore, handle.blobId, blobOwner)
+                    return@launch
+                  }
+                  resolvePluginOnJsThread(
+                    engine,
+                    ClientPluginResult.http(
+                      callbackId,
+                      responseCode,
+                      AetherBlobRegistry.handleToJson(handle),
+                      responseHeaders,
+                    ),
+                    scope,
+                  )
+                  return@launch
+                }
                 val responseBytes =
                   if (stream == null) {
                     ByteArray(0)
@@ -1408,6 +1757,77 @@ private fun dispatchNativePluginCallWithDepth(
           }
         }
       }
+      ClientPluginCall.RequestCase.BLOB_STAT -> {
+        val isGuest = McpAppGuestRegistry.isGuest(stateStore)
+        if (!isTrusted || isGuest) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "SecurityError: Aether.blobs is only available on trusted routes"),
+            scope,
+          )
+          return
+        }
+        val blobId = call.blobStat.blobId
+        if (!AetherBlobRegistry.isValidBlobId(blobId)) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "Aether.blobs.stat: blobId is invalid"),
+            scope,
+          )
+          return
+        }
+        val owner = BlobOwner(true, false, viewportState?.sessionOrigin)
+        val handle = AetherBlobRegistry.stat(stateStore, blobId, owner)
+        val body = if (handle != null) AetherBlobRegistry.handleToJson(handle) else "null"
+        resolvePluginOnJsThread(engine, ClientPluginResult.http(callbackId, 200, body), scope)
+      }
+      ClientPluginCall.RequestCase.BLOB_RELEASE -> {
+        val isGuest = McpAppGuestRegistry.isGuest(stateStore)
+        if (!isTrusted || isGuest) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "SecurityError: Aether.blobs is only available on trusted routes"),
+            scope,
+          )
+          return
+        }
+        val blobId = call.blobRelease.blobId
+        if (!AetherBlobRegistry.isValidBlobId(blobId)) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "Aether.blobs.release: blobId is invalid"),
+            scope,
+          )
+          return
+        }
+        val owner = BlobOwner(true, false, viewportState?.sessionOrigin)
+        AetherBlobRegistry.release(stateStore, blobId, owner)
+        resolvePluginOnJsThread(engine, ClientPluginResult.http(callbackId, 200, ""), scope)
+      }
+      ClientPluginCall.RequestCase.BLOB_URL -> {
+        val isGuest = McpAppGuestRegistry.isGuest(stateStore)
+        if (!isTrusted || isGuest) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "SecurityError: Aether.blobs is only available on trusted routes"),
+            scope,
+          )
+          return
+        }
+        val blobId = call.blobUrl.blobId
+        if (!AetherBlobRegistry.isValidBlobId(blobId)) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "Aether.blobs.url: blobId is invalid"),
+            scope,
+          )
+          return
+        }
+        val owner = BlobOwner(true, false, viewportState?.sessionOrigin)
+        val handle = AetherBlobRegistry.stat(stateStore, blobId, owner)
+        val body = if (handle != null) "${AetherBlobRegistry.URL_PREFIX}${handle.blobId}" else ""
+        resolvePluginOnJsThread(engine, ClientPluginResult.http(callbackId, 200, body), scope)
+      }
       ClientPluginCall.RequestCase.HOST_INVOKE -> {
         val req = call.hostInvoke
         val functionId = req.functionId
@@ -1542,6 +1962,12 @@ private fun dispatchNativePluginCallWithDepth(
           resolvePluginOnJsThread(engine, pluginError(callbackId, message), scope)
           return
         }
+        if (call.share.blobId.isNotEmpty() && (!isTrusted || McpAppGuestRegistry.isGuest(stateStore))) {
+          val message = "SecurityError: sharing blobs is only available on trusted routes"
+          Log.w(message)
+          resolvePluginOnJsThread(engine, pluginError(callbackId, message), scope)
+          return
+        }
         val shareParams =
           if (call.share.dialogTitle.isEmpty()) {
             call.share.copy(dialogTitle = "Share")
@@ -1600,12 +2026,76 @@ private fun dispatchNativePluginCallWithDepth(
               stateStore.setState("sys.device.file_picker.name", it.name)
             }
             onStateChanged?.invoke()
-            val pickedFiles = files.map { ClientPickedFile(uri = it.uri, name = it.name) }
-            resolvePluginOnJsThread(
-              engine,
-              ClientPluginResult.files(callbackId, pickedFiles),
-              scope,
-            )
+            val wantsHandles = call.filePicker.returnHandles
+            if (wantsHandles) {
+              if (files.isEmpty()) {
+                resolvePluginOnJsThread(engine, ClientPluginResult.http(callbackId, 200, "[]"), scope)
+              } else {
+                val owner = BlobOwner(true, false, viewportState?.sessionOrigin)
+                scope.launch(Dispatchers.IO) {
+                  val created = ArrayList<BlobHandle>(files.size)
+                  try {
+                    for (f in files) {
+                      val uri = android.net.Uri.parse(f.uri)
+                      val inputStream: java.io.InputStream =
+                        when (uri.scheme?.lowercase()) {
+                          "content" ->
+                            context?.contentResolver?.openInputStream(uri)
+                              ?: throw java.io.IOException("Unable to open picked file")
+                          "file" -> {
+                            val path = uri.path ?: throw java.io.IOException("Invalid file URI")
+                            java.io.FileInputStream(java.io.File(path))
+                          }
+                          else -> throw java.io.IOException("Unsupported picked file URI scheme")
+                        }
+                      val mime =
+                        (if (uri.scheme.equals("content", ignoreCase = true)) {
+                          context?.contentResolver?.getType(uri)
+                        } else null)
+                          ?: AetherBlobRegistry.guessMimeFromName(f.name)
+                      val rem = AetherBlobRegistry.remainingBytes(stateStore)
+                      val h =
+                        inputStream.use { input ->
+                          AetherBlobRegistry.registerStream(
+                            store = stateStore,
+                            input = input,
+                            maxBytes = rem,
+                            mimeType = mime,
+                            name = f.name,
+                            context = context,
+                            owner = owner,
+                            limitLabel = "session budget",
+                          )
+                        }
+                      created.add(h)
+                    }
+                    resolvePluginOnJsThread(
+                      engine,
+                      ClientPluginResult.http(
+                        callbackId,
+                        200,
+                        AetherBlobRegistry.handlesToJson(created),
+                      ),
+                      scope,
+                    )
+                  } catch (e: Exception) {
+                    for (h in created) AetherBlobRegistry.release(stateStore, h.blobId, owner)
+                    resolvePluginOnJsThread(
+                      engine,
+                      pluginError(callbackId, e.message ?: "Failed to read picked file"),
+                      scope,
+                    )
+                  }
+                }
+              }
+            } else {
+              val pickedFiles = files.map { ClientPickedFile(uri = it.uri, name = it.name) }
+              resolvePluginOnJsThread(
+                engine,
+                ClientPluginResult.files(callbackId, pickedFiles),
+                scope,
+              )
+            }
           }
         }
       }

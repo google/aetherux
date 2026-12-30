@@ -2272,7 +2272,12 @@ extension ComponentRegistry {
               crossOriginMode: upbNode.crossOriginMode(vp: vp),
               referrerPolicy: upbNode.referrerPolicy(vp: vp),
               trust: context.resolvedTrust
-            )
+            ),
+            stateStore: context.stateStore,
+            blobOwner: BlobOwner(
+              isTrusted: context.resolvedTrust.isTrusted,
+              isMcpGuest: McpAppGuestRegistry.shared.isGuest(context.stateStore),
+              sessionOrigin: context.resolvedTrust.sessionOrigin)
           )
         )
       }

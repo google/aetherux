@@ -1965,6 +1965,8 @@ message ShareParams {
   google.api.expr.v1alpha1.Expr url_expr = 7;
   google.api.expr.v1alpha1.Expr dialog_title_expr = 8;
   repeated ShareFile files = 9;
+  // Optional opaque BlobHandle ID (`blob_<uuid>`) owned by the calling StateStore (trusted routes only).
+  string blob_id = 10;
 }
 
 message CameraParams {
@@ -3660,6 +3662,26 @@ message SecretHeaderRef {
   string prefix = 3;
 }
 
+message MultipartPart {
+  // Form field name (1..256 printable ASCII bytes, excluding CR/LF/NUL/quotes/backslash).
+  string name = 1;
+  // Inline UTF-8 text value (mutually exclusive with blob_id).
+  string value = 2;
+  // Opaque BlobHandle ID (`blob_<uuid>`) owned by the calling StateStore.
+  string blob_id = 3;
+  // Optional sanitized filename for a blob part (<= 255 bytes).
+  string filename = 4;
+}
+
+message BlobSubstitution {
+  // Placeholder token inside HttpFetchRequest.body (1..128 printable ASCII bytes).
+  string placeholder = 1;
+  // Opaque BlobHandle ID (`blob_<uuid>`) owned by the calling StateStore.
+  string blob_id = 2;
+  // Encoding: "base64" or "utf8".
+  string encoding = 3;
+}
+
 message HttpFetchRequest {
   string url = 1;
   string method = 2;
@@ -3667,7 +3689,7 @@ message HttpFetchRequest {
   string body = 4;
   // Per-request timeout in milliseconds (0 = platform default; clamped to 300_000).
   uint32 timeout_ms = 5;
-  // Maximum response body bytes (0 = default cap; bounded by 256 KiB for script text bodies).
+  // Maximum response body bytes (0 = default cap; 256 KiB for text, up to 128 MiB for blob).
   uint32 max_bytes = 6;
   // Optional caller-assigned identifier (<= 128 UTF-8 bytes) used by HttpAbortRequest.
   string request_id = 7;
@@ -3675,6 +3697,15 @@ message HttpFetchRequest {
   string cache_mode = 8;
   // Host-injected secret headers (trusted, non-MCP-guest routes only; <= 16 entries).
   repeated SecretHeaderRef secret_headers = 9;
+  // Optional response type: "" | "text" | "blob". When "blob", streams response into BlobRegistry
+  // and returns BlobHandle metadata JSON in HttpFetchResponse.body.
+  string response_type = 10;
+  // Optional opaque BlobHandle ID sent as the raw request body.
+  string body_blob_id = 11;
+  // Optional multipart/form-data parts (<= 64). Mutually exclusive with body/body_blob_id/body_blob_substitutions.
+  repeated MultipartPart body_multipart = 12;
+  // Optional single-pass substitutions spliced into `body` template string (<= 16 entries, <= 64 occurrences).
+  repeated BlobSubstitution body_blob_substitutions = 13;
 }
 
 message HttpAbortRequest {
@@ -3684,6 +3715,8 @@ message HttpAbortRequest {
 message FilePickerRequest {
   repeated string mime_types = 1;
   bool multiple = 2;
+  // When true, register picked files in BlobRegistry and return BlobHandle[] JSON (trusted routes only).
+  bool return_handles = 3;
 }
 
 message SseSubscribeRequest {
@@ -3716,6 +3749,18 @@ message SecureStorageHasRequest {
 
 message SecureStorageRemoveRequest {
   string key = 1;
+}
+
+message BlobStatRequest {
+  string blob_id = 1;
+}
+
+message BlobReleaseRequest {
+  string blob_id = 1;
+}
+
+message BlobUrlRequest {
+  string blob_id = 1;
 }
 
 message NodeMethodRequest {
@@ -3765,6 +3810,9 @@ message PluginCall {
     SecureStorageSetRequest secure_storage_set = 37;
     SecureStorageHasRequest secure_storage_has = 38;
     SecureStorageRemoveRequest secure_storage_remove = 39;
+    BlobStatRequest blob_stat = 40;
+    BlobReleaseRequest blob_release = 41;
+    BlobUrlRequest blob_url = 42;
   }
 }
 

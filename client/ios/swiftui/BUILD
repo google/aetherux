@@ -105,6 +105,7 @@ swift_library(
         "sdk/AetherBundleRunner.swift",
         "sdk/AetherHost.swift",
         "sdk/Auth.swift",
+        "sdk/BlobRegistry.swift",
         "sdk/BoxModelModifiers.swift",
         "sdk/CachedImage.swift",
         "sdk/Canvas2D.swift",

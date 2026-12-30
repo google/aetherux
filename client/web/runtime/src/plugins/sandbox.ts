@@ -499,6 +499,12 @@ export class IframeSandbox {
             }
           } else if (p && typeof p === 'object') {
             if (isRuntimeRouteTrusted()) break;
+            const rawShareBlobId = hasOwn.call(p, 'blobId')
+              ? (p as Record<string, unknown>).blobId
+              : undefined;
+            if (rawShareBlobId !== undefined && rawShareBlobId !== null && rawShareBlobId !== '') {
+              break;
+            }
             const sys = win?.[AE.ID_SYSTEM] as
               | {allowed_rpc?: string[]}
               | undefined;
@@ -656,6 +662,36 @@ export class IframeSandbox {
               rpcId,
               success: false,
               error: 'SecurityError: secretHeaders are only allowed on trusted routes',
+            });
+            break;
+          }
+          const getOwnProp = (obj: unknown, key: string): unknown =>
+            obj && typeof obj === 'object' && hasOwn.call(obj, key)
+              ? (obj as Record<string, unknown>)[key]
+              : undefined;
+          const isNonEmptyBlobField = (v: unknown): boolean =>
+            v !== undefined &&
+            v !== null &&
+            v !== '' &&
+            !(Array.isArray(v) && v.length === 0) &&
+            !(typeof v === 'object' && !Array.isArray(v) && Object.keys(v as object).length === 0);
+          const isBlobRespType = (v: unknown): boolean =>
+            typeof v === 'string' && v.trim().toLowerCase() === 'blob';
+          if (
+            isBlobRespType(getOwnProp(p, 'responseType')) ||
+            isBlobRespType(getOwnProp(opts, 'responseType')) ||
+            isNonEmptyBlobField(getOwnProp(p, 'bodyBlobId')) ||
+            isNonEmptyBlobField(getOwnProp(opts, 'bodyBlobId')) ||
+            isNonEmptyBlobField(getOwnProp(p, 'bodyMultipart')) ||
+            isNonEmptyBlobField(getOwnProp(opts, 'bodyMultipart')) ||
+            isNonEmptyBlobField(getOwnProp(p, 'bodyBlobSubstitutions')) ||
+            isNonEmptyBlobField(getOwnProp(opts, 'bodyBlobSubstitutions'))
+          ) {
+            postToGuest({
+              type: AE.IPC_FETCH_RESPONSE,
+              rpcId,
+              success: false,
+              error: 'SecurityError: blob fetch options are only available on trusted routes',
             });
             break;
           }

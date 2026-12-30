@@ -23,6 +23,7 @@ import 'package:flutter/widgets.dart';
 
 import '../ffi/upb_node.g.dart';
 import '../ffi/upb_tree.dart';
+import 'blob_registry.dart';
 import 'runtime_controller.dart';
 
 /// Parsed candidate from an HTML `srcset` attribute.
@@ -698,8 +699,67 @@ final class _RichImageViewState extends State<RichImageView> {
   void _startFetchIfNeeded() {
     final url = widget.resolvedUrl;
     final isGuest = widget.controller.isMcpAppGuest;
-    if (url.isEmpty ||
-        widget.lookupPredecoded(url) != null ||
+    if (url.isEmpty) {
+      return;
+    }
+    if (url.startsWith(AetherBlobRegistry.urlPrefix)) {
+      if (_loadedForKey == url) {
+        return;
+      }
+      _loadedForKey = url;
+      _loadFailed = false;
+      final blobId = AetherBlobRegistry.extractBlobIdFromUrl(url);
+      final store = widget.controller.stateStore;
+      if (blobId == null || !store.isRouteTrusted || isGuest) {
+        if (mounted) {
+          setState(() => _loadFailed = true);
+        } else {
+          _loadFailed = true;
+        }
+        return;
+      }
+      final owner = BlobOwner(
+        isTrusted: true,
+        isMcpGuest: false,
+        sessionOrigin:
+            widget.controller.actionDispatcher.secureStorageNamespace,
+      );
+      final handle = AetherBlobRegistry.instance.stat(
+        store,
+        blobId,
+        owner: owner,
+      );
+      if (handle == null ||
+          !AetherBlobRegistry.isSafeImageMime(handle.mimeType)) {
+        if (mounted) {
+          setState(() => _loadFailed = true);
+        } else {
+          _loadFailed = true;
+        }
+        return;
+      }
+      unawaited(() async {
+        final bytes = await AetherBlobRegistry.instance.read(
+          store,
+          blobId,
+          owner: owner,
+        );
+        if (!mounted || _loadedForKey != url) {
+          return;
+        }
+        if (bytes != null) {
+          setState(() {
+            _networkBytes = bytes;
+            _loadFailed = false;
+          });
+          _maybeDecodeFrozenFrame(bytes);
+        } else {
+          setState(() => _loadFailed = true);
+        }
+      }());
+      return;
+    }
+    if (widget.lookupPredecoded(url) != null ||
         (!isGuest && widget.resolveLocalFile(url) != null)) {
       return;
     }
@@ -916,7 +976,8 @@ final class _RichImageViewState extends State<RichImageView> {
         widget.node.imagePlaybackPlaying(vp);
 
     Widget content;
-    final predecoded = widget.lookupPredecoded(url);
+    final isBlobUrl = url.startsWith(AetherBlobRegistry.urlPrefix);
+    final predecoded = isBlobUrl ? null : widget.lookupPredecoded(url);
     if (predecoded != null) {
       content = RawImage(
         image: predecoded,

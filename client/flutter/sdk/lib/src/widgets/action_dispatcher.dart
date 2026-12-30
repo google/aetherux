@@ -35,6 +35,7 @@ import '../security/untrusted_dialog.dart';
 import '../state/observable_state_store.dart';
 import '../state/state_write_gate.dart';
 import 'auth_offline_telemetry.dart';
+import 'blob_registry.dart';
 
 export '../protocol/transport_delegate.dart';
 
@@ -906,6 +907,7 @@ final class ActionDispatcher {
     _locationStack.clear();
     _locationSubscribers.clear();
     canPopLocation.dispose();
+    AetherBlobRegistry.instance.releaseAll(stateStore);
   }
 
   /// Dispatches [action] originating from [nodeKey] (for debounce/throttle/`once`
@@ -3304,7 +3306,13 @@ final class ActionDispatcher {
     final title = eval(p.titleExpr, p.title);
     final text = eval(p.textExpr, p.text);
     final url = eval(p.urlExpr, p.url);
-    if (p.files.isNotEmpty) {
+    if (p.blobId.isNotEmpty && !trusted) {
+      debugPrint(
+        '[SecurityError] sharing blobs is only available on trusted routes',
+      );
+      return;
+    }
+    if (p.files.isNotEmpty || p.blobId.isNotEmpty) {
       final maxFiles = trusted
           ? _shareMaxFilesTrusted
           : _shareMaxFilesUntrusted;
@@ -3315,7 +3323,44 @@ final class ActionDispatcher {
       final resolvedFiles = <ShareFileData>[];
       var totalBytes = 0;
 
-      for (final f in p.files.take(maxFiles)) {
+      if (p.blobId.isNotEmpty && AetherBlobRegistry.isValidBlobId(p.blobId)) {
+        final owner = _blobOwner(isTrusted: true);
+        final handle = AetherBlobRegistry.instance.stat(
+          stateStore,
+          p.blobId,
+          owner: owner,
+        );
+        if (handle != null &&
+            handle.byteLength <= maxTotalBytes &&
+            resolvedFiles.length < maxFiles) {
+          final blobBytes = await AetherBlobRegistry.instance.read(
+            stateStore,
+            p.blobId,
+            owner: owner,
+          );
+          if (blobBytes != null && blobBytes.length <= maxTotalBytes) {
+            final safeName = _sanitizeShareFilename(
+              handle.name.isEmpty ? 'blob' : handle.name,
+              handle.mimeType,
+              usedNames,
+            );
+            totalBytes += blobBytes.length;
+            resolvedFiles.add(
+              ShareFileData(
+                filename: safeName,
+                mimeType: handle.mimeType,
+                data: blobBytes,
+                dataText: '',
+                url: '',
+              ),
+            );
+          }
+        }
+      }
+
+      for (final f in p.files.take(
+        math.max(0, maxFiles - resolvedFiles.length),
+      )) {
         final remaining = maxTotalBytes - totalBytes;
         if (remaining <= 0) {
           break;
@@ -4229,7 +4274,8 @@ final class ActionDispatcher {
   /// resolver marked it trusted: GoBack (3), RouterReload (4), SystemRefresh
   /// (5), Camera (7), Location (8), Biometric (9), FilePicker (18),
   /// SseSubscribe (21), HostInvoke (23), SecureStorageSet (29),
-  /// SecureStorageHas (30), and SecureStorageRemove (31).
+  /// SecureStorageHas (30), SecureStorageRemove (31), BlobStat (32),
+  /// BlobRelease (33), and BlobUrl (34).
   static const Set<int> _guestBlockedPluginTags = <int>{
     3,
     4,
@@ -4243,6 +4289,9 @@ final class ActionDispatcher {
     29,
     30,
     31,
+    32,
+    33,
+    34,
   };
 
   Future<void> _resolvePluginResult(
@@ -4352,6 +4401,84 @@ final class ActionDispatcher {
         ..setString('sys.device.file_picker.name', chosen.first.name);
     }
     if (cb.isNotEmpty) {
+      if (call.filePickerReturnHandles == true) {
+        if (isMcpAppGuest) {
+          await _resolvePluginResult(
+            ClientPluginResult.error(
+              cb,
+              'SecurityError: File picker is blocked on untrusted routes',
+            ),
+            context: context,
+          );
+          return;
+        }
+        if (chosen.isEmpty) {
+          await _resolvePluginResult(
+            ClientPluginResult.http(cb, 200, '[]'),
+            context: context,
+          );
+          return;
+        }
+        final owner = _blobOwner(isTrusted: true);
+        final created = <BlobHandle>[];
+        try {
+          for (final f in chosen) {
+            final parsedUri = Uri.tryParse(f.uri);
+            final File file;
+            if (parsedUri != null && parsedUri.hasScheme) {
+              if (parsedUri.scheme != 'file') {
+                throw const FormatException(
+                  'Unsupported picked file URI scheme',
+                );
+              }
+              file = File.fromUri(parsedUri);
+            } else {
+              file = File(f.uri);
+            }
+            final handle = await AetherBlobRegistry.instance.registerFile(
+              stateStore,
+              file,
+              mimeType: f.mimeType,
+              name: f.name,
+              owner: owner,
+            );
+            created.add(handle);
+          }
+          if (!_disposed) {
+            await _resolvePluginResult(
+              ClientPluginResult.http(
+                cb,
+                200,
+                jsonEncode(created.map((h) => h.toJson()).toList()),
+              ),
+              context: context,
+            );
+          } else {
+            for (final h in created) {
+              AetherBlobRegistry.instance.release(
+                stateStore,
+                h.blobId,
+                owner: owner,
+              );
+            }
+          }
+        } catch (e) {
+          for (final h in created) {
+            AetherBlobRegistry.instance.release(
+              stateStore,
+              h.blobId,
+              owner: owner,
+            );
+          }
+          if (!_disposed) {
+            await _resolvePluginResult(
+              ClientPluginResult.error(cb, e.toString()),
+              context: context,
+            );
+          }
+        }
+        return;
+      }
       await _resolvePluginResult(
         ClientPluginResult.files(
           cb,
@@ -4548,6 +4675,24 @@ final class ActionDispatcher {
             context: context,
           ),
         );
+      case 32: // BlobStat
+        await _handleBlobStatPlugin(
+          call,
+          isTrusted: isTrusted,
+          context: context,
+        );
+      case 33: // BlobRelease
+        await _handleBlobReleasePlugin(
+          call,
+          isTrusted: isTrusted,
+          context: context,
+        );
+      case 34: // BlobUrl
+        await _handleBlobUrlPlugin(
+          call,
+          isTrusted: isTrusted,
+          context: context,
+        );
     }
   }
 
@@ -4686,6 +4831,62 @@ final class ActionDispatcher {
       return;
     }
 
+    final responseType = (call.httpResponseType ?? '').trim().toLowerCase();
+    if (responseType.isNotEmpty &&
+        responseType != 'text' &&
+        responseType != 'blob') {
+      await reject("fetch: responseType must be 'text' or 'blob'");
+      return;
+    }
+    final wantsBlobResponse = responseType == 'blob';
+    final bodyBlobId = call.httpBodyBlobId ?? '';
+    final bodyMultipart =
+        call.httpBodyMultipart ?? const <ClientMultipartPart>[];
+    final bodySubs =
+        call.httpBodyBlobSubstitutions ?? const <ClientBlobSubstitution>[];
+    final hasBodyBlob = bodyBlobId.isNotEmpty;
+    final hasBodyMultipart = bodyMultipart.isNotEmpty;
+    final hasBodySubs = bodySubs.isNotEmpty;
+    final hasAnyBlobBody = hasBodyBlob || hasBodyMultipart || hasBodySubs;
+    if ((wantsBlobResponse || hasAnyBlobBody) &&
+        (!isTrusted || isMcpAppGuest)) {
+      await reject(
+        'SecurityError: blob fetch options are only available on trusted routes',
+      );
+      return;
+    }
+    final bodyModeCount =
+        (hasBodyBlob ? 1 : 0) +
+        (hasBodyMultipart ? 1 : 0) +
+        (hasBodySubs ? 1 : 0);
+    if (bodyModeCount > 1) {
+      await reject(
+        'fetch: bodyBlobId, bodyMultipart, and bodyBlobSubstitutions are mutually exclusive',
+      );
+      return;
+    }
+    final initialBody = call.httpBody ?? '';
+    if ((hasBodyBlob || hasBodyMultipart) && initialBody.isNotEmpty) {
+      await reject(
+        'fetch: body cannot be combined with bodyBlobId or bodyMultipart',
+      );
+      return;
+    }
+    if (hasBodySubs && initialBody.isEmpty) {
+      await reject(
+        'fetch: bodyBlobSubstitutions requires a non-empty body template string',
+      );
+      return;
+    }
+    final initialMethodUpper = (call.httpMethod ?? '').trim().isEmpty
+        ? 'GET'
+        : call.httpMethod!.trim().toUpperCase();
+    if (hasAnyBlobBody &&
+        (initialMethodUpper == 'GET' || initialMethodUpper == 'HEAD')) {
+      await reject('fetch: request with GET/HEAD method cannot have a body');
+      return;
+    }
+
     final secretRefs =
         call.httpSecretHeaders ?? const <ClientSecretHeaderRef>[];
     final isSessionScoped =
@@ -4710,9 +4911,21 @@ final class ActionDispatcher {
         ? math.min(rawTimeout, _maxFetchTimeoutMs)
         : _defaultFetchTimeoutMs;
     final rawMax = call.httpMaxBytes ?? 0;
-    final maxBytes = rawMax > 0
-        ? math.min(rawMax, _maxHostInvokeValueBytes)
-        : _maxHostInvokeValueBytes;
+    final int maxBytes;
+    if (wantsBlobResponse) {
+      final rem = AetherBlobRegistry.instance.remainingBytes(stateStore);
+      final requested = rawMax > 0
+          ? rawMax
+          : AetherBlobRegistry.defaultFetchMaxBytes;
+      maxBytes = math.min(
+        requested,
+        math.min(rem, AetherBlobRegistry.defaultMaxStoreBytes),
+      );
+    } else {
+      maxBytes = rawMax > 0
+          ? math.min(rawMax, _maxHostInvokeValueBytes)
+          : _maxHostInvokeValueBytes;
+    }
     final reqId = (call.httpRequestId ?? '').isNotEmpty
         ? call.httpRequestId!
         : cb;
@@ -4742,16 +4955,52 @@ final class ActionDispatcher {
     try {
       var currentUri = resolved;
       var sawHttps = initialScheme == 'https';
-      var method = (call.httpMethod ?? '').trim().isEmpty
-          ? 'GET'
-          : call.httpMethod!.trim().toUpperCase();
-      var body = call.httpBody ?? '';
+      var method = initialMethodUpper;
+      var body = hasBodySubs ? '' : initialBody;
+      final blobOwner = _blobOwner(isTrusted: true);
+      PreparedBlobBody? blobBody;
       final currentHeaders = <String, String>{};
       (call.httpHeaders ?? const <String, String>{}).forEach((k, v) {
         if (!_isForbiddenScriptRequestHeader(k)) {
           currentHeaders[k] = v;
         }
       });
+      if (hasAnyBlobBody) {
+        if (hasBodyBlob) {
+          blobBody = AetherBlobRegistry.instance.prepareRawBlob(
+            stateStore,
+            bodyBlobId,
+            owner: blobOwner,
+          );
+        } else if (hasBodyMultipart) {
+          blobBody = AetherBlobRegistry.instance.prepareMultipart(
+            stateStore,
+            bodyMultipart,
+            owner: blobOwner,
+          );
+        } else if (hasBodySubs) {
+          blobBody = AetherBlobRegistry.instance.prepareSubstitutions(
+            stateStore,
+            initialBody,
+            bodySubs,
+            owner: blobOwner,
+          );
+        }
+        final ct = blobBody?.contentType;
+        if (ct != null && ct.isNotEmpty) {
+          final hasExistingCt = currentHeaders.keys.any(
+            (k) => k.trim().toLowerCase() == 'content-type',
+          );
+          if (blobBody!.overrideContentType) {
+            currentHeaders.removeWhere(
+              (k, _) => k.trim().toLowerCase() == 'content-type',
+            );
+            currentHeaders['Content-Type'] = ct;
+          } else if (!hasExistingCt) {
+            currentHeaders['Content-Type'] = ct;
+          }
+        }
+      }
       final injectedSecretHeaders = <String, Set<String>>{};
       if (secretRefs.isNotEmpty) {
         final adapter = secureStorageAdapter;
@@ -4910,7 +5159,10 @@ final class ActionDispatcher {
             !hasCacheControl) {
           request.headers.set('cache-control', cacheMode);
         }
-        if (body.isNotEmpty &&
+        if (blobBody != null) {
+          request.contentLength = blobBody.contentLength;
+          await request.addStream(blobBody.openStream()).timeout(remaining());
+        } else if (body.isNotEmpty &&
             (method == 'POST' ||
                 method == 'PUT' ||
                 method == 'PATCH' ||
@@ -4943,8 +5195,22 @@ final class ActionDispatcher {
                 isTrusted: isTrusted,
               );
               if (denial == null) {
+                final isCrossOrigin = !_sameHttpOrigin(currentUri, nextUri);
+                if (blobBody != null &&
+                    (status == 307 || status == 308) &&
+                    isCrossOrigin) {
+                  active.close(force: true);
+                  if (!active.aborted && !active.timedOut) {
+                    await reject(
+                      'SecurityError: cross-origin redirect with blob body is not allowed',
+                    );
+                  } else if (active.timedOut && !active.aborted) {
+                    throw TimeoutException('The operation timed out.');
+                  }
+                  return;
+                }
                 unawaited(response.drain<void>().catchError((_) {}));
-                if (!_sameHttpOrigin(currentUri, nextUri)) {
+                if (isCrossOrigin) {
                   currentHeaders.removeWhere((k, _) {
                     final lower = k.trim().toLowerCase();
                     return _crossOriginStrippedHeaders.contains(lower) &&
@@ -4984,11 +5250,12 @@ final class ActionDispatcher {
                     method != 'HEAD') {
                   method = 'GET';
                   body = '';
-                  currentHeaders.removeWhere(
-                    (k, _) => _redirectGetStrippedBodyHeaders.contains(
-                      k.trim().toLowerCase(),
-                    ),
-                  );
+                  blobBody = null;
+                  currentHeaders.removeWhere((k, _) {
+                    final lower = k.trim().toLowerCase();
+                    return _redirectGetStrippedBodyHeaders.contains(lower) ||
+                        lower == 'content-length';
+                  });
                 }
                 continue;
               }
@@ -5037,6 +5304,55 @@ final class ActionDispatcher {
           }
           return;
         }
+        if (wantsBlobResponse) {
+          final contentType =
+              respHeaders['content-type'] ?? 'application/octet-stream';
+          final handle = await AetherBlobRegistry.instance.registerStream(
+            stateStore,
+            response,
+            maxBytes: maxBytes,
+            mimeType: contentType,
+            owner: blobOwner,
+            overflowMessage: 'Response exceeds maxBytes ($maxBytes bytes)',
+            onChunkCheck: () {
+              if (active.aborted || _disposed) {
+                throw const _FetchAbortedSentinel();
+              }
+              if (active.timedOut || remaining() == Duration.zero) {
+                throw TimeoutException('The operation timed out.');
+              }
+            },
+            chunkTimeout: remaining,
+          );
+          if (active.aborted || _disposed) {
+            AetherBlobRegistry.instance.release(
+              stateStore,
+              handle.blobId,
+              owner: blobOwner,
+            );
+            return;
+          }
+          if (active.timedOut) {
+            AetherBlobRegistry.instance.release(
+              stateStore,
+              handle.blobId,
+              owner: blobOwner,
+            );
+            throw TimeoutException('The operation timed out.');
+          }
+          if (cb.isNotEmpty) {
+            await _resolvePluginResult(
+              ClientPluginResult.http(
+                cb,
+                status,
+                jsonEncode(handle.toJson()),
+                headers: respHeaders,
+              ),
+              context: context,
+            );
+          }
+          return;
+        }
         final builder = BytesBuilder(copy: false);
         var total = 0;
         await for (final chunk in response.timeout(remaining())) {
@@ -5073,6 +5389,8 @@ final class ActionDispatcher {
         }
         return;
       }
+    } on _FetchAbortedSentinel {
+      return;
     } on TimeoutException {
       if (!active.aborted) {
         await reject('TimeoutError: The operation timed out.');
@@ -5780,6 +6098,150 @@ final class ActionDispatcher {
     }
   }
 
+  BlobOwner _blobOwner({required bool isTrusted}) => BlobOwner(
+    isTrusted: isTrusted,
+    isMcpGuest: isMcpAppGuest,
+    sessionOrigin: secureStorageNamespace,
+  );
+
+  Future<void> _handleBlobStatPlugin(
+    ClientPluginCall call, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    final cb = call.callbackId;
+    if (!isTrusted || isMcpAppGuest) {
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(
+            cb,
+            'SecurityError: Aether.blobs is only available on trusted routes',
+          ),
+          context: context,
+        );
+      }
+      return;
+    }
+    final blobId = call.blobId ?? '';
+    if (!AetherBlobRegistry.isValidBlobId(blobId)) {
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(cb, 'Aether.blobs.stat: blobId is invalid'),
+          context: context,
+        );
+      }
+      return;
+    }
+    if (_disposed || cb.isEmpty) {
+      return;
+    }
+    final handle = AetherBlobRegistry.instance.stat(
+      stateStore,
+      blobId,
+      owner: _blobOwner(isTrusted: true),
+    );
+    await _resolvePluginResult(
+      ClientPluginResult.http(
+        cb,
+        200,
+        handle == null ? 'null' : jsonEncode(handle.toJson()),
+      ),
+      context: context,
+    );
+  }
+
+  Future<void> _handleBlobReleasePlugin(
+    ClientPluginCall call, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    final cb = call.callbackId;
+    if (!isTrusted || isMcpAppGuest) {
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(
+            cb,
+            'SecurityError: Aether.blobs is only available on trusted routes',
+          ),
+          context: context,
+        );
+      }
+      return;
+    }
+    final blobId = call.blobId ?? '';
+    if (!AetherBlobRegistry.isValidBlobId(blobId)) {
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(
+            cb,
+            'Aether.blobs.release: blobId is invalid',
+          ),
+          context: context,
+        );
+      }
+      return;
+    }
+    AetherBlobRegistry.instance.release(
+      stateStore,
+      blobId,
+      owner: _blobOwner(isTrusted: true),
+    );
+    if (!_disposed && cb.isNotEmpty) {
+      await _resolvePluginResult(
+        ClientPluginResult.http(cb, 200, ''),
+        context: context,
+      );
+    }
+  }
+
+  Future<void> _handleBlobUrlPlugin(
+    ClientPluginCall call, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    final cb = call.callbackId;
+    if (!isTrusted || isMcpAppGuest) {
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(
+            cb,
+            'SecurityError: Aether.blobs is only available on trusted routes',
+          ),
+          context: context,
+        );
+      }
+      return;
+    }
+    final blobId = call.blobId ?? '';
+    if (!AetherBlobRegistry.isValidBlobId(blobId)) {
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(cb, 'Aether.blobs.url: blobId is invalid'),
+          context: context,
+        );
+      }
+      return;
+    }
+    if (_disposed || cb.isEmpty) {
+      return;
+    }
+    final exists =
+        AetherBlobRegistry.instance.stat(
+          stateStore,
+          blobId,
+          owner: _blobOwner(isTrusted: true),
+        ) !=
+        null;
+    await _resolvePluginResult(
+      ClientPluginResult.http(
+        cb,
+        200,
+        exists ? '${AetherBlobRegistry.urlPrefix}$blobId' : '',
+      ),
+      context: context,
+    );
+  }
+
   /// Current depth of the per-route same-route location stack (for tests/hosts).
   int get locationStackDepth => _locationStack.length;
 
@@ -5964,4 +6426,8 @@ final class _RouterLocationEntry {
   final bool hasTitle;
   final String title;
   final bool allowTitle;
+}
+
+final class _FetchAbortedSentinel implements Exception {
+  const _FetchAbortedSentinel();
 }

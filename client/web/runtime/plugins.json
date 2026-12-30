@@ -41,6 +41,7 @@
     {"name": "lazy_views", "load": ["bundle"], "optional": ["transitions"]},
     {"name": "images", "load": ["bundle"]},
     {"name": "device", "load": ["bundle", "lazy"]},
+    {"name": "blobs", "load": ["bundle"], "optional": ["mcp_app_guest", "device", "secure_storage"]},
     {"name": "error_boundary", "load": ["bundle"]},
     {"name": "rate_limit", "load": ["lazy"]},
     {"name": "rpc", "load": ["bundle"], "requires": ["range_stream"], "optional": ["actions", "entities", "range_patching", "storage", "subtree"]},

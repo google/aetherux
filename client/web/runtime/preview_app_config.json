@@ -22,6 +22,7 @@
       "lazy_views": true,
       "gestures": "lazy",
       "device": true,
+      "blobs": true,
       "overlays": true,
       "images": true,
       "offline": "lazy",
