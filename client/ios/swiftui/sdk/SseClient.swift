@@ -969,33 +969,48 @@ public final class SseClient: NSObject, @unchecked Sendable {
       completionHandler(nil)
       return
     }
+    func rejectRedirect(_ reason: String) {
+      hadConnectionError = true
+      rejectedRedirectError = nil
+      rejectedCurrentResponse = false
+      stopReconnectForCurrentResponse = true
+      sawHttpsInCurrentStream = false
+      streamOpenedAt = nil
+      eventsOnCurrentStream = 0
+      activeRedirectGuard = nil
+      reconnectWorkItem?.cancel()
+      reconnectWorkItem = nil
+      let oldTask = self.task
+      let oldSession = self.session
+      self.task = nil
+      self.session = nil
+      parser.reset()
+      logger.error("SseClient blocked redirect: \(reason, privacy: .public)")
+      emitErrorIfNotClosed(reason)
+      emitCloseIfNotClosed()
+      completionHandler(nil)
+      oldTask?.cancel()
+      oldSession?.invalidateAndCancel()
+    }
     if response.url?.scheme?.lowercased() == "https" {
       sawHttpsInCurrentStream = true
     }
     guard let target = request.url, let targetScheme = target.scheme?.lowercased() else {
-      rejectedRedirectError = "SecurityError: Redirect target URL is invalid"
-      stopReconnectForCurrentResponse = true
-      completionHandler(nil)
+      rejectRedirect("SecurityError: Redirect target URL is invalid")
       return
     }
     if let guardObj = activeRedirectGuard {
       guard var policy = guardObj.policy else {
-        rejectedRedirectError = "SecurityError: Redirect blocked: SSE task carries no policy"
-        stopReconnectForCurrentResponse = true
-        completionHandler(nil)
+        rejectRedirect("SecurityError: Redirect blocked: SSE task carries no policy")
         return
       }
       if sawHttpsInCurrentStream { policy.initialScheme = "https" }
       if policy.isMcpGuest {
-        rejectedRedirectError = "SecurityError: SSE redirect is blocked for MCP App guests"
-        stopReconnectForCurrentResponse = true
-        completionHandler(nil)
+        rejectRedirect("SecurityError: SSE redirect is blocked for MCP App guests")
         return
       }
       if let reason = policy.denialReason(for: target) {
-        rejectedRedirectError = reason
-        stopReconnectForCurrentResponse = true
-        completionHandler(nil)
+        rejectRedirect(reason)
         return
       }
       if targetScheme == "https" { sawHttpsInCurrentStream = true }
@@ -1005,16 +1020,11 @@ public final class SseClient: NSObject, @unchecked Sendable {
       return
     }
     if !NormalizedRoute.webSchemes.contains(targetScheme) {
-      rejectedRedirectError = "SecurityError: Only http(s) URLs may be subscribed to"
-      stopReconnectForCurrentResponse = true
-      completionHandler(nil)
+      rejectRedirect("SecurityError: Only http(s) URLs may be subscribed to")
       return
     }
     if sawHttpsInCurrentStream && targetScheme != "https" {
-      rejectedRedirectError = "SecurityError: Redirect from https to http is not allowed"
-      stopReconnectForCurrentResponse = true
-      logger.error("SseClient blocked https -> http redirect downgrade")
-      completionHandler(nil)
+      rejectRedirect("SecurityError: Redirect from https to http is not allowed")
       return
     }
     if targetScheme == "https" { sawHttpsInCurrentStream = true }

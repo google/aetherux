@@ -859,12 +859,15 @@ final class SseClientTests: XCTestCase {
     // 3. https -> http redirect downgrade surfaces SecurityError and stops without retrying
     //    (even when reconnect defaults to true).
     let redirHost = "sse-redir.example"
-    StreamingURLProtocol.install { _ in
-      StreamingURLProtocol.Script(
-        status: 302,
-        chunks: [],
-        finish: true,
-        redirectTo: URL(string: "http://127.0.0.1:4311/jobs/5/events"))
+    StreamingURLProtocol.install { req in
+      if req.url?.host == redirHost {
+        return StreamingURLProtocol.Script(
+          status: 302,
+          chunks: [],
+          finish: true,
+          redirectTo: URL(string: "http://127.0.0.1:4311/jobs/5/events"))
+      }
+      return StreamingURLProtocol.Script(chunks: [], finish: true)
     }
     let redirScript = """
       Aether.subscribe({
@@ -882,8 +885,11 @@ final class SseClientTests: XCTestCase {
       store.getState(key: "exp.rd_err") == "SecurityError"
         && store.getState(key: "exp.rd_closed") == "yes"
     }
+    XCTAssertEqual(store.getState(key: "exp.rd_err"), "SecurityError")
+    XCTAssertEqual(store.getState(key: "exp.rd_closed"), "yes")
     Thread.sleep(forTimeInterval: 0.05)
     XCTAssertEqual(StreamingURLProtocol.requestCount(host: redirHost), 1)
+    XCTAssertEqual(StreamingURLProtocol.requestCount(host: "127.0.0.1"), 0)
     XCTAssertEqual(SseSubscriptionRegistry.shared.activeCount(for: store), 0)
   }
 }
