@@ -2164,3 +2164,45 @@ fn test_an_image_import_outside_the_source_root_is_reported() {
     let outside: Vec<_> = diagnostics.iter().filter(|d| d.code == "AE1061").collect();
     assert_eq!(outside.len(), 1, "{diagnostics:?}");
 }
+
+#[test]
+fn test_explicit_mjs_import_works_in_script_module() {
+    let files = [
+        (
+            "/app/main.tsx",
+            r#"
+                import { formatScore } from './lib/math.mjs';
+                export default function App() {
+                    const [label, setLabel] = useState('idle');
+                    const onRun = () => {
+                        setLabel(formatScore(21));
+                    };
+                    return (
+                        <VStack id="root">
+                            <Text id="out">{label}</Text>
+                            <Button id="go" onClick={onRun}>Go</Button>
+                        </VStack>
+                    );
+                }
+            "#,
+        ),
+        (
+            "/app/lib/math.mjs",
+            r#"
+                const factor = 2;
+                export function formatScore(n) {
+                    return 'score:' + String(n * factor);
+                }
+            "#,
+        ),
+    ];
+    let (pb, diagnostics) = compile_app(&files, CompilerProfile::Parity);
+    let pb = pb.unwrap_or_else(|_| panic!("{diagnostics:?}"));
+    let screen = UIScreen::parse(&pb).expect("Protobuf parse failed");
+    let script = screen.script_module().to_str().unwrap_or("");
+    let dump = format!("{:?}", screen);
+    assert!(
+        script.contains("formatScore") || dump.contains("score:"),
+        "expected math.mjs helper in script_module or lowered output:\nscript={script}\ndump={dump}"
+    );
+}

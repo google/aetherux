@@ -332,10 +332,10 @@ pub fn eager_sync_src_to_dist(project_root: &Path, dist_dir: &str, src_dir_rel: 
 
     let public_src = src_dir.parent().unwrap_or(project_root).join("public");
     if public_src.exists() && public_src.is_dir() && public_src != dist_dir {
-        sync_dir_recursive(&public_src, &dist_dir);
+        sync_dir_recursive(&public_src, &dist_dir, false);
     }
     if src_dir.exists() && src_dir.is_dir() && src_dir != dist_dir {
-        sync_dir_recursive(&src_dir, &dist_dir);
+        sync_dir_recursive(&src_dir, &dist_dir, true);
     }
     println!(
         "🔄 [Asset Sync] Eagerly mirroring companion assets from '{}' to '{}'...",
@@ -352,7 +352,7 @@ pub fn eager_sync_src_to_dist(project_root: &Path, dist_dir: &str, src_dir_rel: 
             aether_sdk_src.display(),
             sdk_dist.display()
         );
-        sync_dir_recursive(&aether_sdk_src, &sdk_dist);
+        sync_dir_recursive(&aether_sdk_src, &sdk_dist, false);
     }
 
     let aether_styles_src = project_root.join("client/web/runtime/src");
@@ -376,7 +376,7 @@ pub fn eager_sync_src_to_dist(project_root: &Path, dist_dir: &str, src_dir_rel: 
     crate::jit::web::reload_native_views_cache();
 }
 
-fn sync_dir_recursive(src: &Path, dist: &Path) {
+fn sync_dir_recursive(src: &Path, dist: &Path, skip_host_functions: bool) {
     if let Ok(entries) = fs::read_dir(src) {
         for entry_res in entries {
             if let Ok(entry) = entry_res {
@@ -385,10 +385,13 @@ fn sync_dir_recursive(src: &Path, dist: &Path) {
                 let name_str = name.to_string_lossy();
                 let _in_native_views = path.to_string_lossy().contains("native_views");
                 if path.is_dir() {
+                    if skip_host_functions && name_str == "host_functions" {
+                        continue;
+                    }
                     let target_sub =
                         if name_str == "public" { dist.to_path_buf() } else { dist.join(&name) };
                     let _ = fs::create_dir_all(&target_sub);
-                    sync_dir_recursive(&path, &target_sub);
+                    sync_dir_recursive(&path, &target_sub, false);
                 } else if path.is_file() {
                     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
                     let is_layout_template = ext == "tsx"
@@ -804,6 +807,7 @@ pub fn spawn_file_watcher(
                                 || p_str.ends_with(".ts")
                                 || p_str.ends_with(".jsx")
                                 || p_str.ends_with(".js")
+                                || p_str.ends_with(".mjs")
                                 || p_str.ends_with(".kt")
                                 || p_str.ends_with(".kts")
                                 || p_str.ends_with(".swift")
@@ -850,6 +854,15 @@ pub fn spawn_file_watcher(
                                 || p_str.contains("latest_web")
                             {
                                 crate::jit::engine::reload_offline_bundle_cache();
+                            }
+                            if p.starts_with(&dist_scripts_dir)
+                                && p.file_name()
+                                    .and_then(|n| n.to_str())
+                                    .is_some_and(|n| {
+                                        n.starts_with("host_functions.") && n.ends_with(".js")
+                                    })
+                            {
+                                crate::jit::web::reload_web_head_config_cache();
                             }
                             if p_str.contains("native_views") {
                                 crate::jit::native_views::reload_native_views_cache();
@@ -912,6 +925,7 @@ pub fn spawn_file_watcher(
                                     .or_else(|| rel_src_str.strip_suffix(".ts"))
                                     .or_else(|| rel_src_str.strip_suffix(".jsx"))
                                     .or_else(|| rel_src_str.strip_suffix(".js"))
+                                    .or_else(|| rel_src_str.strip_suffix(".mjs"))
                                     .or_else(|| rel_src_str.strip_suffix(".kt"))
                                     .or_else(|| rel_src_str.strip_suffix(".kts"))
                                     .or_else(|| rel_src_str.strip_suffix(".swift"))
@@ -1090,6 +1104,24 @@ mod tests {
         assert!(same_file_contents(&a, &b));
         std::fs::write(&b, b"{\"x\":2}").unwrap();
         assert!(!same_file_contents(&a, &b), "same length, different bytes");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn sync_dir_recursive_skips_top_level_host_functions() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("aether_watcher_host_fn_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let src = temp_dir.join("src");
+        let dist = temp_dir.join("dist");
+        std::fs::create_dir_all(src.join("host_functions/web")).unwrap();
+        std::fs::create_dir_all(src.join("assets")).unwrap();
+        std::fs::write(src.join("host_functions/web/helper.mjs"), "export const x = 1;").unwrap();
+        std::fs::write(src.join("assets/public.js"), "console.log('ok');").unwrap();
+
+        sync_dir_recursive(&src, &dist, true);
+        assert!(!dist.join("host_functions").exists());
+        assert!(dist.join("assets/public.js").is_file());
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

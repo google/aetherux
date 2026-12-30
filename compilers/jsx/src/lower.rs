@@ -2491,7 +2491,7 @@ mod tests;
 /// `lower/script.rs` and `lower/script/`; a child module for the same
 /// reason as `tests`.
 mod script;
-pub use script::host_functions::{compile_web_custom_plugin, compile_web_host_functions};
+pub use script::host_functions::*;
 use script::ModuleStatement;
 
 /// Which functions are components and which are helpers (plan item 1.14),

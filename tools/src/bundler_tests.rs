@@ -898,9 +898,85 @@ fn web_host_functions_are_compiled_hashed_and_replaced() {
     assert_ne!(first, second);
     assert!(!first_file.exists());
 
+    // Missing relative import and bare npm import are rejected.
     fs::write(&web_ts, "import {x} from './x';\nexport default {};").unwrap();
     let err = write_web_host_functions(&src, &dist).unwrap_err().to_string();
-    assert!(err.contains("only `import type`"), "{err}");
+    assert!(err.contains("cannot resolve"), "{err}");
+
+    fs::write(&web_ts, "import {x} from 'lodash';\nexport default {};").unwrap();
+    let err = write_web_host_functions(&src, &dist).unwrap_err().to_string();
+    assert!(err.contains("bare or non-relative"), "{err}");
+
+    // Relative `.ts` and `.mjs` imports bundle cleanly; changing an imported file
+    // changes the hash and removes the stale script.
+    fs::create_dir_all(src.join(HOST_FUNCTIONS_DIR).join("web")).unwrap();
+    fs::create_dir_all(src.join("lib")).unwrap();
+    let helper_mjs = src.join("lib").join("fmt.mjs");
+    fs::write(&helper_mjs, "export function fmt(v) { return 'v1:' + v; }\n").unwrap();
+    fs::write(
+        src.join(HOST_FUNCTIONS_DIR).join("web").join("helper.ts"),
+        "import { fmt } from '../../lib/fmt.mjs';\nexport const greet = (n: string) => fmt(n);\n",
+    )
+    .unwrap();
+    fs::write(
+        &web_ts,
+        "import { greet } from './web/helper';\nexport default {'acme.g': {run: () => greet('hi')}};\n",
+    )
+    .unwrap();
+    let third = write_web_host_functions(&src, &dist).unwrap().expect("a script url");
+    let third_file = dist.join(third.trim_start_matches('/'));
+    let third_js = fs::read_to_string(&third_file).unwrap();
+    assert!(third_js.contains("v1:"), "{third_js}");
+
+    fs::write(&helper_mjs, "export function fmt(v) { return 'v2:' + v; }\n").unwrap();
+    let fourth = write_web_host_functions(&src, &dist).unwrap().expect("a script url");
+    assert_ne!(third, fourth);
+    assert!(!third_file.exists(), "stale script was not removed");
+    let fourth_js = fs::read_to_string(dist.join(fourth.trim_start_matches('/'))).unwrap();
+    assert!(fourth_js.contains("v2:"), "{fourth_js}");
+
+    // Having both `web.ts` and `web/index.ts` fails cleanly.
+    let web_index = src.join(HOST_FUNCTIONS_DIR).join("web").join("index.ts");
+    fs::write(&web_index, "export default {'acme.idx': {run: () => 2}};").unwrap();
+    let err = write_web_host_functions(&src, &dist).unwrap_err().to_string();
+    assert!(err.contains("both") && err.contains("web/index.ts"), "{err}");
+
+    // Removing `web.ts` uses `web/index.ts`.
+    fs::remove_file(&web_ts).unwrap();
+    let fifth = write_web_host_functions(&src, &dist).unwrap().expect("a script url");
+    let fifth_js = fs::read_to_string(dist.join(fifth.trim_start_matches('/'))).unwrap();
+    assert!(fifth_js.contains("acme.idx"), "{fifth_js}");
+
+    // Traversal outside `src/` fails with AE1061.
+    fs::write(&web_index, "import {s} from '../../../secret';\nexport default {};").unwrap();
+    let err = write_web_host_functions(&src, &dist).unwrap_err().to_string();
+    assert!(err.contains("AE1061"), "{err}");
+
+    // Subdirectories inside `src/host_functions/` are neither copied as raw assets
+    // nor collected as layout routes.
+    fs::write(src.join(HOST_FUNCTIONS_DIR).join("web").join("priv.js"), "export const p = 1;")
+        .unwrap();
+    fs::write(src.join(HOST_FUNCTIONS_DIR).join("android.kt"), "package x").unwrap();
+    copy_raw_assets_recursive(&src, &dist).unwrap();
+    assert!(!dist.join(HOST_FUNCTIONS_DIR).exists());
+    let mut layouts = Vec::new();
+    collect_layout_files_recursive(&src, &src, &mut layouts).unwrap();
+    assert!(layouts.is_empty(), "{layouts:?}");
+
+    #[cfg(unix)]
+    {
+        let outside = root.join("outside.ts");
+        fs::write(&outside, "export const leaked = 1;").unwrap();
+        std::os::unix::fs::symlink(
+            &outside,
+            src.join(HOST_FUNCTIONS_DIR).join("web").join("link.ts"),
+        )
+        .unwrap();
+        fs::write(&web_index, "import {leaked} from './link';\nexport default {leaked};").unwrap();
+        let err = write_web_host_functions(&src, &dist).unwrap_err().to_string();
+        assert!(err.contains("AE1061"), "{err}");
+    }
+
     let _ = fs::remove_dir_all(&root);
 }
 

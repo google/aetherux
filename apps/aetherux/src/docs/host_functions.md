@@ -66,9 +66,10 @@ registered a handler for `id`, it logs the call and skips it safely.
 
 ## Register handlers in `src/host_functions/`
 
-In standalone Aether apps, place optional handler files in `src/host_functions/`
-(`android.kt`, `ios.swift`, `web.ts`). `aether build` wires them into each
-target automatically.
+In standalone Aether apps, place optional handler files or companion directories
+in `src/host_functions/` (`android.kt`, `ios.swift`, `macos.swift`,
+`flutter.dart`, `web.ts`). `aether build` wires them into each target
+automatically.
 
 === "Android (`src/host_functions/android.kt`)"
 
@@ -124,10 +125,46 @@ export default {
 } satisfies HostFunctions;
 ```
 
-`web.ts` ships as a standalone module at
-`/_aether/scripts/host_functions.<hash>.js`: keep helpers in the same file and
-import types only (the bundler rejects value imports and runtime TypeScript
-syntax such as `enum`).
+`web.ts` (or `src/host_functions/web/index.ts` when `web.ts` is absent; having
+both is an error) is bundled with its transitive relative imports into a single
+script at `/_aether/scripts/host_functions.<hash>.js`.
+
+### Multi-file host functions & shared modules
+
+*   **Web (`web.ts` / `web/index.ts`)**: Import sibling helpers under
+    `src/host_functions/web/` or shared modules under `src/lib/` using relative
+    paths (`./...` or `../...`), including explicit `.mjs` files shared with
+    Node tooling. Named, aliased, default, namespace (`import * as ns`), and
+    re-export forms (`export { ... } from`, `export * from`, `export * as ns`)
+    are supported, each imported module is wrapped in its own scope, and
+    diamond dependencies evaluate once. Bare npm specifiers (other than
+    `import type`, such as `import type { HostFunctions } from "aether/host"`),
+    imports escaping `src/` lexically or via symlink (`AE1061`), circular
+    imports, and runtime TypeScript/JSX syntax (`enum`, non-ambient
+    `namespace`, parameter properties, decorators, JSX) are rejected. Named and
+    default imports are snapshot-bound at module evaluation time, while
+    namespace imports and re-exports read through live getters. Editing
+    `web.ts`, `web/`, or any imported helper requires running `aether build` to
+    emit the updated hashed script; `aether dev` picks up the new hashed URL
+    once rebuilt.
+*   **Android**: Provide `src/host_functions/android.kt` alone,
+    `src/host_functions/android/**/*.kt` alone (defining
+    `AppHostFunctions.registerAll`), or both together for incremental
+    migration. Only `*.kt` files are copied, into
+    `app/src/main/java/com/google/aetherux/app/host/`.
+*   **iOS & macOS**: Provide `ios.swift` alone, `ios/**/*.swift` alone, or both
+    together, staged into `Sources/Host/`. On macOS, `macos.swift` and/or
+    `macos/**/*.swift` are used when present; if neither provides any `.swift`
+    files, staging falls back to `ios.swift` / `ios/`.
+*   **Flutter**: Provide `flutter.dart` alone, `flutter/**/*.dart` alone (which
+    must include `flutter/app_host_functions.dart` because the harness imports
+    `host/app_host_functions.dart`), or both together, staged into `lib/host/`
+    with SDK imports rewritten automatically.
+*   **Confinement & collisions**: Non-matching files (such as `README.md` or
+    `.DS_Store`) are ignored. Filename collisions with the staged entry file
+    (`AppHostFunctions.kt`, `AppHostFunctions.swift`, `app_host_functions.dart`,
+    checked case-insensitively) and symlinks escaping `src/host_functions/` are
+    rejected. Stale files from earlier builds are removed before staging.
 
 ## Register directly in an embedding host app
 

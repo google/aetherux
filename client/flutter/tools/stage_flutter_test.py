@@ -450,5 +450,69 @@ class StageFlutterTest(unittest.TestCase):
         )
 
 
+  def test_stage_flutter_host_functions_multi_file_and_guards(self) -> None:
+    host = os.path.join(self.app, "src", "host_functions")
+    dest = os.path.join(self.tmp, "flutter_host_test")
+    staged = os.path.join(dest, "lib", "host")
+
+    # 1. File + companion directory + nested subdir + SDK import rewrite + stale cleanup.
+    _write(
+        os.path.join(host, "flutter.dart"),
+        "import 'helpers.dart';\nfinal class AppHostFunctions { static void registerAll(c) {} }\n",
+    )
+    _write(
+        os.path.join(host, "flutter", "helpers.dart"),
+        "import 'package:monorepo.workspace.aether_ux.client.flutter.sdk/aether_flutter.dart';\n"
+        "int helper() => 1;\n",
+    )
+    _write(
+        os.path.join(host, "flutter", "sub", "deep.dart"),
+        "String deep() => 'ok';\n",
+    )
+    _write(os.path.join(host, "flutter", "README.md"), "ignored\n")
+    _write(os.path.join(staged, "old", "stale.dart"), "stale\n")
+
+    self._quiet(stage_flutter.stage_flutter_host_functions, self.app, dest)
+    with open(os.path.join(staged, "app_host_functions.dart"), encoding="utf-8") as f:
+      self.assertIn("helpers.dart", f.read())
+    with open(os.path.join(staged, "helpers.dart"), encoding="utf-8") as f:
+      self.assertIn("package:aether_flutter/aether_flutter.dart", f.read())
+    with open(os.path.join(staged, "sub", "deep.dart"), encoding="utf-8") as f:
+      self.assertIn("deep()", f.read())
+    self.assertFalse(os.path.exists(os.path.join(staged, "README.md")))
+    self.assertFalse(os.path.exists(os.path.join(staged, "old", "stale.dart")))
+
+    # 2. Collision: flutter.dart + flutter/app_host_functions.dart.
+    _write(os.path.join(host, "flutter", "app_host_functions.dart"), "// dup\n")
+    with self.assertRaisesRegex(ValueError, "collision"):
+      stage_flutter.stage_flutter_host_functions(self.app, dest)
+
+    # 3. Directory-only with app_host_functions.dart succeeds.
+    os.remove(os.path.join(host, "flutter.dart"))
+    self._quiet(stage_flutter.stage_flutter_host_functions, self.app, dest)
+    with open(os.path.join(staged, "app_host_functions.dart"), encoding="utf-8") as f:
+      self.assertEqual(f.read(), "// dup\n")
+    self.assertTrue(os.path.isfile(os.path.join(staged, "helpers.dart")))
+
+    # 4. Directory-only without app_host_functions.dart raises a clear error.
+    os.remove(os.path.join(host, "flutter", "app_host_functions.dart"))
+    with self.assertRaisesRegex(ValueError, "app_host_functions.dart"):
+      stage_flutter.stage_flutter_host_functions(self.app, dest)
+
+    # 5. Directory with only non-matching files writes the default stub.
+    shutil.rmtree(os.path.join(host, "flutter"))
+    _write(os.path.join(host, "flutter", "README.md"), "empty\n")
+    self._quiet(stage_flutter.stage_flutter_host_functions, self.app, dest)
+    with open(os.path.join(staged, "app_host_functions.dart"), encoding="utf-8") as f:
+      self.assertEqual(f.read(), stage_flutter.dart_default_host_functions())
+
+    # 6. Symlink escape is rejected.
+    outside = os.path.join(self.app, "src", "secret.dart")
+    _write(outside, "// secret\n")
+    os.symlink(outside, os.path.join(host, "flutter", "escape.dart"))
+    with self.assertRaisesRegex(ValueError, "escapes"):
+      stage_flutter.stage_flutter_host_functions(self.app, dest)
+
+
 if __name__ == "__main__":
   unittest.main()

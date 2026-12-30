@@ -662,11 +662,14 @@ def stage_native_views_and_registry(
     f.write(native_view_packages.gradle_substitutions(packages))
 
 
-# Where each platform's `src/host_functions/` file lands in its staged harness, and the default
-# written when the app has none: the harness calls `AppHostFunctions.registerAll` either way.
+# Where each platform's `src/host_functions/` file and companion directory land in its staged
+# harness, and the default written when the app provides none: the harness calls
+# `AppHostFunctions.registerAll` either way.
 _HOST_FUNCTIONS = {
     "android": (
         "android.kt",
+        "android",
+        ".kt",
         os.path.join(
             "app",
             "src",
@@ -683,37 +686,178 @@ _HOST_FUNCTIONS = {
     ),
     "ios": (
         "ios.swift",
+        "ios",
+        ".swift",
         os.path.join("Sources", "Host", "AppHostFunctions.swift"),
         native_view_packages.swift_default_host_functions,
     ),
     "macos": (
         "macos.swift",
+        "macos",
+        ".swift",
         os.path.join("Sources", "Host", "AppHostFunctions.swift"),
         native_view_packages.swift_default_host_functions,
     ),
 }
 
 
+def _ensure_within_host_root(path: str, real_root: str, root_label: str) -> str:
+  """Ensures `path` resolves inside `real_root` and returns its real path."""
+  real_path = os.path.realpath(path)
+  try:
+    inside = os.path.commonpath([real_root, real_path]) == real_root
+  except ValueError:
+    inside = False
+  if not inside:
+    raise ValueError(
+        f"Host functions path {path!r} escapes {root_label} via symlink or"
+        " path traversal"
+    )
+  return real_path
+
+
+def _collect_host_function_sources(
+    host_src_root: str,
+    real_host_root: str,
+    src_name: str,
+    src_dir_name: str,
+    ext: str,
+    dest_entry_name: str,
+) -> tuple[str | None, list[tuple[str, str]]]:
+  """Collects and validates single-file and companion-directory host sources."""
+  single = os.path.join(host_src_root, src_name)
+  single_path: str | None = None
+  if os.path.islink(single) or os.path.exists(single):
+    _ensure_within_host_root(single, real_host_root, "src/host_functions/")
+    if os.path.islink(single) and not os.path.isfile(single):
+      raise ValueError(f"Host functions entry {single!r} is a broken symlink")
+    if os.path.isfile(single):
+      single_path = single
+
+  companion_dir = os.path.join(host_src_root, src_dir_name)
+  dir_files: list[tuple[str, str]] = []
+  seen_lower: dict[str, str] = {}
+  if single_path is not None:
+    seen_lower[dest_entry_name.lower()] = f"src/host_functions/{src_name}"
+
+  if os.path.islink(companion_dir) or os.path.exists(companion_dir):
+    real_companion = _ensure_within_host_root(
+        companion_dir, real_host_root, "src/host_functions/"
+    )
+    if os.path.islink(companion_dir) and not os.path.isdir(companion_dir):
+      raise ValueError(
+          f"Host functions directory {companion_dir!r} is a broken or"
+          " non-directory symlink"
+      )
+    if os.path.isdir(companion_dir):
+      visited_dirs = {real_companion}
+      for root, dirs, files in os.walk(companion_dir, followlinks=True):
+        next_dirs: list[str] = []
+        for d in sorted(dirs):
+          d_path = os.path.join(root, d)
+          real_d = _ensure_within_host_root(
+              d_path, real_host_root, "src/host_functions/"
+          )
+          if real_d in visited_dirs:
+            raise ValueError(
+                f"Host functions directory {d_path!r} is a duplicate or cyclic"
+                " symlink"
+            )
+          visited_dirs.add(real_d)
+          next_dirs.append(d)
+        dirs[:] = next_dirs
+        for fname in sorted(files):
+          if not fname.endswith(ext):
+            continue
+          f_path = os.path.join(root, fname)
+          _ensure_within_host_root(
+              f_path, real_host_root, "src/host_functions/"
+          )
+          if not os.path.isfile(f_path):
+            raise ValueError(
+                f"Host functions file {f_path!r} is a broken symlink or not a"
+                " regular file"
+            )
+          rel = os.path.relpath(f_path, companion_dir)
+          rel_posix = rel.replace(os.sep, "/")
+          key = rel_posix.lower()
+          src_label = f"src/host_functions/{src_dir_name}/{rel_posix}"
+          if key in seen_lower:
+            raise ValueError(
+                f"Host functions filename collision between {seen_lower[key]!r}"
+                f" and {src_label!r} (both map to {rel_posix!r})"
+            )
+          seen_lower[key] = src_label
+          dir_files.append((f_path, rel))
+
+  return single_path, dir_files
+
+
 def stage_host_functions(abs_app_dir: str, dest: str, platform: str):
-  """Stages the app's `src/host_functions/<platform file>`, or the empty default."""
-  src_name, rel_dest, default_source = _HOST_FUNCTIONS[platform]
+  """Stages `src/host_functions/<platform file>` and/or `<platform>/`, or the empty default."""
+  src_name, src_dir_name, ext, rel_dest, default_source = _HOST_FUNCTIONS[
+      platform
+  ]
+  dest_entry_name = os.path.basename(rel_dest)
   host_dir = os.path.join(dest, os.path.dirname(rel_dest))
+
+  src_root = os.path.join(abs_app_dir, "src")
+  real_src_root = os.path.realpath(src_root)
+  host_src_root = os.path.join(src_root, "host_functions")
+  if os.path.islink(host_src_root) or os.path.exists(host_src_root):
+    real_host_root = _ensure_within_host_root(
+        host_src_root, real_src_root, "src/"
+    )
+  else:
+    real_host_root = os.path.realpath(host_src_root)
+
+  single_path, dir_files = _collect_host_function_sources(
+      host_src_root,
+      real_host_root,
+      src_name,
+      src_dir_name,
+      ext,
+      dest_entry_name,
+  )
+  used_src_name = src_name
+  used_dir_name = src_dir_name
+  if platform == "macos" and single_path is None and not dir_files:
+    single_path, dir_files = _collect_host_function_sources(
+        host_src_root,
+        real_host_root,
+        "ios.swift",
+        "ios",
+        ".swift",
+        dest_entry_name,
+    )
+    used_src_name = "ios.swift"
+    used_dir_name = "ios"
+
   # The whole directory is generated: a function file the app since deleted must not linger.
-  if os.path.exists(host_dir):
+  if os.path.islink(host_dir):
+    os.unlink(host_dir)
+  elif os.path.exists(host_dir):
+    _make_tree_writable(host_dir)
     shutil.rmtree(host_dir)
   os.makedirs(host_dir, exist_ok=True)
-  src = os.path.join(abs_app_dir, "src", "host_functions", src_name)
-  if platform == "macos" and not os.path.isfile(src):
-    ios_src = os.path.join(abs_app_dir, "src", "host_functions", "ios.swift")
-    if os.path.isfile(ios_src):
-      src = ios_src
-      src_name = "ios.swift"
-  if os.path.isfile(src):
-    shutil.copyfile(src, os.path.join(dest, rel_dest))
-    print(f"  ✓ Bundled host functions (src/host_functions/{src_name})")
-  else:
+
+  if single_path is None and not dir_files:
     with open(os.path.join(dest, rel_dest), "w", encoding="utf-8") as f:
       f.write(default_source())
+    return
+
+  if single_path is not None:
+    shutil.copyfile(single_path, os.path.join(dest, rel_dest))
+    print(f"  ✓ Bundled host functions (src/host_functions/{used_src_name})")
+  if dir_files:
+    for f_path, rel in dir_files:
+      dst_file = os.path.join(host_dir, rel)
+      os.makedirs(os.path.dirname(dst_file), exist_ok=True)
+      shutil.copyfile(f_path, dst_file)
+    print(
+        f"  ✓ Bundled {len(dir_files)} host function file(s) from"
+        f" src/host_functions/{used_dir_name}/"
+    )
 
 
 def route_mode() -> str:

@@ -731,6 +731,153 @@ class NativeViewStagingTest(unittest.TestCase):
         )
     )
 
+  def test_host_functions_multi_file_modes_and_macos_fallback(self):
+    host = os.path.join(self.app, "src", "host_functions")
+    android = os.path.join(self.tmp, "android")
+    ios = os.path.join(self.tmp, "ios")
+    macos = os.path.join(self.tmp, "macos")
+    a_host = os.path.join(
+        android,
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "google",
+        "aetherux",
+        "app",
+        "host",
+    )
+    i_host = os.path.join(ios, "Sources", "Host")
+    m_host = os.path.join(macos, "Sources", "Host")
+
+    # 1. File + companion directory + nested subdir + ignored non-matching file.
+    _write(os.path.join(host, "android.kt"), "// entry kt\n")
+    _write(os.path.join(host, "android", "Helpers.kt"), "// helper kt\n")
+    _write(os.path.join(host, "android", "sub", "Deep.kt"), "// deep kt\n")
+    _write(os.path.join(host, "android", "README.md"), "ignore me\n")
+    _write(os.path.join(host, "ios.swift"), "// entry swift\n")
+    _write(os.path.join(host, "ios", "Helpers.swift"), "// helper swift\n")
+    _write(os.path.join(host, "ios", "Sub", "Deep.swift"), "// deep swift\n")
+    _write(os.path.join(host, "ios", ".DS_Store"), "ignore me\n")
+
+    # Stale nested file from an earlier build should be removed.
+    _write(os.path.join(a_host, "old", "Stale.kt"), "// stale\n")
+
+    self.quietly(scaffolder.stage_host_functions, self.app, android, "android")
+    self.quietly(scaffolder.stage_host_functions, self.app, ios, "ios")
+    self.quietly(scaffolder.stage_host_functions, self.app, macos, "macos")
+
+    self.assertEqual(self._read(os.path.join(a_host, "AppHostFunctions.kt")), "// entry kt\n")
+    self.assertEqual(self._read(os.path.join(a_host, "Helpers.kt")), "// helper kt\n")
+    self.assertEqual(self._read(os.path.join(a_host, "sub", "Deep.kt")), "// deep kt\n")
+    self.assertFalse(os.path.exists(os.path.join(a_host, "README.md")))
+    self.assertFalse(os.path.exists(os.path.join(a_host, "old", "Stale.kt")))
+
+    self.assertEqual(self._read(os.path.join(i_host, "AppHostFunctions.swift")), "// entry swift\n")
+    self.assertEqual(self._read(os.path.join(i_host, "Helpers.swift")), "// helper swift\n")
+    self.assertEqual(self._read(os.path.join(i_host, "Sub", "Deep.swift")), "// deep swift\n")
+    self.assertFalse(os.path.exists(os.path.join(i_host, ".DS_Store")))
+
+    # macOS falls back to ios.swift + ios/ when neither macos.swift nor macos/ exists.
+    self.assertEqual(self._read(os.path.join(m_host, "AppHostFunctions.swift")), "// entry swift\n")
+    self.assertEqual(self._read(os.path.join(m_host, "Helpers.swift")), "// helper swift\n")
+    self.assertEqual(self._read(os.path.join(m_host, "Sub", "Deep.swift")), "// deep swift\n")
+
+    # Generated Xcode project includes all staged Swift files under Sources/Host/.
+    pbxproj_path = scaffolder.stage_ios_xcodeproj(
+        ios, self.config, "DemoApp", packages=[], scripting_enabled=True
+    )
+    pbxproj = self._read(pbxproj_path)
+    self.assertIn('path = "Sources/Host/AppHostFunctions.swift"', pbxproj)
+    self.assertIn('path = "Sources/Host/Helpers.swift"', pbxproj)
+    self.assertIn('path = "Sources/Host/Sub/Deep.swift"', pbxproj)
+
+    # 2. Empty macos/ (only non-matching file) still falls back to ios.
+    _write(os.path.join(host, "macos", "README.md"), "empty\n")
+    self.quietly(scaffolder.stage_host_functions, self.app, macos, "macos")
+    self.assertEqual(self._read(os.path.join(m_host, "Helpers.swift")), "// helper swift\n")
+
+    # 3. macos/ with a .swift file overrides ios as a unit (does NOT mix ios.swift/ios/).
+    _write(os.path.join(host, "macos", "MacHost.swift"), "// mac dir\n")
+    self.quietly(scaffolder.stage_host_functions, self.app, macos, "macos")
+    self.assertEqual(self._read(os.path.join(m_host, "MacHost.swift")), "// mac dir\n")
+    self.assertFalse(os.path.exists(os.path.join(m_host, "AppHostFunctions.swift")))
+    self.assertFalse(os.path.exists(os.path.join(m_host, "Helpers.swift")))
+
+    # 4. macos.swift alone also overrides ios as a unit.
+    shutil.rmtree(os.path.join(host, "macos"))
+    _write(os.path.join(host, "macos.swift"), "// mac file\n")
+    self.quietly(scaffolder.stage_host_functions, self.app, macos, "macos")
+    self.assertEqual(self._read(os.path.join(m_host, "AppHostFunctions.swift")), "// mac file\n")
+    self.assertFalse(os.path.exists(os.path.join(m_host, "Helpers.swift")))
+
+    # 5. Directory-only mode for Android and iOS (no synthetic default emitted).
+    os.remove(os.path.join(host, "android.kt"))
+    _write(os.path.join(host, "android", "AppHostFunctions.kt"), "// dir entry kt\n")
+    os.remove(os.path.join(host, "ios.swift"))
+    self.quietly(scaffolder.stage_host_functions, self.app, android, "android")
+    self.quietly(scaffolder.stage_host_functions, self.app, ios, "ios")
+    self.assertEqual(self._read(os.path.join(a_host, "AppHostFunctions.kt")), "// dir entry kt\n")
+    self.assertFalse(os.path.exists(os.path.join(i_host, "AppHostFunctions.swift")))
+    self.assertEqual(self._read(os.path.join(i_host, "Helpers.swift")), "// helper swift\n")
+
+    # 6. Directory with only non-matching files writes the default stub.
+    shutil.rmtree(os.path.join(host, "android"))
+    _write(os.path.join(host, "android", "README.md"), "no kt here\n")
+    self.quietly(scaffolder.stage_host_functions, self.app, android, "android")
+    self.assertEqual(
+        self._read(os.path.join(a_host, "AppHostFunctions.kt")),
+        scaffolder.native_view_packages.kotlin_default_host_functions(),
+    )
+
+  def test_host_functions_rejects_collisions_and_symlink_escapes(self):
+    host = os.path.join(self.app, "src", "host_functions")
+    android = os.path.join(self.tmp, "android")
+    ios = os.path.join(self.tmp, "ios")
+
+    # Exact collision: android.kt + android/AppHostFunctions.kt.
+    _write(os.path.join(host, "android.kt"), "// entry\n")
+    _write(os.path.join(host, "android", "AppHostFunctions.kt"), "// dup\n")
+    with self.assertRaisesRegex(ValueError, "collision"):
+      scaffolder.stage_host_functions(self.app, android, "android")
+
+    # Case-insensitive collision: ios.swift + ios/apphostfunctions.swift.
+    _write(os.path.join(host, "ios.swift"), "// entry\n")
+    _write(os.path.join(host, "ios", "apphostfunctions.swift"), "// dup\n")
+    with self.assertRaisesRegex(ValueError, "collision"):
+      scaffolder.stage_host_functions(self.app, ios, "ios")
+
+    # Symlink file escaping src/host_functions/.
+    shutil.rmtree(host)
+    outside = os.path.join(self.app, "src", "secret.kt")
+    _write(outside, "// secret\n")
+    os.makedirs(os.path.join(host, "android"), exist_ok=True)
+    os.symlink(outside, os.path.join(host, "android", "Escape.kt"))
+    with self.assertRaisesRegex(ValueError, "escapes"):
+      scaffolder.stage_host_functions(self.app, android, "android")
+
+    # Symlink directory escaping src/host_functions/.
+    os.unlink(os.path.join(host, "android", "Escape.kt"))
+    outside_dir = os.path.join(self.app, "outside_dir")
+    _write(os.path.join(outside_dir, "Leak.kt"), "// leak\n")
+    os.symlink(outside_dir, os.path.join(host, "android", "sub"))
+    with self.assertRaisesRegex(ValueError, "escapes"):
+      scaffolder.stage_host_functions(self.app, android, "android")
+
+    # Single-file entry symlink escaping src/host_functions/.
+    shutil.rmtree(host)
+    os.makedirs(host, exist_ok=True)
+    os.symlink(outside, os.path.join(host, "android.kt"))
+    with self.assertRaisesRegex(ValueError, "escapes"):
+      scaffolder.stage_host_functions(self.app, android, "android")
+
+    # src/host_functions itself escaping src/.
+    shutil.rmtree(host)
+    os.symlink(outside_dir, host)
+    with self.assertRaisesRegex(ValueError, "escapes"):
+      scaffolder.stage_host_functions(self.app, android, "android")
+
   def test_network_config_carries_client_version(self):
     android = os.path.join(self.tmp, "android")
     scaffolder.stage_network_config(self.app, self.tmp, android, self.config)

@@ -36,6 +36,12 @@ pub trait FileResolver: Send + Sync {
     fn icons_config(&self) -> Option<&aether_common::icons_config::IconsConfig> {
         None
     }
+
+    /// Canonical filesystem path for `path` when backed by disk, used to guard
+    /// against symlinks escaping the source root. Virtual resolvers return `None`.
+    fn canonical_path(&self, _path: &Path) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Standard disk file resolver.
@@ -44,6 +50,10 @@ pub struct DiskFileResolver;
 impl FileResolver for DiskFileResolver {
     fn read_to_string(&self, path: &Path) -> Result<String, std::io::Error> {
         std::fs::read_to_string(path)
+    }
+
+    fn canonical_path(&self, path: &Path) -> Option<PathBuf> {
+        std::fs::canonicalize(path).ok()
     }
 }
 
@@ -80,6 +90,10 @@ impl<R: FileResolver + ?Sized> FileResolver for KnownMcpAppsResolver<'_, R> {
 
     fn icons_config(&self) -> Option<&aether_common::icons_config::IconsConfig> {
         self.icons_config.or_else(|| self.inner.icons_config())
+    }
+
+    fn canonical_path(&self, path: &Path) -> Option<PathBuf> {
+        self.inner.canonical_path(path)
     }
 }
 
@@ -1019,6 +1033,11 @@ mod tests {
             confined_candidates(Path::new("/app/src/data.json"), root),
             vec![PathBuf::from("/app/src/data.json")]
         );
+        // Explicit `.mjs` imports resolve directly as their own candidate.
+        assert_eq!(
+            confined_candidates(Path::new("/app/src/lib/math.mjs"), root),
+            vec![PathBuf::from("/app/src/lib/math.mjs")]
+        );
         // The empty root of an in-memory source: `.` is the root, `index.tsx`
         // is inside it, nothing climbs out.
         assert_eq!(
@@ -1114,5 +1133,25 @@ mod tests {
         ] {
             assert!(!is_builtin_allowed_module(forbidden), "{forbidden}");
         }
+    }
+
+    #[test]
+    fn preload_dependencies_loads_explicit_mjs_imports() {
+        let dir = std::env::temp_dir().join(format!("aether_preload_mjs_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let src = dir.join("src");
+        std::fs::create_dir_all(src.join("lib")).unwrap();
+        let entry = src.join("index.tsx");
+        let helper = src.join("lib").join("math.mjs");
+        std::fs::write(
+            &entry,
+            "import { double } from './lib/math.mjs';\nexport default () => double(2);\n",
+        )
+        .unwrap();
+        std::fs::write(&helper, "export function double(n) { return n * 2; }\n").unwrap();
+
+        let files = preload_dependencies(&entry, Some(&src)).unwrap();
+        assert!(files.contains_key(&helper), "expected {} in {:?}", helper.display(), files.keys());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
