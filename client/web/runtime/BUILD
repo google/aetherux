@@ -203,6 +203,7 @@ $(execpath //deps/web:esbuild) $(execpath src/color_scheme.js) --minify --legal-
         "src/canvas2d_codec.ts",
         "src/constants.ts",
         "src/i18n_format.ts",
+        "src/stable_json.ts",
         "src/trusted_types.ts",
     ],
     outs = [

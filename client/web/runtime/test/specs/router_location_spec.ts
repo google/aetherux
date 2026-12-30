@@ -12,7 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import {execFileSync} from 'child_process';
+import * as path from 'path';
+
+import {AE} from '../../src/constants';
 import {installRouterLocation} from '../../src/plugins/router_location';
+import {
+  MAX_LOCATION_STATE_BYTES,
+  MAX_SCANNED_KEY_BYTES,
+  stableSerialize,
+} from '../../src/stable_json';
+import {specEnv} from '../harness';
 
 function makeFakeWindow(initialHref: string, opts?: {trusted?: boolean; opaque?: boolean; mcpGuest?: boolean; throwSecurity?: boolean}) {
   const listeners = new Map<string, Set<Function>>();
@@ -319,5 +329,175 @@ describe('Same-route Aether.router location (Web)', () => {
     expect(router.location().state).toEqual({a: shared, b: shared});
 
     dispose();
+  });
+
+  it('rejects oversized object keys before calling JSON.stringify on them', () => {
+    const spy = spyOn(JSON, 'stringify').and.callThrough();
+
+    // 1. Single key strictly larger than MAX_LOCATION_STATE_BYTES (both defined and undefined).
+    const hugeKey = 'k'.repeat(MAX_LOCATION_STATE_BYTES + 1);
+    expect(() => stableSerialize({[hugeKey]: 1})).toThrowError(RangeError);
+    expect(() => stableSerialize({[hugeKey]: undefined})).toThrowError(RangeError);
+
+    // 2. Single key within the 256 KiB single-key cap, but too large for the
+    //    remaining emitted byte budget once existing output is charged.
+    const bigKey = 'q'.repeat(200_000);
+    expect(() =>
+      stableSerialize({a: 'v'.repeat(100_000), [bigKey]: 1}),
+    ).toThrowError(RangeError);
+
+    for (const call of spy.calls.all()) {
+      expect((call.args[0] as string).length).toBeLessThan(200_000);
+    }
+
+    // 3. Key raw length fits, but JSON escaping pushes it over the cap.
+    const quotesKey = '"'.repeat(200_000);
+    expect(() => stableSerialize({[quotesKey]: 1})).toThrowError(RangeError);
+  });
+
+  it('caps cumulative scanned undefined-valued keys at MAX_SCANNED_KEY_BYTES', () => {
+    // One 200 KiB undefined-valued key is within both 256 KiB single-key and
+    // 512 KiB cumulative scanned-key budgets and is omitted cleanly.
+    const leaf: Record<string, unknown> = {['u'.repeat(200_000)]: undefined};
+    expect(stableSerialize({a: leaf})).toBe('{"a":{}}');
+
+    // Repeating that leaf in a DAG produces tiny `{}` outputs, so without the
+    // cumulative scanned-key cap it would scan millions of key bytes before
+    // hitting the 256 KiB output limit.
+    let dag: Record<string, unknown> = leaf;
+    for (let i = 0; i < 20; i++) dag = {a: dag, b: dag};
+    expect(() => stableSerialize(dag)).toThrowError(RangeError);
+
+    // Exact boundary across siblings: 2 * 256 KiB + 2 outer keys > 512 KiB.
+    const half = 'x'.repeat(MAX_LOCATION_STATE_BYTES);
+    expect(MAX_SCANNED_KEY_BYTES).toBe(2 * MAX_LOCATION_STATE_BYTES);
+    expect(() =>
+      stableSerialize({a: {[half]: undefined}, b: {[half]: undefined}}),
+    ).toThrowError(RangeError);
+
+    // Empty-string keys count as at least 1 scanned key byte, and toJSON sees `this`.
+    expect(stableSerialize({'': 1})).toBe('{"":1}');
+    // maxBytes = 20 -> scannedKeys = 40; output is `{"a":{}}` (8 <= 20), each
+    // object has <= 2 keys, and every key is <= 20 chars. Total scanned keys:
+    // 20 + 1 + 19 = 40 fits; adding `''` (41 > 40) rejects strictly due to `''`.
+    const k20 = 'a'.repeat(20);
+    const k19 = 'b'.repeat(19);
+    expect(
+      stableSerialize({[k20]: undefined, a: {[k19]: undefined}}, 20),
+    ).toBe('{"a":{}}');
+    expect(() =>
+      stableSerialize(
+        {[k20]: undefined, a: {[k19]: undefined, '': undefined}},
+        20,
+      ),
+    ).toThrowError(RangeError);
+    const withToJson = {
+      tag: 'ok',
+      toJSON() {
+        return {tag: this.tag};
+      },
+    };
+    expect(stableSerialize(withToJson)).toBe('{"tag":"ok"}');
+
+    // Oversized sparse arrays and objects with too many keys reject immediately.
+    expect(() => stableSerialize(new Array(MAX_LOCATION_STATE_BYTES))).toThrowError(
+      RangeError,
+    );
+    expect(() => stableSerialize([1, 2, 3], 4)).toThrowError(RangeError);
+    expect(stableSerialize([1, 2], 5)).toBe('[1,2]');
+    expect(() =>
+      stableSerialize({a: undefined, b: undefined, c: undefined}, 2),
+    ).toThrowError(RangeError);
+  });
+
+  it('enforces bounded location-state serialization inside the bundled sandbox runner', () => {
+    const runnerPath = path.join(path.dirname(specEnv().runtime), 'sandbox_runner.js');
+    const regGlobal = AE.SANDBOX_REGISTER_GLOBAL;
+    const readyType = AE.IPC_SANDBOX_READY;
+    const driver = `
+      const replies = [];
+      let onMessage = null;
+      const parent = { postMessage(msg) { replies.push(msg); } };
+      globalThis.window = {
+        parent,
+        addEventListener(type, fn) { if (type === 'message') onMessage = fn; },
+        removeEventListener() {},
+      };
+      const routeCode = \`
+        globalThis[\${JSON.stringify(${JSON.stringify(regGlobal)})}]({
+          handlers: {
+            run(state, props, Aether) {
+              const shared = { x: 'ok' };
+              Aether.router.pushLocation({ state: { a: shared, b: shared } });
+              const first = Aether.router.location().state;
+
+              let dag = { x: 'A'.repeat(16) };
+              for (let i = 0; i < 30; i++) dag = { a: dag, b: dag };
+              let dagErr = null;
+              try { Aether.router.pushLocation({ state: dag }); }
+              catch (e) { dagErr = e.name + ': ' + e.message; }
+
+              let undefLeaf = { ['u'.repeat(200000)]: undefined };
+              let undefDag = undefLeaf;
+              for (let i = 0; i < 20; i++) undefDag = { a: undefDag, b: undefDag };
+              let undefErr = null;
+              try { Aether.router.replaceLocation({ state: undefDag }); }
+              catch (e) { undefErr = e.name + ': ' + e.message; }
+
+              let keyErr = null;
+              try { Aether.router.pushLocation({ state: { ['k'.repeat(262145)]: undefined } }); }
+              catch (e) { keyErr = e.name + ': ' + e.message; }
+
+              return { first, after: Aether.router.location().state, dagErr, undefErr, keyErr };
+            }
+          }
+        });
+      \`;
+      const waitReply = (id) => new Promise((resolve) => {
+        const poll = () => {
+          const hit = replies.find((r) => r.reqId === id);
+          if (hit) resolve(hit); else setImmediate(poll);
+        };
+        poll();
+      });
+      (async () => {
+        await import(require('url').pathToFileURL(process.argv[1]).href);
+        if (!replies.some((r) => r.type === ${JSON.stringify(readyType)})) {
+          throw new Error('sandbox runner did not post ready');
+        }
+        onMessage({
+          source: parent,
+          data: {
+            reqId: 'load',
+            type: 'LOAD_ROUTE',
+            src: 'data:text/javascript,' + encodeURIComponent(routeCode),
+            state: {},
+            sysInfo: { route: '/page' },
+          },
+        });
+        const loaded = await waitReply('load');
+        if (loaded.error) throw new Error(loaded.error);
+        onMessage({
+          source: parent,
+          data: { reqId: 'call', type: 'CALL_HANDLER', id: 'run', state: {}, sysInfo: { route: '/page' } },
+        });
+        const called = await waitReply('call');
+        if (called.error) throw new Error(called.error);
+        process.stdout.write(JSON.stringify(called.result));
+      })().catch((err) => {
+        console.error(err);
+        process.exit(1);
+      });
+    `;
+    const raw = execFileSync(process.execPath, ['-e', driver, runnerPath], {
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+    const res = JSON.parse(raw);
+    expect(res.first).toEqual({a: {x: 'ok'}, b: {x: 'ok'}});
+    expect(res.after).toEqual({a: {x: 'ok'}, b: {x: 'ok'}});
+    expect(res.dagErr).toBe('RangeError: Location payload exceeds maximum size');
+    expect(res.undefErr).toBe('RangeError: Location payload exceeds maximum size');
+    expect(res.keyErr).toBe('RangeError: Location payload exceeds maximum size');
   });
 });
