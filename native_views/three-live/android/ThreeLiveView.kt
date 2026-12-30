@@ -16,12 +16,19 @@
 
 package com.google.aetherux.views.threelive
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.SurfaceView
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,8 +50,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -88,6 +97,8 @@ import com.google.threelive.SkyOptions
 import com.google.threelive.SolarOptions
 import com.google.threelive.SynthAudio
 import com.google.threelive.ThreeCompiler
+import com.google.threelive.ThreeLiveAr
+import com.google.threelive.ThreeLiveArs
 import com.google.threelive.ThreeLiveCameraChange
 import com.google.threelive.ThreeLiveCameraOptions
 import com.google.threelive.ThreeLiveCapabilities
@@ -128,6 +139,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.Executor
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -135,6 +147,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -165,6 +178,8 @@ data class ThreeLiveConfig(
   val arModes: String = "webxr scene-viewer quick-look",
   val arScale: String = "auto",
   val arPlacement: String = "floor",
+  val arKey: String = "",
+  val arButton: Boolean = true,
   val exposure: Float = 1.0f,
   val exposureAuto: Boolean = false,
   val exposureMin: Double? = null,
@@ -492,6 +507,8 @@ fun registerThreeLive() {
         arModes = attrs["arModes"] ?: attrs["ar-modes"] ?: "webxr scene-viewer quick-look",
         arScale = attrs["arScale"] ?: attrs["ar-scale"] ?: "auto",
         arPlacement = attrs["arPlacement"] ?: attrs["ar-placement"] ?: "floor",
+        arKey = attrs["arKey"] ?: attrs["ar-key"] ?: "",
+        arButton = (attrs["arButton"] ?: attrs["ar-button"]) != "false",
         exposure = parsedExposure,
         exposureAuto = exposureAuto,
         exposureMin = parsedExposureMin,
@@ -654,43 +671,61 @@ fun registerThreeLive() {
     val androidContext = LocalContext.current
     val scope = this
     var isInlineARActive by remember { mutableStateOf(false) }
+    val arScope = rememberCoroutineScope()
+    // Returns whether AR is on, starting, or handed to Scene Viewer.
+    val triggerAr: (Boolean) -> Boolean = { allowToggleOff ->
+      if (isInlineARActive) {
+        if (allowToggleOff) isInlineARActive = false
+        true
+      } else if (
+        config.prefersSceneViewerModal &&
+          tlCaps.check(ThreeLiveCapability.EXTERNAL_HANDOFF, "SceneViewer") &&
+          launchSceneViewer(androidContext, config)
+      ) {
+        true
+      } else if (tlCaps.check(ThreeLiveCapability.CAMERA, "ar")) {
+        arScope.launch {
+          if (requestCameraPermission(androidContext)) {
+            isInlineARActive = true
+          } else {
+            scope.dispatch("onError", "message" to "AR needs the camera", "stage" to "ar")
+          }
+        }
+        true
+      } else {
+        false
+      }
+    }
+    var lastArKey by remember { mutableStateOf(config.arKey) }
+    LaunchedEffect(config.arKey) {
+      if (config.arKey != lastArKey) {
+        lastArKey = config.arKey
+        if (config.ar) triggerAr(true)
+      }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
       val simUi = remember { mutableStateOf(SimUi()) }
       val simInput = remember { SimInput() }
-      val triggerAr: (Boolean) -> Boolean = { allowToggleOff ->
-        if (config.prefersSceneViewerModal && !isInlineARActive) {
-          if (
-            tlCaps.check(ThreeLiveCapability.EXTERNAL_HANDOFF, "SceneViewer") &&
-              launchSceneViewer(androidContext, config)
-          ) {
-            true
-          } else if (tlCaps.check(ThreeLiveCapability.CAMERA, "ar")) {
-            isInlineARActive = true
-            true
-          } else {
-            false
-          }
-        } else if (tlCaps.check(ThreeLiveCapability.CAMERA, "ar")) {
-          isInlineARActive = if (allowToggleOff) !isInlineARActive else true
-          true
-        } else {
-          false
-        }
-      }
       if (isRobolectric) {
         HeadlessViewport(config, isInlineARActive)
       } else {
-        ThreeLiveRendererViewport(config, scope, isInlineARActive, simUi, simInput) {
-          triggerAr(false)
-        }
+        ThreeLiveRendererViewport(
+          config,
+          scope,
+          isInlineARActive,
+          simUi,
+          simInput,
+          onActivateAr = { triggerAr(false) },
+          onArEnded = { isInlineARActive = false },
+        )
       }
 
       // Declarative Aether overlay children (live in both 3D mode AND inline AR mode).
       Fallback(Modifier.fillMaxSize())
       SimOverlay(config, simUi.value, simInput, Modifier.fillMaxSize())
 
-      if (config.ar && tlCaps.camera) {
+      if (config.ar && config.arButton && tlCaps.camera) {
         ArButton(
           active = isInlineARActive,
           modifier = Modifier.align(Alignment.BottomEnd),
@@ -714,6 +749,7 @@ private fun ThreeLiveRendererViewport(
   simUi: androidx.compose.runtime.MutableState<SimUi>,
   simInput: SimInput,
   onActivateAr: () -> Boolean,
+  onArEnded: () -> Unit,
 ) {
   val context = LocalContext.current
   val scopeRef by rememberUpdatedState(scope)
@@ -738,13 +774,23 @@ private fun ThreeLiveRendererViewport(
   }
   if (renderer == null) return
 
+  val arSession = remember { mutableStateOf<ThreeLiveAr?>(null) }
+  // Counts loaded scenes: AR starts, and starts over, with the scene it is showing.
+  var loadedScenes by remember(renderer) { mutableIntStateOf(0) }
+
   // Frames to Gemini pause while the screen is not resumed (backgrounded or covered).
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
-        Lifecycle.Event.ON_PAUSE -> runtime.setPaused(true)
-        Lifecycle.Event.ON_RESUME -> runtime.setPaused(false)
+        Lifecycle.Event.ON_PAUSE -> {
+          runtime.setPaused(true)
+          arSession.value?.pause()
+        }
+        Lifecycle.Event.ON_RESUME -> {
+          runtime.setPaused(false)
+          arSession.value?.resume()
+        }
         else -> {}
       }
     }
@@ -766,9 +812,6 @@ private fun ThreeLiveRendererViewport(
   }
   LaunchedEffect(renderer, config.backgroundRgba) {
     renderer.setClearColor(config.backgroundRgba?.toFloatArray())
-  }
-  LaunchedEffect(renderer, isInlineARActive, tlCaps.camera) {
-    renderer.setArSurfacePreviewEnabled(isInlineARActive && tlCaps.camera)
   }
   LaunchedEffect(config, tlCaps) { runtime.configure(config, tlCaps) }
   LaunchedEffect(renderer, config.code, config.sceneUrl, tlCaps) {
@@ -795,8 +838,27 @@ private fun ThreeLiveRendererViewport(
       runtime.dispatchError(msg, stage)
     }
     runtime.attach(renderer, bytes, isInlineARActive && tlCaps.camera, tlCaps)
+    if (bytes != null) loadedScenes++
   }
   LaunchedEffect(config.detections) { runtime.setDetections(config.detections) }
+
+  val wantsAr = isInlineARActive && tlCaps.camera && loadedScenes > 0
+  val currentOnArEnded by rememberUpdatedState(onArEnded)
+  DisposableEffect(renderer, wantsAr, loadedScenes) {
+    if (wantsAr) {
+      arSession.value = startAr(context, renderer, config, scopeRef) { currentOnArEnded() }
+      if (arSession.value == null) currentOnArEnded()
+      runtime.setArActive(arSession.value != null)
+    }
+    onDispose {
+      arSession.value?.let {
+        it.stop()
+        scopeRef.dispatch("onArStatus", "status" to "off")
+      }
+      arSession.value = null
+      runtime.setArActive(false)
+    }
+  }
   AndroidView(factory = { ctx -> renderer.createView(ctx) }, modifier = Modifier.fillMaxSize())
 }
 
@@ -1007,6 +1069,12 @@ private class ViewRuntime(
     }
   }
 
+  /** Tells the behavior runtime whether AR is showing the scene. */
+  fun setArActive(active: Boolean) {
+    inlineArActive = active
+    simArActive = active
+  }
+
   fun setPaused(value: Boolean) {
     paused = value
     frameSource?.paused = value
@@ -1084,7 +1152,6 @@ private class ViewRuntime(
       renderer.setCameraOptions(config.cameraOptions)
       renderer.load(glb)
       applyRendererPostProcess(renderer, config, prev = null, force = true)
-      renderer.setArSurfacePreviewEnabled(isInlineARActive)
       val b = ThreeLiveRuntimeBinding(renderer, glb)
       b.capabilities = caps
       b.handsEnabled = config.handsEnabled && caps.sensors
@@ -3083,6 +3150,76 @@ private class ViewRuntime(
 }
 
 /** Creates the registered renderer, installing the default Filament renderer if none is set. */
+/** Starts AR for the loaded scene, or reports why it can't and returns `null`. */
+private fun startAr(
+  context: Context,
+  renderer: ThreeLiveRenderer,
+  config: ThreeLiveConfig,
+  scope: NativeViewScope,
+  onEnded: () -> Unit,
+): ThreeLiveAr? {
+  val fail = { message: String ->
+    scope.dispatch("onError", "message" to message, "stage" to "ar")
+    null
+  }
+  val activity = findActivity(context) ?: return fail("AR needs an activity")
+  val factory = ThreeLiveArs.installDefault()
+  if (factory == null || !factory.isSupported(context, renderer)) {
+    return fail("This phone does not support AR")
+  }
+  val listener =
+    object : ThreeLiveAr.Listener {
+      override fun onStatus(status: ThreeLiveAr.Status) {
+        val name =
+          when (status) {
+            ThreeLiveAr.Status.SEARCHING -> "searching"
+            ThreeLiveAr.Status.READY_TO_PLACE -> "ready"
+            ThreeLiveAr.Status.PLACED -> "placed"
+          }
+        scope.dispatch("onArStatus", "status" to name)
+      }
+
+      override fun onError(message: String) {
+        fail(message)
+        onEnded()
+      }
+    }
+  return try {
+    factory.start(activity, renderer, listener, fixedScale = config.arScale == "fixed")
+      ?: fail("Try again once Google Play Services for AR is installed")
+  } catch (e: Exception) {
+    fail(e.message?.takeIf { it.isNotBlank() } ?: "AR could not start")
+  }
+}
+
+private tailrec fun findActivity(context: Context): Activity? =
+  when (context) {
+    is Activity -> context
+    is ContextWrapper -> findActivity(context.baseContext)
+    else -> null
+  }
+
+/** Whether the app may use the camera, after asking if needed. */
+private suspend fun requestCameraPermission(context: Context): Boolean {
+  if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+    return true
+  }
+  val activity = findActivity(context) as? ComponentActivity ?: return false
+  return suspendCancellableCoroutine { cont ->
+    var launcher: ActivityResultLauncher<String>? = null
+    launcher =
+      activity.activityResultRegistry.register(
+        "three_live_camera_${System.nanoTime()}",
+        ActivityResultContracts.RequestPermission(),
+      ) { granted ->
+        launcher?.unregister()
+        if (cont.isActive) cont.resume(granted)
+      }
+    cont.invokeOnCancellation { launcher.unregister() }
+    launcher.launch(Manifest.permission.CAMERA)
+  }
+}
+
 private fun createRenderer(context: Context): ThreeLiveRenderer? {
   return try {
     ThreeLiveRenderers.installDefault()?.create(context)

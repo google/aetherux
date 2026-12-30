@@ -32,6 +32,8 @@
     "arModes": {"type": "string", "default": "webxr scene-viewer quick-look"},
     "arScale": {"type": "enum", "values": ["auto", "fixed"], "default": "auto"},
     "arPlacement": {"type": "enum", "values": ["floor", "wall"], "default": "floor"},
+    "arKey": {"type": "string", "reactive": true, "doc": "Change this value to enter AR, or to leave it. Needs ar.", "platforms": ["android"]},
+    "arButton": {"type": "boolean", "default": true, "reactive": true, "doc": "Whether to show the built-in View in AR button while ar is on. Turn it off to draw your own and use arKey.", "platforms": ["android"]},
     "exposure": {"type": "string", "default": "1", "reactive": true, "doc": "Tone-mapping exposure scalar (e.g. \"1.2\") or \"auto\" for adaptive eye exposure."},
     "exposureMin": {"type": "number", "reactive": true, "doc": "Minimum linear exposure bound when exposure is \"auto\" (default 0.35)."},
     "exposureMax": {"type": "number", "reactive": true, "doc": "Maximum linear exposure bound when exposure is \"auto\" (default 2.5)."},
@@ -166,6 +168,7 @@
     "onError": {"message": "string", "stage": "string"},
     "onMeshClick": {"mesh": "string", "nodeIndex": "integer", "hitX": "number", "hitY": "number", "hitZ": "number", "hitNX": "number", "hitNY": "number", "hitNZ": "number"},
     "onNavigationChange": {"mode": "string", "flying": "boolean"},
+    "onArStatus": {"status": "string"},
     "onBookmarkChange": {"index": "integer", "name": "string", "lensShift": "number"},
     "onLayersChange": {"layersJson": "string", "solo": "string"},
     "onEditResult": {"revision": "integer", "op": "string", "status": "string", "applied": "boolean", "undoDepth": "integer", "reclaimedBytes": "integer", "error": "string", "warningsJson": "string"},
@@ -363,6 +366,7 @@
     "register_host_functions": "com.google.aetherux.views.threelive.registerThreeLiveHostFunctions",
     "maven": [
       "com.github.google.three-live:runtime:v2.0.1",
+      "com.github.google.three-live:arcore:v2.0.1",
       "com.github.google.three-live:filament:v2.0.1",
       "com.github.google.three-live:kernels:v2.0.1"
     ],
@@ -370,6 +374,7 @@
     "maven_local": {
       "local_path_env": "THREE_LIVE_ANDROID_DIR",
       "projects": {
+        "com.github.google.three-live:arcore": "android-arcore",
         "com.github.google.three-live:compiler": "android",
         "com.github.google.three-live:filament": "android-filament",
         "com.github.google.three-live:kernels": "android-kernels",
