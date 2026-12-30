@@ -2558,20 +2558,9 @@ extension AetherHostTests {
       context: PluginCallContext(engine: engine, trust: uTrust, stateStore: store, namespace: "loc-u"))
     XCTAssertEqual(RouterLocationRegistry.shared.current(for: store)?.hasTitle, false)
 
-    // In-page switch reset drops the previous sub-route's stack (no pop leak into
-    // the new sub-route) and subscribers are capped.
+    // Location subscribers are capped at 64 per store.
     let store2 = StateStore()
-    store2.setState(key: "sys.active_route", value: "/home")
     let reg = RouterLocationRegistry.shared
-    _ = reg.update(
-      for: store2, seedRoute: "/home", initialTitle: "Home", search: "?a=1", hash: "",
-      stateJson: "{\"s\":\"prev\"}", hasTitle: true, title: "Prev", replace: false,
-      allowTitle: true)
-    XCTAssertEqual(reg.depth(for: store2), 2)
-    reg.resetStackForRoute("/details", for: store2)
-    XCTAssertEqual(reg.depth(for: store2), 1)
-    XCTAssertFalse(reg.pop(for: store2))
-    XCTAssertEqual(store2.getState(key: "_aether_loc_route"), "/details")
     final class DeliveredBox: @unchecked Sendable { var count = 0 }
     let delivered = DeliveredBox()
     for i in 0..<200 {
@@ -2582,5 +2571,177 @@ extension AetherHostTests {
       hasTitle: false, title: "", replace: false, allowTitle: false)
     XCTAssertTrue(reg.pop(for: store2))
     XCTAssertEqual(delivered.count, 64)
+  }
+
+  func testInPageRouteSwitchClearsLocationStackAndReseeds() throws {
+    let store = StateStore()
+    store.setRouteTrusted(trusted: true)
+    let engine = AotEngine(stateStore: store, layoutCache: nil)
+    let hostRouter = AetherUXSdk.Router()
+    RouterRegistry.shared.register(hostRouter, for: store)
+    let trust = RouteTrust(isTrusted: true, currentRoute: "/inbox?tab=starred")
+    RouteTrustRegistry.shared.register(trust, for: store)
+    defer {
+      RouterRegistry.shared.unregister(store)
+      RouteTrustRegistry.shared.unregister(store)
+    }
+    for r in ["inbox", "/inbox", "settings", "/settings"] {
+      store.setState(key: "_aether_known_routes.\(r)", value: "true")
+    }
+    store.setState(key: "sys.initial_route", value: "/inbox")
+
+    let ctx = PluginCallContext(
+      engine: engine, trust: trust, stateStore: store, namespace: "inpage-test")
+    func runScript(_ script: String) throws {
+      let data = engine.evaluateScriptSandboxedInRowScope(
+        script: script, namespaceId: "inpage-test", isTrusted: true, allowedRpc: [],
+        rowScope: Data())
+      let resp = try ClientScriptExecutionResponse(serializedBytes: data)
+      for call in resp.pluginCalls {
+        AetherUXSdk.dispatchNativePluginCall(call: call, context: ctx)
+      }
+    }
+    func nav(
+      screenID: String = "",
+      delta: Int32 = 0,
+      targetStore: StateStore? = nil,
+      targetTrust: RouteTrust? = nil
+    ) {
+      var np = Aetherux_Protocol_NavigateParams()
+      np.screenID = screenID
+      np.historyDelta = delta
+      var cmd = Aetherux_Protocol_Command()
+      cmd.type = .navigate
+      cmd.navigateParams = np
+      handleProtoCommand(
+        cmd,
+        stateStore: targetStore ?? store,
+        navigationListener: nil,
+        trust: targetTrust ?? trust)
+    }
+
+    // 1. Push on deep-linked host route, then initial "" -> "/inbox" mount preserves query & stack.
+    try runScript("Aether.router.pushLocation({ query: { thread: '1' } });")
+    XCTAssertTrue(RouterLocationRegistry.shared.canPop(for: store))
+    XCTAssertEqual(RouterLocationRegistry.shared.depth(for: store), 2)
+    nav(screenID: "/inbox")
+    XCTAssertEqual(store.getState(key: "sys.active_route"), "/inbox")
+    XCTAssertEqual(store.getState(key: "_aether_loc_route"), "/inbox?tab=starred")
+    XCTAssertTrue(RouterLocationRegistry.shared.canPop(for: store))
+
+    // 2. Same-route navigation "/inbox" -> "/inbox" is a no-op on the stack.
+    nav(screenID: "/inbox")
+    XCTAssertTrue(RouterLocationRegistry.shared.canPop(for: store))
+    XCTAssertEqual(RouterLocationRegistry.shared.depth(for: store), 2)
+
+    // 3. In-page switch "/inbox" -> "/settings" clears stack and reseeds away from host deep link.
+    let epochBefore = store.getState(key: "_aether_loc_epoch")
+    nav(screenID: "/settings")
+    XCTAssertEqual(store.getState(key: "sys.active_route"), "/settings")
+    XCTAssertEqual(store.getState(key: "_aether_loc_route"), "/settings")
+    XCTAssertNotEqual(store.getState(key: "_aether_loc_epoch"), epochBefore)
+    XCTAssertFalse(RouterLocationRegistry.shared.canPop(for: store))
+    XCTAssertEqual(RouterLocationRegistry.shared.depth(for: store), 0)
+
+    // 4. Back on "/settings" returns to "/inbox" instead of popping "/inbox?thread=1", and A->B->A
+    //    without running Boa on B still resets Boa's cached location on A.
+    nav(delta: -1)
+    XCTAssertEqual(store.getState(key: "sys.active_route"), "/inbox")
+    XCTAssertEqual(store.getState(key: "_aether_loc_route"), "/inbox")
+    try runScript(
+      "Aether.write('loc_a', Aether.router.location().pathname + Aether.router.location().search);")
+    XCTAssertEqual(store.getState(key: "loc_a"), "/inbox")
+
+    // 5. Forward (historyDelta == 1) clears a newly pushed stack on A and reseeds B;
+    //    an onLocationChange listener registered on A must not fire after switching to B.
+    try runScript(
+      """
+      Aether.router.onLocationChange(function(loc, info) {
+        if (loc.pathname === '/settings' || info.source === 'pop') {
+          Aether.write('stale_cb', loc.pathname + ':' + info.source);
+        }
+      });
+      Aether.router.pushLocation({ query: { thread: '2' } });
+      """)
+    XCTAssertTrue(RouterLocationRegistry.shared.canPop(for: store))
+    nav(delta: 1)
+    XCTAssertEqual(store.getState(key: "sys.active_route"), "/settings")
+    XCTAssertEqual(store.getState(key: "_aether_loc_route"), "/settings")
+    XCTAssertFalse(RouterLocationRegistry.shared.canPop(for: store))
+
+    // 6. Re-registering the same host trust (or unregister + re-register on TabView reappear)
+    //    while on in-page "/settings" preserves "_aether_loc_route"; pushLocation seeds from
+    //    "/settings" (NOT trust.currentRoute "/inbox?tab=starred") and pop does not fire A's cb.
+    RouteTrustRegistry.shared.register(trust, for: store)
+    XCTAssertEqual(store.getState(key: "_aether_loc_route"), "/settings")
+    RouteTrustRegistry.shared.unregister(store)
+    RouteTrustRegistry.shared.register(trust, for: store)
+    XCTAssertEqual(store.getState(key: "_aether_loc_route"), "/settings")
+    try runScript(
+      """
+      Aether.router.onLocationChange(function(loc, info) {
+        if (info.source === 'pop') Aether.write('loc_b_pop', loc.pathname + loc.search);
+      });
+      Aether.router.pushLocation({ query: { section: 'privacy' } });
+      const cur = Aether.router.location();
+      Aether.write('loc_b', cur.pathname + cur.search);
+      """)
+    XCTAssertEqual(store.getState(key: "loc_b"), "/settings?section=privacy")
+    XCTAssertEqual(RouterLocationRegistry.shared.current(for: store)?.pathname, "/settings")
+    XCTAssertEqual(RouterLocationRegistry.shared.current(for: store)?.search, "?section=privacy")
+    XCTAssertTrue(RouterLocationRegistry.shared.canPop(for: store))
+    XCTAssertTrue(RouterLocationRegistry.shared.pop(for: store))
+    let popDeadline = Date().addingTimeInterval(5.0)
+    while store.getState(key: "loc_b_pop") == nil && Date() < popDeadline {
+      Thread.sleep(forTimeInterval: 0.005)
+    }
+    XCTAssertEqual(store.getState(key: "loc_b_pop"), "/settings")
+    XCTAssertNil(store.getState(key: "stale_cb"))
+    // Registering a distinct host route updates "_aether_loc_route".
+    RouteTrustRegistry.shared.register(
+      RouteTrust(isTrusted: true, currentRoute: "/profile"), for: store)
+    XCTAssertEqual(store.getState(key: "_aether_loc_route"), "/profile")
+
+    // 7. MCP App guest in-page switch/back/forward also clears the stack and reseeds.
+    let guestStore = StateStore()
+    guestStore.setRouteTrusted(trusted: true)
+    let guestEngine = AotEngine(stateStore: guestStore, layoutCache: nil)
+    let guestRouter = AetherUXSdk.Router()
+    RouterRegistry.shared.register(guestRouter, for: guestStore)
+    let guestTrust = RouteTrust(isTrusted: true, currentRoute: "/inbox?tab=guest")
+    RouteTrustRegistry.shared.register(guestTrust, for: guestStore)
+    McpAppGuestRegistry.shared.register(
+      McpAppGuestHandle(
+        embedId: "embed_inpage", trusted: true, serverOrigin: nil, notifyOutbox: {},
+        onToolCall: { _, _ in }, onOpenLink: { _ in }),
+      for: guestStore)
+    defer {
+      McpAppGuestRegistry.shared.unregister(guestStore)
+      RouterRegistry.shared.unregister(guestStore)
+      RouteTrustRegistry.shared.unregister(guestStore)
+    }
+    for r in ["inbox", "/inbox", "settings", "/settings"] {
+      guestStore.setState(key: "_aether_known_routes.\(r)", value: "true")
+    }
+    guestStore.setState(key: "sys.initial_route", value: "/inbox")
+    guestStore.setState(key: "sys.active_route", value: "/inbox")
+    guestRouter.push("/inbox")
+    let gCtx = PluginCallContext(
+      engine: guestEngine, trust: guestTrust, stateStore: guestStore, namespace: "guest-inpage")
+    let gPush = guestEngine.evaluateScriptSandboxedInRowScope(
+      script: "Aether.router.pushLocation({ query: { thread: '9' } });",
+      namespaceId: "guest-inpage", isTrusted: true, allowedRpc: [], rowScope: Data())
+    for call in try ClientScriptExecutionResponse(serializedBytes: gPush).pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: gCtx)
+    }
+    XCTAssertTrue(RouterLocationRegistry.shared.canPop(for: guestStore))
+    nav(screenID: "/settings", targetStore: guestStore, targetTrust: guestTrust)
+    XCTAssertEqual(guestStore.getState(key: "sys.active_route"), "/settings")
+    XCTAssertEqual(guestStore.getState(key: "_aether_loc_route"), "/settings")
+    XCTAssertFalse(RouterLocationRegistry.shared.canPop(for: guestStore))
+    nav(delta: -1, targetStore: guestStore, targetTrust: guestTrust)
+    XCTAssertEqual(guestStore.getState(key: "sys.active_route"), "/inbox")
+    nav(delta: 1, targetStore: guestStore, targetTrust: guestTrust)
+    XCTAssertEqual(guestStore.getState(key: "sys.active_route"), "/settings")
   }
 }

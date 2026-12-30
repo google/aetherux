@@ -426,6 +426,7 @@ public final class RouteTrustRegistry: @unchecked Sendable {
   public static let shared = RouteTrustRegistry()
   private let lock = NSLock()
   private let entries = NSMapTable<StateStore, RouteTrustBox>.weakToStrongObjects()
+  private let lastHostRoutes = NSMapTable<StateStore, NSString>.weakToStrongObjects()
 
   private final class RouteTrustBox {
     let trust: RouteTrust
@@ -436,11 +437,27 @@ public final class RouteTrustRegistry: @unchecked Sendable {
   /// `storage.*` / `session.*` inside `sandbox.` on an untrusted route (`setRouteTrusted`).
   public func register(_ trust: RouteTrust, for stateStore: StateStore) {
     lock.lock()
+    let previousRoute =
+      entries.object(forKey: stateStore)?.trust.currentRoute
+      ?? (lastHostRoutes.object(forKey: stateStore) as String?)
     entries.setObject(RouteTrustBox(trust), forKey: stateStore)
+    if !trust.currentRoute.isEmpty {
+      lastHostRoutes.setObject(trust.currentRoute as NSString, forKey: stateStore)
+    }
     lock.unlock()
     stateStore.setRouteTrusted(trusted: trust.isTrusted)
     if !trust.currentRoute.isEmpty {
-      RouterLocationRegistry.shared.seedRoute(trust.currentRoute, for: stateStore)
+      let active = stateStore.getState(key: "sys.active_route") ?? ""
+      let existingSeed = stateStore.getState(key: "_aether_loc_route") ?? ""
+      let keepInPageSeed =
+        previousRoute == trust.currentRoute
+        && !active.isEmpty
+        && active != trust.currentRoute
+        && existingSeed == active
+        && isKnownInPageRoute(stateStore: stateStore, active)
+      if !keepInPageSeed {
+        RouterLocationRegistry.shared.seedRoute(trust.currentRoute, for: stateStore)
+      }
     }
   }
 

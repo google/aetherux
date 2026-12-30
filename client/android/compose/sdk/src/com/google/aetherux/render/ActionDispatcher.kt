@@ -578,6 +578,23 @@ open class NavigationHistory {
 object NavigationHistoryStack : NavigationHistory()
 
 /**
+ * Updates `sys.active_route` for an in-page `<Router>` transition. When switching between two
+ * distinct non-empty routes, re-seeds `_aether_loc_route` and clears [RouterLocationRegistry]
+ * (bumping `_aether_loc_epoch`) before publishing `sys.active_route` so stale same-route entries
+ * and subscribers from the previous sub-route are dropped before the new sub-route observes it.
+ * Initial `"" -> initialRoute` mounts preserve any host deep-link `_aether_loc_route` and stack.
+ */
+internal fun setInPageActiveRoute(stateStore: StateStore, newRoute: String) {
+  if (stateStore.isClosed) return
+  val oldActive = stateStore.getState("sys.active_route").orEmpty()
+  if (oldActive.isNotEmpty() && newRoute.isNotEmpty() && oldActive != newRoute) {
+    RouterLocationRegistry.seedRoute(stateStore, newRoute)
+    RouterLocationRegistry.clear(stateStore)
+  }
+  stateStore.setState("sys.active_route", newRoute)
+}
+
+/**
  * The in-page route a back navigation of [steps] returns to, popping [history] for it, or null when
  * [currentActive] is not one of the page router's sub-routes or is its initial route (back then
  * leaves the screen, as before). The target is the newest in-page route left on the back stack,
@@ -2556,8 +2573,7 @@ private fun dispatchProtoCommand(
         val inPageTarget = inPageBackTarget(stateStore, history, steps, currentActive)
         if (inPageTarget != null) {
           Log.v { "Back within the page router" }
-          RouterLocationRegistry.resetStackForRoute(stateStore, inPageTarget)
-          stateStore.setState("sys.active_route", inPageTarget)
+          setInPageActiveRoute(stateStore, inPageTarget)
           onStateChanged?.invoke()
           return
         }
@@ -2578,8 +2594,7 @@ private fun dispatchProtoCommand(
         val steps = if (historyDelta >= 1) historyDelta else 1
         val forwardRoute = history.popForward(steps)
         if (!forwardRoute.isNullOrEmpty()) {
-          RouterLocationRegistry.resetStackForRoute(stateStore, forwardRoute)
-          stateStore.setState("sys.active_route", forwardRoute)
+          setInPageActiveRoute(stateStore, forwardRoute)
           if (router != null) {
             scope.launch(jsDispatcher) {
               try {
@@ -2705,8 +2720,7 @@ private fun dispatchProtoCommand(
           }
 
           if (isKnownInPageRoute) {
-            RouterLocationRegistry.resetStackForRoute(stateStore, targetUrl)
-            stateStore.setState("sys.active_route", targetUrl)
+            setInPageActiveRoute(stateStore, targetUrl)
             onStateChanged?.invoke()
           } else {
             val resolvedUrl = resolveRelativeNavigationUrl(targetUrl, safePath)

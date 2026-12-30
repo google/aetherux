@@ -139,8 +139,7 @@ object Intents {
     if (
       isKnownInPageRoute(stateStore, targetPath) || isKnownInPageRoute(stateStore, outcome.route)
     ) {
-      RouterLocationRegistry.resetStackForRoute(stateStore, targetPath)
-      stateStore.setState("sys.active_route", targetPath)
+      setInPageActiveRoute(stateStore, targetPath)
       onStateChanged?.invoke()
       viewportState?.stateStoreChangedWakeup?.invoke()
       navigationListener?.onNavigate(targetPath, replace = false)

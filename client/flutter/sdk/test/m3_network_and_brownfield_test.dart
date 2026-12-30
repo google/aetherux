@@ -1805,16 +1805,6 @@ void main() {
     expect(ctrl.title, isNot('Spoof'));
     expect(titles.contains('Spoof'), isFalse);
 
-    // In-page switch reset drops the previous sub-route's stack (no pop leak).
-    await ctrl.actionDispatcher.dispatchAction(
-      makeScript("Aether.router.pushLocation({ hash: '#y' });"),
-    );
-    expect(ctrl.actionDispatcher.canPopLocation.value, isTrue);
-    ctrl.actionDispatcher.resetLocationStackForRoute('/details');
-    expect(ctrl.actionDispatcher.locationStackDepth, 1);
-    expect(ctrl.actionDispatcher.canPopLocation.value, isFalse);
-    expect(ctrl.actionDispatcher.popLocation(), isFalse);
-
     // Multi-step historyDelta == -2 pops both location entries cleanly.
     final repCtrl = RuntimeController(isTrustedRoute: true);
     addTearDown(repCtrl.dispose);
@@ -1845,6 +1835,179 @@ void main() {
     );
     expect(repCtrl.actionDispatcher.locationStackDepth, 1);
     expect(repCtrl.actionDispatcher.canPopLocation.value, isFalse);
+  });
+
+  test('in-page route switch clears location stack and reseeds', () async {
+    ClientAction makeScript(String payload) => ClientAction(
+      trigger: 'onTap',
+      scriptPayload: payload,
+      commands: const <ClientCommand>[],
+      debounceMs: 0,
+      throttleMs: 0,
+      rowScope: Uint8List(0),
+      once: false,
+      intersectionRatio: 0.0,
+      intersectionDirection: 0,
+      dwellMs: 0,
+      visibilityGroup: '',
+    );
+    Future<void> pollUntil(
+      bool Function() done, {
+      String Function()? why,
+    }) async {
+      for (var i = 0; i < 200; i++) {
+        if (done()) return;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(done(), isTrue, reason: why?.call());
+    }
+
+    final ctrl = RuntimeController(isTrustedRoute: true);
+    addTearDown(ctrl.dispose);
+    ctrl.actionDispatcher.currentRoutePath = '/inbox?tab=starred';
+    for (final r in const <String>[
+      'inbox',
+      '/inbox',
+      'settings',
+      '/settings',
+    ]) {
+      ctrl.stateStore.setString('_aether_known_routes.$r', 'true');
+    }
+
+    Future<void> nav(String dest, {ActionDispatcher? dispatcher}) =>
+        (dispatcher ?? ctrl.actionDispatcher).dispatchCommands(
+          <ClientCommand>[
+            ClientCommand(
+              commandType: 3,
+              payloadTag: 3,
+              payload: NavigateCommandPayload(
+                screenId: dest,
+                replace: false,
+                historyDelta: 0,
+                prefetchStrategy: 0,
+                transition: 0,
+              ),
+              once: false,
+            ),
+          ],
+          rowScope: Uint8List(0),
+          isTrusted: true,
+          depth: 0,
+        );
+
+    // 1. Push on deep-linked host route, then initial "" -> "/inbox" preserves query & stack.
+    await ctrl.actionDispatcher.dispatchAction(
+      makeScript("Aether.router.pushLocation({ query: { thread: '1' } });"),
+    );
+    expect(ctrl.actionDispatcher.canPopLocation.value, isTrue);
+    expect(ctrl.actionDispatcher.locationStackDepth, 2);
+    await nav('/inbox');
+    expect(ctrl.stateStore.getString('sys.active_route'), '/inbox');
+    expect(
+      ctrl.stateStore.getString('_aether_loc_route'),
+      '/inbox?tab=starred',
+    );
+    expect(ctrl.actionDispatcher.canPopLocation.value, isTrue);
+
+    // 2. Same-route navigation "/inbox" -> "/inbox" is a no-op.
+    await nav('/inbox');
+    expect(ctrl.actionDispatcher.canPopLocation.value, isTrue);
+    expect(ctrl.actionDispatcher.locationStackDepth, 2);
+
+    // 3. In-page switch "/inbox" -> "/settings" clears stack & reseeds away from host deep link.
+    final epochBefore = ctrl.stateStore.getString('_aether_loc_epoch');
+    await nav('/settings');
+    expect(ctrl.stateStore.getString('sys.active_route'), '/settings');
+    expect(ctrl.stateStore.getString('_aether_loc_route'), '/settings');
+    expect(ctrl.stateStore.getString('_aether_loc_epoch'), isNot(epochBefore));
+    expect(ctrl.actionDispatcher.canPopLocation.value, isFalse);
+    expect(ctrl.actionDispatcher.locationStackDepth, 0);
+    expect(ctrl.actionDispatcher.popLocation(), isFalse);
+
+    // 4. A -> B -> A without running Boa on B still resets Boa's cached location on A;
+    //    register an onLocationChange listener on A to ensure it does not fire on B.
+    await nav('/inbox');
+    await ctrl.actionDispatcher.dispatchAction(
+      makeScript(
+        "Aether.write('loc_a', Aether.router.location().pathname + Aether.router.location().search);"
+        "Aether.router.onLocationChange(function(loc, info) { if (loc.pathname === '/settings' || info.source === 'pop') Aether.write('stale_cb', loc.pathname + ':' + info.source); });",
+      ),
+    );
+    expect(ctrl.stateStore.getString('loc_a'), '/inbox');
+
+    // 5. Switch to "/settings" and pushLocation seeds from "/settings" (not "/inbox?tab=starred").
+    await nav('/settings');
+    await ctrl.actionDispatcher.dispatchAction(
+      makeScript('''
+        Aether.router.onLocationChange(function(loc, info) {
+          if (info.source === 'pop') {
+            Aether.write('loc_b_pop', loc.pathname + loc.search);
+          }
+        });
+        Aether.router.pushLocation({ query: { section: 'privacy' } });
+        const cur = Aether.router.location();
+        Aether.write('loc_b', cur.pathname + cur.search);
+      '''),
+    );
+    expect(ctrl.stateStore.getString('loc_b'), '/settings?section=privacy');
+    expect(ctrl.actionDispatcher.canPopLocation.value, isTrue);
+    expect(ctrl.actionDispatcher.popLocation(), isTrue);
+    await pollUntil(
+      () => ctrl.stateStore.getString('loc_b_pop') != null,
+      why: () => 'loc_b_pop=${ctrl.stateStore.getString('loc_b_pop')}',
+    );
+    expect(ctrl.stateStore.getString('loc_b_pop'), '/settings');
+    expect(ctrl.stateStore.getString('stale_cb'), isNull);
+
+    // 6. Child LAZY_VIEW sub-viewport loadLayoutBytes does not clobber _aether_loc_route or
+    //    _aether_loc_epoch, and in-page switches synchronize shared-store child/root stacks
+    //    without an extra epoch bump.
+    await ctrl.actionDispatcher.dispatchAction(
+      makeScript("Aether.router.pushLocation({ hash: '#sub' });"),
+    );
+    expect(ctrl.actionDispatcher.canPopLocation.value, isTrue);
+    final epochBeforeSub = ctrl.stateStore.getString('_aether_loc_epoch');
+    final sub = ctrl.createSubViewportController();
+    addTearDown(sub.dispose);
+    expect(ctrl.stateStore.getString('_aether_loc_route'), '/settings');
+    final lazyBytes = FlutterDevtools.buildLayoutResponse(<String, Object?>{
+      'screen_id': 'lazy_fragment',
+      'root': <String, Object?>{'id': 'lazy_root', 'type': 'STACK'},
+    });
+    sub.loadLayoutBytes(lazyBytes);
+    expect(ctrl.stateStore.getString('_aether_loc_route'), '/settings');
+    expect(ctrl.stateStore.getString('_aether_loc_epoch'), epochBeforeSub);
+    expect(ctrl.actionDispatcher.canPopLocation.value, isTrue);
+    sub.loadLayoutBytes(lazyBytes, routePath: '/lazy/fragment');
+    expect(ctrl.stateStore.getString('_aether_loc_route'), '/settings');
+    expect(ctrl.stateStore.getString('_aether_loc_epoch'), epochBeforeSub);
+    expect(ctrl.actionDispatcher.canPopLocation.value, isTrue);
+    // Switching in-page from sub clears root's stack (and bumps epoch once).
+    final epochBeforeSubNav = int.parse(
+      ctrl.stateStore.getString('_aether_loc_epoch')!,
+    );
+    await nav('/inbox', dispatcher: sub.actionDispatcher);
+    expect(ctrl.stateStore.getString('_aether_loc_route'), '/inbox');
+    expect(ctrl.actionDispatcher.canPopLocation.value, isFalse);
+    expect(
+      int.parse(ctrl.stateStore.getString('_aether_loc_epoch')!),
+      epochBeforeSubNav + 1,
+    );
+    // Switching in-page from root clears a child sub-viewport's local stack with 1 epoch bump.
+    await sub.actionDispatcher.dispatchAction(
+      makeScript("Aether.router.pushLocation({ hash: '#child' });"),
+    );
+    expect(sub.actionDispatcher.canPopLocation.value, isTrue);
+    final epochBeforeRootNav = int.parse(
+      ctrl.stateStore.getString('_aether_loc_epoch')!,
+    );
+    await nav('/settings');
+    expect(sub.actionDispatcher.canPopLocation.value, isFalse);
+    expect(sub.actionDispatcher.locationStackDepth, 0);
+    expect(
+      int.parse(ctrl.stateStore.getString('_aether_loc_epoch')!),
+      epochBeforeRootNav + 1,
+    );
   });
 
   test('Aether.secureStorage and secretHeaders enforce trust, host, and redirect stripping', () async {

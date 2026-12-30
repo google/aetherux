@@ -563,11 +563,25 @@ final class ActionDispatcher {
   String _currentRoutePath = '/';
   String get currentRoutePath => _currentRoutePath;
   set currentRoutePath(String value) {
+    setCurrentRoutePath(value);
+  }
+
+  /// Updates [currentRoutePath], optionally re-seeding `_aether_loc_route` on
+  /// [stateStore] (disabled for child `LAZY_VIEW` sub-viewports sharing the
+  /// host store so mounting a lazy view does not clobber an in-page sub-route).
+  void setCurrentRoutePath(String value, {bool seedLocation = true}) {
     _currentRoutePath = value;
-    if (!_disposed && !stateStore.isDisposed && value.isNotEmpty) {
+    if (seedLocation &&
+        !_disposed &&
+        !stateStore.isDisposed &&
+        value.isNotEmpty) {
       stateStore.setStringQuiet('_aether_loc_route', value);
     }
   }
+
+  /// Optional callback invoked when [setInPageActiveRoute] clears the location
+  /// stack, used by child `LAZY_VIEW` controllers to clear the root dispatcher.
+  void Function()? onLocationCleared;
 
   /// Initial route title seeded by [RuntimeController] when applying a layout.
   String initialRouteTitle = '';
@@ -604,7 +618,7 @@ final class ActionDispatcher {
   final Map<String, SseClient> _sseSubscriptions = <String, SseClient>{};
   final List<_RouterLocationEntry> _locationStack = <_RouterLocationEntry>[];
   final Map<String, String> _locationSubscribers = <String, String>{};
-  int _locationEpoch = 0;
+  static int _locationEpoch = 0;
 
   /// Notifies host widgets (`PopScope`) when the same-route location stack can pop.
   final ValueNotifier<bool> canPopLocation = ValueNotifier<bool>(false);
@@ -1725,8 +1739,7 @@ final class ActionDispatcher {
     // An in-page route a ROUTER on the current layout declared only moves
     // `sys.active_route`; the ROUTER re-renders that route in place.
     if (isKnownInPageRoute(stateStore, dest)) {
-      resetLocationStackForRoute(dest);
-      stateStore.setString('sys.active_route', dest);
+      setInPageActiveRoute(dest);
       return;
     }
 
@@ -6252,48 +6265,43 @@ final class ActionDispatcher {
   /// Current depth of the per-route same-route location stack (for tests/hosts).
   int get locationStackDepth => _locationStack.length;
 
-  /// Drops the same-route location stack when an in-page `<Router>` switch moves
-  /// `sys.active_route` to [route], re-seeding from [route] on the next update.
-  /// Subscribers and the epoch are kept (same layout/trust; the core JS mirror
-  /// resets and re-subscribes on an active-route change). Without this, a pop on
-  /// the new sub-route delivers the previous sub-route's search/state/title.
-  /// A switch to the already-active route is a no-op.
-  void resetLocationStackForRoute(String route) {
-    if (_disposed || stateStore.isDisposed || route.isEmpty) {
-      return;
-    }
-    if (route == stateStore.getString('sys.active_route')) {
-      return;
-    }
-    _locationStack.clear();
-    final (pathname, search, hash) = _parseLocationRoute(route);
-    _locationStack.add(
-      _RouterLocationEntry(
-        pathname: pathname,
-        search: search,
-        hash: hash,
-        stateJson: 'null',
-        hasTitle: false,
-        title: '',
-      ),
-    );
-    stateStore.setStringQuiet('_aether_loc_route', route);
-    if (canPopLocation.value) {
-      canPopLocation.value = false;
-    }
-  }
-
   /// Clears the per-route same-route location stack and listeners on route change.
-  void clearLocationStack() {
+  ///
+  /// Pass `bumpEpoch: false` when clearing a shared-store child `LAZY_VIEW`
+  /// dispatcher or sibling stacks after the triggering dispatcher already
+  /// bumped `_aether_loc_epoch`.
+  void clearLocationStack({bool bumpEpoch = true}) {
     _locationStack.clear();
     _locationSubscribers.clear();
-    _locationEpoch++;
-    if (!_disposed && !stateStore.isDisposed) {
-      stateStore.setStringQuiet('_aether_loc_epoch', '$_locationEpoch');
+    if (bumpEpoch) {
+      _locationEpoch++;
+      if (!_disposed && !stateStore.isDisposed) {
+        stateStore.setStringQuiet('_aether_loc_epoch', '$_locationEpoch');
+      }
     }
     if (!_disposed && canPopLocation.value) {
       canPopLocation.value = false;
     }
+  }
+
+  /// Updates `sys.active_route` for an in-page `<Router>` transition. When
+  /// switching between two distinct non-empty routes, re-seeds
+  /// `_aether_loc_route` and calls [clearLocationStack] (bumping
+  /// `_aether_loc_epoch`) before publishing `sys.active_route` so stale
+  /// same-route entries from the previous sub-route are dropped before the new
+  /// sub-route observes it. Initial `"" -> initialRoute` mounts preserve any
+  /// host deep-link `_aether_loc_route` and stack.
+  void setInPageActiveRoute(String newRoute) {
+    if (_disposed || stateStore.isDisposed) {
+      return;
+    }
+    final oldActive = stateStore.getString('sys.active_route') ?? '';
+    if (oldActive.isNotEmpty && newRoute.isNotEmpty && oldActive != newRoute) {
+      stateStore.setStringQuiet('_aether_loc_route', newRoute);
+      clearLocationStack();
+      onLocationCleared?.call();
+    }
+    stateStore.setString('sys.active_route', newRoute);
   }
 
   static String _truncateUtf8(String value, int maxBytes) {
@@ -6352,11 +6360,11 @@ final class ActionDispatcher {
       return;
     }
     if (_locationStack.isEmpty) {
-      final seedRoute = _currentRoutePath.isNotEmpty
-          ? _currentRoutePath
-          : (stateStore.getString('_aether_loc_route') ??
-                stateStore.getString('sys.active_route') ??
-                '');
+      final seededLoc = stateStore.getString('_aether_loc_route') ?? '';
+      final activeLoc = stateStore.getString('sys.active_route') ?? '';
+      final seedRoute = seededLoc.isNotEmpty
+          ? seededLoc
+          : (_currentRoutePath.isNotEmpty ? _currentRoutePath : activeLoc);
       final (pathname, search, hash) = _parseLocationRoute(seedRoute);
       final initHasTitle = allowTitle && initialRouteTitle.isNotEmpty;
       _locationStack.add(

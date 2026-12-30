@@ -260,8 +260,8 @@ private fun dispatchNativePluginCallWithDepth(
       ClientPluginCall.RequestCase.ROUTER_UPDATE_LOCATION -> {
         val req = call.routerUpdateLocation
         val seedRoute =
-          viewportState?.currentRoute?.takeIf { it.isNotEmpty() }
-            ?: stateStore.getState("_aether_loc_route")?.takeIf { it.isNotEmpty() }
+          stateStore.getState("_aether_loc_route")?.takeIf { it.isNotEmpty() }
+            ?: viewportState?.currentRoute?.takeIf { it.isNotEmpty() }
             ?: stateStore.getState("sys.active_route")
             ?: ""
         val allowTitle = isTrusted && McpAppGuestRegistry.get(stateStore) == null
@@ -2722,34 +2722,6 @@ internal object RouterLocationRegistry {
         box.subscribers[subscriptionId] = callback
       }
     }
-  }
-
-  /**
-   * Drops the same-route location stack when an in-page `<Router>` switch moves
-   * `sys.active_route` to [route], and re-seeds from [route] on the next update.
-   * Subscribers and the epoch are kept: this is the same layout and trust, and the
-   * core JS mirror already resets its current entry and re-subscribes on an
-   * active-route change. Without this, a pop on the new sub-route delivers the
-   * previous sub-route's pathname/search/state/title to the new route's listener.
-   * A switch to the already-active route is a no-op.
-   */
-  fun resetStackForRoute(store: StateStore, route: String) {
-    if (store.isClosed || route.isEmpty() || route == store.getState("sys.active_route")) return
-    val observers: List<(Boolean) -> Unit>
-    synchronized(lock) {
-      val box = byStore.getOrPut(store) { StoreBox() }
-      run {
-        val hadCanPop = box.stack.size > 1
-        box.stack.clear()
-        val (p, s, h) = parseRoute(route)
-        box.stack.add(RouterLocationEntry(p, s, h, "null", false, "", false))
-        box.onTitleChanged = null
-        box.isTitleAllowedNow = { false }
-        observers = if (hadCanPop) box.canPopObservers.toList() else emptyList()
-      }
-    }
-    store.setState("_aether_loc_route", route)
-    for (obs in observers) obs(false)
   }
 
   fun unsubscribe(store: StateStore, subscriptionId: String) {

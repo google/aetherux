@@ -2524,18 +2524,10 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
         }
       ).isTrue()
 
-      // 4b. In-page switch reset drops the previous sub-route's stack (no pop leak
-      // into the new sub-route) and subscribers are capped.
+      // 4b. Location subscribers are capped at 64 per store.
       val store2 = StateStore().apply { setRouteTrusted(true) }
       try {
-        store2.setState("sys.active_route", "/home")
         val reg = com.google.aetherux.render.RouterLocationRegistry
-        reg.update(store2, "/home", "Home", "?a=1", "", "{\"s\":\"prev\"}", true, "Prev", false, true)
-        assertThat(reg.depth(store2)).isEqualTo(2)
-        reg.resetStackForRoute(store2, "/details")
-        assertThat(reg.depth(store2)).isEqualTo(1)
-        assertThat(reg.pop(store2)).isFalse()
-        assertThat(store2.getState("_aether_loc_route")).isEqualTo("/details")
         var delivered = 0
         for (i in 0 until 200) reg.subscribe(store2, "rloc_$i") { delivered++ }
         reg.update(store2, "/details", null, "?b=2", "", "null", false, "", false, false)
@@ -2554,6 +2546,177 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isFalse()
       assertThat(canPopHistory.last()).isFalse()
     } finally {
+      unsubCanPop()
+      bgJob.cancel()
+      vp.close()
+      engine.close()
+      store.close()
+    }
+  }
+
+  @Test
+  fun testInPageRouteSwitchClearsLocationStackAndReseeds() {
+    val store = StateStore().apply { setRouteTrusted(true) }
+    val engine = AotEngine(store)
+    val vp = trustedViewportState().apply {
+      isTrusted = true
+      currentRoute = "/inbox?tab=starred"
+    }
+    com.google.aetherux.render.RouterLocationRegistry.seedRoute(store, "/inbox?tab=starred")
+    com.google.aetherux.render.NavigationHistoryStack.clear()
+    for (r in listOf("inbox", "/inbox", "settings", "/settings", "alerts", "/alerts")) {
+      store.setState("_aether_known_routes.$r", "true")
+    }
+    store.setState("sys.initial_route", "/inbox")
+    val canPopHistory = java.util.Collections.synchronizedList(ArrayList<Boolean>())
+    val unsubCanPop =
+      com.google.aetherux.render.RouterLocationRegistry.observeCanPop(store) {
+        canPopHistory.add(it)
+      }
+    val bgJob = kotlinx.coroutines.SupervisorJob()
+    val bgScope = kotlinx.coroutines.CoroutineScope(bgJob + kotlinx.coroutines.Dispatchers.Default)
+    fun runScript(script: String) {
+      val resp = engine.evaluateScript(script, "inpage-test", true, listOf())
+      for (c in resp.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(
+          c,
+          engine,
+          vp,
+          bgScope,
+          stateStore = store,
+        )
+      }
+    }
+    fun nav(screenId: String = "", delta: Int = 0) {
+      val np =
+        com.google.aetherux.protocol.NavigateParams.newBuilder()
+          .setScreenId(screenId)
+          .setHistoryDelta(delta)
+      val cmd =
+        com.google.aetherux.protocol.Command.newBuilder()
+          .setType(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_NAVIGATE)
+          .setNavigateParams(np)
+          .build()
+      handleProtoCommand(
+        cmd = cmd,
+        stateStore = store,
+        scope = bgScope,
+        currentPath = "/inbox?tab=starred",
+        viewportState = vp,
+      )
+    }
+    try {
+      // 1. Push on deep-linked host route, then initial "" -> "/inbox" preserves query & stack.
+      runScript("Aether.router.pushLocation({ query: { thread: '1' } });")
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isTrue()
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.depth(store)).isEqualTo(2)
+      nav(screenId = "/inbox")
+      assertThat(store.getState("sys.active_route")).isEqualTo("/inbox")
+      assertThat(store.getState("_aether_loc_route")).isEqualTo("/inbox?tab=starred")
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isTrue()
+
+      // 2. Same-route navigation "/inbox" -> "/inbox" is a no-op on the stack.
+      nav(screenId = "/inbox")
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isTrue()
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.depth(store)).isEqualTo(2)
+
+      // 3. In-page switch "/inbox" -> "/settings" clears stack & reseeds away from host deep link.
+      val epochBefore = store.getState("_aether_loc_epoch")
+      nav(screenId = "/settings")
+      assertThat(store.getState("sys.active_route")).isEqualTo("/settings")
+      assertThat(store.getState("_aether_loc_route")).isEqualTo("/settings")
+      assertThat(store.getState("_aether_loc_epoch")).isNotEqualTo(epochBefore)
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isFalse()
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.depth(store)).isEqualTo(0)
+      assertThat(canPopHistory.last()).isFalse()
+
+      // 4. Back on "/settings" returns to "/inbox" instead of popping "/inbox?thread=1", and
+      //    A -> B -> A without running Boa on B still resets Boa's cached location on A.
+      nav(delta = -1)
+      assertThat(store.getState("sys.active_route")).isEqualTo("/inbox")
+      assertThat(store.getState("_aether_loc_route")).isEqualTo("/inbox")
+      runScript(
+        "Aether.write('loc_a', Aether.router.location().pathname + Aether.router.location().search);"
+      )
+      assertThat(store.getState("loc_a")).isEqualTo("/inbox")
+
+      // 5. Forward (historyDelta == 1) clears a newly pushed stack on A and reseeds B;
+      //    an onLocationChange listener registered on A must not fire after switching to B.
+      runScript(
+        """
+        Aether.router.onLocationChange(function(loc, info) {
+          if (loc.pathname === '/settings' || info.source === 'pop') {
+            Aether.write('stale_cb', loc.pathname + ':' + info.source);
+          }
+        });
+        Aether.router.pushLocation({ query: { thread: '2' } });
+        """.trimIndent()
+      )
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isTrue()
+      nav(delta = 1)
+      assertThat(store.getState("sys.active_route")).isEqualTo("/settings")
+      assertThat(store.getState("_aether_loc_route")).isEqualTo("/settings")
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isFalse()
+
+      // 6. pushLocation on B seeds from "/settings" (NOT vp.currentRoute "/inbox?tab=starred"),
+      //    and popping on B fires only B's listener (not A's).
+      runScript(
+        """
+        Aether.router.onLocationChange(function(loc, info) {
+          if (info.source === 'pop') Aether.write('loc_b_pop', loc.pathname + loc.search);
+        });
+        Aether.router.pushLocation({ query: { section: 'privacy' } });
+        const cur = Aether.router.location();
+        Aether.write('loc_b', cur.pathname + cur.search);
+        """.trimIndent()
+      )
+      assertThat(store.getState("loc_b")).isEqualTo("/settings?section=privacy")
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.current(store)?.pathname)
+        .isEqualTo("/settings")
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.current(store)?.search)
+        .isEqualTo("?section=privacy")
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isTrue()
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.pop(store)).isTrue()
+      val deadline = System.currentTimeMillis() + 3000
+      while (System.currentTimeMillis() < deadline && store.getState("loc_b_pop") == null) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(10)
+      }
+      assertThat(store.getState("loc_b_pop")).isEqualTo("/settings")
+      assertThat(store.getState("stale_cb")).isNull()
+      runScript("Aether.router.pushLocation({ query: { section: 'security' } });")
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isTrue()
+
+      // 7. Warm notification tap to an in-page route clears stack and reseeds.
+      val payload =
+        """{"title":"Alert","body":"Ping","aether":{"id":"n_inpage_1","route":"/alerts","params":{"id":"9"}}}"""
+      val intent =
+        android.content.Intent()
+          .putExtra(com.google.aetherux.render.Intents.EXTRA_AETHER_PAYLOAD, payload)
+      val handled =
+        com.google.aetherux.render.Intents.handleIntent(
+          activity = null,
+          intent = intent,
+          stateStore = store,
+          viewportState = vp,
+          scope = bgScope,
+          policy =
+            com.google.aetherux.render.NotificationsPolicy(
+              enabled = true,
+              appRoutes = listOf("/inbox", "/settings", "/alerts"),
+            ),
+        )
+      assertThat(handled).isTrue()
+      assertThat(store.getState("sys.active_route")).isEqualTo("/alerts?id=9")
+      assertThat(store.getState("_aether_loc_route")).isEqualTo("/alerts?id=9")
+      assertThat(com.google.aetherux.render.RouterLocationRegistry.canPop(store)).isFalse()
+
+      // 8. setInPageActiveRoute on a closed StateStore is a safe no-op.
+      val closedStore = StateStore()
+      closedStore.close()
+      com.google.aetherux.render.setInPageActiveRoute(closedStore, "/settings")
+    } finally {
+      com.google.aetherux.render.NavigationHistoryStack.clear()
       unsubCanPop()
       bgJob.cancel()
       vp.close()

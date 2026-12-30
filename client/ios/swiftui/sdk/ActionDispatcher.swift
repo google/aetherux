@@ -668,6 +668,20 @@ private func escapeJsonString(_ s: String) -> String {
   return out
 }
 
+/// Updates `sys.active_route` for an in-page `<Router>` transition. When switching between two
+/// distinct non-empty routes, re-seeds `_aether_loc_route` and clears `RouterLocationRegistry`
+/// (bumping `_aether_loc_epoch`) before publishing `sys.active_route` so stale same-route entries
+/// and subscribers from the previous sub-route are dropped before the new sub-route observes it.
+/// Initial `"" -> initialRoute` mounts preserve any host deep-link `_aether_loc_route` and stack.
+private func setInPageActiveRoute(_ newRoute: String, in stateStore: StateStore) {
+  let oldActive = stateStore.getState(key: "sys.active_route") ?? ""
+  if !oldActive.isEmpty && !newRoute.isEmpty && oldActive != newRoute {
+    RouterLocationRegistry.shared.seedRoute(newRoute, for: stateStore)
+    RouterLocationRegistry.shared.clear(for: stateStore)
+  }
+  stateStore.setState(key: "sys.active_route", value: newRoute)
+}
+
 /// Resolves the target route for an in-page `router.back()` (`historyDelta < 0`) when the active
 /// route was declared by a `NODE_TYPE_ROUTER` on the current screen. Mirrors Android
 /// `inPageBackTarget` (`ActionDispatcher.kt`).
@@ -836,8 +850,7 @@ public func handleProtoCommand(
           if let inPageTarget = inPageBackTarget(
             stateStore: stateStore, router: router, steps: steps, currentActive: currentActive)
           {
-            RouterLocationRegistry.shared.resetStackForRoute(inPageTarget, for: stateStore)
-            stateStore.setState(key: "sys.active_route", value: inPageTarget)
+            setInPageActiveRoute(inPageTarget, in: stateStore)
           }
           return
         }
@@ -846,8 +859,7 @@ public func handleProtoCommand(
             if router.forward(), let restored = router.currentRoute,
               isKnownInPageRoute(stateStore: stateStore, restored)
             {
-              RouterLocationRegistry.shared.resetStackForRoute(restored, for: stateStore)
-              stateStore.setState(key: "sys.active_route", value: restored)
+              setInPageActiveRoute(restored, in: stateStore)
             }
           }
           return
@@ -870,8 +882,7 @@ public func handleProtoCommand(
           } else {
             router.push(targetScreen)
           }
-          RouterLocationRegistry.shared.resetStackForRoute(targetScreen, for: stateStore)
-          stateStore.setState(key: "sys.active_route", value: targetScreen)
+          setInPageActiveRoute(targetScreen, in: stateStore)
           return
         }
         if let url = URL(string: targetScreen), let scheme = url.scheme?.lowercased(),
@@ -904,8 +915,7 @@ public func handleProtoCommand(
           steps: steps,
           currentActive: currentActive
         ) {
-          RouterLocationRegistry.shared.resetStackForRoute(inPageTarget, for: stateStore)
-          stateStore.setState(key: "sys.active_route", value: inPageTarget)
+          setInPageActiveRoute(inPageTarget, in: stateStore)
           return
         }
         for _ in 0..<steps {
@@ -917,8 +927,7 @@ public func handleProtoCommand(
         for _ in 0..<Int(params.historyDelta) {
           if router.forward(), let restored = router.currentRoute {
             if isKnownInPageRoute(stateStore: stateStore, restored) {
-              RouterLocationRegistry.shared.resetStackForRoute(restored, for: stateStore)
-              stateStore.setState(key: "sys.active_route", value: restored)
+              setInPageActiveRoute(restored, in: stateStore)
             } else {
               navigationListener?.onNavigate(
                 url: restored, replace: false, transition: nil, telemetry: telemetry)
@@ -1029,8 +1038,7 @@ public func handleProtoCommand(
       // the host is never asked to fetch anything (Android AetherHost.kt). The write
       // itself reaches the canvas through `StateChangeDrain`, which invalidates the ROUTER scope.
       if inPageRoute {
-        RouterLocationRegistry.shared.resetStackForRoute(targetScreen, for: stateStore)
-        stateStore.setState(key: "sys.active_route", value: targetScreen)
+        setInPageActiveRoute(targetScreen, in: stateStore)
         return
       }
       let transitionToken: String? = {

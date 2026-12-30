@@ -783,6 +783,7 @@ public struct AetherHost: View {
     // than the previous route's.
     stateStore.setRouteTrusted(trusted: false)
     _ = stateStore.resetRouteState()
+    RouterLocationRegistry.shared.seedRoute(targetTrust.currentRoute, for: stateStore)
     RouterLocationRegistry.shared.clear(for: stateStore)
     RouteTrustRegistry.shared.register(targetTrust, for: stateStore)
     do {

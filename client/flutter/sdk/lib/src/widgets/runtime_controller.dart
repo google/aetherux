@@ -197,6 +197,8 @@ final class RuntimeController extends ChangeNotifier {
 
     this.stateStore.addKeyListener(_onStateKeyChanged);
     actionDispatcher.formDataCollector = collectFormData;
+    actionDispatcher.onLocationCleared = () =>
+        _rootController._clearSharedLocationStacks(except: actionDispatcher);
     actionDispatcher.filePickerAdapter = _filePickerAdapter;
     actionDispatcher.secureStorageAdapter = isMcpAppGuest
         ? null
@@ -1231,7 +1233,10 @@ final class RuntimeController extends ChangeNotifier {
     sub.actionDispatcher.notificationsHandler =
         actionDispatcher.notificationsHandler;
     sub.actionDispatcher.currentOrigin = actionDispatcher.currentOrigin;
-    sub.actionDispatcher.currentRoutePath = actionDispatcher.currentRoutePath;
+    sub.actionDispatcher.setCurrentRoutePath(
+      actionDispatcher.currentRoutePath,
+      seedLocation: false,
+    );
     actionDispatcher.copyHostFunctionsTo(sub.actionDispatcher);
     sub._parentController = this;
     _childControllers.add(sub);
@@ -1383,6 +1388,7 @@ final class RuntimeController extends ChangeNotifier {
         if (bytes != null && bytes.isNotEmpty) {
           root._applyLayoutBytesInternal(bytes, updateNavigationStack: false);
         } else {
+          root.actionDispatcher.clearLocationStack();
           unawaited(root._reloadRoute(targetPath));
         }
       case 'ReloadScreen':
@@ -1439,6 +1445,26 @@ final class RuntimeController extends ChangeNotifier {
     );
   }
 
+  /// Clears local same-route location stacks on every live controller sharing
+  /// this root's [stateStore] (excluding [except] and isolated MCP App guests)
+  /// without bumping `_aether_loc_epoch` a second time.
+  void _clearSharedLocationStacks({required ActionDispatcher except}) {
+    if (_disposed) {
+      return;
+    }
+    if (actionDispatcher != except) {
+      actionDispatcher.clearLocationStack(bumpEpoch: false);
+    }
+    if (_childControllers.isEmpty) {
+      return;
+    }
+    for (final child in _childControllers.toList(growable: false)) {
+      if (!child._disposed && child._parentController != null) {
+        child._clearSharedLocationStacks(except: except);
+      }
+    }
+  }
+
   void _applyLayoutBytesInternal(
     Uint8List bytes, {
     required bool updateNavigationStack,
@@ -1452,14 +1478,21 @@ final class RuntimeController extends ChangeNotifier {
     if (isTrusted != null) {
       stateStore.isRouteTrusted = isTrusted;
     }
-    actionDispatcher.clearLocationStack();
+    final isSubViewport = _parentController != null;
+    actionDispatcher.clearLocationStack(bumpEpoch: !isSubViewport);
+    if (!isSubViewport) {
+      _clearSharedLocationStacks(except: actionDispatcher);
+    }
     if (routePath != null && routePath.isNotEmpty) {
       _currentPath = routePath;
       actionDispatcher
-        ..currentRoutePath = routePath
+        ..setCurrentRoutePath(routePath, seedLocation: !isSubViewport)
         ..knownRoutes.add(routePath);
     } else if (_currentPath.isNotEmpty) {
-      actionDispatcher.currentRoutePath = _currentPath;
+      actionDispatcher.setCurrentRoutePath(
+        _currentPath,
+        seedLocation: !isSubViewport,
+      );
     }
     if (_currentPath.isNotEmpty) {
       _registeredRouteBytes[_currentPath] = bytes;

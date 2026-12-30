@@ -471,6 +471,7 @@ fun applyResolvedRoute(
   // A resolved-route install can cross trust on the same store; the outgoing
   // route's location stack/subscribers must not survive into the incoming route
   // (a pop there would deliver the previous route's search/state/title).
+  RouterLocationRegistry.seedRoute(stateStore, route.path)
   RouterLocationRegistry.clear(stateStore)
   stateStore.resetRouteState()
   viewportState.restoreRouteTrust(
