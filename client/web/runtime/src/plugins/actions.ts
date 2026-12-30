@@ -3322,7 +3322,12 @@ export const host: HostApi = Object.assign(
     functionId: string,
     args?: Record<string, unknown>,
   ): Promise<unknown> => {
-    const id = String(functionId == null ? '' : functionId);
+    let id: string;
+    try {
+      id = String(functionId == null ? '' : functionId);
+    } catch (err) {
+      return Promise.reject(err);
+    }
     if (!id) {
       return Promise.reject(
         makeHostError('Aether.host: functionId must not be empty'),

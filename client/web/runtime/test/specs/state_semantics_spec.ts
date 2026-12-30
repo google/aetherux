@@ -1231,8 +1231,12 @@ describe('§8 command_key delta operations', () => {
       await expectRejected(win.Aether.host('test.host.throw'), 'sync boom');
       await expectRejected(win.Aether.host('test.host.reject'), 'async boom');
 
-      // Empty or >256-byte IDs reject.
+      // Empty or >256-byte IDs and uncoercible IDs reject (never throw synchronously).
       await expectRejected(win.Aether.host(''), /empty/);
+      await expectRejected(
+        win.Aether.host(Object.create(null)),
+        /convert|primitive/i,
+      );
       await expectRejected(win.Aether.host('a'.repeat(257)), /256/);
       await expectRejected(
         win.Aether.host('\u{1F600}'.repeat(70)),

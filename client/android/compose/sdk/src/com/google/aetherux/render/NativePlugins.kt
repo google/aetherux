@@ -77,10 +77,70 @@ fun dispatchNativePluginCall(
   navigationListener: NavigationListener? = null,
   layoutCache: LayoutCache? = null,
 ) {
+  dispatchNativePluginCallWithDepth(
+    call = call,
+    engine = engine,
+    viewportState = viewportState,
+    scope = scope,
+    context = context,
+    onStateChanged = onStateChanged,
+    stateStore = stateStore,
+    navigationListener = navigationListener,
+    layoutCache = layoutCache,
+    chainDepth = 0,
+  )
+}
+
+private fun dispatchNativePluginCallWithDepth(
+  call: ClientPluginCall,
+  engine: AotEngine,
+  viewportState: AetherHostState? = null,
+  scope: kotlinx.coroutines.CoroutineScope,
+  context: android.content.Context? = null,
+  onStateChanged: (() -> Unit)? = null,
+  stateStore: StateStore,
+  navigationListener: NavigationListener? = null,
+  layoutCache: LayoutCache? = null,
+  chainDepth: Int,
+) {
   val callbackId = call.callbackId
   // No viewport means no route to vouch for the script: fail closed, as iOS does.
   val isTrusted = viewportState?.isTrusted ?: false
+  // Open while this dispatch runs synchronously; resolutions after return start a fresh chain
+  // (matching iOS `PluginDispatchWindow`).
+  val dispatchOpen = java.util.concurrent.atomic.AtomicBoolean(true)
   Log.v { "Native plugin invoked: case=${call.requestCase} callbackId=$callbackId" }
+
+  fun resolvePluginOnJsThread(
+    targetEngine: AotEngine,
+    result: ClientPluginResult,
+    targetScope: kotlinx.coroutines.CoroutineScope,
+  ) {
+    val nextDepth = if (dispatchOpen.get()) chainDepth + 1 else 0
+    dispatchPluginResolutionOnJsThread(targetEngine, result, targetScope) { chainedCalls ->
+      if (nextDepth > MAX_PLUGIN_CHAIN_DEPTH) {
+        Log.e(
+          "Dropping ${chainedCalls.size} chained plugin call(s): " +
+            "callback chain exceeded depth $MAX_PLUGIN_CHAIN_DEPTH"
+        )
+        return@dispatchPluginResolutionOnJsThread
+      }
+      for (chained in chainedCalls) {
+        dispatchNativePluginCallWithDepth(
+          call = chained,
+          engine = targetEngine,
+          viewportState = viewportState,
+          scope = targetScope,
+          context = context,
+          onStateChanged = onStateChanged,
+          stateStore = stateStore,
+          navigationListener = navigationListener,
+          layoutCache = layoutCache,
+          chainDepth = nextDepth,
+        )
+      }
+    }
+  }
 
   fun routeCommand(cmd: ClientCommand, currentPath: String? = null) {
     handleProtoCommand(
@@ -712,8 +772,9 @@ fun dispatchNativePluginCall(
               }
               val delta = outcome.reply?.stateDelta
               if (delta != null && delta.isNotEmpty()) {
-                stateStore.applyStateDelta(delta)
-                onStateChanged?.invoke()
+                if (!applyHostStateDeltaSafely(stateStore, delta, scope, onStateChanged)) {
+                  return@invokeAsync
+                }
               }
               resolvePluginOnJsThread(
                 engine,
@@ -877,6 +938,8 @@ fun dispatchNativePluginCall(
     }
   } catch (e: Exception) {
     resolvePluginOnJsThread(engine, pluginError(callbackId, e.message ?: "Plugin error"), scope)
+  } finally {
+    dispatchOpen.set(false)
   }
 }
 
@@ -938,16 +1001,40 @@ private fun pluginAck(callbackId: String, downgraded: Boolean = false): ClientPl
     },
   )
 
-private fun resolvePluginOnJsThread(
+private const val MAX_PLUGIN_CHAIN_DEPTH = 16
+
+internal fun applyHostStateDeltaSafely(
+  stateStore: StateStore,
+  delta: ByteArray,
+  scope: kotlinx.coroutines.CoroutineScope,
+  onStateChanged: (() -> Unit)?,
+): Boolean {
+  try {
+    stateStore.applyStateDelta(delta)
+  } catch (e: IllegalStateException) {
+    Log.w("Ignoring host function StateDelta for closed StateStore: ${e.message}")
+    return false
+  }
+  if (onStateChanged != null) {
+    scope.launch { onStateChanged.invoke() }
+  }
+  return true
+}
+
+private fun dispatchPluginResolutionOnJsThread(
   engine: AotEngine,
   result: ClientPluginResult,
   scope: kotlinx.coroutines.CoroutineScope,
+  onChainedCalls: ((List<ClientPluginCall>) -> Unit)? = null,
 ) {
   if (result.callbackId.isEmpty()) return
   scope.launch(jsDispatcher) {
     try {
-      engine.resolvePluginResult(result)
+      val response = engine.resolvePluginResultAndFlush(result)
       McpAppGuestRegistry.notifyByEngine(engine)
+      if (response.pluginCallsList.isNotEmpty()) {
+        onChainedCalls?.invoke(response.pluginCallsList)
+      }
     } catch (e: Exception) {
       Log.e("Failed to resolve a native plugin callback", e)
     }

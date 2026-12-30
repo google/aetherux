@@ -149,7 +149,7 @@ TypeScript الخاصة بوقت التشغيل مثل `enum`).
 | المنصة | واجهة برمجة تطبيقات التسجيل |
 | :--- | :--- |
 | **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` أو `registerAsync(id, allowUntrusted) { call, cb -> ... }` |
-| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` أو `registerAsync(id, allowUntrusted:) { call async throws in ... }` |
+| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` أو `registerAsync(id, allowUntrusted:) { call in ... }` |
 | **الويب** | `Aether.host.register(id, async (call, event) => ..., { allowUntrusted })` |
 | **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)` (أو `HostFunctionRegistry.registerAsync(...)`) |
 | **React Native** | `hostFunctions={['acme.logEvent']}` و`onHostCall={(name, args) => ...}` على `<AetherHost>` |

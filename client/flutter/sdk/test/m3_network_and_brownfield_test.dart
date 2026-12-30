@@ -1118,18 +1118,19 @@ void main() {
     ctrl.actionDispatcher.registerAsyncHostFunction(
       'test.async',
       (_, args, _, _) async {
-      final delta = FlutterDevtools.encodeStateDelta(<Object?>[
-        <String, Object?>{
-          'op': 'replace',
-          'path': 'delta_key',
-          'value': 'from_delta',
-        },
-      ]);
-      return HostFunctionReply(
-        resultJson: '{"seen":"${args['flag']}:${args['n']}"}',
-        stateDelta: delta,
-      );
-    });
+        final delta = FlutterDevtools.encodeStateDelta(<Object?>[
+          <String, Object?>{
+            'op': 'replace',
+            'path': 'delta_key',
+            'value': 'from_delta',
+          },
+        ]);
+        return HostFunctionReply(
+          resultJson: '{"seen":"${args['flag']}:${args['n']}"}',
+          stateDelta: delta,
+        );
+      },
+    );
     HostFunctionRegistry.registerAsync(
       'test.public',
       (_, _, _, _) async => const HostFunctionReply(resultJson: '"pub"'),
@@ -1153,6 +1154,34 @@ void main() {
       ),
     );
 
+    Future<void> waitUntil(bool Function() done) async {
+      for (var i = 0; i < 200; i++) {
+        if (done()) {
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      expect(done(), isTrue);
+    }
+
+    final gate = Completer<void>();
+    ctrl.actionDispatcher.registerAsyncHostFunction(
+      'test.gate',
+      (_, _, _, _) async {
+        await gate.future;
+        return const HostFunctionReply(resultJson: '"unblocked"');
+      },
+    );
+    ctrl.actionDispatcher.registerAsyncHostFunction(
+      'test.release',
+      (_, _, _, _) async {
+        if (!gate.isCompleted) {
+          gate.complete();
+        }
+        return const HostFunctionReply(resultJson: '"released"');
+      },
+    );
+
     await ctrl.actionDispatcher.dispatchAction(
       scriptAction('''
         Aether.host('test.sync', { v: 'ok' }).then(function(r) {
@@ -1170,7 +1199,23 @@ void main() {
         Aether.host('test.huge').catch(function(e) {
           Aether.write('huge_res', e.message);
         });
+        Aether.host('test.gate').then(function(r) {
+          Aether.write('gate_res', String(r));
+        });
+        Aether.host('test.release').then(function(r) {
+          Aether.write('release_res', String(r));
+        });
       '''),
+    );
+    await waitUntil(
+      () =>
+          ctrl.stateStore.getString('sync_res') != null &&
+          ctrl.stateStore.getString('async_res') != null &&
+          ctrl.stateStore.getString('missing_res') != null &&
+          ctrl.stateStore.getString('fail_res') != null &&
+          ctrl.stateStore.getString('huge_res') != null &&
+          ctrl.stateStore.getString('gate_res') != null &&
+          ctrl.stateStore.getString('release_res') != null,
     );
 
     expect(ctrl.stateStore.getString('sync_arg'), 'ok');
@@ -1180,6 +1225,8 @@ void main() {
     expect(ctrl.stateStore.getString('fail_res'), contains('host boom'));
     expect(ctrl.stateStore.getString('huge_res'), contains('maximum size'));
     expect(ctrl.stateStore.getString('huge_delta'), isNull);
+    expect(ctrl.stateStore.getString('gate_res'), 'unblocked');
+    expect(ctrl.stateStore.getString('release_res'), 'released');
 
     // Declarative INVOKE_HOST_FUNCTION also executes registerAsync handlers.
     ctrl.stateStore.setString('delta_key', 'before');
@@ -1218,8 +1265,53 @@ void main() {
         });
       '''),
     );
+    await waitUntil(
+      () =>
+          untrusted.stateStore.getString('sandbox.u_denied') != null &&
+          untrusted.stateStore.getString('sandbox.u_pub') != null &&
+          untrusted.stateStore.getString('sandbox.u_res') != null,
+    );
     expect(untrusted.stateStore.getString('sandbox.u_denied'), 'SecurityError');
     expect(untrusted.stateStore.getString('sandbox.u_pub'), 'pub');
     expect(untrusted.stateStore.getString('sandbox.u_res'), 'SecurityError');
+
+    // copyHostFunctionsTo must not leak allowUntrusted when overwriting.
+    final parent = RuntimeController(isTrustedRoute: true);
+    final child = RuntimeController(isTrustedRoute: true);
+    addTearDown(parent.dispose);
+    addTearDown(child.dispose);
+    child.actionDispatcher.registerHostFunction(
+      'test.overwriteSync',
+      (_, _, _, _) async => null,
+      allowUntrusted: true,
+    );
+    child.actionDispatcher.registerAsyncHostFunction(
+      'test.overwriteAsync',
+      (_, _, _, _) async => null,
+      allowUntrusted: true,
+    );
+    parent.actionDispatcher.registerHostFunction(
+      'test.overwriteSync',
+      (_, _, _, _) async => null,
+    );
+    parent.actionDispatcher.registerAsyncHostFunction(
+      'test.overwriteAsync',
+      (_, _, _, _) async => null,
+    );
+    parent.actionDispatcher.copyHostFunctionsTo(child.actionDispatcher);
+    expect(
+      child.actionDispatcher.hasHostFunction(
+        'test.overwriteSync',
+        isTrusted: false,
+      ),
+      isFalse,
+    );
+    expect(
+      child.actionDispatcher.hasHostFunction(
+        'test.overwriteAsync',
+        isTrusted: false,
+      ),
+      isFalse,
+    );
   });
 }

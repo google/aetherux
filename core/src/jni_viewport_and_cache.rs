@@ -249,6 +249,23 @@ pub unsafe extern "system" fn nativeEngineResolvePluginResult<'local>(
     });
 }
 
+/// Resolves a `PluginResult` proto into the Boa runtime and returns serialized
+/// `ScriptExecutionResponse` bytes carrying any chained plugin calls queued by
+/// the resumed continuation.
+#[no_mangle]
+pub unsafe extern "system" fn nativeEngineResolvePluginResultAndFlush<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    result_bytes: JByteArray<'local>,
+) -> jbyteArray {
+    let bytes = jbytearray_to_vec(&mut env, &result_bytes);
+    let res = ENGINE_HANDLES
+        .with(handle, |engine| engine.resolve_plugin_result_and_flush(bytes))
+        .unwrap_or_default();
+    bytes_to_jbytearray(&mut env, &res)
+}
+
 /// Returns a handle to the engine's router.
 ///
 /// This used to be `Arc::into_raw(engine.get_router())` with no matching

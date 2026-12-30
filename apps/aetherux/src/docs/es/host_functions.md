@@ -154,7 +154,7 @@ controladores directamente en el registro del SDK:
 | Plataforma | API de registro |
 | :--- | :--- |
 | **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` o `registerAsync(id, allowUntrusted) { call, cb -> ... }` |
-| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` o `registerAsync(id, allowUntrusted:) { call async throws in ... }` |
+| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` o `registerAsync(id, allowUntrusted:) { call in ... }` |
 | **Web** | `Aether.host.register(id, async (call, event) => ..., { allowUntrusted })` |
 | **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)` (o `HostFunctionRegistry.registerAsync(...)`) |
 | **React Native** | `hostFunctions={['acme.logEvent']}` y `onHostCall={(name, args) => ...}` en `<AetherHost>` |

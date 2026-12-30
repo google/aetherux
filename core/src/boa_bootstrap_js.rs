@@ -798,12 +798,20 @@ globalThis.Aether = {
     return err;
   }
   Aether.host = function(functionId, args) {
-    const id = String(functionId == null ? '' : functionId);
-    const cleanArgs = (args && typeof args === 'object' && !Array.isArray(args)) ? args : {};
-    if (id === 'callTool' && isMcpActive()) {
-      return Aether.mcpApp.callTool(cleanArgs.name, cleanArgs.arguments);
+    let id;
+    let cleanArgs;
+    let isMcp;
+    try {
+      id = String(functionId == null ? '' : functionId);
+      cleanArgs = (args && typeof args === 'object' && !Array.isArray(args)) ? args : {};
+      isMcp = isMcpActive();
+      if (id === 'callTool' && isMcp) {
+        return Promise.resolve(Aether.mcpApp.callTool(cleanArgs.name, cleanArgs.arguments));
+      }
+    } catch (err) {
+      return Promise.reject(err);
     }
-    if (isMcpActive()) {
+    if (isMcp) {
       return Promise.reject(makeHostError('SecurityError: Aether.host is blocked inside MCP App guests'));
     }
     if (!id) {

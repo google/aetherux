@@ -588,6 +588,11 @@ pub(crate) fn register_engine_class(
             fn_ptr: nativeEngineResolvePluginResult as *mut std::ffi::c_void,
         },
         NativeMethod {
+            name: "nativeResolvePluginResultAndFlush".into(),
+            sig: "(J[B)[B".into(),
+            fn_ptr: nativeEngineResolvePluginResultAndFlush as *mut std::ffi::c_void,
+        },
+        NativeMethod {
             name: "nativeGetRouter".into(),
             sig: "(J)J".into(),
             fn_ptr: nativeEngineGetRouter as *mut std::ffi::c_void,

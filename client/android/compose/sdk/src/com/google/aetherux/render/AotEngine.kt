@@ -258,6 +258,20 @@ class AotEngine(
   }
 
   /**
+   * Resolves an asynchronous plugin result proto back into the Boa runtime and drains any plugin
+   * calls queued by the resumed continuation.
+   */
+  fun resolvePluginResultAndFlush(result: ClientPluginResult): ClientScriptExecutionResponse {
+    val handle = getRawHandle()
+    try {
+      val bytes = nativeResolvePluginResultAndFlush(handle, result.toByteArray())
+      return ClientScriptExecutionResponse.parseFrom(bytes)
+    } finally {
+      JniSafe.reachabilityFence(this)
+    }
+  }
+
+  /**
    * Retrieves the high-performance JNI Router peer.
    *
    * The peer is created once and cached: each native call allocates a new entry in the native
@@ -506,6 +520,13 @@ class AotEngine(
     @JvmStatic
     @Keep
     private external fun nativeResolvePluginResult(handle: Long, resultBytes: ByteArray)
+
+    @JvmStatic
+    @Keep
+    private external fun nativeResolvePluginResultAndFlush(
+      handle: Long,
+      resultBytes: ByteArray,
+    ): ByteArray
 
     // Plain native: the router handle table's insert takes its allocator
     // mutex and linearly probes up to HANDLE_TABLE_CAPACITY slots while

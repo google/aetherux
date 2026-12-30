@@ -2297,7 +2297,7 @@ extension AetherHostTests {
       let message: String
       var errorDescription: String? { message }
     }
-    func stringDelta(_ key: String, _ value: String) -> Data {
+    @Sendable func stringDelta(_ key: String, _ value: String) -> Data {
       var delta = Aetherux_Protocol_StateDelta()
       var op = Aetherux_Protocol_StatePatchOperation()
       op.op = .patchOpReplace

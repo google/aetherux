@@ -720,9 +720,11 @@ final class ActionDispatcher {
     other._asyncHostFunctions.addAll(_asyncHostFunctions);
     for (final id in _hostFunctions.keys) {
       other._asyncHostFunctions.remove(id);
+      other._untrustedHostFunctions.remove(id);
     }
     for (final id in _asyncHostFunctions.keys) {
       other._hostFunctions.remove(id);
+      other._untrustedHostFunctions.remove(id);
     }
     other._untrustedHostFunctions.addAll(_untrustedHostFunctions);
   }
@@ -3798,6 +3800,9 @@ final class ActionDispatcher {
       payloadType: p.payloadType,
       isTrusted: isTrusted,
     );
+    if (_disposed || stateStore.isDisposed) {
+      return;
+    }
     if (deltaBytes != null && deltaBytes.isNotEmpty) {
       stateStore.applyDeltaBytes(
         deltaBytes,
@@ -4338,10 +4343,8 @@ final class ActionDispatcher {
       case 22: // SseUnsubscribe
         _handleSseUnsubscribePlugin(call);
       case 23: // HostInvoke
-        await _handleHostInvokePlugin(
-          call,
-          isTrusted: isTrusted,
-          context: context,
+        unawaited(
+          _handleHostInvokePlugin(call, isTrusted: isTrusted, context: context),
         );
     }
   }
@@ -4459,7 +4462,7 @@ final class ActionDispatcher {
       await reject(e.toString());
       return;
     }
-    if (_disposed) {
+    if (_disposed || stateStore.isDisposed) {
       return;
     }
     final resultJson = reply?.resultJson ?? '';
@@ -4475,7 +4478,7 @@ final class ActionDispatcher {
       stateStore.applyDeltaBytes(
         delta,
         source: StateWriteSource.layoutCommand,
-        isTrusted: isTrusted,
+        isTrusted: true,
       );
     }
     if (cb.isNotEmpty) {

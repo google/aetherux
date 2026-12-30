@@ -14,7 +14,6 @@
 
 // Native plugin dispatcher for script `aether.*` calls.
 
-import CoreFoundation
 import Foundation
 import SwiftUI
 import aether_client_core_shared

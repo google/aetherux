@@ -149,7 +149,7 @@ on the SDK registry:
 | Platform | Registration API |
 | :--- | :--- |
 | **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` or `registerAsync(id, allowUntrusted) { call, cb -> ... }` |
-| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` or `registerAsync(id, allowUntrusted:) { call async throws in ... }` |
+| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` or `registerAsync(id, allowUntrusted:) { call in ... }` |
 | **Web** | `Aether.host.register(id, async (call, event) => ..., { allowUntrusted })` |
 | **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)` (or `HostFunctionRegistry.registerAsync(...)`) |
 | **React Native** | `hostFunctions={['acme.logEvent']}` and `onHostCall={(name, args) => ...}` on `<AetherHost>` |

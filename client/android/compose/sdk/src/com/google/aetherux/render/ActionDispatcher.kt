@@ -4358,8 +4358,7 @@ private fun dispatchProtoCommand(
           is AsyncHostInvokeOutcome.Completed -> {
             val delta = outcome.reply?.stateDelta
             if (delta != null && delta.isNotEmpty()) {
-              stateStore.applyStateDelta(delta)
-              onStateChanged?.invoke()
+              applyHostStateDeltaSafely(stateStore, delta, scope, onStateChanged)
             }
           }
           is AsyncHostInvokeOutcome.Failed -> {

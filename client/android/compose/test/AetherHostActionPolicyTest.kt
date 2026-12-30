@@ -1754,6 +1754,68 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
         )
       }
       assertThat(stateStore.getState("delta_key")).isEqualTo("applied_first")
+
+      // Chained 2-step `await Aether.host` flushes and dispatches the follow-up plugin call.
+      registry.registerAsync("test.step1") { _, cb ->
+        cb.complete(Result.success(com.google.aetherux.render.HostFunctionReply("\"first\"")))
+      }
+      registry.registerAsync("test.step2") { call, cb ->
+        cb.complete(
+          Result.success(
+            com.google.aetherux.render.HostFunctionReply("\"${call.args["a"]}->second\"")
+          )
+        )
+      }
+      val chainResp =
+        engine.evaluateScript(
+          """
+          Aether.host('test.step1').then(function(a) {
+            return Aether.host('test.step2', { a: a });
+          }).then(function(b) {
+            Aether.write('chain_res', String(b));
+          });
+          """
+            .trimIndent(),
+          "global",
+          true,
+          listOf(),
+        )
+      assertThat(chainResp.pluginCallsList).hasSize(1)
+      withAwaitedScope { scope ->
+        dispatchNativePluginCall(
+          call = chainResp.pluginCallsList[0],
+          engine = engine,
+          viewportState = viewportState,
+          scope = scope,
+          stateStore = stateStore,
+        )
+      }
+      assertThat(stateStore.getState("chain_res")).isEqualTo("first->second")
+
+      // Async completion arriving after StateStore is closed must not throw.
+      var lateCb: com.google.aetherux.render.HostFunctionCallback? = null
+      registry.registerAsync("test.late") { _, cb -> lateCb = cb }
+      val closedStore = StateStore()
+      closedStore.setRouteTrusted(true)
+      val closedEngine = AotEngine(closedStore)
+      val lateResp =
+        closedEngine.evaluateScript("Aether.host('test.late');", "global", true, listOf())
+      withAwaitedScope { scope ->
+        dispatchNativePluginCall(
+          call = lateResp.pluginCallsList[0],
+          engine = closedEngine,
+          viewportState = viewportState,
+          scope = scope,
+          stateStore = closedStore,
+        )
+      }
+      closedEngine.close()
+      closedStore.close()
+      lateCb!!.complete(
+        Result.success(
+          com.google.aetherux.render.HostFunctionReply("\"ok\"", stringDelta("late", "v"))
+        )
+      )
     } finally {
       com.google.aetherux.render.McpAppGuestRegistry.unregister(guestHandle)
       registry.clear()

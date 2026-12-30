@@ -2782,6 +2782,48 @@ export default function TableBench() {
         assert_eq!(store.get_state("empty".to_string()).as_deref(), Some("undefined"));
         assert_eq!(store.get_state("nullv".to_string()).as_deref(), Some("undefined"));
 
+        // 2b. Falsy/primitive JSON values resolve faithfully (not undefined); malformed JSON rejects with SyntaxError; throwing toString() rejects without throwing synchronously.
+        let (_, calls) = BoaRuntime::execute_sandboxed_collect(
+            r#"
+            Aether.host('acme.f').then(function(v) { Aether.write('p_f', typeof v + ':' + String(v)); });
+            Aether.host('acme.z').then(function(v) { Aether.write('p_z', typeof v + ':' + String(v)); });
+            Aether.host('acme.s').then(function(v) { Aether.write('p_s', typeof v + ':' + String(v.length)); });
+            Aether.host('acme.a').then(function(v) { Aether.write('p_a', JSON.stringify(v)); });
+            Aether.host('acme.bad').catch(function(e) { Aether.write('p_bad', e.name); });
+            try {
+                Aether.host({ toString: function() { throw new TypeError('bad id'); } }).catch(function(e) {
+                    Aether.write('p_tostr', e.name + ':' + e.message);
+                });
+                Aether.write('p_sync', 'no-throw');
+            } catch (_) {
+                Aether.write('p_sync', 'threw-sync');
+            }
+            "#,
+            store.clone(),
+            None,
+            "host-test-trusted".to_string(),
+            true,
+            &[],
+        )
+        .expect("executes");
+        assert_eq!(calls.len(), 5);
+        for (idx, json) in ["false", "0", r#""""#, "[1,2]", "{bad"].iter().enumerate() {
+            let mut r = PluginResult::new();
+            r.set_callback_id(calls[idx].callback_id().to_str().unwrap());
+            let mut payload = HostInvokeResponse::new();
+            payload.set_handled(true);
+            payload.set_result_json(*json);
+            r.set_host_invoke(payload);
+            BoaRuntime::resolve_callback(r, store.clone(), None).expect("resolves");
+        }
+        assert_eq!(store.get_state("p_f".to_string()).as_deref(), Some("boolean:false"));
+        assert_eq!(store.get_state("p_z".to_string()).as_deref(), Some("number:0"));
+        assert_eq!(store.get_state("p_s".to_string()).as_deref(), Some("string:0"));
+        assert_eq!(store.get_state("p_a".to_string()).as_deref(), Some("[1,2]"));
+        assert_eq!(store.get_state("p_bad".to_string()).as_deref(), Some("SyntaxError"));
+        assert_eq!(store.get_state("p_sync".to_string()).as_deref(), Some("no-throw"));
+        assert_eq!(store.get_state("p_tostr".to_string()).as_deref(), Some("TypeError:bad id"));
+
         // 3. Error and SecurityError reject with Error (and name='SecurityError' when prefixed).
         let (_, calls) = BoaRuntime::execute_sandboxed_collect(
             r#"

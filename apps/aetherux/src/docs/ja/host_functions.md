@@ -154,7 +154,7 @@ TypeScript 構文を拒否します）。
 | プラットフォーム | 登録 API |
 | :--- | :--- |
 | **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` または `registerAsync(id, allowUntrusted) { call, cb -> ... }` |
-| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` または `registerAsync(id, allowUntrusted:) { call async throws in ... }` |
+| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` または `registerAsync(id, allowUntrusted:) { call in ... }` |
 | **ウェブ** | `Aether.host.register(id, async (call, event) => ..., { allowUntrusted })` |
 | **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)`（または `HostFunctionRegistry.registerAsync(...)`） |
 | **React Native** | `<AetherHost>` の `hostFunctions={['acme.logEvent']}` と `onHostCall={(name, args) => ...}` |
