@@ -93,6 +93,14 @@ let postToPage: (
 ) => void = () => {};
 
 const pendingFetches = new Map();
+const pendingHostCalls = new Map();
+const IPC_HOST_INVOKE_RESPONSE = '__AE_HOST_INVOKE_RESPONSE__';
+const MAX_HOST_FN_ID_BYTES = 256;
+const MAX_PENDING_HOST_CALLS = 32;
+const hostHasOwn = Object.prototype.hasOwnProperty;
+const hostTextEncoder =
+  typeof TextEncoder === 'function' ? new TextEncoder() : null;
+let hostRpcSeq = 0;
 // One context for the life of the frame. The route's module runs here once
 // and registers its helpers on Aether.helpers; every later handler, and every
 // helper closure the module created, must see the same Aether and the same
@@ -328,6 +336,65 @@ function createSandboxStorageProxy(area, stateTarget, postRpc) {
   );
 }
 
+function sandboxedHostInvoke(functionId, args) {
+  let id;
+  try {
+    if (functionId == null || functionId === '') {
+      return Promise.reject(new Error('Aether.host: functionId must not be empty'));
+    }
+    if (typeof functionId !== 'string') {
+      return Promise.reject(new Error('Aether.host: functionId must be a string'));
+    }
+    id = functionId;
+  } catch (err) {
+    return Promise.reject(err);
+  }
+  const idBytes = hostTextEncoder
+    ? hostTextEncoder.encode(id).byteLength
+    : id.length * 3;
+  if (id.length > MAX_HOST_FN_ID_BYTES || idBytes > MAX_HOST_FN_ID_BYTES) {
+    return Promise.reject(
+      new Error(
+        'Aether.host: functionId exceeds maximum length of ' +
+          MAX_HOST_FN_ID_BYTES +
+          ' bytes',
+      ),
+    );
+  }
+  if (id.startsWith('aether.')) {
+    const err = new Error(
+      "SecurityError: reserved host function '" +
+        id +
+        "' is blocked on untrusted routes",
+    );
+    err.name = 'SecurityError';
+    return Promise.reject(err);
+  }
+  if (pendingHostCalls.size >= MAX_PENDING_HOST_CALLS) {
+    return Promise.reject(new Error('Aether.host: too many concurrent calls'));
+  }
+  const wireArgs =
+    args && typeof args === 'object' && !Array.isArray(args) ? args : undefined;
+  return new Promise((resolve, reject) => {
+    const rpcId = 'host_' + ++hostRpcSeq + '_' + Date.now();
+    pendingHostCalls.set(rpcId, {resolve, reject});
+    try {
+      postToPage({
+        type: AE.IPC_HOST_RPC,
+        actionType: 'HOST_INVOKE',
+        rpcId,
+        payload:
+          wireArgs !== undefined ? {functionId: id, args: wireArgs} : {functionId: id},
+      });
+    } catch (err) {
+      pendingHostCalls.delete(rpcId);
+      reject(err);
+    }
+  });
+}
+
+const frozenSandboxedHost = Object.freeze(sandboxedHostInvoke);
+
 function buildSandboxAetherContext(stateSnapshot) {
   const postHostRpc = (actionType, payload, rpcId) => {
     const id = rpcId || 'rpc_' + Math.random().toString(36).slice(2);
@@ -555,6 +622,7 @@ function buildSandboxAetherContext(stateSnapshot) {
     fetch: sandboxedFetch,
     navigate: (target, options) => postHostRpc('NAVIGATE', {target, options}),
     router: routerShim,
+    host: frozenSandboxedHost,
     secureStorage: Object.freeze({
       set: () => {
         const err = new Error('SecurityError: Aether.secureStorage is only available on trusted routes');
@@ -1064,6 +1132,29 @@ async function onPageMessage(data) {
           text: () => Promise.resolve(bt),
           json: () => Promise.resolve(JSON.parse(bt)),
         });
+      }
+    }
+    return;
+  }
+  if (data.type === IPC_HOST_INVOKE_RESPONSE) {
+    const rpcId = hostHasOwn.call(data, 'rpcId') ? data.rpcId : undefined;
+    const pending =
+      typeof rpcId === 'string' ? pendingHostCalls.get(rpcId) : undefined;
+    if (pending) {
+      pendingHostCalls.delete(rpcId);
+      if (data.error || !data.success) {
+        const msg = String(data.error || 'Host function failed');
+        const err = new Error(msg);
+        if (
+          data.errorName === 'SecurityError' ||
+          msg.startsWith('SecurityError:')
+        ) {
+          err.name = 'SecurityError';
+        }
+        pending.reject(err);
+      } else {
+        const val = hostHasOwn.call(data, 'result') ? data.result : undefined;
+        pending.resolve(val === null ? undefined : val);
       }
     }
     return;

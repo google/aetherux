@@ -187,6 +187,15 @@ def main(argv):
       if os.path.exists(entry):
         os.remove(entry)
     _run(
+        "esbuild sandbox runner bundle",
+        [esbuild, os.path.join(_RUNTIME_DIR, "src", "sandbox_runner.ts")]
+        + ["--bundle", "--preserve-symlinks", "--loader:.ts=ts", "--format=iife",
+           "--minify", "--target=es2020",
+           f"--outfile={os.path.join(tmp, 'sandbox_runner.js')}",
+           "--log-level=warning"],
+        cwd=_RUNTIME_DIR,
+    )
+    _run(
         "esbuild spec bundle",
         [esbuild, os.path.join(_RUNTIME_DIR, "test", "specs", "entry.ts")]
         + _SPEC_ESBUILD_FLAGS

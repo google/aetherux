@@ -17,8 +17,12 @@
 // tells its own frame apart from every other window by `event.source` alone:
 // a host RPC, a ready signal or a reply from anywhere else is ignored.
 
+import * as fs from 'fs';
+import * as path from 'path';
+import * as vm from 'vm';
+
 import {AE} from '../../src/constants';
-import {BootedPage, bootGoldenPage, describeDom} from '../harness';
+import {BootedPage, bootGoldenPage, describeDom, specEnv} from '../harness';
 
 describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
   let page: BootedPage;
@@ -735,6 +739,412 @@ describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
       }
     } finally {
       (page.window as any).fetch = origFetch;
+    }
+  });
+
+  it('handles HOST_INVOKE RPCs strictly as untrusted with validation, caps, and clone safety', async () => {
+    const {Aether, window} = page;
+    const own = frameWindow();
+    const sent: jasmine.Spy = spyOn(own, 'postMessage');
+    post({type: AE.IPC_SANDBOX_READY}, own);
+    await page.settle();
+
+    // Even if the host window reports trusted at the moment the RPC arrives,
+    // sandbox HOST_INVOKE MUST always evaluate as untrusted (isTrusted = false).
+    const origIsTrusted = Aether.isCurrentRouteTrusted;
+    const origMcpApp = Aether.mcpApp;
+    Aether.isCurrentRouteTrusted = () => true;
+    Aether.host.clear();
+
+    const privCalls: unknown[] = [];
+    const aetherCalls: unknown[] = [];
+    const seenArgs: unknown[] = [];
+    let resolveSlow: ((v: unknown) => void) | null = null;
+    try {
+      Aether.host.register(
+        'pub.sync',
+        (call: any) => {
+          seenArgs.push(call.args);
+          return {sum: Number(call.args.a || 0) + Number(call.args.b || 0)};
+        },
+        {allowUntrusted: true},
+      );
+      Aether.host.register(
+        'pub.async',
+        async (call: any) => ({echo: call.args.msg}),
+        {allowUntrusted: true},
+      );
+      Aether.host.register('pub.null', () => null, {allowUntrusted: true});
+      Aether.host.register(
+        'pub.fn',
+        () => (() => 'nope') as unknown,
+        {allowUntrusted: true},
+      );
+      Aether.host.register(
+        'pub.uncloneable',
+        () => ({sentinel: 'throw-clone'}),
+        {allowUntrusted: true},
+      );
+      Aether.host.register(
+        'pub.huge',
+        () => ({data: 'x'.repeat(300 * 1024)}),
+        {allowUntrusted: true},
+      );
+      Aether.host.register(
+        'pub.throw',
+        () => {
+          const e = new Error('public-failure');
+          e.stack = 'SECRET_STACK_LINE_12345';
+          throw e;
+        },
+        {allowUntrusted: true},
+      );
+      Aether.host.register(
+        'pub.reject',
+        async () => {
+          const e = new Error('async-failure');
+          e.stack = 'SECRET_ASYNC_STACK_999';
+          throw e;
+        },
+        {allowUntrusted: true},
+      );
+      Aether.host.register(
+        'pub.slow',
+        () => new Promise((r) => { resolveSlow = r; }),
+        {allowUntrusted: true},
+      );
+      Aether.host.register('priv.default', (call: any) => {
+        privCalls.push(call);
+        return 'secret';
+      });
+      Aether.host.register(
+        'aether.reserved',
+        (call: any) => {
+          aetherCalls.push(call);
+          return 'secret';
+        },
+        {allowUntrusted: true},
+      );
+
+      sent.and.callFake((msg: any) => {
+        if (
+          msg?.type === '__AE_HOST_INVOKE_RESPONSE__' &&
+          msg?.result?.sentinel === 'throw-clone'
+        ) {
+          throw new Error('DataCloneError: object could not be cloned');
+        }
+      });
+
+      const sendHost = (rpcId: unknown, payload: unknown) =>
+        post({type: AE.IPC_HOST_RPC, actionType: 'HOST_INVOKE', rpcId, payload}, own);
+      const replyFor = (rpcId: string) => {
+        const matches = sent.calls
+          .allArgs()
+          .map((a) => a[0])
+          .filter(
+            (m) => m?.type === '__AE_HOST_INVOKE_RESPONSE__' && m?.rpcId === rpcId,
+          );
+        return matches[matches.length - 1];
+      };
+
+      // Missing/non-string rpcId is ignored.
+      const before = sent.calls.count();
+      sendHost('', {functionId: 'pub.sync'});
+      sendHost(123, {functionId: 'pub.sync'});
+      sendHost(undefined, {functionId: 'pub.sync'});
+      expect(sent.calls.count()).toBe(before);
+
+      // Sync, async, null -> undefined, unregistered -> undefined.
+      sendHost('h_sync', {functionId: 'pub.sync', args: {a: 2, b: 5}});
+      sendHost('h_async', {functionId: 'pub.async', args: {msg: 'hi'}});
+      sendHost('h_null', {functionId: 'pub.null'});
+      sendHost('h_missing', {functionId: 'does.not.exist'});
+
+      // Trusted-only and reserved aether.* are rejected with SecurityError and never invoked.
+      sendHost('h_priv', {functionId: 'priv.default'});
+      sendHost('h_res', {functionId: 'aether.reserved'});
+
+      // Empty, non-string, and oversized (> 256 UTF-8 bytes) functionId reject cleanly.
+      sendHost('h_empty', {functionId: ''});
+      sendHost('h_num', {functionId: 42});
+      sendHost('h_big_ascii', {functionId: 'a'.repeat(257)});
+      sendHost('h_big_utf8', {functionId: 'あ'.repeat(100)});
+
+      // Non-cloneable (bare function + DataCloneError), oversized result, and throwing/rejecting handlers.
+      sendHost('h_fn', {functionId: 'pub.fn'});
+      sendHost('h_clone', {functionId: 'pub.uncloneable'});
+      sendHost('h_huge', {functionId: 'pub.huge'});
+      sendHost('h_throw', {functionId: 'pub.throw'});
+      sendHost('h_reject', {functionId: 'pub.reject'});
+
+      // Prototype-pollution keys in args are stripped.
+      const dirtyArgs = JSON.parse(
+        '{"a":1,"b":2,"__proto__":{"polluted":true},"nested":{"constructor":"bad","prototype":"bad"}}',
+      );
+      sendHost('h_proto_args', {functionId: 'pub.sync', args: dirtyArgs});
+
+      await page.settle();
+
+      expect(replyFor('h_sync')).toEqual(
+        jasmine.objectContaining({success: true, result: {sum: 7}}),
+      );
+      expect(replyFor('h_async')).toEqual(
+        jasmine.objectContaining({success: true, result: {echo: 'hi'}}),
+      );
+      expect(replyFor('h_null')?.success).toBe(true);
+      expect(replyFor('h_null')?.result).toBeUndefined();
+      expect(replyFor('h_missing')?.success).toBe(true);
+      expect(replyFor('h_missing')?.result).toBeUndefined();
+
+      expect(privCalls).toEqual([]);
+      expect(replyFor('h_priv')?.success).toBe(false);
+      expect(replyFor('h_priv')?.errorName).toBe('SecurityError');
+      expect(replyFor('h_priv')?.error).toContain('SecurityError');
+
+      expect(aetherCalls).toEqual([]);
+      expect(replyFor('h_res')?.success).toBe(false);
+      expect(replyFor('h_res')?.errorName).toBe('SecurityError');
+
+      expect(replyFor('h_empty')?.success).toBe(false);
+      expect(replyFor('h_num')?.success).toBe(false);
+      expect(replyFor('h_big_ascii')?.success).toBe(false);
+      expect(replyFor('h_big_utf8')?.success).toBe(false);
+
+      expect(replyFor('h_fn')?.success).toBe(false);
+      expect(replyFor('h_fn')?.error).toContain('not cloneable');
+      expect(replyFor('h_clone')?.success).toBe(false);
+      expect(replyFor('h_clone')?.error).toContain('not cloneable');
+      expect(replyFor('h_huge')?.success).toBe(false);
+      expect(replyFor('h_huge')?.error).toContain('exceeds maximum size');
+
+      expect(replyFor('h_throw')?.success).toBe(false);
+      expect(replyFor('h_throw')?.error).toContain('public-failure');
+      expect(replyFor('h_throw')?.error).not.toContain('SECRET_STACK');
+      expect(replyFor('h_reject')?.success).toBe(false);
+      expect(replyFor('h_reject')?.error).toContain('async-failure');
+      expect(replyFor('h_reject')?.error).not.toContain('SECRET_ASYNC_STACK');
+
+      expect(({} as any).polluted).toBeUndefined();
+      const lastArgs = seenArgs[seenArgs.length - 1] as Record<string, any>;
+      expect(Object.prototype.hasOwnProperty.call(lastArgs, '__proto__')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(lastArgs.nested, 'constructor')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(lastArgs.nested, 'prototype')).toBe(false);
+
+      // Inherited Object.prototype.functionId is ignored.
+      try {
+        (Object.prototype as any).functionId = 'pub.sync';
+        sendHost('h_proto_id', {});
+        await page.settle();
+        expect(replyFor('h_proto_id')?.success).toBe(false);
+      } finally {
+        delete (Object.prototype as any).functionId;
+      }
+
+      // MCP App guest blocks non-callTool host calls.
+      Aether.mcpApp = {isActive: true};
+      sendHost('h_mcp', {functionId: 'pub.sync'});
+      await page.settle();
+      expect(replyFor('h_mcp')?.success).toBe(false);
+      expect(replyFor('h_mcp')?.errorName).toBe('SecurityError');
+      Aether.mcpApp = origMcpApp;
+
+      // Plain Aether.host without invokeUntrusted fails closed with SecurityError.
+      const origHost = Aether.host;
+      let plainCalled = false;
+      Aether.host = (() => {
+        plainCalled = true;
+        return Promise.resolve('leaked');
+      }) as any;
+      try {
+        sendHost('h_plain', {functionId: 'pub.sync'});
+        await page.settle();
+        expect(plainCalled).toBe(false);
+        expect(replyFor('h_plain')?.success).toBe(false);
+        expect(replyFor('h_plain')?.errorName).toBe('SecurityError');
+      } finally {
+        Aether.host = origHost;
+      }
+
+      // Terminating sandbox while a call is in flight drops the stale reply.
+      sendHost('h_slow', {functionId: 'pub.slow'});
+      Aether.sandbox.terminate();
+      (resolveSlow as any)?.('late');
+      await page.settle();
+      expect(replyFor('h_slow')).toBeUndefined();
+    } finally {
+      Aether.isCurrentRouteTrusted = origIsTrusted;
+      Aether.mcpApp = origMcpApp;
+      Aether.host.clear();
+      // Keep window referenced to satisfy unused check.
+      expect(window).toBeDefined();
+    }
+  });
+
+  it('exposes callable-only Aether.host inside sandbox_runner and bridges end-to-end', async () => {
+    const {Aether} = page;
+    const own = frameWindow();
+    const runnerPath = path.join(path.dirname(specEnv().runtime), 'sandbox_runner.js');
+    const rawRunner = fs.readFileSync(runnerPath, 'utf8');
+    const patchedRunner = rawRunner.replace(/\bimport\(([^)]+)\)/, '__testImport($1)');
+    expect(patchedRunner).not.toBe(rawRunner);
+
+    const origIsTrusted = Aether.isCurrentRouteTrusted;
+    Aether.isCurrentRouteTrusted = () => true;
+    Aether.host.clear();
+
+    const privCalls: number[] = [];
+    const aetherCalls: number[] = [];
+    const hostMessages: any[] = [];
+    Aether.host.register(
+      'pub.add',
+      async (call: any) => Number(call.args.a) + Number(call.args.b),
+      {allowUntrusted: true},
+    );
+    Aether.host.register('pub.null', () => null, {allowUntrusted: true});
+    Aether.host.register('pub.boom', async () => {
+      throw new Error('boom-guest');
+    }, {allowUntrusted: true});
+    Aether.host.register('priv.only', () => {
+      privCalls.push(1);
+      return 'secret';
+    });
+    Aether.host.register('aether.sys', () => {
+      aetherCalls.push(1);
+      return 'secret';
+    }, {allowUntrusted: true});
+
+    const guestListeners: Array<(ev: any) => void> = [];
+    const replyWaiters = new Map<string, (data: any) => void>();
+    let guestGlobal: any = null;
+    spyOn(own, 'postMessage').and.callFake((msg: any) => {
+      for (const l of guestListeners) l({source: guestGlobal.parent, data: msg});
+    });
+    const routeReg = {
+      handlers: {
+        probe: async (_s: any, _p: any, guestAether: any) => {
+          const surface = {
+            type: typeof guestAether.host,
+            frozen: Object.isFrozen(guestAether.host),
+            hasRegister: 'register' in guestAether.host,
+            hasRegisterAsync: 'registerAsync' in guestAether.host,
+            hasUnregister: 'unregister' in guestAether.host,
+            hasClear: 'clear' in guestAether.host,
+            hasIsRegistered: 'isRegistered' in guestAether.host,
+            hasInvokeUntrusted: 'invokeUntrusted' in guestAether.host,
+          };
+          const capture = async (fn: () => Promise<unknown>) => {
+            try {
+              return {ok: true, value: await fn()};
+            } catch (e: any) {
+              return {ok: false, name: e?.name, message: String(e?.message || e)};
+            }
+          };
+          return {
+            surface,
+            add: await capture(() => guestAether.host('pub.add', {a: 10, b: 32})),
+            nul: await capture(() => guestAether.host('pub.null')),
+            missing: await capture(() => guestAether.host('pub.missing')),
+            priv: await capture(() => guestAether.host('priv.only')),
+            reserved: await capture(() => guestAether.host('aether.sys')),
+            empty: await capture(() => guestAether.host('')),
+            nonStr: await capture(() => guestAether.host(123)),
+            oversized: await capture(() => guestAether.host('あ'.repeat(100))),
+            boom: await capture(() => guestAether.host('pub.boom')),
+          };
+        },
+      },
+    };
+    const sandboxWin: any = {
+      console,
+      setTimeout,
+      clearTimeout,
+      URLSearchParams,
+      TextEncoder,
+      TextDecoder,
+      performance,
+      document: {currentScript: null},
+      parent: {
+        postMessage: (msg: any) => {
+          hostMessages.push(msg);
+          if (msg?.reqId && replyWaiters.has(msg.reqId)) {
+            const fn = replyWaiters.get(msg.reqId)!;
+            replyWaiters.delete(msg.reqId);
+            fn(msg);
+            return;
+          }
+          post(msg, own);
+        },
+      },
+      addEventListener: (type: string, fn: (ev: any) => void) => {
+        if (type === 'message') guestListeners.push(fn);
+      },
+      __testImport: async () => {
+        guestGlobal[AE.SANDBOX_REGISTER_GLOBAL](routeReg);
+      },
+    };
+    sandboxWin.window = sandboxWin;
+    sandboxWin.globalThis = sandboxWin;
+    sandboxWin.self = sandboxWin;
+    guestGlobal = sandboxWin;
+
+    try {
+      vm.runInNewContext(patchedRunner, sandboxWin);
+      const sendToGuest = (msg: any) =>
+        new Promise<any>((resolve) => {
+          replyWaiters.set(msg.reqId, resolve);
+          for (const l of guestListeners) l({source: sandboxWin.parent, data: msg});
+        });
+      const loadRes = await sendToGuest({
+        reqId: 'r_load',
+        type: 'LOAD_ROUTE',
+        src: '/_aether/scripts/routes/test.js',
+        state: {},
+        sysInfo: {},
+      });
+      expect(loadRes.error).toBeUndefined();
+      const callRes = await sendToGuest({
+        reqId: 'r_probe',
+        type: 'CALL_HANDLER',
+        id: 'probe',
+        state: {},
+        sysInfo: {},
+      });
+      expect(callRes.error).toBeUndefined();
+      const r = callRes.result;
+      expect(r.surface).toEqual({
+        type: 'function',
+        frozen: true,
+        hasRegister: false,
+        hasRegisterAsync: false,
+        hasUnregister: false,
+        hasClear: false,
+        hasIsRegistered: false,
+        hasInvokeUntrusted: false,
+      });
+      expect(r.add).toEqual({ok: true, value: 42});
+      expect(r.nul).toEqual({ok: true});
+      expect(r.missing).toEqual({ok: true});
+      expect(r.priv.ok).toBe(false);
+      expect(r.priv.name).toBe('SecurityError');
+      expect(r.reserved.ok).toBe(false);
+      expect(r.reserved.name).toBe('SecurityError');
+      expect(r.empty.ok).toBe(false);
+      expect(r.nonStr.ok).toBe(false);
+      expect(r.oversized.ok).toBe(false);
+      expect(r.boom.ok).toBe(false);
+      expect(r.boom.message).toContain('boom-guest');
+      expect(privCalls).toEqual([]);
+      expect(aetherCalls).toEqual([]);
+      // Reserved and invalid functionIds must be rejected guest-side without sending IPC.
+      const sentIds = hostMessages
+        .filter((m) => m?.actionType === 'HOST_INVOKE')
+        .map((m) => m?.payload?.functionId);
+      expect(sentIds).not.toContain('aether.sys');
+      expect(sentIds).not.toContain('');
+      expect(sentIds).not.toContain(123);
+    } finally {
+      Aether.isCurrentRouteTrusted = origIsTrusted;
+      Aether.host.clear();
     }
   });
 });

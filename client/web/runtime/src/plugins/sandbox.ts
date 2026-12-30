@@ -35,7 +35,45 @@ import {
 export {SANDBOX_NODE_METHODS};
 
 const ROUTE_SCRIPTS_URL_PREFIX = '/_aether/scripts/routes/';
+const IPC_HOST_INVOKE_RESPONSE = '__AE_HOST_INVOKE_RESPONSE__';
 const hasOwn = Object.prototype.hasOwnProperty;
+const MAX_HOST_FN_ID_BYTES = 256;
+const MAX_HOST_VALUE_BYTES = 256 * 1024;
+const MAX_IN_FLIGHT_HOST_CALLS = 32;
+const hostUtf8Encoder =
+  typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+function hostUtf8ByteLen(s: string): number {
+  return hostUtf8Encoder ? hostUtf8Encoder.encode(s).byteLength : s.length * 3;
+}
+
+function sanitizeHostArgs(
+  value: unknown,
+  depth: number,
+  seen: Set<unknown>,
+): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (depth > 16) throw new Error('Aether.host: args nesting too deep');
+  if (seen.has(value)) throw new Error('Aether.host: args must not be circular');
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => sanitizeHostArgs(item, depth + 1, seen));
+    }
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(value as Record<string, unknown>)) {
+      if (isForbiddenStateKey(k)) continue;
+      out[k] = sanitizeHostArgs(
+        (value as Record<string, unknown>)[k],
+        depth + 1,
+        seen,
+      );
+    }
+    return out;
+  } finally {
+    seen.delete(value);
+  }
+}
 
 declare const SANDBOX_RUNNER_URL: string;
 function sandboxRunnerUrl(): string {
@@ -97,7 +135,8 @@ interface HostRpcPayload {
   op?: string;
   id?: string;
   method?: string;
-  args?: unknown[];
+  functionId?: string;
+  args?: unknown;
   url?: string;
   locale?: string;
 }
@@ -120,6 +159,13 @@ interface HostWindow {
     dialog?: {show?: (title: string, message: string) => void};
     i18n?: {changeLanguage?: (lng?: string) => Promise<void>};
     ref?: (id: string) => {current?: Record<string, unknown>} | undefined;
+    host?: {
+      invokeUntrusted?: (
+        functionId: string,
+        args?: Record<string, unknown>,
+      ) => Promise<unknown>;
+    };
+    mcpApp?: {isActive?: boolean};
     callSandboxHandler?: typeof callSandboxHandler;
     loadSandboxRouteScript?: typeof loadSandboxRouteScript;
   };
@@ -373,6 +419,7 @@ export class IframeSandbox {
         aborted: boolean;
       }
     >();
+    const inFlightHostIds = new Set<string>();
     const routeScripts: string[] = [];
     const loadedRoutes = new Set<string>();
     let queue: Array<() => void> = [];
@@ -580,6 +627,191 @@ export class IframeSandbox {
               );
             } catch {}
           }
+          break;
+        }
+        case 'HOST_INVOKE': {
+          const rpcId = hasOwn.call(rpc, 'rpcId') ? rpc.rpcId : undefined;
+          if (typeof rpcId !== 'string' || !rpcId) break;
+          const rpcEpoch = this.epoch;
+          const sendHostReply = (msg: Record<string, unknown>) => {
+            if (this.epoch !== rpcEpoch) return;
+            try {
+              postToGuest(msg);
+            } catch {
+              try {
+                postToGuest({
+                  type: IPC_HOST_INVOKE_RESPONSE,
+                  rpcId,
+                  success: false,
+                  error: 'Aether.host: return value is not cloneable',
+                });
+              } catch {}
+            }
+          };
+          const sendHostError = (err: unknown) => {
+            const name =
+              err &&
+              typeof err === 'object' &&
+              typeof (err as {name?: unknown}).name === 'string'
+                ? (err as {name: string}).name
+                : '';
+            const rawMsg =
+              err &&
+              typeof err === 'object' &&
+              typeof (err as {message?: unknown}).message === 'string'
+                ? (err as {message: string}).message
+                : typeof err === 'string'
+                  ? err
+                  : 'Host function failed';
+            const msg =
+              name === 'SecurityError' && !rawMsg.startsWith('SecurityError:')
+                ? `SecurityError: ${rawMsg}`
+                : rawMsg || 'Host function failed';
+            sendHostReply({
+              type: IPC_HOST_INVOKE_RESPONSE,
+              rpcId,
+              success: false,
+              error: msg,
+              ...(name === 'SecurityError' || msg.startsWith('SecurityError:')
+                ? {errorName: 'SecurityError'}
+                : {}),
+            });
+          };
+          const rawFnId = hasOwn.call(p, 'functionId')
+            ? p.functionId
+            : undefined;
+          if (typeof rawFnId !== 'string' || !rawFnId) {
+            sendHostError(
+              rawFnId === undefined || rawFnId === null || rawFnId === ''
+                ? 'Aether.host: functionId must not be empty'
+                : 'Aether.host: functionId must be a string',
+            );
+            break;
+          }
+          if (
+            rawFnId.length > MAX_HOST_FN_ID_BYTES ||
+            hostUtf8ByteLen(rawFnId) > MAX_HOST_FN_ID_BYTES
+          ) {
+            sendHostError(
+              `Aether.host: functionId exceeds maximum length of ${MAX_HOST_FN_ID_BYTES} bytes`,
+            );
+            break;
+          }
+          if (Boolean(A?.mcpApp?.isActive) && rawFnId !== 'callTool') {
+            sendHostError(
+              'SecurityError: Aether.host is blocked inside MCP App guests',
+            );
+            break;
+          }
+          if (rawFnId.startsWith('aether.')) {
+            sendHostError(
+              `SecurityError: reserved host function '${rawFnId}' is blocked on untrusted routes`,
+            );
+            break;
+          }
+          if (inFlightHostIds.has(rpcId)) {
+            sendHostError('Aether.host: duplicate rpcId');
+            break;
+          }
+          if (inFlightHostIds.size >= MAX_IN_FLIGHT_HOST_CALLS) {
+            sendHostError('Aether.host: too many concurrent calls');
+            break;
+          }
+          const rawArgs = hasOwn.call(p, 'args') ? p.args : undefined;
+          let cleanArgs: Record<string, unknown> = {};
+          if (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)) {
+            try {
+              cleanArgs = sanitizeHostArgs(
+                rawArgs,
+                0,
+                new Set(),
+              ) as Record<string, unknown>;
+              const argsJson = JSON.stringify(cleanArgs);
+              if (
+                typeof argsJson === 'string' &&
+                (argsJson.length > MAX_HOST_VALUE_BYTES ||
+                  hostUtf8ByteLen(argsJson) > MAX_HOST_VALUE_BYTES)
+              ) {
+                sendHostError(
+                  `Aether.host: args exceed maximum size of ${MAX_HOST_VALUE_BYTES} bytes`,
+                );
+                break;
+              }
+            } catch (err) {
+              sendHostError(err);
+              break;
+            }
+          }
+          const hostApi = A?.host;
+          if (!hostApi) {
+            sendHostReply({
+              type: IPC_HOST_INVOKE_RESPONSE,
+              rpcId,
+              success: true,
+              result: undefined,
+            });
+            break;
+          }
+          if (typeof hostApi.invokeUntrusted !== 'function') {
+            sendHostError(
+              'SecurityError: Aether.host untrusted invocation is unavailable',
+            );
+            break;
+          }
+          inFlightHostIds.add(rpcId);
+          let callPromise: Promise<unknown>;
+          try {
+            callPromise = Promise.resolve(
+              hostApi.invokeUntrusted(rawFnId, cleanArgs),
+            );
+          } catch (err) {
+            inFlightHostIds.delete(rpcId);
+            sendHostError(err);
+            break;
+          }
+          callPromise.then(
+            (val) => {
+              if (this.epoch === rpcEpoch) inFlightHostIds.delete(rpcId);
+              if (this.epoch !== rpcEpoch) return;
+              const normalized = val === null ? undefined : val;
+              if (normalized !== undefined) {
+                if (
+                  typeof normalized === 'function' ||
+                  typeof normalized === 'symbol'
+                ) {
+                  sendHostError('Aether.host: return value is not cloneable');
+                  return;
+                }
+                let serialized: string | undefined;
+                try {
+                  serialized = JSON.stringify(normalized);
+                } catch {
+                  sendHostError('Aether.host: return value is not cloneable');
+                  return;
+                }
+                if (
+                  typeof serialized === 'string' &&
+                  (serialized.length > MAX_HOST_VALUE_BYTES ||
+                    hostUtf8ByteLen(serialized) > MAX_HOST_VALUE_BYTES)
+                ) {
+                  sendHostError(
+                    `Aether.host: result exceeds maximum size of ${MAX_HOST_VALUE_BYTES} bytes`,
+                  );
+                  return;
+                }
+              }
+              sendHostReply({
+                type: IPC_HOST_INVOKE_RESPONSE,
+                rpcId,
+                success: true,
+                result: normalized,
+              });
+            },
+            (err) => {
+              if (this.epoch === rpcEpoch) inFlightHostIds.delete(rpcId);
+              sendHostError(err);
+            },
+          );
           break;
         }
         case 'FETCH_ABORT': {
@@ -964,6 +1196,7 @@ export class IframeSandbox {
       this.derives = false;
       this.epoch++;
       queue = [];
+      inFlightHostIds.clear();
       if (inFlightFetches.size > 0) {
         const staleFetches = Array.from(inFlightFetches.values());
         inFlightFetches.clear();
