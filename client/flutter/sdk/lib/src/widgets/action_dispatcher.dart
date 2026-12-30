@@ -4691,6 +4691,8 @@ final class ActionDispatcher {
               '($_maxFetchResponseHeaders headers / '
               '$_maxFetchResponseHeaderBytes bytes)',
             );
+          } else if (active.timedOut && !active.aborted) {
+            throw TimeoutException('The operation timed out.');
           }
           return;
         }
@@ -4698,6 +4700,8 @@ final class ActionDispatcher {
           active.close(force: true);
           if (!active.aborted && !active.timedOut) {
             await reject('Response exceeds maxBytes ($maxBytes bytes)');
+          } else if (active.timedOut && !active.aborted) {
+            throw TimeoutException('The operation timed out.');
           }
           return;
         }
@@ -4715,6 +4719,8 @@ final class ActionDispatcher {
             active.close(force: true);
             if (!active.aborted && !active.timedOut) {
               await reject('Response exceeds maxBytes ($maxBytes bytes)');
+            } else if (active.timedOut && !active.aborted) {
+              throw TimeoutException('The operation timed out.');
             }
             return;
           }

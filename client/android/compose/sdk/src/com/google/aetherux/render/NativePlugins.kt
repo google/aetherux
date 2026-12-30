@@ -572,17 +572,18 @@ private fun dispatchNativePluginCallWithDepth(
                 val rawHeaders = conn.headerFields
                 if (rawHeaders != null) {
                   var headerCount = 0
-                  var headerBytes = 0
+                  var headerBytes = 0L
                   for ((k, values) in rawHeaders) {
                     if (k == null) continue
                     val valueList = values.orEmpty()
                     headerCount += valueList.size.coerceAtLeast(1)
                     val joined = valueList.joinToString(", ")
                     headerBytes +=
-                      k.toByteArray(Charsets.UTF_8).size + joined.toByteArray(Charsets.UTF_8).size
+                      k.toByteArray(Charsets.UTF_8).size.toLong() +
+                        joined.toByteArray(Charsets.UTF_8).size.toLong()
                     if (
                       headerCount > MAX_FETCH_RESPONSE_HEADERS ||
-                        headerBytes > MAX_FETCH_RESPONSE_HEADER_BYTES
+                        headerBytes > MAX_FETCH_RESPONSE_HEADER_BYTES.toLong()
                     ) {
                       conn.disconnect()
                       if (!active.aborted && !active.timedOut) {
@@ -594,6 +595,8 @@ private fun dispatchNativePluginCallWithDepth(
                           ),
                           scope,
                         )
+                      } else if (active.timedOut && !active.aborted) {
+                        throw java.net.SocketTimeoutException("The operation timed out.")
                       }
                       return@launch
                     }
@@ -613,6 +616,8 @@ private fun dispatchNativePluginCallWithDepth(
                       pluginError(callbackId, "Response exceeds maxBytes ($effectiveMaxBytes bytes)"),
                       scope,
                     )
+                  } else if (active.timedOut && !active.aborted) {
+                    throw java.net.SocketTimeoutException("The operation timed out.")
                   }
                   return@launch
                 }
@@ -649,6 +654,8 @@ private fun dispatchNativePluginCallWithDepth(
                               ),
                               scope,
                             )
+                          } else if (active.timedOut && !active.aborted) {
+                            throw java.net.SocketTimeoutException("The operation timed out.")
                           }
                           return@launch
                         }
@@ -724,8 +731,21 @@ private fun dispatchNativePluginCallWithDepth(
               }
             }
           }
-        if (reqId.isNotEmpty()) ActiveFetchRegistry.register(stateStore, reqId, active)
-        job.start()
+        if (!active.aborted && reqId.isNotEmpty()) {
+          ActiveFetchRegistry.register(stateStore, reqId, active)
+        }
+        if (active.aborted || !job.start()) {
+          active.completed = true
+          active.watchdog?.cancel()
+          if (reqId.isNotEmpty()) ActiveFetchRegistry.removeIfSame(stateStore, reqId, active)
+          if (active.timedOut && !active.aborted) {
+            resolvePluginOnJsThread(
+              engine,
+              pluginError(callbackId, "TimeoutError: The operation timed out."),
+              scope,
+            )
+          }
+        }
       }
       ClientPluginCall.RequestCase.CLIPBOARD -> {
         val clipParams = call.clipboard
@@ -1311,11 +1331,12 @@ internal class ActiveFetch {
 
   fun cancel() {
     aborted = true
+    watchdog?.cancel()
     disconnectAndCancel()
   }
 
   fun markTimedOutAndCancel() {
-    if (aborted) return
+    if (aborted || completed) return
     timedOut = true
     disconnectAndCancel()
   }
