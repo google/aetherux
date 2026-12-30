@@ -462,6 +462,49 @@ class ThreeLiveBridgeTest(unittest.TestCase):
         2,
     )
 
+  def test_reactive_shadow_orbit_props_contact_shadows_and_host_functions(self):
+    props = self.manifest["props"]
+    for prop, attr in (
+        ("cameraControls", "camera-controls"),
+        ("minCameraOrbit", "min-camera-orbit"),
+        ("maxCameraOrbit", "max-camera-orbit"),
+        ("shadowIntensity", "shadow-intensity"),
+        ("shadowSoftness", "shadow-softness"),
+        ("screenSpaceContactShadows", "screen-space-contact-shadows"),
+        (
+            "screenSpaceContactShadowDistance",
+            "screen-space-contact-shadow-distance",
+        ),
+        (
+            "screenSpaceContactShadowIntensity",
+            "screen-space-contact-shadow-intensity",
+        ),
+    ):
+      with self.subTest(prop=prop):
+        self.assertTrue(props[prop].get("reactive"), props[prop])
+        self.assertEqual(self.template_attrs.get(attr), prop)
+        self.assertEqual(self.reactive.get(prop.lower()), attr)
+
+    self.assertEqual(
+        self.manifest["events"]["onPhotoCaptured"].get("blobId"), "string"
+    )
+    host_fns = self.manifest.get("host_functions", {})
+    self.assertEqual(
+        sorted(host_fns.keys()),
+        [
+            "threeLive.activateAR",
+            "threeLive.capturePhoto",
+            "threeLive.decodeSceneLink",
+            "threeLive.encodeSceneLink",
+            "threeLive.exportModel",
+            "threeLive.getBounds",
+            "threeLive.readCamera",
+        ],
+    )
+    for fn_id, spec in host_fns.items():
+      with self.subTest(fn_id=fn_id):
+        self.assertFalse(spec.get("allowUntrusted", False))
+
 
 if __name__ == "__main__":
   unittest.main()

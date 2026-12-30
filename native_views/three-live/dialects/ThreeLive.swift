@@ -76,7 +76,14 @@ public struct ThreeLive: View {
     editPayload: String = "",
     editRevision: String = "",
     photoCaptureOptions: String = "",
-    photoCaptureRevision: String = ""
+    photoCaptureRevision: String = "",
+    minCameraOrbit: String = "",
+    maxCameraOrbit: String = "",
+    shadowIntensity: String = "",
+    shadowSoftness: String = "",
+    screenSpaceContactShadows: String = "",
+    screenSpaceContactShadowDistance: String = "",
+    screenSpaceContactShadowIntensity: String = ""
   ) {}
 
   public var body: some View { Color.clear }

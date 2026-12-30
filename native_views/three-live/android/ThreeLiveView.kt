@@ -173,6 +173,9 @@ data class ThreeLiveConfig(
   val skyboxImage: String = "",
   val shadowIntensity: Float = 0.0f,
   val shadowSoftness: Float = 0.5f,
+  val screenSpaceContactShadows: String = "off",
+  val screenSpaceContactShadowDistance: Float? = null,
+  val screenSpaceContactShadowIntensity: Float? = null,
   val toneMapping: String = "neutral",
   val bloom: Boolean = false,
   val bloomStrength: Float = 0.0f,
@@ -437,6 +440,7 @@ private val THREE_LIVE_POLICY =
 /** Registers `@aether/three-live` (`component: "ThreeLive"`). Called by the generated registry. */
 fun registerThreeLive() {
   installHostedThreeCompilerBackend()
+  registerThreeLiveHostFunctions()
   NativeViews.register("ThreeLive", policy = THREE_LIVE_POLICY) { modifier ->
     AetherThreeCompilerBackend.rememberApplicationContext(LocalContext.current)
     val attrs = props.raw
@@ -498,6 +502,18 @@ fun registerThreeLive() {
           (attrs["shadowIntensity"] ?: attrs["shadow-intensity"])?.toFloatOrNull() ?: 0.0f,
         shadowSoftness =
           (attrs["shadowSoftness"] ?: attrs["shadow-softness"])?.toFloatOrNull() ?: 0.5f,
+        screenSpaceContactShadows =
+          attrs["screenSpaceContactShadows"] ?: attrs["screen-space-contact-shadows"] ?: "off",
+        screenSpaceContactShadowDistance =
+          (attrs["screenSpaceContactShadowDistance"]
+              ?: attrs["screen-space-contact-shadow-distance"])
+            ?.toFloatOrNull()
+            ?.takeIf { it.isFinite() },
+        screenSpaceContactShadowIntensity =
+          (attrs["screenSpaceContactShadowIntensity"]
+              ?: attrs["screen-space-contact-shadow-intensity"])
+            ?.toFloatOrNull()
+            ?.takeIf { it.isFinite() },
         toneMapping = attrs["toneMapping"] ?: attrs["tone-mapping"] ?: "neutral",
         bloom = parsedBloom.enabled,
         bloomStrength = parsedBloom.strength,
@@ -641,10 +657,30 @@ fun registerThreeLive() {
     Box(modifier = modifier.fillMaxSize()) {
       val simUi = remember { mutableStateOf(SimUi()) }
       val simInput = remember { SimInput() }
+      val triggerAr: () -> Boolean = {
+        if (config.prefersSceneViewerModal && !isInlineARActive) {
+          if (
+            tlCaps.check(ThreeLiveCapability.EXTERNAL_HANDOFF, "SceneViewer") &&
+              launchSceneViewer(androidContext, config)
+          ) {
+            true
+          } else if (tlCaps.check(ThreeLiveCapability.CAMERA, "ar")) {
+            isInlineARActive = true
+            true
+          } else {
+            false
+          }
+        } else if (tlCaps.check(ThreeLiveCapability.CAMERA, "ar")) {
+          isInlineARActive = !isInlineARActive
+          true
+        } else {
+          false
+        }
+      }
       if (isRobolectric) {
         HeadlessViewport(config, isInlineARActive)
       } else {
-        ThreeLiveRendererViewport(config, scope, isInlineARActive, simUi, simInput)
+        ThreeLiveRendererViewport(config, scope, isInlineARActive, simUi, simInput, triggerAr)
       }
 
       // Declarative Aether overlay children (live in both 3D mode AND inline AR mode).
@@ -655,20 +691,7 @@ fun registerThreeLive() {
         ArButton(
           active = isInlineARActive,
           modifier = Modifier.align(Alignment.BottomEnd),
-          onClick = {
-            if (config.prefersSceneViewerModal && !isInlineARActive) {
-              if (
-                !tlCaps.check(ThreeLiveCapability.EXTERNAL_HANDOFF, "SceneViewer") ||
-                  !launchSceneViewer(androidContext, config)
-              ) {
-                if (tlCaps.check(ThreeLiveCapability.CAMERA, "ar")) {
-                  isInlineARActive = true
-                }
-              }
-            } else if (tlCaps.check(ThreeLiveCapability.CAMERA, "ar")) {
-              isInlineARActive = !isInlineARActive
-            }
-          },
+          onClick = { triggerAr() },
         )
       }
     }
@@ -687,13 +710,23 @@ private fun ThreeLiveRendererViewport(
   isInlineARActive: Boolean,
   simUi: androidx.compose.runtime.MutableState<SimUi>,
   simInput: SimInput,
+  onActivateAr: () -> Boolean,
 ) {
   val context = LocalContext.current
   val scopeRef by rememberUpdatedState(scope)
+  val activateArRef by rememberUpdatedState(onActivateAr)
   val tlCaps =
     remember(scope.capabilitySpec()) { ThreeLiveCapabilities.parse(scope.capabilitySpec()) }
   val renderer = remember { createRenderer(context) }
-  val runtime = remember { ViewRuntime(context, simUi, simInput) { scopeRef } }
+  val runtime =
+    remember { ViewRuntime(context, simUi, simInput, { scopeRef }, { activateArRef() }) }
+  val ownerStore = scope.stateStore
+  DisposableEffect(ownerStore, runtime) {
+    if (ownerStore != null) ThreeLiveViewRegistry.register(ownerStore, runtime)
+    onDispose {
+      if (ownerStore != null) ThreeLiveViewRegistry.unregister(ownerStore, runtime)
+    }
+  }
   DisposableEffect(renderer) {
     onDispose {
       runtime.dispose()
@@ -770,7 +803,10 @@ private class ViewRuntime(
   private val simUi: androidx.compose.runtime.MutableState<SimUi>,
   private val simInput: SimInput,
   private val scopeRef: () -> NativeViewScope,
-) {
+  private val onActivateAr: () -> Boolean = { false },
+) : ThreeLiveViewHandle {
+  private var lastGlbBytes: ByteArray? = null
+  private var lastSceneThreeLive: Map<String, Any?>? = null
   private var sim: XRSimWorld? = null
   private var simBridge: XRSimRenderBridge? = null
   private var simPlayer: SynthAudio.Player? = null
@@ -1009,6 +1045,8 @@ private class ViewRuntime(
     binding = null
     sim = null
     simUi.value = SimUi()
+    lastGlbBytes = null
+    lastSceneThreeLive = null
     renderer.clear()
   }
 
@@ -1036,6 +1074,7 @@ private class ViewRuntime(
     applyRendererPostProcess(renderer, config, prev = null, force = true)
     syncOnDeviceDetection()
     if (bytes == null) return
+    lastGlbBytes = bytes
     val glb = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.LITTLE_ENDIAN).put(bytes)
     glb.rewind()
     try {
@@ -1538,6 +1577,22 @@ private class ViewRuntime(
     if (force || prev == null || cfg.cameraLensShift != prev.cameraLensShift) {
       invokeOptional(r, "setCameraLensShift", java.lang.Float.TYPE, cfg.cameraLensShift)
     }
+    if (
+      force ||
+        prev == null ||
+        cfg.shadowIntensity != prev.shadowIntensity ||
+        cfg.shadowSoftness != prev.shadowSoftness
+    ) {
+      // Pinned three-live v2.0.1 ThreeLiveFilamentRenderer does not expose setShadow(Float, Float);
+      // invoke reflectively so newer renderers apply reactive shadow updates without breaking v2.0.1.
+      try {
+        r.javaClass
+          .getMethod("setShadow", java.lang.Float.TYPE, java.lang.Float.TYPE)
+          .invoke(r, cfg.shadowIntensity, cfg.shadowSoftness)
+      } catch (_: Exception) {}
+    }
+    // screenSpaceContactShadows / Distance / Intensity are stored on ThreeLiveConfig and require
+    // three-live v2.1+ (ThreeLiveFilamentRenderer in pinned v2.0.1 does not expose them).
     val aoChanged =
       prev == null ||
         cfg.ambientOcclusion != prev.ambientOcclusion ||
@@ -2067,6 +2122,12 @@ private class ViewRuntime(
   }
 
   private fun dispatchSceneLoaded(meta: ThreeLiveSceneMetadata) {
+    if (meta.threeLiveJson.isNotEmpty() && meta.threeLiveJson != "{}") {
+      @Suppress("UNCHECKED_CAST")
+      lastSceneThreeLive = MiniJson.parseObjectOrNull(meta.threeLiveJson) as? Map<String, Any?>
+    } else {
+      lastSceneThreeLive = null
+    }
     scopeRef()
       .dispatch(
         "onSceneLoaded",
@@ -2128,11 +2189,20 @@ private class ViewRuntime(
       )
   }
 
-  private fun triggerPhotoCapture(revStr: String, rawOptions: String) {
+  private fun triggerPhotoCapture(
+    revStr: String,
+    rawOptions: String,
+    emitEvent: Boolean = true,
+    explicitStore: com.google.aetherux.render.StateStore? = null,
+    onResult: ((Result<Map<String, Any?>>) -> Unit)? = null,
+  ) {
     val rev = revStr.toDoubleOrNull()?.toInt() ?: 0
     val r = renderer
     if (r == null) {
-      dispatchPhotoCaptured(rev, "", 0, 0, 30.0, emptyList(), "3D renderer is not ready")
+      if (emitEvent) {
+        dispatchPhotoCaptured(rev, "", "", 0, 0, 30.0, emptyList(), "3D renderer is not ready")
+      }
+      onResult?.invoke(Result.failure(IllegalStateException("3D renderer is not ready")))
       return
     }
     val parsed = if (rawOptions.isNotBlank()) MiniJson.parseObjectOrNull(rawOptions) else null
@@ -2148,7 +2218,7 @@ private class ViewRuntime(
       if (appliedNavMode != WalkthroughNavigationMode.ORBIT) {
         config.walkFov.removeSuffix("deg").trim().toDoubleOrNull() ?: 70.0
       } else {
-        config.fieldOfView.removeSuffix("deg").trim().toDoubleOrNull() ?: 30.0
+        readOrbitFov(r) ?: (config.fieldOfView.removeSuffix("deg").trim().toDoubleOrNull() ?: 30.0)
       }
     val hidden =
       config.hiddenLayers
@@ -2159,67 +2229,130 @@ private class ViewRuntime(
     val cues =
       if (hidden.isEmpty()) lastSceneCueNames
       else lastSceneCueNames.filterNot { it in hidden }
-    val walkPoseJson =
+    val walkPoseMap: Map<String, Any?>? =
       walkthrough?.takeIf { it.mode != WalkthroughNavigationMode.ORBIT }?.let { wt ->
         val eye = wt.pose.eyePosition()
-        MiniJson.stringify(
-          mapOf(
-            "eyePosition" to listOf(eye[0], eye[1], eye[2]),
-            "yawDeg" to wt.pose.yawDeg,
-            "pitchDeg" to wt.pose.pitchDeg,
-            "eyeHeight" to wt.config.eyeHeight,
-          ),
+        linkedMapOf(
+          "eyePosition" to listOf(eye[0], eye[1], eye[2]),
+          "yawDeg" to wt.pose.yawDeg,
+          "pitchDeg" to wt.pose.pitchDeg,
+          "eyeHeight" to wt.config.eyeHeight,
         )
-      } ?: ""
+      }
+    val walkPoseJson = if (walkPoseMap != null) MiniJson.stringify(walkPoseMap) else ""
+    val scopeSnapshot = scopeRef()
+    val blobStore =
+      explicitStore
+        ?: if (scopeSnapshot.isTrusted && scopeSnapshot.viewportState?.sessionOrigin == null) {
+          scopeSnapshot.stateStore
+        } else {
+          null
+        }
     r.capturePhoto(opts) { photo ->
       if (photo == null || photo.bytes.isEmpty()) {
         main.post {
-          dispatchPhotoCaptured(
-            rev,
-            "",
-            0,
-            0,
-            fovDeg,
-            cues,
-            "Photo capture unavailable",
-            walkPoseJson,
-          )
+          if (emitEvent) {
+            dispatchPhotoCaptured(
+              rev,
+              "",
+              "",
+              0,
+              0,
+              fovDeg,
+              cues,
+              "Photo capture unavailable",
+              walkPoseJson,
+            )
+          }
+          onResult?.invoke(Result.failure(IllegalStateException("Photo capture unavailable")))
         }
         return@capturePhoto
       }
+      val blobResult =
+        if (blobStore != null) {
+          runCatching {
+            com.google.aetherux.render.AetherBlobRegistry.register(
+              store = blobStore,
+              data = photo.bytes,
+              mimeType = "image/png",
+              name = "photo.png",
+              context = context.applicationContext ?: context,
+              owner =
+                com.google.aetherux.render.BlobOwner(
+                  isTrusted = true,
+                  isMcpGuest = false,
+                  sessionOrigin = null,
+                ),
+            )
+          }
+        } else {
+          null
+        }
       val pathResult =
-        runCatching {
-          val dir = java.io.File(context.cacheDir, "studio_photos").apply { mkdirs() }
-          val out = java.io.File(dir, "photo_${System.currentTimeMillis()}_$rev.png")
-          out.writeBytes(photo.bytes)
-          out.absolutePath
+        if (emitEvent) {
+          runCatching {
+            val dir = java.io.File(context.cacheDir, "studio_photos").apply { mkdirs() }
+            val out = java.io.File(dir, "photo_${System.currentTimeMillis()}_$rev.png")
+            out.writeBytes(photo.bytes)
+            out.absolutePath
+          }
+        } else {
+          null
         }
       main.post {
-        pathResult
-          .onSuccess { path ->
-            dispatchPhotoCaptured(
-              rev,
-              path,
-              photo.width,
-              photo.height,
-              fovDeg,
-              cues,
-              "",
-              walkPoseJson,
+        val blobHandle = blobResult?.getOrNull()
+        if (emitEvent && pathResult != null) {
+          pathResult
+            .onSuccess { path ->
+              dispatchPhotoCaptured(
+                rev,
+                path,
+                blobHandle?.blobId ?: "",
+                photo.width,
+                photo.height,
+                fovDeg,
+                cues,
+                "",
+                walkPoseJson,
+              )
+            }
+            .onFailure { err ->
+              dispatchPhotoCaptured(
+                rev,
+                "",
+                blobHandle?.blobId ?: "",
+                0,
+                0,
+                fovDeg,
+                cues,
+                err.message ?: "Failed to save captured photo",
+                walkPoseJson,
+              )
+            }
+        }
+        if (onResult != null) {
+          if (blobHandle != null) {
+            onResult(
+              Result.success(
+                linkedMapOf(
+                  "blobId" to blobHandle.blobId,
+                  "mimeType" to blobHandle.mimeType,
+                  "byteLength" to blobHandle.byteLength,
+                  "width" to photo.width,
+                  "height" to photo.height,
+                  "fovDeg" to fovDeg,
+                  "visibleNames" to cues,
+                  "walkPose" to walkPoseMap,
+                )
+              )
             )
+          } else {
+            val err =
+              blobResult?.exceptionOrNull()
+                ?: IllegalStateException("Failed to register captured photo blob")
+            onResult(Result.failure(err))
           }
-          .onFailure { err ->
-            dispatchPhotoCaptured(
-              rev,
-              "",
-              0,
-              0,
-              fovDeg,
-              cues,
-              err.message ?: "Failed to save captured photo",
-              walkPoseJson,
-            )
-          }
+        }
       }
     }
   }
@@ -2227,6 +2360,7 @@ private class ViewRuntime(
   private fun dispatchPhotoCaptured(
     revision: Int,
     filePath: String,
+    blobId: String,
     width: Int,
     height: Int,
     fovDeg: Double,
@@ -2239,6 +2373,7 @@ private class ViewRuntime(
         "onPhotoCaptured",
         "revision" to revision,
         "filePath" to clip(filePath),
+        "blobId" to clip(blobId),
         "width" to width,
         "height" to height,
         "fovDeg" to fovDeg,
@@ -2247,6 +2382,168 @@ private class ViewRuntime(
         "error" to clip(error),
       )
   }
+
+  override val viewId: String
+    get() = config.id
+
+  override val appContext: Context?
+    get() = context.applicationContext ?: context
+
+  private fun readOrbitFov(r: Any?): Double? {
+    if (r == null) return null
+    return try {
+      val orbit = r.javaClass.getMethod("getOrbit").invoke(r) ?: return null
+      (orbit.javaClass.getMethod("getFieldOfViewDeg").invoke(orbit) as? Number)?.toDouble()
+        ?.takeIf { it.isFinite() }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  private fun fmtOrbitNum(v: Double): String {
+    val rounded = Math.rint(v * 10000.0) / 10000.0
+    val clean = if (rounded == 0.0) 0.0 else rounded
+    return if (clean == Math.floor(clean) && Math.abs(clean) < 1e9) {
+      clean.toLong().toString()
+    } else {
+      String.format(java.util.Locale.ROOT, "%.4f", clean).trimEnd('0').trimEnd('.')
+    }
+  }
+
+  override fun readCamera(): Map<String, Any?> {
+    val r = renderer
+    var orbitStr = "0deg 90deg 3m"
+    var fovDeg =
+      if (appliedNavMode != WalkthroughNavigationMode.ORBIT) {
+        config.walkFov.removeSuffix("deg").trim().toDoubleOrNull() ?: 70.0
+      } else {
+        config.fieldOfView.removeSuffix("deg").trim().toDoubleOrNull() ?: 30.0
+      }
+    if (r != null) {
+      try {
+        val orbit = r.javaClass.getMethod("getOrbit").invoke(r)
+        if (orbit != null) {
+          val theta = (orbit.javaClass.getMethod("getTheta").invoke(orbit) as? Number)?.toDouble()
+          val phi = (orbit.javaClass.getMethod("getPhi").invoke(orbit) as? Number)?.toDouble()
+          val dist = (orbit.javaClass.getMethod("getDistance").invoke(orbit) as? Number)?.toDouble()
+          if (theta != null && phi != null && dist != null &&
+            theta.isFinite() && phi.isFinite() && dist.isFinite()
+          ) {
+            val thetaDeg = ((theta * 180.0 / Math.PI) % 360.0 + 360.0) % 360.0
+            val phiDeg = 90.0 - phi * 180.0 / Math.PI
+            orbitStr = "${fmtOrbitNum(thetaDeg)}deg ${fmtOrbitNum(phiDeg)}deg ${fmtOrbitNum(dist)}m"
+          }
+          if (appliedNavMode == WalkthroughNavigationMode.ORBIT) {
+            (orbit.javaClass.getMethod("getFieldOfViewDeg").invoke(orbit) as? Number)?.toDouble()
+              ?.takeIf { it.isFinite() }
+              ?.let { fovDeg = it }
+          }
+        }
+      } catch (_: Exception) {}
+    }
+    val target = readOrbitTarget(r).ifEmpty { "0.0000m 0.0000m 0.0000m" }
+    val navMode = appliedNavMode.name.lowercase(java.util.Locale.ROOT)
+    val out = linkedMapOf<String, Any?>(
+      "orbit" to orbitStr,
+      "target" to target,
+      "fovDeg" to fovDeg,
+      "lensShift" to config.cameraLensShift.toDouble(),
+      "navigationMode" to navMode,
+    )
+    walkthrough?.takeIf { it.mode != WalkthroughNavigationMode.ORBIT }?.let { wt ->
+      val eye = wt.pose.eyePosition()
+      out["walkPose"] = linkedMapOf(
+        "eyePosition" to listOf(eye[0], eye[1], eye[2]),
+        "yawDeg" to wt.pose.yawDeg,
+        "pitchDeg" to wt.pose.pitchDeg,
+        "eyeHeight" to wt.config.eyeHeight,
+      )
+    }
+    lastSceneThreeLive?.let { out["sceneThreeLive"] = it }
+    return out
+  }
+
+  override fun getBounds(meshes: Set<String>?): Map<String, Any?> {
+    val b = binding ?: throw IllegalStateException("No loaded scene bounds available")
+    val scene = b.scene
+    val session = b.session
+    var minX = Double.POSITIVE_INFINITY
+    var minY = Double.POSITIVE_INFINITY
+    var minZ = Double.POSITIVE_INFINITY
+    var maxX = Double.NEGATIVE_INFINITY
+    var maxY = Double.NEGATIVE_INFINITY
+    var maxZ = Double.NEGATIVE_INFINITY
+    var found = false
+    val world = DoubleArray(16)
+    val pt = DoubleArray(3)
+    for (nodeIdx in 0 until scene.nodeCount) {
+      val meshIdx = scene.nodeMesh.getOrNull(nodeIdx) ?: continue
+      if (meshIdx < 0) continue
+      if (meshes != null) {
+        val nodeName = scene.nodeNames.getOrNull(nodeIdx)
+        val meshName = scene.meshNames.getOrNull(meshIdx)
+        if ((nodeName == null || nodeName !in meshes) &&
+          (meshName == null || meshName !in meshes)
+        ) {
+          continue
+        }
+      } else if (!session.isEffectivelyVisible(nodeIdx)) {
+        continue
+      }
+      val mb = scene.meshBounds.getOrNull(meshIdx) ?: continue
+      if (mb.size < 6 || !session.nodeWorldMatrix(nodeIdx, world)) continue
+      for (mask in 0 until 8) {
+        val lx = if ((mask and 1) != 0) mb[3] else mb[0]
+        val ly = if ((mask and 2) != 0) mb[4] else mb[1]
+        val lz = if ((mask and 4) != 0) mb[5] else mb[2]
+        XRSpatialMath.transformPoint(world, lx, ly, lz, pt)
+        if (pt[0].isFinite() && pt[1].isFinite() && pt[2].isFinite()) {
+          if (pt[0] < minX) minX = pt[0]
+          if (pt[1] < minY) minY = pt[1]
+          if (pt[2] < minZ) minZ = pt[2]
+          if (pt[0] > maxX) maxX = pt[0]
+          if (pt[1] > maxY) maxY = pt[1]
+          if (pt[2] > maxZ) maxZ = pt[2]
+          found = true
+        }
+      }
+    }
+    if (!found) {
+      throw IllegalStateException(
+        if (meshes != null) "No matching meshes found for getBounds"
+        else "No loaded scene bounds available"
+      )
+    }
+    val sx = maxX - minX
+    val sy = maxY - minY
+    val sz = maxZ - minZ
+    val radius = Math.sqrt(sx * sx + sy * sy + sz * sz) / 2.0
+    return linkedMapOf(
+      "min" to listOf(minX, minY, minZ),
+      "max" to listOf(maxX, maxY, maxZ),
+      "center" to listOf((minX + maxX) / 2.0, (minY + maxY) / 2.0, (minZ + maxZ) / 2.0),
+      "size" to listOf(sx, sy, sz),
+      "radius" to radius,
+    )
+  }
+
+  override fun capturePhoto(
+    optionsJson: String,
+    store: com.google.aetherux.render.StateStore,
+    onDone: (Result<Map<String, Any?>>) -> Unit,
+  ) {
+    triggerPhotoCapture("0", optionsJson, emitEvent = false, explicitStore = store, onResult = onDone)
+  }
+
+  override fun activateAR(): Map<String, Any?> {
+    if (!capabilities.camera) {
+      throw SecurityException("SecurityError: Capability camera required for activateAR")
+    }
+    val activated = onActivateAr()
+    return linkedMapOf("supported" to activated, "activated" to activated)
+  }
+
+  override fun currentGlbBytes(): ByteArray? = editor?.currentGlb ?: lastGlbBytes
 
   private fun triggerSceneEdit(rawPayload: String, caps: ThreeLiveCapabilities) {
     editJob?.cancel()

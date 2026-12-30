@@ -516,4 +516,113 @@ class ThreeLiveHostedBackendTest {
     override fun getInputStream(): InputStream =
       ByteArrayInputStream(responseBody.toByteArray(Charsets.UTF_8))
   }
+
+  @Test
+  fun hostFunctionsRegisterTrustedOnlyAndIsolateByStateStore() {
+    val expected =
+      listOf(
+        "threeLive.readCamera",
+        "threeLive.getBounds",
+        "threeLive.capturePhoto",
+        "threeLive.activateAR",
+        "threeLive.exportModel",
+        "threeLive.encodeSceneLink",
+        "threeLive.decodeSceneLink",
+      )
+    for (id in expected) {
+      assertThat(com.google.aetherux.render.HostFunctionRegistry.isRegistered(id)).isTrue()
+      assertThat(com.google.aetherux.render.HostFunctionRegistry.isCallable(id, isTrusted = false))
+        .isFalse()
+      assertThat(com.google.aetherux.render.HostFunctionRegistry.isCallable(id, isTrusted = true))
+        .isTrue()
+    }
+
+    val storeA = com.google.aetherux.render.StateStore()
+    val storeB = com.google.aetherux.render.StateStore()
+    ThreeLiveViewRegistry.clear()
+    try {
+      val handleA =
+        object : ThreeLiveViewHandle {
+          override val viewId = "main"
+          override val appContext: Context? = RuntimeEnvironment.getApplication()
+          override fun readCamera() = mapOf("orbit" to "10deg 80deg 2m")
+          override fun getBounds(meshes: Set<String>?) = mapOf("radius" to 1.0)
+          override fun capturePhoto(
+            optionsJson: String,
+            store: com.google.aetherux.render.StateStore,
+            onDone: (Result<Map<String, Any?>>) -> Unit,
+          ) = onDone(Result.success(mapOf("blobId" to "blob_x")))
+          override fun activateAR() = mapOf("supported" to false)
+          override fun currentGlbBytes(): ByteArray? = null
+        }
+      val handleA2 =
+        object : ThreeLiveViewHandle by handleA {
+          override val viewId = "aux"
+        }
+      ThreeLiveViewRegistry.register(storeA, handleA)
+      assertThat(ThreeLiveViewRegistry.resolve(storeA, null)).isSameInstanceAs(handleA)
+      assertThrows(IllegalStateException::class.java) {
+        ThreeLiveViewRegistry.resolve(storeB, null)
+      }
+      assertThrows(IllegalStateException::class.java) {
+        ThreeLiveViewRegistry.resolve(storeB, "main")
+      }
+      ThreeLiveViewRegistry.register(storeA, handleA2)
+      assertThrows(IllegalStateException::class.java) {
+        ThreeLiveViewRegistry.resolve(storeA, null)
+      }
+      assertThat(ThreeLiveViewRegistry.resolve(storeA, "aux")).isSameInstanceAs(handleA2)
+      ThreeLiveViewRegistry.unregister(storeA, handleA)
+      ThreeLiveViewRegistry.unregister(storeA, handleA2)
+      assertThrows(IllegalStateException::class.java) {
+        ThreeLiveViewRegistry.resolve(storeA, null)
+      }
+    } finally {
+      ThreeLiveViewRegistry.clear()
+      storeA.close()
+      storeB.close()
+    }
+  }
+
+  @Test
+  fun sceneLinkCodecMatchesRustVectorAndRejectsBombs() {
+    val sample = "scene.add(new THREE.Mesh());"
+    val enc = ThreeLiveSceneLinkCodec.encode(sample)
+    val param = enc["param"] as String
+    assertThat(param).startsWith("s=z:")
+    assertThat(ThreeLiveSceneLinkCodec.decode(enc["hash"] as String)["code"]).isEqualTo(sample)
+    assertThat(
+        ThreeLiveSceneLinkCodec.decode("#s=z:K05OzUvVS0xJ0chLLVcI8QhyddXzTS3O0NDUtAYA")["code"]
+      )
+      .isEqualTo(sample)
+
+    assertThrows(IllegalArgumentException::class.java) {
+      ThreeLiveSceneLinkCodec.encode("x".repeat(128 * 1024 + 1))
+    }
+    assertThrows(IllegalArgumentException::class.java) {
+      ThreeLiveSceneLinkCodec.decode("s=z:bad+char/pad=")
+    }
+    assertThrows(IllegalArgumentException::class.java) {
+      ThreeLiveSceneLinkCodec.decode("s=v2:AAAA")
+    }
+    val deflater = java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION, true)
+    val raw = ByteArray(300 * 1024) { 'A'.code.toByte() }
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    deflater.setInput(raw)
+    deflater.finish()
+    while (!deflater.finished()) {
+      val n = deflater.deflate(buf)
+      if (n > 0) out.write(buf, 0, n)
+    }
+    deflater.end()
+    val bombB64 =
+      android.util.Base64.encodeToString(
+        out.toByteArray(),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP,
+      )
+    assertThrows(IllegalArgumentException::class.java) {
+      ThreeLiveSceneLinkCodec.decode("s=z:$bombB64")
+    }
+  }
 }

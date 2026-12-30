@@ -16,3 +16,6 @@ import 'package:aether_flutter/aether_flutter.dart';
 
 /// Registers all linked Aether native view packages onto [registry].
 void registerAllNativeViews(NativeViewRegistry registry) {}
+
+/// Registers host functions declared by linked native view packages on [controller].
+void registerAllNativeViewHostFunctions(RuntimeController controller) {}

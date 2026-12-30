@@ -77,6 +77,7 @@ const OFF_VALUES = {
   'camera-lens-shift': '0',
   'cutaway': 'auto',
   'shadow-maps': 'auto',
+  'screen-space-contact-shadows': 'off',
   'renderer': 'auto',
   'sky': 'auto',
   'hover-ring': 'true',
@@ -125,6 +126,8 @@ const OPTIONAL_ATTRS = [
   'auto-rotate-delay',
   'rotation-per-second',
   'shadow-maps',
+  'screen-space-contact-shadow-distance',
+  'screen-space-contact-shadow-intensity',
   'renderer',
   'plugins',
   'world-understanding',
@@ -360,6 +363,9 @@ const REACTIVE_ATTRS = {
   skyboximage: 'skybox-image',
   shadowintensity: 'shadow-intensity',
   shadowsoftness: 'shadow-softness',
+  screenspacecontactshadows: 'screen-space-contact-shadows',
+  screenspacecontactshadowdistance: 'screen-space-contact-shadow-distance',
+  screenspacecontactshadowintensity: 'screen-space-contact-shadow-intensity',
   tonemapping: 'tone-mapping',
   shadowmaps: 'shadow-maps',
   renderer: 'renderer',
@@ -844,6 +850,15 @@ function wireEvents(node) {
                                                      null);
     const meta = extractSceneMetadata(gltfJsonFromModel(model));
     meta.cameraTarget = readNodeCameraTarget(node);
+    if (meta.threeLiveJson && meta.threeLiveJson !== '{}') {
+      try {
+        sceneThreeLiveByNode.set(node, JSON.parse(meta.threeLiveJson));
+      } catch {
+        sceneThreeLiveByNode.delete(node);
+      }
+    } else {
+      sceneThreeLiveByNode.delete(node);
+    }
     dispatch(node, 'scene-loaded', meta);
     const pendingBm = (node.getAttribute('data-bookmark-name') || '').trim();
     if (pendingBm) jumpToBookmark(node, pendingBm);
@@ -1217,6 +1232,7 @@ function clearReactiveTarget(node, lower, skipSceneClear) {
       (lower === 'scriptsrc' && node.hasAttribute('script-src'));
   if (hadScene && !skipSceneClear && node.viewer &&
       typeof node.viewer.clearScene === 'function') {
+    sceneThreeLiveByNode.delete(node);
     node.viewer.clearScene();
   }
   if (node.hasAttribute(target)) node.removeAttribute(target);
@@ -1757,117 +1773,266 @@ async function runSceneEdit(node, bundleMod, rawPayload) {
   }
 }
 
-async function runPhotoCapture(node, revStr, rawOptions) {
-  const rev = Number(revStr) || 0;
+const sceneThreeLiveByNode = new WeakMap();
+const mountedViewRefs = new Set();
+const hasOwn = Object.prototype.hasOwnProperty;
+
+function ownProp(obj, key) {
+  return obj && typeof obj === 'object' && hasOwn.call(obj, key) ? obj[key] :
+                                                                    undefined;
+}
+
+function registerMountedView(el) {
+  if (!el) return;
+  for (const ref of Array.from(mountedViewRefs)) {
+    const cur = ref.deref();
+    if (!cur || !cur.isConnected) {
+      mountedViewRefs.delete(ref);
+    } else if (cur === el) {
+      return;
+    }
+  }
+  mountedViewRefs.add(
+      typeof WeakRef === 'function' ? new WeakRef(el) : {deref: () => el});
+}
+
+function resolveMountedView(rawViewId) {
+  const live = [];
+  for (const ref of Array.from(mountedViewRefs)) {
+    const cur = ref.deref();
+    if (!cur || !cur.isConnected) {
+      mountedViewRefs.delete(ref);
+    } else {
+      live.push(cur);
+    }
+  }
+  if (rawViewId !== undefined && rawViewId !== null && rawViewId !== '') {
+    if (typeof rawViewId !== 'string') {
+      throw new TypeError('threeLive: viewId must be a string');
+    }
+    const matches = live.filter((el) => el.id === rawViewId);
+    if (matches.length === 0) {
+      throw new Error(
+          'No mounted <ThreeLive> view with id ' + JSON.stringify(rawViewId));
+    }
+    if (matches.length > 1) {
+      throw new Error(
+          'Multiple mounted <ThreeLive> views match id ' +
+          JSON.stringify(rawViewId));
+    }
+    return matches[0];
+  }
+  if (live.length === 0) {
+    throw new Error('No mounted <ThreeLive> view');
+  }
+  if (live.length > 1) {
+    throw new Error(
+        'Multiple <ThreeLive> views are mounted (' + live.length +
+        '); pass viewId');
+  }
+  return live[0];
+}
+
+function readWalkPose(node) {
+  try {
+    const wt = node.walkthroughController;
+    const mode = typeof node.getNavigationMode === 'function' ?
+        node.getNavigationMode() :
+        'orbit';
+    if (wt && mode !== 'orbit' && typeof wt.getPose === 'function') {
+      const p = wt.getPose();
+      if (p && Array.isArray(p.position) && p.position.length >= 3) {
+        const eh = Number.isFinite(p.eyeHeight) ? Number(p.eyeHeight) : 1.65;
+        return {
+          eyePosition: [
+            Number(p.position[0]),
+            Number(p.position[1]) + eh,
+            Number(p.position[2]),
+          ],
+          ...(Number.isFinite(p.yawDeg) ? {yawDeg: Number(p.yawDeg)} : {}),
+          ...(Number.isFinite(p.pitchDeg) ? {pitchDeg: Number(p.pitchDeg)} :
+                                            {}),
+          eyeHeight: eh,
+        };
+      }
+    }
+  } catch {
+    // Ignore walkthrough pose errors.
+  }
+  return null;
+}
+
+async function capturePhotoInternal(node, rawOptions, mode) {
   let opts = {};
-  if (rawOptions && String(rawOptions).trim()) {
+  if (rawOptions && typeof rawOptions === 'object' &&
+      !Array.isArray(rawOptions)) {
+    opts = rawOptions;
+  } else if (typeof rawOptions === 'string' && rawOptions.trim()) {
     try {
-      const parsed = JSON.parse(String(rawOptions));
-      if (parsed && typeof parsed === 'object') opts = parsed;
+      const parsed = JSON.parse(rawOptions);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        opts = parsed;
+      }
     } catch {
       // Ignore malformed options JSON and use defaults.
     }
   }
+  const v = node.viewer;
+  if (v && typeof v.flushDaylightIbl === 'function') {
+    try {
+      v.flushDaylightIbl();
+    } catch {
+      // Ignore.
+    }
+  }
+  if (typeof node.toBlob !== 'function') {
+    throw new Error('Viewport photo capture unavailable');
+  }
+  const rawScale = Number(ownProp(opts, 'scale'));
+  const scale = rawScale > 0 && Number.isFinite(rawScale) ? rawScale : 2;
+  const rawMax = Number(ownProp(opts, 'maxDimension'));
+  const maxDimension =
+      rawMax > 0 && Number.isFinite(rawMax) ? Math.floor(rawMax) : 4096;
+  const rawMime = ownProp(opts, 'mimeType');
+  const mimeType =
+      typeof rawMime === 'string' && rawMime.trim() ? rawMime.trim() :
+                                                      'image/png';
+  const blob = await node.toBlob({
+    mimeType,
+    scale,
+    supersample: scale,
+    maxDimension,
+  });
+  let width = 0;
+  let height = 0;
   try {
-    const v = node.viewer;
-    if (v && typeof v.flushDaylightIbl === 'function') {
-      try {
-        v.flushDaylightIbl();
-      } catch {
-        // Ignore.
-      }
+    if (typeof createImageBitmap === 'function') {
+      const bmp = await createImageBitmap(blob);
+      width = bmp.width;
+      height = bmp.height;
+      if (typeof bmp.close === 'function') bmp.close();
     }
-    if (typeof node.toBlob !== 'function') {
-      throw new Error('Viewport photo capture unavailable');
-    }
-    const scale = Number(opts.scale) > 0 ? Number(opts.scale) : 2;
-    const maxDimension = Number(opts.maxDimension) > 0 ? Number(opts.maxDimension) : 4096;
-    const mimeType = typeof opts.mimeType === 'string' && opts.mimeType ? opts.mimeType : 'image/png';
-    const blob = await node.toBlob({
-      mimeType,
-      scale,
-      supersample: scale,
-      maxDimension,
-    });
-    const filePath = URL.createObjectURL(blob);
-    let width = 0;
-    let height = 0;
-    try {
-      if (typeof createImageBitmap === 'function') {
-        const bmp = await createImageBitmap(blob);
-        width = bmp.width;
-        height = bmp.height;
-        if (typeof bmp.close === 'function') bmp.close();
-      }
-    } catch {
-      // Ignore dimension probe errors.
-    }
-    const fovDeg =
-      (v && v.camera && Number.isFinite(v.camera.fov) ? Number(v.camera.fov) : 0) ||
-      (typeof node.getFieldOfView === 'function' ? Number(node.getFieldOfView()) : 30) ||
+  } catch {
+    // Ignore dimension probe errors.
+  }
+  const fovDeg =
+      (v && v.camera && Number.isFinite(v.camera.fov) ? Number(v.camera.fov) :
+                                                        0) ||
+      (typeof node.getFieldOfView === 'function' ?
+           Number(node.getFieldOfView()) :
+           30) ||
       30;
-    const visibleNames = [];
-    const seen = new Set();
-    const pushName = (raw) => {
-      const s = String(raw || '').trim();
-      if (!s || s.startsWith('__') || s.startsWith('Batch_') || seen.has(s)) return;
-      seen.add(s);
-      visibleNames.push(s);
-    };
-    const meshes = v && Array.isArray(v.meshes) ? v.meshes : [];
-    for (let i = 0; i < meshes.length && visibleNames.length < 32; i++) {
-      const m = meshes[i];
-      const obj = m && m.object3d;
-      if (!obj || obj.visible === false) continue;
-      if (m.name) pushName(m.name);
-      const mat = obj.material;
-      if (Array.isArray(mat)) {
-        for (let j = 0; j < mat.length && visibleNames.length < 32; j++) {
-          if (mat[j] && mat[j].name) pushName(mat[j].name);
+  const visibleNames = [];
+  const seen = new Set();
+  const pushName = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s || s.startsWith('__') || s.startsWith('Batch_') || seen.has(s))
+      return;
+    seen.add(s);
+    visibleNames.push(s);
+  };
+  const meshes = v && Array.isArray(v.meshes) ? v.meshes : [];
+  for (let i = 0; i < meshes.length && visibleNames.length < 32; i++) {
+    const m = meshes[i];
+    const obj = m && m.object3d;
+    if (!obj || obj.visible === false) continue;
+    if (m.name) pushName(m.name);
+    const mat = obj.material;
+    if (Array.isArray(mat)) {
+      for (let j = 0; j < mat.length && visibleNames.length < 32; j++) {
+        if (mat[j] && mat[j].name) pushName(mat[j].name);
+      }
+    } else if (mat && mat.name) {
+      pushName(mat.name);
+    }
+  }
+  const walkPose = readWalkPose(node);
+  const actualMime = (blob && typeof blob.type === 'string' && blob.type) ?
+      blob.type :
+      mimeType;
+  const ext = actualMime.includes('jpeg') ? 'jpg' :
+      actualMime.includes('webp')         ? 'webp' :
+                                            'png';
+  const aether = typeof window !== 'undefined' ? window.Aether : null;
+  const blobsApi = aether && aether.blobs &&
+          typeof aether.blobs.register === 'function' ?
+      aether.blobs :
+      null;
+  let handle = null;
+  if (mode && mode.registerBlob) {
+    if (blobsApi) {
+      if (mode.requireBlobs) {
+        handle = await blobsApi.register(blob, {
+          mimeType: actualMime,
+          name: 'photo.' + ext,
+        });
+      } else {
+        try {
+          handle = await blobsApi.register(blob, {
+            mimeType: actualMime,
+            name: 'photo.' + ext,
+          });
+        } catch {
+          handle = null;
         }
-      } else if (mat && mat.name) {
-        pushName(mat.name);
+      }
+    } else if (mode.requireBlobs) {
+      throw new Error(
+          'threeLive.capturePhoto requires Aether.blobs (enable' +
+          ' web.plugins.blobs in aether_app_config.json)');
+    }
+  }
+  return {blob, handle, width, height, fovDeg, visibleNames, walkPose, blobsApi};
+}
+
+async function runPhotoCapture(node, revStr, rawOptions) {
+  const rev = Number(revStr) || 0;
+  try {
+    const aether = typeof window !== 'undefined' ? window.Aether : null;
+    const canRegisterBlob = Boolean(
+        aether && aether.blobs && !(aether.mcpApp && aether.mcpApp.isActive) &&
+        (typeof aether.isCurrentRouteTrusted !== 'function' ||
+         aether.isCurrentRouteTrusted()));
+    const res = await capturePhotoInternal(node, rawOptions, {
+      registerBlob: canRegisterBlob,
+      requireBlobs: false,
+    });
+    let filePath = '';
+    if (res.handle && res.blobsApi && typeof res.blobsApi.url === 'function') {
+      try {
+        filePath = (await res.blobsApi.url(res.handle.blobId)) || '';
+      } catch {
+        filePath = '';
       }
     }
-    let walkPoseJson = '';
-    try {
-      const wt = node.walkthroughController;
-      const mode = typeof node.getNavigationMode === 'function' ? node.getNavigationMode() : 'orbit';
-      if (wt && mode !== 'orbit' && typeof wt.getPose === 'function') {
-        const p = wt.getPose();
-        if (p && Array.isArray(p.position) && p.position.length >= 3) {
-          const eh = Number.isFinite(p.eyeHeight) ? Number(p.eyeHeight) : 1.65;
-          walkPoseJson = safeJson({
-            eyePosition: [Number(p.position[0]), Number(p.position[1]) + eh, Number(p.position[2])],
-            ...(Number.isFinite(p.yawDeg) ? {yawDeg: Number(p.yawDeg)} : {}),
-            ...(Number.isFinite(p.pitchDeg) ? {pitchDeg: Number(p.pitchDeg)} : {}),
-            eyeHeight: eh,
-          }, '');
-        }
-      }
-    } catch {
-      walkPoseJson = '';
+    if (!filePath && typeof URL !== 'undefined' &&
+        typeof URL.createObjectURL === 'function') {
+      filePath = URL.createObjectURL(res.blob);
     }
     dispatch(node, 'photo-captured', {
       revision: rev,
       filePath,
-      width,
-      height,
-      fovDeg,
-      visibleNamesJson: safeJson(visibleNames, '[]'),
-      walkPoseJson,
+      blobId: res.handle ? res.handle.blobId : '',
+      width: res.width,
+      height: res.height,
+      fovDeg: res.fovDeg,
+      visibleNamesJson: safeJson(res.visibleNames, '[]'),
+      walkPoseJson: res.walkPose ? safeJson(res.walkPose, '') : '',
       error: '',
     });
   } catch (err) {
     dispatch(node, 'photo-captured', {
       revision: rev,
       filePath: '',
+      blobId: '',
       width: 0,
       height: 0,
       fovDeg: 0,
       visibleNamesJson: '[]',
       walkPoseJson: '',
-      error: clip(err && err.message ? err.message : String(err || 'Photo capture failed')),
+      error: clip(
+          err && err.message ? err.message :
+                               String(err || 'Photo capture failed')),
     });
   }
 }
@@ -2336,6 +2501,7 @@ async function bootOne(placeholder) {
   // `script-src` attributes are applied so synchronous security or load errors
   // are never dropped.
   const el = materialize(placeholder, 'three-live', wireEvents);
+  registerMountedView(el);
   if (deniedInitialCode) {
     dispatch(el, 'error', {
       message: 'Capability scripts required for code',
@@ -2379,12 +2545,484 @@ function bootAll() {
   }
 }
 
+const MAX_SCENE_LINK_ENCODE_BYTES = 128 * 1024;
+const MAX_SCENE_LINK_DECODE_BYTES = 256 * 1024;
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
+
+function makeSecurityError(msg) {
+  const err = new Error('SecurityError: ' + msg);
+  err.name = 'SecurityError';
+  return err;
+}
+
+function assertTrustedWebHostCall() {
+  const a = typeof window !== 'undefined' ? window.Aether : null;
+  if (a && a.mcpApp && a.mcpApp.isActive) {
+    throw makeSecurityError(
+        'threeLive host functions are blocked inside MCP App guests');
+  }
+  if (a && typeof a.isCurrentRouteTrusted === 'function' &&
+      !a.isCurrentRouteTrusted()) {
+    throw makeSecurityError(
+        'threeLive host functions are not callable from an untrusted route');
+  }
+}
+
+function fmtOrbitNum(n) {
+  const rounded = Number(n.toFixed(4));
+  return Object.is(rounded, -0) ? '0' : String(rounded);
+}
+
+function encodeBase64UrlNoPad(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    const sub = bytes.subarray(i, Math.min(i + 0x8000, bytes.length));
+    bin += String.fromCharCode.apply(null, sub);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeBase64UrlNoPad(str) {
+  if (!str || str.length % 4 === 1 || !BASE64URL_RE.test(str)) {
+    throw new Error('Invalid base64url scene link payload');
+  }
+  const padLen = (4 - (str.length % 4)) % 4;
+  const std = str.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat(padLen);
+  const bin = atob(std);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function runDeflateStream(transform, inputBytes, maxOutBytes, label) {
+  const writer = transform.writable.getWriter();
+  const reader = transform.readable.getReader();
+  let aborted = false;
+  const writePromise = (async () => {
+    try {
+      await writer.write(inputBytes);
+      await writer.close();
+    } catch (err) {
+      if (!aborted) throw err;
+    }
+  })();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const step = await reader.read();
+      if (step.done) break;
+      const chunk = step.value instanceof Uint8Array ?
+          step.value :
+          new Uint8Array(step.value);
+      if (total + chunk.byteLength > maxOutBytes) {
+        aborted = true;
+        try {
+          await reader.cancel();
+        } catch {
+          // Ignore cancel error.
+        }
+        try {
+          await writer.abort();
+        } catch {
+          // Ignore abort error.
+        }
+        throw new Error(label + ' exceeds maximum size of ' + maxOutBytes +
+            ' bytes');
+      }
+      chunks.push(chunk);
+      total += chunk.byteLength;
+    }
+  } catch (err) {
+    aborted = true;
+    await writePromise.catch(() => {});
+    throw err;
+  }
+  await writePromise;
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.byteLength;
+  }
+  return out;
+}
+
+function getBoundsOfNode(node, meshFilter) {
+  const v = node.viewer;
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  let found = false;
+  const expand = (x, y, z) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z))
+      return;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (z < minZ) minZ = z;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+    if (z > maxZ) maxZ = z;
+    found = true;
+  };
+  const expandBox = (bMin, bMax, mat) => {
+    for (let mask = 0; mask < 8; mask++) {
+      const lx = (mask & 1) ? bMax[0] : bMin[0];
+      const ly = (mask & 2) ? bMax[1] : bMin[1];
+      const lz = (mask & 4) ? bMax[2] : bMin[2];
+      if (mat && mat.length >= 16) {
+        expand(
+            mat[0] * lx + mat[4] * ly + mat[8] * lz + mat[12],
+            mat[1] * lx + mat[5] * ly + mat[9] * lz + mat[13],
+            mat[2] * lx + mat[6] * ly + mat[10] * lz + mat[14]);
+      } else {
+        expand(lx, ly, lz);
+      }
+    }
+  };
+  if (meshFilter && meshFilter.size > 0) {
+    const meshes = v && Array.isArray(v.meshes) ? v.meshes : [];
+    for (const m of meshes) {
+      const obj = m && m.object3d;
+      const n1 = m && typeof m.name === 'string' ? m.name : '';
+      const n2 = obj && typeof obj.name === 'string' ? obj.name : '';
+      const n3 = m && typeof m.nodeName === 'string' ? m.nodeName : '';
+      if (!((n1 && meshFilter.has(n1)) || (n2 && meshFilter.has(n2)) ||
+            (n3 && meshFilter.has(n3)))) {
+        continue;
+      }
+      if (m.bounds && Array.isArray(m.bounds.min) &&
+          Array.isArray(m.bounds.max)) {
+        expandBox(m.bounds.min, m.bounds.max, null);
+      } else if (obj) {
+        if (typeof obj.updateWorldMatrix === 'function') {
+          try {
+            obj.updateWorldMatrix(true, false);
+          } catch {
+            // Ignore.
+          }
+        }
+        const geom = obj.geometry;
+        if (geom && !geom.boundingBox &&
+            typeof geom.computeBoundingBox === 'function') {
+          geom.computeBoundingBox();
+        }
+        const bb = geom && geom.boundingBox;
+        if (bb && bb.min && bb.max) {
+          const mat = obj.matrixWorld && obj.matrixWorld.elements;
+          expandBox(
+              [bb.min.x, bb.min.y, bb.min.z], [bb.max.x, bb.max.y, bb.max.z],
+              mat);
+        }
+      }
+    }
+    if (!found) {
+      throw new Error('No matching meshes found for getBounds');
+    }
+  } else {
+    if (v && typeof v.updateBoundingBoxAndShadowIfDirty === 'function') {
+      v.updateBoundingBoxAndShadowIfDirty();
+    }
+    const b = v && v.bounds;
+    if (b && Array.isArray(b.min) && Array.isArray(b.max) && b.min.length >= 3 &&
+        b.max.length >= 3) {
+      expand(b.min[0], b.min[1], b.min[2]);
+      expand(b.max[0], b.max[1], b.max[2]);
+    } else if (
+        typeof node.getDimensions === 'function' &&
+        typeof node.getBoundingBoxCenter === 'function' &&
+        (node.isModelLoaded || v)) {
+      const d = node.getDimensions();
+      const c = node.getBoundingBoxCenter();
+      if (d && c && Number.isFinite(d.x) && Number.isFinite(c.x)) {
+        expand(c.x - d.x / 2, c.y - d.y / 2, c.z - d.z / 2);
+        expand(c.x + d.x / 2, c.y + d.y / 2, c.z + d.z / 2);
+      }
+    }
+    if (!found) {
+      throw new Error('No loaded scene bounds available');
+    }
+  }
+  const size = [maxX - minX, maxY - minY, maxZ - minZ];
+  const center = [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2];
+  const radius = Math.hypot(size[0], size[1], size[2]) / 2;
+  return {min: [minX, minY, minZ], max: [maxX, maxY, maxZ], center, size, radius};
+}
+
+const THREE_LIVE_HOST_FUNCTIONS = {
+  'threeLive.readCamera': async (call) => {
+    assertTrustedWebHostCall();
+    const args = (call && call.args && typeof call.args === 'object') ?
+        call.args :
+        {};
+    const node = resolveMountedView(ownProp(args, 'viewId'));
+    const v = node.viewer;
+    let orbit = '0deg 90deg 3m';
+    const o = typeof node.getCameraOrbit === 'function' ?
+        node.getCameraOrbit() :
+        null;
+    if (o && Number.isFinite(o.theta) && Number.isFinite(o.phi) &&
+        Number.isFinite(o.radius)) {
+      orbit = fmtOrbitNum((o.theta * 180) / Math.PI) + 'deg ' +
+          fmtOrbitNum((o.phi * 180) / Math.PI) + 'deg ' +
+          fmtOrbitNum(o.radius) + 'm';
+    }
+    const target = readNodeCameraTarget(node) || '0.0000m 0.0000m 0.0000m';
+    const rawFov =
+        (v && v.camera && Number.isFinite(v.camera.fov) ? Number(v.camera.fov) :
+                                                          NaN);
+    const fovDeg = Number.isFinite(rawFov) ? rawFov :
+        (typeof node.getFieldOfView === 'function' &&
+         Number.isFinite(Number(node.getFieldOfView()))) ?
+                                             Number(node.getFieldOfView()) :
+                                             30;
+    const rawShift = Number(
+        (v && Number.isFinite(v.cameraLensShift)) ? v.cameraLensShift :
+            Number.isFinite(node.cameraLensShift) ?
+                                                    node.cameraLensShift :
+                                                    node.getAttribute(
+                                                        'camera-lens-shift'));
+    const lensShift = Number.isFinite(rawShift) ? rawShift : 0;
+    const navigationMode = typeof node.getNavigationMode === 'function' ?
+        String(node.getNavigationMode() || 'orbit') :
+        String(node.getAttribute('navigation') || 'orbit');
+    const out = {orbit, target, fovDeg, lensShift, navigationMode};
+    const walkPose = readWalkPose(node);
+    if (walkPose) out.walkPose = walkPose;
+    let sceneThreeLive = sceneThreeLiveByNode.get(node) || null;
+    if (!sceneThreeLive && typeof node.getLoadedModel === 'function') {
+      try {
+        const meta = extractSceneMetadata(gltfJsonFromModel(node.getLoadedModel()));
+        if (meta.threeLiveJson && meta.threeLiveJson !== '{}') {
+          sceneThreeLive = JSON.parse(meta.threeLiveJson);
+        }
+      } catch {
+        sceneThreeLive = null;
+      }
+    }
+    if (sceneThreeLive) out.sceneThreeLive = sceneThreeLive;
+    return out;
+  },
+  'threeLive.getBounds': async (call) => {
+    assertTrustedWebHostCall();
+    const args = (call && call.args && typeof call.args === 'object') ?
+        call.args :
+        {};
+    const node = resolveMountedView(ownProp(args, 'viewId'));
+    const rawMeshes = ownProp(args, 'meshes');
+    let filter = null;
+    if (rawMeshes !== undefined && rawMeshes !== null) {
+      if (!Array.isArray(rawMeshes) ||
+          rawMeshes.some((m) => typeof m !== 'string')) {
+        throw new TypeError('threeLive.getBounds: meshes must be a string[]');
+      }
+      if (rawMeshes.length > 0) filter = new Set(rawMeshes);
+    }
+    return getBoundsOfNode(node, filter);
+  },
+  'threeLive.capturePhoto': async (call) => {
+    assertTrustedWebHostCall();
+    const args = (call && call.args && typeof call.args === 'object') ?
+        call.args :
+        {};
+    const node = resolveMountedView(ownProp(args, 'viewId'));
+    const res = await capturePhotoInternal(node, ownProp(args, 'options'), {
+      registerBlob: true,
+      requireBlobs: true,
+    });
+    const out = {
+      blobId: res.handle.blobId,
+      mimeType: res.handle.mimeType,
+      byteLength: res.handle.byteLength,
+      width: res.width,
+      height: res.height,
+      fovDeg: res.fovDeg,
+      visibleNames: res.visibleNames,
+      walkPose: res.walkPose,
+    };
+    return out;
+  },
+  'threeLive.activateAR': async (call) => {
+    assertTrustedWebHostCall();
+    const args = (call && call.args && typeof call.args === 'object') ?
+        call.args :
+        {};
+    const node = resolveMountedView(ownProp(args, 'viewId'));
+    if (!hasCap(node.getAttribute('capabilities') || 'none', 'camera')) {
+      throw makeSecurityError('Capability camera required for activateAR');
+    }
+    if (typeof node.activateAR !== 'function') {
+      return {supported: false};
+    }
+    const res = await node.activateAR();
+    const out = {
+      supported: true,
+      activated: !(res &&
+                   (res.status === 'failed' || res.started === false ||
+                    res.ok === false)),
+    };
+    if (res && typeof res.mode === 'string') out.mode = res.mode;
+    if (res && typeof res.status === 'string') out.status = res.status;
+    return out;
+  },
+  'threeLive.exportModel': async (call) => {
+    assertTrustedWebHostCall();
+    const args = (call && call.args && typeof call.args === 'object') ?
+        call.args :
+        {};
+    const format = ownProp(args, 'format');
+    if (format !== 'glb' && format !== 'usdz') {
+      throw new Error("threeLive.exportModel: format must be 'glb' or 'usdz'");
+    }
+    const node = resolveMountedView(ownProp(args, 'viewId'));
+    const blobsApi = typeof window !== 'undefined' && window.Aether &&
+            window.Aether.blobs &&
+            typeof window.Aether.blobs.register === 'function' ?
+        window.Aether.blobs :
+        null;
+    if (!blobsApi) {
+      throw new Error(
+          'threeLive.exportModel requires Aether.blobs (enable' +
+          ' web.plugins.blobs in aether_app_config.json)');
+    }
+    if (format === 'glb') {
+      if (typeof node.exportScene !== 'function') {
+        throw new Error('Unsupported export format: glb');
+      }
+      const blob = await node.exportScene({binary: true});
+      return blobsApi.register(blob, {
+        mimeType: 'model/gltf-binary',
+        name: 'scene.glb',
+      });
+    }
+    let blob = null;
+    if (typeof node.exportUSDZ === 'function') {
+      blob = await node.exportUSDZ();
+    } else if (typeof node.prepareUSDZ === 'function') {
+      const url = await node.prepareUSDZ();
+      if (!url || typeof url !== 'string') {
+        throw new Error('No loaded scene to export as usdz');
+      }
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error('Failed to read exported USDZ');
+        blob = await resp.blob();
+      } finally {
+        try {
+          if (typeof URL !== 'undefined' &&
+              typeof URL.revokeObjectURL === 'function') {
+            URL.revokeObjectURL(url);
+          }
+        } catch {
+          // Ignore revoke error.
+        }
+      }
+    } else {
+      throw new Error('Unsupported export format: usdz');
+    }
+    return blobsApi.register(blob, {
+      mimeType: 'model/vnd.usdz+zip',
+      name: 'scene.usdz',
+    });
+  },
+  'threeLive.encodeSceneLink': async (call) => {
+    assertTrustedWebHostCall();
+    const args = (call && call.args && typeof call.args === 'object') ?
+        call.args :
+        {};
+    const code = ownProp(args, 'code');
+    if (typeof code !== 'string') {
+      throw new TypeError('threeLive.encodeSceneLink: code must be a string');
+    }
+    const bytes = new TextEncoder().encode(code);
+    if (bytes.byteLength > MAX_SCENE_LINK_ENCODE_BYTES) {
+      throw new Error(
+          'Script is ' + bytes.byteLength +
+          ' bytes; a scene link carries at most ' + MAX_SCENE_LINK_ENCODE_BYTES +
+          ' bytes');
+    }
+    if (typeof CompressionStream !== 'function') {
+      throw new Error('CompressionStream is unavailable');
+    }
+    const compressed = await runDeflateStream(
+        new CompressionStream('deflate-raw'), bytes,
+        MAX_SCENE_LINK_DECODE_BYTES, 'Encoded scene link');
+    const b64 = encodeBase64UrlNoPad(compressed);
+    const payload = 'z:' + b64;
+    const param = 's=' + payload;
+    return {
+      param,
+      hash: '#' + param,
+      payload,
+      byteLength: bytes.byteLength,
+      encodedLength: param.length,
+    };
+  },
+  'threeLive.decodeSceneLink': async (call) => {
+    assertTrustedWebHostCall();
+    const args = (call && call.args && typeof call.args === 'object') ?
+        call.args :
+        {};
+    const raw = ownProp(args, 'payload');
+    if (typeof raw !== 'string') {
+      throw new TypeError(
+          'threeLive.decodeSceneLink: payload must be a string');
+    }
+    if (raw.length > MAX_SCENE_LINK_DECODE_BYTES) {
+      throw new Error(
+          'Scene link payload exceeds maximum size of ' +
+          MAX_SCENE_LINK_DECODE_BYTES + ' bytes');
+    }
+    let trimmed = raw.trim();
+    if (trimmed.startsWith('#')) trimmed = trimmed.slice(1);
+    if (trimmed.startsWith('s=')) {
+      const amp = trimmed.indexOf('&');
+      trimmed = amp >= 0 ? trimmed.slice(2, amp) : trimmed.slice(2);
+    }
+    if (!trimmed.startsWith('z:')) {
+      throw new Error('Unsupported scene link format (expected s=z: or z:)');
+    }
+    const compressed = decodeBase64UrlNoPad(trimmed.slice(2));
+    if (compressed.byteLength === 0) {
+      throw new Error('Empty compressed scene link payload');
+    }
+    if (typeof DecompressionStream !== 'function') {
+      throw new Error('DecompressionStream is unavailable');
+    }
+    const inflated = await runDeflateStream(
+        new DecompressionStream('deflate-raw'), compressed,
+        MAX_SCENE_LINK_DECODE_BYTES, 'Decoded scene link');
+    const code = new TextDecoder('utf-8', {fatal: true}).decode(inflated);
+    return {code, byteLength: inflated.byteLength};
+  },
+};
+
+function registerThreeLiveHostFunctions() {
+  if (typeof window === 'undefined') return;
+  const h =
+      (window.AetherPlugins && window.AetherPlugins.actions &&
+       window.AetherPlugins.actions.host) ||
+      (window.Aether && window.Aether.host);
+  if (!h || typeof h.register !== 'function') return;
+  for (const [id, fn] of Object.entries(THREE_LIVE_HOST_FUNCTIONS)) {
+    h.register(id, fn, {allowUntrusted: false});
+  }
+}
+
 installAttributeHandlers();
+registerThreeLiveHostFunctions();
 bootAll();
 if (!window.__aetherThreeLiveBootInstalled) {
   window.__aetherThreeLiveBootInstalled = true;
+  window.addEventListener('aether:boot', () => {
+    registerThreeLiveHostFunctions();
+  });
   window.addEventListener('aether:init-complete', () => {
     installAttributeHandlers();
+    registerThreeLiveHostFunctions();
     bootAll();
   });
   if (typeof MutationObserver !== 'undefined' && document.documentElement) {

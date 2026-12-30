@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import aether_client_core_shared
 import Foundation
 import os
 import SwiftUI
@@ -244,6 +245,9 @@ public struct NativeViewScope: @unchecked Sendable {
 
   /// The node's authored id.
   public var nodeId: String { node.id(vp: context.vp) }
+
+  /// The `StateStore` owning the surface rendering this native view.
+  public var stateStore: StateStore { context.stateStore }
 
   /// Viewport pointer for `UpbNode` accessors.
   public var vp: Int64 { context.vp }

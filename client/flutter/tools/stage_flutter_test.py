@@ -529,6 +529,46 @@ class StageFlutterTest(unittest.TestCase):
     self._quiet(stage_flutter.stage_flutter_host_functions, self.app, dest)
     self.assertFalse(os.path.exists(sentinel))
 
+  def test_flutter_registry_emits_package_host_functions(self):
+    pkg_dir = os.path.join(self.tmp, "native_views", "gauge")
+    _write(
+        os.path.join(pkg_dir, "aether_native_view.json"),
+        json.dumps({
+            "name": "@aether/gauge",
+            "version": "1.0.0",
+            "contract": "^3",
+            "component": "Gauge",
+            "host_functions": {
+                "gauge.read": {"platforms": ["flutter"]},
+            },
+            "flutter": {
+                "sources": ["flutter/gauge.dart"],
+                "register": "registerGauge",
+                "register_host_functions": "registerGaugeHostFunctions",
+            },
+        }),
+    )
+    _write(
+        os.path.join(pkg_dir, "flutter", "gauge.dart"),
+        "void registerGauge(dynamic r) {}\n"
+        "void registerGaugeHostFunctions(dynamic c) {}\n",
+    )
+    pkg = nvp.load_package(pkg_dir, {"first_party": "^1.0"})
+    src = stage_flutter.dart_registry([pkg])
+    self.assertIn("void registerAllNativeViews(NativeViewRegistry registry)", src)
+    self.assertIn(
+        "void registerAllNativeViewHostFunctions(RuntimeController controller)",
+        src,
+    )
+    self.assertIn("_nv0.registerGauge(registry);", src)
+    self.assertIn("_nv0.registerGaugeHostFunctions(controller);", src)
+    empty = stage_flutter.dart_registry([])
+    self.assertIn(
+        "void registerAllNativeViewHostFunctions(RuntimeController controller)"
+        " {}",
+        empty,
+    )
+
 
 if __name__ == "__main__":
   unittest.main()

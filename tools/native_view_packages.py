@@ -80,6 +80,8 @@ _TOP_LEVEL_KEYS = frozenset([
     "props",
     "types",
     "events",
+    "host_functions_namespace",
+    "host_functions",
     "playback",
     "media",
     "aot",
@@ -96,6 +98,17 @@ _TOP_LEVEL_KEYS = frozenset([
     "build",
 ])
 _CAPABILITY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_HOST_FN_NS_RE = re.compile(r"^[a-z][A-Za-z0-9_]*$")
+_HOST_FN_ID_RE = re.compile(r"^[a-z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_.]*$")
+_HOST_FN_PARAM_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
+_HOST_FN_SYMBOL_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
+_DART_HOST_FN_SYMBOL_RE = re.compile(
+    r"^(?:(?:package:)?[A-Za-z0-9_./-]+:)?[A-Za-z_][A-Za-z0-9_]*$"
+)
+_HOST_FN_KEYS = frozenset(
+    ["description", "capability", "allowUntrusted", "platforms", "params", "returns"]
+)
+_MAX_HOST_FN_ID_BYTES = 256
 _CAPABILITY_KEYS = frozenset(["props", "events", "schemes", "doc"])
 _SECURITY_KEYS = frozenset(["untrusted_routes", "untrusted", "network"])
 _SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*$")
@@ -116,6 +129,7 @@ _PLATFORM_KEYS = {
     "android": frozenset([
         "sources",
         "register",
+        "register_host_functions",
         "bazel_deps",
         "maven",
         "maven_repositories",
@@ -123,16 +137,34 @@ _PLATFORM_KEYS = {
         "jni_libs",
         "permissions",
     ]),
-    "ios": frozenset(
-        ["sources", "register", "bazel_deps", "spm", "frameworks"]
+    "ios": frozenset([
+        "sources",
+        "register",
+        "register_host_functions",
+        "bazel_deps",
+        "spm",
+        "frameworks",
+    ]),
+    "macos": frozenset([
+        "sources",
+        "register",
+        "register_host_functions",
+        "bazel_deps",
+        "spm",
+        "frameworks",
+    ]),
+    "flutter": frozenset(
+        ["sources", "register", "register_host_functions", "pubspec_deps"]
     ),
-    "macos": frozenset(
-        ["sources", "register", "bazel_deps", "spm", "frameworks"]
-    ),
-    "flutter": frozenset(["sources", "register", "pubspec_deps"]),
-    "web": frozenset(
-        ["entry", "assets", "vendor", "imports", "csp", "preload"]
-    ),
+    "web": frozenset([
+        "entry",
+        "host_functions",
+        "assets",
+        "vendor",
+        "imports",
+        "csp",
+        "preload",
+    ]),
 }
 _LEGACY_WEB_ENTRIES = ("web.mjs", "web.js", "web.html")
 # Paths never hashed or copied from a package directory.
@@ -287,10 +319,22 @@ class Package:
   def register_symbol(self, platform: str) -> str:
     return self.platform_block(platform).get("register", "")
 
+  def register_host_functions_symbol(self, platform: str) -> str:
+    return self.platform_block(platform).get("register_host_functions", "")
+
+  def host_functions(self) -> dict[str, dict[str, Any]]:
+    raw = self.manifest.get("host_functions")
+    return dict(raw) if isinstance(raw, dict) else {}
+
   def web_entry(self) -> str | None:
     block = self.manifest.get("web") or {}
     entry = block.get("entry")
     return os.path.join(self.root, entry) if entry else None
+
+  def web_host_functions(self) -> str | None:
+    block = self.manifest.get("web") or {}
+    rel = block.get("host_functions")
+    return os.path.join(self.root, rel) if isinstance(rel, str) and rel else None
 
   def web_assets(self) -> list[str]:
     block = self.manifest.get("web") or {}
@@ -596,6 +640,18 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
     if platform == "web":
       if not isinstance(block.get("entry"), str) or not block.get("entry"):
         errors.append(f"{where}: 'web.entry' is required")
+      if "host_functions" in block:
+        whf = block["host_functions"]
+        if (
+            not isinstance(whf, str)
+            or not whf
+            or os.path.isabs(whf)
+            or ".." in whf.replace("\\", "/").split("/")
+        ):
+          errors.append(
+              f"{where}: 'web.host_functions' must be a relative path inside"
+              " the package"
+          )
       vendor = block.get("vendor", {})
       if not isinstance(vendor, dict) or not all(
           isinstance(k, str)
@@ -625,6 +681,14 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
           "register"
       ):
         errors.append(f"{where}: '{platform}.register' is required")
+      if "register_host_functions" in block:
+        rhf = block["register_host_functions"]
+        pat = _DART_HOST_FN_SYMBOL_RE if platform == "flutter" else _HOST_FN_SYMBOL_RE
+        if not isinstance(rhf, str) or not rhf or not pat.fullmatch(rhf):
+          errors.append(
+              f"{where}: '{platform}.register_host_functions' must be a valid"
+              " symbol name"
+          )
       if platform == "android" and "maven_local" in block:
         local = block["maven_local"]
         projects = local.get("projects") if isinstance(local, dict) else None
@@ -671,7 +735,139 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
   errors.extend(_validate_script_modules(manifest, where))
   errors.extend(_validate_build(manifest.get("build"), where))
   errors.extend(_validate_capabilities_and_security(manifest, where))
+  errors.extend(_validate_host_functions(manifest, where))
 
+  return errors
+
+
+def default_host_functions_namespace(package_name: str) -> str:
+  """Derives default camelCase namespace from `@scope/name` or `local/Name`."""
+  leaf = package_name.rsplit("/", 1)[-1] if "/" in package_name else package_name
+  parts = [p for p in re.split(r"[^A-Za-z0-9]+", leaf) if p]
+  if not parts:
+    return ""
+  first = parts[0]
+  head = first[0].lower() + first[1:]
+  tail = "".join(p[0].upper() + p[1:] for p in parts[1:])
+  return head + tail
+
+
+def host_functions_namespace(manifest: dict[str, Any]) -> str:
+  """Returns the declared or derived namespace for `manifest`'s host_functions."""
+  explicit = manifest.get("host_functions_namespace")
+  if isinstance(explicit, str) and explicit:
+    return explicit
+  name = manifest.get("name")
+  return default_host_functions_namespace(name) if isinstance(name, str) else ""
+
+
+def _validate_host_functions(manifest: dict[str, Any], where: str) -> list[str]:
+  """Validates `host_functions_namespace` and `host_functions` entries."""
+  errors: list[str] = []
+  explicit_ns = manifest.get("host_functions_namespace")
+  if explicit_ns is not None:
+    if not isinstance(explicit_ns, str) or not _HOST_FN_NS_RE.fullmatch(explicit_ns):
+      errors.append(
+          f"{where}: 'host_functions_namespace' must match ^[a-z][A-Za-z0-9_]*$"
+      )
+    elif explicit_ns.lower() == "aether":
+      errors.append(
+          f"{where}: 'host_functions_namespace' cannot be reserved 'aether'"
+      )
+
+  raw = manifest.get("host_functions")
+  if raw is None:
+    return errors
+  if not isinstance(raw, dict):
+    errors.append(f"{where}: 'host_functions' must be an object")
+    return errors
+
+  ns = host_functions_namespace(manifest)
+  if not ns or not _HOST_FN_NS_RE.fullmatch(ns):
+    errors.append(
+        f"{where}: cannot derive a valid host_functions namespace from"
+        f" {manifest.get('name')!r}; set 'host_functions_namespace'"
+    )
+    ns = ""
+  elif ns.lower() == "aether":
+    errors.append(
+        f"{where}: host_functions namespace 'aether' is reserved; set"
+        " 'host_functions_namespace'"
+    )
+    ns = ""
+
+  caps = manifest.get("capabilities")
+  declared_caps = set(caps.keys()) if isinstance(caps, dict) else set()
+
+  for fn_id, spec in raw.items():
+    at = f"{where}: host_functions.{fn_id}"
+    if not isinstance(fn_id, str) or not fn_id:
+      errors.append(f"{where}: host_functions keys must be non-empty strings")
+      continue
+    if len(fn_id.encode("utf-8")) > _MAX_HOST_FN_ID_BYTES:
+      errors.append(
+          f"{at}: function id exceeds {_MAX_HOST_FN_ID_BYTES} UTF-8 bytes"
+      )
+    if fn_id.lower().startswith("aether."):
+      errors.append(f"{at}: 'aether.*' prefix is reserved for Aether itself")
+    elif (
+        not _HOST_FN_ID_RE.fullmatch(fn_id)
+        or ".." in fn_id
+        or fn_id.endswith(".")
+    ):
+      errors.append(
+          f"{at}: invalid host function id (expected '<namespace>.<name>')"
+      )
+    elif ns and not fn_id.startswith(f"{ns}."):
+      errors.append(
+          f"{at}: host function id must start with package namespace '{ns}.'"
+      )
+
+    if not isinstance(spec, dict):
+      errors.append(f"{at}: must be an object")
+      continue
+    for k in spec:
+      if k not in _HOST_FN_KEYS:
+        errors.append(f"{at}: unknown field '{k}'")
+    if "description" in spec and not isinstance(spec["description"], str):
+      errors.append(f"{at}.description: must be a string")
+    if "allowUntrusted" in spec and not isinstance(spec["allowUntrusted"], bool):
+      errors.append(f"{at}.allowUntrusted: must be a boolean")
+    if "capability" in spec:
+      cap = spec["capability"]
+      if not isinstance(cap, str) or not _CAPABILITY_NAME_RE.fullmatch(cap):
+        errors.append(f"{at}.capability: must match ^[a-z][a-z0-9_]*$")
+      elif cap not in declared_caps:
+        errors.append(
+            f"{at}.capability: '{cap}' is not declared in manifest 'capabilities'"
+        )
+    if "platforms" in spec:
+      plats = spec["platforms"]
+      if (
+          not isinstance(plats, list)
+          or not plats
+          or any(not isinstance(p, str) or p not in ALL_PLATFORMS for p in plats)
+      ):
+        errors.append(
+            f"{at}.platforms: must be a non-empty subset of"
+            f" {list(ALL_PLATFORMS)}"
+        )
+      elif len(set(plats)) != len(plats):
+        errors.append(f"{at}.platforms: duplicate platform entries")
+    if "params" in spec:
+      params = spec["params"]
+      if not isinstance(params, dict):
+        errors.append(f"{at}.params: must be an object")
+      else:
+        for pk, pv in params.items():
+          if not isinstance(pk, str) or not _HOST_FN_PARAM_RE.fullmatch(pk):
+            errors.append(f"{at}.params: invalid parameter name {pk!r}")
+          elif not isinstance(pv, (str, dict)):
+            errors.append(
+                f"{at}.params.{pk}: must be a type string or schema object"
+            )
+    if "returns" in spec and not isinstance(spec["returns"], (str, dict)):
+      errors.append(f"{at}.returns: must be a type string or schema object")
   return errors
 
 
@@ -1279,6 +1475,9 @@ def load_package(root: str, source: dict[str, Any]) -> Package:
   entry = pkg.web_entry()
   if entry and not os.path.isfile(entry):
     raise PackageError(f"{pkg.name}: web entry not found: {entry}")
+  web_hf = pkg.web_host_functions()
+  if web_hf and not os.path.isfile(web_hf):
+    raise PackageError(f"{pkg.name}: web host_functions not found: {web_hf}")
   if entry and entry.endswith((".html", ".htm")):
     with open(entry, encoding="utf-8", errors="replace") as f:
       if "${children" in f.read():
@@ -1853,6 +2052,7 @@ def _resolve_npm(app_dir: str, key: str, value: dict[str, Any]) -> Package:
 def _check_unique(packages: list[Package]) -> None:
   by_name: dict[str, Package] = {}
   by_component: dict[str, Package] = {}
+  by_host_fn: dict[str, Package] = {}
   for p in packages:
     if p.name in by_name:
       raise PackageError(f"native view package '{p.name}' is listed twice")
@@ -1863,6 +2063,13 @@ def _check_unique(packages: list[Package]) -> None:
           f" '{by_component[p.component].name}' and '{p.name}'"
       )
     by_component[p.component] = p
+    for fn_id in sorted(p.host_functions()):
+      if fn_id in by_host_fn:
+        raise PackageError(
+            f"host function '{fn_id}' is declared by both"
+            f" '{by_host_fn[fn_id].name}' and '{p.name}'"
+        )
+      by_host_fn[fn_id] = p
 
 
 # ---------------------------------------------------------------------------
@@ -2125,6 +2332,15 @@ def kotlin_registry(
     else:
       fn = symbol
     calls.append(f"    {fn}() // {p.name}@{p.version}")
+    hf_symbol = p.register_host_functions_symbol("android")
+    if hf_symbol and hf_symbol != symbol:
+      if "." in hf_symbol:
+        hf_pkg, hf_fn = hf_symbol.rsplit(".", 1)
+        if hf_pkg != package_name:
+          imports.add(f"import {hf_pkg}.{hf_fn}")
+      else:
+        hf_fn = hf_symbol
+      calls.append(f"    {hf_fn}() // {p.name}@{p.version} host_functions")
     if p.has_capability_policy():
       imports.add("import com.google.aetherux.render.NativeViewPolicy")
       imports.add("import com.google.aetherux.render.NativeViews")
@@ -2157,7 +2373,11 @@ def swift_registry(packages: list[Package], platform: str = "ios") -> str:
   for p in packages:
     if not p.implements(platform):
       continue
-    calls.append(f"    {p.register_symbol(platform)}() // {p.name}@{p.version}")
+    reg_symbol = p.register_symbol(platform)
+    calls.append(f"    {reg_symbol}() // {p.name}@{p.version}")
+    hf_symbol = p.register_host_functions_symbol(platform)
+    if hf_symbol and hf_symbol != reg_symbol:
+      calls.append(f"    {hf_symbol}() // {p.name}@{p.version} host_functions")
     if p.has_capability_policy():
       needs_sdk_import = True
       origins_expr = (
@@ -2452,6 +2672,21 @@ def stamp_data(
   }
   if policies:
     out["policies"] = policies
+  host_fns: dict[str, dict[str, Any]] = {}
+  for p in linked:
+    for fn_id, spec in sorted(p.host_functions().items()):
+      plats = spec.get("platforms")
+      if isinstance(plats, list) and platform not in plats:
+        continue
+      meta: dict[str, Any] = {
+          "package": p.name,
+          "allowUntrusted": bool(spec.get("allowUntrusted", False)),
+      }
+      if spec.get("capability"):
+        meta["capability"] = spec["capability"]
+      host_fns[fn_id] = meta
+  if host_fns:
+    out["host_functions"] = host_fns
   return out
 
 
@@ -2505,6 +2740,52 @@ def _ts_type(spec: dict[str, Any], comp: str, types: dict[str, Any]) -> str:
     )
     return f"Array<{inner}>"
   return _TS_SCALARS.get(str(ptype), "unknown")
+
+
+_TS_HOST_SCALARS = {
+    "string": "string",
+    "number": "number",
+    "integer": "number",
+    "boolean": "boolean",
+    "object": "Record<string, unknown>",
+    "array": "unknown[]",
+    "list": "unknown[]",
+    "void": "void",
+    "null": "null",
+    "any": "unknown",
+    "unknown": "unknown",
+}
+
+
+def _ts_host_value_type(spec: Any, comp: str, types: dict[str, Any]) -> str:
+  if isinstance(spec, str):
+    if spec in types:
+      return _ts_type_name(comp, spec)
+    return _TS_HOST_SCALARS.get(spec, "unknown")
+  if not isinstance(spec, dict):
+    return "unknown"
+  ptype = spec.get("type")
+  if ptype == "enum" and isinstance(spec.get("values"), list):
+    return " | ".join(json.dumps(v) for v in spec["values"]) or "string"
+  if ptype in ("list", "array"):
+    inner = _ts_host_value_type(spec.get("items", "unknown"), comp, types)
+    return f"Array<{inner}>"
+  if ptype == "object" and isinstance(spec.get("properties"), dict):
+    req = set(spec.get("required") or []) if isinstance(spec.get("required"), list) else set()
+    parts = [
+        f"{json.dumps(k)}{'' if k in req else '?'}: {_ts_host_value_type(v, comp, types)}"
+        for k, v in sorted(spec["properties"].items())
+    ]
+    return "{" + "; ".join(parts) + "}"
+  if isinstance(ptype, str):
+    if ptype in types:
+      return _ts_type_name(comp, ptype)
+    return _TS_HOST_SCALARS.get(ptype, "unknown")
+  parts = [
+      f"{json.dumps(k)}?: {_ts_host_value_type(v, comp, types)}"
+      for k, v in sorted(spec.items())
+  ]
+  return "{" + "; ".join(parts) + "}" if parts else "Record<string, unknown>"
 
 
 def _package_ts_body_lines(
@@ -2575,6 +2856,46 @@ def _package_ts_body_lines(
       _ts_doc(comp_doc, indent)
       + f"{indent}export function {comp}(props: {comp}Props): JSX.Element;"
   )
+  host_fns = p.host_functions()
+  if host_fns:
+    lines.append(f"{indent}export interface {comp}HostFunctions {{")
+    for fn_id, spec in sorted(host_fns.items()):
+      doc_parts = []
+      if spec.get("description"):
+        doc_parts.append(str(spec["description"]).strip())
+      if spec.get("platforms"):
+        doc_parts.append(f"Platforms: {', '.join(spec['platforms'])}.")
+      if spec.get("capability"):
+        doc_parts.append(f"Requires capability: {spec['capability']}.")
+      if not spec.get("allowUntrusted", False):
+        doc_parts.append("Trusted routes only.")
+      params = spec.get("params")
+      if isinstance(params, dict) and params:
+        p_fields = []
+        for pk, pv in sorted(params.items()):
+          is_req = isinstance(pv, dict) and bool(pv.get("required"))
+          p_fields.append(
+              f"{json.dumps(pk)}{'' if is_req else '?'}:"
+              f" {_ts_host_value_type(pv, comp, types)}"
+          )
+        params_ts = "{" + "; ".join(p_fields) + "}"
+      else:
+        params_ts = "Record<string, never>"
+      ret_ts = (
+          _ts_host_value_type(spec["returns"], comp, types)
+          if "returns" in spec
+          else "unknown"
+      )
+      lines.append(
+          _ts_doc(" ".join(doc_parts), inner)
+          + f"{inner}{json.dumps(fn_id)}: {{params: {params_ts}; returns:"
+          f" {ret_ts}}};"
+      )
+    lines.append(f"{indent}}}")
+    lines.append(
+        f"{indent}export type {comp}HostFunctionId = keyof"
+        f" {comp}HostFunctions;"
+    )
   if include_default_export:
     lines.append(f"{indent}export default {comp};")
   return lines
@@ -3679,7 +4000,11 @@ def stage_web(
     staged = [
         (entry, "web.html" if entry.endswith((".html", ".htm")) else "web.js")
     ]
-    staged += [(a, os.path.relpath(a, pkg.root)) for a in pkg.web_assets()]
+    web_hf = pkg.web_host_functions()
+    assets = pkg.web_assets()
+    staged += [(a, os.path.relpath(a, pkg.root)) for a in assets]
+    if web_hf and os.path.abspath(web_hf) not in {os.path.abspath(a) for a in assets}:
+      staged.append((web_hf, os.path.relpath(web_hf, pkg.root)))
     vendor, missing = pkg.web_vendor(search_roots)
     staged += vendor
     for rel in missing:

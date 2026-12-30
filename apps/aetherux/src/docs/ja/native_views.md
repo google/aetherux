@@ -214,6 +214,56 @@ const [selectedPoint, setSelectedPoint] = useState("");
     [ライブ A2UI サーフェスをストリーミングする](a2ui)と
     [サーバーを設定する](server#mcp-app-embeds)をご覧ください。
 
+## パッケージのホスト関数 {#package-host-functions}
+
+ネイティブビュー パッケージは `aether_native_view.json` にオプションの
+`host_functions` マップを宣言でき、アプリは `src/host_functions/` の
+ボイラープレートを書かずに `await Aether.host(id, args)` で命令型
+パッケージ API を呼び出せます。
+
+```json
+{
+  "host_functions": {
+    "threeLive.readCamera": {
+      "description": "Reads camera pose from a mounted <ThreeLive> view.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {"viewId": {"type": "string"}}
+    }
+  }
+}
+```
+
+*   **名前空間と衝突のルール**: すべての ID は `<namespace>.`（デフォルトは
+    スコープを除いたパッケージ名の camelCase、または
+    `host_functions_namespace`）で始める必要があります。`aether.*`
+    プレフィックスは予約されており、パッケージ間の ID 衝突はビルドエラーに
+    なります。
+*   **デフォルトで信頼済みのみ**: `allowUntrusted` のデフォルトは `false`
+    です。信頼されていないルートおよび MCP App ゲストは `SecurityError` で
+    拒否されます。
+*   **自動登録とコード生成**: `aether_native_views.d.ts` は
+    `<Component>HostFunctions` と `<Component>HostFunctionId` を出力します。
+    ネイティブ ハーネスは Android、iOS、macOS、Flutter
+    （`registerAllNativeViewHostFunctions(controller)`）でオプションの
+    `register_host_functions` シンボルを呼び出し、ウェブ パッケージは
+    読み込み時に登録します。関数を持たない古いクライアント バイナリは
+    `client_versions.json` を壊さずに `undefined` を返します。
+*   **`@aether/three-live`（固定エンジン `2.0.1`）**:
+    `threeLive.readCamera`、`threeLive.getBounds`、`threeLive.capturePhoto`
+    （画像を `Aether.blobs` / `AetherBlobRegistry` に保存し、
+    `onPhotoCaptured` にもオプションの `blobId` を付与）、
+    `threeLive.activateAR`、`threeLive.exportModel`（`"glb"` または `"usdz"`）、
+    `threeLive.encodeSceneLink`、`threeLive.decodeSceneLink`（`128 KiB`
+    エンコード上限と `256 KiB` ストリーミング デコード上限を備えた raw
+    DEFLATE + パディングなし base64url `#s=z:` 形式）を自動登録します。
+    7 つすべて信頼済み専用（`allowUntrusted: false`）で、ビュー検索は所有する
+    `StateStore` ごとに弱参照でスコープされます。`cameraControls`、
+    `minCameraOrbit`、`maxCameraOrbit`、`shadowIntensity`、
+    `shadowSoftness` はリアクティブです。`screenSpaceContactShadows*`
+    プロパティは `three-live` v2.1+ 向けに宣言されています（固定された
+    v2.0.1 エンジンでは no-op です）。
+
 ## 次のステップ
 
 *   [ホスト関数](host_functions)で、カスタム UI を使わずに型付きの

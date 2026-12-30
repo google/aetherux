@@ -237,6 +237,7 @@ final class AppBundle {
       isTrustedRoute: isTrustedRoute,
     );
     try {
+      registerAllNativeViewHostFunctions(controller);
       AppHostFunctions.registerAll(controller);
 
       final netConfig = await loadNetworkConfig(assetBundle: bundle);

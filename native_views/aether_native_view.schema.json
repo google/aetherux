@@ -33,6 +33,19 @@
         "additionalProperties": {"type": "string"}
       }
     },
+    "host_functions_namespace": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9_]*$",
+      "description": "Optional namespace prefix for declared host_functions (defaults to camelCase of the unscoped package name, e.g. threeLive for @aether/three-live). 'aether' is reserved."
+    },
+    "host_functions": {
+      "type": "object",
+      "description": "Async host functions auto-registered when the app enables this package. Every ID must start with '<namespace>.' and never 'aether.'.",
+      "propertyNames": {
+        "pattern": "^[a-z][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_.]*$"
+      },
+      "additionalProperties": {"$ref": "#/$defs/host_function"}
+    },
     "playback": {"type": "boolean"},
     "aot": {
       "type": "object",
@@ -92,6 +105,10 @@
       "properties": {
         "sources": {"$ref": "#/$defs/globs"},
         "register": {"type": "string"},
+        "register_host_functions": {
+          "type": "string",
+          "description": "Optional zero-argument Kotlin function symbol registering the package's host_functions with HostFunctionRegistry."
+        },
         "bazel_deps": {"$ref": "#/$defs/strings"},
         "maven": {"$ref": "#/$defs/strings"},
         "maven_repositories": {"$ref": "#/$defs/strings"},
@@ -116,6 +133,10 @@
       "properties": {
         "sources": {"$ref": "#/$defs/globs"},
         "register": {"type": "string"},
+        "register_host_functions": {
+          "type": "string",
+          "description": "Optional zero-argument Swift function symbol registering the package's host_functions with HostFunctionRegistry."
+        },
         "bazel_deps": {"$ref": "#/$defs/strings"},
         "spm": {
           "type": "array",
@@ -141,6 +162,10 @@
       "properties": {
         "sources": {"$ref": "#/$defs/globs"},
         "register": {"type": "string"},
+        "register_host_functions": {
+          "type": "string",
+          "description": "Optional Dart function symbol accepting RuntimeController to register the package's host_functions."
+        },
         "pubspec_deps": {
           "type": "object",
           "additionalProperties": {
@@ -158,6 +183,10 @@
       "additionalProperties": false,
       "properties": {
         "entry": {"type": "string"},
+        "host_functions": {
+          "type": "string",
+          "description": "Optional package-relative JS module registering the package's web host functions when staged."
+        },
         "assets": {"$ref": "#/$defs/globs"},
         "vendor": {
           "type": "object",
@@ -330,6 +359,30 @@
         "format": {"type": "string"},
         "platforms": {"$ref": "#/$defs/strings"},
         "doc": {"type": "string"}
+      }
+    },
+    "host_function": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "description": {"type": "string"},
+        "capability": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "allowUntrusted": {"type": "boolean", "default": false},
+        "platforms": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"enum": ["web", "android", "ios", "macos", "flutter"]}
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [{"type": "string"}, {"type": "object"}]
+          }
+        },
+        "returns": {
+          "oneOf": [{"type": "string"}, {"type": "object"}]
+        }
       }
     }
   }

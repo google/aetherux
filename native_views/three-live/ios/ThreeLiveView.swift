@@ -20,6 +20,9 @@ import SwiftUI
   import RealityKit
   import ThreeLiveRuntime
   import UIKit
+  #if canImport(aether_client_core_shared)
+    import aether_client_core_shared
+  #endif
 
   /// Complete cross-platform configuration model for ThreeLive Native Views on iOS.
   public struct ThreeLiveConfig {
@@ -57,6 +60,9 @@ import SwiftUI
     public var skyboxImage: String
     public var shadowIntensity: Double
     public var shadowSoftness: Double
+    public var screenSpaceContactShadows: String
+    public var screenSpaceContactShadowDistance: Float?
+    public var screenSpaceContactShadowIntensity: Float?
     public var toneMapping: String
     public var bloom: Bool
     public var bloomStrength: Double
@@ -212,6 +218,9 @@ import SwiftUI
       skyboxImage: String = "",
       shadowIntensity: Double = 0.0,
       shadowSoftness: Double = 0.5,
+      screenSpaceContactShadows: String = "off",
+      screenSpaceContactShadowDistance: Float? = nil,
+      screenSpaceContactShadowIntensity: Float? = nil,
       toneMapping: String = "neutral",
       bloom: Bool = false,
       bloomStrength: Double = 0.0,
@@ -351,6 +360,9 @@ import SwiftUI
       self.skyboxImage = skyboxImage
       self.shadowIntensity = shadowIntensity
       self.shadowSoftness = shadowSoftness
+      self.screenSpaceContactShadows = screenSpaceContactShadows
+      self.screenSpaceContactShadowDistance = screenSpaceContactShadowDistance
+      self.screenSpaceContactShadowIntensity = screenSpaceContactShadowIntensity
       self.toneMapping = toneMapping
       self.bloom = bloom
       self.bloomStrength = bloomStrength
@@ -626,6 +638,7 @@ import SwiftUI
   public struct ThreeLivePhotoCaptureResult: Sendable, Equatable {
     public var revision: Int
     public var filePath: String
+    public var blobId: String
     public var width: Int
     public var height: Int
     public var fovDeg: Double
@@ -641,10 +654,12 @@ import SwiftUI
       fovDeg: Double,
       visibleNamesJson: String,
       error: String,
-      walkPoseJson: String = ""
+      walkPoseJson: String = "",
+      blobId: String = ""
     ) {
       self.revision = revision
       self.filePath = filePath
+      self.blobId = blobId
       self.width = width
       self.height = height
       self.fovDeg = fovDeg
@@ -995,6 +1010,9 @@ import SwiftUI
     public var events: ThreeLiveEventSink
     /// Overlay state for `xr-live-sim` scenes (joystick input and HUD), or nil.
     public var sim: ThreeLiveSimController?
+    internal var stateStore: StateStore?
+    internal var isTrusted: Bool
+    internal var onActivateAR: (@MainActor () -> Bool)?
 
     public init(
       config: ThreeLiveConfig,
@@ -1008,11 +1026,40 @@ import SwiftUI
       self.isInlineARActive = isInlineARActive
       self.events = events
       self.sim = sim
+      self.stateStore = nil
+      self.isTrusted = false
+      self.onActivateAR = nil
+    }
+
+    internal init(
+      config: ThreeLiveConfig,
+      capabilities: ThreeLiveCapabilities,
+      isInlineARActive: Bool,
+      events: ThreeLiveEventSink,
+      sim: ThreeLiveSimController?,
+      stateStore: StateStore?,
+      isTrusted: Bool,
+      onActivateAR: (@MainActor () -> Bool)?
+    ) {
+      self.config = config
+      self.capabilities = capabilities
+      self.isInlineARActive = isInlineARActive
+      self.events = events
+      self.sim = sim
+      self.stateStore = stateStore
+      self.isTrusted = isTrusted
+      self.onActivateAR = onActivateAR
     }
 
     /// Owns the loaded scene, its behavior runtime, camera, gestures and Gemini session.
     @MainActor
-    public final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    public final class Coordinator: NSObject, UIGestureRecognizerDelegate, ThreeLiveViewHandle {
+      weak var registeredStore: StateStore?
+      var registeredViewId: String?
+      var isTrustedRoute: Bool = false
+      var onActivateAR: (@MainActor () -> Bool)?
+      var lastGlbData: Data?
+      var lastSceneThreeLive: [String: Any]?
       var events: ThreeLiveEventSink
       var config = ThreeLiveConfig()
       var capabilities: ThreeLiveCapabilities = .none
@@ -1123,6 +1170,14 @@ import SwiftUI
       }
 
       func stop() {
+        if let prevStore = registeredStore {
+          ThreeLiveViewRegistry.shared.unregister(self, for: prevStore)
+          registeredStore = nil
+          registeredViewId = nil
+        }
+        onActivateAR = nil
+        lastGlbData = nil
+        lastSceneThreeLive = nil
         updateSubscription?.cancel()
         updateSubscription = nil
         pendingCamera?.cancel()
@@ -1795,6 +1850,8 @@ import SwiftUI
       // MARK: Studio controls, layers, walkthrough & scene edits
 
       func clearScene(in arView: ARView, preserveEditor: Bool = false) {
+        lastGlbData = nil
+        lastSceneThreeLive = nil
         appliedVariantName = ""
         lastAutoStudioExposure = .nan
         lastAutoSkyProbeTime = 0
@@ -2202,6 +2259,9 @@ import SwiftUI
             live.ambientOcclusionMode = XRAmbientOcclusionMode(parsing: config.ambientOcclusion)
           }
         }
+        // shadowIntensity / shadowSoftness and screenSpaceContactShadows* are stored on
+        // ThreeLiveConfig; pinned three-live v2.0.1 XRLiveRealityKitSession does not expose
+        // setters for them (requires a v2.1+ SDK bump).
         if force || config.maxLocalShadowLights != prev.maxLocalShadowLights {
           if let count = config.maxLocalShadowLights { live.setMaxLocalShadowLights(count) }
         }
@@ -2501,6 +2561,7 @@ import SwiftUI
         preserveEditor: Bool = false
       ) {
         clearScene(in: arView, preserveEditor: preserveEditor)
+        lastGlbData = glbData
         let anchor = AnchorEntity(world: .zero)
         anchor.addChild(pivot)
         pivot.addChild(loadedEntity)
@@ -2660,6 +2721,14 @@ import SwiftUI
           if !preserveEditor {
             var meta = extractSceneMetadataFromGLB(glb)
             meta.cameraTarget = formatOrbitTarget()
+            if !meta.threeLiveJson.isEmpty && meta.threeLiveJson != "{}",
+              let data = meta.threeLiveJson.data(using: .utf8),
+              let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            {
+              lastSceneThreeLive = parsed
+            } else {
+              lastSceneThreeLive = nil
+            }
             events.sceneLoaded(meta)
             if !config.editRevision.isEmpty && config.editRevision != appliedEditRevision {
               appliedEditRevision = config.editRevision
@@ -2671,7 +2740,175 @@ import SwiftUI
         }
       }
 
-      func triggerPhotoCapture(revStr: String, rawOptions: String, in arView: ARView) {
+      func syncRegistration(
+        store: StateStore?, viewId: String, isTrusted: Bool, onActivateAR: (@MainActor () -> Bool)?
+      ) {
+        self.isTrustedRoute = isTrusted
+        self.onActivateAR = onActivateAR
+        if registeredStore !== store || registeredViewId != viewId {
+          if let prev = registeredStore {
+            ThreeLiveViewRegistry.shared.unregister(self, for: prev)
+          }
+          registeredStore = store
+          registeredViewId = viewId
+          if let next = store {
+            ThreeLiveViewRegistry.shared.register(self, viewId: viewId, for: next)
+          }
+        }
+      }
+
+      private func fmtOrbitNum(_ v: Double) -> String {
+        let rounded = (v * 10000.0).rounded() / 10000.0
+        let clean = rounded == 0.0 ? 0.0 : rounded
+        if clean == floor(clean) && abs(clean) < 1e9 {
+          return String(Int64(clean))
+        }
+        var s = String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), clean)
+        while s.hasSuffix("0") { s.removeLast() }
+        if s.hasSuffix(".") { s.removeLast() }
+        return s
+      }
+
+      func readCameraJSON() throws -> String {
+        let thetaDeg =
+          ((orbit.theta * 180.0 / .pi).truncatingRemainder(dividingBy: 360.0) + 360.0)
+          .truncatingRemainder(dividingBy: 360.0)
+        // `orbit.phi` is elevation in radians; camera-orbit expects polar angle from +Y.
+        let phiDeg = 90.0 - orbit.phi * 180.0 / .pi
+        let orbitStr =
+          "\(fmtOrbitNum(thetaDeg))deg \(fmtOrbitNum(phiDeg))deg \(fmtOrbitNum(orbit.distance))m"
+        let target = formatOrbitTarget()
+        let fovDeg: Double
+        if appliedNavMode != .orbit {
+          let stripped = config.walkFov.replacingOccurrences(of: "deg", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+          fovDeg = Double(stripped) ?? 70.0
+        } else {
+          fovDeg = Double(orbit.fieldOfViewDeg)
+        }
+        var dict: [String: Any] = [
+          "orbit": orbitStr,
+          "target": target.isEmpty ? "0.0000m 0.0000m 0.0000m" : target,
+          "fovDeg": fovDeg,
+          "lensShift": bookmarkLensShift ?? config.cameraLensShift,
+          "navigationMode": appliedNavMode.rawValue,
+        ]
+        if let wt = walkthrough, wt.mode != .orbit {
+          let eye = wt.pose.eyePosition
+          dict["walkPose"] = [
+            "eyePosition": [eye.x, eye.y, eye.z],
+            "yawDeg": wt.pose.yawDeg,
+            "pitchDeg": wt.pose.pitchDeg,
+            "eyeHeight": wt.config.eyeHeight,
+          ] as [String: Any]
+        }
+        if let tl = lastSceneThreeLive {
+          dict["sceneThreeLive"] = tl
+        }
+        return encodeJSONString(dict, fallback: "{}")
+      }
+
+      func getBoundsJSON(meshes: Set<String>?) throws -> String {
+        guard let session = live?.session else {
+          throw ThreeLiveHostError.message("No loaded scene bounds available")
+        }
+        var minX = Double.greatestFiniteMagnitude
+        var minY = Double.greatestFiniteMagnitude
+        var minZ = Double.greatestFiniteMagnitude
+        var maxX = -Double.greatestFiniteMagnitude
+        var maxY = -Double.greatestFiniteMagnitude
+        var maxZ = -Double.greatestFiniteMagnitude
+        var found = false
+        for i in 0..<session.nodeCount {
+          if let meshes {
+            let nName = session.nodeName(at: i)
+            let mName = session.meshName(forNode: i)
+            if (nName == nil || !meshes.contains(nName!))
+              && (mName == nil || !meshes.contains(mName!))
+            {
+              continue
+            }
+          } else if !session.isEffectivelyVisible(i) {
+            continue
+          }
+          guard let local = session.localBounds(forNode: i) else { continue }
+          let m = session.sceneMatrix(of: i)
+          for mask in 0..<8 {
+            let lx = (mask & 1) != 0 ? local.max.x : local.min.x
+            let ly = (mask & 2) != 0 ? local.max.y : local.min.y
+            let lz = (mask & 4) != 0 ? local.max.z : local.min.z
+            let w = m * SIMD4<Float>(lx, ly, lz, 1.0)
+            let wx = Double(w.x)
+            let wy = Double(w.y)
+            let wz = Double(w.z)
+            if wx.isFinite && wy.isFinite && wz.isFinite {
+              if wx < minX { minX = wx }
+              if wy < minY { minY = wy }
+              if wz < minZ { minZ = wz }
+              if wx > maxX { maxX = wx }
+              if wy > maxY { maxY = wy }
+              if wz > maxZ { maxZ = wz }
+              found = true
+            }
+          }
+        }
+        guard found else {
+          throw ThreeLiveHostError.message(
+            meshes != nil
+              ? "No matching meshes found for getBounds"
+              : "No loaded scene bounds available")
+        }
+        let sx = maxX - minX
+        let sy = maxY - minY
+        let sz = maxZ - minZ
+        let radius = (sx * sx + sy * sy + sz * sz).squareRoot() / 2.0
+        return encodeJSONString(
+          [
+            "min": [minX, minY, minZ],
+            "max": [maxX, maxY, maxZ],
+            "center": [(minX + maxX) / 2.0, (minY + maxY) / 2.0, (minZ + maxZ) / 2.0],
+            "size": [sx, sy, sz],
+            "radius": radius,
+          ], fallback: "{}")
+      }
+
+      func capturePhotoJSON(optionsJson: String, store: StateStore) async throws -> String {
+        guard let arView else {
+          throw ThreeLiveHostError.message("3D renderer is not ready")
+        }
+        return try await withCheckedThrowingContinuation { cont in
+          self.triggerPhotoCapture(
+            revStr: "0",
+            rawOptions: optionsJson,
+            in: arView,
+            emitEvent: false,
+            explicitStore: store
+          ) { result in
+            cont.resume(with: result)
+          }
+        }
+      }
+
+      func activateARJSON() throws -> String {
+        guard capabilities.camera else {
+          throw ThreeLiveHostError.message("SecurityError: Capability camera required for activateAR")
+        }
+        let activated = onActivateAR?() ?? false
+        return encodeJSONString(["supported": activated, "activated": activated], fallback: "{}")
+      }
+
+      func currentGlbData() -> Data? {
+        editor?.currentGlb ?? lastGlbData
+      }
+
+      func triggerPhotoCapture(
+        revStr: String,
+        rawOptions: String,
+        in arView: ARView,
+        emitEvent: Bool = true,
+        explicitStore: StateStore? = nil,
+        completion: (@Sendable (Result<String, Error>) -> Void)? = nil
+      ) {
         let rev = Int(Double(revStr) ?? 0)
         var scale: Double = 2.0
         var maxDim: Int = 2048
@@ -2698,15 +2935,24 @@ import SwiftUI
         let walkPoseJson: String
         if let wt = walkthrough, wt.mode != .orbit {
           let eye = wt.pose.eyePosition
-          walkPoseJson = encodeJSONString(
-            [
-              "eyePosition": [eye.x, eye.y, eye.z],
-              "yawDeg": wt.pose.yawDeg,
-              "pitchDeg": wt.pose.pitchDeg,
-              "eyeHeight": wt.config.eyeHeight,
-            ], fallback: "")
+          let dict: [String: Any] = [
+            "eyePosition": [eye.x, eye.y, eye.z],
+            "yawDeg": wt.pose.yawDeg,
+            "pitchDeg": wt.pose.pitchDeg,
+            "eyeHeight": wt.config.eyeHeight,
+          ]
+          walkPoseJson = encodeJSONString(dict, fallback: "")
         } else {
           walkPoseJson = ""
+        }
+        let blobStore: StateStore?
+        if let explicitStore {
+          blobStore = explicitStore
+        } else if isTrustedRoute, let reg = registeredStore {
+          let trust = RouteTrustRegistry.shared.trust(for: reg)
+          blobStore = (trust.isTrusted && trust.sessionOrigin == nil) ? reg : nil
+        } else {
+          blobStore = nil
         }
         let source = ARViewFrameSource(arView: arView) { [weak self] in
           self?.orbit.fieldOfViewDeg ?? 30
@@ -2719,34 +2965,83 @@ import SwiftUI
           scale: scale, maxDimension: maxDim, format: .png)
         source.capturePhoto(options: opts) { [weak self] captured in
           Task { @MainActor in
-            guard let self = self else { return }
-            self.photoFrameSource = nil
-            guard let captured = captured, !captured.data.isEmpty else {
-              self.events.photoCaptured(
-                ThreeLivePhotoCaptureResult(
-                  revision: rev, filePath: "", width: 0, height: 0, fovDeg: fovDeg,
-                  visibleNamesJson: cuesJson, error: "Photo capture unavailable",
-                  walkPoseJson: walkPoseJson))
+            guard let self = self else {
+              completion?(.failure(ThreeLiveHostError.message("3D view was unmounted")))
               return
             }
-            do {
-              let dir = FileManager.default.temporaryDirectory
-                .appendingPathComponent("studio_photos", isDirectory: true)
-              try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-              let stamp = Int64(Date().timeIntervalSince1970 * 1000.0)
-              let url = dir.appendingPathComponent("photo_\(stamp)_\(rev).png")
-              try captured.data.write(to: url, options: .atomic)
-              self.events.photoCaptured(
-                ThreeLivePhotoCaptureResult(
-                  revision: rev, filePath: url.path, width: captured.width, height: captured.height,
-                  fovDeg: fovDeg, visibleNamesJson: cuesJson, error: "",
-                  walkPoseJson: walkPoseJson))
-            } catch {
-              self.events.photoCaptured(
-                ThreeLivePhotoCaptureResult(
-                  revision: rev, filePath: "", width: 0, height: 0, fovDeg: fovDeg,
-                  visibleNamesJson: cuesJson, error: error.localizedDescription,
-                  walkPoseJson: walkPoseJson))
+            self.photoFrameSource = nil
+            guard let captured = captured, !captured.data.isEmpty else {
+              if emitEvent {
+                self.events.photoCaptured(
+                  ThreeLivePhotoCaptureResult(
+                    revision: rev, filePath: "", width: 0, height: 0, fovDeg: fovDeg,
+                    visibleNamesJson: cuesJson, error: "Photo capture unavailable",
+                    walkPoseJson: walkPoseJson, blobId: ""))
+              }
+              completion?(.failure(ThreeLiveHostError.message("Photo capture unavailable")))
+              return
+            }
+            var blobHandle: BlobHandle? = nil
+            var blobError: Error? = nil
+            if let blobStore {
+              do {
+                blobHandle = try AetherBlobRegistry.shared.register(
+                  store: blobStore,
+                  data: captured.data,
+                  mimeType: "image/png",
+                  name: "photo.png",
+                  owner: BlobOwner(isTrusted: true, isMcpGuest: false, sessionOrigin: nil))
+              } catch {
+                blobError = error
+              }
+            }
+            if emitEvent {
+              do {
+                let dir = FileManager.default.temporaryDirectory
+                  .appendingPathComponent("studio_photos", isDirectory: true)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let stamp = Int64(Date().timeIntervalSince1970 * 1000.0)
+                let url = dir.appendingPathComponent("photo_\(stamp)_\(rev).png")
+                try captured.data.write(to: url, options: .atomic)
+                self.events.photoCaptured(
+                  ThreeLivePhotoCaptureResult(
+                    revision: rev, filePath: url.path, width: captured.width, height: captured.height,
+                    fovDeg: fovDeg, visibleNamesJson: cuesJson, error: "",
+                    walkPoseJson: walkPoseJson, blobId: blobHandle?.blobId ?? ""))
+              } catch {
+                self.events.photoCaptured(
+                  ThreeLivePhotoCaptureResult(
+                    revision: rev, filePath: "", width: 0, height: 0, fovDeg: fovDeg,
+                    visibleNamesJson: cuesJson, error: error.localizedDescription,
+                    walkPoseJson: walkPoseJson, blobId: blobHandle?.blobId ?? ""))
+              }
+            }
+            if let completion {
+              if let blobHandle {
+                var out: [String: Any] = [
+                  "blobId": blobHandle.blobId,
+                  "mimeType": blobHandle.mimeType,
+                  "byteLength": blobHandle.byteLength,
+                  "width": captured.width,
+                  "height": captured.height,
+                  "fovDeg": fovDeg,
+                  "visibleNames": cues,
+                ]
+                if !walkPoseJson.isEmpty,
+                  let wpData = walkPoseJson.data(using: .utf8),
+                  let wpObj = try? JSONSerialization.jsonObject(with: wpData) as? [String: Any]
+                {
+                  out["walkPose"] = wpObj
+                } else {
+                  out["walkPose"] = NSNull()
+                }
+                completion(.success(encodeJSONString(out, fallback: "{}")))
+              } else {
+                completion(
+                  .failure(
+                    blobError
+                      ?? ThreeLiveHostError.message("Failed to register captured photo blob")))
+              }
             }
           }
         }
@@ -2775,6 +3070,8 @@ import SwiftUI
       coordinator.config = config
       coordinator.capabilities = capabilities
       coordinator.simController = sim
+      coordinator.syncRegistration(
+        store: stateStore, viewId: config.id, isTrusted: isTrusted, onActivateAR: onActivateAR)
       if !useCameraAR { arView.scene.addAnchor(coordinator.cameraAnchor) }
       let tap = UITapGestureRecognizer(
         target: coordinator, action: #selector(Coordinator.handleTap(_:)))
@@ -2820,6 +3117,8 @@ import SwiftUI
       coordinator.config = config
       coordinator.capabilities = capabilities
       coordinator.simController = sim
+      coordinator.syncRegistration(
+        store: stateStore, viewId: config.id, isTrusted: isTrusted, onActivateAR: onActivateAR)
       coordinator.updateSim(previousResetKey: previousResetKey)
       coordinator.live?.capabilities = capabilities
       coordinator.live?.handsEnabled = config.handsEnabled && capabilities.sensors
@@ -3101,6 +3400,7 @@ import SwiftUI
             [
               ("revision", .number(Double(p.revision))),
               ("filePath", .string(clip(p.filePath))),
+              ("blobId", .string(clip(p.blobId))),
               ("width", .number(Double(p.width))),
               ("height", .number(Double(p.height))),
               ("fovDeg", .number(p.fovDeg)),
@@ -3306,7 +3606,10 @@ import SwiftUI
           capabilities: capabilities,
           isInlineARActive: isInlineARActive,
           events: eventSink,
-          sim: sim
+          sim: sim,
+          stateStore: scope.stateStore,
+          isTrusted: scope.isTrusted,
+          onActivateAR: { handleARLaunch() }
         )
         // Rebuild the ARView when switching camera modes on a device with AR placement support.
         .id(isInlineARActive && capabilities.camera && QuickLookHelper.isARPlacementSupported)
@@ -3318,7 +3621,7 @@ import SwiftUI
 
         // Built-in AR Launch Button when ar="true" and `camera` capability is granted.
         if config.ar && capabilities.camera {
-          Button(action: handleARLaunch) {
+          Button(action: { _ = handleARLaunch() }) {
             HStack(spacing: 6) {
               Image(systemName: isInlineARActive ? "xmark.circle.fill" : "arkit")
               Text(isInlineARActive ? "Exit AR" : "View in AR")
@@ -3336,7 +3639,8 @@ import SwiftUI
       }
     }
 
-    private func handleARLaunch() {
+    @discardableResult
+    private func handleARLaunch() -> Bool {
       if config.prefersQuickLookModal
         && QuickLookHelper.isARPlacementSupported
         && capabilities.check(.externalHandoff, feature: "QuickLook")
@@ -3347,7 +3651,7 @@ import SwiftUI
             .compactMap({ $0 as? UIWindowScene })
             .flatMap({ $0.windows })
             .first(where: { $0.isKeyWindow })?.rootViewController
-        else { return }
+        else { return false }
 
         let code = config.code
         let targetUrlString = !config.iosSrc.isEmpty ? config.iosSrc : config.sceneSrc
@@ -3361,10 +3665,13 @@ import SwiftUI
             try? await QuickLookHelper.presentAR(from: rootVC, usdzData: data)
           }
         }
+        return true
       } else if capabilities.check(.camera, feature: "ar") {
         // Option B: Toggle in-app RealityKit ARView camera mode or AR surface preview.
         isInlineARActive.toggle()
+        return true
       }
+      return false
     }
   }
 
@@ -3529,6 +3836,7 @@ import SwiftUI
   /// Registers `@aether/three-live` (`component: "ThreeLive"`). Called by the generated registry.
   public func registerThreeLive() {
     installHostedThreeCompilerBackend()
+    registerThreeLiveHostFunctions()
     NativeViews.register("ThreeLive", policy: threeLivePolicy) { scope in
       let attrs = scope.props.raw
       let tlCaps = ThreeLiveCapabilities.parse(scope.capabilitySpec())
@@ -3604,6 +3912,18 @@ import SwiftUI
         skyboxImage: attrs["skyboxImage"] ?? attrs["skybox-image"] ?? "",
         shadowIntensity: Double(attrs["shadowIntensity"] ?? attrs["shadow-intensity"] ?? "") ?? 0.0,
         shadowSoftness: Double(attrs["shadowSoftness"] ?? attrs["shadow-softness"] ?? "") ?? 0.5,
+        screenSpaceContactShadows:
+          attrs["screenSpaceContactShadows"] ?? attrs["screen-space-contact-shadows"] ?? "off",
+        screenSpaceContactShadowDistance:
+          Float(
+            attrs["screenSpaceContactShadowDistance"]
+              ?? attrs["screen-space-contact-shadow-distance"] ?? ""
+          ).flatMap { $0.isFinite ? $0 : nil },
+        screenSpaceContactShadowIntensity:
+          Float(
+            attrs["screenSpaceContactShadowIntensity"]
+              ?? attrs["screen-space-contact-shadow-intensity"] ?? ""
+          ).flatMap { $0.isFinite ? $0 : nil },
         toneMapping: attrs["toneMapping"] ?? attrs["tone-mapping"] ?? "neutral",
         bloom: parsedBloom.enabled,
         bloomStrength: parsedBloom.strength,
@@ -3753,6 +4073,12 @@ import SwiftUI
       "ambientOcclusionIntensity", "ambient-occlusion-intensity")
     config.ambientOcclusionRadius = flt("ambientOcclusionRadius", "ambient-occlusion-radius")
     config.ambientOcclusionQuality = str("ambientOcclusionQuality", "ambient-occlusion-quality")
+    let rawSscs = str("screenSpaceContactShadows", "screen-space-contact-shadows")
+    if !rawSscs.isEmpty { config.screenSpaceContactShadows = rawSscs }
+    config.screenSpaceContactShadowDistance = flt(
+      "screenSpaceContactShadowDistance", "screen-space-contact-shadow-distance")
+    config.screenSpaceContactShadowIntensity = flt(
+      "screenSpaceContactShadowIntensity", "screen-space-contact-shadow-intensity")
     config.shadowMapSize = int("shadowMapSize", "shadow-map-size")
     config.maxActiveLocalLights = int("maxActiveLocalLights", "max-active-local-lights")
     config.maxLocalShadowLights = int("maxLocalShadowLights", "max-local-shadow-lights")
@@ -3977,5 +4303,7 @@ import SwiftUI
       threeLiveJson: threeLiveOut.isEmpty ? "{}" : encodeJSONString(threeLiveOut, fallback: "{}"))
   }
 #else
-  public func registerThreeLive() {}
+  public func registerThreeLive() {
+    registerThreeLiveHostFunctions()
+  }
 #endif

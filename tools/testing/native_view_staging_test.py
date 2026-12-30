@@ -1959,6 +1959,99 @@ class NativeViewStagingTest(unittest.TestCase):
     )
     self.assertFalse(os.path.exists(stale_dest_ios_gz))
 
+  def test_package_host_functions_auto_registered_and_staged(self):
+    app = os.path.join(self.tmp, "hf_app")
+    pkg_dir = os.path.join(app, "src", "native_views", "DemoView")
+    _write(
+        os.path.join(pkg_dir, "aether_native_view.json"),
+        json.dumps({
+            "name": "@acme/demo-view",
+            "version": "1.0.0",
+            "contract": "^3",
+            "component": "DemoView",
+            "host_functions": {
+                "demoView.ping": {
+                    "description": "Pings the demo view.",
+                    "platforms": ["web", "android", "ios", "macos"],
+                }
+            },
+            "android": {
+                "sources": ["android/*.kt"],
+                "register": "dev.acme.registerDemoView",
+                "register_host_functions": "dev.acme.registerDemoViewHost",
+            },
+            "ios": {
+                "sources": ["ios/*.swift"],
+                "register": "registerDemoView",
+                "register_host_functions": "registerDemoViewHost",
+            },
+            "web": {
+                "entry": "web/web.html",
+                "host_functions": "web/demo_host.js",
+            },
+        }),
+    )
+    _write(
+        os.path.join(pkg_dir, "android", "DemoView.kt"),
+        "package dev.acme\nfun registerDemoView() {}\nfun registerDemoViewHost() {}\n",
+    )
+    _write(
+        os.path.join(pkg_dir, "ios", "DemoView.swift"),
+        "func registerDemoView() {}\nfunc registerDemoViewHost() {}\n",
+    )
+    _write(os.path.join(pkg_dir, "web", "web.html"), "<div></div>")
+    _write(os.path.join(pkg_dir, "web", "demo_host.js"), "// host\n")
+    cfg = {
+        "client_version": "v1",
+        "native_views": {"@acme/demo-view": {"path": "./src/native_views/DemoView"}},
+    }
+    packages, _ = self.quietly(scaffolder.resolve_native_view_packages, app, cfg)
+
+    android = os.path.join(self.tmp, "hf_android")
+    self.quietly(
+        scaffolder.stage_native_views_and_registry, app, android, packages, cfg
+    )
+    with open(
+        os.path.join(
+            android,
+            "app",
+            "src",
+            "main",
+            "java",
+            "com",
+            "google",
+            "aetherux",
+            "app",
+            "native",
+            "NativeViewsRegistry.kt",
+        )
+    ) as f:
+      kt = f.read()
+    self.assertIn("import dev.acme.registerDemoViewHost", kt)
+    self.assertIn("registerDemoViewHost()", kt)
+
+    for plat, fn in (
+        ("ios", scaffolder.stage_ios_native_views_and_registry),
+        ("macos", scaffolder.stage_macos_native_views_and_registry),
+    ):
+      dest = os.path.join(self.tmp, f"hf_{plat}")
+      self.quietly(fn, app, dest, packages, cfg)
+      with open(
+          os.path.join(dest, "Sources", "Native", "NativeViewsRegistry.swift")
+      ) as f:
+        self.assertIn("registerDemoViewHost()", f.read())
+
+    dist_nv = os.path.join(self.tmp, "hf_dist", "native_views")
+    self.quietly(
+        native_view_packages.stage_web, packages, dist_nv, [app], "v1"
+    )
+    self.assertTrue(
+        os.path.isfile(os.path.join(dist_nv, "DemoView", "web", "demo_host.js"))
+    )
+    with open(os.path.join(dist_nv, "native_views.json")) as f:
+      stamp = json.load(f)
+    self.assertFalse(stamp["host_functions"]["demoView.ping"]["allowUntrusted"])
+
 
 if __name__ == "__main__":
   unittest.main()

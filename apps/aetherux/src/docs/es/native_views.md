@@ -202,6 +202,54 @@ const [selectedPoint, setSelectedPoint] = useState("");
     `<HTML>`. Consulta [Transmitir superficies A2UI en vivo](a2ui) y
     [Configurar el servidor](server#mcp-app-embeds).
 
+## Funciones del host de paquetes {#package-host-functions}
+
+Un paquete de vista nativa también puede declarar un mapa opcional
+`host_functions` en `aether_native_view.json` para que las aplicaciones llamen
+a API imperativas del paquete mediante `await Aether.host(id, args)` sin
+escribir código puente en `src/host_functions/`:
+
+```json
+{
+  "host_functions": {
+    "threeLive.readCamera": {
+      "description": "Reads camera pose from a mounted <ThreeLive> view.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {"viewId": {"type": "string"}}
+    }
+  }
+}
+```
+
+*   **Reglas de espacio de nombres y colisiones**: Cada ID debe comenzar con
+    `<namespace>.` (camelCase del nombre del paquete sin ámbito de forma
+    predeterminada, o `host_functions_namespace`). El prefijo `aether.*` está
+    reservado y las colisiones de ID entre paquetes hacen fallar la compilación.
+*   **Confiable de forma predeterminada**: `allowUntrusted` es `false` de forma
+    predeterminada; las rutas no confiables y los invitados MCP App se rechazan
+    con `SecurityError`.
+*   **Registro automático y generación de código**: `aether_native_views.d.ts`
+    emite `<Component>HostFunctions` y `<Component>HostFunctionId`. Los arneses
+    nativos llaman a símbolos opcionales `register_host_functions` en Android,
+    iOS, macOS y Flutter (`registerAllNativeViewHostFunctions(controller)`), y
+    los paquetes web se registran al cargarse. Los binarios de cliente más
+    antiguos sin una función resuelven `undefined` sin romper
+    `client_versions.json`.
+*   **`@aether/three-live` (motor fijado `2.0.1`)**: Registra automáticamente
+    `threeLive.readCamera`, `threeLive.getBounds`, `threeLive.capturePhoto`
+    (guarda la imagen en `Aether.blobs` / `AetherBlobRegistry`;
+    `onPhotoCaptured` también incluye `blobId` opcional),
+    `threeLive.activateAR`, `threeLive.exportModel` (`"glb"` o `"usdz"`),
+    `threeLive.encodeSceneLink` y `threeLive.decodeSceneLink` (formato DEFLATE
+    sin procesar + base64url sin relleno `#s=z:` con límite de codificación de
+    `128 KiB` y decodificación en flujo de `256 KiB`). Las siete son solo para
+    rutas confiables (`allowUntrusted: false`) y la búsqueda de vistas tiene
+    alcance débil por `StateStore` propietario. `cameraControls`,
+    `minCameraOrbit`, `maxCameraOrbit`, `shadowIntensity` y `shadowSoftness`
+    son reactivas; las propiedades `screenSpaceContactShadows*` se declaran
+    para `three-live` v2.1+ (sin efecto en el motor v2.0.1 fijado).
+
 ## Siguientes pasos
 
 *   Invoca callbacks tipados del host sin IU personalizada en

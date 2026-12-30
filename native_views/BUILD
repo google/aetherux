@@ -288,6 +288,7 @@ aether_native_view(
     ],
     android_manifest = "three-live/android/AndroidManifest.xml",
     android_srcs = [
+        "three-live/android/ThreeLiveHostFunctions.kt",
         "three-live/android/ThreeLiveHostedBackend.kt",
         "three-live/android/ThreeLiveView.kt",
     ],
@@ -295,7 +296,9 @@ aether_native_view(
     ios_deps = [
         THREE_LIVE_IOS_KERNELS,
         THREE_LIVE_IOS_RUNTIME,
+        "//client/core/ios:aether_client_core_swift_lib",
         "//deps/apple:Combine",
+        "//deps/apple:Compression",
         "//deps/apple:Foundation",
         "//deps/apple:RealityKit",
         "//deps/apple:SwiftUI",
@@ -307,6 +310,7 @@ aether_native_view(
         "ThreeLiveRuntime": THREE_LIVE_IOS_RUNTIME_MODULE,
     },
     ios_srcs = [
+        "three-live/ios/ThreeLiveHostFunctions.swift",
         "three-live/ios/ThreeLiveHostedBackend.swift",
         "three-live/ios/ThreeLiveView.swift",
     ],

@@ -68,6 +68,12 @@ export interface ThreeLiveProps {
   skyboxImage?: string;
   shadowIntensity?: number | string;
   shadowSoftness?: number | string;
+  /** Short-range screen-space directional contact shadows (`three-live` v2.1+; no-op on pinned v2.0.1). */
+  screenSpaceContactShadows?: 'off' | 'on' | 'auto' | string;
+  /** Maximum world-space raymarch distance in meters for screen-space contact shadows (`0.05`–`2.0`, default `0.3`, v2.1+). */
+  screenSpaceContactShadowDistance?: number | string;
+  /** Darkening strength for screen-space contact shadows (`0.0`–`1.0`, default `0.55`, v2.1+). */
+  screenSpaceContactShadowIntensity?: number | string;
   toneMapping?: 'neutral' | 'aces' | 'agx' | 'reinhard' | 'none' | string;
   /** Real-time multi-light depth shadow maps (web only; unset leaves the engine default). */
   shadowMaps?: 'auto' | 'pcf' | 'off' | string;
@@ -343,6 +349,7 @@ export interface ThreeLiveProps {
   onPhotoCaptured?: (event: {
     revision: number;
     filePath: string;
+    blobId?: string;
     width: number;
     height: number;
     fovDeg: number;
@@ -510,6 +517,84 @@ export interface ThreeLiveProps {
   fallback?: React.ReactNode;
   children?: React.ReactNode;
 }
+
+export interface ThreeLiveHostFunctions {
+  'threeLive.readCamera': {
+    params: {viewId?: string};
+    returns: {
+      orbit: string;
+      target: string;
+      fovDeg: number;
+      lensShift: number;
+      navigationMode: string;
+      walkPose?: Record<string, unknown> | null;
+      sceneThreeLive?: Record<string, unknown> | null;
+    };
+  };
+  'threeLive.getBounds': {
+    params: {viewId?: string; meshes?: string[]};
+    returns: {
+      min: [number, number, number];
+      max: [number, number, number];
+      center: [number, number, number];
+      size: [number, number, number];
+      radius: number;
+    };
+  };
+  'threeLive.capturePhoto': {
+    params: {
+      viewId?: string;
+      options?: {scale?: number; maxDimension?: number; mimeType?: string};
+    };
+    returns: {
+      blobId: string;
+      mimeType: string;
+      byteLength: number;
+      width: number;
+      height: number;
+      fovDeg: number;
+      visibleNames: string[];
+      walkPose?: Record<string, unknown> | null;
+    };
+  };
+  'threeLive.activateAR': {
+    params: {viewId?: string};
+    returns: {
+      supported: boolean;
+      activated?: boolean;
+      mode?: string;
+      status?: string;
+    };
+  };
+  'threeLive.exportModel': {
+    params: {viewId?: string; format: 'glb' | 'usdz'};
+    returns: {
+      blobId: string;
+      mimeType: string;
+      byteLength: number;
+      name?: string;
+    };
+  };
+  'threeLive.encodeSceneLink': {
+    params: {code: string};
+    returns: {
+      param: string;
+      hash: string;
+      payload: string;
+      byteLength: number;
+      encodedLength: number;
+    };
+  };
+  'threeLive.decodeSceneLink': {
+    params: {payload: string};
+    returns: {
+      code: string;
+      byteLength: number;
+    };
+  };
+}
+
+export type ThreeLiveHostFunctionId = keyof ThreeLiveHostFunctions;
 
 export declare const ThreeLive: React.FC<ThreeLiveProps>;
 export default ThreeLive;

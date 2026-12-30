@@ -203,6 +203,51 @@ const [selectedPoint, setSelectedPoint] = useState("");
     `<HTML>`. راجع [بث أسطح A2UI المباشرة](a2ui)
     و[إعداد الخادم](server#mcp-app-embeds).
 
+## دوال المضيف للحزم {#package-host-functions}
+
+يمكن لحزمة العرض الأصلي أيضاً التصريح عن خريطة `host_functions` اختيارية في
+الملف `aether_native_view.json` حتى تستدعي التطبيقات واجهات الحزمة الأمرية عبر
+`await Aether.host(id, args)` دون كتابة شيفرة ربط في `src/host_functions/`:
+
+```json
+{
+  "host_functions": {
+    "threeLive.readCamera": {
+      "description": "Reads camera pose from a mounted <ThreeLive> view.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {"viewId": {"type": "string"}}
+    }
+  }
+}
+```
+
+*   **قواعد مساحة الأسماء والتعارض**: يجب أن يبدأ كل معرّف بـ `<namespace>.`
+    (بصيغة camelCase لاسم الحزمة دون نطاق افتراضياً، أو
+    `host_functions_namespace`). البادئة `aether.*` محجوزة، وتؤدي تعارضات
+    المعرّفات بين الحزم إلى فشل البناء.
+*   **موثوقة افتراضياً**: القيمة الافتراضية لـ `allowUntrusted` هي `false`؛
+    وتُرفض المسارات غير الموثوقة وضيوف MCP App بخطأ `SecurityError`.
+*   **التسجيل التلقائي وتوليد الشيفرة**: يصدر الملف `aether_native_views.d.ts`
+    كلّاً من `<Component>HostFunctions` و`<Component>HostFunctionId`. تستدعي
+    أدوات التشغيل الأصلية رموز `register_host_functions` الاختيارية على
+    Android وiOS وmacOS وFlutter
+    (`registerAllNativeViewHostFunctions(controller)`)، بينما تسجّل حزم الويب
+    عند تحميلها. أما ملفات العميل الأقدم التي لا تحتوي على دالة فتُعيد
+    `undefined` دون كسر `client_versions.json`.
+*   **`@aether/three-live` (المحرك المثبّت `2.0.1`)**: يسجّل تلقائياً
+    `threeLive.readCamera` و`threeLive.getBounds` و`threeLive.capturePhoto`
+    (يحفظ الصورة في `Aether.blobs` / `AetherBlobRegistry`؛ كما يتضمن
+    `onPhotoCaptured` الحقل الاختياري `blobId`) و`threeLive.activateAR`
+    و`threeLive.exportModel` (`"glb"` أو `"usdz"`) و`threeLive.encodeSceneLink`
+    و`threeLive.decodeSceneLink` (تنسيق raw DEFLATE + base64url دون حشو
+    `#s=z:` بحد ترميز `128 KiB` وحد فك ترميز متدفق `256 KiB`). جميعها السبع
+    مقصورة على المسارات الموثوقة (`allowUntrusted: false`)، وعمليات البحث عن
+    العروض مقيدة بمرجع ضعيف لكل `StateStore` مالك. الخصائص `cameraControls`
+    و`minCameraOrbit` و`maxCameraOrbit` و`shadowIntensity` و`shadowSoftness`
+    تفاعلية؛ أما خصائص `screenSpaceContactShadows*` فمُصرّح عنها للإصدار
+    `three-live` v2.1+ (دون تأثير على المحرك المثبّت v2.0.1).
+
 ## الخطوات التالية
 
 *   استدعِ دوال المضيف الراجعة المحددة الأنواع دون واجهة مستخدم مخصّصة

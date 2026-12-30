@@ -15,11 +15,11 @@
     "sandbox": {"type": "enum", "values": ["worker", "iframe", "none"], "default": "worker"},
     "poster": {"type": "image"},
     "scale": {"type": "string"},
-    "cameraControls": {"type": "boolean", "default": true},
+    "cameraControls": {"type": "boolean", "default": true, "reactive": true},
     "cameraOrbit": {"type": "string", "reactive": true},
     "cameraTarget": {"type": "string", "reactive": true},
-    "minCameraOrbit": {"type": "string"},
-    "maxCameraOrbit": {"type": "string"},
+    "minCameraOrbit": {"type": "string", "reactive": true},
+    "maxCameraOrbit": {"type": "string", "reactive": true},
     "fieldOfView": {"type": "string", "reactive": true},
     "minFieldOfView": {"type": "string", "reactive": true, "doc": "Minimum vertical field of view (e.g. \"12deg\"); unset leaves the engine default."},
     "maxFieldOfView": {"type": "string", "reactive": true, "doc": "Maximum vertical field of view (e.g. \"100deg\"); unset leaves the engine default (30deg)."},
@@ -38,8 +38,11 @@
     "exposureSpeed": {"type": "number", "reactive": true, "doc": "Adaptive exposure eye-adaptation speed when exposure is \"auto\" (default 1.5)."},
     "environmentImage": {"type": "string", "format": "url"},
     "skyboxImage": {"type": "string", "format": "url"},
-    "shadowIntensity": {"type": "number", "default": 0},
-    "shadowSoftness": {"type": "number", "default": 0.5},
+    "shadowIntensity": {"type": "number", "default": 0, "reactive": true},
+    "shadowSoftness": {"type": "number", "default": 0.5, "reactive": true},
+    "screenSpaceContactShadows": {"type": "enum", "values": ["off", "on", "auto"], "default": "off", "reactive": true, "doc": "Short-range screen-space directional contact shadows (off, on, or auto). Requires three-live v2.1+; accepted as a no-op on the pinned v2.0.1 engine."},
+    "screenSpaceContactShadowDistance": {"type": "number", "reactive": true, "doc": "Maximum world-space raymarch distance in meters for screen-space contact shadows (0.05-2.0, default 0.3). Requires three-live v2.1+."},
+    "screenSpaceContactShadowIntensity": {"type": "number", "reactive": true, "doc": "Darkening strength for screen-space contact shadows (0.0-1.0, default 0.55). Requires three-live v2.1+."},
     "shadowMaps": {"type": "enum", "values": ["auto", "pcf", "off"], "reactive": true, "platforms": ["web"], "doc": "Real-time multi-light depth shadow maps (auto, pcf, or off); unset leaves the engine default."},
     "renderer": {"type": "enum", "values": ["auto", "webgpu", "webgl2"], "reactive": true, "platforms": ["web"], "doc": "Scene rendering backend (auto, webgpu, or webgl2); unset leaves the engine default."},
     "toneMapping": {"type": "enum", "values": ["neutral", "aces", "agx", "reinhard", "none"], "default": "neutral", "reactive": true, "doc": "PBR tone mapping curve (neutral, aces, agx, reinhard, or none)."},
@@ -166,7 +169,7 @@
     "onBookmarkChange": {"index": "integer", "name": "string", "lensShift": "number"},
     "onLayersChange": {"layersJson": "string", "solo": "string"},
     "onEditResult": {"revision": "integer", "op": "string", "status": "string", "applied": "boolean", "undoDepth": "integer", "reclaimedBytes": "integer", "error": "string", "warningsJson": "string"},
-    "onPhotoCaptured": {"revision": "integer", "filePath": "string", "width": "integer", "height": "integer", "fovDeg": "number", "visibleNamesJson": "string", "walkPoseJson": "string", "error": "string"},
+    "onPhotoCaptured": {"revision": "integer", "filePath": "string", "blobId": "string", "width": "integer", "height": "integer", "fovDeg": "number", "visibleNamesJson": "string", "walkPoseJson": "string", "error": "string"},
     "onCameraChange": {"orbit": "string", "theta": "number", "phi": "number", "distance": "number", "zoom": "number", "target": "string", "pitchDeg": "number"},
     "onVariantApplied": {"variantName": "string"},
     "onInteractivityEvent": {"event": "string", "payload": "string"},
@@ -201,6 +204,145 @@
     "onScoreChange": {"score": "number", "delta": "number", "attemptsLeft": "integer", "timeRemaining": "number"},
     "onScenarioEnd": {"outcome": "string", "finalScore": "number", "elapsedSec": "number"}
   },
+  "host_functions": {
+    "threeLive.readCamera": {
+      "description": "Reads the active camera pose, navigation mode, optional walkthrough pose, and scene threeLive metadata from a mounted <ThreeLive> view.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {
+        "viewId": {"type": "string", "description": "Optional <ThreeLive id>; omit when exactly one instance is mounted in the current store."}
+      },
+      "returns": {
+        "type": "object",
+        "properties": {
+          "orbit": "string",
+          "target": "string",
+          "fovDeg": "number",
+          "lensShift": "number",
+          "navigationMode": "string",
+          "walkPose": "object",
+          "sceneThreeLive": "object"
+        },
+        "required": ["orbit", "target", "fovDeg", "lensShift", "navigationMode"]
+      }
+    },
+    "threeLive.getBounds": {
+      "description": "Computes the world-space axis-aligned bounding box and bounding radius of the loaded scene or a named mesh subset.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {
+        "viewId": {"type": "string"},
+        "meshes": {"type": "array", "items": "string"}
+      },
+      "returns": {
+        "type": "object",
+        "properties": {
+          "min": {"type": "array", "items": "number"},
+          "max": {"type": "array", "items": "number"},
+          "center": {"type": "array", "items": "number"},
+          "size": {"type": "array", "items": "number"},
+          "radius": "number"
+        },
+        "required": ["min", "max", "center", "size", "radius"]
+      }
+    },
+    "threeLive.capturePhoto": {
+      "description": "Captures a HUD-free viewport photo snapshot and stores it in the session blob registry.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {
+        "viewId": {"type": "string"},
+        "options": {"type": "object", "properties": {"scale": "number", "maxDimension": "integer", "mimeType": "string"}}
+      },
+      "returns": {
+        "type": "object",
+        "properties": {
+          "blobId": "string",
+          "mimeType": "string",
+          "byteLength": "integer",
+          "width": "integer",
+          "height": "integer",
+          "fovDeg": "number",
+          "visibleNames": {"type": "array", "items": "string"},
+          "walkPose": "object"
+        },
+        "required": ["blobId", "mimeType", "byteLength", "width", "height", "fovDeg", "visibleNames"]
+      }
+    },
+    "threeLive.activateAR": {
+      "description": "Triggers WebXR / AR presentation on a mounted <ThreeLive> view when supported.",
+      "capability": "camera",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {
+        "viewId": {"type": "string"}
+      },
+      "returns": {
+        "type": "object",
+        "properties": {
+          "supported": "boolean",
+          "activated": "boolean",
+          "mode": "string",
+          "status": "string"
+        },
+        "required": ["supported"]
+      }
+    },
+    "threeLive.exportModel": {
+      "description": "Exports the currently loaded 3D scene as GLB or USDZ into the session blob registry.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {
+        "viewId": {"type": "string"},
+        "format": {"type": "enum", "values": ["glb", "usdz"], "required": true}
+      },
+      "returns": {
+        "type": "object",
+        "properties": {
+          "blobId": "string",
+          "mimeType": "string",
+          "byteLength": "integer",
+          "name": "string"
+        },
+        "required": ["blobId", "mimeType", "byteLength"]
+      }
+    },
+    "threeLive.encodeSceneLink": {
+      "description": "Compresses a ThreeLive scene script into the s=z:<base64url> raw-DEFLATE fragment format matching three-live compiler/src/scene_link.rs (max 128 KiB input).",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios", "macos"],
+      "params": {
+        "code": {"type": "string", "required": true}
+      },
+      "returns": {
+        "type": "object",
+        "properties": {
+          "param": "string",
+          "hash": "string",
+          "payload": "string",
+          "byteLength": "integer",
+          "encodedLength": "integer"
+        },
+        "required": ["param", "hash", "payload", "byteLength", "encodedLength"]
+      }
+    },
+    "threeLive.decodeSceneLink": {
+      "description": "Decodes a #s=z:<base64url> (or s=z:... / z:...) scene link payload with a strict 256 KiB streaming decompression cap.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios", "macos"],
+      "params": {
+        "payload": {"type": "string", "required": true}
+      },
+      "returns": {
+        "type": "object",
+        "properties": {
+          "code": "string",
+          "byteLength": "integer"
+        },
+        "required": ["code", "byteLength"]
+      }
+    }
+  },
   "dialects": {
     "compose": {
       "standalone_hint": "Embed your 3D view with `AndroidView` (SceneView, Filament)."
@@ -218,6 +360,7 @@
   "android": {
     "sources": ["android/*.kt"],
     "register": "com.google.aetherux.views.threelive.registerThreeLive",
+    "register_host_functions": "com.google.aetherux.views.threelive.registerThreeLiveHostFunctions",
     "maven": [
       "com.github.google.three-live:runtime:v2.0.1",
       "com.github.google.three-live:filament:v2.0.1",
@@ -237,6 +380,7 @@
   "ios": {
     "sources": ["ios/*.swift"],
     "register": "registerThreeLive",
+    "register_host_functions": "registerThreeLiveHostFunctions",
     "spm": [
       {"url": "https://github.com/google/three-live.git", "from": "2.0.1", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
       {"url": "https://github.com/google/three-live.git", "from": "2.0.1", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
@@ -271,6 +415,7 @@
   ],
   "web": {
     "entry": "web/web.html",
+    "host_functions": "web/three_live_view.js",
     "assets": [
       "web/three_live_view.js",
       "web/three-live-sandbox.html"
