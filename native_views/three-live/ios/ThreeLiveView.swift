@@ -50,6 +50,10 @@ import SwiftUI
     public var ar: Bool
     public var arModes: String
     public var arScale: String
+    /// Changing this enters or leaves AR.
+    public var arKey: String
+    /// Whether to show the built-in View in AR button.
+    public var arButton: Bool
     public var arPlacement: String
     public var exposure: Double
     public var exposureAuto: Bool
@@ -208,6 +212,8 @@ import SwiftUI
       ar: Bool = false,
       arModes: String = "webxr scene-viewer quick-look",
       arScale: String = "auto",
+      arKey: String = "",
+      arButton: Bool = true,
       arPlacement: String = "floor",
       exposure: Double = 1.0,
       exposureAuto: Bool = false,
@@ -350,6 +356,8 @@ import SwiftUI
       self.ar = ar
       self.arModes = arModes
       self.arScale = arScale
+      self.arKey = arKey
+      self.arButton = arButton
       self.arPlacement = arPlacement
       self.exposure = exposure
       self.exposureAuto = exposureAuto
@@ -683,6 +691,8 @@ import SwiftUI
     public var bookmarkChange: (Int, String, Double) -> Void
     /// `{layersJson, solo}` when layer visibility changes.
     public var layersChange: (String, String) -> Void
+    /// `searching`, `ready`, `placed`, or `off` as AR progresses.
+    public var arStatus: (String) -> Void
     /// Result of a reactive `editPayload` / `editRevision` scene edit.
     public var editResult: (ThreeLiveEditResult) -> Void
     /// Result of a reactive `photoCaptureRevision` viewport snapshot.
@@ -743,6 +753,7 @@ import SwiftUI
       navigationChange: @escaping (String, Bool) -> Void = { _, _ in },
       bookmarkChange: @escaping (Int, String, Double) -> Void = { _, _, _ in },
       layersChange: @escaping (String, String) -> Void = { _, _ in },
+      arStatus: @escaping (String) -> Void = { _ in },
       editResult: @escaping (ThreeLiveEditResult) -> Void = { _ in },
       photoCaptured: @escaping (ThreeLivePhotoCaptureResult) -> Void = { _ in },
       interactivityEvent: @escaping (String, String) -> Void = { _, _ in },
@@ -779,6 +790,7 @@ import SwiftUI
       self.navigationChange = navigationChange
       self.bookmarkChange = bookmarkChange
       self.layersChange = layersChange
+      self.arStatus = arStatus
       self.editResult = editResult
       self.photoCaptured = photoCaptured
       self.interactivityEvent = interactivityEvent
@@ -1069,6 +1081,7 @@ import SwiftUI
       var config = ThreeLiveConfig()
       var capabilities: ThreeLiveCapabilities = .none
       var isAR = false
+      private var arPlacement: XRArPlacementController?
       var loadedKey: String?
       var live: XRLiveRealityKitSession?
       var features: XRSpatialRealityKitFeatures?
@@ -1183,6 +1196,7 @@ import SwiftUI
       }
 
       func stop() {
+        stopPlacement()
         unregisterFromRegistry()
         onActivateAR = nil
         lastGlbData = nil
@@ -1228,7 +1242,38 @@ import SwiftUI
         lifecycleObservers.removeAll()
       }
 
+      /// Places the scene in the room: the model waits for a surface, then for a tap.
+      private func startPlacement(of entity: Entity, in arView: ARView) {
+        arPlacement?.stop()
+        pivot.transform = .identity
+        let box = entity.visualBounds(relativeTo: pivot)
+        let placement = XRArPlacementController(
+          arView: arView, root: pivot, center: box.center, halfExtents: box.extents / 2,
+          fixedScale: config.arScale == "fixed")
+        placement.onStatus = { [weak self] status in
+          let name: String
+          switch status {
+          case .searching: name = "searching"
+          case .readyToPlace: name = "ready"
+          case .placed: name = "placed"
+          }
+          // Not from inside the render update: a state change may rebuild this view.
+          DispatchQueue.main.async { self?.events.arStatus(name) }
+        }
+        arPlacement = placement
+        events.arStatus("searching")
+        placement.start()
+      }
+
+      func stopPlacement() {
+        guard let placement = arPlacement else { return }
+        arPlacement = nil
+        placement.stop()
+        events.arStatus("off")
+      }
+
       private func step(dt: TimeInterval) {
+        arPlacement?.step()
         var autoExpCamPos: SIMD3<Float>? = nil
         if !isAR {
           if let wt = walkthrough, wt.mode != .orbit {
@@ -1687,6 +1732,7 @@ import SwiftUI
 
       @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard let arView = arView else { return }
+        if arPlacement?.handleTap() == true { return }
         orbit.touch(now: ProcessInfo.processInfo.systemUptime)
         let point = recognizer.location(in: arView)
         if tapeMeasureActive, let features = features, let live = live {
@@ -1702,7 +1748,11 @@ import SwiftUI
           }
           return
         }
-        guard let hit = pointerHit(at: point, in: arView) else { return }
+        guard let hit = pointerHit(at: point, in: arView) else {
+          // A tap on empty space still counts for a small object it only just missed.
+          _ = live?.handleTap(at: point, in: arView)
+          return
+        }
         ensureGemini()
         if let world = sim {
           let hp = SIMD3<Double>(
@@ -1726,6 +1776,18 @@ import SwiftUI
       @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
         guard let arView = arView else { return }
         let point = recognizer.location(in: arView)
+        if let placement = arPlacement, !capturingPointer {
+          let captured =
+            recognizer.state == .began && (features?.pointerDown(at: point, in: arView) ?? false)
+          if !captured {
+            placement.handlePan(recognizer.state, at: point)
+            return
+          }
+          capturingPointer = true
+          pointerDown = true
+          lastPan = point
+          return
+        }
         switch recognizer.state {
         case .began:
           pointerDown = true
@@ -1755,7 +1817,19 @@ import SwiftUI
         }
       }
 
+      @objc func handleTwist(_ recognizer: UIRotationGestureRecognizer) {
+        guard recognizer.state == .changed else { return }
+        arPlacement?.handleRotation(radians: recognizer.rotation)
+        recognizer.rotation = 0
+      }
+
       @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
+        if let placement = arPlacement {
+          guard recognizer.state == .changed else { return }
+          placement.handlePinch(factor: recognizer.scale)
+          recognizer.scale = 1
+          return
+        }
         if let wt = walkthrough, wt.mode != .orbit { return }
         guard !isAR, !capturingPointer, recognizer.state == .changed else { return }
         orbit.pinch(scale: Double(recognizer.scale), now: ProcessInfo.processInfo.systemUptime)
@@ -2577,6 +2651,9 @@ import SwiftUI
         arView.scene.addAnchor(anchor)
         // ARView hit-testing only sees entities with collision shapes.
         loadedEntity.generateCollisionShapes(recursive: true)
+        if isAR && (arPlacement == nil || !preserveEditor) {
+          startPlacement(of: loadedEntity, in: arView)
+        }
         if !isAR && !preserveEditor {
           orbit = XROrbitCameraState()
           frame(loadedEntity)
@@ -3102,7 +3179,8 @@ import SwiftUI
       let useCameraAR =
         isInlineARActive && capabilities.camera && QuickLookHelper.isARPlacementSupported
       let arView = ARView(
-        frame: .zero, cameraMode: useCameraAR ? .ar : .nonAR, automaticallyConfigureSession: true)
+        frame: .zero, cameraMode: useCameraAR ? .ar : .nonAR,
+        automaticallyConfigureSession: !useCameraAR)
       arView.environment.background =
         useCameraAR ? .cameraFeed() : .color(config.backgroundColor ?? .black)
       if !useCameraAR {
@@ -3123,8 +3201,11 @@ import SwiftUI
       if !useCameraAR { arView.scene.addAnchor(coordinator.cameraAnchor) }
       let tap = UITapGestureRecognizer(
         target: coordinator, action: #selector(Coordinator.handleTap(_:)))
-      let pan = UIPanGestureRecognizer(
-        target: coordinator, action: #selector(Coordinator.handlePan(_:)))
+      let onPan = #selector(Coordinator.handlePan(_:))
+      let pan: UIPanGestureRecognizer =
+        useCameraAR
+        ? XRArDragGestureRecognizer(target: coordinator, action: onPan)
+        : UIPanGestureRecognizer(target: coordinator, action: onPan)
       let pinch = UIPinchGestureRecognizer(
         target: coordinator, action: #selector(Coordinator.handlePinch(_:)))
       let hold = UILongPressGestureRecognizer(
@@ -3133,6 +3214,12 @@ import SwiftUI
       pan.delegate = coordinator
       pinch.delegate = coordinator
       for g in [tap, pan, pinch, hold] as [UIGestureRecognizer] { arView.addGestureRecognizer(g) }
+      if useCameraAR {
+        let twist = UIRotationGestureRecognizer(
+          target: coordinator, action: #selector(Coordinator.handleTwist(_:)))
+        twist.delegate = coordinator
+        arView.addGestureRecognizer(twist)
+      }
       coordinator.startUpdates(in: arView)
       coordinator.syncOnDeviceDetection()
       loadSceneIfNeeded(arView, coordinator: coordinator)
@@ -3428,6 +3515,7 @@ import SwiftUI
               ("lensShift", .number(lensShift)),
             ])
         },
+        arStatus: { status in scope.dispatch("onArStatus", [("status", .string(status))]) },
         layersChange: { layersJson, solo in
           scope.dispatch(
             "onLayersChange",
@@ -3674,7 +3762,7 @@ import SwiftUI
         ThreeLiveSimOverlay(config: config, sim: sim)
 
         // Built-in AR Launch Button when ar="true" and `camera` capability is granted.
-        if config.ar && capabilities.camera {
+        if config.ar && config.arButton && capabilities.camera {
           Button(action: { _ = handleARLaunch() }) {
             HStack(spacing: 6) {
               Image(systemName: isInlineARActive ? "xmark.circle.fill" : "arkit")
@@ -3690,6 +3778,9 @@ import SwiftUI
           }
           .padding(16)
         }
+      }
+      .onChange(of: config.arKey) { _ in
+        if config.ar { handleARLaunch() }
       }
     }
 
@@ -3956,6 +4047,8 @@ import SwiftUI
         ar: (attrs["ar"] as NSString?)?.boolValue ?? false,
         arModes: attrs["arModes"] ?? attrs["ar-modes"] ?? "webxr scene-viewer quick-look",
         arScale: attrs["arScale"] ?? attrs["ar-scale"] ?? "auto",
+        arKey: attrs["arKey"] ?? attrs["ar-key"] ?? "",
+        arButton: ((attrs["arButton"] ?? attrs["ar-button"]) as NSString?)?.boolValue ?? true,
         arPlacement: attrs["arPlacement"] ?? attrs["ar-placement"] ?? "floor",
         exposure: parsedExposure,
         exposureAuto: exposureAuto,
