@@ -83,6 +83,7 @@ interface HostRpcPayload {
     timeoutMs?: number;
     maxBytes?: number;
     cache?: string;
+    secretHeaders?: unknown;
   };
   type?: string;
   text?: string;
@@ -633,6 +634,19 @@ export class IframeSandbox {
             break;
           }
           const MAX_TIMEOUT = 300_000;
+          if (
+            opts?.secretHeaders !== undefined &&
+            opts.secretHeaders !== null &&
+            !(Array.isArray(opts.secretHeaders) && opts.secretHeaders.length === 0)
+          ) {
+            postToGuest({
+              type: AE.IPC_FETCH_RESPONSE,
+              rpcId,
+              success: false,
+              error: 'SecurityError: secretHeaders are only allowed on trusted routes',
+            });
+            break;
+          }
           const MAX_BYTES_CAP = 256 * 1024;
           const MAX_RESPONSE_HEADERS = 128;
           const MAX_RESPONSE_HEADER_BYTES = 32 * 1024;

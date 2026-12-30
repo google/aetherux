@@ -125,6 +125,20 @@ pub const SECURITY_MAX_LOCATION_TITLE_BYTES: usize = 4 * 1024;
 pub const SECURITY_MAX_LOCATION_SUBSCRIPTION_ID_BYTES: usize = 128;
 /// Maximum per-route in-memory same-route location stack depth.
 pub const SECURITY_MAX_LOCATION_STACK_DEPTH: usize = 200;
+/// Maximum byte length of an `Aether.secureStorage` key (`^[A-Za-z0-9._-]{1,64}$`).
+pub const SECURITY_MAX_SECURE_STORAGE_KEY_BYTES: usize = 64;
+/// Maximum UTF-8 byte length of an `Aether.secureStorage` secret value (16 KiB).
+pub const SECURITY_MAX_SECURE_STORAGE_VALUE_BYTES: usize = 16 * 1024;
+/// Maximum number of exact hostnames in `Aether.secureStorage.set(..., { allowedHosts })`.
+pub const SECURITY_MAX_SECURE_STORAGE_ALLOWED_HOSTS: usize = 32;
+/// Maximum byte length of a single hostname in `allowedHosts`.
+pub const SECURITY_MAX_SECURE_STORAGE_HOST_BYTES: usize = 253;
+/// Maximum number of `secretHeaders` entries on a single `http.fetch` call.
+pub const SECURITY_MAX_FETCH_SECRET_HEADERS: usize = 16;
+/// Maximum byte length of a `secretHeaders[].headerName` token.
+pub const SECURITY_MAX_FETCH_SECRET_HEADER_NAME_BYTES: usize = 128;
+/// Maximum UTF-8 byte length of a `secretHeaders[].prefix` string.
+pub const SECURITY_MAX_FETCH_SECRET_HEADER_PREFIX_BYTES: usize = 128;
 
 /// Largest console message a script may emit (1 KiB). Longer messages are
 /// truncated at a character boundary before they reach the log.

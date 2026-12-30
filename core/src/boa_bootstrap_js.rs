@@ -1258,6 +1258,70 @@ globalThis.Aether = {
       }
     });
   };
+  let _secSeq = 0;
+  function makeSecureStorageError(message) {
+    const msg = String(message || 'Secure storage error');
+    const err = new Error(msg);
+    if (msg.indexOf('SecurityError:') === 0) err.name = 'SecurityError';
+    return err;
+  }
+  function callSecureStorage(method, params, expectBool) {
+    if (isMcpActive()) {
+      return Promise.reject(
+        makeSecureStorageError('SecurityError: Aether.secureStorage is only available on trusted routes')
+      );
+    }
+    return new Promise(function(resolve, reject) {
+      const cbId = 'sec_' + (++_secSeq) + '_' + Math.random().toString(36).substring(2, 9);
+      globalThis._aether_callbacks[cbId] = function(success, result) {
+        if (!success) {
+          reject(makeSecureStorageError(result && result.error ? result.error : 'Secure storage error'));
+          return;
+        }
+        resolve(expectBool ? Boolean(result && result.body === 'true') : undefined);
+      };
+      try {
+        globalThis._aether_plugin_queue.push({
+          plugin: 'secureStorage',
+          method: method,
+          callbackId: cbId,
+          params: params
+        });
+      } catch (err) {
+        delete globalThis._aether_callbacks[cbId];
+        reject(makeSecureStorageError(err && err.name === 'SecurityError' ? err.message : 'Secure storage call failed'));
+      }
+    });
+  }
+  Aether.secureStorage = Object.freeze({
+    set: function(key, value, options) {
+      let allowedHosts;
+      try {
+        if (typeof key !== 'string' || typeof value !== 'string') {
+          return Promise.reject(new TypeError('Aether.secureStorage.set: key and value must be strings'));
+        }
+        if (!options || typeof options !== 'object' || !Array.isArray(options.allowedHosts)) {
+          return Promise.reject(new TypeError('Aether.secureStorage.set: options.allowedHosts must be an array'));
+        }
+        allowedHosts = options.allowedHosts.slice();
+      } catch (err) {
+        return Promise.reject(makeSecureStorageError('Aether.secureStorage.set: invalid arguments'));
+      }
+      return callSecureStorage('set', { key: key, value: value, allowedHosts: allowedHosts }, false);
+    },
+    has: function(key) {
+      if (typeof key !== 'string') {
+        return Promise.reject(new TypeError('Aether.secureStorage.has: key must be a string'));
+      }
+      return callSecureStorage('has', { key: key }, true);
+    },
+    remove: function(key) {
+      if (typeof key !== 'string') {
+        return Promise.reject(new TypeError('Aether.secureStorage.remove: key must be a string'));
+      }
+      return callSecureStorage('remove', { key: key }, false);
+    }
+  });
   globalThis.__aether_invoke_mcp_teardown__ = function() {
     if (_mcpStopped) return;
     const handlers = _mcpTeardownHandlers.slice();
@@ -1536,6 +1600,7 @@ globalThis.aether = globalThis.Aether;
       if (opts.timeoutMs !== undefined) wireOpts.timeoutMs = opts.timeoutMs;
       if (opts.maxBytes !== undefined) wireOpts.maxBytes = opts.maxBytes;
       if (opts.cache !== undefined) wireOpts.cache = opts.cache;
+      if (opts.secretHeaders !== undefined) wireOpts.secretHeaders = opts.secretHeaders;
     } catch (err) {
       return Promise.reject(err);
     }

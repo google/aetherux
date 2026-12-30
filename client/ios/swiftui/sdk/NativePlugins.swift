@@ -310,6 +310,8 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
   private let lock = NSLock()
   /// `nil` only on the session-level fallback.
   private var currentPolicy: ScriptFetchPolicy?
+  private var secretHeaderAllowedHosts: [String: Set<String>]
+  private let allowLoopbackForSecrets: Bool
 
   var policy: ScriptFetchPolicy? {
     lock.lock()
@@ -317,8 +319,14 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
     return currentPolicy
   }
 
-  init(policy: ScriptFetchPolicy?) {
+  init(
+    policy: ScriptFetchPolicy?,
+    secretHeaderAllowedHosts: [String: Set<String>] = [:],
+    allowLoopbackForSecrets: Bool = false
+  ) {
     self.currentPolicy = policy
+    self.secretHeaderAllowedHosts = secretHeaderAllowedHosts
+    self.allowLoopbackForSecrets = allowLoopbackForSecrets
     super.init()
   }
 
@@ -359,16 +367,46 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
       currentPolicy?.initialScheme = "https"
       lock.unlock()
     }
+    lock.lock()
+    let activeSecrets = secretHeaderAllowedHosts
+    lock.unlock()
     var mutableRequest = request
     if let sourceURL = response.url ?? task.currentRequest?.url ?? task.originalRequest?.url,
       !sameHttpOrigin(sourceURL, target),
       let fields = mutableRequest.allHTTPHeaderFields
     {
-      for key in fields.keys
-      where crossOriginStrippedHeaders.contains(
-        key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
-      {
-        mutableRequest.setValue(nil, forHTTPHeaderField: key)
+      for key in fields.keys {
+        let lower = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if crossOriginStrippedHeaders.contains(lower) && activeSecrets[lower] == nil {
+          mutableRequest.setValue(nil, forHTTPHeaderField: key)
+        }
+      }
+    }
+    if !activeSecrets.isEmpty {
+      let nextScheme = target.scheme?.lowercased() ?? ""
+      let nextHost = target.host ?? ""
+      let normNext = SecureStorageRegistry.normalizeHost(nextHost)
+      let nextSchemeOk =
+        nextScheme == "https"
+        || (nextScheme == "http" && allowLoopbackForSecrets && isStrictLoopbackHost(nextHost))
+      var toStrip: Set<String> = []
+      for (lower, allowedSet) in activeSecrets {
+        if !nextSchemeOk || normNext == nil || !allowedSet.contains(normNext!) {
+          toStrip.insert(lower)
+        }
+      }
+      if !toStrip.isEmpty {
+        if let fields = mutableRequest.allHTTPHeaderFields {
+          for key in fields.keys
+          where toStrip.contains(key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+            mutableRequest.setValue(nil, forHTTPHeaderField: key)
+          }
+        }
+        lock.lock()
+        for lower in toStrip {
+          secretHeaderAllowedHosts.removeValue(forKey: lower)
+        }
+        lock.unlock()
       }
     }
     if [301, 302, 303].contains(response.statusCode),
@@ -409,9 +447,14 @@ internal final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, 
   init(
     policy: ScriptFetchPolicy,
     maxBytes: Int,
+    secretHeaderAllowedHosts: [String: Set<String>] = [:],
+    allowLoopbackForSecrets: Bool = false,
     onComplete: @escaping @Sendable (Int, Result<Outcome, Error>, Bool) -> Void
   ) {
-    self.redirectGuard = ScriptFetchRedirectGuard(policy: policy)
+    self.redirectGuard = ScriptFetchRedirectGuard(
+      policy: policy,
+      secretHeaderAllowedHosts: secretHeaderAllowedHosts,
+      allowLoopbackForSecrets: allowLoopbackForSecrets)
     self.maxBytes = maxBytes
     self.onComplete = onComplete
     super.init()
@@ -828,6 +871,9 @@ func pluginCallName(_ request: ClientPluginCall.OneOf_Request) -> String {
   case .sseUnsubscribe: return "sse.unsubscribe"
   case .hostInvoke: return "host.invoke"
   case .httpAbort: return "http.abort"
+  case .secureStorageSet: return "secureStorage.set"
+  case .secureStorageHas: return "secureStorage.has"
+  case .secureStorageRemove: return "secureStorage.remove"
   }
 }
 
@@ -1238,6 +1284,123 @@ public func dispatchNativePluginCall(
       SseSubscriptionRegistry.shared.remove(store: store, subscriptionId: req.subscriptionID)
     }
 
+  case .secureStorageSet(let req):
+    if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
+      reject("SecurityError: Aether.secureStorage is only available on trusted routes")
+      return
+    }
+    let key = req.key
+    let value = req.value
+    guard SecureStorageRegistry.isValidKey(key) else {
+      reject("Aether.secureStorage.set: key must match ^[A-Za-z0-9._-]{1,64}$")
+      return
+    }
+    let valueBytes = value.utf8.count
+    guard valueBytes > 0 && valueBytes <= SecureStorageRegistry.maxValueBytes else {
+      reject("Aether.secureStorage.set: value must be 1 to \(SecureStorageRegistry.maxValueBytes) bytes")
+      return
+    }
+    guard !SecureStorageRegistry.containsHeaderControl(value) else {
+      reject("Aether.secureStorage.set: value must not contain CR, LF, or NUL")
+      return
+    }
+    guard !req.allowedHosts.isEmpty && req.allowedHosts.count <= SecureStorageRegistry.maxAllowedHosts else {
+      reject("Aether.secureStorage.set: allowedHosts must contain 1 to \(SecureStorageRegistry.maxAllowedHosts) exact hostnames")
+      return
+    }
+    var seenHosts: Set<String> = []
+    var normHosts: [String] = []
+    for rawHost in req.allowedHosts {
+      guard let norm = SecureStorageRegistry.normalizeHost(rawHost) else {
+        reject("Aether.secureStorage.set: allowedHosts entry must be an exact hostname without wildcards, schemes, paths, or ports")
+        return
+      }
+      if seenHosts.insert(norm).inserted {
+        normHosts.append(norm)
+      }
+    }
+    let ns = SecureStorageRegistry.namespace(sessionOrigin: trust.sessionOrigin)
+    let entry = SecureStorageEntry(value: value, allowedHosts: normHosts)
+    let cb = callbackId
+    let ctx = context
+    DispatchQueue.global(qos: .userInitiated).async {
+      guard !cb.isEmpty else { return }
+      var next = ctx
+      next.chainDepth = 0
+      do {
+        try SecureStorageRegistry.shared.backend.set(namespace: ns, key: key, entry: entry)
+        resolvePluginResult(
+          next, ClientPluginResult(callbackID: cb, payload: .http(status: 200, body: "", headers: [:])))
+      } catch {
+        resolvePluginResult(
+          next,
+          ClientPluginResult(
+            callbackID: cb, payload: .error("Aether.secureStorage.set failed for key '\(key)'")))
+      }
+    }
+
+  case .secureStorageHas(let req):
+    if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
+      reject("SecurityError: Aether.secureStorage is only available on trusted routes")
+      return
+    }
+    let key = req.key
+    guard SecureStorageRegistry.isValidKey(key) else {
+      reject("Aether.secureStorage.has: key must match ^[A-Za-z0-9._-]{1,64}$")
+      return
+    }
+    let ns = SecureStorageRegistry.namespace(sessionOrigin: trust.sessionOrigin)
+    let cb = callbackId
+    let ctx = context
+    DispatchQueue.global(qos: .userInitiated).async {
+      guard !cb.isEmpty else { return }
+      var next = ctx
+      next.chainDepth = 0
+      do {
+        let present = try SecureStorageRegistry.shared.backend.has(namespace: ns, key: key)
+        resolvePluginResult(
+          next,
+          ClientPluginResult(
+            callbackID: cb,
+            payload: .http(status: 200, body: present ? "true" : "false", headers: [:])))
+      } catch {
+        resolvePluginResult(
+          next,
+          ClientPluginResult(
+            callbackID: cb, payload: .error("Aether.secureStorage.has failed for key '\(key)'")))
+      }
+    }
+
+  case .secureStorageRemove(let req):
+    if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
+      reject("SecurityError: Aether.secureStorage is only available on trusted routes")
+      return
+    }
+    let key = req.key
+    guard SecureStorageRegistry.isValidKey(key) else {
+      reject("Aether.secureStorage.remove: key must match ^[A-Za-z0-9._-]{1,64}$")
+      return
+    }
+    let ns = SecureStorageRegistry.namespace(sessionOrigin: trust.sessionOrigin)
+    let cb = callbackId
+    let ctx = context
+    DispatchQueue.global(qos: .userInitiated).async {
+      guard !cb.isEmpty else { return }
+      var next = ctx
+      next.chainDepth = 0
+      do {
+        try SecureStorageRegistry.shared.backend.remove(namespace: ns, key: key)
+        resolvePluginResult(
+          next, ClientPluginResult(callbackID: cb, payload: .http(status: 200, body: "", headers: [:])))
+      } catch {
+        resolvePluginResult(
+          next,
+          ClientPluginResult(
+            callbackID: cb,
+            payload: .error("Aether.secureStorage.remove failed for key '\(key)'")))
+      }
+    }
+
   case .hostInvoke(let req):
     let functionID = req.functionID
     let argsJson = req.argsJson
@@ -1509,13 +1672,96 @@ public func dispatchNativePluginCall(
     if !req.body.isEmpty {
       urlRequest.httpBody = Data(req.body.utf8)
     }
+    let allowLoopbackForSecrets =
+      trust.isTrusted && !policy.isMcpGuest && trust.sessionOrigin == nil
+      && (trust.allowLoopbackHttp || RuntimeEnv.shared.appPolicy.allowLoopbackHttp)
+    var injectedSecretHeaders: [String: Set<String>] = [:]
+    if !req.secretHeaders.isEmpty {
+      if !trust.isTrusted || policy.isMcpGuest {
+        reject("SecurityError: secretHeaders are only allowed on trusted routes")
+        return
+      }
+      guard req.secretHeaders.count <= SecureStorageRegistry.maxSecretHeaders else {
+        reject("fetch: secretHeaders exceeds maximum of \(SecureStorageRegistry.maxSecretHeaders) entries")
+        return
+      }
+      let initialHost = url.host ?? ""
+      let normInitialHost = SecureStorageRegistry.normalizeHost(initialHost)
+      let initialSchemeOk =
+        scheme == "https"
+        || (scheme == "http" && allowLoopbackForSecrets && isStrictLoopbackHost(initialHost))
+      guard initialSchemeOk, let hostMatch = normInitialHost else {
+        reject("SecurityError: secretHeaders require https (or allowlisted loopback http)")
+        return
+      }
+      let ns = SecureStorageRegistry.namespace(sessionOrigin: trust.sessionOrigin)
+      let backend = SecureStorageRegistry.shared.backend
+      for ref in req.secretHeaders {
+        guard SecureStorageRegistry.isValidHeaderToken(ref.headerName) else {
+          reject("fetch: secretHeaders headerName is not a valid HTTP header token")
+          return
+        }
+        let lower = ref.headerName.lowercased()
+        if SecureStorageRegistry.isForbiddenSecretHeader(lower) {
+          reject("SecurityError: header '\(ref.headerName)' may not be set via secretHeaders")
+          return
+        }
+        if injectedSecretHeaders[lower] != nil {
+          reject("fetch: duplicate secretHeaders entry '\(ref.headerName)'")
+          return
+        }
+        guard SecureStorageRegistry.isValidKey(ref.secretKey) else {
+          reject("fetch: secretHeaders secretKey is invalid")
+          return
+        }
+        guard
+          ref.prefix.utf8.count <= SecureStorageRegistry.maxPrefixBytes
+            && !SecureStorageRegistry.containsHeaderControl(ref.prefix)
+        else {
+          reject("fetch: secretHeaders prefix is invalid")
+          return
+        }
+        let entryOpt: SecureStorageEntry?
+        do {
+          entryOpt = try backend.get(namespace: ns, key: ref.secretKey)
+        } catch {
+          reject("Failed to read secret '\(ref.secretKey)'")
+          return
+        }
+        guard let entry = entryOpt else {
+          reject("Secret '\(ref.secretKey)' was not found in secure storage")
+          return
+        }
+        let allowedSet = Set(entry.allowedHosts.compactMap { SecureStorageRegistry.normalizeHost($0) })
+        guard allowedSet.contains(hostMatch) else {
+          reject("SecurityError: secret '\(ref.secretKey)' is not allowed for host '\(initialHost)'")
+          return
+        }
+        guard !SecureStorageRegistry.containsHeaderControl(entry.value) else {
+          reject("Secret '\(ref.secretKey)' contains invalid characters")
+          return
+        }
+        if let existingFields = urlRequest.allHTTPHeaderFields {
+          for existingKey in existingFields.keys
+          where existingKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == lower {
+            urlRequest.setValue(nil, forHTTPHeaderField: existingKey)
+          }
+        }
+        urlRequest.setValue(ref.prefix + entry.value, forHTTPHeaderField: ref.headerName)
+        injectedSecretHeaders[lower] = allowedSet
+      }
+    }
     let effectiveMaxBytes =
       req.maxBytes > 0
       ? Int(Swift.min(req.maxBytes, UInt32(defaultScriptFetchMaxBytes)))
       : defaultScriptFetchMaxBytes
     let reqID = req.requestID.isEmpty ? callbackId : req.requestID
 
-    let delegate = ScriptFetchTaskDelegate(policy: policy, maxBytes: effectiveMaxBytes) {
+    let delegate = ScriptFetchTaskDelegate(
+      policy: policy,
+      maxBytes: effectiveMaxBytes,
+      secretHeaderAllowedHosts: injectedSecretHeaders,
+      allowLoopbackForSecrets: allowLoopbackForSecrets) {
       taskID, outcome, isCancelled in
       let wasTracked =
         reqID.isEmpty
@@ -1876,6 +2122,18 @@ private func legacyPluginRequest(
       }
       req.requestID = options["requestId"] as? String ?? ""
       req.cacheMode = options["cache"] as? String ?? ""
+      if let rawSecrets = options["secretHeaders"] {
+        guard let arr = rawSecrets as? [[String: Any]] else {
+          return .invalid("fetch: secretHeaders must be an array of objects")
+        }
+        for item in arr {
+          var sh = ClientPluginCall.SecretHeaderRef()
+          sh.headerName = item["headerName"] as? String ?? ""
+          sh.secretKey = item["secretKey"] as? String ?? ""
+          sh.prefix = item["prefix"] as? String ?? ""
+          req.secretHeaders.append(sh)
+        }
+      }
       return .request(.httpFetch(req))
     case "abort":
       var req = ClientPluginCall.HttpAbortRequest()

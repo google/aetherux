@@ -197,6 +197,66 @@ código en `ActionDispatcher` (aún no se transfiere desde `bundle.bin` por C
 FFI), y `AbortSignal.timeout(ms)` todavía no está conectado porque `TimerSet` no
 está implementado en Flutter.
 
+### Almacenamiento seguro y `secretHeaders` con alcance limitado
+
+Para claves de API y tokens propios del usuario (BYOK), `Aether.secureStorage`
+ofrece un almacén de solo escritura (`set`, `has` y `remove`; se omite `get()`
+deliberadamente para que los scripts no puedan leer el texto sin cifrar). Solo
+las rutas confiables que no sean invitados MCP pueden llamar a
+`Aether.secureStorage` o pasar `secretHeaders` a `fetch()`.
+
+```ts
+await Aether.secureStorage?.set('openai', apiKey, {
+  allowedHosts: ['api.openai.com'],
+});
+const configured = await Aether.secureStorage?.has('openai');
+const res = await fetch('https://api.openai.com/v1/models', {
+  secretHeaders: [{ headerName: 'Authorization', secretKey: 'openai', prefix: 'Bearer ' }],
+});
+await Aether.secureStorage?.remove('openai');
+```
+
+*   **Claves, valores y hosts**: las claves cumplen `^[A-Za-z0-9._-]{1,64}$`;
+    los valores son cadenas UTF-8 no vacías de hasta `16 KiB` sin CR, LF ni NUL;
+    `allowedHosts` acepta de `1` a `32` nombres de host exactos (sin comodines
+    `*`, esquemas, rutas ni puertos; `::1` y `[::1]` se normalizan a `::1`). Los
+    valores secretos nunca se registran ni aparecen en mensajes de error.
+*   **Inyección de cabeceras**: `Authorization` y `Cookie` en bruto siguen
+    prohibidas en `headers` proporcionados por scripts. `secretHeaders` (hasta
+    `16` entradas, tokens RFC 9110 únicos, `prefix` opcional de hasta `128`
+    bytes sin CR/LF/NUL) puede inyectar `Authorization` y cabeceras
+    personalizadas (como `x-api-key` y `x-goog-api-key`), manteniendo bloqueadas
+    `cookie`, `host`, `origin`, `referer`, `set-cookie`, `connection`,
+    `content-length`, `transfer-encoding`, `keep-alive`, `te`, `trailer`,
+    `upgrade`, `expect`, `proxy-*` y `sec-*`. Cualquier cabecera del script en
+    conflicto se elimina.
+*   **Transporte y redirecciones**: la inyección exige coincidencia exacta con
+    `allowedHosts` del secreto sobre `https://` (o `http://` estrictamente a
+    loopback cuando `allow_loopback_http` está habilitado). En Android, iOS y
+    Flutter, cada redirección 3xx elimina una cabecera secreta inyectada salvo
+    que el destino también coincida con `allowedHosts` del secreto bajo un
+    esquema permitido. En Web, como los navegadores siguen redirecciones sin
+    eliminar cabeceras personalizadas, `fetch()` fuerza `redirect: 'error'`
+    siempre que `secretHeaders` no esté vacío.
+*   **Almacenamiento por plataforma y aislamiento**: iOS/macOS usa Keychain
+    (`kSecClassGenericPassword`,
+    `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, con
+    `SecureStorageRegistry.shared.backend` para backends personalizados o de
+    prueba). Android usa Android Keystore AES-256-GCM vinculado al espacio
+    `(namespace, key)` mediante AAD y guardado en `SharedPreferences` privado
+    (con `SecureStorageRegistry.backend`). Ambos separan los secretos por ID de
+    aplicación/paquete y `sessionOrigin` para que las apps multiorigen de
+    `dev_host` no accedan a los secretos de otras. Flutter requiere instalar un
+    `SecureStorageAdapter` (y opcionalmente `secureStorageNamespace`) en
+    `RuntimeController` y falla de forma segura si no está configurado. Web es
+    opcional mediante `"web": { "plugins": { "secure_storage": true } }` (sin
+    aumentar los paquetes predeterminados) y guarda las entradas en
+    `localStorage` con prefijo por origen para mantener persistencia entre
+    reinicios; los navegadores no ofrecen un almacén secreto respaldado por
+    hardware sin un backend o frase de paso, por lo que Web confía en el
+    aislamiento del mismo origen, CSP, `allowedHosts` estricto,
+    `redirect: 'error'` y la ausencia de `get()`.
+
 ### Límites de ejecución de scripts y SSE de endpoint explícito
 
 Los entornos nativos (Android, iOS, Flutter) ejecutan los scripts de pantalla

@@ -66,6 +66,9 @@ import type {
   RouterInstance,
   RouterLocation as AetherRouterLocation,
   RouterLocationChangeInfo as AetherRouterLocationChangeInfo,
+  SecretHeaderRef as AetherSecretHeaderRef,
+  SecureStorageSetOptions as AetherSecureStorageSetOptions,
+  SecureStorageAPI as AetherSecureStorageAPI,
   UpdateLocationOptions as AetherUpdateLocationOptions,
   ScreenProps,
   ScrollViewProps,
@@ -83,6 +86,9 @@ declare global {
   type McpAppExport = AetherMcpAppExport;
   type RouterLocation = AetherRouterLocation;
   type RouterLocationChangeInfo = AetherRouterLocationChangeInfo;
+  type SecretHeaderRef = AetherSecretHeaderRef;
+  type SecureStorageSetOptions = AetherSecureStorageSetOptions;
+  type SecureStorageAPI = AetherSecureStorageAPI;
   type UpdateLocationOptions = AetherUpdateLocationOptions;
   type McpAppProps = AetherMcpAppProps;
   type MediaPipEvent = AetherMediaPipEvent;
@@ -495,6 +501,15 @@ declare global {
 
   interface Window {
     readonly Aether: AetherWebGlobal;
+  }
+
+  interface RequestInit {
+    /**
+     * Host-injected secret headers resolved from `Aether.secureStorage` (trusted,
+     * non-MCP-guest routes only; on Web requires `web.plugins.secure_storage: true`
+     * and forces `redirect: 'error'`).
+     */
+    secretHeaders?: AetherSecretHeaderRef[];
   }
 
   // --- Storage Globals (Auto-salvaged to Aether state/storage) ---

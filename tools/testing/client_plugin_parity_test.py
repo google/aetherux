@@ -466,6 +466,80 @@ def _router_location_flutter() -> list[str]:
   )
 
 
+def _secure_storage_boa() -> list[str]:
+  return _check_all(
+      ("core", "src", "boa_bootstrap_js.rs"),
+      [
+          ("Aether.secureStorage", r"Aether\.secureStorage\s*="),
+          ("secretHeaders forwarding", r"wireOpts\.secretHeaders"),
+      ],
+  )
+
+
+def _secure_storage_web() -> list[str]:
+  return _check_all(
+      ("client", "web", "runtime", "src", "plugins", "secure_storage.ts"),
+      [
+          ("installSecureStorage", r"export function installSecureStorage"),
+          ("secretHeaders wrapper", r"redirect:\s*'error'"),
+      ],
+  )
+
+
+def _secure_storage_android() -> list[str]:
+  return _secure_storage_boa() + _check_all(
+      (
+          "client",
+          "android",
+          "compose",
+          "sdk",
+          "src",
+          "com",
+          "google",
+          "aetherux",
+          "render",
+          "NativePlugins.kt",
+      ),
+      [
+          ("SECURE_STORAGE_SET", r"RequestCase\.SECURE_STORAGE_SET\b"),
+          ("SECURE_STORAGE_HAS", r"RequestCase\.SECURE_STORAGE_HAS\b"),
+          ("SECURE_STORAGE_REMOVE", r"RequestCase\.SECURE_STORAGE_REMOVE\b"),
+          ("secretHeadersList", r"secretHeadersList"),
+      ],
+  )
+
+
+def _secure_storage_ios() -> list[str]:
+  return _secure_storage_boa() + _check_all(
+      ("client", "ios", "swiftui", "sdk", "NativePlugins.swift"),
+      [
+          ("secureStorageSet", r"case\s+\.secureStorageSet\b"),
+          ("secureStorageHas", r"case\s+\.secureStorageHas\b"),
+          ("secureStorageRemove", r"case\s+\.secureStorageRemove\b"),
+          ("secretHeaders", r"req\.secretHeaders"),
+      ],
+  )
+
+
+def _secure_storage_flutter() -> list[str]:
+  return _secure_storage_boa() + _check_all(
+      (
+          "client",
+          "flutter",
+          "sdk",
+          "lib",
+          "src",
+          "widgets",
+          "action_dispatcher.dart",
+      ),
+      [
+          ("SecureStorageAdapter", r"class SecureStorageAdapter\b"),
+          ("case 29 SecureStorageSet", r"case\s+29:\s*//\s*SecureStorageSet"),
+          ("httpSecretHeaders", r"httpSecretHeaders"),
+      ],
+  )
+
+
 _CHECKS: dict[str, dict[str, Callable[[], list[str]]]] = {
     "device.showFilePicker": {
         "web": _file_picker_web,
@@ -496,6 +570,12 @@ _CHECKS: dict[str, dict[str, Callable[[], list[str]]]] = {
         "android": _router_location_android,
         "ios": _router_location_ios,
         "flutter": _router_location_flutter,
+    },
+    "secureStorage": {
+        "web": _secure_storage_web,
+        "android": _secure_storage_android,
+        "ios": _secure_storage_ios,
+        "flutter": _secure_storage_flutter,
     },
 }
 

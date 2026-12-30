@@ -824,6 +824,13 @@ pub fn write_plugin_call(buf: &mut Vec<u8>, call: lp::PluginCallView<'_>) {
             write_i32(buf, hf.max_bytes() as i32);
             write_str(buf, hf.request_id().as_bytes());
             write_str(buf, hf.cache_mode().as_bytes());
+            let secret_headers = hf.secret_headers();
+            write_i32(buf, secret_headers.len() as i32);
+            for sh in secret_headers.iter() {
+                write_str(buf, sh.header_name().as_bytes());
+                write_str(buf, sh.secret_key().as_bytes());
+                write_str(buf, sh.prefix().as_bytes());
+            }
         }
         RequestOneof::Clipboard(clip) => {
             write_byte(buf, 13);
@@ -913,6 +920,24 @@ pub fn write_plugin_call(buf: &mut Vec<u8>, call: lp::PluginCallView<'_>) {
         RequestOneof::RouterLocationUnsubscribe(lu) => {
             write_byte(buf, 28);
             write_str(buf, lu.subscription_id().as_bytes());
+        }
+        RequestOneof::SecureStorageSet(ss) => {
+            write_byte(buf, 29);
+            write_str(buf, ss.key().as_bytes());
+            write_str(buf, ss.value().as_bytes());
+            let hosts = ss.allowed_hosts();
+            write_i32(buf, hosts.len() as i32);
+            for h in hosts.iter() {
+                write_str(buf, h.as_bytes());
+            }
+        }
+        RequestOneof::SecureStorageHas(sh) => {
+            write_byte(buf, 30);
+            write_str(buf, sh.key().as_bytes());
+        }
+        RequestOneof::SecureStorageRemove(sr) => {
+            write_byte(buf, 31);
+            write_str(buf, sr.key().as_bytes());
         }
         _ => write_byte(buf, 0),
     }

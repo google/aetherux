@@ -204,6 +204,15 @@ function sandboxedFetch(url, options) {
     if (opts.timeoutMs !== undefined) wireOpts.timeoutMs = opts.timeoutMs;
     if (opts.maxBytes !== undefined) wireOpts.maxBytes = opts.maxBytes;
     if (opts.cache !== undefined) wireOpts.cache = opts.cache;
+    if (
+      opts.secretHeaders !== undefined &&
+      opts.secretHeaders !== null &&
+      !(Array.isArray(opts.secretHeaders) && opts.secretHeaders.length === 0)
+    ) {
+      const err = new Error('SecurityError: secretHeaders are only allowed on trusted routes');
+      err.name = 'SecurityError';
+      return Promise.reject(err);
+    }
   } catch (err) {
     return Promise.reject(err);
   }
@@ -546,6 +555,23 @@ function buildSandboxAetherContext(stateSnapshot) {
     fetch: sandboxedFetch,
     navigate: (target, options) => postHostRpc('NAVIGATE', {target, options}),
     router: routerShim,
+    secureStorage: Object.freeze({
+      set: () => {
+        const err = new Error('SecurityError: Aether.secureStorage is only available on trusted routes');
+        err.name = 'SecurityError';
+        return Promise.reject(err);
+      },
+      has: () => {
+        const err = new Error('SecurityError: Aether.secureStorage is only available on trusted routes');
+        err.name = 'SecurityError';
+        return Promise.reject(err);
+      },
+      remove: () => {
+        const err = new Error('SecurityError: Aether.secureStorage is only available on trusted routes');
+        err.name = 'SecurityError';
+        return Promise.reject(err);
+      },
+    }),
     haptics: (type) => postHostRpc('HAPTIC', {type: type || 'impact'}),
     clipboard: {
       writeText: (text) => {

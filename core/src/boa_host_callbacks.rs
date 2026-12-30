@@ -93,6 +93,9 @@ pub fn plugin_call_capability(call: &PluginCall) -> (&'static str, &'static str)
         RequestOneof::SseSubscribe(_) => ("sse", "subscribe"),
         RequestOneof::SseUnsubscribe(_) => ("sse", "unsubscribe"),
         RequestOneof::HostInvoke(_) => ("host", "invoke"),
+        RequestOneof::SecureStorageSet(_) => ("secureStorage", "set"),
+        RequestOneof::SecureStorageHas(_) => ("secureStorage", "has"),
+        RequestOneof::SecureStorageRemove(_) => ("secureStorage", "remove"),
         _ => ("", ""),
     }
 }
@@ -336,12 +339,136 @@ pub(crate) fn obj_string_vec(
 }
 
 #[cfg(feature = "boa_scripting")]
+fn is_valid_secure_storage_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= SECURITY_MAX_SECURE_STORAGE_KEY_BYTES
+        && key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+#[cfg(feature = "boa_scripting")]
+fn contains_header_control(s: &str) -> bool {
+    s.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
+}
+
+/// Validates and normalizes an exact hostname for `secureStorage.set(..., { allowedHosts })`.
+/// Rejects wildcards, whitespace, schemes, paths, ports, userinfo, queries, fragments, and
+/// leading/trailing/empty labels. Accepts `::1` and `[::1]` (normalized to `::1`).
+#[cfg(feature = "boa_scripting")]
+fn normalize_allowed_host(raw: &str) -> Option<String> {
+    if raw.is_empty() || raw.len() > SECURITY_MAX_SECURE_STORAGE_HOST_BYTES {
+        return None;
+    }
+    if raw.bytes().any(|b| {
+        b <= 0x20 || b >= 0x7f || matches!(b, b'*' | b'/' | b'\\' | b'?' | b'#' | b'@' | b';' | b',' | b'%')
+    }) {
+        return None;
+    }
+    let lower = raw.to_ascii_lowercase();
+    if lower.starts_with('[') || lower.ends_with(']') {
+        if !(lower.starts_with('[') && lower.ends_with(']')) {
+            return None;
+        }
+        let inner = &lower[1..lower.len() - 1];
+        return if inner == "::1" { Some("::1".to_string()) } else { None };
+    }
+    if lower == "::1" {
+        return Some("::1".to_string());
+    }
+    if lower.contains(':') || lower.contains('[') || lower.contains(']') {
+        return None;
+    }
+    if lower.starts_with('.') || lower.ends_with('.') || lower.contains("..") {
+        return None;
+    }
+    if !lower.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return None;
+    }
+    Some(lower)
+}
+
+#[cfg(feature = "boa_scripting")]
+fn is_valid_rfc9110_token(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= SECURITY_MAX_FETCH_SECRET_HEADER_NAME_BYTES
+        && name.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'!' | b'#'
+                        | b'$'
+                        | b'%'
+                        | b'&'
+                        | b'\''
+                        | b'*'
+                        | b'+'
+                        | b'-'
+                        | b'.'
+                        | b'^'
+                        | b'_'
+                        | b'`'
+                        | b'|'
+                        | b'~'
+                )
+        })
+}
+
+#[cfg(feature = "boa_scripting")]
+fn is_forbidden_secret_header_name(lower: &str) -> bool {
+    matches!(
+        lower,
+        "cookie"
+            | "host"
+            | "origin"
+            | "referer"
+            | "set-cookie"
+            | "set-cookie2"
+            | "connection"
+            | "content-length"
+            | "transfer-encoding"
+            | "keep-alive"
+            | "te"
+            | "trailer"
+            | "upgrade"
+            | "expect"
+    ) || lower.starts_with("proxy-")
+        || lower.starts_with("sec-")
+}
+
+#[cfg(feature = "boa_scripting")]
+fn read_bounded_js_string(
+    val: &JsValue,
+    max_bytes: usize,
+    context: &mut Context,
+) -> JsResult<Result<String, ()>> {
+    if let Some(s) = val.as_string() {
+        if s.len() > max_bytes {
+            return Ok(Err(()));
+        }
+        let out = s.to_std_string_escaped();
+        if out.len() > max_bytes {
+            return Ok(Err(()));
+        }
+        return Ok(Ok(out));
+    }
+    let js_s = val.to_string(context)?;
+    if js_s.len() > max_bytes {
+        return Ok(Err(()));
+    }
+    let out = js_s.to_std_string_escaped();
+    if out.len() > max_bytes {
+        return Ok(Err(()));
+    }
+    Ok(Ok(out))
+}
+
+#[cfg(feature = "boa_scripting")]
 pub(crate) fn build_plugin_call(
     plugin: &str,
     method: &str,
     callback_id: &str,
     params_obj: Option<&JsObject>,
     is_trusted: bool,
+    is_mcp_guest: bool,
     context: &mut Context,
 ) -> JsResult<Option<(PluginCall, u64)>> {
     let mut call = PluginCall::new();
@@ -616,6 +743,188 @@ pub(crate) fn build_plugin_call(
             req.set_max_bytes(max_bytes);
             req.set_request_id(request_id);
             req.set_cache_mode(cache_mode);
+            let secret_headers_val = {
+                let from_opt = match options_obj.as_ref() {
+                    Some(opt) => {
+                        let v = opt.get(JsString::from("secretHeaders"), context)?;
+                        if v.is_null_or_undefined() { None } else { Some(v) }
+                    }
+                    None => None,
+                };
+                match from_opt {
+                    Some(v) => v,
+                    None => match params_obj {
+                        Some(p) => p.get(JsString::from("secretHeaders"), context)?,
+                        None => JsValue::undefined(),
+                    },
+                }
+            };
+            let mut secret_header_names_lower: Vec<String> = Vec::new();
+            if !secret_headers_val.is_null_or_undefined() {
+                let Some(arr) = secret_headers_val.as_object().filter(|o| o.is_array()) else {
+                    reject_blocked_callback(
+                        callback_id,
+                        "fetch: secretHeaders must be an array",
+                        context,
+                    );
+                    return Ok(None);
+                };
+                let len_f = arr
+                    .get(JsString::from("length"), context)?
+                    .to_number(context)
+                    .unwrap_or(0.0);
+                let len = if len_f.is_finite() && len_f > 0.0 { len_f as usize } else { 0 };
+                if len > 0 {
+                    if !is_trusted || is_mcp_guest {
+                        reject_blocked_callback(
+                            callback_id,
+                            "SecurityError: secretHeaders are only allowed on trusted routes",
+                            context,
+                        );
+                        return Ok(None);
+                    }
+                    if len > SECURITY_MAX_FETCH_SECRET_HEADERS {
+                        reject_blocked_callback(
+                            callback_id,
+                            &format!(
+                                "fetch: secretHeaders exceeds maximum of \
+                                 {SECURITY_MAX_FETCH_SECRET_HEADERS} entries"
+                            ),
+                            context,
+                        );
+                        return Ok(None);
+                    }
+                    for i in 0..len {
+                        let item = arr.get(i, context)?;
+                        let Some(item_obj) = item.as_object() else {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: each secretHeaders entry must be an object",
+                                context,
+                            );
+                            return Ok(None);
+                        };
+                        let hn_val = item_obj.get(JsString::from("headerName"), context)?;
+                        let Some(hn_str) = hn_val.as_string() else {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: secretHeaders entry headerName must be a string",
+                                context,
+                            );
+                            return Ok(None);
+                        };
+                        let Ok(header_name) = read_bounded_js_string(
+                            &JsValue::from(hn_str.clone()),
+                            SECURITY_MAX_FETCH_SECRET_HEADER_NAME_BYTES,
+                            context,
+                        )? else {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: secretHeaders headerName is too long",
+                                context,
+                            );
+                            return Ok(None);
+                        };
+                        if !is_valid_rfc9110_token(&header_name) {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: secretHeaders headerName is not a valid HTTP header token",
+                                context,
+                            );
+                            return Ok(None);
+                        }
+                        let lower = header_name.to_ascii_lowercase();
+                        if is_forbidden_secret_header_name(&lower) {
+                            reject_blocked_callback(
+                                callback_id,
+                                &format!(
+                                    "SecurityError: header '{header_name}' may not be set via \
+                                     secretHeaders"
+                                ),
+                                context,
+                            );
+                            return Ok(None);
+                        }
+                        if secret_header_names_lower.iter().any(|existing| existing == &lower) {
+                            reject_blocked_callback(
+                                callback_id,
+                                &format!("fetch: duplicate secretHeaders entry '{header_name}'"),
+                                context,
+                            );
+                            return Ok(None);
+                        }
+                        let sk_val = item_obj.get(JsString::from("secretKey"), context)?;
+                        let Some(sk_str) = sk_val.as_string() else {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: secretHeaders entry secretKey must be a string",
+                                context,
+                            );
+                            return Ok(None);
+                        };
+                        let Ok(secret_key) = read_bounded_js_string(
+                            &JsValue::from(sk_str.clone()),
+                            SECURITY_MAX_SECURE_STORAGE_KEY_BYTES,
+                            context,
+                        )? else {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: secretHeaders secretKey is invalid",
+                                context,
+                            );
+                            return Ok(None);
+                        };
+                        if !is_valid_secure_storage_key(&secret_key) {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: secretHeaders secretKey is invalid",
+                                context,
+                            );
+                            return Ok(None);
+                        }
+                        let pfx_val = item_obj.get(JsString::from("prefix"), context)?;
+                        let prefix = if pfx_val.is_null_or_undefined() {
+                            String::new()
+                        } else if let Some(pfx_str) = pfx_val.as_string() {
+                            let Ok(p) = read_bounded_js_string(
+                                &JsValue::from(pfx_str.clone()),
+                                SECURITY_MAX_FETCH_SECRET_HEADER_PREFIX_BYTES,
+                                context,
+                            )? else {
+                                reject_blocked_callback(
+                                    callback_id,
+                                    "fetch: secretHeaders prefix exceeds maximum length",
+                                    context,
+                                );
+                                return Ok(None);
+                            };
+                            if contains_header_control(&p) {
+                                reject_blocked_callback(
+                                    callback_id,
+                                    "fetch: secretHeaders prefix contains invalid control characters",
+                                    context,
+                                );
+                                return Ok(None);
+                            }
+                            p
+                        } else {
+                            reject_blocked_callback(
+                                callback_id,
+                                "fetch: secretHeaders prefix must be a string",
+                                context,
+                            );
+                            return Ok(None);
+                        };
+                        extra_bytes += header_name.len() + secret_key.len() + prefix.len();
+                        let mut sh = crate::layout_proto::SecretHeaderRef::new();
+                        sh.set_header_name(header_name);
+                        sh.set_secret_key(secret_key);
+                        sh.set_prefix(prefix);
+                        req.secret_headers_mut().push(sh);
+                        secret_header_names_lower.push(lower);
+                    }
+                }
+            }
             let headers_val = match options_obj {
                 Some(opt) => Some(opt.get(JsString::from("headers"), context)?),
                 None => match params_obj {
@@ -626,6 +935,10 @@ pub(crate) fn build_plugin_call(
             if let Some(hdr_obj) = headers_val.as_ref().and_then(|v| v.as_object()) {
                 for key in hdr_obj.own_property_keys(context)? {
                     let k_str = key.to_string();
+                    let k_lower = k_str.trim().to_ascii_lowercase();
+                    if secret_header_names_lower.iter().any(|sh| sh == &k_lower) {
+                        continue;
+                    }
                     let val = hdr_obj.get(key, context)?;
                     if !val.is_null_or_undefined() {
                         let v_str = val.to_string(context)?.to_std_string_escaped();
@@ -949,6 +1262,216 @@ pub(crate) fn build_plugin_call(
             req.set_function_id(function_id);
             req.set_args_json(args_json);
             call.set_host_invoke(req);
+        }
+        ("secureStorage", "set") => {
+            if !is_trusted || is_mcp_guest {
+                reject_blocked_callback(
+                    callback_id,
+                    "SecurityError: Aether.secureStorage is only available on trusted routes",
+                    context,
+                );
+                return Ok(None);
+            }
+            let key_val = params_obj
+                .map(|p| p.get(JsString::from("key"), context))
+                .transpose()?
+                .unwrap_or_else(JsValue::undefined);
+            let Some(key_js) = key_val.as_string() else {
+                reject_blocked_callback(
+                    callback_id,
+                    "Aether.secureStorage.set: key must be a string",
+                    context,
+                );
+                return Ok(None);
+            };
+            let Ok(key) = read_bounded_js_string(
+                &JsValue::from(key_js.clone()),
+                SECURITY_MAX_SECURE_STORAGE_KEY_BYTES,
+                context,
+            )? else {
+                reject_blocked_callback(
+                    callback_id,
+                    "Aether.secureStorage.set: key is invalid",
+                    context,
+                );
+                return Ok(None);
+            };
+            if !is_valid_secure_storage_key(&key) {
+                reject_blocked_callback(
+                    callback_id,
+                    "Aether.secureStorage.set: key must match ^[A-Za-z0-9._-]{1,64}$",
+                    context,
+                );
+                return Ok(None);
+            }
+            let val_js_v = params_obj
+                .map(|p| p.get(JsString::from("value"), context))
+                .transpose()?
+                .unwrap_or_else(JsValue::undefined);
+            let Some(val_js) = val_js_v.as_string() else {
+                reject_blocked_callback(
+                    callback_id,
+                    "Aether.secureStorage.set: value must be a non-empty string",
+                    context,
+                );
+                return Ok(None);
+            };
+            let Ok(value) = read_bounded_js_string(
+                &JsValue::from(val_js.clone()),
+                SECURITY_MAX_SECURE_STORAGE_VALUE_BYTES,
+                context,
+            )? else {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!(
+                        "Aether.secureStorage.set: value exceeds maximum size of \
+                         {SECURITY_MAX_SECURE_STORAGE_VALUE_BYTES} bytes"
+                    ),
+                    context,
+                );
+                return Ok(None);
+            };
+            if value.is_empty() {
+                reject_blocked_callback(
+                    callback_id,
+                    "Aether.secureStorage.set: value must be non-empty",
+                    context,
+                );
+                return Ok(None);
+            }
+            if contains_header_control(&value) {
+                reject_blocked_callback(
+                    callback_id,
+                    "Aether.secureStorage.set: value must not contain CR, LF, or NUL",
+                    context,
+                );
+                return Ok(None);
+            }
+            let hosts_val = params_obj
+                .map(|p| p.get(JsString::from("allowedHosts"), context))
+                .transpose()?
+                .unwrap_or_else(JsValue::undefined);
+            let Some(hosts_arr) = hosts_val.as_object().filter(|o| o.is_array()) else {
+                reject_blocked_callback(
+                    callback_id,
+                    "Aether.secureStorage.set: options.allowedHosts must be a non-empty array",
+                    context,
+                );
+                return Ok(None);
+            };
+            let hlen_f = hosts_arr
+                .get(JsString::from("length"), context)?
+                .to_number(context)
+                .unwrap_or(0.0);
+            let hlen = if hlen_f.is_finite() && hlen_f > 0.0 { hlen_f as usize } else { 0 };
+            if hlen == 0 || hlen > SECURITY_MAX_SECURE_STORAGE_ALLOWED_HOSTS {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!(
+                        "Aether.secureStorage.set: allowedHosts must contain 1 to \
+                         {SECURITY_MAX_SECURE_STORAGE_ALLOWED_HOSTS} exact hostnames"
+                    ),
+                    context,
+                );
+                return Ok(None);
+            }
+            let mut normalized_hosts: Vec<String> = Vec::with_capacity(hlen);
+            for i in 0..hlen {
+                let item = hosts_arr.get(i, context)?;
+                let Some(hs) = item.as_string() else {
+                    reject_blocked_callback(
+                        callback_id,
+                        "Aether.secureStorage.set: allowedHosts entries must be strings",
+                        context,
+                    );
+                    return Ok(None);
+                };
+                let Ok(raw_host) = read_bounded_js_string(
+                    &JsValue::from(hs.clone()),
+                    SECURITY_MAX_SECURE_STORAGE_HOST_BYTES,
+                    context,
+                )? else {
+                    reject_blocked_callback(
+                        callback_id,
+                        "Aether.secureStorage.set: allowedHosts entry is too long",
+                        context,
+                    );
+                    return Ok(None);
+                };
+                let Some(norm) = normalize_allowed_host(&raw_host) else {
+                    reject_blocked_callback(
+                        callback_id,
+                        "Aether.secureStorage.set: allowedHosts entry must be an exact hostname \
+                         without wildcards, schemes, paths, or ports",
+                        context,
+                    );
+                    return Ok(None);
+                };
+                if !normalized_hosts.iter().any(|h| h == &norm) {
+                    extra_bytes += norm.len();
+                    normalized_hosts.push(norm);
+                }
+            }
+            extra_bytes += key.len() + value.len();
+            let mut req = crate::layout_proto::SecureStorageSetRequest::new();
+            req.set_key(key);
+            req.set_value(value);
+            for h in normalized_hosts {
+                req.allowed_hosts_mut().push(h);
+            }
+            call.set_secure_storage_set(req);
+        }
+        ("secureStorage", "has") | ("secureStorage", "remove") => {
+            if !is_trusted || is_mcp_guest {
+                reject_blocked_callback(
+                    callback_id,
+                    "SecurityError: Aether.secureStorage is only available on trusted routes",
+                    context,
+                );
+                return Ok(None);
+            }
+            let key_val = params_obj
+                .map(|p| p.get(JsString::from("key"), context))
+                .transpose()?
+                .unwrap_or_else(JsValue::undefined);
+            let Some(key_js) = key_val.as_string() else {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!("Aether.secureStorage.{method}: key must be a string"),
+                    context,
+                );
+                return Ok(None);
+            };
+            let Ok(key) = read_bounded_js_string(
+                &JsValue::from(key_js.clone()),
+                SECURITY_MAX_SECURE_STORAGE_KEY_BYTES,
+                context,
+            )? else {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!("Aether.secureStorage.{method}: key is invalid"),
+                    context,
+                );
+                return Ok(None);
+            };
+            if !is_valid_secure_storage_key(&key) {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!("Aether.secureStorage.{method}: key must match ^[A-Za-z0-9._-]{{1,64}}$"),
+                    context,
+                );
+                return Ok(None);
+            }
+            extra_bytes += key.len();
+            if method == "has" {
+                let mut req = crate::layout_proto::SecureStorageHasRequest::new();
+                req.set_key(key);
+                call.set_secure_storage_has(req);
+            } else {
+                let mut req = crate::layout_proto::SecureStorageRemoveRequest::new();
+                req.set_key(key);
+                call.set_secure_storage_remove(req);
+            }
         }
         _ => {
             aether_debug!("unknown plugin call {}.{} dropped", plugin, method);
@@ -1443,19 +1966,76 @@ pub(crate) fn native_enqueue_plugin(
         );
         return Ok(JsValue::undefined());
     }
+    if callback_id.starts_with("sec_") && plugin != "secureStorage" {
+        reject_blocked_callback(
+            &callback_id,
+            "SecurityError: callbackId may not use reserved 'sec_' prefix",
+            context,
+        );
+        return Ok(JsValue::undefined());
+    }
     let params_obj = args.get(3).and_then(|v| v.as_object());
     let fetch_url = if plugin == "http" && method == "fetch" {
         Some(obj_string(params_obj.as_ref(), "url", context)?.unwrap_or_default())
     } else {
         None
     };
+    let fetch_has_secret_headers = if plugin == "http" && method == "fetch" {
+        let opt_val = params_obj
+            .as_ref()
+            .map(|p| p.get(JsString::from("options"), context))
+            .transpose()?
+            .and_then(|v| v.as_object())
+            .map(|o| o.get(JsString::from("secretHeaders"), context))
+            .transpose()?;
+        let direct_val = params_obj
+            .as_ref()
+            .map(|p| p.get(JsString::from("secretHeaders"), context))
+            .transpose()?;
+        let sh = opt_val
+            .filter(|v| !v.is_null_or_undefined())
+            .or(direct_val)
+            .unwrap_or_else(JsValue::undefined);
+        !sh.is_null_or_undefined()
+            && !sh.as_object().is_some_and(|o| {
+                o.is_array()
+                    && o.get(JsString::from("length"), context)
+                        .ok()
+                        .and_then(|l| l.to_number(context).ok())
+                        .is_some_and(|n| n == 0.0)
+            })
+    } else {
+        false
+    };
 
     let is_host_invoke = plugin == "host" && method == "invoke";
+    let is_secure_storage = plugin == "secureStorage";
     let mut blocked_reason: Option<&'static str> = None;
     let mut is_trusted = false;
+    let mut is_mcp_guest = false;
     let allowed = CURRENT_STATE.with(|cell| {
         if let Some(ref state) = *cell.borrow() {
             is_trusted = state.is_trusted;
+            is_mcp_guest = state.state_store.is_mcp_app_guest();
+            if is_secure_storage {
+                if !is_trusted || is_mcp_guest {
+                    blocked_reason = Some(
+                        "SecurityError: Aether.secureStorage is only available on trusted routes",
+                    );
+                    return false;
+                }
+                if state.plugin_calls.len() >= SECURITY_MAX_PLUGIN_CALLS_PER_BATCH {
+                    blocked_reason =
+                        Some("Aether.secureStorage: plugin call batch limit exceeded");
+                    return false;
+                }
+                return true;
+            }
+            if fetch_has_secret_headers && (!is_trusted || is_mcp_guest) {
+                blocked_reason =
+                    Some("SecurityError: secretHeaders are only allowed on trusted routes");
+                return false;
+            }
             if is_host_invoke {
                 if state.state_store.is_mcp_app_guest() {
                     blocked_reason =
@@ -1498,6 +2078,8 @@ pub(crate) fn native_enqueue_plugin(
         } else {
             if is_host_invoke {
                 blocked_reason = Some("Aether.host: no active script state");
+            } else if is_secure_storage {
+                blocked_reason = Some("Aether.secureStorage: no active script state");
             }
             false
         }
@@ -1509,9 +2091,15 @@ pub(crate) fn native_enqueue_plugin(
         return Ok(JsValue::undefined());
     }
 
-    if let Some((call, cost)) =
-        build_plugin_call(&plugin, &method, &callback_id, params_obj.as_ref(), is_trusted, context)?
-    {
+    if let Some((call, cost)) = build_plugin_call(
+        &plugin,
+        &method,
+        &callback_id,
+        params_obj.as_ref(),
+        is_trusted,
+        is_mcp_guest,
+        context,
+    )? {
         check_script_budget("native_enqueue_plugin", cost)?;
         let pushed = CURRENT_STATE.with(|cell| {
             if let Some(ref mut state) = *cell.borrow_mut() {

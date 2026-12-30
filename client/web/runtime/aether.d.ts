@@ -1437,6 +1437,31 @@ declare module 'aether' {
     readText(): Promise<string>;
   }
 
+  export interface SecretHeaderRef {
+    /** Valid non-empty RFC 9110 header token (e.g. `"Authorization"`, `"x-api-key"`). */
+    headerName: string;
+    /** Key stored in `Aether.secureStorage` (`^[A-Za-z0-9._-]{1,64}$`). */
+    secretKey: string;
+    /** Optional prefix prepended to the secret value (e.g. `"Bearer "`). */
+    prefix?: string;
+  }
+
+  export interface SecureStorageSetOptions {
+    /** Non-empty list (<= 32) of exact hostnames allowed to receive this secret (no wildcards). */
+    allowedHosts: string[];
+  }
+
+  /**
+   * Write-only host-backed secret store (`set`, `has`, `remove` — deliberately no
+   * `get()` returning plaintext to scripts). Trusted, non-MCP-guest routes only.
+   * On Web, enable `"web": { "plugins": { "secure_storage": true } }`.
+   */
+  export interface SecureStorageAPI {
+    set(key: string, value: string, options: SecureStorageSetOptions): Promise<void>;
+    has(key: string): Promise<boolean>;
+    remove(key: string): Promise<void>;
+  }
+
   export interface ShareFile {
     filename: string;
     mimeType?: string;
@@ -2010,6 +2035,12 @@ declare module 'aether' {
      * everywhere. Trusted routes only, unless the function allows untrusted.
      */
     host: HostAPI;
+    /**
+     * Write-only secret store for host-injected `fetch(..., { secretHeaders })`.
+     * Trusted, non-MCP-guest routes only. On Web, requires `"secure_storage": true`
+     * under `web.plugins`.
+     */
+    secureStorage?: SecureStorageAPI;
     /** Credential-provider auth commands (`STATE_SEMANTICS.md` §22). */
     auth: AuthAPI;
     /** Push notification commands (`STATE_SEMANTICS.md` §25). */
@@ -2268,6 +2299,7 @@ declare module 'aether' {
   export const overlays: OverlaysAPI;
   export const haptics: HapticsAPI;
   export const clipboard: ClipboardAPI;
+  export const secureStorage: SecureStorageAPI;
   export const share: ShareAPI;
   export const dialog: DialogAPI;
   export const sys: SysInfo;
@@ -2411,6 +2443,7 @@ declare module 'aether' {
     router: typeof router;
     haptics: typeof haptics;
     clipboard: typeof clipboard;
+    secureStorage: typeof secureStorage;
     share: typeof share;
     dialog: typeof dialog;
     camera: typeof camera;

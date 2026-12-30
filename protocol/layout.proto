@@ -3651,6 +3651,15 @@ message TimerClearRequest {
   string timer_id = 1;
 }
 
+message SecretHeaderRef {
+  // Valid non-empty RFC 9110 header token (e.g. "Authorization", "x-api-key").
+  string header_name = 1;
+  // Key stored in Aether.secureStorage (`^[A-Za-z0-9._-]{1,64}$`).
+  string secret_key = 2;
+  // Optional prefix prepended to the secret value (e.g. "Bearer "; <= 128 bytes, no CR/LF/NUL).
+  string prefix = 3;
+}
+
 message HttpFetchRequest {
   string url = 1;
   string method = 2;
@@ -3664,6 +3673,8 @@ message HttpFetchRequest {
   string request_id = 7;
   // Optional cache mode: "" | "default" | "no-store" | "no-cache".
   string cache_mode = 8;
+  // Host-injected secret headers (trusted, non-MCP-guest routes only; <= 16 entries).
+  repeated SecretHeaderRef secret_headers = 9;
 }
 
 message HttpAbortRequest {
@@ -3691,6 +3702,20 @@ message SseUnsubscribeRequest {
 message HostInvokeRequest {
   string function_id = 1;
   string args_json = 2;
+}
+
+message SecureStorageSetRequest {
+  string key = 1;
+  string value = 2;
+  repeated string allowed_hosts = 3;
+}
+
+message SecureStorageHasRequest {
+  string key = 1;
+}
+
+message SecureStorageRemoveRequest {
+  string key = 1;
 }
 
 message NodeMethodRequest {
@@ -3737,6 +3762,9 @@ message PluginCall {
     RouterUpdateLocationRequest router_update_location = 34;
     RouterLocationSubscribeRequest router_location_subscribe = 35;
     RouterLocationUnsubscribeRequest router_location_unsubscribe = 36;
+    SecureStorageSetRequest secure_storage_set = 37;
+    SecureStorageHasRequest secure_storage_has = 38;
+    SecureStorageRemoveRequest secure_storage_remove = 39;
   }
 }
 

@@ -1544,6 +1544,19 @@ final class ClientShellNavigationCommand {
   final int transition;
 }
 
+/// One `HttpFetchRequest.secret_headers` entry decoded from `cursor_codec`.
+final class ClientSecretHeaderRef {
+  const ClientSecretHeaderRef({
+    required this.headerName,
+    required this.secretKey,
+    required this.prefix,
+  });
+
+  final String headerName;
+  final String secretKey;
+  final String prefix;
+}
+
 /// Decoded `PluginCall` from `cursor_codec::write_plugin_call`.
 final class ClientPluginCall {
   const ClientPluginCall({
@@ -1563,6 +1576,7 @@ final class ClientPluginCall {
     this.httpMaxBytes,
     this.httpRequestId,
     this.httpCacheMode,
+    this.httpSecretHeaders,
     this.clipboard,
     this.dialog,
     this.haptic,
@@ -1587,6 +1601,9 @@ final class ClientPluginCall {
     this.locationTitle,
     this.locationReplace,
     this.locationSubscriptionId,
+    this.secureStorageKey,
+    this.secureStorageValue,
+    this.secureStorageAllowedHosts,
   });
 
   factory ClientPluginCall.read(UpbBinaryCursor c) {
@@ -1649,6 +1666,17 @@ final class ClientPluginCall {
         final maxBytes = c.readInt32();
         final requestId = c.readString();
         final cacheMode = c.readString();
+        final secretCount = c.readInt32();
+        final secretHeaders = <ClientSecretHeaderRef>[];
+        for (var i = 0; i < secretCount; i++) {
+          secretHeaders.add(
+            ClientSecretHeaderRef(
+              headerName: c.readString(),
+              secretKey: c.readString(),
+              prefix: c.readString(),
+            ),
+          );
+        }
         return ClientPluginCall(
           callbackId: callbackId,
           requestTag: tag,
@@ -1660,6 +1688,9 @@ final class ClientPluginCall {
           httpMaxBytes: maxBytes,
           httpRequestId: requestId,
           httpCacheMode: cacheMode,
+          httpSecretHeaders: secretHeaders.isEmpty
+              ? null
+              : List<ClientSecretHeaderRef>.unmodifiable(secretHeaders),
         );
       case 13:
         return ClientPluginCall(
@@ -1768,6 +1799,28 @@ final class ClientPluginCall {
           requestTag: tag,
           locationSubscriptionId: c.readString(),
         );
+      case 29:
+        final key = c.readString();
+        final value = c.readString();
+        final hostCount = c.readInt32();
+        final hosts = <String>[];
+        for (var i = 0; i < hostCount; i++) {
+          hosts.add(c.readString());
+        }
+        return ClientPluginCall(
+          callbackId: callbackId,
+          requestTag: tag,
+          secureStorageKey: key,
+          secureStorageValue: value,
+          secureStorageAllowedHosts: List<String>.unmodifiable(hosts),
+        );
+      case 30:
+      case 31:
+        return ClientPluginCall(
+          callbackId: callbackId,
+          requestTag: tag,
+          secureStorageKey: c.readString(),
+        );
       default:
         return ClientPluginCall(callbackId: callbackId, requestTag: tag);
     }
@@ -1789,6 +1842,7 @@ final class ClientPluginCall {
   final int? httpMaxBytes;
   final String? httpRequestId;
   final String? httpCacheMode;
+  final List<ClientSecretHeaderRef>? httpSecretHeaders;
   final ClipboardCommandPayload? clipboard;
   final DialogCommandPayload? dialog;
   final HapticCommandPayload? haptic;
@@ -1813,6 +1867,9 @@ final class ClientPluginCall {
   final String? locationTitle;
   final bool? locationReplace;
   final String? locationSubscriptionId;
+  final String? secureStorageKey;
+  final String? secureStorageValue;
+  final List<String>? secureStorageAllowedHosts;
 }
 
 /// Decoded `ScriptExecutionResponse` from `c_aether_aot_evaluate_script_sandboxed`

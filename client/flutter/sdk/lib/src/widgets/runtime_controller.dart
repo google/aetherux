@@ -102,6 +102,8 @@ final class RuntimeController extends ChangeNotifier {
     TransportDelegate? transportDelegate,
     UntrustedNavigationHandler? untrustedNavigationHandler,
     FilePickerAdapter? filePickerAdapter,
+    SecureStorageAdapter? secureStorageAdapter,
+    String? secureStorageNamespace,
     this.mediaPlayerAdapter,
     this.cameraViewAdapter,
     this.webViewAdapter,
@@ -110,6 +112,8 @@ final class RuntimeController extends ChangeNotifier {
     this.isMcpAppGuest = false,
     String guestNamespace = '',
   }) : _filePickerAdapter = filePickerAdapter,
+       _secureStorageAdapter = secureStorageAdapter,
+       _secureStorageNamespace = secureStorageNamespace,
        _ownsStateStore = stateStore == null,
        stateStore = stateStore ?? StateStore(isTrusted: isTrustedRoute),
        nativeViewRegistry = nativeViewRegistry ?? NativeViewRegistry() {
@@ -194,6 +198,10 @@ final class RuntimeController extends ChangeNotifier {
     this.stateStore.addKeyListener(_onStateKeyChanged);
     actionDispatcher.formDataCollector = collectFormData;
     actionDispatcher.filePickerAdapter = _filePickerAdapter;
+    actionDispatcher.secureStorageAdapter = isMcpAppGuest
+        ? null
+        : _secureStorageAdapter;
+    actionDispatcher.secureStorageNamespace = _secureStorageNamespace;
   }
 
   /// Whether this controller hosts a mounted native `.pb` `<McpApp>` guest
@@ -420,6 +428,27 @@ final class RuntimeController extends ChangeNotifier {
   set filePickerAdapter(FilePickerAdapter? adapter) {
     _filePickerAdapter = adapter;
     actionDispatcher.filePickerAdapter = adapter;
+  }
+
+  SecureStorageAdapter? _secureStorageAdapter;
+
+  /// Optional host adapter backing `Aether.secureStorage` on trusted routes.
+  SecureStorageAdapter? get secureStorageAdapter => _secureStorageAdapter;
+
+  set secureStorageAdapter(SecureStorageAdapter? adapter) {
+    _secureStorageAdapter = adapter;
+    actionDispatcher.secureStorageAdapter = isMcpAppGuest ? null : adapter;
+  }
+
+  String? _secureStorageNamespace;
+
+  /// Optional isolation namespace (e.g. `sessionOrigin`) for
+  /// `Aether.secureStorage`.
+  String? get secureStorageNamespace => _secureStorageNamespace;
+
+  set secureStorageNamespace(String? namespace) {
+    _secureStorageNamespace = namespace;
+    actionDispatcher.secureStorageNamespace = namespace;
   }
 
   /// Optional host adapter for `<video>` / `<audio>` native playback.
@@ -1182,6 +1211,10 @@ final class RuntimeController extends ChangeNotifier {
     sub._lastViewportHeight = _lastViewportHeight;
     sub._lastFontScale = _lastFontScale;
     sub.filePickerAdapter = filePickerAdapter;
+    if (!sub.isMcpAppGuest) {
+      sub.secureStorageAdapter = secureStorageAdapter;
+      sub.secureStorageNamespace = secureStorageNamespace;
+    }
     sub.mediaPlayerAdapter = mediaPlayerAdapter;
     sub.cameraViewAdapter = cameraViewAdapter;
     sub.webViewAdapter = webViewAdapter;

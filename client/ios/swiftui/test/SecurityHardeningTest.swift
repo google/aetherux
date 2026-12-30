@@ -731,6 +731,121 @@ class SecurityHardeningTests: XCTestCase {
       asked.entries,
       ["http://192.168.1.20:8080 camera", "http://192.168.1.20:8080 location"])
   }
+
+  func testSecureStorageAndSecretHeadersRedirectGuard() throws {
+    let prevBackend = SecureStorageRegistry.shared.backend
+    let backend = InMemorySecureStorageBackend()
+    SecureStorageRegistry.shared.backend = backend
+    defer { SecureStorageRegistry.shared.backend = prevBackend }
+
+    let store = StateStore()
+    store.setRouteTrusted(trusted: true)
+    let engine = AotEngine(stateStore: store, layoutCache: nil)
+    let trust = RouteTrust(isTrusted: true, currentRoute: "/settings")
+    RouteTrustRegistry.shared.register(trust, for: store)
+    defer { RouteTrustRegistry.shared.unregister(store) }
+
+    func waitUntil(_ label: String, _ predicate: () -> Bool) {
+      let deadline = Date().addingTimeInterval(5.0)
+      while !predicate() && Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.005)
+      }
+      XCTAssertTrue(predicate(), "Timed out waiting for \(label)")
+    }
+
+    let secret = "sk-ios-secret-888"
+    let setData = engine.evaluateScriptSandboxedInRowScope(
+      script: """
+        Aether.secureStorage.set('api', '\(secret)', { allowedHosts: ['api.example.com', 'api2.example.com'] })
+          .then(function() { return Aether.secureStorage.has('api'); })
+          .then(function(h) { Aether.write('h1', String(h)); });
+        """,
+      namespaceId: "sec-ios", isTrusted: true, allowedRpc: [], rowScope: Data())
+    let setResp = try ClientScriptExecutionResponse(serializedBytes: setData)
+    let ctx = PluginCallContext(engine: engine, trust: trust, stateStore: store, namespace: "sec-ios")
+    for call in setResp.pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: ctx)
+    }
+    waitUntil("secureStorage set+has") { store.getState(key: "h1") == "true" }
+
+    // sessionOrigin isolation.
+    let otherTrust = RouteTrust(
+      isTrusted: true, currentRoute: "/settings", sessionOrigin: "https://other.dev")
+    let otherCtx = PluginCallContext(
+      engine: engine, trust: otherTrust, stateStore: store, namespace: "sec-ios")
+    let isoData = engine.evaluateScriptSandboxedInRowScope(
+      script: "Aether.secureStorage.has('api').then(function(h) { Aether.write('ho', String(h)); });",
+      namespaceId: "sec-ios", isTrusted: true, allowedRpc: [], rowScope: Data())
+    let isoResp = try ClientScriptExecutionResponse(serializedBytes: isoData)
+    for call in isoResp.pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: otherCtx)
+    }
+    waitUntil("secureStorage isolation") { store.getState(key: "ho") == "false" }
+
+    // Wrong host rejected with SecurityError without leaking secret.
+    let badData = engine.evaluateScriptSandboxedInRowScope(
+      script: """
+        fetch('https://evil.example.com/v1', {
+          secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
+        }).catch(function(e) { Aether.write('bad', e.name + ':' + e.message); });
+        """,
+      namespaceId: "sec-ios", isTrusted: true, allowedRpc: [], rowScope: Data())
+    let badResp = try ClientScriptExecutionResponse(serializedBytes: badData)
+    for call in badResp.pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: ctx)
+    }
+    waitUntil("wrong host rejection") { store.getState(key: "bad") != nil }
+    let badMsg = store.getState(key: "bad") ?? ""
+    XCTAssertTrue(badMsg.hasPrefix("SecurityError:"), "unexpected: \(badMsg)")
+    XCTAssertFalse(badMsg.contains(secret))
+
+    // Drive ScriptFetchRedirectGuard directly (no URLProtocol wasRedirectedTo).
+    let session = scriptFetchSession
+    let origin = URL(string: "https://api.example.com/v1")!
+    let task = session.dataTask(with: origin)
+    let resp302 = HTTPURLResponse(
+      url: origin, statusCode: 302, httpVersion: nil, headerFields: nil)!
+    let guardObj = ScriptFetchRedirectGuard(
+      policy: ScriptFetchPolicy(trust: trust, initialScheme: "https"),
+      secretHeaderAllowedHosts: ["authorization": ["api.example.com", "api2.example.com"]],
+      allowLoopbackForSecrets: false)
+
+    var okReq = URLRequest(url: URL(string: "https://api2.example.com/v2")!)
+    okReq.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+    var forwardedOk: URLRequest?
+    guardObj.urlSession(
+      session, task: task, willPerformHTTPRedirection: resp302, newRequest: okReq
+    ) { forwardedOk = $0 }
+    XCTAssertEqual(forwardedOk?.value(forHTTPHeaderField: "Authorization"), "Bearer \(secret)")
+
+    var evilReq = URLRequest(url: URL(string: "https://evil.example.com/v2")!)
+    evilReq.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+    var forwardedEvil: URLRequest?
+    guardObj.urlSession(
+      session, task: task, willPerformHTTPRedirection: resp302, newRequest: evilReq
+    ) { forwardedEvil = $0 }
+    XCTAssertNotNil(forwardedEvil)
+    XCTAssertNil(forwardedEvil?.value(forHTTPHeaderField: "Authorization"))
+
+    // Validation & normalization parity.
+    XCTAssertEqual(SecureStorageRegistry.normalizeHost("[::1]"), "::1")
+    XCTAssertEqual(SecureStorageRegistry.normalizeHost("API.Example.COM"), "api.example.com")
+    XCTAssertNil(SecureStorageRegistry.normalizeHost("*.example.com"))
+    XCTAssertNil(SecureStorageRegistry.normalizeHost("api.example.com:443"))
+    XCTAssertTrue(SecureStorageRegistry.isForbiddenSecretHeader("cookie"))
+    XCTAssertTrue(SecureStorageRegistry.isForbiddenSecretHeader("proxy-authorization"))
+    XCTAssertFalse(SecureStorageRegistry.isForbiddenSecretHeader("authorization"))
+
+    // Remove -> has(false).
+    let rmData = engine.evaluateScriptSandboxedInRowScope(
+      script: "Aether.secureStorage.remove('api').then(function() { return Aether.secureStorage.has('api'); }).then(function(h) { Aether.write('h2', String(h)); });",
+      namespaceId: "sec-ios", isTrusted: true, allowedRpc: [], rowScope: Data())
+    let rmResp = try ClientScriptExecutionResponse(serializedBytes: rmData)
+    for call in rmResp.pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: ctx)
+    }
+    waitUntil("secureStorage remove") { store.getState(key: "h2") == "false" }
+  }
 }
 
 /// What a test consent handler was asked, in order.

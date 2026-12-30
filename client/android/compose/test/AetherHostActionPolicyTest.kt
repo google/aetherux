@@ -2491,4 +2491,160 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       store.close()
     }
   }
+
+  @Test
+  fun secureStorageAndSecretHeadersEnforceTrustHostAndRedirectStripping() {
+    val store = StateStore().apply { setRouteTrusted(true) }
+    val engine = AotEngine(store)
+    val vp = trustedViewportState().apply {
+      isTrusted = true
+      currentRoute = "/settings"
+    }
+    val prevBackend = com.google.aetherux.render.SecureStorageRegistry.backend
+    val prevFactory = urlConnectionFactory
+    val backend = com.google.aetherux.render.InMemorySecureStorageBackend()
+    com.google.aetherux.render.SecureStorageRegistry.backend = backend
+    val seenHeaders = java.util.Collections.synchronizedList(ArrayList<Pair<String, Map<String, String>>>())
+    urlConnectionFactory = { url ->
+      object : java.net.HttpURLConnection(url) {
+        private val reqHeaders = LinkedHashMap<String, String>()
+        override fun setRequestProperty(key: String?, value: String?) {
+          if (key != null && value != null) reqHeaders[key.lowercase()] = value
+        }
+        override fun connect() {}
+        override fun disconnect() {}
+        override fun usingProxy(): Boolean = false
+        override fun getResponseCode(): Int {
+          seenHeaders.add(url.toString() to LinkedHashMap(reqHeaders))
+          return if (url.path == "/redir-evil" || url.path == "/redir-ok") 302 else 200
+        }
+        override fun getHeaderField(name: String?): String? =
+          if (name.equals("Location", ignoreCase = true)) {
+            when (url.path) {
+              "/redir-evil" -> "https://evil.example.com/steal"
+              "/redir-ok" -> "https://api2.example.com/ok"
+              else -> null
+            }
+          } else {
+            null
+          }
+        override fun getHeaderFields(): Map<String, List<String>> = emptyMap()
+        override fun getContentLengthLong(): Long = 2L
+        override fun getInputStream(): java.io.InputStream = "ok".byteInputStream()
+      }
+    }
+    val bgJob = kotlinx.coroutines.SupervisorJob()
+    val bgScope = kotlinx.coroutines.CoroutineScope(bgJob + kotlinx.coroutines.Dispatchers.Default)
+    fun awaitKey(key: String, timeoutMs: Long = 3000L): String? {
+      val deadline = System.currentTimeMillis() + timeoutMs
+      while (System.currentTimeMillis() < deadline && store.getState(key) == null) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(10)
+      }
+      return store.getState(key)
+    }
+    val secret = "sk-android-secret-777"
+    try {
+      // 1. set -> has(true) -> fetch injects Authorization + strips colliding script header.
+      val setResp = engine.evaluateScript(
+        """
+        Aether.secureStorage.set('api', '$secret', { allowedHosts: ['api.example.com', 'api2.example.com'] })
+          .then(() => Aether.secureStorage.has('api'))
+          .then((h) => { Aether.write('has1', String(h)); });
+        """.trimIndent(),
+        "sec-test",
+        true,
+        listOf(),
+      )
+      for (c in setResp.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(c, engine, vp, bgScope, stateStore = store)
+      }
+      assertThat(awaitKey("has1")).isEqualTo("true")
+
+      // 2. sessionOrigin isolation: different sessionOrigin cannot see host's secret.
+      vp.sessionOrigin = "https://other.dev"
+      val isoResp = engine.evaluateScript(
+        "Aether.secureStorage.has('api').then((h) => Aether.write('has_other', String(h)));",
+        "sec-test",
+        true,
+        listOf(),
+      )
+      for (c in isoResp.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(c, engine, vp, bgScope, stateStore = store)
+      }
+      assertThat(awaitKey("has_other")).isEqualTo("false")
+      vp.sessionOrigin = null
+
+      // 3. Direct fetch + redirect to disallowed host strips Authorization + redirect to allowlisted host keeps it.
+      val fResp = engine.evaluateScript(
+        """
+        fetch('https://api.example.com/v1', {
+          secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
+        }).then((r) => Aether.write('f1', String(r.status)));
+        fetch('https://api.example.com/redir-evil', {
+          secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
+        }).then((r) => Aether.write('f2', String(r.status)));
+        fetch('https://api.example.com/redir-ok', {
+          secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
+        }).then((r) => Aether.write('f3', String(r.status)));
+        fetch('https://wrong.example.com/v1', {
+          secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
+        }).catch((e) => Aether.write('f_bad', e.name + ':' + e.message));
+        """.trimIndent(),
+        "sec-test",
+        true,
+        listOf(),
+      )
+      for (c in fResp.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(c, engine, vp, bgScope, stateStore = store)
+      }
+      assertThat(awaitKey("f1")).isEqualTo("200")
+      assertThat(awaitKey("f2")).isEqualTo("200")
+      assertThat(awaitKey("f3")).isEqualTo("200")
+      val fBad = awaitKey("f_bad").orEmpty()
+      assertThat(fBad).startsWith("SecurityError:")
+      assertThat(fBad).doesNotContain(secret)
+
+      val byUrl = seenHeaders.toMap()
+      assertThat(byUrl["https://api.example.com/v1"]?.get("authorization")).isEqualTo("Bearer $secret")
+      assertThat(byUrl["https://evil.example.com/steal"]?.get("authorization")).isNull()
+      assertThat(byUrl["https://api2.example.com/ok"]?.get("authorization")).isEqualTo("Bearer $secret")
+
+      // 4. remove -> has(false).
+      val rmResp = engine.evaluateScript(
+        "Aether.secureStorage.remove('api').then(() => Aether.secureStorage.has('api')).then((h) => Aether.write('has2', String(h)));",
+        "sec-test",
+        true,
+        listOf(),
+      )
+      for (c in rmResp.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(c, engine, vp, bgScope, stateStore = store)
+      }
+      assertThat(awaitKey("has2")).isEqualTo("false")
+
+      // 5. Untrusted direct dispatch is rejected with SecurityError.
+      vp.isTrusted = false
+      val uSet = com.google.aetherux.render.ClientPluginCall(
+        callbackId = "sec_u1",
+        requestCase = com.google.aetherux.render.ClientPluginCall.RequestCase.SECURE_STORAGE_SET,
+        _secureStorageSet = com.google.aetherux.render.ClientSecureStorageSetRequest("k", "v", listOf("api.example.com")),
+      )
+      com.google.aetherux.render.dispatchNativePluginCall(uSet, engine, vp, bgScope, stateStore = store)
+      assertThat(backend.has(com.google.aetherux.render.SecureStorageRegistry.namespace(null, null), "k")).isFalse()
+
+      // 6. Entry JSON decoder sanity (zero org.json).
+      val decoded = com.google.aetherux.render.AndroidKeystoreSecureStorageBackend.decodeEntry(
+        """{"v":"tok","h":["api.example.com"]}"""
+      )
+      assertThat(decoded.value).isEqualTo("tok")
+      assertThat(decoded.allowedHosts).containsExactly("api.example.com")
+    } finally {
+      com.google.aetherux.render.SecureStorageRegistry.backend = prevBackend
+      urlConnectionFactory = prevFactory
+      bgJob.cancel()
+      vp.close()
+      engine.close()
+      store.close()
+    }
+  }
 }

@@ -196,6 +196,66 @@ MCP App ゲストは `connectDomains` に従います）。リリース ビル�
 Flutter では `TimerSet` が未実装のため `AbortSignal.timeout(ms)` はまだサポートされて
 いません。
 
+### セキュアストレージとスコープ付き `secretHeaders`
+
+BYOK の API キーやトークン向けに、`Aether.secureStorage` は書き込み専用の
+ストア（`set`、`has`、`remove`）を提供します。スクリプトから平文を読み戻せ
+ないよう、`get()` は意図的に提供していません。信頼済みかつ MCP ゲストでない
+ルートのみが `Aether.secureStorage` を呼び出したり、`fetch()` に
+`secretHeaders` を渡したりできます。
+
+```ts
+await Aether.secureStorage?.set('openai', apiKey, {
+  allowedHosts: ['api.openai.com'],
+});
+const configured = await Aether.secureStorage?.has('openai');
+const res = await fetch('https://api.openai.com/v1/models', {
+  secretHeaders: [{ headerName: 'Authorization', secretKey: 'openai', prefix: 'Bearer ' }],
+});
+await Aether.secureStorage?.remove('openai');
+```
+
+*   **キー、値、ホスト**: キーは `^[A-Za-z0-9._-]{1,64}$` に一致する必要が
+    あります。値は CR/LF/NUL を含まない `16 KiB` 以下の空でない UTF-8 文字列
+    です。`allowedHosts` は `1`〜`32` 個の完全一致ホスト名を受け付けます
+    （ワイルドカード `*`、スキーム、パス、ポートは不可。`::1` と `[::1]` は
+    `::1` に正規化されます）。シークレットの値がログやエラーメッセージに出力
+    されることはありません。
+*   **ヘッダー注入**: スクリプト指定の `headers` では引き続き生の
+    `Authorization` と `Cookie` が禁止されています。`secretHeaders`（最大
+    `16` 件、重複なしの RFC 9110 ヘッダートークン、CR/LF/NUL を含まない最大
+    `128` バイトの任意 `prefix`）は `Authorization` やカスタムヘッダー
+    （`x-api-key`、`x-goog-api-key` など）を注入できますが、`cookie`、`host`、
+    `origin`、`referer`、`set-cookie`、`connection`、`content-length`、
+    `transfer-encoding`、`keep-alive`、`te`、`trailer`、`upgrade`、`expect`、
+    `proxy-*`、`sec-*` は引き続きブロックされます。競合するスクリプトヘッダー
+    は除去されます。
+*   **転送とリダイレクト**: 注入には `https://`（または
+    `allow_loopback_http` 有効時のループバック宛て `http://` のみ）で、その
+    シークレットの `allowedHosts` との完全一致が必要です。Android、iOS、
+    Flutter では、3xx リダイレクトごとに、遷移先も許可されたスキームかつその
+    シークレットの `allowedHosts` に一致しない限り注入済みシークレットヘッダー
+    を除去します。Web ではブラウザがカスタムヘッダーを除去せずにリダイレクト
+    を追従するため、`secretHeaders` が空でない場合 `fetch()` は強制的に
+    `redirect: 'error'` を設定します。
+*   **プラットフォーム別の保存先と分離**: iOS/macOS は Keychain
+    （`kSecClassGenericPassword`、
+    `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`、カスタム/テスト用に
+    `SecureStorageRegistry.shared.backend`）を使用します。Android は AAD で
+    `(namespace, key)` スロットに紐づけた Android Keystore の AES-256-GCM で
+    暗号化し、プライベート `SharedPreferences` に保存します（カスタム/テスト用
+    に `SecureStorageRegistry.backend`）。いずれもアプリ/バンドル ID と
+    `sessionOrigin` で名前空間を分離し、マルチオリジンの `dev_host` アプリ間
+    でシークレットを共有しません。Flutter では `RuntimeController` に
+    `SecureStorageAdapter`（および任意の `secureStorageNamespace`）を設定する
+    必要があり、未設定時はフェイルクローズします。Web は
+    `"web": { "plugins": { "secure_storage": true } }` によるオプトイン方式
+    （既定バンドルのサイズは不変）で、再起動をまたぐ永続性のパリティのため
+    オリジン別に名前空間化した `localStorage` に保存します。ブラウザにはバック
+    エンドやパスフレーズなしのハードウェア保護シークレットストアがないため、
+    Web は同一オリジンポリシー、CSP、厳密な `allowedHosts`、
+    `redirect: 'error'`、および `get()` の非提供に依存します。
+
 ### スクリプト実行上限と明示的エンドポイント SSE
 
 ネイティブ ランタイム（Android、iOS、Flutter）は、単一のハンドラーが描画を

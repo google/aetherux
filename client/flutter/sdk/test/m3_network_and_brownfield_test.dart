@@ -1802,4 +1802,135 @@ void main() {
     expect(repCtrl.actionDispatcher.locationStackDepth, 1);
     expect(repCtrl.actionDispatcher.canPopLocation.value, isFalse);
   });
+
+  test('Aether.secureStorage and secretHeaders enforce trust, host, and redirect stripping', () async {
+    final previousHttpOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
+
+    final seenAuth = <String, String?>{};
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async => server.close(force: true));
+    unawaited(
+      server.forEach((HttpRequest req) async {
+        seenAuth[req.uri.path] = req.headers.value('authorization');
+        if (req.uri.path == '/redir') {
+          req.response.statusCode = 302;
+          req.response.headers.set(
+            'location',
+            'http://localhost:${server.port}/after',
+          );
+          await req.response.close();
+          return;
+        }
+        req.response.statusCode = 200;
+        req.response.write('ok');
+        await req.response.close();
+      }),
+    );
+
+    Future<void> waitKey(StateStore s, String key) async {
+      for (var i = 0; i < 200; i++) {
+        if (s.getString(key) != null) return;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(s.getString(key), isNotNull, reason: 'timed out waiting for $key');
+    }
+
+    ClientAction runScript(String payload) => ClientAction(
+      trigger: 'onTap',
+      scriptPayload: payload,
+      commands: const <ClientCommand>[],
+      debounceMs: 0,
+      throttleMs: 0,
+      rowScope: Uint8List(0),
+      once: false,
+      intersectionRatio: 0.0,
+      intersectionDirection: 0,
+      dwellMs: 0,
+      visibilityGroup: '',
+    );
+
+    // 1. Unconfigured adapter fails closed.
+    final noAdapterCtrl = RuntimeController(isTrustedRoute: true);
+    addTearDown(noAdapterCtrl.dispose);
+    await noAdapterCtrl.actionDispatcher.dispatchAction(
+      runScript(
+        "Aether.secureStorage.set('k', 'v', { allowedHosts: ['127.0.0.1'] }).catch(e => Aether.write('no_ad', String(e.message)));",
+      ),
+    );
+    await waitKey(noAdapterCtrl.stateStore, 'no_ad');
+    expect(
+      noAdapterCtrl.stateStore.getString('no_ad'),
+      contains('secureStorageAdapter'),
+    );
+
+    // 2. Round-trip with loopback HTTP allowed on 127.0.0.1 (not localhost).
+    const secret = 'sk-flutter-secret-555';
+    final adapter = InMemorySecureStorageAdapter();
+    final ctrl = RuntimeController(
+      isTrustedRoute: true,
+      secureStorageAdapter: adapter,
+      secureStorageNamespace: 'https://app-a.example',
+    );
+    addTearDown(ctrl.dispose);
+    ctrl.actionDispatcher.allowLoopbackHttp = true;
+
+    await ctrl.actionDispatcher.dispatchAction(
+      runScript(
+        "Aether.secureStorage.set('api', '$secret', { allowedHosts: ['127.0.0.1'] }).then(() => Aether.secureStorage.has('api')).then(h => Aether.write('h1', String(h)));",
+      ),
+    );
+    await waitKey(ctrl.stateStore, 'h1');
+    expect(ctrl.stateStore.getString('h1'), 'true');
+
+    // Different namespace is isolated.
+    final otherCtrl = RuntimeController(
+      isTrustedRoute: true,
+      secureStorageAdapter: adapter,
+      secureStorageNamespace: 'https://app-b.example',
+    );
+    addTearDown(otherCtrl.dispose);
+    await otherCtrl.actionDispatcher.dispatchAction(
+      runScript(
+        "Aether.secureStorage.has('api').then(h => Aether.write('hb', String(h)));",
+      ),
+    );
+    await waitKey(otherCtrl.stateStore, 'hb');
+    expect(otherCtrl.stateStore.getString('hb'), 'false');
+
+    // Direct loopback fetch injects header; redirect to localhost strips it; wrong host rejects without leaking secret.
+    await ctrl.actionDispatcher.dispatchAction(
+      runScript('''
+          fetch('http://127.0.0.1:${server.port}/ok', {
+            secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
+          }).then(r => Aether.write('f1', String(r.status)));
+          fetch('http://127.0.0.1:${server.port}/redir', {
+            secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
+          }).then(r => Aether.write('f2', String(r.status)));
+          fetch('https://evil.example.com/v1', {
+            secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
+          }).catch(e => Aether.write('f_bad', e.name + ':' + e.message));
+        '''),
+    );
+    await waitKey(ctrl.stateStore, 'f1');
+    await waitKey(ctrl.stateStore, 'f2');
+    await waitKey(ctrl.stateStore, 'f_bad');
+    expect(seenAuth['/ok'], 'Bearer $secret');
+    expect(seenAuth['/after'], isNull);
+    final bad = ctrl.stateStore.getString('f_bad') ?? '';
+    expect(bad, startsWith('SecurityError:'));
+    expect(bad, isNot(contains(secret)));
+
+    // Remove -> has(false).
+    await ctrl.actionDispatcher.dispatchAction(
+      runScript(
+        "Aether.secureStorage.remove('api').then(() => Aether.secureStorage.has('api')).then(h => Aether.write('h2', String(h)));",
+      ),
+    );
+    await waitKey(ctrl.stateStore, 'h2');
+    expect(ctrl.stateStore.getString('h2'), 'false');
+  });
 }

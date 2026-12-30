@@ -54,6 +54,7 @@ licenses(["notice"])
         "RealityKit",
         "RoomPlan",
         "SceneKit",
+        "Security",
         "Speech",
         "SwiftUI",
         "UIKit",

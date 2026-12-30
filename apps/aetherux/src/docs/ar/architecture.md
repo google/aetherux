@@ -183,6 +183,62 @@ flowchart TD
 `ActionDispatcher` (لم يُمرّر بعد من `bundle.bin` عبر C FFI)، كما أن
 `AbortSignal.timeout(ms)` غير مدعومة بعد لأن `TimerSet` غير مُنفّذة في Flutter.
 
+### التخزين الآمن وترويسات `secretHeaders` المقيّدة النطاق
+
+لمفاتيح API والرموز التي يوفّرها المستخدم (BYOK)، يوفّر `Aether.secureStorage`
+مخزناً للكتابة فقط (`set` و`has` و`remove` — مع استبعاد `get()` عمداً حتى لا
+تتمكن النصوص البرمجية من قراءة النص الصريح). يُسمح فقط للمسارات الموثوقة التي
+ليست ضيوف MCP باستدعاء `Aether.secureStorage` أو تمرير `secretHeaders` إلى
+`fetch()`.
+
+```ts
+await Aether.secureStorage?.set('openai', apiKey, {
+  allowedHosts: ['api.openai.com'],
+});
+const configured = await Aether.secureStorage?.has('openai');
+const res = await fetch('https://api.openai.com/v1/models', {
+  secretHeaders: [{ headerName: 'Authorization', secretKey: 'openai', prefix: 'Bearer ' }],
+});
+await Aether.secureStorage?.remove('openai');
+```
+
+*   **المفاتيح والقيم والمضيفون**: تطابق المفاتيح `^[A-Za-z0-9._-]{1,64}$`؛
+    والقيم سلاسل UTF-8 غير فارغة حتى `16 KiB` دون CR أو LF أو NUL؛ وتقبل
+    `allowedHosts` من `1` إلى `32` اسم مضيف مطابقاً تماماً (دون أحرف بدل `*` أو
+    مخططات أو مسارات أو منافذ؛ ويُطبّع `::1` و`[::1]` إلى `::1`). لا تُسجَّل
+    القيم السرية أبداً ولا تُضمَّن في رسائل الخطأ.
+*   **حقن الترويسات**: تظل `Authorization` و`Cookie` الخام محظورتين في `headers`
+    التي يمررها النص البرمجي. يمكن لـ `secretHeaders` (حتى `16` إدخالاً، رموز
+    RFC 9110 فريدة، و`prefix` اختياري حتى `128` بايت دون CR/LF/NUL) حقن
+    `Authorization` والترويسات المخصصة (مثل `x-api-key` و`x-goog-api-key`)، مع
+    استمرار حظر `cookie` و`host` و`origin` و`referer` و`set-cookie` و
+    `connection` و`content-length` و`transfer-encoding` و`keep-alive` و`te` و
+    `trailer` و`upgrade` و`expect` و`proxy-*` و`sec-*`. وتُزال أي ترويسة
+    متعارضة يمررها النص البرمجي.
+*   **النقل وإعادة التوجيه**: يتطلب الحقن تطابقاً تاماً مع `allowedHosts` الخاصة
+    بالسر عبر `https://` (أو `http://` حصراً إلى loopback عند تفعيل
+    `allow_loopback_http`). على Android وiOS وFlutter، تزيل كل إعادة توجيه 3xx
+    الترويسة السرية المحقونة ما لم يطابق الهدف أيضاً `allowedHosts` الخاصة بالسر
+    عبر مخطط مسموح به. على الويب، لأن المتصفحات تتبع عمليات إعادة التوجيه بشفافية
+    دون إزالة الترويسات المخصصة، يفرض `fetch()` الخيار `redirect: 'error'` كلما
+    كانت `secretHeaders` غير فارغة.
+*   **التخزين والعزل حسب المنصة**: يستخدم iOS/macOS سلسلة المفاتيح Keychain
+    (`kSecClassGenericPassword` و
+    `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`، مع
+    `SecureStorageRegistry.shared.backend` للخلفيات المخصصة أو الاختبارية).
+    ويستخدم Android مخزن Android Keystore بتشفير AES-256-GCM مرتبطاً بخانة
+    `(namespace, key)` عبر AAD ومخزناً في `SharedPreferences` خاص (مع
+    `SecureStorageRegistry.backend`). يعزل كلاهما الأسرار حسب معرّف التطبيق/الحزمة
+    و`sessionOrigin` بحيث لا تتمكن تطبيقات `dev_host` متعددة الأصول من الوصول إلى
+    أسرار بعضها. يتطلب Flutter تثبيت `SecureStorageAdapter` (و`secureStorageNamespace`
+    اختيارياً) على `RuntimeController` ويفشل بشكل مغلق عند عدم التهيئة. وعلى
+    الويب يكون اختيارياً عبر `"web": { "plugins": { "secure_storage": true } }`
+    (مع إبقاء الحزم الافتراضية دون تغيير) ويخزن الإدخالات في `localStorage` مقسماً
+    حسب الأصل لتحقيق تكافؤ الاستمرارية عبر عمليات إعادة التشغيل؛ ولا تملك
+    المتصفحات مخزن أسرار مدعوماً بالعتاد دون خادم خلفي أو عبارة مرور، لذا يعتمد
+    الويب على عزل الأصل نفسه وCSP و`allowedHosts` الصارمة و`redirect: 'error'`
+    وعدم وجود `get()`.
+
 ### حدود تشغيل النصوص البرمجية وSSE بنقطة نهاية صريحة
 
 تشغّل بيئات التشغيل الأصلية (Android وiOS وFlutter) نصوص الشاشة داخل بيئة عزل

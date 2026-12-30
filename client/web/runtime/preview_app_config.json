@@ -15,6 +15,7 @@
       "route_cache": true,
       "forms": true,
       "storage": true,
+      "secure_storage": true,
       "state": true,
       "range_patching": true,
       "range_stream": true,

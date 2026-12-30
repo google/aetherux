@@ -170,6 +170,7 @@ swift_library(
         "sdk/ScrollLink.swift",
         "sdk/ScrollPrimitives.swift",
         "sdk/ScrollTransition.swift",
+        "sdk/SecureStorage.swift",
         "sdk/SecurityPolicy.swift",
         "sdk/ServerAction.swift",
         "sdk/ShareFiles.swift",
@@ -229,6 +230,8 @@ swift_library(
         "//deps/apple:os",
         "//deps/apple:SQLite3",
         "//deps/apple:SceneKit",
+        # Keychain Services behind `Aether.secureStorage`.
+        "//deps/apple:Security",
         "//deps/apple:SwiftUI",
         # UTType, for mapping script-supplied MIME types onto document picker filters.
         "//deps/apple:UniformTypeIdentifiers",

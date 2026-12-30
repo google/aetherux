@@ -1567,6 +1567,12 @@ public struct ClientPluginCall: Hashable, Sendable {
     public var timerID: String = ""
     public init() {}
   }
+  public struct SecretHeaderRef: Hashable, Sendable {
+    public var headerName: String = ""
+    public var secretKey: String = ""
+    public var prefix: String = ""
+    public init() {}
+  }
   public struct HttpFetchRequest: Hashable, Sendable {
     public var url: String = ""
     public var method: String = ""
@@ -1576,6 +1582,21 @@ public struct ClientPluginCall: Hashable, Sendable {
     public var maxBytes: UInt32 = 0
     public var requestID: String = ""
     public var cacheMode: String = ""
+    public var secretHeaders: [SecretHeaderRef] = []
+    public init() {}
+  }
+  public struct SecureStorageSetRequest: Hashable, Sendable {
+    public var key: String = ""
+    public var value: String = ""
+    public var allowedHosts: [String] = []
+    public init() {}
+  }
+  public struct SecureStorageHasRequest: Hashable, Sendable {
+    public var key: String = ""
+    public init() {}
+  }
+  public struct SecureStorageRemoveRequest: Hashable, Sendable {
+    public var key: String = ""
     public init() {}
   }
   public struct HttpAbortRequest: Hashable, Sendable {
@@ -1661,6 +1682,9 @@ public struct ClientPluginCall: Hashable, Sendable {
     case sseUnsubscribe(SseUnsubscribeRequest)
     case hostInvoke(HostInvokeRequest)
     case httpAbort(HttpAbortRequest)
+    case secureStorageSet(SecureStorageSetRequest)
+    case secureStorageHas(SecureStorageHasRequest)
+    case secureStorageRemove(SecureStorageRemoveRequest)
   }
 
   public var callbackID: String = ""
@@ -1711,6 +1735,13 @@ public struct ClientPluginCall: Hashable, Sendable {
       r.maxBytes = UInt32(bitPattern: c.i32())
       r.requestID = c.str()
       r.cacheMode = c.str()
+      r.secretHeaders = c.list {
+        var sh = SecretHeaderRef()
+        sh.headerName = $0.str()
+        sh.secretKey = $0.str()
+        sh.prefix = $0.str()
+        return sh
+      }
       request = .httpFetch(r)
     case 13: request = .clipboard(ClientClipboardParams(cursor: &c))
     case 14: request = .dialog(ClientDialogParams(cursor: &c))
@@ -1771,6 +1802,20 @@ public struct ClientPluginCall: Hashable, Sendable {
       var r = RouterLocationUnsubscribeRequest()
       r.subscriptionID = c.str()
       request = .routerLocationUnsubscribe(r)
+    case 29:
+      var r = SecureStorageSetRequest()
+      r.key = c.str()
+      r.value = c.str()
+      r.allowedHosts = c.list { $0.str() }
+      request = .secureStorageSet(r)
+    case 30:
+      var r = SecureStorageHasRequest()
+      r.key = c.str()
+      request = .secureStorageHas(r)
+    case 31:
+      var r = SecureStorageRemoveRequest()
+      r.key = c.str()
+      request = .secureStorageRemove(r)
     default: request = nil
     }
   }

@@ -30,6 +30,7 @@
     {"name": "system", "load": ["lazy"]},
     {"name": "sandbox", "load": ["lazy", "bundle"], "chunk": {"sandbox_runner": true}},
     {"name": "storage", "load": ["bundle"]},
+    {"name": "secure_storage", "load": ["bundle"], "optional": ["mcp_app_guest"]},
     {"name": "range_patching", "load": ["bundle"]},
     {"name": "range_stream", "load": ["bundle"], "optional": ["range_patching"]},
     {"name": "state", "load": ["bundle"], "optional": ["actions", "entities", "forms", "range_patching", "storage"]},

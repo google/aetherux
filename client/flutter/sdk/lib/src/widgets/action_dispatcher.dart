@@ -79,6 +79,48 @@ typedef SseClientFactory = SseClient Function({
   redirectDenialReason,
 });
 
+/// Host adapter backing `Aether.secureStorage` on Flutter (trusted routes only).
+///
+/// Hosts typically wrap `flutter_secure_storage` and store [serializedEntry]
+/// under a slot derived from [namespace] and [key]. When unconfigured,
+/// `Aether.secureStorage` and `secretHeaders` fail closed.
+abstract interface class SecureStorageAdapter {
+  /// Persists [serializedEntry] for ([namespace], [key]).
+  Future<void> write(String namespace, String key, String serializedEntry);
+
+  /// Reads the serialized entry for ([namespace], [key]), or `null` if absent.
+  Future<String?> read(String namespace, String key);
+
+  /// Removes the entry for ([namespace], [key]) if present.
+  Future<void> delete(String namespace, String key);
+}
+
+/// In-memory [SecureStorageAdapter] intended for tests and ephemeral hosts.
+final class InMemorySecureStorageAdapter implements SecureStorageAdapter {
+  final Map<String, String> _items = <String, String>{};
+
+  static String _slot(String namespace, String key) =>
+      '${utf8.encode(namespace).length}:$namespace:$key';
+
+  @override
+  Future<void> write(
+    String namespace,
+    String key,
+    String serializedEntry,
+  ) async {
+    _items[_slot(namespace, key)] = serializedEntry;
+  }
+
+  @override
+  Future<String?> read(String namespace, String key) async =>
+      _items[_slot(namespace, key)];
+
+  @override
+  Future<void> delete(String namespace, String key) async {
+    _items.remove(_slot(namespace, key));
+  }
+}
+
 /// Host adapter invoked for `<input type="file">` and
 /// `Aether.device.showFilePicker()` on trusted routes.
 ///
@@ -590,6 +632,13 @@ final class ActionDispatcher {
 
   /// Optional host file picker adapter for `Aether.device.showFilePicker()`.
   FilePickerAdapter? filePickerAdapter;
+
+  /// Optional host adapter backing `Aether.secureStorage` on trusted routes.
+  SecureStorageAdapter? secureStorageAdapter;
+
+  /// Optional isolation namespace (e.g. `dev_host` `sessionOrigin`) scoping
+  /// `Aether.secureStorage` keys on this dispatcher.
+  String? secureStorageNamespace;
 
   bool _filePickerOpen = false;
 
@@ -4465,6 +4514,30 @@ final class ActionDispatcher {
         if (subId.isNotEmpty) {
           _locationSubscribers.remove(subId);
         }
+      case 29: // SecureStorageSet
+        unawaited(
+          _handleSecureStorageSetPlugin(
+            call,
+            isTrusted: isTrusted,
+            context: context,
+          ),
+        );
+      case 30: // SecureStorageHas
+        unawaited(
+          _handleSecureStorageHasPlugin(
+            call,
+            isTrusted: isTrusted,
+            context: context,
+          ),
+        );
+      case 31: // SecureStorageRemove
+        unawaited(
+          _handleSecureStorageRemovePlugin(
+            call,
+            isTrusted: isTrusted,
+            context: context,
+          ),
+        );
     }
   }
 
@@ -4603,6 +4676,23 @@ final class ActionDispatcher {
       return;
     }
 
+    final secretRefs =
+        call.httpSecretHeaders ?? const <ClientSecretHeaderRef>[];
+    final allowLoopbackForSecrets =
+        isTrusted && !isMcpAppGuest && allowLoopbackHttp;
+    if (secretRefs.isNotEmpty && (!isTrusted || isMcpAppGuest)) {
+      await reject(
+        'SecurityError: secretHeaders are only allowed on trusted routes',
+      );
+      return;
+    }
+    if (secretRefs.length > _maxFetchSecretHeaders) {
+      await reject(
+        'fetch: secretHeaders exceeds maximum of $_maxFetchSecretHeaders entries',
+      );
+      return;
+    }
+
     final rawTimeout = call.httpTimeoutMs ?? 0;
     final timeoutMs = rawTimeout > 0
         ? math.min(rawTimeout, _maxFetchTimeoutMs)
@@ -4649,6 +4739,99 @@ final class ActionDispatcher {
           currentHeaders[k] = v;
         }
       });
+      final injectedSecretHeaders = <String, Set<String>>{};
+      if (secretRefs.isNotEmpty) {
+        final adapter = secureStorageAdapter;
+        if (adapter == null) {
+          await reject(
+            'No secure storage is available. Install a secureStorageAdapter on RuntimeController.',
+          );
+          return;
+        }
+        final initialHost = resolved.host;
+        final normInitialHost = _normalizeSecureStorageHost(initialHost);
+        final initialSchemeOk =
+            initialScheme == 'https' ||
+            (initialScheme == 'http' &&
+                allowLoopbackForSecrets &&
+                isStrictLoopbackHost(initialHost));
+        if (!initialSchemeOk || normInitialHost == null) {
+          await reject(
+            'SecurityError: secretHeaders require https (or allowlisted loopback http)',
+          );
+          return;
+        }
+        final ns = _effectiveSecureStorageNamespace();
+        for (final ref in secretRefs) {
+          if (!_isValidSecretHeaderToken(ref.headerName)) {
+            await reject(
+              'fetch: secretHeaders headerName is not a valid HTTP header token',
+            );
+            return;
+          }
+          final lower = ref.headerName.toLowerCase();
+          if (_isForbiddenSecretHeader(lower)) {
+            await reject(
+              "SecurityError: header '${ref.headerName}' may not be set via secretHeaders",
+            );
+            return;
+          }
+          if (injectedSecretHeaders.containsKey(lower)) {
+            await reject(
+              "fetch: duplicate secretHeaders entry '${ref.headerName}'",
+            );
+            return;
+          }
+          if (!_isValidSecureStorageKey(ref.secretKey)) {
+            await reject('fetch: secretHeaders secretKey is invalid');
+            return;
+          }
+          if (utf8.encode(ref.prefix).length >
+                  _maxFetchSecretHeaderPrefixBytes ||
+              _containsHeaderControl(ref.prefix)) {
+            await reject('fetch: secretHeaders prefix is invalid');
+            return;
+          }
+          String? rawEntry;
+          try {
+            rawEntry = await adapter.read(ns, ref.secretKey);
+          } catch (_) {
+            await reject("Failed to read secret '${ref.secretKey}'");
+            return;
+          }
+          if (rawEntry == null) {
+            await reject(
+              "Secret '${ref.secretKey}' was not found in secure storage",
+            );
+            return;
+          }
+          final decoded = _decodeSecureStorageEntry(rawEntry);
+          if (decoded == null) {
+            await reject("Failed to read secret '${ref.secretKey}'");
+            return;
+          }
+          final (secretValue, allowedHosts) = decoded;
+          final allowedSet = allowedHosts
+              .map(_normalizeSecureStorageHost)
+              .whereType<String>()
+              .toSet();
+          if (!allowedSet.contains(normInitialHost)) {
+            await reject(
+              "SecurityError: secret '${ref.secretKey}' is not allowed for host '$initialHost'",
+            );
+            return;
+          }
+          if (_containsHeaderControl(secretValue)) {
+            await reject(
+              "Secret '${ref.secretKey}' contains invalid characters",
+            );
+            return;
+          }
+          currentHeaders.removeWhere((k, _) => k.trim().toLowerCase() == lower);
+          currentHeaders[ref.headerName] = '${ref.prefix}$secretValue';
+          injectedSecretHeaders[lower] = allowedSet;
+        }
+      }
       for (var hop = 0; hop <= _maxFetchRedirects; hop++) {
         if (active.aborted || _disposed) {
           return;
@@ -4710,11 +4893,35 @@ final class ActionDispatcher {
               if (denial == null) {
                 unawaited(response.drain<void>().catchError((_) {}));
                 if (!_sameHttpOrigin(currentUri, nextUri)) {
-                  currentHeaders.removeWhere(
-                    (k, _) => _crossOriginStrippedHeaders.contains(
-                      k.trim().toLowerCase(),
-                    ),
-                  );
+                  currentHeaders.removeWhere((k, _) {
+                    final lower = k.trim().toLowerCase();
+                    return _crossOriginStrippedHeaders.contains(lower) &&
+                        !injectedSecretHeaders.containsKey(lower);
+                  });
+                }
+                if (injectedSecretHeaders.isNotEmpty) {
+                  final nextScheme = nextUri.scheme.toLowerCase();
+                  final nextHost = nextUri.host;
+                  final normNextHost = _normalizeSecureStorageHost(nextHost);
+                  final nextSchemeOk =
+                      nextScheme == 'https' ||
+                      (nextScheme == 'http' &&
+                          allowLoopbackForSecrets &&
+                          isStrictLoopbackHost(nextHost));
+                  final toStrip = <String>{};
+                  injectedSecretHeaders.forEach((lower, allowedSet) {
+                    if (!nextSchemeOk ||
+                        normNextHost == null ||
+                        !allowedSet.contains(normNextHost)) {
+                      toStrip.add(lower);
+                    }
+                  });
+                  if (toStrip.isNotEmpty) {
+                    currentHeaders.removeWhere(
+                      (k, _) => toStrip.contains(k.trim().toLowerCase()),
+                    );
+                    toStrip.forEach(injectedSecretHeaders.remove);
+                  }
                 }
                 if (nextUri.scheme.toLowerCase() == 'https') {
                   sawHttps = true;
@@ -5187,6 +5394,320 @@ final class ActionDispatcher {
     final client = _sseSubscriptions.remove(subId);
     if (client != null) {
       unawaited(client.dispose());
+    }
+  }
+
+  static const int _maxSecureStorageKeyBytes = 64;
+  static const int _maxSecureStorageValueBytes = 16 * 1024;
+  static const int _maxSecureStorageAllowedHosts = 32;
+  static const int _maxSecureStorageHostBytes = 253;
+  static const int _maxFetchSecretHeaders = 16;
+  static const int _maxFetchSecretHeaderNameBytes = 128;
+  static const int _maxFetchSecretHeaderPrefixBytes = 128;
+
+  static final RegExp _secureStorageKeyPattern = RegExp(
+    r'^[A-Za-z0-9._-]{1,64}$',
+  );
+  static final RegExp _rfc9110TokenPattern = RegExp(
+    r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}$",
+  );
+  static final RegExp _hostLabelCharsPattern = RegExp(r'^[a-z0-9.-]+$');
+
+  static const Set<String> _forbiddenSecretHeaders = <String>{
+    'cookie',
+    'host',
+    'origin',
+    'referer',
+    'set-cookie',
+    'set-cookie2',
+    'connection',
+    'content-length',
+    'transfer-encoding',
+    'keep-alive',
+    'te',
+    'trailer',
+    'upgrade',
+    'expect',
+  };
+
+  String _effectiveSecureStorageNamespace() {
+    final ns = secureStorageNamespace;
+    final origin = (ns != null && ns.isNotEmpty) ? ns : 'host';
+    return '${utf8.encode(origin).length}:$origin';
+  }
+
+  static bool _isValidSecureStorageKey(String key) =>
+      key.isNotEmpty &&
+      key.length <= _maxSecureStorageKeyBytes &&
+      _secureStorageKeyPattern.hasMatch(key);
+
+  static bool _containsHeaderControl(String s) {
+    for (var i = 0; i < s.length; i++) {
+      final code = s.codeUnitAt(i);
+      if (code == 0x0D || code == 0x0A || code == 0x00) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static String? _normalizeSecureStorageHost(String raw) {
+    if (raw.isEmpty || raw.length > _maxSecureStorageHostBytes) {
+      return null;
+    }
+    for (var i = 0; i < raw.length; i++) {
+      final c = raw.codeUnitAt(i);
+      if (c <= 0x20 ||
+          c >= 0x7F ||
+          c == 0x2A || // *
+          c == 0x2F || // /
+          c == 0x5C || // \
+          c == 0x3F || // ?
+          c == 0x23 || // #
+          c == 0x40 || // @
+          c == 0x3B || // ;
+          c == 0x2C || // ,
+          c == 0x25) {
+        // %
+        return null;
+      }
+    }
+    final lower = raw.toLowerCase();
+    if (lower.startsWith('[') || lower.endsWith(']')) {
+      if (!(lower.startsWith('[') && lower.endsWith(']'))) {
+        return null;
+      }
+      final inner = lower.substring(1, lower.length - 1);
+      return inner == '::1' ? '::1' : null;
+    }
+    if (lower == '::1') {
+      return '::1';
+    }
+    if (lower.contains(':') || lower.contains('[') || lower.contains(']')) {
+      return null;
+    }
+    if (lower.startsWith('.') || lower.endsWith('.') || lower.contains('..')) {
+      return null;
+    }
+    if (!_hostLabelCharsPattern.hasMatch(lower)) {
+      return null;
+    }
+    return lower;
+  }
+
+  static bool _isValidSecretHeaderToken(String name) =>
+      name.isNotEmpty &&
+      name.length <= _maxFetchSecretHeaderNameBytes &&
+      _rfc9110TokenPattern.hasMatch(name);
+
+  static bool _isForbiddenSecretHeader(String lower) =>
+      _forbiddenSecretHeaders.contains(lower) ||
+      lower.startsWith('proxy-') ||
+      lower.startsWith('sec-');
+
+  static (String, List<String>)? _decodeSecureStorageEntry(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, Object?>) {
+        return null;
+      }
+      final value = decoded['v'];
+      final rawHosts = decoded['h'];
+      if (value is! String || rawHosts is! List<Object?>) {
+        return null;
+      }
+      final hosts = <String>[];
+      for (final h in rawHosts) {
+        if (h is! String) {
+          return null;
+        }
+        hosts.add(h);
+      }
+      return (value, hosts);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _handleSecureStorageSetPlugin(
+    ClientPluginCall call, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    final cb = call.callbackId;
+    Future<void> reject(String message) async {
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(cb, message),
+          context: context,
+        );
+      }
+    }
+
+    if (!isTrusted || isMcpAppGuest) {
+      await reject(
+        'SecurityError: Aether.secureStorage is only available on trusted routes',
+      );
+      return;
+    }
+    final adapter = secureStorageAdapter;
+    if (adapter == null) {
+      await reject(
+        'No secure storage is available. Install a secureStorageAdapter on RuntimeController.',
+      );
+      return;
+    }
+    final key = call.secureStorageKey ?? '';
+    final value = call.secureStorageValue ?? '';
+    final rawHosts = call.secureStorageAllowedHosts ?? const <String>[];
+    if (!_isValidSecureStorageKey(key)) {
+      await reject(
+        r'Aether.secureStorage.set: key must match ^[A-Za-z0-9._-]{1,64}$',
+      );
+      return;
+    }
+    final valueBytes = utf8.encode(value).length;
+    if (valueBytes == 0 || valueBytes > _maxSecureStorageValueBytes) {
+      await reject(
+        'Aether.secureStorage.set: value must be 1 to $_maxSecureStorageValueBytes bytes',
+      );
+      return;
+    }
+    if (_containsHeaderControl(value)) {
+      await reject(
+        'Aether.secureStorage.set: value must not contain CR, LF, or NUL',
+      );
+      return;
+    }
+    if (rawHosts.isEmpty || rawHosts.length > _maxSecureStorageAllowedHosts) {
+      await reject(
+        'Aether.secureStorage.set: allowedHosts must contain 1 to $_maxSecureStorageAllowedHosts exact hostnames',
+      );
+      return;
+    }
+    final hosts = <String>{};
+    for (final h in rawHosts) {
+      final norm = _normalizeSecureStorageHost(h);
+      if (norm == null) {
+        await reject(
+          'Aether.secureStorage.set: allowedHosts entry must be an exact hostname without wildcards, schemes, paths, or ports',
+        );
+        return;
+      }
+      hosts.add(norm);
+    }
+    final ns = _effectiveSecureStorageNamespace();
+    final encoded = jsonEncode(<String, Object>{
+      'v': value,
+      'h': hosts.toList(growable: false),
+    });
+    try {
+      await adapter.write(ns, key, encoded);
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.http(cb, 200, ''),
+          context: context,
+        );
+      }
+    } catch (_) {
+      await reject("Aether.secureStorage.set failed for key '$key'");
+    }
+  }
+
+  Future<void> _handleSecureStorageHasPlugin(
+    ClientPluginCall call, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    final cb = call.callbackId;
+    Future<void> reject(String message) async {
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(cb, message),
+          context: context,
+        );
+      }
+    }
+
+    if (!isTrusted || isMcpAppGuest) {
+      await reject(
+        'SecurityError: Aether.secureStorage is only available on trusted routes',
+      );
+      return;
+    }
+    final adapter = secureStorageAdapter;
+    if (adapter == null) {
+      await reject(
+        'No secure storage is available. Install a secureStorageAdapter on RuntimeController.',
+      );
+      return;
+    }
+    final key = call.secureStorageKey ?? '';
+    if (!_isValidSecureStorageKey(key)) {
+      await reject(
+        r'Aether.secureStorage.has: key must match ^[A-Za-z0-9._-]{1,64}$',
+      );
+      return;
+    }
+    try {
+      final present =
+          await adapter.read(_effectiveSecureStorageNamespace(), key) != null;
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.http(cb, 200, present ? 'true' : 'false'),
+          context: context,
+        );
+      }
+    } catch (_) {
+      await reject("Aether.secureStorage.has failed for key '$key'");
+    }
+  }
+
+  Future<void> _handleSecureStorageRemovePlugin(
+    ClientPluginCall call, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    final cb = call.callbackId;
+    Future<void> reject(String message) async {
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(cb, message),
+          context: context,
+        );
+      }
+    }
+
+    if (!isTrusted || isMcpAppGuest) {
+      await reject(
+        'SecurityError: Aether.secureStorage is only available on trusted routes',
+      );
+      return;
+    }
+    final adapter = secureStorageAdapter;
+    if (adapter == null) {
+      await reject(
+        'No secure storage is available. Install a secureStorageAdapter on RuntimeController.',
+      );
+      return;
+    }
+    final key = call.secureStorageKey ?? '';
+    if (!_isValidSecureStorageKey(key)) {
+      await reject(
+        r'Aether.secureStorage.remove: key must match ^[A-Za-z0-9._-]{1,64}$',
+      );
+      return;
+    }
+    try {
+      await adapter.delete(_effectiveSecureStorageNamespace(), key);
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.http(cb, 200, ''),
+          context: context,
+        );
+      }
+    } catch (_) {
+      await reject("Aether.secureStorage.remove failed for key '$key'");
     }
   }
 
