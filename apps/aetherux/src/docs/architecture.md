@@ -160,6 +160,20 @@ hosts (`127.0.0.1`, `localhost`, `::1`) on trusted, non-MCP-guest, non-session
 routes; private LAN/link-local addresses and `https://` to `http://` redirect
 downgrades remain forbidden.
 
+Response header blocks are bounded to `128` headers and `32768` total UTF-8
+bytes (oversized blocks reject with an error). Redirects preserve HTTPS once
+entered (`http://` → `https://` → `http://` downgrades are blocked), strip body
+headers on `301`/`302`/`303` switches to `GET`, and strip sensitive headers
+(`authorization`, `proxy-authorization`, `cookie`, `x-api-key`,
+`x-goog-api-key`) across origins. Platform notes: trusted Web routes call native
+`window.fetch` directly, so use standard `AbortController` /
+`AbortSignal.timeout` and manual size checks for cross-platform parity (custom
+`timeoutMs` and `maxBytes` apply on native Boa runtimes and the untrusted Web
+sandbox). On Flutter, `allowLoopbackHttp` is currently configured
+programmatically on `ActionDispatcher` (not yet bridged from `bundle.bin` over C
+FFI), and `AbortSignal.timeout(ms)` is not yet wired because `TimerSet` is
+unimplemented on Flutter.
+
 ## Offline cold start and live streaming
 
 1.  **Offline cold start**: Native apps ship `bundle.bin` in app assets so the

@@ -752,5 +752,32 @@ mod tests {
             Some("application/json")
         );
         assert_eq!(res.http().headers().get("etag").and_then(|v| v.to_str().ok()), Some("\"v1\""));
+
+        // Oversized header count turns into an explicit PluginResult error.
+        let mut too_many = Vec::new();
+        cc::write_str(&mut too_many, b"fetch_2");
+        cc::write_byte(&mut too_many, 4);
+        cc::write_i32(&mut too_many, 200);
+        cc::write_str(&mut too_many, b"ok");
+        cc::write_i32(&mut too_many, (crate::constants::SECURITY_MAX_FETCH_RESPONSE_HEADERS + 1) as i32);
+        let bytes = aether_plugin_result_from_cursor(too_many);
+        let res = <lp::PluginResult as Parse>::parse(&bytes).unwrap();
+        assert!(res.has_error());
+        assert!(res.error().to_str().unwrap().contains("Response headers exceed"));
+
+        // Oversized header byte size turns into an explicit PluginResult error.
+        let mut too_big = Vec::new();
+        cc::write_str(&mut too_big, b"fetch_3");
+        cc::write_byte(&mut too_big, 4);
+        cc::write_i32(&mut too_big, 200);
+        cc::write_str(&mut too_big, b"ok");
+        cc::write_i32(&mut too_big, 1);
+        cc::write_str(&mut too_big, b"x-big");
+        let huge = vec![b'a'; crate::constants::SECURITY_MAX_FETCH_RESPONSE_HEADER_BYTES];
+        cc::write_str(&mut too_big, &huge);
+        let bytes = aether_plugin_result_from_cursor(too_big);
+        let res = <lp::PluginResult as Parse>::parse(&bytes).unwrap();
+        assert!(res.has_error());
+        assert!(res.error().to_str().unwrap().contains("Response headers exceed"));
     }
 }

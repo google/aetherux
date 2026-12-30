@@ -233,6 +233,9 @@ class SecurityHardeningTests: XCTestCase {
       initialScheme: "http",
       isMcpGuest: true)
     XCTAssertNotNil(loopMcpGuest.denialReason(for: URL(string: "http://127.0.0.1:4311/health")!))
+    XCTAssertFalse(isStrictLoopbackHost("[127.0.0.1]"))
+    XCTAssertFalse(isStrictLoopbackHost("[::1"))
+    XCTAssertTrue(isStrictLoopbackHost("[::1]"))
   }
 
   func testRedirectGuardStopsDeniedHops() {
@@ -266,6 +269,191 @@ class SecurityHardeningTests: XCTestCase {
     XCTAssertNil(decisions[3], "the policy-less session fallback follows nothing")
     XCTAssertNotNil(
       session.delegate as? ScriptFetchRedirectGuard, "the fetch session carries the fallback guard")
+    XCTAssertNil(session.configuration.urlCache, "scriptFetchSession must not cache responses")
+  }
+
+  func testRedirectGuardStripsCrossOriginHeadersAndBlocksHttpHttpsHttp() {
+    let savedDevMode = RuntimeEnv.shared.isDevMode
+    let savedAppPolicy = RuntimeEnv.shared.appPolicy
+    defer {
+      RuntimeEnv.shared.isDevMode = savedDevMode
+      RuntimeEnv.shared.appPolicy = savedAppPolicy
+    }
+    RuntimeEnv.shared.isDevMode = false
+    RuntimeEnv.shared.appPolicy = ClientAppPolicy(
+      devHost: false, externalAllow: [], perOriginTrust: false)
+
+    let session = scriptFetchSession
+    let start = URL(string: "http://127.0.0.1:4311/start")!
+    let mid = URL(string: "https://api.example.com/mid")!
+    let end = URL(string: "http://127.0.0.1:4311/back")!
+    let task = session.dataTask(with: start)
+    let guardObj = ScriptFetchRedirectGuard(
+      policy: ScriptFetchPolicy(
+        trust: RouteTrust(isTrusted: true, allowLoopbackHttp: true), initialScheme: "http"))
+
+    var hop1Req = URLRequest(url: mid)
+    hop1Req.httpMethod = "GET"
+    hop1Req.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+    hop1Req.setValue("k1", forHTTPHeaderField: "X-Api-Key")
+    hop1Req.setValue("k2", forHTTPHeaderField: "X-Goog-Api-Key")
+    hop1Req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    hop1Req.setValue("text/plain", forHTTPHeaderField: "Accept")
+    let resp1 = HTTPURLResponse(url: start, statusCode: 302, httpVersion: nil, headerFields: nil)!
+    var out1: URLRequest?
+    guardObj.urlSession(
+      session, task: task, willPerformHTTPRedirection: resp1, newRequest: hop1Req
+    ) { out1 = $0 }
+    XCTAssertNotNil(out1)
+    XCTAssertNil(out1?.value(forHTTPHeaderField: "Authorization"))
+    XCTAssertNil(out1?.value(forHTTPHeaderField: "X-Api-Key"))
+    XCTAssertNil(out1?.value(forHTTPHeaderField: "X-Goog-Api-Key"))
+    XCTAssertNil(out1?.value(forHTTPHeaderField: "Content-Type"))
+    XCTAssertEqual(out1?.value(forHTTPHeaderField: "Accept"), "text/plain")
+
+    let resp2 = HTTPURLResponse(url: mid, statusCode: 302, httpVersion: nil, headerFields: nil)!
+    var out2: URLRequest?
+    guardObj.urlSession(
+      session, task: task, willPerformHTTPRedirection: resp2, newRequest: URLRequest(url: end)
+    ) { out2 = $0 }
+    XCTAssertNil(out2, "http -> https -> http redirect downgrade must be blocked")
+  }
+
+  func testScriptFetchTaskDelegateAndActiveFetchRegistry() {
+    final class OutcomeBox: @unchecked Sendable {
+      private let lock = NSLock()
+      private var _outcome: ScriptFetchTaskDelegate.Outcome?
+      private var _error: String?
+      var outcome: ScriptFetchTaskDelegate.Outcome? {
+        get { lock.lock(); defer { lock.unlock() }; return _outcome }
+        set { lock.lock(); defer { lock.unlock() }; _outcome = newValue }
+      }
+      var error: String? {
+        get { lock.lock(); defer { lock.unlock() }; return _error }
+        set { lock.lock(); defer { lock.unlock() }; _error = newValue }
+      }
+    }
+
+    let session = scriptFetchSession
+    let url = URL(string: "https://api.example.com/item")!
+    let policy = ScriptFetchPolicy(trust: .hostOwned, initialScheme: "https")
+    let cancelledErr = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
+
+    // 1. Success: lowercases headers and strips Set-Cookie / Set-Cookie2.
+    let okBox = OutcomeBox()
+    let okTask = session.dataTask(with: url)
+    let okDelegate = ScriptFetchTaskDelegate(policy: policy, maxBytes: 64) { _, res, _ in
+      if case .success(let outcome) = res { okBox.outcome = outcome }
+    }
+    let okResp = HTTPURLResponse(
+      url: url,
+      statusCode: 201,
+      httpVersion: nil,
+      headerFields: [
+        "Content-Type": "text/plain",
+        "Set-Cookie": "sid=secret",
+        "Set-Cookie2": "sid2=secret",
+      ])!
+    var disp: URLSession.ResponseDisposition = .cancel
+    okDelegate.urlSession(session, dataTask: okTask, didReceive: okResp) { disp = $0 }
+    XCTAssertEqual(disp, .allow)
+    okDelegate.urlSession(session, dataTask: okTask, didReceive: Data("hello".utf8))
+    okDelegate.urlSession(session, task: okTask, didCompleteWithError: nil)
+    if let outcome = okBox.outcome {
+      XCTAssertEqual(outcome.status, 201)
+      XCTAssertEqual(outcome.body, "hello")
+      XCTAssertEqual(outcome.headers["content-type"], "text/plain")
+      XCTAssertNil(outcome.headers["set-cookie"])
+      XCTAssertNil(outcome.headers["set-cookie2"])
+    } else {
+      XCTFail("expected success outcome")
+    }
+
+    // 2. expectedContentLength > maxBytes cancels and wins over NSURLErrorCancelled.
+    let clBox = OutcomeBox()
+    let clTask = session.dataTask(with: url)
+    let clDelegate = ScriptFetchTaskDelegate(policy: policy, maxBytes: 16) { _, res, _ in
+      if case .failure(let err) = res { clBox.error = err.localizedDescription }
+    }
+    let clResp = HTTPURLResponse(
+      url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Length": "100"])!
+    var clDisp: URLSession.ResponseDisposition = .allow
+    clDelegate.urlSession(session, dataTask: clTask, didReceive: clResp) { clDisp = $0 }
+    XCTAssertEqual(clDisp, .cancel)
+    clDelegate.urlSession(session, task: clTask, didCompleteWithError: cancelledErr)
+    XCTAssertTrue(clBox.error?.contains("maxBytes") == true)
+
+    // 3. Streamed chunks > maxBytes wins over NSURLErrorCancelled.
+    let stBox = OutcomeBox()
+    let stTask = session.dataTask(with: url)
+    let stDelegate = ScriptFetchTaskDelegate(policy: policy, maxBytes: 8) { _, res, _ in
+      if case .failure(let err) = res { stBox.error = err.localizedDescription }
+    }
+    stDelegate.urlSession(
+      session, dataTask: stTask,
+      didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    ) { _ in }
+    stDelegate.urlSession(session, dataTask: stTask, didReceive: Data(repeating: 65, count: 5))
+    stDelegate.urlSession(session, dataTask: stTask, didReceive: Data(repeating: 66, count: 5))
+    stDelegate.urlSession(session, task: stTask, didCompleteWithError: cancelledErr)
+    XCTAssertTrue(stBox.error?.contains("maxBytes") == true)
+
+    // 4. Oversized header count and oversized header bytes cancel and win over NSURLErrorCancelled.
+    let hcBox = OutcomeBox()
+    let hcTask = session.dataTask(with: url)
+    let hcDelegate = ScriptFetchTaskDelegate(policy: policy, maxBytes: 64) { _, res, _ in
+      if case .failure(let err) = res { hcBox.error = err.localizedDescription }
+    }
+    var many: [String: String] = [:]
+    for i in 0...128 { many["X-H-\(i)"] = "1" }
+    var hcDisp: URLSession.ResponseDisposition = .allow
+    hcDelegate.urlSession(
+      session, dataTask: hcTask,
+      didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: many)!
+    ) { hcDisp = $0 }
+    XCTAssertEqual(hcDisp, .cancel)
+    hcDelegate.urlSession(session, task: hcTask, didCompleteWithError: cancelledErr)
+    XCTAssertTrue(hcBox.error?.contains("Response headers exceed") == true)
+
+    let hbBox = OutcomeBox()
+    let hbTask = session.dataTask(with: url)
+    let hbDelegate = ScriptFetchTaskDelegate(policy: policy, maxBytes: 64) { _, res, _ in
+      if case .failure(let err) = res { hbBox.error = err.localizedDescription }
+    }
+    let hugeHdr = String(repeating: "a", count: 32 * 1024)
+    var hbDisp: URLSession.ResponseDisposition = .allow
+    hbDelegate.urlSession(
+      session, dataTask: hbTask,
+      didReceive: HTTPURLResponse(
+        url: url, statusCode: 200, httpVersion: nil, headerFields: ["X-Big": hugeHdr])!
+    ) { hbDisp = $0 }
+    XCTAssertEqual(hbDisp, .cancel)
+    hbDelegate.urlSession(session, task: hbTask, didCompleteWithError: cancelledErr)
+    XCTAssertTrue(hbBox.error?.contains("Response headers exceed") == true)
+
+    // 5. timedOut wins over NSURLErrorCancelled.
+    let toBox = OutcomeBox()
+    let toTask = session.dataTask(with: url)
+    let toDelegate = ScriptFetchTaskDelegate(policy: policy, maxBytes: 64) { _, res, _ in
+      if case .failure(let err) = res { toBox.error = err.localizedDescription }
+    }
+    toDelegate.startTimeout(milliseconds: 30_000, task: toTask)
+    XCTAssertTrue(toDelegate.markTimedOut())
+    toDelegate.urlSession(session, task: toTask, didCompleteWithError: cancelledErr)
+    XCTAssertTrue(toBox.error?.hasPrefix("TimeoutError:") == true)
+
+    // 6. ActiveFetchRegistry.cancel and RouteTrustRegistry.unregister cancel tracked tasks.
+    let store = StateStore()
+    let t1 = session.dataTask(with: url)
+    ActiveFetchRegistry.shared.register(store: store, requestID: "req_1", task: t1)
+    XCTAssertEqual(ActiveFetchRegistry.shared.activeCount(for: store), 1)
+    XCTAssertTrue(ActiveFetchRegistry.shared.cancel(store: store, requestID: "req_1"))
+    XCTAssertEqual(ActiveFetchRegistry.shared.activeCount(for: store), 0)
+
+    let t2 = session.dataTask(with: url)
+    ActiveFetchRegistry.shared.register(store: store, requestID: "req_2", task: t2)
+    RouteTrustRegistry.shared.unregister(store)
+    XCTAssertEqual(ActiveFetchRegistry.shared.activeCount(for: store), 0)
   }
 
   // MARK: - #8 trap-free numeric conversions

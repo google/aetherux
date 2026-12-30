@@ -188,7 +188,17 @@ function sandboxedFetch(url, options) {
     }
     wireOpts = {};
     if (opts.method !== undefined) wireOpts.method = opts.method;
-    if (opts.headers !== undefined) wireOpts.headers = opts.headers;
+    if (opts.headers !== undefined) {
+      if (typeof Headers === 'function' && opts.headers instanceof Headers) {
+        const plain = {};
+        opts.headers.forEach((v, k) => {
+          plain[k] = v;
+        });
+        wireOpts.headers = plain;
+      } else {
+        wireOpts.headers = opts.headers;
+      }
+    }
     if (opts.body !== undefined) wireOpts.body = opts.body;
     if (opts.timeoutMs !== undefined) wireOpts.timeoutMs = opts.timeoutMs;
     if (opts.maxBytes !== undefined) wireOpts.maxBytes = opts.maxBytes;
@@ -223,12 +233,18 @@ function sandboxedFetch(url, options) {
       signal.addEventListener('abort', onAbort, {once: true});
     }
     pendingFetches.set(rpcId, {resolve, reject, cleanup});
-    postToPage({
-      type: AE.IPC_HOST_RPC,
-      actionType: 'FETCH',
-      rpcId,
-      payload: {url: String(url || ''), options: wireOpts},
-    });
+    try {
+      postToPage({
+        type: AE.IPC_HOST_RPC,
+        actionType: 'FETCH',
+        rpcId,
+        payload: {url: String(url || ''), options: wireOpts},
+      });
+    } catch (err) {
+      pendingFetches.delete(rpcId);
+      cleanup();
+      reject(err);
+    }
   });
 }
 

@@ -453,8 +453,16 @@ pub(crate) fn build_plugin_call(
                 if !n.is_finite() || n <= 0.0 {
                     return Ok(0);
                 }
-                Ok(n.min(max_val as f64) as u32)
+                Ok(n.floor().clamp(1.0, max_val as f64) as u32)
             };
+            if callback_id.starts_with("sse_") {
+                reject_blocked_callback(
+                    callback_id,
+                    "SecurityError: fetch callbackId may not use reserved 'sse_' prefix",
+                    context,
+                );
+                return Ok(None);
+            }
             let timeout_ms =
                 read_u32_opt("timeoutMs", SECURITY_SCRIPT_MAX_FETCH_TIMEOUT_MS, context)?;
             let max_bytes =

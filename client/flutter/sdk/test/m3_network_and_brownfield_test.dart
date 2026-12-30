@@ -20,7 +20,7 @@ import 'dart:typed_data';
 import 'package:aether_flutter_devtools/aether_flutter_devtools.dart';
 import 'package:aether_flutter/aether_flutter.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart' hide ActionDispatcher;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The design tokens Flutter renders with: those of the OS it runs on.
@@ -1384,6 +1384,29 @@ void main() {
         await slowRelease.future;
         req.response.write('late');
         await req.response.close();
+      } else if (path == '/trickle') {
+        req.response.headers.chunkedTransferEncoding = true;
+        for (var i = 0; i < 20; i++) {
+          if (slowRelease.isCompleted) {
+            break;
+          }
+          try {
+            req.response.write('a');
+            await req.response.flush();
+          } catch (_) {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+        try {
+          await req.response.close();
+        } catch (_) {}
+      } else if (path == '/many-hdrs') {
+        for (var i = 0; i <= 128; i++) {
+          req.response.headers.set('x-h-$i', '1');
+        }
+        req.response.write('ok');
+        await req.response.close();
       } else {
         req.response.statusCode = 404;
         await req.response.close();
@@ -1437,6 +1460,12 @@ void main() {
         fetch('$base/slow', { timeoutMs: 80 }).catch(function(e) {
           Aether.write('to', e.name);
         });
+        fetch('$base/trickle', { timeoutMs: 90 }).catch(function(e) {
+          Aether.write('tr', e.name);
+        });
+        fetch('$base/many-hdrs').catch(function(e) {
+          Aether.write('mh', e.message);
+        });
         const ac = new AbortController();
         fetch('$base/slow', { signal: ac.signal }).catch(function(e) {
           Aether.write('ab', e.name);
@@ -1452,6 +1481,8 @@ void main() {
           ctrl.stateStore.getString('lan') != null &&
           ctrl.stateStore.getString('meta') != null &&
           ctrl.stateStore.getString('to') != null &&
+          ctrl.stateStore.getString('tr') != null &&
+          ctrl.stateStore.getString('mh') != null &&
           ctrl.stateStore.getString('ab') != null,
       describe: () =>
           'ok_hdr=${ctrl.stateStore.getString('ok_hdr')} '
@@ -1461,6 +1492,8 @@ void main() {
           'lan=${ctrl.stateStore.getString('lan')} '
           'meta=${ctrl.stateStore.getString('meta')} '
           'to=${ctrl.stateStore.getString('to')} '
+          'tr=${ctrl.stateStore.getString('tr')} '
+          'mh=${ctrl.stateStore.getString('mh')} '
           'ab=${ctrl.stateStore.getString('ab')}',
     );
     expect(ctrl.stateStore.getString('ok_hdr'), 'application/json|null|null');
@@ -1470,7 +1503,15 @@ void main() {
     expect(ctrl.stateStore.getString('lan'), 'SecurityError');
     expect(ctrl.stateStore.getString('meta'), 'SecurityError');
     expect(ctrl.stateStore.getString('to'), 'TimeoutError');
+    expect(ctrl.stateStore.getString('tr'), 'TimeoutError');
+    expect(
+      ctrl.stateStore.getString('mh'),
+      contains('Response headers exceed'),
+    );
     expect(ctrl.stateStore.getString('ab'), 'AbortError');
+    expect(ActionDispatcher.isStrictLoopbackHost('[127.0.0.1]'), isFalse);
+    expect(ActionDispatcher.isStrictLoopbackHost('[::1'), isFalse);
+    expect(ActionDispatcher.isStrictLoopbackHost('[::1]'), isTrue);
     expect(ctrl.actionDispatcher.activeFetchCount, 0);
 
     // Untrusted route denies http://127.0.0.1 even when allowLoopbackHttp=true.

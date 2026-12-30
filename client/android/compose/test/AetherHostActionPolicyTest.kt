@@ -1874,6 +1874,7 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
         override fun getHeaderField(name: String?): String? =
           headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
         override fun getInputStream(): java.io.InputStream = java.io.ByteArrayInputStream(body)
+        override fun getOutputStream(): java.io.OutputStream = java.io.ByteArrayOutputStream()
       }
 
     try {
@@ -1922,6 +1923,9 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
           "http://localhost.evil.com/x", "http://localhost.evil.com/x", "http", trustedVp, store, true, false
         )
       ).contains("SecurityError")
+      assertThat(com.google.aetherux.render.isStrictLoopbackHost("[127.0.0.1]")).isFalse()
+      assertThat(com.google.aetherux.render.isStrictLoopbackHost("[::1")).isFalse()
+      assertThat(com.google.aetherux.render.isStrictLoopbackHost("[::1]")).isTrue()
 
       // Denied on untrusted route (even if allowLoopbackHttp = true) and on foreign-origin session.
       untrustedVp.allowLoopbackHttp = true
@@ -1945,6 +1949,7 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
 
       // Headers stripped of set-cookie, maxBytes enforced (with and without Content-Length), downgrade blocked.
       val seenUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
+      val seenReqHeaders = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
       urlConnectionFactory = { url ->
         seenUrls.add(url.toString())
         when (url.path) {
@@ -1961,6 +1966,30 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
           "/big-cl" -> fakeConn(url, 200, ByteArray(100), contentLength = 100)
           "/big-stream" -> fakeConn(url, 200, ByteArray(100), contentLength = -1)
           "/redir-down" -> fakeConn(url, 302, ByteArray(0), mapOf("Location" to listOf("http://127.0.0.1:4311/ok")))
+          "/hop-http" -> fakeConn(url, 302, ByteArray(0), mapOf("Location" to listOf("https://example.com/hop-https")))
+          "/hop-https" -> fakeConn(url, 302, ByteArray(0), mapOf("Location" to listOf("http://127.0.0.1:4311/hop-back")))
+          "/xorig-start" -> fakeConn(url, 302, ByteArray(0), mapOf("Location" to listOf("https://other.example/xorig-end")))
+          "/xorig-end" -> object : java.net.HttpURLConnection(url) {
+            private val reqProps = LinkedHashMap<String, String>()
+            override fun setRequestProperty(key: String?, value: String?) {
+              if (key != null && value != null) reqProps[key.lowercase()] = value
+            }
+            override fun connect() {}
+            override fun disconnect() {}
+            override fun usingProxy(): Boolean = false
+            override fun getResponseCode(): Int {
+              seenReqHeaders[url.toString()] = HashMap(reqProps)
+              return 200
+            }
+            override fun getInputStream(): java.io.InputStream =
+              java.io.ByteArrayInputStream(requestMethod.toByteArray())
+          }
+          "/many-hdrs" -> fakeConn(
+            url,
+            200,
+            "ok".toByteArray(),
+            (0..128).associate { "X-H-$it" to listOf("1") },
+          )
           else -> fakeConn(url, 404, ByteArray(0))
         }
       }
@@ -1978,6 +2007,19 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
         fetch('https://example.com/redir-down').then(function(r) {
           Aether.write('f_rd', String(r.status));
         });
+        fetch('http://127.0.0.1:4311/hop-http').then(function(r) {
+          Aether.write('f_hhh', String(r.status));
+        });
+        fetch('https://example.com/xorig-start', {
+          method: 'POST',
+          body: 'hi',
+          headers: { 'Content-Type': 'application/json', 'X-Api-Key': 'k1', 'X-Goog-Api-Key': 'k2', 'Accept': 'text/plain' }
+        }).then(function(r) { return r.text(); }).then(function(t) {
+          Aether.write('f_xo', t);
+        });
+        fetch('https://example.com/many-hdrs').catch(function(e) {
+          Aether.write('f_mh', e.message);
+        });
         """.trimIndent(),
         "global",
         true,
@@ -1992,7 +2034,16 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       assertThat(store.getState("f_cl")).contains("maxBytes")
       assertThat(store.getState("f_st")).contains("maxBytes")
       assertThat(store.getState("f_rd")).isEqualTo("302")
+      assertThat(store.getState("f_hhh")).isEqualTo("302")
       assertThat(seenUrls).doesNotContain("http://127.0.0.1:4311/ok")
+      assertThat(seenUrls).doesNotContain("http://127.0.0.1:4311/hop-back")
+      assertThat(store.getState("f_xo")).isEqualTo("GET")
+      val xorigHdrs = seenReqHeaders["https://other.example/xorig-end"]!!
+      assertThat(xorigHdrs).doesNotContainKey("x-api-key")
+      assertThat(xorigHdrs).doesNotContainKey("x-goog-api-key")
+      assertThat(xorigHdrs).doesNotContainKey("content-type")
+      assertThat(xorigHdrs["accept"]).isEqualTo("text/plain")
+      assertThat(store.getState("f_mh")).contains("Response headers exceed")
 
       // Mid-flight AbortController.abort() cancels the active HttpURLConnection and clears tracking.
       val abortLatch = java.util.concurrent.CountDownLatch(1)
@@ -2080,6 +2131,45 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
         tempEngine.close()
         bgJob.cancel()
       }
+
+      // External coroutine scope cancellation immediately disconnects the active HttpURLConnection.
+      val extLatch = java.util.concurrent.CountDownLatch(1)
+      val extStarted = java.util.concurrent.CountDownLatch(1)
+      val extDisconnected = java.util.concurrent.CountDownLatch(1)
+      urlConnectionFactory = { url -> blockingConn(url, extLatch, extDisconnected, extStarted) }
+      val extResp = engine.evaluateScript(
+        "fetch('https://example.com/hang-ext');", "global", true, listOf()
+      )
+      val extJob = kotlinx.coroutines.SupervisorJob()
+      val extScope = kotlinx.coroutines.CoroutineScope(extJob + kotlinx.coroutines.Dispatchers.IO)
+      for (c in extResp.pluginCallsList) {
+        dispatchNativePluginCall(c, engine, trustedVp, extScope, stateStore = store)
+      }
+      assertThat(extStarted.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+      extJob.cancel()
+      assertThat(extDisconnected.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+
+      // Wall-clock timeout watchdog interrupts a blocked read and rejects with TimeoutError.
+      val toLatch = java.util.concurrent.CountDownLatch(1)
+      val toDisconnected = java.util.concurrent.CountDownLatch(1)
+      urlConnectionFactory = { url -> blockingConn(url, toLatch, toDisconnected) }
+      val toResp = engine.evaluateScript(
+        """
+        fetch('https://example.com/hang-timeout', { timeoutMs: 80 }).catch(function(e) {
+          Aether.write('f_to', e.name);
+        });
+        """.trimIndent(),
+        "global",
+        true,
+        listOf(),
+      )
+      withAwaitedScope { scope ->
+        for (c in toResp.pluginCallsList) {
+          dispatchNativePluginCall(c, engine, trustedVp, scope, stateStore = store)
+        }
+      }
+      assertThat(toDisconnected.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+      assertThat(store.getState("f_to")).isEqualTo("TimeoutError")
     } finally {
       application.applicationInfo.flags = originalAppFlags
       com.google.aetherux.render.RuntimeEnv.configureFrom(application)

@@ -181,6 +181,22 @@ rutas confiables que no son invitados de MCP App ni sesiones externas; las
 direcciones privadas de LAN/enlace local y las redirecciones de `https://` a
 `http://` siguen prohibidas.
 
+Los bloques de encabezados de respuesta están limitados a `128` encabezados y
+`32768` bytes UTF-8 en total (los bloques más grandes se rechazan con error).
+Las redirecciones conservan HTTPS una vez alcanzado (se bloquean los descensos
+`http://` → `https://` → `http://`), eliminan los encabezados del cuerpo al
+cambiar a `GET` en `301`/`302`/`303` y eliminan los encabezados sensibles
+(`authorization`, `proxy-authorization`, `cookie`, `x-api-key`,
+`x-goog-api-key`) al cambiar de origen. Notas por plataforma: las rutas Web
+confiables llaman directamente a `window.fetch` nativo, por lo que conviene usar
+`AbortController` / `AbortSignal.timeout` estándar y comprobaciones manuales de
+tamaño para lograr paridad entre plataformas (los campos personalizados
+`timeoutMs` y `maxBytes` aplican en los entornos nativos Boa y en el sandbox Web
+no confiable). En Flutter, `allowLoopbackHttp` se configura actualmente por
+código en `ActionDispatcher` (aún no se transfiere desde `bundle.bin` por C
+FFI), y `AbortSignal.timeout(ms)` todavía no está conectado porque `TimerSet` no
+está implementado en Flutter.
+
 ## Arranque en frío sin conexión y transmisión en vivo
 
 1.  **Arranque en frío sin conexión**: Las apps nativas incluyen

@@ -108,6 +108,12 @@ pub const SECURITY_SCRIPT_MAX_FETCH_TIMEOUT_MS: u32 = 300_000;
 /// Maximum UTF-8 byte length of an `http.fetch` / `http.abort` `request_id`.
 pub const SECURITY_MAX_FETCH_REQUEST_ID_BYTES: usize = 128;
 
+/// Maximum number of response headers accepted on a single `http.fetch` reply.
+pub const SECURITY_MAX_FETCH_RESPONSE_HEADERS: usize = 128;
+
+/// Maximum total UTF-8 bytes (sum of names and values) across `http.fetch` response headers.
+pub const SECURITY_MAX_FETCH_RESPONSE_HEADER_BYTES: usize = 32 * 1024;
+
 /// Largest console message a script may emit (1 KiB). Longer messages are
 /// truncated at a character boundary before they reach the log.
 pub const SECURITY_SCRIPT_MAX_CONSOLE_BYTES: usize = 1024;

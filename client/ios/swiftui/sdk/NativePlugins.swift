@@ -193,15 +193,32 @@ private final class CapabilityConsentSettled: @unchecked Sendable {
   }
 }
 
+private let defaultScriptFetchTimeoutMs: UInt32 = 30_000
 private let maxScriptFetchTimeoutMs: UInt32 = 300_000
 private let defaultScriptFetchMaxBytes = 256 * 1024
+private let maxScriptFetchResponseHeaders = 128
+private let maxScriptFetchResponseHeaderBytes = 32 * 1024
+
+private let crossOriginStrippedHeaders: Set<String> = [
+  "authorization", "proxy-authorization", "cookie", "x-api-key", "x-goog-api-key",
+]
+private let redirectGetStrippedBodyHeaders: Set<String> = [
+  "content-type", "content-encoding", "content-language", "content-location",
+]
+
+private func sameHttpOrigin(_ a: URL, _ b: URL) -> Bool {
+  let schemeA = a.scheme?.lowercased() ?? ""
+  let schemeB = b.scheme?.lowercased() ?? ""
+  let hostA = a.host?.lowercased() ?? ""
+  let hostB = b.host?.lowercased() ?? ""
+  let portA = a.port ?? (schemeA == "https" ? 443 : 80)
+  let portB = b.port ?? (schemeB == "https" ? 443 : 80)
+  return schemeA == schemeB && hostA == hostB && portA == portB
+}
 
 internal func isStrictLoopbackHost(_ host: String) -> Bool {
-  var bare = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-  if bare.hasPrefix("[") && bare.hasSuffix("]") {
-    bare = String(bare.dropFirst().dropLast())
-  }
-  return bare == "127.0.0.1" || bare == "localhost" || bare == "::1"
+  let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  return trimmed == "127.0.0.1" || trimmed == "localhost" || trimmed == "::1" || trimmed == "[::1]"
 }
 
 private struct ScriptFetchError: LocalizedError, Sendable {
@@ -209,13 +226,39 @@ private struct ScriptFetchError: LocalizedError, Sendable {
   var errorDescription: String? { message }
 }
 
+private func sanitizeScriptFetchResponseHeaders(
+  _ raw: [AnyHashable: Any]?
+) -> Result<[String: String], ScriptFetchError> {
+  guard let raw else { return .success([:]) }
+  var headers: [String: String] = [:]
+  var count = 0
+  var totalBytes = 0
+  for (k, v) in raw {
+    let keyStr = String(describing: k)
+    let valStr = String(describing: v)
+    count += 1
+    totalBytes += keyStr.utf8.count + valStr.utf8.count
+    if count > maxScriptFetchResponseHeaders || totalBytes > maxScriptFetchResponseHeaderBytes {
+      return .failure(
+        ScriptFetchError(
+          message:
+            "Response headers exceed maximum limit (\(maxScriptFetchResponseHeaders) headers / \(maxScriptFetchResponseHeaderBytes) bytes)"
+        ))
+    }
+    let lower = keyStr.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if lower.isEmpty || lower == "set-cookie" || lower == "set-cookie2" { continue }
+    headers[lower] = valStr
+  }
+  return .success(headers)
+}
+
 /// The checks every hop of a script `http.fetch` must pass, the request the script issued and each
 /// 3xx target alike, so an allowlisted endpoint cannot bounce the request to a host the route may
 /// not reach or step it down to plain http.
 struct ScriptFetchPolicy: Sendable {
   let trust: RouteTrust
-  /// Scheme of the request the script issued; no later hop may downgrade from https.
-  let initialScheme: String
+  /// Scheme of the request (or `"https"` once any hop used HTTPS); no later hop may downgrade.
+  var initialScheme: String
   /// Whether this fetch runs inside a native `.pb` MCP App guest (`connectDomains` applies, no redirects).
   var isMcpGuest: Bool = false
   /// The guest `StateStore` carrying `connectDomains`, when `isMcpGuest` is true.
@@ -263,11 +306,18 @@ struct ScriptFetchPolicy: Sendable {
 /// as `scriptFetchSession`'s own delegate has no policy and follows no redirect at all, so a task
 /// that was started without its own guard fails closed.
 final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  private let lock = NSLock()
   /// `nil` only on the session-level fallback.
-  let policy: ScriptFetchPolicy?
+  private var currentPolicy: ScriptFetchPolicy?
+
+  var policy: ScriptFetchPolicy? {
+    lock.lock()
+    defer { lock.unlock() }
+    return currentPolicy
+  }
 
   init(policy: ScriptFetchPolicy?) {
-    self.policy = policy
+    self.currentPolicy = policy
     super.init()
   }
 
@@ -278,7 +328,14 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
     newRequest request: URLRequest,
     completionHandler: @escaping (URLRequest?) -> Void
   ) {
-    guard let policy = policy, let target = request.url else {
+    lock.lock()
+    if response.url?.scheme?.lowercased() == "https" {
+      currentPolicy?.initialScheme = "https"
+    }
+    let activePolicy = currentPolicy
+    lock.unlock()
+
+    guard let policy = activePolicy, let target = request.url else {
       RuntimeEnv.shared.logger.error(
         "[Security] Redirect blocked: fetch task carries no policy")
       completionHandler(nil)
@@ -296,13 +353,41 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
       completionHandler(nil)
       return
     }
-    completionHandler(request)
+    if target.scheme?.lowercased() == "https" {
+      lock.lock()
+      currentPolicy?.initialScheme = "https"
+      lock.unlock()
+    }
+    var mutableRequest = request
+    if let sourceURL = response.url ?? task.currentRequest?.url ?? task.originalRequest?.url,
+      !sameHttpOrigin(sourceURL, target),
+      let fields = mutableRequest.allHTTPHeaderFields
+    {
+      for key in fields.keys
+      where crossOriginStrippedHeaders.contains(
+        key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+      {
+        mutableRequest.setValue(nil, forHTTPHeaderField: key)
+      }
+    }
+    if [301, 302, 303].contains(response.statusCode),
+      mutableRequest.httpBody == nil,
+      let fields = mutableRequest.allHTTPHeaderFields
+    {
+      for key in fields.keys
+      where redirectGetStrippedBodyHeaders.contains(
+        key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+      {
+        mutableRequest.setValue(nil, forHTTPHeaderField: key)
+      }
+    }
+    completionHandler(mutableRequest)
   }
 }
 
-/// Per-task delegate combining `ScriptFetchRedirectGuard` with streaming `maxBytes` enforcement
-/// and sanitized response header extraction.
-private final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+/// Per-task delegate combining `ScriptFetchRedirectGuard` with streaming `maxBytes` enforcement,
+/// wall-clock timeout handling, and sanitized response header extraction.
+internal final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
   struct Outcome: Sendable {
     let status: Int
     let body: String
@@ -316,6 +401,8 @@ private final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, @
   private var httpResponse: HTTPURLResponse?
   private var buffer = Data()
   private var overflowError: String?
+  private var timedOut = false
+  private var timeoutWorkItem: DispatchWorkItem?
   private var finished = false
 
   init(
@@ -327,6 +414,35 @@ private final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, @
     self.maxBytes = maxBytes
     self.onComplete = onComplete
     super.init()
+  }
+
+  func startTimeout(milliseconds: UInt32, task: URLSessionTask) {
+    guard milliseconds > 0 else { return }
+    let work = DispatchWorkItem { [weak self, weak task] in
+      guard let self else { return }
+      if self.markTimedOut() {
+        task?.cancel()
+      }
+    }
+    lock.lock()
+    if finished {
+      lock.unlock()
+      return
+    }
+    timeoutWorkItem?.cancel()
+    timeoutWorkItem = work
+    lock.unlock()
+    DispatchQueue.global(qos: .utility).asyncAfter(
+      deadline: .now() + .milliseconds(Int(milliseconds)), execute: work)
+  }
+
+  @discardableResult
+  func markTimedOut() -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    if finished { return false }
+    timedOut = true
+    return true
   }
 
   func urlSession(
@@ -348,8 +464,16 @@ private final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, @
     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
   ) {
     let maxBytes = self.maxBytes
+    let httpResp = response as? HTTPURLResponse
+    let headerCheck = sanitizeScriptFetchResponseHeaders(httpResp?.allHeaderFields)
     lock.lock()
-    httpResponse = response as? HTTPURLResponse
+    httpResponse = httpResp
+    if case .failure(let err) = headerCheck {
+      overflowError = err.message
+      lock.unlock()
+      completionHandler(.cancel)
+      return
+    }
     if response.expectedContentLength > Int64(maxBytes) {
       overflowError = "Response exceeds maxBytes (\(maxBytes) bytes)"
       lock.unlock()
@@ -386,14 +510,25 @@ private final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, @
     }
     finished = true
     let overflow = overflowError
+    let wasTimedOut = timedOut
+    let work = timeoutWorkItem
+    timeoutWorkItem = nil
     let resp = httpResponse
     let bytes = buffer
     buffer.removeAll(keepingCapacity: false)
     lock.unlock()
+    work?.cancel()
 
     let taskID = task.taskIdentifier
     if let overflow {
       onComplete(taskID, .failure(ScriptFetchError(message: overflow)), false)
+      return
+    }
+    if wasTimedOut {
+      onComplete(
+        taskID,
+        .failure(ScriptFetchError(message: "TimeoutError: The operation timed out.")),
+        false)
       return
     }
     if let error {
@@ -409,26 +544,28 @@ private final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, @
       }
       return
     }
-    var headers: [String: String] = [:]
-    if let raw = resp?.allHeaderFields {
-      for (k, v) in raw {
-        let lower = String(describing: k).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if lower.isEmpty || lower == "set-cookie" || lower == "set-cookie2" { continue }
-        headers[lower] = String(describing: v)
-      }
+    let headers: [String: String]
+    switch sanitizeScriptFetchResponseHeaders(resp?.allHeaderFields) {
+    case .success(let sanitized):
+      headers = sanitized
+    case .failure(let err):
+      onComplete(taskID, .failure(err), false)
+      return
     }
     let body = String(data: bytes, encoding: .utf8) ?? ""
     onComplete(taskID, .success(Outcome(status: resp?.statusCode ?? 200, body: body, headers: headers)), false)
   }
 }
 
-/// The one session every script `http.fetch` goes through: ephemeral, so nothing a script fetches
-/// shares cookies, credentials or cache with the host app's own traffic. Each task installs its
-/// own `ScriptFetchRedirectGuard`; the session-level one only ever sees a task that did not.
+/// The one session every script `http.fetch` goes through: ephemeral with `urlCache = nil`, so
+/// nothing a script fetches shares cookies, credentials, or cached responses across routes or with
+/// the host app's own traffic. Each task installs its own `ScriptFetchTaskDelegate`; the
+/// session-level one only ever sees a task that did not.
 let scriptFetchSession: URLSession = {
   let config = URLSessionConfiguration.ephemeral
   config.httpShouldSetCookies = false
   config.httpCookieAcceptPolicy = .never
+  config.urlCache = nil
   return URLSession(
     configuration: config, delegate: ScriptFetchRedirectGuard(policy: nil), delegateQueue: nil)
 }()
@@ -1234,11 +1371,13 @@ public func dispatchNativePluginCall(
     }
     var urlRequest = URLRequest(url: url)
     urlRequest.httpMethod = req.method.isEmpty ? "GET" : req.method
-    if req.timeoutMs > 0 {
-      urlRequest.timeoutInterval =
-        TimeInterval(Swift.min(req.timeoutMs, maxScriptFetchTimeoutMs)) / 1000.0
-    }
-    switch req.cacheMode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    let effectiveTimeoutMs =
+      req.timeoutMs > 0
+      ? Swift.min(req.timeoutMs, maxScriptFetchTimeoutMs)
+      : defaultScriptFetchTimeoutMs
+    urlRequest.timeoutInterval = TimeInterval(effectiveTimeoutMs) / 1000.0
+    let cacheMode = req.cacheMode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    switch cacheMode {
     case "no-store", "no-cache":
       urlRequest.cachePolicy = .reloadIgnoringLocalCacheData
     case "default":
@@ -1246,8 +1385,15 @@ public func dispatchNativePluginCall(
     default:
       break
     }
+    var hasCacheControl = false
     for (key, val) in req.headers where !isForbiddenScriptRequestHeader(key) {
+      if key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "cache-control" {
+        hasCacheControl = true
+      }
       urlRequest.setValue(val, forHTTPHeaderField: key)
+    }
+    if (cacheMode == "no-store" || cacheMode == "no-cache") && !hasCacheControl {
+      urlRequest.setValue(cacheMode, forHTTPHeaderField: "Cache-Control")
     }
     if !req.body.isEmpty {
       urlRequest.httpBody = Data(req.body.utf8)
@@ -1289,6 +1435,7 @@ public func dispatchNativePluginCall(
     if !reqID.isEmpty {
       ActiveFetchRegistry.shared.register(store: store, requestID: reqID, task: task)
     }
+    delegate.startTimeout(milliseconds: effectiveTimeoutMs, task: task)
     task.resume()
 
   case .nodeMethod(let req):
@@ -1586,10 +1733,10 @@ private func legacyPluginRequest(
       req.headers = options["headers"] as? [String: String] ?? [:]
       req.body = options["body"] as? String ?? ""
       if let t = options["timeoutMs"] as? NSNumber, t.doubleValue.isFinite, t.doubleValue > 0 {
-        req.timeoutMs = UInt32(Swift.min(t.doubleValue, Double(maxScriptFetchTimeoutMs)))
+        req.timeoutMs = UInt32(Swift.min(Swift.max(1.0, t.doubleValue.rounded(.down)), Double(maxScriptFetchTimeoutMs)))
       }
       if let m = options["maxBytes"] as? NSNumber, m.doubleValue.isFinite, m.doubleValue > 0 {
-        req.maxBytes = UInt32(Swift.min(m.doubleValue, Double(defaultScriptFetchMaxBytes)))
+        req.maxBytes = UInt32(Swift.min(Swift.max(1.0, m.doubleValue.rounded(.down)), Double(defaultScriptFetchMaxBytes)))
       }
       req.requestID = options["requestId"] as? String ?? ""
       req.cacheMode = options["cache"] as? String ?? ""

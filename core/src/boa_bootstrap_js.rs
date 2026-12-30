@@ -1054,11 +1054,14 @@ globalThis.aether = globalThis.Aether;
     return sig;
   };
   AbortSignal.timeout = function(ms) {
-    const delay = Math.max(0, Number(ms) || 0);
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n < 0) {
+      throw new TypeError('AbortSignal.timeout: timeout must be a non-negative finite number');
+    }
     const sig = createAbortSignal();
     globalThis.setTimeout(function() {
       fireAbort(sig, makeNamedError('TimeoutError', 'The operation timed out.'));
-    }, delay);
+    }, Math.floor(n));
     return sig;
   };
   function AbortController() {

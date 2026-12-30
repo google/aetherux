@@ -3139,5 +3139,99 @@ export default function TableBench() {
         .expect("executes");
         assert_eq!(u_calls.len(), 1);
         assert_eq!(plugin_call_capability(&u_calls[0]), ("http", "abort"));
+
+        // 7. Sub-integer timeoutMs/maxBytes clamp up to 1, AbortSignal.timeout rejects
+        //    Infinity/NaN/-1, and sse_-prefixed fetch callbackId is rejected.
+        let (_, sub_calls) = BoaRuntime::execute_sandboxed_collect(
+            r#"
+            const errs = [];
+            for (const bad of [Infinity, -Infinity, NaN, -1]) {
+                try { AbortSignal.timeout(bad); errs.push('no'); }
+                catch (e) { errs.push(e.name); }
+            }
+            Aether.write('sub_errs', errs.join(','));
+            fetch('https://example.com/sub', { timeoutMs: 0.5, maxBytes: 0.25 });
+            globalThis._aether_callbacks['sse_spoof'] = (ok, r) => {
+                Aether.write('sse_spoof_res', ok + ':' + (r && r.error));
+            };
+            globalThis._aether_plugin_queue.push({
+                plugin: 'http', method: 'fetch', callbackId: 'sse_spoof',
+                params: { url: 'https://example.com/x' }
+            });
+            "#,
+            store.clone(),
+            None,
+            "fetch-test".to_string(),
+            true,
+            &[],
+        )
+        .expect("executes");
+        assert_eq!(
+            store.get_state("sub_errs".to_string()).as_deref(),
+            Some("TypeError,TypeError,TypeError,TypeError")
+        );
+        assert_eq!(sub_calls.len(), 1);
+        assert_eq!(sub_calls[0].http_fetch().timeout_ms(), 1);
+        assert_eq!(sub_calls[0].http_fetch().max_bytes(), 1);
+        assert!(
+            store.get_state("sse_spoof_res".to_string()).unwrap_or_default().contains("SecurityError")
+        );
+
+        // 8. Custom (non-fetch_) callbackId cannot bypass 256 KiB body cap, and oversized
+        //    response header count/bytes are rejected in boa_worker.
+        BoaRuntime::execute_sandboxed_collect(
+            r#"
+            globalThis._aether_callbacks['custom_1'] = (ok, r) => {
+                Aether.write('custom_big', ok + ':' + (r && r.error));
+            };
+            globalThis._aether_callbacks['fetch_hdr_cnt'] = (ok, r) => {
+                Aether.write('hdr_cnt', ok + ':' + (r && r.error));
+            };
+            globalThis._aether_callbacks['fetch_hdr_bytes'] = (ok, r) => {
+                Aether.write('hdr_bytes', ok + ':' + (r && r.error));
+            };
+            "#,
+            store.clone(),
+            None,
+            "fetch-test".to_string(),
+            true,
+            &[],
+        )
+        .expect("executes");
+        let mut r_custom = PluginResult::new();
+        r_custom.set_callback_id("custom_1");
+        let mut h_custom = crate::layout_proto::HttpFetchResponse::new();
+        h_custom.set_status(200);
+        h_custom.set_body("x".repeat(crate::constants::SECURITY_SCRIPT_MAX_VALUE_BYTES + 1));
+        r_custom.set_http(h_custom);
+        BoaRuntime::resolve_callback(r_custom, store.clone(), None).expect("resolves");
+        assert!(store.get_state("custom_big".to_string()).unwrap_or_default().contains("maxBytes"));
+
+        let mut r_hcnt = PluginResult::new();
+        r_hcnt.set_callback_id("fetch_hdr_cnt");
+        let mut h_cnt = crate::layout_proto::HttpFetchResponse::new();
+        h_cnt.set_status(200);
+        for i in 0..=crate::constants::SECURITY_MAX_FETCH_RESPONSE_HEADERS {
+            let key = format!("x-h-{i}");
+            h_cnt.headers_mut().insert(key.as_str(), "1");
+        }
+        r_hcnt.set_http(h_cnt);
+        BoaRuntime::resolve_callback(r_hcnt, store.clone(), None).expect("resolves");
+        assert!(
+            store.get_state("hdr_cnt".to_string()).unwrap_or_default().contains("Response headers exceed")
+        );
+
+        let mut r_hbytes = PluginResult::new();
+        r_hbytes.set_callback_id("fetch_hdr_bytes");
+        let mut h_bytes = crate::layout_proto::HttpFetchResponse::new();
+        h_bytes.set_status(200);
+        h_bytes
+            .headers_mut()
+            .insert("x-big", "b".repeat(crate::constants::SECURITY_MAX_FETCH_RESPONSE_HEADER_BYTES));
+        r_hbytes.set_http(h_bytes);
+        BoaRuntime::resolve_callback(r_hbytes, store.clone(), None).expect("resolves");
+        assert!(
+            store.get_state("hdr_bytes".to_string()).unwrap_or_default().contains("Response headers exceed")
+        );
     }
 }

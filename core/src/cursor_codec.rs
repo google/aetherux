@@ -979,15 +979,34 @@ pub fn encode_plugin_result_from_cursor(cursor_bytes: &[u8]) -> Option<Vec<u8>> 
             let mut http = lp::HttpFetchResponse::new();
             http.set_status(status);
             http.set_body(body);
+            let mut headers_exceeded = false;
             if r.bytes.len().saturating_sub(r.pos) >= 4 {
                 let count = r.read_i32()?.max(0) as usize;
-                for _ in 0..count {
-                    let k = r.read_str()?;
-                    let v = r.read_str()?;
-                    http.headers_mut().insert(k, v);
+                if count > crate::constants::SECURITY_MAX_FETCH_RESPONSE_HEADERS {
+                    headers_exceeded = true;
+                } else {
+                    let mut total_bytes: usize = 0;
+                    for _ in 0..count {
+                        let k = r.read_str()?;
+                        let v = r.read_str()?;
+                        total_bytes = total_bytes.saturating_add(k.len()).saturating_add(v.len());
+                        if total_bytes > crate::constants::SECURITY_MAX_FETCH_RESPONSE_HEADER_BYTES {
+                            headers_exceeded = true;
+                            break;
+                        }
+                        http.headers_mut().insert(k, v);
+                    }
                 }
             }
-            res.set_http(http);
+            if headers_exceeded {
+                res.set_error(format!(
+                    "Response headers exceed maximum limit ({} headers / {} bytes)",
+                    crate::constants::SECURITY_MAX_FETCH_RESPONSE_HEADERS,
+                    crate::constants::SECURITY_MAX_FETCH_RESPONSE_HEADER_BYTES,
+                ));
+            } else {
+                res.set_http(http);
+            }
         }
         5 => {
             let text = r.read_str()?;

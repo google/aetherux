@@ -463,6 +463,21 @@ describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
             });
           });
         }
+        if (url.endsWith('/many-hdrs')) {
+          const h = new Headers();
+          for (let i = 0; i < 129; i++) h.set(`x-h-${i}`, '1');
+          return Promise.resolve({status: 200, headers: h, text: () => Promise.resolve('ok')});
+        }
+        if (url.endsWith('/big-hdrs')) {
+          return Promise.resolve({
+            status: 200,
+            headers: new Headers({'x-big': 'a'.repeat(32 * 1024)}),
+            text: () => Promise.resolve('ok'),
+          });
+        }
+        if (url.endsWith('/sync-throw')) {
+          throw new Error('boom-sync');
+        }
         return Promise.reject(new Error('unexpected ' + url));
       };
 
@@ -574,6 +589,99 @@ describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
       const r5 = replyFor('f5');
       expect(r5?.success).toBe(false);
       expect(r5?.error).toContain('TimeoutError');
+
+      // Malformed headers: [null], cyclic body, BigInt body, and sync window.fetch throw
+      // all reject cleanly without throwing out of the message handler or leaking timers.
+      const cyclic: Record<string, unknown> = {};
+      cyclic.self = cyclic;
+      const beforeFetchCalls = seenInit.length;
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'FETCH',
+          rpcId: 'f6',
+          payload: {
+            url: 'https://api.example.com/ok',
+            options: {headers: [null as unknown as [string, string]], timeoutMs: 60_000},
+          },
+        },
+        own,
+      );
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'FETCH',
+          rpcId: 'f7',
+          payload: {
+            url: 'https://api.example.com/ok',
+            options: {body: cyclic, timeoutMs: 60_000},
+          },
+        },
+        own,
+      );
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'FETCH',
+          rpcId: 'f8',
+          payload: {
+            url: 'https://api.example.com/ok',
+            options: {body: {n: BigInt(1)}, timeoutMs: 60_000},
+          },
+        },
+        own,
+      );
+      expect(seenInit.length).toBe(beforeFetchCalls);
+      expect(replyFor('f6')?.success).toBe(false);
+      expect(replyFor('f7')?.success).toBe(false);
+      expect(replyFor('f8')?.success).toBe(false);
+
+      // Sub-integer maxBytes clamps to 1 (not 0), oversized header count/bytes reject, sync throw caught.
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'FETCH',
+          rpcId: 'f9',
+          payload: {url: 'https://api.example.com/ok', options: {maxBytes: 0.5}},
+        },
+        own,
+      );
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'FETCH',
+          rpcId: 'f10',
+          payload: {url: 'https://api.example.com/many-hdrs', options: {}},
+        },
+        own,
+      );
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'FETCH',
+          rpcId: 'f11',
+          payload: {url: 'https://api.example.com/big-hdrs', options: {}},
+        },
+        own,
+      );
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'FETCH',
+          rpcId: 'f12',
+          payload: {url: 'https://api.example.com/sync-throw', options: {timeoutMs: 60_000}},
+        },
+        own,
+      );
+      await page.settle();
+      expect(replyFor('f9')?.success).toBe(false);
+      expect(replyFor('f9')?.error).toContain('maxBytes');
+      expect(replyFor('f10')?.success).toBe(false);
+      expect(replyFor('f10')?.error).toContain('Response headers exceed');
+      expect(replyFor('f11')?.success).toBe(false);
+      expect(replyFor('f11')?.error).toContain('Response headers exceed');
+      expect(replyFor('f12')?.success).toBe(false);
+      expect(replyFor('f12')?.error).toContain('boom-sync');
     } finally {
       (page.window as any).fetch = origFetch;
     }

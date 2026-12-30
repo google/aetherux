@@ -125,6 +125,7 @@ final class _ActiveFetch {
 
   final HttpClient client;
   bool aborted = false;
+  bool timedOut = false;
   bool _closed = false;
 
   void cancel() {
@@ -4399,6 +4400,28 @@ final class ActionDispatcher {
   static const int _defaultFetchTimeoutMs = 30000;
   static const int _maxFetchTimeoutMs = 300000;
   static const int _maxFetchRedirects = 10;
+  static const int _maxFetchResponseHeaders = 128;
+  static const int _maxFetchResponseHeaderBytes = 32 * 1024;
+
+  static const Set<String> _crossOriginStrippedHeaders = <String>{
+    'authorization',
+    'proxy-authorization',
+    'cookie',
+    'x-api-key',
+    'x-goog-api-key',
+  };
+
+  static const Set<String> _redirectGetStrippedBodyHeaders = <String>{
+    'content-type',
+    'content-encoding',
+    'content-language',
+    'content-location',
+  };
+
+  static bool _sameHttpOrigin(Uri a, Uri b) =>
+      a.scheme.toLowerCase() == b.scheme.toLowerCase() &&
+      a.host.toLowerCase() == b.host.toLowerCase() &&
+      a.port == b.port;
 
   static const Set<String> _forbiddenScriptRequestHeaders = <String>{
     'cookie',
@@ -4422,11 +4445,11 @@ final class ActionDispatcher {
   /// Whether [host] (parsed from a URL) is a strict loopback host
   /// (`127.0.0.1`, `localhost`, or `::1`).
   static bool isStrictLoopbackHost(String host) {
-    var bare = host.trim().toLowerCase();
-    if (bare.startsWith('[') && bare.endsWith(']')) {
-      bare = bare.substring(1, bare.length - 1);
-    }
-    return bare == '127.0.0.1' || bare == 'localhost' || bare == '::1';
+    final trimmed = host.trim().toLowerCase();
+    return trimmed == '127.0.0.1' ||
+        trimmed == 'localhost' ||
+        trimmed == '::1' ||
+        trimmed == '[::1]';
   }
 
   String? _scriptFetchDenialReason(
@@ -4533,15 +4556,35 @@ final class ActionDispatcher {
       return left.isNegative ? Duration.zero : left;
     }
 
+    final timeoutTimer = Timer(Duration(milliseconds: timeoutMs), () {
+      if (!active.aborted) {
+        active.timedOut = true;
+        active.close(force: true);
+      }
+    });
+
     try {
       var currentUri = resolved;
+      var sawHttps = initialScheme == 'https';
       var method = (call.httpMethod ?? '').trim().isEmpty
           ? 'GET'
           : call.httpMethod!.trim().toUpperCase();
       var body = call.httpBody ?? '';
+      final currentHeaders = <String, String>{};
+      (call.httpHeaders ?? const <String, String>{}).forEach((k, v) {
+        if (!_isForbiddenScriptRequestHeader(k)) {
+          currentHeaders[k] = v;
+        }
+      });
       for (var hop = 0; hop <= _maxFetchRedirects; hop++) {
         if (active.aborted || _disposed) {
           return;
+        }
+        if (active.timedOut || remaining() == Duration.zero) {
+          throw TimeoutException('The operation timed out.');
+        }
+        if (currentUri.scheme.toLowerCase() == 'https') {
+          sawHttps = true;
         }
         final request = await active.client
             .openUrl(method, currentUri)
@@ -4549,14 +4592,11 @@ final class ActionDispatcher {
         request.followRedirects = false;
         request.persistentConnection = false;
         var hasCacheControl = false;
-        final hdrs = call.httpHeaders ?? const <String, String>{};
-        hdrs.forEach((k, v) {
-          if (!_isForbiddenScriptRequestHeader(k)) {
-            if (k.trim().toLowerCase() == 'cache-control') {
-              hasCacheControl = true;
-            }
-            request.headers.set(k, v);
+        currentHeaders.forEach((k, v) {
+          if (k.trim().toLowerCase() == 'cache-control') {
+            hasCacheControl = true;
           }
+          request.headers.set(k, v);
         });
         if ((cacheMode == 'no-store' || cacheMode == 'no-cache') &&
             !hasCacheControl) {
@@ -4582,28 +4622,83 @@ final class ActionDispatcher {
             hop < _maxFetchRedirects) {
           final loc = response.headers.value(HttpHeaders.locationHeader);
           if (loc != null && loc.isNotEmpty) {
-            final nextUri = currentUri.resolve(loc);
-            final denial = _scriptFetchDenialReason(
-              nextUri,
-              initialScheme: initialScheme,
-              isTrusted: isTrusted,
-            );
-            if (denial == null) {
-              unawaited(response.drain<void>().catchError((_) {}));
-              currentUri = nextUri;
-              if ((status == 301 || status == 302 || status == 303) &&
-                  method != 'GET' &&
-                  method != 'HEAD') {
-                method = 'GET';
-                body = '';
+            Uri? nextUri;
+            try {
+              nextUri = currentUri.resolve(loc);
+            } catch (_) {
+              nextUri = null;
+            }
+            if (nextUri != null) {
+              final denial = _scriptFetchDenialReason(
+                nextUri,
+                initialScheme: sawHttps ? 'https' : initialScheme,
+                isTrusted: isTrusted,
+              );
+              if (denial == null) {
+                unawaited(response.drain<void>().catchError((_) {}));
+                if (!_sameHttpOrigin(currentUri, nextUri)) {
+                  currentHeaders.removeWhere(
+                    (k, _) => _crossOriginStrippedHeaders.contains(
+                      k.trim().toLowerCase(),
+                    ),
+                  );
+                }
+                if (nextUri.scheme.toLowerCase() == 'https') {
+                  sawHttps = true;
+                }
+                currentUri = nextUri;
+                if ((status == 301 || status == 302 || status == 303) &&
+                    method != 'GET' &&
+                    method != 'HEAD') {
+                  method = 'GET';
+                  body = '';
+                  currentHeaders.removeWhere(
+                    (k, _) => _redirectGetStrippedBodyHeaders.contains(
+                      k.trim().toLowerCase(),
+                    ),
+                  );
+                }
+                continue;
               }
-              continue;
             }
           }
         }
+        final respHeaders = <String, String>{};
+        var headerCount = 0;
+        var headerBytes = 0;
+        response.headers.forEach((name, values) {
+          headerCount += values.isEmpty ? 1 : values.length;
+          final joined = values.join(', ');
+          headerBytes += utf8.encode(name).length + utf8.encode(joined).length;
+          if (headerCount > _maxFetchResponseHeaders ||
+              headerBytes > _maxFetchResponseHeaderBytes) {
+            return;
+          }
+          final lower = name.trim().toLowerCase();
+          if (lower.isEmpty ||
+              lower == 'set-cookie' ||
+              lower == 'set-cookie2') {
+            return;
+          }
+          respHeaders[lower] = joined;
+        });
+        if (headerCount > _maxFetchResponseHeaders ||
+            headerBytes > _maxFetchResponseHeaderBytes) {
+          active.close(force: true);
+          if (!active.aborted && !active.timedOut) {
+            await reject(
+              'Response headers exceed maximum limit '
+              '($_maxFetchResponseHeaders headers / '
+              '$_maxFetchResponseHeaderBytes bytes)',
+            );
+          }
+          return;
+        }
         if (response.contentLength > maxBytes) {
-          active.client.close(force: true);
-          await reject('Response exceeds maxBytes ($maxBytes bytes)');
+          active.close(force: true);
+          if (!active.aborted && !active.timedOut) {
+            await reject('Response exceeds maxBytes ($maxBytes bytes)');
+          }
           return;
         }
         final builder = BytesBuilder(copy: false);
@@ -4612,27 +4707,25 @@ final class ActionDispatcher {
           if (active.aborted || _disposed) {
             return;
           }
+          if (active.timedOut || remaining() == Duration.zero) {
+            throw TimeoutException('The operation timed out.');
+          }
           total += chunk.length;
           if (total > maxBytes) {
-            active.client.close(force: true);
-            await reject('Response exceeds maxBytes ($maxBytes bytes)');
+            active.close(force: true);
+            if (!active.aborted && !active.timedOut) {
+              await reject('Response exceeds maxBytes ($maxBytes bytes)');
+            }
             return;
           }
           builder.add(chunk);
         }
+        if (active.timedOut && !active.aborted) {
+          throw TimeoutException('The operation timed out.');
+        }
         if (active.aborted || _disposed) {
           return;
         }
-        final respHeaders = <String, String>{};
-        response.headers.forEach((name, values) {
-          final lower = name.trim().toLowerCase();
-          if (lower.isEmpty ||
-              lower == 'set-cookie' ||
-              lower == 'set-cookie2') {
-            return;
-          }
-          respHeaders[lower] = values.join(', ');
-        });
         final respBody = utf8.decode(builder.takeBytes(), allowMalformed: true);
         if (cb.isNotEmpty) {
           await _resolvePluginResult(
@@ -4648,9 +4741,13 @@ final class ActionDispatcher {
       }
     } catch (e) {
       if (!active.aborted) {
-        await reject(e.toString());
+        final msg = active.timedOut
+            ? 'TimeoutError: The operation timed out.'
+            : e.toString();
+        await reject(msg);
       }
     } finally {
+      timeoutTimer.cancel();
       active.close();
       if (reqId.isNotEmpty && identical(_activeFetches[reqId], active)) {
         _activeFetches.remove(reqId);

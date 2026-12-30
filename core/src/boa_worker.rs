@@ -1243,7 +1243,10 @@ pub(crate) fn plugin_result_to_js(result: &PluginResult, context: &mut Context) 
         PayloadOneof::Http(http) => {
             let raw = http.body().as_bytes();
             let cb_id = result.callback_id().to_str().unwrap_or("");
-            if cb_id.starts_with("fetch_") && raw.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES {
+            // Only SSE stream envelopes (`sse_`, disallowed as an `http.fetch` callbackId) are
+            // exempt from the per-value cap; all `http.fetch` (including custom callbackIds) and
+            // `mcp_cb_` replies remain bounded by `SECURITY_SCRIPT_MAX_VALUE_BYTES`.
+            if !cb_id.starts_with("sse_") && raw.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES {
                 let msg = format!(
                     "Response exceeds maxBytes ({SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes)"
                 );
@@ -1255,7 +1258,27 @@ pub(crate) fn plugin_result_to_js(result: &PluginResult, context: &mut Context) 
             }
             let body = http.body().to_str().unwrap_or("");
             let mut hdr_init = ObjectInitializer::new(context);
+            let mut header_count: usize = 0;
+            let mut header_bytes: usize = 0;
             for (k, v) in http.headers().iter() {
+                header_count += 1;
+                header_bytes = header_bytes
+                    .saturating_add(k.as_bytes().len())
+                    .saturating_add(v.as_bytes().len());
+                if header_count > SECURITY_MAX_FETCH_RESPONSE_HEADERS
+                    || header_bytes > SECURITY_MAX_FETCH_RESPONSE_HEADER_BYTES
+                {
+                    let msg = format!(
+                        "Response headers exceed maximum limit \
+                         ({SECURITY_MAX_FETCH_RESPONSE_HEADERS} headers / \
+                         {SECURITY_MAX_FETCH_RESPONSE_HEADER_BYTES} bytes)"
+                    );
+                    let obj = ObjectInitializer::new(context)
+                        .property(JsString::from("status"), JsString::from("error"), attr)
+                        .property(JsString::from("error"), JsString::from(msg), attr)
+                        .build();
+                    return (false, obj.into());
+                }
                 if let (Ok(ks), Ok(vs)) = (k.to_str(), v.to_str()) {
                     let lower = ks.trim().to_ascii_lowercase();
                     if lower == "set-cookie" || lower == "set-cookie2" || lower.is_empty() {

@@ -181,6 +181,21 @@ MCP App ゲストは `connectDomains` に従います）。リリース ビル�
 プライベート LAN / リンクローカル アドレスや `https://` から `http://` への
 リダイレクト ダウングレードは引き続き禁止されます。
 
+レスポンス ヘッダー ブロックは `128` ヘッダーかつ合計 `32768` UTF-8 バイト
+までに制限されます（超過時はエラーで拒否）。リダイレクトは一度 HTTPS に入ると
+維持され（`http://` → `https://` → `http://` へのダウングレードはブロック）、
+`301`/`302`/`303` で `GET` へ切り替わる際にボディ ヘッダーを除去し、クロス
+オリジン リダイレクト時に機密ヘッダー（`authorization`、`proxy-authorization`、
+`cookie`、`x-api-key`、`x-goog-api-key`）を除去します。プラットフォーム別の注意点:
+信頼済み Web ルートはブラウザ標準の `window.fetch` を直接呼び出すため、クロス
+プラットフォームで同じ動作を得るには標準の `AbortController` /
+`AbortSignal.timeout` と手動のサイズ検証を使用してください（独自の `timeoutMs` と
+`maxBytes` はネイティブ Boa ランタイムおよび信頼されていない Web サンドボックスで
+適用されます）。Flutter では、`allowLoopbackHttp` は現在 `ActionDispatcher` 上で
+プログラムから設定します（`bundle.bin` から C FFI 経由では未連携）。また、
+Flutter では `TimerSet` が未実装のため `AbortSignal.timeout(ms)` はまだサポートされて
+いません。
+
 ## オフラインコールドスタートとライブストリーミング
 
 1.  **オフラインコールドスタート**: ネイティブアプリはアプリアセット
