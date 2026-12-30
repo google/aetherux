@@ -44,9 +44,10 @@ const PRINTABLE_ASCII_RE = /^[\x20-\x7E]*$/;
 
 function redactSecrets(message: string, secrets: string[]): string {
   if (secrets.length === 0 || !message) return message;
+  const ordered = secrets.filter((s) => s.length > 0).sort((a, b) => b.length - a.length);
   let out = message;
-  for (const s of secrets) {
-    if (s && out.includes(s)) {
+  for (const s of ordered) {
+    if (out.includes(s)) {
       out = out.split(s).join('[REDACTED]');
     }
   }
@@ -254,8 +255,8 @@ export function installSecureStorage(targetWin?: any): () => void {
     hasOwnFn.call(obj, prop);
   const getOwn = (obj: unknown, prop: PropertyKey): unknown =>
     hasOwn(obj, prop) ? (obj as any)[prop] : undefined;
-  const OrigHeaders = win.Headers ?? Headers;
-  const OrigURL = win.URL ?? URL;
+  const OrigHeaders = win.Headers ?? (typeof Headers !== 'undefined' ? Headers : undefined);
+  const OrigURL = win.URL ?? (typeof URL !== 'undefined' ? URL : undefined);
   const reqCtor = win.Request ?? (typeof Request !== 'undefined' ? Request : undefined);
   const reqProto = reqCtor?.prototype;
   const requestUrlGetter =
@@ -519,15 +520,29 @@ export function installSecureStorage(targetWin?: any): () => void {
           redirect: 'error',
         });
       } catch (err: any) {
-        if (injectedSecretValues.length > 0 && err && typeof err.message === 'string') {
-          const scrubbed = redactSecrets(err.message, injectedSecretValues);
-          if (scrubbed !== err.message) {
-            const wrapped = new Error(scrubbed);
-            if (typeof err.name === 'string') wrapped.name = err.name;
-            throw wrapped;
+        if (injectedSecretValues.length > 0) {
+          if (err && typeof err === 'object' && typeof err.message === 'string') {
+            const scrubbedMsg = redactSecrets(err.message, injectedSecretValues);
+            const rawStack = typeof err.stack === 'string' ? err.stack : '';
+            const scrubbedStack = rawStack ? redactSecrets(rawStack, injectedSecretValues) : '';
+            if (scrubbedMsg !== err.message || scrubbedStack !== rawStack) {
+              const wrapped = new Error(scrubbedMsg);
+              if (typeof err.name === 'string') wrapped.name = err.name;
+              if (scrubbedStack) wrapped.stack = scrubbedStack;
+              throw wrapped;
+            }
+          } else {
+            let text: string;
+            try {
+              text = String(err);
+            } catch {
+              text = 'fetch failed';
+            }
+            const scrubbed = redactSecrets(text, injectedSecretValues);
+            if (scrubbed !== text) {
+              throw new Error(scrubbed);
+            }
           }
-        } else if (injectedSecretValues.length > 0 && typeof err === 'string') {
-          throw new Error(redactSecrets(err, injectedSecretValues));
         }
         throw err;
       }

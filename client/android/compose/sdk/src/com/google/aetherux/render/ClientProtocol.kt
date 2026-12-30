@@ -2909,7 +2909,10 @@ internal object ClientProtocolDecoder {
               secretHeadersList =
                 run {
                   val n = c.readInt()
-                  if (n <= 0) emptyList()
+                  if (n < 0) {
+                    throw IllegalArgumentException("Cursor secret headers count is negative")
+                  }
+                  if (n == 0) emptyList()
                   else {
                     if (n > c.remaining / 12) {
                       throw IllegalArgumentException(

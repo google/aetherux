@@ -346,24 +346,50 @@ describe('Aether.secureStorage and secretHeaders', () => {
       }),
     ).toBeRejectedWithError(/Failed to read secret/);
 
-    // 12. Redacts injected secret if underlying fetch throws containing it.
+    // 12. Redacts injected secrets in error message, stack, and non-Error rejections (longest first).
     dispose();
     const errWin = makeFakeWin();
+    const shortSecret = 'sk-hard';
+    const longSecret = `${shortSecret}-full-999`;
+    let errMode = 'msg';
     errWin.win.fetch = async () => {
-      throw new Error(`network failure sending Bearer ${secret}`);
+      if (errMode === 'msg') {
+        throw new Error(`network failure sending ${longSecret}`);
+      }
+      if (errMode === 'stack') {
+        const e = new Error('opaque failure');
+        e.stack = `Error: opaque failure\n    at Bearer ${longSecret}`;
+        throw e;
+      }
+      throw {toString: () => `non-error ${longSecret}`};
     };
     const de = installSecureStorage(errWin.win);
-    await errWin.win.Aether.secureStorage.set('openai', secret, {
+    await errWin.win.Aether.secureStorage.set('short', shortSecret, {
       allowedHosts: ['api.openai.com'],
     });
-    try {
-      await errWin.win.fetch('https://api.openai.com/v1', {
-        secretHeaders: [{headerName: 'Authorization', secretKey: 'openai', prefix: 'Bearer '}],
-      });
-      fail('expected fetch rejection');
-    } catch (err: any) {
-      expect(String(err.message)).not.toContain(secret);
-      expect(String(err.message)).toContain('[REDACTED]');
+    await errWin.win.Aether.secureStorage.set('long', longSecret, {
+      allowedHosts: ['api.openai.com'],
+    });
+    const bothRefs = [
+      {headerName: 'X-Short', secretKey: 'short'},
+      {headerName: 'X-Long', secretKey: 'long'},
+    ];
+    for (const mode of ['msg', 'stack', 'obj']) {
+      errMode = mode;
+      try {
+        await errWin.win.fetch('https://api.openai.com/v1', {secretHeaders: bothRefs});
+        fail(`expected fetch rejection for ${mode}`);
+      } catch (err: any) {
+        expect(String(err.message)).not.toContain(shortSecret);
+        expect(String(err.message)).not.toContain('-full-999');
+        expect(String(err.stack ?? '')).not.toContain(shortSecret);
+        expect(String(err.stack ?? '')).not.toContain('-full-999');
+        if (mode === 'stack') {
+          expect(String(err.stack)).toContain('[REDACTED]');
+        } else {
+          expect(String(err.message)).toContain('[REDACTED]');
+        }
+      }
     }
     de();
   });

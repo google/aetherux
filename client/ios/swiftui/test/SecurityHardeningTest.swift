@@ -897,7 +897,11 @@ class SecurityHardeningTests: XCTestCase {
     }
 
     let nsHost = SecureStorageRegistry.namespace(sessionOrigin: nil)
+    XCTAssertTrue(nsHost.hasSuffix(":h:"))
+    XCTAssertTrue(SecureStorageRegistry.namespace(sessionOrigin: "").hasSuffix(":s:0:"))
     XCTAssertNotEqual(nsHost, SecureStorageRegistry.namespace(sessionOrigin: "host"))
+    XCTAssertEqual(
+      SecureStorageRegistry.redactSecrets("tok-long", secrets: ["tok", "tok-long"]), "[REDACTED]")
     try backend.set(
       namespace: nsHost, key: "a",
       entry: SecureStorageEntry(value: secretA, allowedHosts: ["a.example.com", "b.example.com"]))

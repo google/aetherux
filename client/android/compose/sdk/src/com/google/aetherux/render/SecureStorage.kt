@@ -240,7 +240,7 @@ object SecureStorageRegistry {
   internal fun namespace(context: Context?, sessionOrigin: String?): String {
     val pkg = context?.packageName?.takeIf { it.isNotEmpty() } ?: "default"
     val originTag =
-      if (sessionOrigin.isNullOrEmpty()) "h:"
+      if (sessionOrigin == null) "h:"
       else "s:${sessionOrigin.toByteArray(Charsets.UTF_8).size}:$sessionOrigin"
     return "${pkg.toByteArray(Charsets.UTF_8).size}:$pkg:$originTag"
   }
@@ -260,8 +260,8 @@ object SecureStorageRegistry {
   internal fun redactSecrets(message: String, secrets: List<String>): String {
     if (secrets.isEmpty() || message.isEmpty()) return message
     var out = message
-    for (s in secrets) {
-      if (s.isNotEmpty() && out.contains(s)) {
+    for (s in secrets.asSequence().filter { it.isNotEmpty() }.sortedByDescending { it.length }) {
+      if (out.contains(s)) {
         out = out.replace(s, "[REDACTED]")
       }
     }

@@ -1736,20 +1736,21 @@ public func dispatchNativePluginCall(
       }
       let session = ActiveFetchRegistry.shared.sessionOverride ?? scriptFetchSession
       let task = session.dataTask(with: finalRequest)
+      // Attach the task-specific delegate before registering/promoting so a concurrent cancel()
+      // never observes the task without its delegate attached. The task keeps it alive until it
+      // completes (cleared below if a pending token was already cancelled before resume).
+      task.delegate = delegate
       if let tok = pendingToken, !reqID.isEmpty {
         guard
           ActiveFetchRegistry.shared.promotePending(
             store: store, requestID: reqID, token: tok, task: task)
         else {
+          task.delegate = nil
           return
         }
       } else if !reqID.isEmpty {
         ActiveFetchRegistry.shared.register(store: store, requestID: reqID, task: task)
       }
-      // A task-specific delegate is consulted before the session's, so this guard sees every
-      // redirect and response chunk of this request and no other; the task keeps it alive until it
-      // completes.
-      task.delegate = delegate
       delegate.startTimeout(milliseconds: timeoutMs, task: task)
       task.resume()
     }

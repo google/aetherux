@@ -5509,9 +5509,11 @@ final class ActionDispatcher {
     if (secrets.isEmpty || message.isEmpty) {
       return message;
     }
+    final ordered = secrets.where((s) => s.isNotEmpty).toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
     var out = message;
-    for (final secret in secrets) {
-      if (secret.isNotEmpty && out.contains(secret)) {
+    for (final secret in ordered) {
+      if (out.contains(secret)) {
         out = out.replaceAll(secret, '[REDACTED]');
       }
     }

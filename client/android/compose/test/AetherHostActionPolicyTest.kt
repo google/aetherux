@@ -2644,9 +2644,19 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
         com.google.aetherux.render.ClientSecureStorageSetRequest("api", secret, listOf("api.example.com")).toString()
       ).doesNotContain(secret)
 
-      // 7. Namespace tagged discriminant: sessionOrigin="host" must not collide with null ("h:").
+      // 7. Namespace tagged discriminant: sessionOrigin="host" and "" must not collide with null ("h:").
+      assertThat(com.google.aetherux.render.SecureStorageRegistry.namespace(null, null))
+        .endsWith(":h:")
+      assertThat(com.google.aetherux.render.SecureStorageRegistry.namespace(null, ""))
+        .endsWith(":s:0:")
       assertThat(com.google.aetherux.render.SecureStorageRegistry.namespace(null, null))
         .isNotEqualTo(com.google.aetherux.render.SecureStorageRegistry.namespace(null, "host"))
+      assertThat(
+        com.google.aetherux.render.SecureStorageRegistry.redactSecrets(
+          "tok-long",
+          listOf("tok", "tok-long"),
+        )
+      ).isEqualTo("[REDACTED]")
 
       // 8. Corrupt cursor huge list counts fail cleanly without OOM.
       run {
@@ -2684,6 +2694,22 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
         try {
           com.google.aetherux.render.ClientProtocolDecoder.readPluginCall(
             com.google.aetherux.render.UpbBinaryCursor(hugeFetch)
+          )
+        } catch (_: IllegalArgumentException) {
+          threw = true
+        }
+        assertThat(threw).isTrue()
+
+        val negFetch = java.nio.ByteBuffer.allocate(64).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+          .putInt(0)
+          .put(12.toByte())
+          .putInt(0).putInt(0).putInt(0).putInt(0).putInt(0).putInt(0).putInt(0).putInt(0)
+          .putInt(-1)
+          .array()
+        threw = false
+        try {
+          com.google.aetherux.render.ClientProtocolDecoder.readPluginCall(
+            com.google.aetherux.render.UpbBinaryCursor(negFetch)
           )
         } catch (_: IllegalArgumentException) {
           threw = true

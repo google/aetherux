@@ -270,7 +270,7 @@ public final class SecureStorageRegistry: @unchecked Sendable {
   internal static func namespace(sessionOrigin: String?) -> String {
     let bid = Bundle.main.bundleIdentifier ?? "com.google.aetherux"
     let originTag: String
-    if let origin = sessionOrigin, !origin.isEmpty {
+    if let origin = sessionOrigin {
       originTag = "s:\(origin.utf8.count):\(origin)"
     } else {
       originTag = "h:"
@@ -299,7 +299,7 @@ public final class SecureStorageRegistry: @unchecked Sendable {
   internal static func redactSecrets(_ message: String, secrets: [String]) -> String {
     guard !secrets.isEmpty, !message.isEmpty else { return message }
     var out = message
-    for secret in secrets where !secret.isEmpty {
+    for secret in secrets.filter({ !$0.isEmpty }).sorted(by: { $0.utf8.count > $1.utf8.count }) {
       if out.contains(secret) {
         out = out.replacingOccurrences(of: secret, with: "[REDACTED]")
       }

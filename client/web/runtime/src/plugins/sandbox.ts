@@ -35,6 +35,7 @@ import {
 export {SANDBOX_NODE_METHODS};
 
 const ROUTE_SCRIPTS_URL_PREFIX = '/_aether/scripts/routes/';
+const hasOwn = Object.prototype.hasOwnProperty;
 
 declare const SANDBOX_RUNNER_URL: string;
 function sandboxRunnerUrl(): string {
@@ -635,7 +636,6 @@ export class IframeSandbox {
             break;
           }
           const MAX_TIMEOUT = 300_000;
-          const hasOwn = Object.prototype.hasOwnProperty;
           const topSecretHeaders = hasOwn.call(p, 'secretHeaders')
             ? p.secretHeaders
             : undefined;
