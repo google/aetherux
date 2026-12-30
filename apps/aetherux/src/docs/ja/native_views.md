@@ -254,7 +254,7 @@ const [selectedPoint, setSelectedPoint] = useState("");
     ルートでもパッケージのホスト関数が登録され、アプリの上書きが優先されます。
     関数を持たない古いクライアント バイナリは `client_versions.json` を
     壊さずに `undefined` を返します。
-*   **`@aether/three-live`（固定エンジン `2.0.1`）**:
+*   **`@aether/three-live`（固定エンジン `2.2.0`）**:
     `threeLive.readCamera`、`threeLive.getBounds`、`threeLive.capturePhoto`
     （画像を `Aether.blobs` / `AetherBlobRegistry` に保存。
     `options.mimeType` はウェブで適用され、Android と iOS では PNG
@@ -266,12 +266,10 @@ const [selectedPoint, setSelectedPoint] = useState("");
     DEFLATE + パディングなし base64url `#s=z:` 形式）を自動登録します。
     7 つすべて信頼済み専用（`allowUntrusted: false`）で、ビュー検索は所有する
     `StateStore` ごとに弱参照でスコープされます。固定された `three-live`
-    `v2.0.1` では、`cameraControls`、`minCameraOrbit`、`maxCameraOrbit` は
+    `v2.2.0` では、`cameraControls`、`minCameraOrbit`、`maxCameraOrbit` は
     3 つのプラットフォームすべてでリアクティブですが、`shadowIntensity` と
-    `shadowSoftness` はウェブのみでリアクティブです（ネイティブは
-    `three-live` `v2.1+` SDK 更新待ち）。`screenSpaceContactShadows*`
-    プロパティは `three-live` `v2.1+` 向けに宣言されています（固定された
-    `v2.0.1` では no-op です）。
+    `shadowSoftness` はウェブでのみ動作します。
+    `screenSpaceContactShadows*` プロパティはウェブと Android で動作します。
 
 ## 次のステップ
 

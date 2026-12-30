@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+*   Android and iOS: `ar` now places the live scene in the room, with ARCore and
+    ARKit. Tap to place, drag to move, pinch to scale, twist to turn; physics and
+    taps keep working. `arKey` starts and leaves AR from your own button,
+    `arButton={false}` hides the built-in one, and `onArStatus` reports
+    `searching`, `ready`, `placed`, and `off`.
+*   Android: the `screenSpaceContactShadows*` props work.
+*   Upgraded the pinned engine to Three-Live `v2.2.0` (npm, crates.io, JitPack,
+    and SwiftPM). Android also uses its new `arcore` library.
 *   iOS: taps, long presses and tape-measure points pass through nodes with
     `userData.xr.pointerEvents: 'none'` to what is behind them, as on Web.
 *   Web: code edits (`editPayload` with `code`) run again. The view now passes

@@ -548,7 +548,7 @@ import SwiftUI
       let sm = spatialMeasure.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       features.measureBoundsEnabled = (sm == "bounds" || sm == "true" || sm == "both")
       // Two-tap surface picking is driven by Coordinator.handleTap so 1-finger pan keeps orbiting
-      // even when linked against pinned v2.0.1 runtime where pointerDown captures tape drags.
+      // even when linked against a v2.0.1 runtime where pointerDown captures tape drags.
       features.tapeMeasureEnabled = false
       features.measureUnit = measureUnit.isEmpty ? "auto" : measureUnit
       switch gazeDwell.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
@@ -2342,9 +2342,8 @@ import SwiftUI
             live.ambientOcclusionMode = XRAmbientOcclusionMode(parsing: config.ambientOcclusion)
           }
         }
-        // shadowIntensity / shadowSoftness and screenSpaceContactShadows* are stored on
-        // ThreeLiveConfig; pinned three-live v2.0.1 XRLiveRealityKitSession does not expose
-        // setters for them (requires a v2.1+ SDK bump).
+        // The session has no setters for shadowIntensity / shadowSoftness, and RealityKit has no
+        // pass for screenSpaceContactShadows*, so those stay on ThreeLiveConfig.
         if force || config.maxLocalShadowLights != prev.maxLocalShadowLights {
           if let count = config.maxLocalShadowLights { live.setMaxLocalShadowLights(count) }
         }

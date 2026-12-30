@@ -241,7 +241,7 @@ escribir código puente en `src/host_functions/`:
     también registran las funciones del paquete y prevalecen las anulaciones de
     la aplicación. Los binarios de cliente más antiguos sin una función
     resuelven `undefined` sin romper `client_versions.json`.
-*   **`@aether/three-live` (motor fijado `2.0.1`)**: Registra automáticamente
+*   **`@aether/three-live` (motor fijado `2.2.0`)**: Registra automáticamente
     `threeLive.readCamera`, `threeLive.getBounds`, `threeLive.capturePhoto`
     (guarda la imagen en `Aether.blobs` / `AetherBlobRegistry`;
     `options.mimeType` se aplica en la web mientras que Android e iOS codifican
@@ -252,12 +252,11 @@ escribir código puente en `src/host_functions/`:
     relleno `#s=z:` con límite de codificación de `128 KiB` y decodificación en
     flujo de `256 KiB`). Las siete son solo para rutas confiables
     (`allowUntrusted: false`) y la búsqueda de vistas tiene alcance débil por
-    `StateStore` propietario. Con `three-live` `v2.0.1` fijado, `cameraControls`,
+    `StateStore` propietario. Con `three-live` `v2.2.0` fijado, `cameraControls`,
     `minCameraOrbit` y `maxCameraOrbit` son reactivas en las tres plataformas,
-    mientras que `shadowIntensity` y `shadowSoftness` son reactivas solo en la
-    web (en nativo esperan la actualización del SDK `three-live` `v2.1+`). Las
-    propiedades `screenSpaceContactShadows*` se declaran para `three-live`
-    `v2.1+` (sin efecto en el motor `v2.0.1` fijado).
+    mientras que `shadowIntensity` y `shadowSoftness` solo funcionan en la
+    web. Las propiedades `screenSpaceContactShadows*` funcionan en la web y
+    Android.
 
 ## Siguientes pasos
 

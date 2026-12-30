@@ -228,7 +228,7 @@ A native view package may also declare an optional `host_functions` map in
     register package host functions and app overrides win. Older client binaries
     without a function resolve `undefined` without breaking
     `client_versions.json`.
-*   **`@aether/three-live` (pinned engine `2.0.1`)**: Auto-registers
+*   **`@aether/three-live` (pinned engine `2.2.0`)**: Auto-registers
     `threeLive.readCamera`, `threeLive.getBounds`, `threeLive.capturePhoto`
     (stores image in `Aether.blobs` / `AetherBlobRegistry`; `options.mimeType`
     applies on Web while Android and iOS encode PNG `image/png`;
@@ -238,11 +238,10 @@ A native view package may also declare an optional `host_functions` map in
     unpadded base64url `#s=z:` format with a `128 KiB` encode cap and `256 KiB`
     streaming decode cap). All seven are trusted-only (`allowUntrusted: false`),
     and view lookups are weakly scoped per owning `StateStore`. Under pinned
-    `three-live` `v2.0.1`, `cameraControls`, `minCameraOrbit`, and
+    `three-live` `v2.2.0`, `cameraControls`, `minCameraOrbit`, and
     `maxCameraOrbit` are reactive on all three platforms, while
-    `shadowIntensity` and `shadowSoftness` are reactive on Web only (native
-    awaits the `three-live` `v2.1+` SDK bump). `screenSpaceContactShadows*`
-    props are declared for `three-live` `v2.1+` (no-op on pinned `v2.0.1`).
+    `shadowIntensity` and `shadowSoftness` work on Web only.
+    `screenSpaceContactShadows*` props work on Web and Android.
 
 ## What's next
 

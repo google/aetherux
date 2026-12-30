@@ -1,7 +1,7 @@
 {
   "$schema": "../aether_native_view.schema.json",
   "name": "@aether/three-live",
-  "version": "2.0.1",
+  "version": "2.2.0",
   "contract": "^3",
   "component": "ThreeLive",
   "description": "Interactive 3D / spatial scenes (glTF / ThreeLive scripts) with AR, KHR_interactivity behaviors, spatial plugins, and simulation plugins.",
@@ -40,11 +40,11 @@
     "exposureSpeed": {"type": "number", "reactive": true, "doc": "Adaptive exposure eye-adaptation speed when exposure is \"auto\" (default 1.5)."},
     "environmentImage": {"type": "string", "format": "url"},
     "skyboxImage": {"type": "string", "format": "url"},
-    "shadowIntensity": {"type": "number", "default": 0, "reactive": true, "doc": "Directional shadow darkness (0-1). Under pinned three-live v2.0.1, reactive on Web only; native reactive updates await three-live v2.1+."},
-    "shadowSoftness": {"type": "number", "default": 0.5, "reactive": true, "doc": "Directional shadow softness (0-1). Under pinned three-live v2.0.1, reactive on Web only; native reactive updates await three-live v2.1+."},
-    "screenSpaceContactShadows": {"type": "enum", "values": ["off", "on", "auto"], "default": "off", "reactive": true, "doc": "Short-range screen-space directional contact shadows (off, on, or auto). Requires three-live v2.1+; accepted as a no-op on the pinned v2.0.1 engine."},
-    "screenSpaceContactShadowDistance": {"type": "number", "reactive": true, "doc": "Maximum world-space raymarch distance in meters for screen-space contact shadows (0.05-2.0, default 0.3). Requires three-live v2.1+."},
-    "screenSpaceContactShadowIntensity": {"type": "number", "reactive": true, "doc": "Darkening strength for screen-space contact shadows (0.0-1.0, default 0.55). Requires three-live v2.1+."},
+    "shadowIntensity": {"type": "number", "default": 0, "reactive": true, "doc": "Directional shadow darkness (0-1). Web only so far."},
+    "shadowSoftness": {"type": "number", "default": 0.5, "reactive": true, "doc": "Directional shadow softness (0-1). Web only so far."},
+    "screenSpaceContactShadows": {"type": "enum", "values": ["off", "on", "auto"], "default": "off", "reactive": true, "doc": "Short-range screen-space directional contact shadows (off, on, or auto). No effect on iOS."},
+    "screenSpaceContactShadowDistance": {"type": "number", "reactive": true, "doc": "Maximum world-space raymarch distance in meters for screen-space contact shadows (0.05-2.0, default 0.3)."},
+    "screenSpaceContactShadowIntensity": {"type": "number", "reactive": true, "doc": "Darkening strength for screen-space contact shadows (0.0-1.0, default 0.55)."},
     "shadowMaps": {"type": "enum", "values": ["auto", "pcf", "off"], "reactive": true, "platforms": ["web"], "doc": "Real-time multi-light depth shadow maps (auto, pcf, or off); unset leaves the engine default."},
     "renderer": {"type": "enum", "values": ["auto", "webgpu", "webgl2"], "reactive": true, "platforms": ["web"], "doc": "Scene rendering backend (auto, webgpu, or webgl2); unset leaves the engine default."},
     "toneMapping": {"type": "enum", "values": ["neutral", "aces", "agx", "reinhard", "none"], "default": "neutral", "reactive": true, "doc": "PBR tone mapping curve (neutral, aces, agx, reinhard, or none)."},
@@ -365,10 +365,10 @@
     "register": "com.google.aetherux.views.threelive.registerThreeLive",
     "register_host_functions": "com.google.aetherux.views.threelive.registerThreeLiveHostFunctions",
     "maven": [
-      "com.github.google.three-live:runtime:v2.0.1",
-      "com.github.google.three-live:arcore:v2.0.1",
-      "com.github.google.three-live:filament:v2.0.1",
-      "com.github.google.three-live:kernels:v2.0.1"
+      "com.github.google.three-live:runtime:v2.2.0",
+      "com.github.google.three-live:arcore:v2.2.0",
+      "com.github.google.three-live:filament:v2.2.0",
+      "com.github.google.three-live:kernels:v2.2.0"
     ],
     "maven_repositories": ["https://jitpack.io"],
     "maven_local": {
@@ -387,8 +387,8 @@
     "register": "registerThreeLive",
     "register_host_functions": "registerThreeLiveHostFunctions",
     "spm": [
-      {"url": "https://github.com/google/three-live.git", "from": "2.0.1", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
-      {"url": "https://github.com/google/three-live.git", "from": "2.0.1", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
+      {"url": "https://github.com/google/three-live.git", "from": "2.2.0", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
+      {"url": "https://github.com/google/three-live.git", "from": "2.2.0", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
     ]
   },
   "script_modules": [

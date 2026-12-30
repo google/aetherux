@@ -1655,16 +1655,28 @@ private class ViewRuntime(
         cfg.shadowIntensity != prev.shadowIntensity ||
         cfg.shadowSoftness != prev.shadowSoftness
     ) {
-      // Pinned three-live v2.0.1 ThreeLiveFilamentRenderer does not expose setShadow(Float, Float);
-      // invoke reflectively so newer renderers apply reactive shadow updates without breaking v2.0.1.
+      // The renderer has no setShadow(Float, Float) yet; call it by name so one that does gets it.
       try {
         r.javaClass
           .getMethod("setShadow", java.lang.Float.TYPE, java.lang.Float.TYPE)
           .invoke(r, cfg.shadowIntensity, cfg.shadowSoftness)
       } catch (_: Exception) {}
     }
-    // screenSpaceContactShadows / Distance / Intensity are stored on ThreeLiveConfig and require
-    // three-live v2.1+ (ThreeLiveFilamentRenderer in pinned v2.0.1 does not expose them).
+    val contactShadowsChanged =
+      prev != null &&
+        (cfg.screenSpaceContactShadows != prev.screenSpaceContactShadows ||
+          cfg.screenSpaceContactShadowDistance != prev.screenSpaceContactShadowDistance ||
+          cfg.screenSpaceContactShadowIntensity != prev.screenSpaceContactShadowIntensity)
+    if (
+      contactShadowsChanged ||
+        ((force || prev == null) && cfg.screenSpaceContactShadows !in setOf("", "off"))
+    ) {
+      r.setScreenSpaceContactShadows(
+        mode = cfg.screenSpaceContactShadows.ifEmpty { "off" },
+        distance = cfg.screenSpaceContactShadowDistance ?: 0.3f,
+        intensity = cfg.screenSpaceContactShadowIntensity ?: 0.55f,
+      )
+    }
     val aoChanged =
       prev == null ||
         cfg.ambientOcclusion != prev.ambientOcclusion ||

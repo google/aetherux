@@ -70,15 +70,15 @@ export interface ThreeLiveProps {
   environmentIntensity?: number | string;
   environmentImage?: string;
   skyboxImage?: string;
-  /** Directional shadow darkness (0-1). Reactive on Web under pinned `three-live` v2.0.1; native reactive updates await v2.1+. */
+  /** Directional shadow darkness (0-1). Web only so far. */
   shadowIntensity?: number | string;
-  /** Directional shadow softness (0-1). Reactive on Web under pinned `three-live` v2.0.1; native reactive updates await v2.1+. */
+  /** Directional shadow softness (0-1). Web only so far. */
   shadowSoftness?: number | string;
-  /** Short-range screen-space directional contact shadows (`three-live` v2.1+; no-op on pinned v2.0.1). */
+  /** Short-range screen-space directional contact shadows. */
   screenSpaceContactShadows?: 'off' | 'on' | 'auto' | string;
-  /** Maximum world-space raymarch distance in meters for screen-space contact shadows (`0.05`–`2.0`, default `0.3`, v2.1+). */
+  /** Maximum world-space raymarch distance in meters for screen-space contact shadows (`0.05`–`2.0`, default `0.3`). */
   screenSpaceContactShadowDistance?: number | string;
-  /** Darkening strength for screen-space contact shadows (`0.0`–`1.0`, default `0.55`, v2.1+). */
+  /** Darkening strength for screen-space contact shadows (`0.0`–`1.0`, default `0.55`). */
   screenSpaceContactShadowIntensity?: number | string;
   toneMapping?: 'neutral' | 'aces' | 'agx' | 'reinhard' | 'none' | string;
   /** Real-time multi-light depth shadow maps (web only; unset leaves the engine default). */

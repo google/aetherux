@@ -239,7 +239,7 @@ const [selectedPoint, setSelectedPoint] = useState("");
     `src/host_functions/web.ts`، بحيث تسجّل المسارات التي لا تتضمن عنصر العرض
     دوال مضيف الحزمة وتبقى الأولوية لتجاوزات التطبيق. أما ملفات العميل الأقدم
     التي لا تحتوي على دالة فتُعيد `undefined` دون كسر `client_versions.json`.
-*   **`@aether/three-live` (المحرك المثبّت `2.0.1`)**: يسجّل تلقائياً
+*   **`@aether/three-live` (المحرك المثبّت `2.2.0`)**: يسجّل تلقائياً
     `threeLive.readCamera` و`threeLive.getBounds` و`threeLive.capturePhoto`
     (يحفظ الصورة في `Aether.blobs` / `AetherBlobRegistry`؛ ينطبق الخيار
     `options.mimeType` على الويب بينما يرمّز Android وiOS بصيغة PNG
@@ -250,12 +250,10 @@ const [selectedPoint, setSelectedPoint] = useState("");
     `#s=z:` بحد ترميز `128 KiB` وحد فك ترميز متدفق `256 KiB`). جميعها السبع
     مقصورة على المسارات الموثوقة (`allowUntrusted: false`)، وعمليات البحث عن
     العروض مقيدة بمرجع ضعيف لكل `StateStore` مالك. في الإصدار المثبّت
-    `three-live` `v2.0.1`، تكون `cameraControls` و`minCameraOrbit`
+    `three-live` `v2.2.0`، تكون `cameraControls` و`minCameraOrbit`
     و`maxCameraOrbit` تفاعلية على المنصات الثلاث جميعها، بينما تكون
-    `shadowIntensity` و`shadowSoftness` تفاعلية على الويب فقط (وتنتظر المنصات
-    الأصلية الترقية إلى `three-live` `v2.1+`). أما خصائص
-    `screenSpaceContactShadows*` فمُصرّح عنها للإصدار `three-live` `v2.1+`
-    (دون تأثير على المحرك المثبّت `v2.0.1`).
+    `shadowIntensity` و`shadowSoftness` تعمل على الويب فقط. أما خصائص
+    `screenSpaceContactShadows*` فتعمل على الويب وAndroid.
 
 ## الخطوات التالية
 
