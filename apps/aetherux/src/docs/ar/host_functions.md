@@ -125,10 +125,53 @@ export default {
 } satisfies HostFunctions;
 ```
 
-يُشحن الملف `web.ts` كوحدة مستقلة على المسار
-`/_aether/scripts/host_functions.<hash>.js`: احتفظ بالدوال المساعدة في
-الملف نفسه واستورد الأنواع فقط (يرفض محزّم الوحدات استيراد القيم وصيغ
-TypeScript الخاصة بوقت التشغيل مثل `enum`).
+يُحزَّم الملف `web.ts` (أو `src/host_functions/web/index.ts` عند غياب `web.ts`؛
+ووجود كليهما يُعدّ خطأً) مع جميع استيراداته النسبية المتعدية في سكربت واحد على
+المسار `/_aether/scripts/host_functions.<hash>.js`.
+
+### دوال المضيف متعددة الملفات والوحدات المشتركة
+
+*   **الويب (`web.ts` / `web/index.ts`)**: استورد الدوال المساعدة المجاورة تحت
+    `src/host_functions/web/` أو الوحدات المشتركة تحت `src/lib/` باستخدام مسارات
+    نسبية (`./...` أو `../...`)، بما في ذلك ملفات `.mjs` الصريحة المشتركة مع
+    أدوات Node. تُدعم صيغ الاستيراد المسمّاة والمستعارة والافتراضية واستيراد مساحة
+    الأسماء (`import * as ns`) وإعادة التصدير (`export { ... } from` و`export * from`
+    و`export * as ns`)، وتُغلف كل وحدة مستوردة في نطاقها الخاص، وتُقيَّم التبعيات
+    الماسية مرة واحدة فقط. تُرفض محدّدات npm المجردة (باستثناء `import type` مثل
+    `import type { HostFunctions } from "aether/host"`)، والاستيرادات التي تخرج
+    عن `src/` نصياً أو عبر الروابط الرمزية (`AE1061`)، والاستيرادات الدائرية،
+    و`await` / `for await` على المستوى الأعلى، و`import()` الديناميكية، و`import.meta`،
+    وصيغ TypeScript/JSX الخاصة بوقت التشغيل (`enum`، و`namespace` غير المحيطية،
+    وخصائص المعاملات، والمزخرفات، وJSX). استخدم المُعدِّل `type` للاستيرادات وإعادات
+    التصدير الخاصة بالأنواع فقط (`import type` و`import { type Foo }` و`export type { ... }`،
+    بما يطابق `verbatimModuleSyntax`). تُربط الاستيرادات المسمّاة والافتراضية كلقطة
+    عند تقييم الوحدة، بينما تقرأ استيرادات مساحة الأسماء وإعادات التصدير عبر دوال
+    جلب حيّة. لاحظ أنه على عكس ملفات `.ts` (وعلى عكس `src/host_functions/` التي لا
+    تُنسخ أبداً كأصل عام)، تُنسخ وحدات `.mjs` الموضوعة تحت `src/lib/` حرفياً أيضاً
+    إلى `dist/lib/` كأصول ثابتة. يتطلب تعديل `web.ts` أو `web/` أو أي ملف مساعد
+    مستورد تشغيل `aether build` لإخراج السكربت المحدّث ذي التجزئة الجديدة؛ ويلتقط
+    `aether dev` عنوان URL الجديد (ويزيل السكربتات المحذوفة) فور إعادة البناء.
+*   **Android**: وفّر `src/host_functions/android.kt` وحده، أو
+    `src/host_functions/android/**/*.kt` وحده (مع تعريف
+    `AppHostFunctions.registerAll`)، أو كليهما معاً للترحيل التدريجي. تُنسخ ملفات
+    `*.kt` فقط إلى `app/src/main/java/com/google/aetherux/app/host/`.
+*   **iOS وmacOS**: وفّر `ios.swift` وحده، أو `ios/**/*.swift` وحده، أو كليهما
+    معاً، ليُجهَّز داخل `Sources/Host/`. على macOS، يُستخدم `macos.swift` و/أو
+    `macos/**/*.swift` عند وجودهما؛ وإذا لم يقدّم أي منهما أي ملفات `.swift`،
+    يرجع التجهيز إلى `ios.swift` / `ios/`. يجب أن يحمل كل ملف `.swift` مُجهَّز
+    اسماً أساسياً فريداً (دون حساسية لحالة الأحرف) عبر جميع المجلدات الفرعية
+    (لبناءات Debug في Xcode)، وألا يعيد استخدام أسماء الإطار المحجوزة
+    (`AetherApp.swift`، و`ContentView.swift`، و`NativeViewsRegistry.swift`،
+    و`AetherGeneratedAppIntents.swift`، و`MediaCast.swift`).
+*   **Flutter**: وفّر `flutter.dart` وحده، أو `flutter/**/*.dart` وحده (يجب أن
+    يتضمن `flutter/app_host_functions.dart` لأن الإطار يستورد
+    `host/app_host_functions.dart`)، أو كليهما معاً، ليُجهَّز داخل `lib/host/` مع
+    إعادة كتابة استيرادات SDK تلقائياً.
+*   **الحصر والتعارضات**: تُتجاهل الملفات غير المطابقة (مثل `README.md` أو
+    `.DS_Store`). وتُرفض تعارضات الأسماء مع ملف الدخول المُجهَّز
+    (`AppHostFunctions.kt`، و`AppHostFunctions.swift`، و`app_host_functions.dart`،
+    دون حساسية لحالة الأحرف) والروابط الرمزية الخارجة عن `src/host_functions/`.
+    وتُزال الملفات القديمة من البناءات السابقة قبل التجهيز.
 
 ## التسجيل مباشرةً في تطبيق مضيف
 

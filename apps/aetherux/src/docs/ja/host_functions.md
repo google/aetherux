@@ -129,11 +129,54 @@ export default {
 } satisfies HostFunctions;
 ```
 
-`web.ts` はスタンドアロン モジュールとして
-`/_aether/scripts/host_functions.<hash>.js` に出力されます。
-ヘルパー関数は同じファイル内に記述し、型のみをインポートして
-ください（バンドラは値のインポートや `enum` などのランタイム
-TypeScript 構文を拒否します）。
+`web.ts`（`web.ts` がない場合は `src/host_functions/web/index.ts`。両方存在すると
+エラーになります）は、推移的な相対インポートとともに
+`/_aether/scripts/host_functions.<hash>.js` の単一スクリプトへバンドルされます。
+
+### 複数ファイルのホスト関数と共有モジュール
+
+*   **ウェブ（`web.ts` / `web/index.ts`）**: `src/host_functions/web/` 配下の
+    ヘルパーや `src/lib/` 配下の共有モジュールを相対パス（`./...` または `../...`）で
+    インポートできます（Node ツールと共有する明示的な `.mjs` ファイルを含む）。
+    名前付き・エイリアス・デフォルト・名前空間（`import * as ns`）の各インポートと、
+    再エクスポート（`export { ... } from`、`export * from`、`export * as ns`）に
+    対応しています。インポートされた各モジュールは独自のスコープでラップされ、
+    ダイヤモンド依存は 1 回だけ評価されます。ベア npm 指定子（`import type { HostFunctions } from "aether/host"`
+    などの `import type` を除く）、構文上またはシンボリックリンクで `src/` 外に出る
+    インポート（`AE1061`）、循環インポート、トップレベル `await` / `for await`、
+    動的 `import()`、`import.meta`、およびランタイム TypeScript/JSX 構文（`enum`、
+    非アンビエント `namespace`、パラメータ プロパティ、デコレータ、JSX）は拒否されます。
+    型のみのインポート／再エクスポートには `type` 修飾子（`import type`、
+    `import { type Foo }`、`export type { ... }`、`verbatimModuleSyntax` 相当）を
+    使用してください。名前付き／デフォルト インポートはモジュール評価時の
+    スナップショットとして束縛され、名前空間インポートと再エクスポートはライブ
+    ゲッター経由で読み取られます。`.ts` ファイル（および公開アセットとして決して
+    コピーされない `src/host_functions/`）とは異なり、`src/lib/` 配下の `.mjs`
+    モジュールは静的アセットとして `dist/lib/` にもそのままコピーされます。
+    `web.ts`、`web/`、またはインポート先ヘルパーを編集した際は、`aether build` を
+    実行して新しいハッシュ付きスクリプトを出力してください。リビルド後、`aether dev` が
+    新しいハッシュ付き URL を読み込みます（削除されたスクリプトは解除されます）。
+*   **Android**: `src/host_functions/android.kt` のみ、
+    `src/host_functions/android/**/*.kt` のみ（`AppHostFunctions.registerAll` を定義）、
+    または段階的移行のために両方を併用できます。`*.kt` ファイルのみが
+    `app/src/main/java/com/google/aetherux/app/host/` にコピーされます。
+*   **iOS と macOS**: `ios.swift` のみ、`ios/**/*.swift` のみ、または両方を併用でき、
+    `Sources/Host/` にステージングされます。macOS では `macos.swift` や
+    `macos/**/*.swift` がある場合はそちらを使用し、どちらにも `.swift` ファイルが
+    含まれない場合は `ios.swift` / `ios/` にフォールバックします。ステージングされる
+    すべての `.swift` ファイルは、全サブディレクトリを通じてベース名が大文字・小文字を
+    区別せずに一意である必要があり（Xcode Debug ビルドのため）、予約済みハーネス名
+    （`AetherApp.swift`、`ContentView.swift`、`NativeViewsRegistry.swift`、
+    `AetherGeneratedAppIntents.swift`、`MediaCast.swift`）は使用できません。
+*   **Flutter**: `flutter.dart` のみ、`flutter/**/*.dart` のみ（ハーネスが
+    `host/app_host_functions.dart` をインポートするため `flutter/app_host_functions.dart`
+    が必須）、または両方を併用でき、SDK インポートが自動書き換えされたうえで
+    `lib/host/` にステージングされます。
+*   **閉じ込めと衝突**: 対象外のファイル（`README.md` や `.DS_Store` など）は
+    無視されます。ステージング先エントリ ファイル（`AppHostFunctions.kt`、
+    `AppHostFunctions.swift`、`app_host_functions.dart`、大文字・小文字を区別しない）
+    とのファイル名衝突や、`src/host_functions/` 外を指すシンボリックリンクは拒否されます。
+    以前のビルドで残った古いファイルはステージング前に削除されます。
 
 ## 埋め込み先ホストアプリでの直接登録
 

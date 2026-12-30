@@ -127,11 +127,63 @@ export default {
 } satisfies HostFunctions;
 ```
 
-`web.ts` se distribuye como un módulo independiente en
-`/_aether/scripts/host_functions.<hash>.js`: mantén las funciones
-auxiliares en el mismo archivo e importa solo tipos (el empaquetador
-rechaza las importaciones de valores y la sintaxis de TypeScript en tiempo
-de ejecución como `enum`).
+`web.ts` (o `src/host_functions/web/index.ts` cuando `web.ts` no existe;
+tener ambos es un error) se empaqueta junto con sus importaciones relativas
+transitivas en un único script en `/_aether/scripts/host_functions.<hash>.js`.
+
+### Funciones del host en varios archivos y módulos compartidos
+
+*   **Web (`web.ts` / `web/index.ts`)**: Importa ayudantes hermanos en
+    `src/host_functions/web/` o módulos compartidos en `src/lib/` usando rutas
+    relativas (`./...` o `../...`), incluidos archivos `.mjs` explícitos
+    compartidos con herramientas de Node. Se admiten importaciones con nombre,
+    con alias, predeterminadas, de espacio de nombres (`import * as ns`) y
+    reexportaciones (`export { ... } from`, `export * from`, `export * as ns`);
+    cada módulo importado se envuelve en su propio ámbito y las dependencias en
+    diamante se evalúan una sola vez. Se rechazan especificadores npm desnudos
+    (salvo `import type`, como `import type { HostFunctions } from "aether/host"`),
+    importaciones que escapen de `src/` de forma léxica o mediante enlaces
+    simbólicos (`AE1061`), importaciones circulares, `await` / `for await` de
+    nivel superior, `import()` dinámico, `import.meta` y sintaxis de TypeScript
+    o JSX en tiempo de ejecución (`enum`, `namespace` no ambiental, propiedades
+    de parámetro, decoradores, JSX). Usa el modificador `type` para
+    importaciones y reexportaciones solo de tipos (`import type`,
+    `import { type Foo }`, `export type { ... }`, equivalente a
+    `verbatimModuleSyntax`). Las importaciones con nombre y predeterminadas se
+    vinculan por instantánea al evaluarse el módulo, mientras que las de espacio
+    de nombres y las reexportaciones leen mediante getters en vivo. Ten en
+    cuenta que, a diferencia de los archivos `.ts` (y de `src/host_functions/`,
+    que nunca se copia como recurso público), los módulos `.mjs` en `src/lib/`
+    también se copian literalmente en `dist/lib/` como recursos estáticos. Al
+    editar `web.ts`, `web/` o cualquier ayudante importado, debes ejecutar
+    `aether build` para emitir el script con el nuevo hash; `aether dev` recoge
+    la nueva URL con hash (y descarta los scripts eliminados) una vez
+    recompilado.
+*   **Android**: Proporciona `src/host_functions/android.kt` solo,
+    `src/host_functions/android/**/*.kt` solo (definiendo
+    `AppHostFunctions.registerAll`), o ambos juntos para una migración
+    incremental. Solo se copian archivos `*.kt` en
+    `app/src/main/java/com/google/aetherux/app/host/`.
+*   **iOS y macOS**: Proporciona `ios.swift` solo, `ios/**/*.swift` solo o ambos
+    juntos, copiados en `Sources/Host/`. En macOS se usan `macos.swift` y/o
+    `macos/**/*.swift` cuando están presentes; si ninguno contiene archivos
+    `.swift`, se recurre a `ios.swift` / `ios/`. Cada archivo `.swift` copiado
+    debe tener un nombre base único (sin distinguir mayúsculas y minúsculas) en
+    todos los subdirectorios (para compilaciones Debug de Xcode) y no debe
+    reutilizar nombres reservados del harness (`AetherApp.swift`,
+    `ContentView.swift`, `NativeViewsRegistry.swift`,
+    `AetherGeneratedAppIntents.swift`, `MediaCast.swift`).
+*   **Flutter**: Proporciona `flutter.dart` solo, `flutter/**/*.dart` solo (que
+    debe incluir `flutter/app_host_functions.dart`, ya que el harness importa
+    `host/app_host_functions.dart`) o ambos juntos, copiados en `lib/host/` con
+    las importaciones del SDK reescritas automáticamente.
+*   **Confinamiento y colisiones**: Los archivos que no coincidan (como
+    `README.md` o `.DS_Store`) se ignoran. Se rechazan las colisiones de nombre
+    con el archivo de entrada (`AppHostFunctions.kt`, `AppHostFunctions.swift`,
+    `app_host_functions.dart`, sin distinguir mayúsculas y minúsculas) y los
+    enlaces simbólicos que escapen de `src/host_functions/`. Los archivos
+    obsoletos de compilaciones anteriores se eliminan antes de preparar los
+    nuevos.
 
 ## Registra directamente en una app host integradora
 
