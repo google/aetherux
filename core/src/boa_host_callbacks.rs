@@ -346,8 +346,8 @@ fn is_valid_secure_storage_key(key: &str) -> bool {
 }
 
 #[cfg(feature = "boa_scripting")]
-fn contains_header_control(s: &str) -> bool {
-    s.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
+fn is_printable_ascii(s: &str) -> bool {
+    s.bytes().all(|b| (0x20..=0x7E).contains(&b))
 }
 
 /// Validates and normalizes an exact hostname for `secureStorage.set(..., { allowedHosts })`.
@@ -898,10 +898,11 @@ pub(crate) fn build_plugin_call(
                                 );
                                 return Ok(None);
                             };
-                            if contains_header_control(&p) {
+                            if !is_printable_ascii(&p) {
                                 reject_blocked_callback(
                                     callback_id,
-                                    "fetch: secretHeaders prefix contains invalid control characters",
+                                    "fetch: secretHeaders prefix must contain only printable ASCII \
+                                     characters (0x20-0x7E)",
                                     context,
                                 );
                                 return Ok(None);
@@ -1339,10 +1340,11 @@ pub(crate) fn build_plugin_call(
                 );
                 return Ok(None);
             }
-            if contains_header_control(&value) {
+            if !is_printable_ascii(&value) {
                 reject_blocked_callback(
                     callback_id,
-                    "Aether.secureStorage.set: value must not contain CR, LF, or NUL",
+                    "Aether.secureStorage.set: value must contain only printable ASCII characters \
+                     (0x20-0x7E)",
                     context,
                 );
                 return Ok(None);

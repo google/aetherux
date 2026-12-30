@@ -4228,7 +4228,8 @@ final class ActionDispatcher {
   /// Plugin request tags an `<McpApp>` guest may never use, even when the
   /// resolver marked it trusted: GoBack (3), RouterReload (4), SystemRefresh
   /// (5), Camera (7), Location (8), Biometric (9), FilePicker (18),
-  /// SseSubscribe (21), and HostInvoke (23).
+  /// SseSubscribe (21), HostInvoke (23), SecureStorageSet (29),
+  /// SecureStorageHas (30), and SecureStorageRemove (31).
   static const Set<int> _guestBlockedPluginTags = <int>{
     3,
     4,
@@ -4239,6 +4240,9 @@ final class ActionDispatcher {
     18,
     21,
     23,
+    29,
+    30,
+    31,
   };
 
   Future<void> _resolvePluginResult(
@@ -4357,6 +4361,12 @@ final class ActionDispatcher {
       );
     }
   }
+
+  @visibleForTesting
+  Future<void> dispatchPluginCallForTesting(
+    ClientPluginCall call, {
+    bool isTrusted = true,
+  }) => _dispatchPluginCall(call, isTrusted: isTrusted);
 
   Future<void> _dispatchPluginCall(
     ClientPluginCall call, {
@@ -4678,8 +4688,10 @@ final class ActionDispatcher {
 
     final secretRefs =
         call.httpSecretHeaders ?? const <ClientSecretHeaderRef>[];
+    final isSessionScoped =
+        secureStorageNamespace != null && secureStorageNamespace!.isNotEmpty;
     final allowLoopbackForSecrets =
-        isTrusted && !isMcpAppGuest && allowLoopbackHttp;
+        isTrusted && !isMcpAppGuest && !isSessionScoped && allowLoopbackHttp;
     if (secretRefs.isNotEmpty && (!isTrusted || isMcpAppGuest)) {
       await reject(
         'SecurityError: secretHeaders are only allowed on trusted routes',
@@ -4726,6 +4738,7 @@ final class ActionDispatcher {
       }
     });
 
+    final injectedSecretValues = <String>[];
     try {
       var currentUri = resolved;
       var sawHttps = initialScheme == 'https';
@@ -4788,15 +4801,32 @@ final class ActionDispatcher {
           }
           if (utf8.encode(ref.prefix).length >
                   _maxFetchSecretHeaderPrefixBytes ||
-              _containsHeaderControl(ref.prefix)) {
-            await reject('fetch: secretHeaders prefix is invalid');
+              !_isPrintableAscii(ref.prefix)) {
+            await reject(
+              'fetch: secretHeaders prefix must contain only printable ASCII characters (0x20-0x7E)',
+            );
             return;
           }
           String? rawEntry;
           try {
-            rawEntry = await adapter.read(ns, ref.secretKey);
+            final left = remaining();
+            if (active.timedOut || left == Duration.zero) {
+              throw TimeoutException('The operation timed out.');
+            }
+            rawEntry = await adapter.read(ns, ref.secretKey).timeout(left);
+          } on TimeoutException {
+            rethrow;
           } catch (_) {
+            if (active.aborted || _disposed) {
+              return;
+            }
+            if (active.timedOut) {
+              throw TimeoutException('The operation timed out.');
+            }
             await reject("Failed to read secret '${ref.secretKey}'");
+            return;
+          }
+          if (active.aborted || _disposed) {
             return;
           }
           if (rawEntry == null) {
@@ -4821,14 +4851,19 @@ final class ActionDispatcher {
             );
             return;
           }
-          if (_containsHeaderControl(secretValue)) {
+          if (!_isPrintableAscii(secretValue)) {
             await reject(
               "Secret '${ref.secretKey}' contains invalid characters",
             );
             return;
           }
+          final combined = '${ref.prefix}$secretValue';
+          injectedSecretValues.add(combined);
+          if (secretValue != combined) {
+            injectedSecretValues.add(secretValue);
+          }
           currentHeaders.removeWhere((k, _) => k.trim().toLowerCase() == lower);
-          currentHeaders[ref.headerName] = '${ref.prefix}$secretValue';
+          currentHeaders[ref.headerName] = combined;
           injectedSecretHeaders[lower] = allowedSet;
         }
       }
@@ -4848,12 +4883,29 @@ final class ActionDispatcher {
         request.followRedirects = false;
         request.persistentConnection = false;
         var hasCacheControl = false;
-        currentHeaders.forEach((k, v) {
-          if (k.trim().toLowerCase() == 'cache-control') {
+        for (final entry in currentHeaders.entries) {
+          final k = entry.key;
+          final v = entry.value;
+          final lower = k.trim().toLowerCase();
+          if (lower == 'cache-control') {
             hasCacheControl = true;
           }
-          request.headers.set(k, v);
-        });
+          try {
+            request.headers.set(k, v);
+          } catch (e) {
+            active.close(force: true);
+            if (!active.aborted && !_disposed) {
+              if (injectedSecretHeaders.containsKey(lower)) {
+                await reject('fetch: failed to set secret header');
+              } else {
+                await reject(
+                  _redactSecrets(e.toString(), injectedSecretValues),
+                );
+              }
+            }
+            return;
+          }
+        }
         if ((cacheMode == 'no-store' || cacheMode == 'no-cache') &&
             !hasCacheControl) {
           request.headers.set('cache-control', cacheMode);
@@ -5029,7 +5081,7 @@ final class ActionDispatcher {
       if (!active.aborted) {
         final msg = active.timedOut
             ? 'TimeoutError: The operation timed out.'
-            : e.toString();
+            : _redactSecrets(e.toString(), injectedSecretValues);
         await reject(msg);
       }
     } finally {
@@ -5432,8 +5484,10 @@ final class ActionDispatcher {
 
   String _effectiveSecureStorageNamespace() {
     final ns = secureStorageNamespace;
-    final origin = (ns != null && ns.isNotEmpty) ? ns : 'host';
-    return '${utf8.encode(origin).length}:$origin';
+    if (ns == null || ns.isEmpty) {
+      return 'h:';
+    }
+    return 's:${utf8.encode(ns).length}:$ns';
   }
 
   static bool _isValidSecureStorageKey(String key) =>
@@ -5441,14 +5495,27 @@ final class ActionDispatcher {
       key.length <= _maxSecureStorageKeyBytes &&
       _secureStorageKeyPattern.hasMatch(key);
 
-  static bool _containsHeaderControl(String s) {
+  static bool _isPrintableAscii(String s) {
     for (var i = 0; i < s.length; i++) {
       final code = s.codeUnitAt(i);
-      if (code == 0x0D || code == 0x0A || code == 0x00) {
-        return true;
+      if (code < 0x20 || code > 0x7E) {
+        return false;
       }
     }
-    return false;
+    return true;
+  }
+
+  static String _redactSecrets(String message, List<String> secrets) {
+    if (secrets.isEmpty || message.isEmpty) {
+      return message;
+    }
+    var out = message;
+    for (final secret in secrets) {
+      if (secret.isNotEmpty && out.contains(secret)) {
+        out = out.replaceAll(secret, '[REDACTED]');
+      }
+    }
+    return out;
   }
 
   static String? _normalizeSecureStorageHost(String raw) {
@@ -5573,9 +5640,9 @@ final class ActionDispatcher {
       );
       return;
     }
-    if (_containsHeaderControl(value)) {
+    if (!_isPrintableAscii(value)) {
       await reject(
-        'Aether.secureStorage.set: value must not contain CR, LF, or NUL',
+        'Aether.secureStorage.set: value must contain only printable ASCII characters (0x20-0x7E)',
       );
       return;
     }

@@ -127,6 +127,8 @@ func untrustedRouteDenial(
   case ("share", "send"):
     return hasUserActivation
       ? nil : "SecurityError: Share on an untrusted route needs a user gesture"
+  case ("secureStorage", _):
+    return "SecurityError: Aether.secureStorage is only available on trusted routes"
   default:
     return nil
   }
@@ -225,6 +227,13 @@ internal func isStrictLoopbackHost(_ host: String) -> Bool {
 private struct ScriptFetchError: LocalizedError, Sendable {
   let message: String
   var errorDescription: String? { message }
+}
+
+private struct ValidatedSecretHeaderRef: Sendable {
+  let headerName: String
+  let lower: String
+  let secretKey: String
+  let prefix: String
 }
 
 private func sanitizeScriptFetchResponseHeaders(
@@ -404,7 +413,9 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
         }
         lock.lock()
         for lower in toStrip {
-          secretHeaderAllowedHosts.removeValue(forKey: lower)
+          // Keep an empty-set tombstone so a header stripped on an earlier hop stays stripped
+          // permanently even if URLSession replays it on a subsequent redirect hop.
+          secretHeaderAllowedHosts[lower] = []
         }
         lock.unlock()
       }
@@ -1300,8 +1311,9 @@ public func dispatchNativePluginCall(
       reject("Aether.secureStorage.set: value must be 1 to \(SecureStorageRegistry.maxValueBytes) bytes")
       return
     }
-    guard !SecureStorageRegistry.containsHeaderControl(value) else {
-      reject("Aether.secureStorage.set: value must not contain CR, LF, or NUL")
+    guard SecureStorageRegistry.isPrintableAscii(value) else {
+      reject(
+        "Aether.secureStorage.set: value must contain only printable ASCII characters (0x20-0x7E)")
       return
     }
     guard !req.allowedHosts.isEmpty && req.allowedHosts.count <= SecureStorageRegistry.maxAllowedHosts else {
@@ -1323,15 +1335,16 @@ public func dispatchNativePluginCall(
     let entry = SecureStorageEntry(value: value, allowedHosts: normHosts)
     let cb = callbackId
     let ctx = context
-    DispatchQueue.global(qos: .userInitiated).async {
-      guard !cb.isEmpty else { return }
+    SecureStorageRegistry.queue.async {
       var next = ctx
       next.chainDepth = 0
       do {
         try SecureStorageRegistry.shared.backend.set(namespace: ns, key: key, entry: entry)
+        guard !cb.isEmpty else { return }
         resolvePluginResult(
           next, ClientPluginResult(callbackID: cb, payload: .http(status: 200, body: "", headers: [:])))
       } catch {
+        guard !cb.isEmpty else { return }
         resolvePluginResult(
           next,
           ClientPluginResult(
@@ -1352,7 +1365,7 @@ public func dispatchNativePluginCall(
     let ns = SecureStorageRegistry.namespace(sessionOrigin: trust.sessionOrigin)
     let cb = callbackId
     let ctx = context
-    DispatchQueue.global(qos: .userInitiated).async {
+    SecureStorageRegistry.queue.async {
       guard !cb.isEmpty else { return }
       var next = ctx
       next.chainDepth = 0
@@ -1384,15 +1397,16 @@ public func dispatchNativePluginCall(
     let ns = SecureStorageRegistry.namespace(sessionOrigin: trust.sessionOrigin)
     let cb = callbackId
     let ctx = context
-    DispatchQueue.global(qos: .userInitiated).async {
-      guard !cb.isEmpty else { return }
+    SecureStorageRegistry.queue.async {
       var next = ctx
       next.chainDepth = 0
       do {
         try SecureStorageRegistry.shared.backend.remove(namespace: ns, key: key)
+        guard !cb.isEmpty else { return }
         resolvePluginResult(
           next, ClientPluginResult(callbackID: cb, payload: .http(status: 200, body: "", headers: [:])))
       } catch {
+        guard !cb.isEmpty else { return }
         resolvePluginResult(
           next,
           ClientPluginResult(
@@ -1675,14 +1689,87 @@ public func dispatchNativePluginCall(
     let allowLoopbackForSecrets =
       trust.isTrusted && !policy.isMcpGuest && trust.sessionOrigin == nil
       && (trust.allowLoopbackHttp || RuntimeEnv.shared.appPolicy.allowLoopbackHttp)
-    var injectedSecretHeaders: [String: Set<String>] = [:]
-    if !req.secretHeaders.isEmpty {
+    let effectiveMaxBytes =
+      req.maxBytes > 0
+      ? Int(Swift.min(req.maxBytes, UInt32(defaultScriptFetchMaxBytes)))
+      : defaultScriptFetchMaxBytes
+    let reqID = req.requestID.isEmpty ? callbackId : req.requestID
+    let baseRequest = urlRequest
+
+    @Sendable func launchTask(
+      _ request: URLRequest,
+      injectedSecretHeaders: [String: Set<String>],
+      injectedSecretValues: [String],
+      pendingToken: UInt64?,
+      timeoutMs: UInt32
+    ) {
+      var finalRequest = request
+      finalRequest.timeoutInterval = TimeInterval(timeoutMs) / 1000.0
+      let delegate = ScriptFetchTaskDelegate(
+        policy: policy,
+        maxBytes: effectiveMaxBytes,
+        secretHeaderAllowedHosts: injectedSecretHeaders,
+        allowLoopbackForSecrets: allowLoopbackForSecrets) {
+        taskID, outcome, isCancelled in
+        let wasTracked =
+          reqID.isEmpty
+          ? false
+          : ActiveFetchRegistry.shared.removeIfSame(store: store, requestID: reqID, taskID: taskID)
+        if isCancelled && !wasTracked {
+          return
+        }
+        switch outcome {
+        case .success(let res):
+          guard !callbackId.isEmpty else { return }
+          var next = context
+          if !dispatchWindow.isOpen { next.chainDepth = 0 }
+          resolvePluginResult(
+            next,
+            ClientPluginResult(
+              callbackID: callbackId,
+              payload: .http(status: Int32(res.status), body: res.body, headers: res.headers)))
+        case .failure(let error):
+          reject(
+            SecureStorageRegistry.redactSecrets(
+              error.localizedDescription, secrets: injectedSecretValues))
+        }
+      }
+      let session = ActiveFetchRegistry.shared.sessionOverride ?? scriptFetchSession
+      let task = session.dataTask(with: finalRequest)
+      if let tok = pendingToken, !reqID.isEmpty {
+        guard
+          ActiveFetchRegistry.shared.promotePending(
+            store: store, requestID: reqID, token: tok, task: task)
+        else {
+          return
+        }
+      } else if !reqID.isEmpty {
+        ActiveFetchRegistry.shared.register(store: store, requestID: reqID, task: task)
+      }
+      // A task-specific delegate is consulted before the session's, so this guard sees every
+      // redirect and response chunk of this request and no other; the task keeps it alive until it
+      // completes.
+      task.delegate = delegate
+      delegate.startTimeout(milliseconds: timeoutMs, task: task)
+      task.resume()
+    }
+
+    if req.secretHeaders.isEmpty {
+      launchTask(
+        baseRequest,
+        injectedSecretHeaders: [:],
+        injectedSecretValues: [],
+        pendingToken: nil,
+        timeoutMs: effectiveTimeoutMs)
+    } else {
       if !trust.isTrusted || policy.isMcpGuest {
         reject("SecurityError: secretHeaders are only allowed on trusted routes")
         return
       }
       guard req.secretHeaders.count <= SecureStorageRegistry.maxSecretHeaders else {
-        reject("fetch: secretHeaders exceeds maximum of \(SecureStorageRegistry.maxSecretHeaders) entries")
+        reject(
+          "fetch: secretHeaders exceeds maximum of \(SecureStorageRegistry.maxSecretHeaders) entries"
+        )
         return
       }
       let initialHost = url.host ?? ""
@@ -1694,8 +1781,9 @@ public func dispatchNativePluginCall(
         reject("SecurityError: secretHeaders require https (or allowlisted loopback http)")
         return
       }
-      let ns = SecureStorageRegistry.namespace(sessionOrigin: trust.sessionOrigin)
-      let backend = SecureStorageRegistry.shared.backend
+      var seenNames: Set<String> = []
+      var validatedRefs: [ValidatedSecretHeaderRef] = []
+      validatedRefs.reserveCapacity(req.secretHeaders.count)
       for ref in req.secretHeaders {
         guard SecureStorageRegistry.isValidHeaderToken(ref.headerName) else {
           reject("fetch: secretHeaders headerName is not a valid HTTP header token")
@@ -1706,7 +1794,7 @@ public func dispatchNativePluginCall(
           reject("SecurityError: header '\(ref.headerName)' may not be set via secretHeaders")
           return
         }
-        if injectedSecretHeaders[lower] != nil {
+        if !seenNames.insert(lower).inserted {
           reject("fetch: duplicate secretHeaders entry '\(ref.headerName)'")
           return
         }
@@ -1716,84 +1804,107 @@ public func dispatchNativePluginCall(
         }
         guard
           ref.prefix.utf8.count <= SecureStorageRegistry.maxPrefixBytes
-            && !SecureStorageRegistry.containsHeaderControl(ref.prefix)
+            && SecureStorageRegistry.isPrintableAscii(ref.prefix)
         else {
-          reject("fetch: secretHeaders prefix is invalid")
+          reject(
+            "fetch: secretHeaders prefix must contain only printable ASCII characters (0x20-0x7E)")
           return
         }
-        let entryOpt: SecureStorageEntry?
-        do {
-          entryOpt = try backend.get(namespace: ns, key: ref.secretKey)
-        } catch {
-          reject("Failed to read secret '\(ref.secretKey)'")
-          return
+        validatedRefs.append(
+          ValidatedSecretHeaderRef(
+            headerName: ref.headerName, lower: lower, secretKey: ref.secretKey, prefix: ref.prefix))
+      }
+      let ns = SecureStorageRegistry.namespace(sessionOrigin: trust.sessionOrigin)
+      let pendingToken: UInt64? =
+        reqID.isEmpty ? nil : ActiveFetchRegistry.shared.beginPending(store: store, requestID: reqID)
+      let startUptime = DispatchTime.now().uptimeNanoseconds
+      let budgetNs = UInt64(effectiveTimeoutMs) * 1_000_000
+      let refsSnapshot = validatedRefs
+      SecureStorageRegistry.queue.async {
+        let isStillActive: () -> Bool = {
+          guard let tok = pendingToken else { return true }
+          return ActiveFetchRegistry.shared.isPending(store: store, requestID: reqID, token: tok)
         }
-        guard let entry = entryOpt else {
-          reject("Secret '\(ref.secretKey)' was not found in secure storage")
-          return
-        }
-        let allowedSet = Set(entry.allowedHosts.compactMap { SecureStorageRegistry.normalizeHost($0) })
-        guard allowedSet.contains(hostMatch) else {
-          reject("SecurityError: secret '\(ref.secretKey)' is not allowed for host '\(initialHost)'")
-          return
-        }
-        guard !SecureStorageRegistry.containsHeaderControl(entry.value) else {
-          reject("Secret '\(ref.secretKey)' contains invalid characters")
-          return
-        }
-        if let existingFields = urlRequest.allHTTPHeaderFields {
-          for existingKey in existingFields.keys
-          where existingKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == lower {
-            urlRequest.setValue(nil, forHTTPHeaderField: existingKey)
+        let rejectIfActive: (String) -> Void = { message in
+          if let tok = pendingToken {
+            let tracked = ActiveFetchRegistry.shared.finishPending(
+              store: store, requestID: reqID, token: tok)
+            if !tracked { return }
           }
+          reject(message)
         }
-        urlRequest.setValue(ref.prefix + entry.value, forHTTPHeaderField: ref.headerName)
-        injectedSecretHeaders[lower] = allowedSet
+        let remainingTimeoutMs: () -> UInt32? = {
+          let nowNs = DispatchTime.now().uptimeNanoseconds
+          let elapsedNs = nowNs > startUptime ? (nowNs - startUptime) : 0
+          if elapsedNs >= budgetNs { return nil }
+          return UInt32(Swift.max(1, (budgetNs - elapsedNs) / 1_000_000))
+        }
+        guard isStillActive() else { return }
+        if remainingTimeoutMs() == nil {
+          rejectIfActive("TimeoutError: The operation timed out.")
+          return
+        }
+        let backend = SecureStorageRegistry.shared.backend
+        var mutableRequest = baseRequest
+        var injectedSecretHeaders: [String: Set<String>] = [:]
+        var injectedSecretValues: [String] = []
+        for ref in refsSnapshot {
+          guard isStillActive() else { return }
+          if remainingTimeoutMs() == nil {
+            rejectIfActive("TimeoutError: The operation timed out.")
+            return
+          }
+          let entryOpt: SecureStorageEntry?
+          do {
+            entryOpt = try backend.get(namespace: ns, key: ref.secretKey)
+          } catch {
+            rejectIfActive("Failed to read secret '\(ref.secretKey)'")
+            return
+          }
+          guard isStillActive() else { return }
+          guard let entry = entryOpt else {
+            rejectIfActive("Secret '\(ref.secretKey)' was not found in secure storage")
+            return
+          }
+          let allowedSet = Set(
+            entry.allowedHosts.compactMap { SecureStorageRegistry.normalizeHost($0) })
+          guard allowedSet.contains(hostMatch) else {
+            rejectIfActive(
+              "SecurityError: secret '\(ref.secretKey)' is not allowed for host '\(initialHost)'")
+            return
+          }
+          guard SecureStorageRegistry.isPrintableAscii(entry.value) else {
+            rejectIfActive("Secret '\(ref.secretKey)' contains invalid characters")
+            return
+          }
+          if let existingFields = mutableRequest.allHTTPHeaderFields {
+            for existingKey in existingFields.keys
+            where existingKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+              == ref.lower
+            {
+              mutableRequest.setValue(nil, forHTTPHeaderField: existingKey)
+            }
+          }
+          let combined = ref.prefix + entry.value
+          injectedSecretValues.append(combined)
+          if entry.value != combined {
+            injectedSecretValues.append(entry.value)
+          }
+          mutableRequest.setValue(combined, forHTTPHeaderField: ref.headerName)
+          injectedSecretHeaders[ref.lower] = allowedSet
+        }
+        guard let remMs = remainingTimeoutMs() else {
+          rejectIfActive("TimeoutError: The operation timed out.")
+          return
+        }
+        launchTask(
+          mutableRequest,
+          injectedSecretHeaders: injectedSecretHeaders,
+          injectedSecretValues: injectedSecretValues,
+          pendingToken: pendingToken,
+          timeoutMs: remMs)
       }
     }
-    let effectiveMaxBytes =
-      req.maxBytes > 0
-      ? Int(Swift.min(req.maxBytes, UInt32(defaultScriptFetchMaxBytes)))
-      : defaultScriptFetchMaxBytes
-    let reqID = req.requestID.isEmpty ? callbackId : req.requestID
-
-    let delegate = ScriptFetchTaskDelegate(
-      policy: policy,
-      maxBytes: effectiveMaxBytes,
-      secretHeaderAllowedHosts: injectedSecretHeaders,
-      allowLoopbackForSecrets: allowLoopbackForSecrets) {
-      taskID, outcome, isCancelled in
-      let wasTracked =
-        reqID.isEmpty
-        ? false
-        : ActiveFetchRegistry.shared.removeIfSame(store: store, requestID: reqID, taskID: taskID)
-      if isCancelled && !wasTracked {
-        return
-      }
-      switch outcome {
-      case .success(let res):
-        guard !callbackId.isEmpty else { return }
-        var next = context
-        if !dispatchWindow.isOpen { next.chainDepth = 0 }
-        resolvePluginResult(
-          next,
-          ClientPluginResult(
-            callbackID: callbackId,
-            payload: .http(status: Int32(res.status), body: res.body, headers: res.headers)))
-      case .failure(let error):
-        reject(error.localizedDescription)
-      }
-    }
-    let task = scriptFetchSession.dataTask(with: urlRequest)
-    // A task-specific delegate is consulted before the session's, so this guard sees every
-    // redirect and response chunk of this request and no other; the task keeps it alive until it
-    // completes.
-    task.delegate = delegate
-    if !reqID.isEmpty {
-      ActiveFetchRegistry.shared.register(store: store, requestID: reqID, task: task)
-    }
-    delegate.startTimeout(milliseconds: effectiveTimeoutMs, task: task)
-    task.resume()
 
   case .nodeMethod(let req):
     // `Aether.ref(id).blur()` / `.scrollIntoView()` / `.click()`, as on Android and web.
@@ -2122,15 +2233,38 @@ private func legacyPluginRequest(
       }
       req.requestID = options["requestId"] as? String ?? ""
       req.cacheMode = options["cache"] as? String ?? ""
-      if let rawSecrets = options["secretHeaders"] {
-        guard let arr = rawSecrets as? [[String: Any]] else {
+      if let rawSecrets = options["secretHeaders"], !(rawSecrets is NSNull) {
+        guard let rawArr = rawSecrets as? [Any] else {
           return .invalid("fetch: secretHeaders must be an array of objects")
         }
-        for item in arr {
+        guard rawArr.count <= SecureStorageRegistry.maxSecretHeaders else {
+          return .invalid(
+            "fetch: secretHeaders exceeds maximum of \(SecureStorageRegistry.maxSecretHeaders) entries"
+          )
+        }
+        for rawItem in rawArr {
+          guard let item = rawItem as? [String: Any] else {
+            return .invalid("fetch: each secretHeaders entry must be an object")
+          }
+          guard let headerName = item["headerName"] as? String else {
+            return .invalid("fetch: secretHeaders headerName is not a valid HTTP header token")
+          }
+          guard let secretKey = item["secretKey"] as? String else {
+            return .invalid("fetch: secretHeaders secretKey is invalid")
+          }
+          let prefix: String
+          if let rawPrefix = item["prefix"], !(rawPrefix is NSNull) {
+            guard let p = rawPrefix as? String else {
+              return .invalid("fetch: secretHeaders prefix must be a string")
+            }
+            prefix = p
+          } else {
+            prefix = ""
+          }
           var sh = ClientPluginCall.SecretHeaderRef()
-          sh.headerName = item["headerName"] as? String ?? ""
-          sh.secretKey = item["secretKey"] as? String ?? ""
-          sh.prefix = item["prefix"] as? String ?? ""
+          sh.headerName = headerName
+          sh.secretKey = secretKey
+          sh.prefix = prefix
           req.secretHeaders.append(sh)
         }
       }
@@ -2175,6 +2309,56 @@ private func legacyPluginRequest(
         req.argsJson = "{}"
       }
       return .request(.hostInvoke(req))
+    default:
+      return unsupportedMethod
+    }
+
+  case "secureStorage":
+    switch method {
+    case "set":
+      guard let key = params["key"] as? String else {
+        return .invalid("Aether.secureStorage.set: key must match ^[A-Za-z0-9._-]{1,64}$")
+      }
+      guard let value = params["value"] as? String else {
+        return .invalid("Aether.secureStorage.set: value must be a non-empty string")
+      }
+      let options = params["options"] as? [String: Any]
+      let rawHostsAny = options?["allowedHosts"] ?? params["allowedHosts"]
+      guard let rawHosts = rawHostsAny as? [Any] else {
+        return .invalid("Aether.secureStorage.set: options.allowedHosts must be a non-empty array")
+      }
+      guard rawHosts.count <= SecureStorageRegistry.maxAllowedHosts else {
+        return .invalid(
+          "Aether.secureStorage.set: allowedHosts must contain 1 to \(SecureStorageRegistry.maxAllowedHosts) exact hostnames"
+        )
+      }
+      var hosts: [String] = []
+      hosts.reserveCapacity(rawHosts.count)
+      for rawHost in rawHosts {
+        guard let h = rawHost as? String else {
+          return .invalid("Aether.secureStorage.set: allowedHosts entries must be strings")
+        }
+        hosts.append(h)
+      }
+      var req = ClientPluginCall.SecureStorageSetRequest()
+      req.key = key
+      req.value = value
+      req.allowedHosts = hosts
+      return .request(.secureStorageSet(req))
+    case "has":
+      guard let key = params["key"] as? String else {
+        return .invalid("Aether.secureStorage.has: key must match ^[A-Za-z0-9._-]{1,64}$")
+      }
+      var req = ClientPluginCall.SecureStorageHasRequest()
+      req.key = key
+      return .request(.secureStorageHas(req))
+    case "remove":
+      guard let key = params["key"] as? String else {
+        return .invalid("Aether.secureStorage.remove: key must match ^[A-Za-z0-9._-]{1,64}$")
+      }
+      var req = ClientPluginCall.SecureStorageRemoveRequest()
+      req.key = key
+      return .request(.secureStorageRemove(req))
     default:
       return unsupportedMethod
     }
@@ -2266,14 +2450,78 @@ public final class ActiveFetchRegistry: @unchecked Sendable {
   public static let shared = ActiveFetchRegistry()
   private let lock = NSLock()
   private let entries = NSMapTable<StateStore, TaskBox>.weakToStrongObjects()
+  private var nextToken: UInt64 = 1
+  private var _sessionOverride: URLSession?
+
+  internal var sessionOverride: URLSession? {
+    get {
+      lock.lock()
+      defer { lock.unlock() }
+      return _sessionOverride
+    }
+    set {
+      lock.lock()
+      _sessionOverride = newValue
+      lock.unlock()
+    }
+  }
 
   private final class TaskBox {
     var tasks: [String: URLSessionTask] = [:]
+    var pending: [String: UInt64] = [:]
+    var isEmpty: Bool { tasks.isEmpty && pending.isEmpty }
+  }
+
+  func beginPending(store: StateStore, requestID: String) -> UInt64 {
+    lock.lock()
+    let token = nextToken
+    nextToken &+= 1
+    if nextToken == 0 { nextToken = 1 }
+    let box = entries.object(forKey: store) ?? TaskBox()
+    let previous = box.tasks.removeValue(forKey: requestID)
+    box.pending[requestID] = token
+    entries.setObject(box, forKey: store)
+    lock.unlock()
+    previous?.cancel()
+    return token
+  }
+
+  func isPending(store: StateStore, requestID: String, token: UInt64) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return entries.object(forKey: store)?.pending[requestID] == token
+  }
+
+  @discardableResult
+  func promotePending(
+    store: StateStore, requestID: String, token: UInt64, task: URLSessionTask
+  ) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let box = entries.object(forKey: store),
+      box.pending[requestID] == token
+    else { return false }
+    box.pending.removeValue(forKey: requestID)
+    box.tasks[requestID] = task
+    return true
+  }
+
+  @discardableResult
+  func finishPending(store: StateStore, requestID: String, token: UInt64) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let box = entries.object(forKey: store),
+      box.pending[requestID] == token
+    else { return false }
+    box.pending.removeValue(forKey: requestID)
+    if box.isEmpty { entries.removeObject(forKey: store) }
+    return true
   }
 
   func register(store: StateStore, requestID: String, task: URLSessionTask) {
     lock.lock()
     let box = entries.object(forKey: store) ?? TaskBox()
+    box.pending.removeValue(forKey: requestID)
     let previous = box.tasks.updateValue(task, forKey: requestID)
     entries.setObject(box, forKey: store)
     lock.unlock()
@@ -2291,7 +2539,7 @@ public final class ActiveFetchRegistry: @unchecked Sendable {
       current.taskIdentifier == taskID
     else { return false }
     box.tasks.removeValue(forKey: requestID)
-    if box.tasks.isEmpty { entries.removeObject(forKey: store) }
+    if box.isEmpty { entries.removeObject(forKey: store) }
     return true
   }
 
@@ -2303,13 +2551,14 @@ public final class ActiveFetchRegistry: @unchecked Sendable {
       return false
     }
     let removed = box.tasks.removeValue(forKey: requestID)
-    if box.tasks.isEmpty { entries.removeObject(forKey: store) }
+    let removedPending = box.pending.removeValue(forKey: requestID)
+    if box.isEmpty { entries.removeObject(forKey: store) }
     lock.unlock()
     if let removed {
       removed.cancel()
       return true
     }
-    return false
+    return removedPending != nil
   }
 
   public func cancelAll(for store: StateStore) {
@@ -2325,7 +2574,7 @@ public final class ActiveFetchRegistry: @unchecked Sendable {
   public func activeCount(for store: StateStore) -> Int {
     lock.lock()
     defer { lock.unlock() }
-    return entries.object(forKey: store)?.tasks.count ?? 0
+    return entries.object(forKey: store).map { $0.tasks.count + $0.pending.count } ?? 0
   }
 }
 

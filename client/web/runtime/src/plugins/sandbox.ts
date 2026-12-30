@@ -75,6 +75,7 @@ export interface SandboxResponse {
 
 interface HostRpcPayload {
   target?: string;
+  secretHeaders?: unknown;
   options?: {
     replace?: boolean;
     method?: string;
@@ -634,10 +635,21 @@ export class IframeSandbox {
             break;
           }
           const MAX_TIMEOUT = 300_000;
+          const hasOwn = Object.prototype.hasOwnProperty;
+          const topSecretHeaders = hasOwn.call(p, 'secretHeaders')
+            ? p.secretHeaders
+            : undefined;
+          const optSecretHeaders =
+            opts && typeof opts === 'object' && hasOwn.call(opts, 'secretHeaders')
+              ? opts.secretHeaders
+              : undefined;
+          const hasNonEmptySecrets = (v: unknown): boolean =>
+            v !== undefined &&
+            v !== null &&
+            !(Array.isArray(v) && v.length === 0);
           if (
-            opts?.secretHeaders !== undefined &&
-            opts.secretHeaders !== null &&
-            !(Array.isArray(opts.secretHeaders) && opts.secretHeaders.length === 0)
+            hasNonEmptySecrets(topSecretHeaders) ||
+            hasNonEmptySecrets(optSecretHeaders)
           ) {
             postToGuest({
               type: AE.IPC_FETCH_RESPONSE,

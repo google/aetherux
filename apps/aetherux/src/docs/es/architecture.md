@@ -217,27 +217,32 @@ await Aether.secureStorage?.remove('openai');
 ```
 
 *   **Claves, valores y hosts**: las claves cumplen `^[A-Za-z0-9._-]{1,64}$`;
-    los valores son cadenas UTF-8 no vacías de hasta `16 KiB` sin CR, LF ni NUL;
+    los valores son cadenas ASCII imprimibles (`0x20`–`0x7E`) no vacías de hasta
+    `16 KiB` (se rechazan caracteres de control y bytes no ASCII);
     `allowedHosts` acepta de `1` a `32` nombres de host exactos (sin comodines
     `*`, esquemas, rutas ni puertos; `::1` y `[::1]` se normalizan a `::1`). Los
     valores secretos nunca se registran ni aparecen en mensajes de error.
 *   **Inyección de cabeceras**: `Authorization` y `Cookie` en bruto siguen
     prohibidas en `headers` proporcionados por scripts. `secretHeaders` (hasta
     `16` entradas, tokens RFC 9110 únicos, `prefix` opcional de hasta `128`
-    bytes sin CR/LF/NUL) puede inyectar `Authorization` y cabeceras
-    personalizadas (como `x-api-key` y `x-goog-api-key`), manteniendo bloqueadas
-    `cookie`, `host`, `origin`, `referer`, `set-cookie`, `connection`,
-    `content-length`, `transfer-encoding`, `keep-alive`, `te`, `trailer`,
-    `upgrade`, `expect`, `proxy-*` y `sec-*`. Cualquier cabecera del script en
-    conflicto se elimina.
+    bytes de ASCII imprimible `0x20`–`0x7E`) puede inyectar `Authorization` y
+    cabeceras personalizadas (como `x-api-key` y `x-goog-api-key`), manteniendo
+    bloqueadas `cookie`, `host`, `origin`, `referer`, `set-cookie`,
+    `set-cookie2`, `connection`, `content-length`, `transfer-encoding`,
+    `keep-alive`, `te`, `trailer`, `upgrade`, `expect`, `proxy-*` y `sec-*`.
+    Cualquier cabecera del script en conflicto se elimina.
 *   **Transporte y redirecciones**: la inyección exige coincidencia exacta con
-    `allowedHosts` del secreto sobre `https://` (o `http://` estrictamente a
-    loopback cuando `allow_loopback_http` está habilitado). En Android, iOS y
-    Flutter, cada redirección 3xx elimina una cabecera secreta inyectada salvo
-    que el destino también coincida con `allowedHosts` del secreto bajo un
-    esquema permitido. En Web, como los navegadores siguen redirecciones sin
-    eliminar cabeceras personalizadas, `fetch()` fuerza `redirect: 'error'`
-    siempre que `secretHeaders` no esté vacío.
+    `allowedHosts` del secreto sobre `https://` — o, en clientes nativos,
+    `http://` estrictamente a loopback cuando `allow_loopback_http` está
+    habilitado en una ruta propia del host (sin sesión). En Web, `http://` de
+    loopback (`127.0.0.1`, `localhost`, `[::1]`) se rige por las reglas de
+    contenido mixto y origen del navegador, no por el ajuste nativo
+    `sandbox.allow_loopback_http`. En Android, iOS y Flutter, cada redirección
+    3xx elimina una cabecera secreta inyectada salvo que el destino también
+    coincida con `allowedHosts` del secreto bajo un esquema permitido. En Web,
+    como los navegadores siguen redirecciones sin eliminar cabeceras
+    personalizadas, `fetch()` fuerza `redirect: 'error'` siempre que
+    `secretHeaders` no esté vacío.
 *   **Almacenamiento por plataforma y aislamiento**: iOS/macOS usa Keychain
     (`kSecClassGenericPassword`,
     `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, con
@@ -247,15 +252,19 @@ await Aether.secureStorage?.remove('openai');
     (con `SecureStorageRegistry.backend`). Ambos separan los secretos por ID de
     aplicación/paquete y `sessionOrigin` para que las apps multiorigen de
     `dev_host` no accedan a los secretos de otras. Flutter requiere instalar un
-    `SecureStorageAdapter` (y opcionalmente `secureStorageNamespace`) en
-    `RuntimeController` y falla de forma segura si no está configurado. Web es
-    opcional mediante `"web": { "plugins": { "secure_storage": true } }` (sin
-    aumentar los paquetes predeterminados) y guarda las entradas en
-    `localStorage` con prefijo por origen para mantener persistencia entre
-    reinicios; los navegadores no ofrecen un almacén secreto respaldado por
-    hardware sin un backend o frase de paso, por lo que Web confía en el
-    aislamiento del mismo origen, CSP, `allowedHosts` estricto,
-    `redirect: 'error'` y la ausencia de `get()`.
+    `SecureStorageAdapter` (y opcionalmente `secureStorageNamespace`, que
+    también deshabilita `http://` de loopback para secretos cuando no está
+    vacío) en `RuntimeController` y falla de forma segura si no está
+    configurado. Web es opcional mediante
+    `"web": { "plugins": { "secure_storage": true } }` (sin aumentar los
+    paquetes predeterminados; si se omite, `Aether.secureStorage` es `undefined`
+    y `fetch(..., { secretHeaders })` llama a `window.fetch` nativo, que ignora
+    `secretHeaders` silenciosamente sin lanzar error ni forzar
+    `redirect: 'error'`). Web guarda las entradas en `localStorage` con prefijo
+    por origen para mantener persistencia entre reinicios; los navegadores no
+    ofrecen un almacén secreto respaldado por hardware sin un backend o frase de
+    paso, por lo que Web confía en el aislamiento del mismo origen, CSP,
+    `allowedHosts` estricto, `redirect: 'error'` y la ausencia de `get()`.
 
 ### Límites de ejecución de scripts y SSE de endpoint explícito
 

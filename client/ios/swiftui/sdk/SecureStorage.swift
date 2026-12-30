@@ -18,7 +18,9 @@ import Foundation
 #endif
 
 /// One secret stored via `Aether.secureStorage`, scoped to exact lowercased hostnames.
-public struct SecureStorageEntry: Equatable, Sendable {
+public struct SecureStorageEntry: Equatable, Sendable, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
   public let value: String
   public let allowedHosts: [String]
 
@@ -26,6 +28,12 @@ public struct SecureStorageEntry: Equatable, Sendable {
     self.value = value
     self.allowedHosts = allowedHosts
   }
+
+  public var description: String {
+    "SecureStorageEntry(value: <redacted>, allowedHosts: \(allowedHosts))"
+  }
+
+  public var debugDescription: String { description }
 }
 
 /// Errors thrown by `SecureStorageBackend`. Messages never include any secret value.
@@ -98,6 +106,12 @@ public final class InMemorySecureStorageBackend: SecureStorageBackend, @unchecke
 /// Keychain-backed `SecureStorageBackend` using `kSecClassGenericPassword` with
 /// `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. Entries are scoped by bundle identifier,
 /// length-prefixed namespace (including `sessionOrigin` when present), and key.
+///
+/// Note on macOS: without `kSecUseDataProtectionKeychain`, Keychain Services uses the legacy
+/// file-based login keychain on unsigned/unentitled binaries (which may prompt or return
+/// `errSecMissingEntitlement` in headless tests). Tests and sandboxed hosts without Keychain
+/// entitlements should install `InMemorySecureStorageBackend` or a custom backend on
+/// `SecureStorageRegistry.shared.backend`.
 public final class KeychainSecureStorageBackend: SecureStorageBackend, @unchecked Sendable {
   public init() {}
 
@@ -213,6 +227,11 @@ public final class KeychainSecureStorageBackend: SecureStorageBackend, @unchecke
 public final class SecureStorageRegistry: @unchecked Sendable {
   public static let shared = SecureStorageRegistry()
 
+  /// Dedicated serial queue ensuring FIFO ordering across Keychain operations and async
+  /// `httpFetch` secret resolution (avoiding `SecItemAdd` → `SecItemUpdate` vs `remove` races).
+  internal static let queue = DispatchQueue(
+    label: "com.google.aetherux.secureStorage", qos: .userInitiated)
+
   internal static let maxKeyBytes = 64
   internal static let maxValueBytes = 16 * 1024
   internal static let maxAllowedHosts = 32
@@ -250,8 +269,13 @@ public final class SecureStorageRegistry: @unchecked Sendable {
 
   internal static func namespace(sessionOrigin: String?) -> String {
     let bid = Bundle.main.bundleIdentifier ?? "com.google.aetherux"
-    let origin = sessionOrigin ?? "host"
-    return "\(bid.utf8.count):\(bid):\(origin.utf8.count):\(origin)"
+    let originTag: String
+    if let origin = sessionOrigin, !origin.isEmpty {
+      originTag = "s:\(origin.utf8.count):\(origin)"
+    } else {
+      originTag = "h:"
+    }
+    return "\(bid.utf8.count):\(bid):\(originTag)"
   }
 
   internal static func isValidKey(_ key: String) -> Bool {
@@ -268,8 +292,19 @@ public final class SecureStorageRegistry: @unchecked Sendable {
     return true
   }
 
-  internal static func containsHeaderControl(_ value: String) -> Bool {
-    value.utf8.contains { $0 == 0x0D || $0 == 0x0A || $0 == 0x00 }
+  internal static func isPrintableAscii(_ value: String) -> Bool {
+    value.utf8.allSatisfy { $0 >= 0x20 && $0 <= 0x7E }
+  }
+
+  internal static func redactSecrets(_ message: String, secrets: [String]) -> String {
+    guard !secrets.isEmpty, !message.isEmpty else { return message }
+    var out = message
+    for secret in secrets where !secret.isEmpty {
+      if out.contains(secret) {
+        out = out.replacingOccurrences(of: secret, with: "[REDACTED]")
+      }
+    }
+    return out
   }
 
   internal static func normalizeHost(_ raw: String) -> String? {

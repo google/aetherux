@@ -3656,7 +3656,7 @@ message SecretHeaderRef {
   string header_name = 1;
   // Key stored in Aether.secureStorage (`^[A-Za-z0-9._-]{1,64}$`).
   string secret_key = 2;
-  // Optional prefix prepended to the secret value (e.g. "Bearer "; <= 128 bytes, no CR/LF/NUL).
+  // Optional prefix prepended to the secret value (e.g. "Bearer "; <= 128 bytes, printable ASCII 0x20-0x7E).
   string prefix = 3;
 }
 

@@ -846,6 +846,365 @@ class SecurityHardeningTests: XCTestCase {
     }
     waitUntil("secureStorage remove") { store.getState(key: "h2") == "false" }
   }
+
+  func testSecureStorageAndSecretHeadersHardeningMatrix() throws {
+    let prevBackend = SecureStorageRegistry.shared.backend
+    let prevDevMode = RuntimeEnv.shared.isDevMode
+    let backend = InMemorySecureStorageBackend()
+    SecureStorageRegistry.shared.backend = backend
+
+    let captured = LockedRequestBox()
+    let secretA = "sk-ios-alpha-111"
+    let secretB = "sk-ios-beta-222"
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockURLProtocol.self]
+    let testSession = URLSession(
+      configuration: config, delegate: ScriptFetchRedirectGuard(policy: nil), delegateQueue: nil)
+    ActiveFetchRegistry.shared.sessionOverride = testSession
+    MockURLProtocol.requestHandler = { req in
+      captured.request = req
+      if req.url?.path == "/fail-leak" {
+        throw NSError(
+          domain: "test", code: 1,
+          userInfo: [NSLocalizedDescriptionKey: "boom Bearer \(secretA)"])
+      }
+      let resp = HTTPURLResponse(
+        url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+      return (resp, Data("ok".utf8))
+    }
+    defer {
+      ActiveFetchRegistry.shared.sessionOverride = nil
+      MockURLProtocol.requestHandler = nil
+      testSession.invalidateAndCancel()
+      RuntimeEnv.shared.isDevMode = prevDevMode
+      SecureStorageRegistry.shared.backend = prevBackend
+    }
+
+    let store = StateStore()
+    store.setRouteTrusted(trusted: true)
+    let engine = AotEngine(stateStore: store, layoutCache: nil)
+    let trust = RouteTrust(isTrusted: true, currentRoute: "/settings")
+    RouteTrustRegistry.shared.register(trust, for: store)
+    defer { RouteTrustRegistry.shared.unregister(store) }
+    let ctx = PluginCallContext(engine: engine, trust: trust, stateStore: store, namespace: "sec-m")
+
+    func waitUntil(_ label: String, _ predicate: () -> Bool) {
+      let deadline = Date().addingTimeInterval(5.0)
+      while !predicate() && Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.005)
+      }
+      XCTAssertTrue(predicate(), "Timed out waiting for \(label)")
+    }
+
+    let nsHost = SecureStorageRegistry.namespace(sessionOrigin: nil)
+    XCTAssertNotEqual(nsHost, SecureStorageRegistry.namespace(sessionOrigin: "host"))
+    try backend.set(
+      namespace: nsHost, key: "a",
+      entry: SecureStorageEntry(value: secretA, allowedHosts: ["a.example.com", "b.example.com"]))
+    try backend.set(
+      namespace: nsHost, key: "only_a",
+      entry: SecureStorageEntry(value: secretB, allowedHosts: ["a.example.com"]))
+    try backend.set(
+      namespace: nsHost, key: "plain",
+      entry: SecureStorageEntry(value: secretA, allowedHosts: ["plain.example.com"]))
+
+    // String(describing:) / String(reflecting:) redaction.
+    let sampleEntry = SecureStorageEntry(value: secretA, allowedHosts: ["a.example.com"])
+    XCTAssertFalse(String(describing: sampleEntry).contains(secretA))
+    XCTAssertFalse(String(reflecting: sampleEntry).contains(secretA))
+
+    // Empty callbackID set & remove still execute on the backend.
+    var emptySet = ClientPluginCall()
+    emptySet.callbackID = ""
+    var setReq = ClientPluginCall.SecureStorageSetRequest()
+    setReq.key = "fire_and_forget"
+    setReq.value = "ff-val-123"
+    setReq.allowedHosts = ["a.example.com"]
+    emptySet.request = .secureStorageSet(setReq)
+    AetherUXSdk.dispatchNativePluginCall(call: emptySet, context: ctx)
+    waitUntil("empty cb set") { (try? backend.has(namespace: nsHost, key: "fire_and_forget")) == true }
+
+    var emptyRem = ClientPluginCall()
+    emptyRem.callbackID = ""
+    var remReq = ClientPluginCall.SecureStorageRemoveRequest()
+    remReq.key = "fire_and_forget"
+    emptyRem.request = .secureStorageRemove(remReq)
+    AetherUXSdk.dispatchNativePluginCall(call: emptyRem, context: ctx)
+    waitUntil("empty cb remove") {
+      (try? backend.has(namespace: nsHost, key: "fire_and_forget")) == false
+    }
+
+    // Colliding script header is stripped and replaced on async httpFetch; non-colliding kept.
+    let fData = engine.evaluateScriptSandboxedInRowScope(
+      script: """
+        fetch('https://a.example.com/ok', {
+          headers: { 'x-my-custom-secret': 'spoof', 'X-Keep': 'yes' },
+          secretHeaders: [
+            { headerName: 'Authorization', secretKey: 'a', prefix: 'Bearer ' },
+            { headerName: 'X-My-Custom-Secret', secretKey: 'only_a' }
+          ]
+        }).then(function(r) { Aether.write('f_ok', String(r.status)); });
+        """,
+      namespaceId: "sec-m", isTrusted: true, allowedRpc: [], rowScope: Data())
+    for call in try ClientScriptExecutionResponse(serializedBytes: fData).pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: ctx)
+    }
+    waitUntil("colliding fetch") { store.getState(key: "f_ok") == "200" }
+    XCTAssertEqual(captured.request?.value(forHTTPHeaderField: "Authorization"), "Bearer \(secretA)")
+    XCTAssertEqual(captured.request?.value(forHTTPHeaderField: "X-My-Custom-Secret"), secretB)
+    XCTAssertEqual(captured.request?.value(forHTTPHeaderField: "X-Keep"), "yes")
+
+    // Underlying network error containing secret is redacted.
+    let errData = engine.evaluateScriptSandboxedInRowScope(
+      script: """
+        fetch('https://a.example.com/fail-leak', {
+          secretHeaders: [{ headerName: 'Authorization', secretKey: 'a', prefix: 'Bearer ' }]
+        }).catch(function(e) { Aether.write('f_err', String(e.message)); });
+        """,
+      namespaceId: "sec-m", isTrusted: true, allowedRpc: [], rowScope: Data())
+    for call in try ClientScriptExecutionResponse(serializedBytes: errData).pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: ctx)
+    }
+    waitUntil("error redaction") { store.getState(key: "f_err") != nil }
+    let fErr = store.getState(key: "f_err") ?? ""
+    XCTAssertFalse(fErr.contains(secretA), "secret leaked in error: \(fErr)")
+
+    // CTL prefix and non-ASCII value rejected via direct plugin calls without leaking secret.
+    _ = engine.evaluateScriptSandboxedInRowScope(
+      script: """
+        globalThis._aether_callbacks['ctl_cb'] = function(ok, r) { Aether.write('ctl_r', ok ? 'ok' : String(r.error)); };
+        globalThis._aether_callbacks['asc_cb'] = function(ok, r) { Aether.write('asc_r', ok ? 'ok' : String(r.error)); };
+        """,
+      namespaceId: "sec-m", isTrusted: true, allowedRpc: [], rowScope: Data())
+    var ctlCall = ClientPluginCall()
+    ctlCall.callbackID = "ctl_cb"
+    var ctlFetch = ClientPluginCall.HttpFetchRequest()
+    ctlFetch.url = "https://a.example.com/ok"
+    ctlFetch.method = "GET"
+    var ctlRef = ClientPluginCall.SecretHeaderRef()
+    ctlRef.headerName = "Authorization"
+    ctlRef.secretKey = "a"
+    ctlRef.prefix = "Bearer\u{0B}"
+    ctlFetch.secretHeaders = [ctlRef]
+    ctlCall.request = .httpFetch(ctlFetch)
+    AetherUXSdk.dispatchNativePluginCall(call: ctlCall, context: ctx)
+    waitUntil("ctl reject") { store.getState(key: "ctl_r") != nil }
+    let ctlR = store.getState(key: "ctl_r") ?? ""
+    XCTAssertNotEqual(ctlR, "ok")
+    XCTAssertFalse(ctlR.contains(secretA))
+
+    var ascCall = ClientPluginCall()
+    ascCall.callbackID = "asc_cb"
+    var ascReq = ClientPluginCall.SecureStorageSetRequest()
+    ascReq.key = "bad"
+    ascReq.value = "\(secretA)\u{00E9}"
+    ascReq.allowedHosts = ["a.example.com"]
+    ascCall.request = .secureStorageSet(ascReq)
+    AetherUXSdk.dispatchNativePluginCall(call: ascCall, context: ctx)
+    waitUntil("non-ascii reject") { store.getState(key: "asc_r") != nil }
+    let ascR = store.getState(key: "asc_r") ?? ""
+    XCTAssertNotEqual(ascR, "ok")
+    XCTAssertFalse(ascR.contains(secretA))
+
+    // isDevMode = true does NOT allow non-loopback http:// for secretHeaders.
+    RuntimeEnv.shared.isDevMode = true
+    let dbgData = engine.evaluateScriptSandboxedInRowScope(
+      script: """
+        fetch('http://plain.example.com/v1', {
+          secretHeaders: [{ headerName: 'X-Key', secretKey: 'plain' }]
+        }).catch(function(e) { Aether.write('dbg_r', e.name + ':' + e.message); });
+        """,
+      namespaceId: "sec-m", isTrusted: true, allowedRpc: [], rowScope: Data())
+    for call in try ClientScriptExecutionResponse(serializedBytes: dbgData).pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: ctx)
+    }
+    waitUntil("devMode plain reject") { store.getState(key: "dbg_r") != nil }
+    XCTAssertTrue((store.getState(key: "dbg_r") ?? "").hasPrefix("SecurityError:"))
+    RuntimeEnv.shared.isDevMode = false
+
+    // sessionOrigin != nil + allowLoopbackHttp = true rejects http://127.0.0.1 for secretHeaders.
+    let sessTrust = RouteTrust(
+      isTrusted: true, currentRoute: "/settings", sessionOrigin: "https://sess.example.com",
+      allowLoopbackHttp: true)
+    let nsSess = SecureStorageRegistry.namespace(sessionOrigin: sessTrust.sessionOrigin)
+    try backend.set(
+      namespace: nsSess, key: "s",
+      entry: SecureStorageEntry(value: secretA, allowedHosts: ["127.0.0.1"]))
+    let sessCtx = PluginCallContext(
+      engine: engine, trust: sessTrust, stateStore: store, namespace: "sec-m")
+    let sessData = engine.evaluateScriptSandboxedInRowScope(
+      script: """
+        fetch('http://127.0.0.1:8080/ok', {
+          secretHeaders: [{ headerName: 'X-Key', secretKey: 's' }]
+        }).catch(function(e) { Aether.write('sess_r', e.name + ':' + e.message); });
+        """,
+      namespaceId: "sec-m", isTrusted: true, allowedRpc: [], rowScope: Data())
+    for call in try ClientScriptExecutionResponse(serializedBytes: sessData).pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: sessCtx)
+    }
+    waitUntil("session loopback reject") { store.getState(key: "sess_r") != nil }
+    XCTAssertTrue((store.getState(key: "sess_r") ?? "").hasPrefix("SecurityError:"))
+
+    // Untrusted route (typed + legacy string) and MCP App guest rejected with SecurityError.
+    let untrustedTrust = RouteTrust(
+      isTrusted: false, allowedRpc: ["https://a.example.com/*"], currentRoute: "/untrusted")
+    let untrustedCtx = PluginCallContext(
+      engine: engine, trust: untrustedTrust, stateStore: store, namespace: "sec-m")
+    _ = engine.evaluateScriptSandboxedInRowScope(
+      script: """
+        globalThis._aether_callbacks['leg_u'] = function(ok, r) { Aether.write('leg_u', ok ? 'ok' : String(r.error)); };
+        globalThis._aether_callbacks['leg_pfx'] = function(ok, r) { Aether.write('leg_pfx', ok ? 'ok' : String(r.error)); };
+        globalThis._aether_callbacks['leg_null'] = function(ok, r) { Aether.write('leg_null', ok ? 'ok' : String(r.error)); };
+        globalThis._aether_callbacks['leg_t'] = function(ok, r) { Aether.write('leg_t', ok ? String(r) : 'err'); };
+        """,
+      namespaceId: "sec-m", isTrusted: true, allowedRpc: [], rowScope: Data())
+    AetherUXSdk.dispatchNativePluginCall(
+      plugin: "secureStorage", method: "has", callbackId: "leg_u", params: #"{"key":"a"}"#,
+      context: untrustedCtx)
+    AetherUXSdk.dispatchNativePluginCall(
+      plugin: "http", method: "fetch", callbackId: "leg_pfx",
+      params: #"{"url":"https://a.example.com/ok","options":{"secretHeaders":[{"headerName":"X-Key","secretKey":"a","prefix":123}]}}"#,
+      context: ctx)
+    AetherUXSdk.dispatchNativePluginCall(
+      plugin: "http", method: "fetch", callbackId: "leg_null",
+      params: #"{"url":"https://a.example.com/ok","options":{"secretHeaders":null}}"#,
+      context: ctx)
+    AetherUXSdk.dispatchNativePluginCall(
+      plugin: "secureStorage", method: "set", callbackId: "",
+      params: #"{"key":"leg_k","value":"leg_v","options":{"allowedHosts":["a.example.com"]}}"#,
+      context: ctx)
+    waitUntil("legacy untrusted") { store.getState(key: "leg_u") != nil }
+    waitUntil("legacy bad prefix") { store.getState(key: "leg_pfx") != nil }
+    waitUntil("legacy null secrets") { store.getState(key: "leg_null") == "ok" }
+    waitUntil("legacy set") { (try? backend.has(namespace: nsHost, key: "leg_k")) == true }
+    XCTAssertTrue((store.getState(key: "leg_u") ?? "").contains("SecurityError"))
+    XCTAssertTrue((store.getState(key: "leg_pfx") ?? "").contains("string"))
+
+    let guestStore = StateStore()
+    guestStore.setRouteTrusted(trusted: true)
+    let guestEngine = AotEngine(stateStore: guestStore, layoutCache: nil)
+    let guestCtx = PluginCallContext(
+      engine: guestEngine, trust: trust, stateStore: guestStore, namespace: "sec-g")
+    McpAppGuestRegistry.shared.register(
+      McpAppGuestHandle(
+        embedId: "embed_sec", trusted: true, serverOrigin: nil, notifyOutbox: {},
+        onToolCall: { _, _ in }, onOpenLink: { _ in }),
+      for: guestStore)
+    defer { McpAppGuestRegistry.shared.unregister(guestStore) }
+    _ = guestEngine.evaluateScriptSandboxedInRowScope(
+      script: """
+        globalThis._aether_callbacks['g_cb'] = function(ok, r) { Aether.write('g_r', ok ? 'ok' : String(r.error)); };
+        """,
+      namespaceId: "sec-g", isTrusted: true, allowedRpc: [], rowScope: Data())
+    var gCall = ClientPluginCall()
+    gCall.callbackID = "g_cb"
+    var gHas = ClientPluginCall.SecureStorageHasRequest()
+    gHas.key = "a"
+    gCall.request = .secureStorageHas(gHas)
+    AetherUXSdk.dispatchNativePluginCall(call: gCall, context: guestCtx)
+    waitUntil("guest reject") { guestStore.getState(key: "g_r") != nil }
+    XCTAssertTrue((guestStore.getState(key: "g_r") ?? "").contains("SecurityError"))
+
+    // ScriptFetchRedirectGuard: per-header allowedHosts, custom header stripping, multi-hop
+    // tombstone (re-passing stripped header on hop back to a.example.com stays stripped),
+    // https -> http downgrade blocked, and 127.0.0.1 -> localhost stripped.
+    let urlA = URL(string: "https://a.example.com/v1")!
+    let urlB = URL(string: "https://b.example.com/v2")!
+    let urlEvil = URL(string: "https://evil.example.com/v3")!
+    let dummyTask = scriptFetchSession.dataTask(with: urlA)
+    let respA = HTTPURLResponse(url: urlA, statusCode: 302, httpVersion: nil, headerFields: nil)!
+    let respB = HTTPURLResponse(url: urlB, statusCode: 302, httpVersion: nil, headerFields: nil)!
+    let respEvil = HTTPURLResponse(
+      url: urlEvil, statusCode: 302, httpVersion: nil, headerFields: nil)!
+    let multiGuard = ScriptFetchRedirectGuard(
+      policy: ScriptFetchPolicy(trust: trust, initialScheme: "https"),
+      secretHeaderAllowedHosts: [
+        "authorization": ["a.example.com", "b.example.com"],
+        "x-my-custom-secret": ["a.example.com"],
+      ],
+      allowLoopbackForSecrets: false)
+    var hop1 = URLRequest(url: urlB)
+    hop1.setValue("Bearer \(secretA)", forHTTPHeaderField: "Authorization")
+    hop1.setValue(secretB, forHTTPHeaderField: "X-My-Custom-Secret")
+    var out1: URLRequest?
+    multiGuard.urlSession(
+      scriptFetchSession, task: dummyTask, willPerformHTTPRedirection: respA, newRequest: hop1
+    ) { out1 = $0 }
+    XCTAssertEqual(out1?.value(forHTTPHeaderField: "Authorization"), "Bearer \(secretA)")
+    XCTAssertNil(out1?.value(forHTTPHeaderField: "X-My-Custom-Secret"))
+
+    // Tombstone check: even if URLSession replays X-My-Custom-Secret back to a.example.com, strip it.
+    var hop2 = URLRequest(url: urlA)
+    hop2.setValue("Bearer \(secretA)", forHTTPHeaderField: "Authorization")
+    hop2.setValue(secretB, forHTTPHeaderField: "X-My-Custom-Secret")
+    var out2: URLRequest?
+    multiGuard.urlSession(
+      scriptFetchSession, task: dummyTask, willPerformHTTPRedirection: respB, newRequest: hop2
+    ) { out2 = $0 }
+    XCTAssertEqual(out2?.value(forHTTPHeaderField: "Authorization"), "Bearer \(secretA)")
+    XCTAssertNil(out2?.value(forHTTPHeaderField: "X-My-Custom-Secret"))
+
+    // Hop a -> evil -> b strips Authorization permanently.
+    var hop3 = URLRequest(url: urlEvil)
+    hop3.setValue("Bearer \(secretA)", forHTTPHeaderField: "Authorization")
+    var out3: URLRequest?
+    multiGuard.urlSession(
+      scriptFetchSession, task: dummyTask, willPerformHTTPRedirection: respA, newRequest: hop3
+    ) { out3 = $0 }
+    XCTAssertNil(out3?.value(forHTTPHeaderField: "Authorization"))
+
+    var hop4 = URLRequest(url: urlB)
+    hop4.setValue("Bearer \(secretA)", forHTTPHeaderField: "Authorization")
+    var out4: URLRequest?
+    multiGuard.urlSession(
+      scriptFetchSession, task: dummyTask, willPerformHTTPRedirection: respEvil, newRequest: hop4
+    ) { out4 = $0 }
+    XCTAssertNil(out4?.value(forHTTPHeaderField: "Authorization"))
+
+    // https -> http downgrade is denied (nil).
+    let downReq = URLRequest(url: URL(string: "http://a.example.com/down")!)
+    var outDown: URLRequest?
+    multiGuard.urlSession(
+      scriptFetchSession, task: dummyTask, willPerformHTTPRedirection: respA, newRequest: downReq
+    ) { outDown = $0 }
+    XCTAssertNil(outDown)
+
+    // 127.0.0.1 -> localhost strips secret when only 127.0.0.1 is allowed.
+    let lbTrust = RouteTrust(isTrusted: true, currentRoute: "/settings", allowLoopbackHttp: true)
+    let lbGuard = ScriptFetchRedirectGuard(
+      policy: ScriptFetchPolicy(trust: lbTrust, initialScheme: "http", allowLoopbackHttp: true),
+      secretHeaderAllowedHosts: ["x-my-custom-secret": ["127.0.0.1"]],
+      allowLoopbackForSecrets: true)
+    let lbResp = HTTPURLResponse(
+      url: URL(string: "http://127.0.0.1:8080/a")!, statusCode: 302, httpVersion: nil,
+      headerFields: nil)!
+    var lbReq = URLRequest(url: URL(string: "http://localhost:8080/b")!)
+    lbReq.setValue(secretA, forHTTPHeaderField: "X-My-Custom-Secret")
+    var outLb: URLRequest?
+    lbGuard.urlSession(
+      scriptFetchSession, task: dummyTask, willPerformHTTPRedirection: lbResp, newRequest: lbReq
+    ) { outLb = $0 }
+    XCTAssertNotNil(outLb)
+    XCTAssertNil(outLb?.value(forHTTPHeaderField: "X-My-Custom-Secret"))
+  }
+}
+
+private final class LockedRequestBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var _request: URLRequest?
+
+  var request: URLRequest? {
+    get {
+      lock.lock()
+      defer { lock.unlock() }
+      return _request
+    }
+    set {
+      lock.lock()
+      _request = newValue
+      lock.unlock()
+    }
+  }
 }
 
 /// What a test consent handler was asked, in order.

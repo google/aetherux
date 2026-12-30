@@ -216,28 +216,31 @@ await Aether.secureStorage?.remove('openai');
 ```
 
 *   **キー、値、ホスト**: キーは `^[A-Za-z0-9._-]{1,64}$` に一致する必要が
-    あります。値は CR/LF/NUL を含まない `16 KiB` 以下の空でない UTF-8 文字列
-    です。`allowedHosts` は `1`〜`32` 個の完全一致ホスト名を受け付けます
-    （ワイルドカード `*`、スキーム、パス、ポートは不可。`::1` と `[::1]` は
-    `::1` に正規化されます）。シークレットの値がログやエラーメッセージに出力
-    されることはありません。
+    あります。値は `16 KiB` 以下の空でない印字可能 ASCII（`0x20`〜`0x7E`）文字
+    列です（制御文字と非 ASCII バイトは拒否されます）。`allowedHosts` は
+    `1`〜`32` 個の完全一致ホスト名を受け付けます（ワイルドカード `*`、スキーム、
+    パス、ポートは不可。`::1` と `[::1]` は `::1` に正規化されます）。シークレット
+    の値がログやエラーメッセージに出力されることはありません。
 *   **ヘッダー注入**: スクリプト指定の `headers` では引き続き生の
     `Authorization` と `Cookie` が禁止されています。`secretHeaders`（最大
-    `16` 件、重複なしの RFC 9110 ヘッダートークン、CR/LF/NUL を含まない最大
-    `128` バイトの任意 `prefix`）は `Authorization` やカスタムヘッダー
-    （`x-api-key`、`x-goog-api-key` など）を注入できますが、`cookie`、`host`、
-    `origin`、`referer`、`set-cookie`、`connection`、`content-length`、
-    `transfer-encoding`、`keep-alive`、`te`、`trailer`、`upgrade`、`expect`、
-    `proxy-*`、`sec-*` は引き続きブロックされます。競合するスクリプトヘッダー
-    は除去されます。
-*   **転送とリダイレクト**: 注入には `https://`（または
-    `allow_loopback_http` 有効時のループバック宛て `http://` のみ）で、その
-    シークレットの `allowedHosts` との完全一致が必要です。Android、iOS、
-    Flutter では、3xx リダイレクトごとに、遷移先も許可されたスキームかつその
-    シークレットの `allowedHosts` に一致しない限り注入済みシークレットヘッダー
-    を除去します。Web ではブラウザがカスタムヘッダーを除去せずにリダイレクト
-    を追従するため、`secretHeaders` が空でない場合 `fetch()` は強制的に
-    `redirect: 'error'` を設定します。
+    `16` 件、重複なしの RFC 9110 ヘッダートークン、印字可能 ASCII
+    `0x20`〜`0x7E` で最大 `128` バイトの任意 `prefix`）は `Authorization` や
+    カスタムヘッダー（`x-api-key`、`x-goog-api-key` など）を注入できますが、
+    `cookie`、`host`、`origin`、`referer`、`set-cookie`、`set-cookie2`、
+    `connection`、`content-length`、`transfer-encoding`、`keep-alive`、`te`、
+    `trailer`、`upgrade`、`expect`、`proxy-*`、`sec-*` は引き続きブロックされ
+    ます。競合するスクリプトヘッダーは除去されます。
+*   **転送とリダイレクト**: 注入には `https://` でそのシークレットの
+    `allowedHosts` との完全一致が必要です（ネイティブクライアントでは、ホスト
+    所有の非セッションルートで `allow_loopback_http` が有効な場合に限りループ
+    バック宛て `http://` も許可されます）。Web では、ループバック `http://`
+    （`127.0.0.1`、`localhost`、`[::1]`）はネイティブの
+    `sandbox.allow_loopback_http` ではなくブラウザの混在コンテンツおよびオリジン
+    規則に従います。Android、iOS、Flutter では、3xx リダイレクトごとに、遷移先
+    も許可されたスキームかつそのシークレットの `allowedHosts` に一致しない限り
+    注入済みシークレットヘッダーを除去します。Web ではブラウザがカスタムヘッダー
+    を除去せずにリダイレクトを追従するため、`secretHeaders` が空でない場合
+    `fetch()` は強制的に `redirect: 'error'` を設定します。
 *   **プラットフォーム別の保存先と分離**: iOS/macOS は Keychain
     （`kSecClassGenericPassword`、
     `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`、カスタム/テスト用に
@@ -247,14 +250,18 @@ await Aether.secureStorage?.remove('openai');
     に `SecureStorageRegistry.backend`）。いずれもアプリ/バンドル ID と
     `sessionOrigin` で名前空間を分離し、マルチオリジンの `dev_host` アプリ間
     でシークレットを共有しません。Flutter では `RuntimeController` に
-    `SecureStorageAdapter`（および任意の `secureStorageNamespace`）を設定する
-    必要があり、未設定時はフェイルクローズします。Web は
+    `SecureStorageAdapter`（および任意の `secureStorageNamespace` — 非空時は
+    シークレット向けのループバック `http://` も無効化）を設定する必要があり、
+    未設定時はフェイルクローズします。Web は
     `"web": { "plugins": { "secure_storage": true } }` によるオプトイン方式
-    （既定バンドルのサイズは不変）で、再起動をまたぐ永続性のパリティのため
-    オリジン別に名前空間化した `localStorage` に保存します。ブラウザにはバック
-    エンドやパスフレーズなしのハードウェア保護シークレットストアがないため、
-    Web は同一オリジンポリシー、CSP、厳密な `allowedHosts`、
-    `redirect: 'error'`、および `get()` の非提供に依存します。
+    （既定バンドルのサイズは不変。省略時は `Aether.secureStorage` が
+    `undefined` となり、`fetch(..., { secretHeaders })` は標準の `window.fetch`
+    を呼び出して `secretHeaders` をエラーや `redirect: 'error'` なしで黙って
+    無視します）で、再起動をまたぐ永続性のパリティのためオリジン別に名前空間化
+    した `localStorage` に保存します。ブラウザにはバックエンドやパスフレーズなし
+    のハードウェア保護シークレットストアがないため、Web は同一オリジンポリシー、
+    CSP、厳密な `allowedHosts`、`redirect: 'error'`、および `get()` の非提供に
+    依存します。
 
 ### スクリプト実行上限と明示的エンドポイント SSE
 

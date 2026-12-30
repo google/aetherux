@@ -564,6 +564,7 @@ private fun dispatchNativePluginCallWithDepth(
         }
         val job =
           scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val injectedSecretValues = ArrayList<String>()
             try {
               var currentUrl = resolvedUrl
               var currentMethod = req.method.ifEmpty { "GET" }.uppercase()
@@ -654,11 +655,14 @@ private fun dispatchNativePluginCallWithDepth(
                   if (
                     ref.prefix.toByteArray(Charsets.UTF_8).size >
                       SecureStorageRegistry.MAX_PREFIX_BYTES ||
-                      SecureStorageRegistry.containsHeaderControl(ref.prefix)
+                      !SecureStorageRegistry.isPrintableAscii(ref.prefix)
                   ) {
                     resolvePluginOnJsThread(
                       engine,
-                      pluginError(callbackId, "fetch: secretHeaders prefix is invalid"),
+                      pluginError(
+                        callbackId,
+                        "fetch: secretHeaders prefix must contain only printable ASCII characters (0x20-0x7E)",
+                      ),
                       scope,
                     )
                     return@launch
@@ -697,16 +701,22 @@ private fun dispatchNativePluginCallWithDepth(
                     )
                     return@launch
                   }
-                  if (SecureStorageRegistry.containsHeaderControl(entry.value)) {
+                  if (!SecureStorageRegistry.isPrintableAscii(entry.value)) {
                     resolvePluginOnJsThread(
                       engine,
-                      pluginError(callbackId, "Secret '${ref.secretKey}' contains invalid characters"),
+                      pluginError(
+                        callbackId,
+                        "Secret '${ref.secretKey}' contains invalid characters",
+                      ),
                       scope,
                     )
                     return@launch
                   }
                   currentHeaders.keys.removeAll { it.trim().lowercase() == lower }
-                  currentHeaders[ref.headerName] = ref.prefix + entry.value
+                  val combined = ref.prefix + entry.value
+                  injectedSecretValues.add(combined)
+                  if (ref.prefix.isNotEmpty()) injectedSecretValues.add(entry.value)
+                  currentHeaders[ref.headerName] = combined
                   injectedSecretHeaders[lower] = allowedSet
                 }
               }
@@ -732,8 +742,26 @@ private fun dispatchNativePluginCallWithDepth(
                 conn.readTimeout = remMs
                 var hasCacheControl = false
                 for ((k, v) in currentHeaders) {
-                  if (k.trim().equals("cache-control", ignoreCase = true)) hasCacheControl = true
-                  conn.setRequestProperty(k, v)
+                  val lowerK = k.trim().lowercase()
+                  if (lowerK == "cache-control") hasCacheControl = true
+                  try {
+                    conn.setRequestProperty(k, v)
+                  } catch (e: Exception) {
+                    conn.disconnect()
+                    if (!active.aborted) {
+                      val errMsg =
+                        if (injectedSecretHeaders.containsKey(lowerK)) {
+                          "fetch: failed to set secret header"
+                        } else {
+                          SecureStorageRegistry.redactSecrets(
+                            e.message ?: "fetch: failed to set header",
+                            injectedSecretValues,
+                          )
+                        }
+                      resolvePluginOnJsThread(engine, pluginError(callbackId, errMsg), scope)
+                    }
+                    return@launch
+                  }
                 }
                 if (cacheMode == "no-store" || cacheMode == "no-cache") {
                   conn.useCaches = false
@@ -941,17 +969,19 @@ private fun dispatchNativePluginCallWithDepth(
               }
             } catch (e: java.net.SocketTimeoutException) {
               if (!active.aborted) {
-                resolvePluginOnJsThread(
-                  engine,
-                  pluginError(callbackId, "TimeoutError: ${e.message ?: "Request timed out"}"),
-                  scope,
-                )
+                val msg =
+                  SecureStorageRegistry.redactSecrets(
+                    "TimeoutError: ${e.message ?: "Request timed out"}",
+                    injectedSecretValues,
+                  )
+                resolvePluginOnJsThread(engine, pluginError(callbackId, msg), scope)
               }
             } catch (e: Exception) {
               if (!active.aborted) {
-                val msg =
+                val rawMsg =
                   if (active.timedOut) "TimeoutError: The operation timed out."
                   else e.message ?: "Network error"
+                val msg = SecureStorageRegistry.redactSecrets(rawMsg, injectedSecretValues)
                 resolvePluginOnJsThread(engine, pluginError(callbackId, msg), scope)
               }
             } finally {
@@ -1251,10 +1281,13 @@ private fun dispatchNativePluginCallWithDepth(
           )
           return
         }
-        if (SecureStorageRegistry.containsHeaderControl(value)) {
+        if (!SecureStorageRegistry.isPrintableAscii(value)) {
           resolvePluginOnJsThread(
             engine,
-            pluginError(callbackId, "Aether.secureStorage.set: value must not contain CR, LF, or NUL"),
+            pluginError(
+              callbackId,
+              "Aether.secureStorage.set: value must contain only printable ASCII characters (0x20-0x7E)",
+            ),
             scope,
           )
           return

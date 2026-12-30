@@ -34,6 +34,9 @@ internal class UpbBinaryCursor(bytes: ByteArray) {
   val hasRemaining: Boolean
     get() = buf.hasRemaining()
 
+  val remaining: Int
+    get() = buf.remaining()
+
   fun readByte(): Int = buf.get().toInt() and 0xFF
 
   fun readBool(): Boolean = buf.get().toInt() != 0
@@ -1410,7 +1413,10 @@ data class ClientSecureStorageSetRequest(
   val key: String = "",
   val value: String = "",
   val allowedHostsList: List<String> = emptyList(),
-)
+) {
+  override fun toString(): String =
+    "ClientSecureStorageSetRequest(key=$key, value=<redacted>, allowedHostsList=$allowedHostsList)"
+}
 
 data class ClientSecureStorageHasRequest(val key: String = "")
 
@@ -1803,6 +1809,9 @@ internal object ClientProtocolDecoder {
   fun readStringList(c: UpbBinaryCursor): List<String> {
     val count = c.readInt()
     if (count <= 0) return emptyList()
+    if (count > c.remaining / 4) {
+      throw IllegalArgumentException("Cursor string list count exceeds remaining bytes")
+    }
     val list = ArrayList<String>(count)
     for (i in 0 until count) {
       list.add(c.readString())
@@ -2901,7 +2910,12 @@ internal object ClientProtocolDecoder {
                 run {
                   val n = c.readInt()
                   if (n <= 0) emptyList()
-                  else
+                  else {
+                    if (n > c.remaining / 12) {
+                      throw IllegalArgumentException(
+                        "Cursor secret headers count exceeds remaining bytes"
+                      )
+                    }
                     List(n) {
                       ClientSecretHeaderRef(
                         headerName = c.readString(),
@@ -2909,6 +2923,7 @@ internal object ClientProtocolDecoder {
                         prefix = c.readString(),
                       )
                     }
+                  }
                 },
             ),
         )

@@ -26,7 +26,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** One secret stored via `Aether.secureStorage`, scoped to exact [allowedHosts]. */
-data class SecureStorageEntry(val value: String, val allowedHosts: List<String>)
+data class SecureStorageEntry(val value: String, val allowedHosts: List<String>) {
+  override fun toString(): String = "SecureStorageEntry(value=<redacted>, allowedHosts=$allowedHosts)"
+}
 
 /**
  * Storage backend for `Aether.secureStorage`. Defaults to [AndroidKeystoreSecureStorageBackend]
@@ -131,6 +133,9 @@ class AndroidKeystoreSecureStorageBackend(context: Context) : SecureStorageBacke
         throw IOException("Corrupt secure storage entry")
       }
       val iv = Base64.decode(raw.substring(0, sep), Base64.NO_WRAP)
+      if (iv.size != 12) {
+        throw IOException("Corrupt secure storage entry")
+      }
       val ct = Base64.decode(raw.substring(sep + 1), Base64.NO_WRAP)
       val cipher = Cipher.getInstance(TRANSFORMATION)
       cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
@@ -234,8 +239,10 @@ object SecureStorageRegistry {
 
   internal fun namespace(context: Context?, sessionOrigin: String?): String {
     val pkg = context?.packageName?.takeIf { it.isNotEmpty() } ?: "default"
-    val origin = sessionOrigin ?: "host"
-    return "${pkg.toByteArray(Charsets.UTF_8).size}:$pkg:${origin.toByteArray(Charsets.UTF_8).size}:$origin"
+    val originTag =
+      if (sessionOrigin.isNullOrEmpty()) "h:"
+      else "s:${sessionOrigin.toByteArray(Charsets.UTF_8).size}:$sessionOrigin"
+    return "${pkg.toByteArray(Charsets.UTF_8).size}:$pkg:$originTag"
   }
 
   internal fun isValidKey(key: String): Boolean {
@@ -248,8 +255,18 @@ object SecureStorageRegistry {
     return true
   }
 
-  internal fun containsHeaderControl(s: String): Boolean =
-    s.any { it == '\r' || it == '\n' || it == '\u0000' }
+  internal fun isPrintableAscii(s: String): Boolean = s.all { it.code in 0x20..0x7E }
+
+  internal fun redactSecrets(message: String, secrets: List<String>): String {
+    if (secrets.isEmpty() || message.isEmpty()) return message
+    var out = message
+    for (s in secrets) {
+      if (s.isNotEmpty() && out.contains(s)) {
+        out = out.replace(s, "[REDACTED]")
+      }
+    }
+    return out
+  }
 
   internal fun normalizeHost(raw: String): String? {
     if (raw.isEmpty() || raw.length > MAX_HOST_BYTES) return null

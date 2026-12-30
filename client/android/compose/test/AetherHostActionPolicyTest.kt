@@ -2632,16 +2632,296 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       com.google.aetherux.render.dispatchNativePluginCall(uSet, engine, vp, bgScope, stateStore = store)
       assertThat(backend.has(com.google.aetherux.render.SecureStorageRegistry.namespace(null, null), "k")).isFalse()
 
-      // 6. Entry JSON decoder sanity (zero org.json).
+      // 6. Entry JSON decoder sanity (zero org.json) and toString() redaction.
       val decoded = com.google.aetherux.render.AndroidKeystoreSecureStorageBackend.decodeEntry(
         """{"v":"tok","h":["api.example.com"]}"""
       )
       assertThat(decoded.value).isEqualTo("tok")
       assertThat(decoded.allowedHosts).containsExactly("api.example.com")
+      assertThat(com.google.aetherux.render.SecureStorageEntry(secret, listOf("api.example.com")).toString())
+        .doesNotContain(secret)
+      assertThat(
+        com.google.aetherux.render.ClientSecureStorageSetRequest("api", secret, listOf("api.example.com")).toString()
+      ).doesNotContain(secret)
+
+      // 7. Namespace tagged discriminant: sessionOrigin="host" must not collide with null ("h:").
+      assertThat(com.google.aetherux.render.SecureStorageRegistry.namespace(null, null))
+        .isNotEqualTo(com.google.aetherux.render.SecureStorageRegistry.namespace(null, "host"))
+
+      // 8. Corrupt cursor huge list counts fail cleanly without OOM.
+      run {
+        val hugeSet = java.nio.ByteBuffer.allocate(32).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+          .putInt(0) // callbackId
+          .put(29.toByte()) // SecureStorageSet
+          .putInt(1).put('k'.code.toByte()) // key
+          .putInt(1).put('v'.code.toByte()) // value
+          .putInt(Int.MAX_VALUE) // allowedHosts count
+          .array()
+        var threw = false
+        try {
+          com.google.aetherux.render.ClientProtocolDecoder.readPluginCall(
+            com.google.aetherux.render.UpbBinaryCursor(hugeSet)
+          )
+        } catch (_: IllegalArgumentException) {
+          threw = true
+        }
+        assertThat(threw).isTrue()
+
+        val hugeFetch = java.nio.ByteBuffer.allocate(64).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+          .putInt(0) // callbackId
+          .put(12.toByte()) // HttpFetch
+          .putInt(0) // url
+          .putInt(0) // method
+          .putInt(0) // headers count
+          .putInt(0) // body
+          .putInt(0) // timeoutMs
+          .putInt(0) // maxBytes
+          .putInt(0) // requestId
+          .putInt(0) // cacheMode
+          .putInt(Int.MAX_VALUE) // secretHeaders count
+          .array()
+        threw = false
+        try {
+          com.google.aetherux.render.ClientProtocolDecoder.readPluginCall(
+            com.google.aetherux.render.UpbBinaryCursor(hugeFetch)
+          )
+        } catch (_: IllegalArgumentException) {
+          threw = true
+        }
+        assertThat(threw).isTrue()
+      }
     } finally {
       com.google.aetherux.render.SecureStorageRegistry.backend = prevBackend
       urlConnectionFactory = prevFactory
       bgJob.cancel()
+      vp.close()
+      engine.close()
+      store.close()
+    }
+  }
+
+  @Test
+  fun secureStorageAndSecretHeadersHardeningMatrix() {
+    val store = StateStore().apply { setRouteTrusted(true) }
+    val engine = AotEngine(store)
+    val vp = trustedViewportState().apply {
+      isTrusted = true
+      currentRoute = "/settings"
+    }
+    val application = org.robolectric.RuntimeEnvironment.getApplication()
+    val originalAppFlags = application.applicationInfo.flags
+    val prevBackend = com.google.aetherux.render.SecureStorageRegistry.backend
+    val prevFactory = urlConnectionFactory
+    val backend = com.google.aetherux.render.InMemorySecureStorageBackend()
+    com.google.aetherux.render.SecureStorageRegistry.backend = backend
+    val secretA = "sk-android-alpha-111"
+    val secretB = "sk-android-beta-222"
+    val nsHost = com.google.aetherux.render.SecureStorageRegistry.namespace(null, null)
+    backend.set(nsHost, "a", com.google.aetherux.render.SecureStorageEntry(secretA, listOf("a.example.com", "b.example.com", "127.0.0.1")))
+    backend.set(nsHost, "only_a", com.google.aetherux.render.SecureStorageEntry(secretB, listOf("a.example.com", "127.0.0.1")))
+    backend.set(nsHost, "plain", com.google.aetherux.render.SecureStorageEntry(secretA, listOf("plain.example.com")))
+    val seen = java.util.Collections.synchronizedMap(LinkedHashMap<String, Map<String, String>>())
+    urlConnectionFactory = { url ->
+      object : java.net.HttpURLConnection(url) {
+        private val reqHeaders = LinkedHashMap<String, String>()
+        override fun setRequestProperty(key: String?, value: String?) {
+          if (url.path == "/throw-hdr" && value != null && value.contains(secretA)) {
+            throw IllegalArgumentException("Unexpected header value: $value")
+          }
+          if (key != null && value != null) reqHeaders[key.lowercase()] = value
+        }
+        override fun connect() {}
+        override fun disconnect() {}
+        override fun usingProxy(): Boolean = false
+        override fun getResponseCode(): Int {
+          seen[url.toString()] = LinkedHashMap(reqHeaders)
+          return when (url.path) {
+            "/to-b", "/hop-a", "/hop-evil", "/downgrade", "/lb-redir" -> 302
+            else -> 200
+          }
+        }
+        override fun getHeaderField(name: String?): String? =
+          if (name.equals("Location", ignoreCase = true)) {
+            when (url.path) {
+              "/to-b" -> "https://b.example.com/landed"
+              "/hop-a" -> "https://evil.example.com/hop-evil"
+              "/hop-evil" -> "https://b.example.com/hop-c"
+              "/downgrade" -> "http://a.example.com/downgraded"
+              "/lb-redir" -> "http://localhost:8080/lb-after"
+              else -> null
+            }
+          } else null
+        override fun getHeaderFields(): Map<String, List<String>> = emptyMap()
+        override fun getContentLengthLong(): Long = 2L
+        override fun getInputStream(): java.io.InputStream = "ok".byteInputStream()
+      }
+    }
+    val bgJob = kotlinx.coroutines.SupervisorJob()
+    val bgScope = kotlinx.coroutines.CoroutineScope(bgJob + kotlinx.coroutines.Dispatchers.Default)
+    fun awaitKey(s: StateStore, key: String, timeoutMs: Long = 3000L): String? {
+      val deadline = System.currentTimeMillis() + timeoutMs
+      while (System.currentTimeMillis() < deadline && s.getState(key) == null) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(10)
+      }
+      return s.getState(key)
+    }
+    fun evalAndDispatch(script: String, s: StateStore = store, e: AotEngine = engine, v: com.google.aetherux.render.AetherHostState = vp) {
+      val r = e.evaluateScript(script, "sec-hard", true, listOf())
+      for (c in r.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(c, e, v, bgScope, stateStore = s)
+      }
+    }
+    val guestStore = StateStore().apply { setRouteTrusted(true) }
+    val guestEngine = AotEngine(guestStore)
+    val guestVp = trustedViewportState().apply { isTrusted = true }
+    val guestHandle = com.google.aetherux.render.McpAppGuestHandle(
+      embedId = "embed_sec",
+      guestStore = guestStore,
+      guestViewport = guestVp,
+      guestEngine = guestEngine,
+      onWakeup = {},
+      onToolCall = { _, _ -> },
+      onOpenLink = {},
+    )
+    com.google.aetherux.render.McpAppGuestRegistry.register(guestHandle)
+    try {
+      // 1. Colliding script header stripped; per-header allowedHosts on a -> b; multi-hop a -> evil -> b stays stripped;
+      //    custom header stripped; https -> http downgrade blocked (returns 302 without following);
+      //    127.0.0.1 -> localhost strips secret; header-set exception never leaks secret.
+      vp.allowLoopbackHttp = true
+      evalAndDispatch(
+        """
+        fetch('https://a.example.com/to-b', {
+          headers: { 'x-my-custom-secret': 'spoof', 'X-Keep': 'yes' },
+          secretHeaders: [
+            { headerName: 'Authorization', secretKey: 'a', prefix: 'Bearer ' },
+            { headerName: 'X-My-Custom-Secret', secretKey: 'only_a' }
+          ]
+        }).then(r => Aether.write('to_b', String(r.status)));
+        fetch('https://a.example.com/hop-a', {
+          secretHeaders: [{ headerName: 'Authorization', secretKey: 'a', prefix: 'Bearer ' }]
+        }).then(r => Aether.write('hop', String(r.status)));
+        fetch('https://a.example.com/downgrade', {
+          secretHeaders: [{ headerName: 'Authorization', secretKey: 'a', prefix: 'Bearer ' }]
+        }).then(r => Aether.write('down', String(r.status))).catch(e => Aether.write('down', String(e.message)));
+        fetch('http://127.0.0.1:8080/lb-redir', {
+          secretHeaders: [{ headerName: 'X-My-Custom-Secret', secretKey: 'a' }]
+        }).then(r => Aether.write('lb', String(r.status)));
+        fetch('https://a.example.com/throw-hdr', {
+          secretHeaders: [{ headerName: 'Authorization', secretKey: 'a', prefix: 'Bearer ' }]
+        }).catch(e => Aether.write('throw_err', String(e.message)));
+        """.trimIndent()
+      )
+      for (k in listOf("to_b", "hop", "down", "lb", "throw_err")) {
+        assertThat(awaitKey(store, k)).isNotNull()
+      }
+      assertThat(seen["https://a.example.com/to-b"]?.get("x-my-custom-secret")).isEqualTo(secretB)
+      assertThat(seen["https://a.example.com/to-b"]?.get("x-keep")).isEqualTo("yes")
+      assertThat(seen["https://b.example.com/landed"]?.get("authorization")).isEqualTo("Bearer $secretA")
+      assertThat(seen["https://b.example.com/landed"]?.get("x-my-custom-secret")).isNull()
+      assertThat(seen["https://evil.example.com/hop-evil"]?.get("authorization")).isNull()
+      assertThat(seen["https://b.example.com/hop-c"]?.get("authorization")).isNull()
+      assertThat(seen["http://a.example.com/downgraded"]).isNull()
+      assertThat(seen["http://127.0.0.1:8080/lb-redir"]?.get("x-my-custom-secret")).isEqualTo(secretA)
+      assertThat(seen["http://localhost:8080/lb-after"]?.get("x-my-custom-secret")).isNull()
+      assertThat(store.getState("throw_err")).doesNotContain(secretA)
+      assertThat(store.getState("throw_err")).contains("failed to set secret header")
+
+      // 2. Direct HTTP_FETCH with CTL prefix '\u000b' rejects without leaking secret.
+      evalAndDispatch("globalThis._aether_callbacks['ctl_cb'] = (ok, r) => Aether.write('ctl_res', ok ? 'ok' : String(r.error));")
+      com.google.aetherux.render.dispatchNativePluginCall(
+        com.google.aetherux.render.ClientPluginCall(
+          callbackId = "ctl_cb",
+          requestCase = com.google.aetherux.render.ClientPluginCall.RequestCase.HTTP_FETCH,
+          _httpFetch = com.google.aetherux.render.ClientHttpFetchRequest(
+            url = "https://a.example.com/ok",
+            method = "GET",
+            secretHeadersList = listOf(
+              com.google.aetherux.render.ClientSecretHeaderRef("Authorization", "a", "Bearer\u000b")
+            ),
+          ),
+        ),
+        engine, vp, bgScope, stateStore = store,
+      )
+      val ctlRes = awaitKey(store, "ctl_res").orEmpty()
+      assertThat(ctlRes).contains("printable ASCII")
+      assertThat(ctlRes).doesNotContain(secretA)
+
+      // 3. RuntimeEnv.debuggable = true does NOT allow non-loopback http:// for secretHeaders.
+      application.applicationInfo.flags =
+        originalAppFlags or android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE
+      com.google.aetherux.render.RuntimeEnv.configureFrom(application)
+      assertThat(com.google.aetherux.render.RuntimeEnv.debuggable).isTrue()
+      evalAndDispatch(
+        """
+        fetch('http://plain.example.com/v1', {
+          secretHeaders: [{ headerName: 'X-Key', secretKey: 'plain' }]
+        }).catch(e => Aether.write('dbg_plain', e.name + ':' + e.message));
+        """.trimIndent()
+      )
+      val dbgPlain = awaitKey(store, "dbg_plain").orEmpty()
+      assertThat(dbgPlain).startsWith("SecurityError:")
+      assertThat(dbgPlain).doesNotContain(secretA)
+      application.applicationInfo.flags =
+        originalAppFlags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE.inv()
+      com.google.aetherux.render.RuntimeEnv.configureFrom(application)
+
+      // 4. sessionOrigin != null + allowLoopbackHttp = true rejects http://127.0.0.1 for secretHeaders.
+      vp.sessionOrigin = "https://session.example.com"
+      val nsSess = com.google.aetherux.render.SecureStorageRegistry.namespace(null, vp.sessionOrigin)
+      backend.set(nsSess, "s", com.google.aetherux.render.SecureStorageEntry(secretA, listOf("127.0.0.1")))
+      evalAndDispatch(
+        """
+        fetch('http://127.0.0.1:8080/ok', {
+          secretHeaders: [{ headerName: 'X-Key', secretKey: 's' }]
+        }).catch(e => Aether.write('sess_lb', e.name + ':' + e.message));
+        """.trimIndent()
+      )
+      assertThat(awaitKey(store, "sess_lb")).startsWith("SecurityError:")
+      vp.sessionOrigin = null
+
+      // 5. Untrusted direct HTTP_FETCH with secretHeaders rejects with SecurityError even when URL is allowlisted.
+      vp.isTrusted = false
+      vp.allowedRpc = listOf("https://a.example.com/*")
+      evalAndDispatch("globalThis._aether_callbacks['uf_cb'] = (ok, r) => Aether.write('uf_res', ok ? 'ok' : String(r.error));")
+      com.google.aetherux.render.dispatchNativePluginCall(
+        com.google.aetherux.render.ClientPluginCall(
+          callbackId = "uf_cb",
+          requestCase = com.google.aetherux.render.ClientPluginCall.RequestCase.HTTP_FETCH,
+          _httpFetch = com.google.aetherux.render.ClientHttpFetchRequest(
+            url = "https://a.example.com/ok",
+            method = "GET",
+            secretHeadersList = listOf(com.google.aetherux.render.ClientSecretHeaderRef("X-Key", "a", "")),
+          ),
+        ),
+        engine, vp, bgScope, stateStore = store,
+      )
+      assertThat(awaitKey(store, "uf_res")).contains("SecurityError")
+      vp.isTrusted = true
+
+      // 6. MCP App guest (even with isTrusted = true) is rejected for secureStorage & secretHeaders.
+      evalAndDispatch(
+        """
+        Aether.secureStorage.has('a').catch(e => Aether.write('g_has', e.name));
+        fetch('https://a.example.com/ok', {
+          secretHeaders: [{ headerName: 'X-Key', secretKey: 'a' }]
+        }).catch(e => Aether.write('g_fetch', e.name));
+        """.trimIndent(),
+        s = guestStore, e = guestEngine, v = guestVp,
+      )
+      assertThat(awaitKey(guestStore, "g_has")).isEqualTo("SecurityError")
+      assertThat(awaitKey(guestStore, "g_fetch")).isEqualTo("SecurityError")
+    } finally {
+      com.google.aetherux.render.McpAppGuestRegistry.unregister(guestHandle)
+      application.applicationInfo.flags = originalAppFlags
+      com.google.aetherux.render.RuntimeEnv.configureFrom(application)
+      com.google.aetherux.render.SecureStorageRegistry.backend = prevBackend
+      urlConnectionFactory = prevFactory
+      bgJob.cancel()
+      guestVp.close()
+      guestEngine.close()
+      guestStore.close()
       vp.close()
       engine.close()
       store.close()

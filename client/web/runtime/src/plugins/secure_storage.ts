@@ -40,7 +40,18 @@ const MAX_PREFIX_BYTES = 128;
 const KEY_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}$/;
 const HOST_CHARS_RE = /^[a-z0-9.-]+$/;
-const CTRL_RE = /[\r\n\0]/;
+const PRINTABLE_ASCII_RE = /^[\x20-\x7E]*$/;
+
+function redactSecrets(message: string, secrets: string[]): string {
+  if (secrets.length === 0 || !message) return message;
+  let out = message;
+  for (const s of secrets) {
+    if (s && out.includes(s)) {
+      out = out.split(s).join('[REDACTED]');
+    }
+  }
+  return out;
+}
 
 const FORBIDDEN_SECRET_HEADERS = new Set([
   'cookie',
@@ -196,6 +207,7 @@ function readStoredEntry(
   store: Storage,
   slot: string,
   key: string,
+  hasOwn: (obj: unknown, prop: PropertyKey) => boolean,
 ): {value: string; allowedHosts: string[]} | null {
   let raw: string | null;
   try {
@@ -207,22 +219,22 @@ function readStoredEntry(
   try {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
-    if (typeof parsed.v !== 'string' || !Array.isArray(parsed.h)) return null;
+    if (!hasOwn(parsed, 'v') || !hasOwn(parsed, 'h')) return null;
+    const v = parsed.v;
+    const hArr = parsed.h;
+    if (typeof v !== 'string' || !Array.isArray(hArr)) return null;
     const hosts: string[] = [];
-    for (const h of parsed.h) {
+    for (let i = 0; i < hArr.length; i++) {
+      if (!hasOwn(hArr, i)) return null;
+      const h = hArr[i];
       if (typeof h !== 'string') return null;
       const norm = normalizeAllowedHost(h);
       if (norm) hosts.push(norm);
     }
-    return {value: parsed.v, allowedHosts: hosts};
+    return {value: v, allowedHosts: hosts};
   } catch {
     throw new Error(`Failed to read secret '${key}'`);
   }
-}
-
-function createHeaders(win: any, init?: HeadersInit): Headers {
-  const Ctor = win?.Headers ?? Headers;
-  return init !== undefined ? new Ctor(init) : new Ctor();
 }
 
 export function installSecureStorage(targetWin?: any): () => void {
@@ -231,6 +243,31 @@ export function installSecureStorage(targetWin?: any): () => void {
   if (typeof win.__ae_sec_dispose === 'function') {
     return win.__ae_sec_dispose;
   }
+
+  // Capture intrinsics at install time so prototype pollution or shadowed own
+  // properties (e.g. `req.url = 'https://allowed.com'`) cannot fool URL or header
+  // checks.
+  const hasOwnFn = Object.prototype.hasOwnProperty;
+  const hasOwn = (obj: unknown, prop: PropertyKey): boolean =>
+    obj !== null &&
+    (typeof obj === 'object' || typeof obj === 'function') &&
+    hasOwnFn.call(obj, prop);
+  const getOwn = (obj: unknown, prop: PropertyKey): unknown =>
+    hasOwn(obj, prop) ? (obj as any)[prop] : undefined;
+  const OrigHeaders = win.Headers ?? Headers;
+  const OrigURL = win.URL ?? URL;
+  const reqCtor = win.Request ?? (typeof Request !== 'undefined' ? Request : undefined);
+  const reqProto = reqCtor?.prototype;
+  const requestUrlGetter =
+    reqProto && typeof reqProto === 'object'
+      ? Object.getOwnPropertyDescriptor(reqProto, 'url')?.get
+      : undefined;
+  const requestHeadersGetter =
+    reqProto && typeof reqProto === 'object'
+      ? Object.getOwnPropertyDescriptor(reqProto, 'headers')?.get
+      : undefined;
+  const makeHeaders = (init?: HeadersInit): Headers =>
+    init !== undefined ? new OrigHeaders(init) : new OrigHeaders();
 
   const api: SecureStorageAPI = Object.freeze({
     async set(key: string, value: string, options: SecureStorageSetOptions): Promise<void> {
@@ -246,25 +283,29 @@ export function installSecureStorage(targetWin?: any): () => void {
           `Aether.secureStorage.set: value must be 1 to ${MAX_VALUE_BYTES} bytes`,
         );
       }
-      if (CTRL_RE.test(value)) {
-        throw new TypeError('Aether.secureStorage.set: value must not contain CR, LF, or NUL');
+      if (!PRINTABLE_ASCII_RE.test(value)) {
+        throw new TypeError(
+          'Aether.secureStorage.set: value must contain only printable ASCII characters (0x20-0x7E)',
+        );
       }
-      if (!options || typeof options !== 'object' || !Array.isArray(options.allowedHosts)) {
+      const rawAllowedHosts = getOwn(options, 'allowedHosts');
+      if (!Array.isArray(rawAllowedHosts)) {
         throw new TypeError(
           'Aether.secureStorage.set: options.allowedHosts must be a non-empty array',
         );
       }
-      if (
-        options.allowedHosts.length === 0 ||
-        options.allowedHosts.length > MAX_ALLOWED_HOSTS
-      ) {
+      if (rawAllowedHosts.length === 0 || rawAllowedHosts.length > MAX_ALLOWED_HOSTS) {
         throw new RangeError(
           `Aether.secureStorage.set: allowedHosts must contain 1 to ${MAX_ALLOWED_HOSTS} exact hostnames`,
         );
       }
       const seen = new Set<string>();
       const hosts: string[] = [];
-      for (const rawHost of options.allowedHosts) {
+      for (let i = 0; i < rawAllowedHosts.length; i++) {
+        if (!hasOwn(rawAllowedHosts, i)) {
+          throw new TypeError('Aether.secureStorage.set: allowedHosts entries must be strings');
+        }
+        const rawHost = rawAllowedHosts[i];
         if (typeof rawHost !== 'string') {
           throw new TypeError('Aether.secureStorage.set: allowedHosts entries must be strings');
         }
@@ -327,7 +368,7 @@ export function installSecureStorage(targetWin?: any): () => void {
   let wrappedFetch: ((input: RequestInfo | URL, init?: any) => Promise<Response>) | null = null;
   if (origFetch) {
     wrappedFetch = async (input: RequestInfo | URL, init?: any): Promise<Response> => {
-      const rawSecretHeaders = init?.secretHeaders;
+      const rawSecretHeaders = getOwn(init, 'secretHeaders');
       if (rawSecretHeaders === undefined || rawSecretHeaders === null) {
         return origFetch(input, init);
       }
@@ -344,15 +385,34 @@ export function installSecureStorage(targetWin?: any): () => void {
           `fetch: secretHeaders exceeds maximum of ${MAX_SECRET_HEADERS} entries`,
         );
       }
-      const rawUrl =
-        typeof input === 'string'
-          ? input
-          : input instanceof URL
-            ? input.href
-            : String((input as Request)?.url ?? '');
+      let isGenuineRequest = false;
+      let rawUrl: string;
+      let requestHeaders: Headers | undefined;
+      if (
+        input !== null &&
+        typeof input === 'object' &&
+        typeof requestUrlGetter === 'function'
+      ) {
+        try {
+          const intrinsicUrl = requestUrlGetter.call(input);
+          if (typeof intrinsicUrl === 'string') {
+            isGenuineRequest = true;
+            rawUrl = intrinsicUrl;
+            if (typeof requestHeadersGetter === 'function') {
+              requestHeaders = requestHeadersGetter.call(input);
+            }
+          } else {
+            rawUrl = String(input);
+          }
+        } catch {
+          rawUrl = String(input);
+        }
+      } else {
+        rawUrl = String(input);
+      }
       let parsed: URL;
       try {
-        parsed = new URL(rawUrl, win.location?.href || origin);
+        parsed = new OrigURL(rawUrl, win.location?.href || origin);
       } catch {
         throw new TypeError('Invalid url parameters');
       }
@@ -368,11 +428,16 @@ export function installSecureStorage(targetWin?: any): () => void {
       }
       const store = getLocalStore(win);
       const resolvedHeaders = new Map<string, {name: string; value: string}>();
-      for (const item of rawSecretHeaders) {
+      const injectedSecretValues: string[] = [];
+      for (let i = 0; i < rawSecretHeaders.length; i++) {
+        if (!hasOwn(rawSecretHeaders, i)) {
+          throw new TypeError('fetch: each secretHeaders entry must be an object');
+        }
+        const item = rawSecretHeaders[i];
         if (!item || typeof item !== 'object') {
           throw new TypeError('fetch: each secretHeaders entry must be an object');
         }
-        const headerName = item.headerName;
+        const headerName = getOwn(item, 'headerName');
         if (
           typeof headerName !== 'string' ||
           headerName.length === 0 ||
@@ -392,20 +457,23 @@ export function installSecureStorage(targetWin?: any): () => void {
         if (resolvedHeaders.has(lower)) {
           throw new TypeError(`fetch: duplicate secretHeaders entry '${headerName}'`);
         }
-        const secretKey = item.secretKey;
+        const secretKey = getOwn(item, 'secretKey');
         if (typeof secretKey !== 'string' || !KEY_RE.test(secretKey)) {
           throw new TypeError('fetch: secretHeaders secretKey is invalid');
         }
-        const prefix = item.prefix === undefined || item.prefix === null ? '' : item.prefix;
+        const rawPrefix = getOwn(item, 'prefix');
+        const prefix = rawPrefix === undefined || rawPrefix === null ? '' : rawPrefix;
         if (
           typeof prefix !== 'string' ||
           prefix.length > MAX_PREFIX_BYTES ||
           utf8ByteLength(prefix) > MAX_PREFIX_BYTES ||
-          CTRL_RE.test(prefix)
+          !PRINTABLE_ASCII_RE.test(prefix)
         ) {
-          throw new TypeError('fetch: secretHeaders prefix is invalid');
+          throw new TypeError(
+            'fetch: secretHeaders prefix must contain only printable ASCII characters (0x20-0x7E)',
+          );
         }
-        const entry = readStoredEntry(store, storageSlot(origin, secretKey), secretKey);
+        const entry = readStoredEntry(store, storageSlot(origin, secretKey), secretKey, hasOwn);
         if (!entry) {
           throw new Error(`Secret '${secretKey}' was not found in secure storage`);
         }
@@ -414,33 +482,55 @@ export function installSecureStorage(targetWin?: any): () => void {
             `SecurityError: secret '${secretKey}' is not allowed for host '${rawHost}'`,
           );
         }
-        if (CTRL_RE.test(entry.value)) {
+        if (!PRINTABLE_ASCII_RE.test(entry.value)) {
           throw new TypeError(`Secret '${secretKey}' contains invalid characters`);
         }
-        resolvedHeaders.set(lower, {name: headerName, value: prefix + entry.value});
+        const combined = prefix + entry.value;
+        injectedSecretValues.push(combined);
+        if (entry.value !== combined) {
+          injectedSecretValues.push(entry.value);
+        }
+        resolvedHeaders.set(lower, {name: headerName, value: combined});
       }
+      const hasInitHeaders =
+        hasOwn(init, 'headers') && init.headers !== undefined && init.headers !== null;
       const {secretHeaders: _stripped, headers: initHeaders, ...rest} = init;
-      const merged = createHeaders(
-        win,
-        typeof input === 'object' && input !== null && 'headers' in input
-          ? (input as Request).headers
-          : undefined,
-      );
-      if (initHeaders !== undefined && initHeaders !== null) {
-        const extra = createHeaders(win, initHeaders);
-        extra.forEach((v, k) => merged.set(k, v));
-      }
+      // Per Fetch Standard, `init.headers` replaces `input.headers` when `input` is a Request.
+      const merged = hasInitHeaders
+        ? makeHeaders(initHeaders)
+        : makeHeaders(isGenuineRequest ? requestHeaders : undefined);
       resolvedHeaders.forEach(({name, value}, lower) => {
-        merged.delete(lower);
-        merged.set(name, value);
+        try {
+          merged.delete(lower);
+          merged.set(name, value);
+        } catch {
+          throw new Error('fetch: failed to set secret header');
+        }
       });
+      // For non-Request inputs, pass the parsed `href` string (never the raw object)
+      // so a stateful `toString()` or shadowed `url` cannot redirect the fetch.
+      const fetchTarget = isGenuineRequest ? input : parsed.href;
       // Browsers follow redirects transparently and do not strip non-Authorization headers
       // (such as `x-api-key` or `x-goog-api-key`) across origins; fail closed on any 3xx.
-      return origFetch(input, {
-        ...rest,
-        headers: merged,
-        redirect: 'error',
-      });
+      try {
+        return await origFetch(fetchTarget, {
+          ...rest,
+          headers: merged,
+          redirect: 'error',
+        });
+      } catch (err: any) {
+        if (injectedSecretValues.length > 0 && err && typeof err.message === 'string') {
+          const scrubbed = redactSecrets(err.message, injectedSecretValues);
+          if (scrubbed !== err.message) {
+            const wrapped = new Error(scrubbed);
+            if (typeof err.name === 'string') wrapped.name = err.name;
+            throw wrapped;
+          }
+        } else if (injectedSecretValues.length > 0 && typeof err === 'string') {
+          throw new Error(redactSecrets(err, injectedSecretValues));
+        }
+        throw err;
+      }
     };
     win.fetch = wrappedFetch;
   }

@@ -682,6 +682,57 @@ describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
       expect(replyFor('f11')?.error).toContain('Response headers exceed');
       expect(replyFor('f12')?.success).toBe(false);
       expect(replyFor('f12')?.error).toContain('boom-sync');
+
+      // secretHeaders (in options or top-level payload) are rejected with SecurityError,
+      // and Object.prototype.secretHeaders does not trigger injection or false rejection.
+      const beforeSecCalls = seenInit.length;
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'FETCH',
+          rpcId: 'f_sec_opt',
+          payload: {
+            url: 'https://api.example.com/ok',
+            options: {secretHeaders: [{headerName: 'X-Key', secretKey: 'k'}]},
+          },
+        },
+        own,
+      );
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'FETCH',
+          rpcId: 'f_sec_top',
+          payload: {
+            url: 'https://api.example.com/ok',
+            options: {},
+            secretHeaders: [{headerName: 'X-Key', secretKey: 'k'}],
+          },
+        },
+        own,
+      );
+      expect(seenInit.length).toBe(beforeSecCalls);
+      expect(replyFor('f_sec_opt')?.success).toBe(false);
+      expect(replyFor('f_sec_opt')?.error).toContain('SecurityError');
+      expect(replyFor('f_sec_top')?.success).toBe(false);
+      expect(replyFor('f_sec_top')?.error).toContain('SecurityError');
+
+      try {
+        (Object.prototype as any).secretHeaders = [{headerName: 'X-Key', secretKey: 'k'}];
+        post(
+          {
+            type: AE.IPC_HOST_RPC,
+            actionType: 'FETCH',
+            rpcId: 'f_sec_proto',
+            payload: {url: 'https://api.example.com/ok', options: {}},
+          },
+          own,
+        );
+        await page.settle();
+        expect(seenInit.length).toBe(beforeSecCalls + 1);
+      } finally {
+        delete (Object.prototype as any).secretHeaders;
+      }
     } finally {
       (page.window as any).fetch = origFetch;
     }

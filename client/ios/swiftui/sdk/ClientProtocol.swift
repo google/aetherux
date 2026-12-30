@@ -1585,11 +1585,17 @@ public struct ClientPluginCall: Hashable, Sendable {
     public var secretHeaders: [SecretHeaderRef] = []
     public init() {}
   }
-  public struct SecureStorageSetRequest: Hashable, Sendable {
+  public struct SecureStorageSetRequest: Hashable, Sendable, CustomStringConvertible,
+    CustomDebugStringConvertible
+  {
     public var key: String = ""
     public var value: String = ""
     public var allowedHosts: [String] = []
     public init() {}
+    public var description: String {
+      "SecureStorageSetRequest(key: \(key), value: <redacted>, allowedHosts: \(allowedHosts))"
+    }
+    public var debugDescription: String { description }
   }
   public struct SecureStorageHasRequest: Hashable, Sendable {
     public var key: String = ""

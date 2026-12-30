@@ -1225,6 +1225,8 @@ fn test_secure_storage_and_secret_headers_in_boa() {
             rec('big', Aether.secureStorage.set('k1', 'a'.repeat(20000), {{ allowedHosts: ['api.openai.com'] }}));
             rec('key', Aether.secureStorage.set('bad/key', '{secret}', {{ allowedHosts: ['api.openai.com'] }}));
             rec('cookie', fetch('https://api.openai.com', {{ secretHeaders: [{{ headerName: 'Cookie', secretKey: 'openai.key' }}] }}));
+            rec('setcookie2', fetch('https://api.openai.com', {{ secretHeaders: [{{ headerName: 'Set-Cookie2', secretKey: 'openai.key' }}] }}));
+            rec('sec_hdr', fetch('https://api.openai.com', {{ secretHeaders: [{{ headerName: 'Sec-Fetch-Mode', secretKey: 'openai.key' }}] }}));
             rec('host', fetch('https://api.openai.com', {{ secretHeaders: [{{ headerName: 'Host', secretKey: 'openai.key' }}] }}));
             rec('proxy', fetch('https://api.openai.com', {{ secretHeaders: [{{ headerName: 'Proxy-Authorization', secretKey: 'openai.key' }}] }}));
             rec('dup', fetch('https://api.openai.com', {{ secretHeaders: [
@@ -1232,8 +1234,27 @@ fn test_secure_storage_and_secret_headers_in_boa() {
                 {{ headerName: 'x-key', secretKey: 'openai.key' }}
             ] }}));
             rec('pfx_nl', fetch('https://api.openai.com', {{ secretHeaders: [{{ headerName: 'X-Key', secretKey: 'openai.key', prefix: 'a\nb' }}] }}));
+            rec('pfx_vt', fetch('https://api.openai.com', {{ secretHeaders: [{{ headerName: 'X-Key', secretKey: 'openai.key', prefix: 'a\x0bb' }}] }}));
+            rec('pfx_del', fetch('https://api.openai.com', {{ secretHeaders: [{{ headerName: 'X-Key', secretKey: 'openai.key', prefix: 'a\x7fb' }}] }}));
+            rec('pfx_nonascii', fetch('https://api.openai.com', {{ secretHeaders: [{{ headerName: 'X-Key', secretKey: 'openai.key', prefix: 'caf\u00e9' }}] }}));
+            rec('pfx_big', fetch('https://api.openai.com', {{ secretHeaders: [{{ headerName: 'X-Key', secretKey: 'openai.key', prefix: 'a'.repeat(129) }}] }}));
+            rec('val_vt', Aether.secureStorage.set('k1', '{secret}\x0b', {{ allowedHosts: ['api.openai.com'] }}));
+            rec('val_del', Aether.secureStorage.set('k1', '{secret}\x7f', {{ allowedHosts: ['api.openai.com'] }}));
+            rec('val_nonascii', Aether.secureStorage.set('k1', '{secret}\u00e9', {{ allowedHosts: ['api.openai.com'] }}));
+            rec('val_16k1', Aether.secureStorage.set('k1', 'a'.repeat(16385), {{ allowedHosts: ['api.openai.com'] }}));
+            rec('hosts_0', Aether.secureStorage.set('k1', '{secret}', {{ allowedHosts: [] }}));
+            const hosts33 = [];
+            for (let i = 0; i < 33; i++) hosts33.push('h' + i + '.example.com');
+            rec('hosts_33', Aether.secureStorage.set('k1', '{secret}', {{ allowedHosts: hosts33 }}));
+            const sh17 = [];
+            for (let i = 0; i < 17; i++) sh17.push({{ headerName: 'X-H-' + i, secretKey: 'openai.key' }});
+            rec('sh_17', fetch('https://api.openai.com', {{ secretHeaders: sh17 }}));
             globalThis._aether_callbacks['sec_spoof'] = function(ok, res) {{ Aether.write('sec_spoof', ok ? 'ok' : String(res.error)); }};
             globalThis._aether_plugin_queue.push({{ plugin: 'http', method: 'fetch', callbackId: 'sec_spoof', params: {{ url: 'https://example.com' }} }});
+            globalThis._aether_callbacks['rloc_spoof'] = function(ok, res) {{ Aether.write('rloc_spoof', ok ? 'ok' : String(res.error)); }};
+            globalThis._aether_plugin_queue.push({{ plugin: 'secureStorage', method: 'has', callbackId: 'rloc_spoof', params: {{ key: 'k' }} }});
+            globalThis._aether_callbacks['sse_spoof'] = function(ok, res) {{ Aether.write('sse_spoof', ok ? 'ok' : String(res.error)); }};
+            globalThis._aether_plugin_queue.push({{ plugin: 'secureStorage', method: 'has', callbackId: 'sse_spoof', params: {{ key: 'k' }} }});
             globalThis.__bad = bad;
             "#
         ),
@@ -1243,6 +1264,8 @@ fn test_secure_storage_and_secret_headers_in_boa() {
     assert!(resp.error().is_empty(), "unexpected error: {}", resp.error());
     assert_eq!(store.get_state("has_get".to_string()).as_deref(), Some("undefined"));
     assert!(store.get_state("sec_spoof".to_string()).unwrap_or_default().contains("SecurityError"));
+    assert!(store.get_state("rloc_spoof".to_string()).unwrap_or_default().contains("SecurityError"));
+    assert!(store.get_state("sse_spoof".to_string()).unwrap_or_default().contains("SecurityError"));
 
     let calls = resp.plugin_calls();
     assert_eq!(calls.len(), 4);
@@ -1292,8 +1315,85 @@ fn test_secure_storage_and_secret_headers_in_boa() {
     let summary = store.get_state("bad_summary".to_string()).unwrap_or_default();
     assert!(!summary.contains("LEAK") && !summary.contains(":ok"), "bad_summary: {summary}");
     assert!(summary.contains("cookie:SecurityError"), "bad_summary: {summary}");
+    assert!(summary.contains("setcookie2:SecurityError"), "bad_summary: {summary}");
+    assert!(summary.contains("sec_hdr:SecurityError"), "bad_summary: {summary}");
     assert!(summary.contains("host:SecurityError"), "bad_summary: {summary}");
     assert!(summary.contains("proxy:SecurityError"), "bad_summary: {summary}");
+    for lbl in [
+        "pfx_vt:", "pfx_del:", "pfx_nonascii:", "pfx_big:",
+        "val_vt:", "val_del:", "val_nonascii:", "val_16k1:",
+        "hosts_0:", "hosts_33:", "sh_17:",
+    ] {
+        assert!(summary.contains(lbl), "missing {lbl} in bad_summary: {summary}");
+    }
+
+    // cursor_codec round-trip for tags 29, 30, 31, and 12 (with secret_headers).
+    let mut cursor_buf = Vec::new();
+    crate::cursor_codec::write_script_execution_response(&mut cursor_buf, resp.as_view());
+    let mut pos = 0usize;
+    let read_u8 = |b: &[u8], p: &mut usize| -> u8 {
+        let v = b[*p];
+        *p += 1;
+        v
+    };
+    let read_i32 = |b: &[u8], p: &mut usize| -> i32 {
+        let v = i32::from_le_bytes(b[*p..*p + 4].try_into().unwrap());
+        *p += 4;
+        v
+    };
+    let read_str = |b: &[u8], p: &mut usize| -> String {
+        let len = i32::from_le_bytes(b[*p..*p + 4].try_into().unwrap()) as usize;
+        *p += 4;
+        let s = std::str::from_utf8(&b[*p..*p + len]).unwrap().to_string();
+        *p += len;
+        s
+    };
+    let _res_str = read_str(&cursor_buf, &mut pos);
+    let _err_str = read_str(&cursor_buf, &mut pos);
+    assert_eq!(read_i32(&cursor_buf, &mut pos), 4);
+    assert!(read_str(&cursor_buf, &mut pos).starts_with("sec_"));
+    assert_eq!(read_u8(&cursor_buf, &mut pos), 29);
+    assert_eq!(read_str(&cursor_buf, &mut pos), "openai.key");
+    assert_eq!(read_str(&cursor_buf, &mut pos), secret);
+    assert_eq!(read_i32(&cursor_buf, &mut pos), 2);
+    assert_eq!(read_str(&cursor_buf, &mut pos), "api.openai.com");
+    assert_eq!(read_str(&cursor_buf, &mut pos), "::1");
+    let _cb2 = read_str(&cursor_buf, &mut pos);
+    assert_eq!(read_u8(&cursor_buf, &mut pos), 30);
+    assert_eq!(read_str(&cursor_buf, &mut pos), "openai.key");
+    let _cb3 = read_str(&cursor_buf, &mut pos);
+    assert_eq!(read_u8(&cursor_buf, &mut pos), 31);
+    assert_eq!(read_str(&cursor_buf, &mut pos), "openai.key");
+    let _cb4 = read_str(&cursor_buf, &mut pos);
+    assert_eq!(read_u8(&cursor_buf, &mut pos), 12);
+    assert_eq!(read_str(&cursor_buf, &mut pos), "https://api.openai.com/v1/models");
+    let _method = read_str(&cursor_buf, &mut pos);
+    let h_count = read_i32(&cursor_buf, &mut pos);
+    assert_eq!(h_count, 1);
+    assert_eq!(read_str(&cursor_buf, &mut pos), "Accept");
+    assert_eq!(read_str(&cursor_buf, &mut pos), "application/json");
+    let _body = read_str(&cursor_buf, &mut pos);
+    let _timeout = read_i32(&cursor_buf, &mut pos);
+    let _max_bytes = read_i32(&cursor_buf, &mut pos);
+    let _req_id = read_str(&cursor_buf, &mut pos);
+    let _cache = read_str(&cursor_buf, &mut pos);
+    assert_eq!(read_i32(&cursor_buf, &mut pos), 2);
+    assert_eq!(read_str(&cursor_buf, &mut pos), "Authorization");
+    assert_eq!(read_str(&cursor_buf, &mut pos), "openai.key");
+    assert_eq!(read_str(&cursor_buf, &mut pos), "Bearer ");
+    assert_eq!(read_str(&cursor_buf, &mut pos), "x-api-key");
+    assert_eq!(read_str(&cursor_buf, &mut pos), "openai.key");
+    assert_eq!(read_str(&cursor_buf, &mut pos), "");
+    assert_eq!(pos, cursor_buf.len());
+
+    // 1b. Exact 16 KiB boundary value is accepted.
+    let exact_bytes = engine.evaluate_script(
+        "Aether.secureStorage.set('k_max', 'a'.repeat(16384), { allowedHosts: ['api.openai.com'] });"
+            .to_string(),
+        "system".to_string(),
+    );
+    let exact_resp = layout_proto::ScriptExecutionResponse::parse(&exact_bytes).unwrap();
+    assert_eq!(exact_resp.plugin_calls().len(), 1);
 
     // 2. Untrusted route: rejected with SecurityError (even when allowedRpc allows the URL and
     //    even via direct `_aether_plugin_queue.push` with `options: {}` + `secretHeaders`).
@@ -1322,6 +1422,37 @@ fn test_secure_storage_and_secret_headers_in_boa() {
     assert_eq!(store.get_state("sandbox.u_rm".to_string()).as_deref(), Some("SecurityError"));
     assert_eq!(store.get_state("sandbox.u_fetch".to_string()).as_deref(), Some("SecurityError"));
     assert!(store.get_state("sandbox.u_raw".to_string()).unwrap_or_default().contains("SecurityError"));
+
+    // 3. Trusted-route MCP App guest is still blocked from secureStorage and secretHeaders.
+    let guest_store = std::sync::Arc::new(StateStore::new());
+    guest_store.set_route_trusted(true);
+    *guest_store.mcp_app_guest.lock().unwrap() = Some(crate::mcp_apps::McpAppGuestContext {
+        embed_id: "embed_sec".to_string(),
+        namespace: "mcp:sec".to_string(),
+        trusted: true,
+        connect_domains: vec!["https://api.openai.com".to_string()],
+        pending_requests: Vec::new(),
+    });
+    let guest_engine = AotEngine::new(guest_store.clone(), None);
+    let g_bytes = guest_engine.evaluate_script_sandboxed(
+        r#"
+        Aether.secureStorage.set('k', 'v', { allowedHosts: ['api.openai.com'] })
+            .catch(function(e) { Aether.write('g_set', e.name); });
+        Aether.secureStorage.has('k')
+            .catch(function(e) { Aether.write('g_has', e.name); });
+        fetch('https://api.openai.com/v1', { secretHeaders: [{ headerName: 'X-Key', secretKey: 'k' }] })
+            .catch(function(e) { Aether.write('g_fetch', e.name); });
+        "#
+        .to_string(),
+        "mcp:sec".to_string(),
+        true,
+        vec!["https://api.openai.com/*".to_string()],
+    );
+    let g_resp = layout_proto::ScriptExecutionResponse::parse(&g_bytes).unwrap();
+    assert!(g_resp.plugin_calls().is_empty());
+    assert_eq!(guest_store.get_state("g_set".to_string()).as_deref(), Some("SecurityError"));
+    assert_eq!(guest_store.get_state("g_has".to_string()).as_deref(), Some("SecurityError"));
+    assert_eq!(guest_store.get_state("g_fetch".to_string()).as_deref(), Some("SecurityError"));
 }
 
 #[test]

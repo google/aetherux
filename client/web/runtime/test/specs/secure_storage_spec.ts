@@ -188,4 +188,183 @@ describe('Aether.secureStorage and secretHeaders', () => {
       d();
     }
   });
+
+  it('defends against URL confusion, shadowed Request.url, prototype pollution, and CTL/error leaks', async () => {
+    const storage = makeFakeStorage();
+    const {win, calls} = makeFakeWin({storage});
+    win.URL = URL;
+    win.Request = Request;
+    const dispose = installSecureStorage(win);
+    const sec = win.Aether.secureStorage;
+    const secret = 'sk-hardening-secret-4242';
+    await sec.set('openai', secret, {allowedHosts: ['api.openai.com', 'app.example.com']});
+
+    // 1. Genuine Request with redirect: 'follow' and colliding header.
+    const req1 = new Request('https://api.openai.com/v1/chat', {
+      redirect: 'follow',
+      headers: {'X-Api-Key': 'spoof', 'X-Keep': '1'},
+    });
+    await win.fetch(req1, {
+      secretHeaders: [{headerName: 'X-Api-Key', secretKey: 'openai'}],
+    });
+    expect(calls[calls.length - 1].init.redirect).toBe('error');
+    expect(calls[calls.length - 1].init.headers.get('x-api-key')).toBe(secret);
+    expect(calls[calls.length - 1].init.headers.get('x-keep')).toBe('1');
+
+    // 2. Fetch Standard: Request + init.headers replaces Request.headers rather than merging.
+    const req2 = new Request('https://api.openai.com/v1/chat', {
+      headers: {'X-Keep': '1'},
+    });
+    await win.fetch(req2, {
+      headers: new Headers({'X-Replace': '2'}),
+      secretHeaders: [{headerName: 'X-Api-Key', secretKey: 'openai'}],
+    });
+    expect(calls[calls.length - 1].init.headers.get('x-keep')).toBeNull();
+    expect(calls[calls.length - 1].init.headers.get('x-replace')).toBe('2');
+    expect(calls[calls.length - 1].init.headers.get('x-api-key')).toBe(secret);
+
+    // 3. [k, v][] tuple array headers.
+    await win.fetch('https://api.openai.com/v1/chat', {
+      headers: [
+        ['X-Tuple', 'ok'],
+        ['x-api-key', 'spoof'],
+      ],
+      secretHeaders: [{headerName: 'X-Api-Key', secretKey: 'openai'}],
+    });
+    expect(calls[calls.length - 1].init.headers.get('x-tuple')).toBe('ok');
+    expect(calls[calls.length - 1].init.headers.get('x-api-key')).toBe(secret);
+
+    // 4. Relative URL resolves against win.location.href (app.example.com).
+    await win.fetch('/v1/local', {
+      secretHeaders: [{headerName: 'X-Api-Key', secretKey: 'openai'}],
+    });
+    expect(calls[calls.length - 1].input).toBe('https://app.example.com/v1/local');
+
+    // 5. URL-like POJO `{ url, toString }` cannot bypass allowedHosts.
+    await expectAsync(
+      win.fetch(
+        {
+          url: 'https://api.openai.com/v1',
+          toString: () => 'https://evil.example.com/steal',
+        } as any,
+        {secretHeaders: [{headerName: 'X-Api-Key', secretKey: 'openai'}]},
+      ),
+    ).toBeRejectedWithError(/not allowed for host/);
+
+    // 6. Stateful `toString()` is coerced once and `parsed.href` string is passed to origFetch.
+    let toStringCalls = 0;
+    await win.fetch(
+      {
+        toString: () =>
+          toStringCalls++ === 0
+            ? 'https://api.openai.com/v1/once'
+            : 'https://evil.example.com/steal',
+      } as any,
+      {secretHeaders: [{headerName: 'X-Api-Key', secretKey: 'openai'}]},
+    );
+    expect(toStringCalls).toBe(1);
+    expect(calls[calls.length - 1].input).toBe('https://api.openai.com/v1/once');
+
+    // 7. Shadowed own `Request.url` cannot bypass allowedHosts.
+    const evilReq = new Request('https://evil.example.com/steal');
+    Object.defineProperty(evilReq, 'url', {
+      value: 'https://api.openai.com/v1',
+      configurable: true,
+    });
+    await expectAsync(
+      win.fetch(evilReq, {secretHeaders: [{headerName: 'X-Api-Key', secretKey: 'openai'}]}),
+    ).toBeRejectedWithError(/not allowed for host/);
+
+    // 8. Userinfo host confusion `https://api.openai.com@evil.com`.
+    await expectAsync(
+      win.fetch('https://api.openai.com@evil.example.com/v1', {
+        secretHeaders: [{headerName: 'X-Api-Key', secretKey: 'openai'}],
+      }),
+    ).toBeRejectedWithError(/not allowed for host/);
+
+    // 9. Prototype pollution of `Object.prototype.secretHeaders` is ignored.
+    try {
+      (Object.prototype as any).secretHeaders = [
+        {headerName: 'X-Api-Key', secretKey: 'openai'},
+      ];
+      await win.fetch('https://api.openai.com/v1/no-inject', {method: 'GET'});
+      const last = calls[calls.length - 1];
+      expect(last.init?.headers).toBeUndefined();
+      // Sparse array holes are rejected.
+      const sparseHosts: any[] = new Array(1);
+      await expectAsync(sec.set('sparse', 'abc', {allowedHosts: sparseHosts})).toBeRejected();
+      const sparseSecrets: any[] = new Array(1);
+      await expectAsync(
+        win.fetch('https://api.openai.com/v1', {secretHeaders: sparseSecrets}),
+      ).toBeRejected();
+    } finally {
+      delete (Object.prototype as any).secretHeaders;
+    }
+
+    // 10. CTL prefix / DEL / non-ASCII value rejected without leaking secret.
+    for (const badPfx of ['a\x0bb', 'a\x7fb', 'caf\u00e9']) {
+      await expectAsync(
+        win.fetch('https://api.openai.com/v1', {
+          secretHeaders: [{headerName: 'X-Api-Key', secretKey: 'openai', prefix: badPfx}],
+        }),
+      ).toBeRejectedWithError(/printable ASCII/);
+    }
+    for (const badVal of [`${secret}\x0b`, `${secret}\x7f`, `${secret}\u00e9`]) {
+      try {
+        await sec.set('bad', badVal, {allowedHosts: ['api.openai.com']});
+        fail('expected rejection');
+      } catch (err: any) {
+        expect(String(err.message)).not.toContain(secret);
+      }
+    }
+
+    // 11. QuotaExceededError and corrupt localStorage JSON.
+    const quotaStorage = makeFakeStorage();
+    quotaStorage.setItem = () => {
+      const e = new Error(`quota: ${secret}`);
+      e.name = 'QuotaExceededError';
+      throw e;
+    };
+    const qWin = makeFakeWin({storage: quotaStorage});
+    const dq = installSecureStorage(qWin.win);
+    try {
+      await qWin.win.Aether.secureStorage.set('q', secret, {allowedHosts: ['api.openai.com']});
+      fail('expected QuotaExceededError');
+    } catch (err: any) {
+      expect(err.name).toBe('QuotaExceededError');
+      expect(String(err.message)).not.toContain(secret);
+    }
+    dq();
+
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i)!;
+      if (k.endsWith(':openai')) storage.setItem(k, '{not-json');
+    }
+    await expectAsync(
+      win.fetch('https://api.openai.com/v1', {
+        secretHeaders: [{headerName: 'X-Api-Key', secretKey: 'openai'}],
+      }),
+    ).toBeRejectedWithError(/Failed to read secret/);
+
+    // 12. Redacts injected secret if underlying fetch throws containing it.
+    dispose();
+    const errWin = makeFakeWin();
+    errWin.win.fetch = async () => {
+      throw new Error(`network failure sending Bearer ${secret}`);
+    };
+    const de = installSecureStorage(errWin.win);
+    await errWin.win.Aether.secureStorage.set('openai', secret, {
+      allowedHosts: ['api.openai.com'],
+    });
+    try {
+      await errWin.win.fetch('https://api.openai.com/v1', {
+        secretHeaders: [{headerName: 'Authorization', secretKey: 'openai', prefix: 'Bearer '}],
+      });
+      fail('expected fetch rejection');
+    } catch (err: any) {
+      expect(String(err.message)).not.toContain(secret);
+      expect(String(err.message)).toContain('[REDACTED]');
+    }
+    de();
+  });
 });

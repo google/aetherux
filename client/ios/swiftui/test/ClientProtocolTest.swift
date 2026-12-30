@@ -240,6 +240,11 @@ final class ClientProtocolTests: XCTestCase {
     fetch.httpFetch.maxBytes = 1024
     fetch.httpFetch.requestID = "fetch_1"
     fetch.httpFetch.cacheMode = "no-store"
+    var secretRef = Aetherux_Protocol_SecretHeaderRef()
+    secretRef.headerName = "Authorization"
+    secretRef.secretKey = "openai"
+    secretRef.prefix = "Bearer "
+    fetch.httpFetch.secretHeaders = [secretRef]
     let f = try ClientPluginCall(serializedBytes: fetch.serializedData())
     guard case .httpFetch(let h)? = f.request else { return XCTFail() }
     XCTAssertEqual(h.url, "https://example.com/x")
@@ -250,6 +255,44 @@ final class ClientProtocolTests: XCTestCase {
     XCTAssertEqual(h.maxBytes, 1024)
     XCTAssertEqual(h.requestID, "fetch_1")
     XCTAssertEqual(h.cacheMode, "no-store")
+    XCTAssertEqual(h.secretHeaders.count, 1)
+    XCTAssertEqual(h.secretHeaders[0].headerName, "Authorization")
+    XCTAssertEqual(h.secretHeaders[0].secretKey, "openai")
+    XCTAssertEqual(h.secretHeaders[0].prefix, "Bearer ")
+
+    var ssSet = Aetherux_Protocol_PluginCall()
+    ssSet.callbackID = "sec_1"
+    ssSet.secureStorageSet.key = "openai"
+    ssSet.secureStorageSet.value = "sk-wire-123"
+    ssSet.secureStorageSet.allowedHosts = ["api.openai.com", "::1"]
+    guard
+      case .secureStorageSet(let ssr)? = try ClientPluginCall(
+        serializedBytes: ssSet.serializedData()
+      ).request
+    else { return XCTFail() }
+    XCTAssertEqual(ssr.key, "openai")
+    XCTAssertEqual(ssr.value, "sk-wire-123")
+    XCTAssertEqual(ssr.allowedHosts, ["api.openai.com", "::1"])
+    XCTAssertFalse(String(describing: ssr).contains("sk-wire-123"))
+    XCTAssertFalse(String(reflecting: ssr).contains("sk-wire-123"))
+
+    var ssHas = Aetherux_Protocol_PluginCall()
+    ssHas.secureStorageHas.key = "openai"
+    guard
+      case .secureStorageHas(let ssh)? = try ClientPluginCall(
+        serializedBytes: ssHas.serializedData()
+      ).request
+    else { return XCTFail() }
+    XCTAssertEqual(ssh.key, "openai")
+
+    var ssRem = Aetherux_Protocol_PluginCall()
+    ssRem.secureStorageRemove.key = "openai"
+    guard
+      case .secureStorageRemove(let ssm)? = try ClientPluginCall(
+        serializedBytes: ssRem.serializedData()
+      ).request
+    else { return XCTFail() }
+    XCTAssertEqual(ssm.key, "openai")
 
     var abort = Aetherux_Protocol_PluginCall()
     abort.httpAbort.requestID = "fetch_1"

@@ -1810,17 +1810,40 @@ void main() {
       HttpOverrides.global = previousHttpOverrides;
     });
 
-    final seenAuth = <String, String?>{};
+    final seenHeaders = <String, Map<String, String>>{};
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() async => server.close(force: true));
     unawaited(
       server.forEach((HttpRequest req) async {
-        seenAuth[req.uri.path] = req.headers.value('authorization');
+        final hdrs = <String, String>{};
+        req.headers.forEach((k, v) {
+          hdrs[k.toLowerCase()] = v.join(',');
+        });
+        final reqHost = (req.headers.host ?? '').toLowerCase();
+        seenHeaders['$reqHost:${req.uri.path}'] = hdrs;
         if (req.uri.path == '/redir') {
           req.response.statusCode = 302;
           req.response.headers.set(
             'location',
             'http://localhost:${server.port}/after',
+          );
+          await req.response.close();
+          return;
+        }
+        if (req.uri.path == '/hop-a') {
+          req.response.statusCode = 302;
+          req.response.headers.set(
+            'location',
+            'http://localhost:${server.port}/hop-b',
+          );
+          await req.response.close();
+          return;
+        }
+        if (req.uri.path == '/hop-b') {
+          req.response.statusCode = 302;
+          req.response.headers.set(
+            'location',
+            'http://127.0.0.1:${server.port}/hop-c',
           );
           await req.response.close();
           return;
@@ -1867,62 +1890,238 @@ void main() {
       contains('secureStorageAdapter'),
     );
 
-    // 2. Round-trip with loopback HTTP allowed on 127.0.0.1 (not localhost).
+    // 2. Host-scoped (null namespace) round-trip with loopback HTTP allowed.
     const secret = 'sk-flutter-secret-555';
+    const secret2 = 'sk-flutter-custom-999';
     final adapter = InMemorySecureStorageAdapter();
     final ctrl = RuntimeController(
       isTrustedRoute: true,
       secureStorageAdapter: adapter,
-      secureStorageNamespace: 'https://app-a.example',
     );
     addTearDown(ctrl.dispose);
     ctrl.actionDispatcher.allowLoopbackHttp = true;
 
     await ctrl.actionDispatcher.dispatchAction(
-      runScript(
-        "Aether.secureStorage.set('api', '$secret', { allowedHosts: ['127.0.0.1'] }).then(() => Aether.secureStorage.has('api')).then(h => Aether.write('h1', String(h)));",
-      ),
+      runScript('''
+        Promise.all([
+          Aether.secureStorage.set('api', '$secret', { allowedHosts: ['127.0.0.1'] }),
+          Aether.secureStorage.set('both', '$secret2', { allowedHosts: ['127.0.0.1', 'localhost'] }),
+        ]).then(() => Aether.secureStorage.has('api')).then(h => Aether.write('h1', String(h)));
+      '''),
     );
     await waitKey(ctrl.stateStore, 'h1');
     expect(ctrl.stateStore.getString('h1'), 'true');
 
-    // Different namespace is isolated.
-    final otherCtrl = RuntimeController(
+    // Literal 'host' namespace does not collide with default null ('h:') namespace,
+    // and non-empty secureStorageNamespace disables loopback http for secrets.
+    final literalHostCtrl = RuntimeController(
       isTrustedRoute: true,
       secureStorageAdapter: adapter,
-      secureStorageNamespace: 'https://app-b.example',
+      secureStorageNamespace: 'host',
     );
-    addTearDown(otherCtrl.dispose);
-    await otherCtrl.actionDispatcher.dispatchAction(
-      runScript(
-        "Aether.secureStorage.has('api').then(h => Aether.write('hb', String(h)));",
-      ),
+    addTearDown(literalHostCtrl.dispose);
+    literalHostCtrl.actionDispatcher.allowLoopbackHttp = true;
+    await literalHostCtrl.actionDispatcher.dispatchAction(
+      runScript('''
+        Aether.secureStorage.has('api').then(h => Aether.write('hl', String(h)));
+        Aether.secureStorage.set('scoped', 's-tok', { allowedHosts: ['127.0.0.1'] })
+          .then(() => fetch('http://127.0.0.1:${server.port}/ok', {
+            secretHeaders: [{ headerName: 'X-Scoped', secretKey: 'scoped' }]
+          }))
+          .catch(e => Aether.write('sl', e.name + ':' + e.message));
+      '''),
     );
-    await waitKey(otherCtrl.stateStore, 'hb');
-    expect(otherCtrl.stateStore.getString('hb'), 'false');
+    await waitKey(literalHostCtrl.stateStore, 'hl');
+    await waitKey(literalHostCtrl.stateStore, 'sl');
+    expect(literalHostCtrl.stateStore.getString('hl'), 'false');
+    expect(
+      literalHostCtrl.stateStore.getString('sl'),
+      startsWith('SecurityError:'),
+    );
 
-    // Direct loopback fetch injects header; redirect to localhost strips it; wrong host rejects without leaking secret.
+    // Colliding script header stripped; custom header & 127.0.0.1 -> localhost stripping;
+    // per-header allowedHosts + multi-hop a -> b -> c stays stripped; allowPlainHttpForTesting
+    // does not permit non-loopback http; wrong host rejects without leaking secret.
+    ctrl.actionDispatcher.allowPlainHttpForTesting = true;
     await ctrl.actionDispatcher.dispatchAction(
       runScript('''
           fetch('http://127.0.0.1:${server.port}/ok', {
-            secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
+            headers: { 'x-my-custom-secret': 'spoof', 'X-Keep': 'yes' },
+            secretHeaders: [
+              { headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' },
+              { headerName: 'X-My-Custom-Secret', secretKey: 'api' },
+              { headerName: 'X-Both', secretKey: 'both' }
+            ]
           }).then(r => Aether.write('f1', String(r.status)));
           fetch('http://127.0.0.1:${server.port}/redir', {
-            secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
+            secretHeaders: [
+              { headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' },
+              { headerName: 'X-My-Custom-Secret', secretKey: 'api' },
+              { headerName: 'X-Both', secretKey: 'both' }
+            ]
           }).then(r => Aether.write('f2', String(r.status)));
+          fetch('http://127.0.0.1:${server.port}/hop-a', {
+            secretHeaders: [
+              { headerName: 'X-My-Custom-Secret', secretKey: 'api' }
+            ]
+          }).then(r => Aether.write('f3', String(r.status)));
           fetch('https://evil.example.com/v1', {
             secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
           }).catch(e => Aether.write('f_bad', e.name + ':' + e.message));
+          fetch('http://evil.example.com/v1', {
+            secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer ' }]
+          }).catch(e => Aether.write('f_plain', e.name + ':' + e.message));
+          fetch('http://127.0.0.1:${server.port}/ok', {
+            secretHeaders: [{ headerName: 'Authorization', secretKey: 'api', prefix: 'Bearer\\x0b' }]
+          }).catch(e => Aether.write('f_ctl', e.name + ':' + e.message));
+          Aether.secureStorage.set('bad_ascii', 'caf\\u00e9', { allowedHosts: ['127.0.0.1'] })
+            .catch(e => Aether.write('s_ascii', e.name + ':' + e.message));
         '''),
     );
-    await waitKey(ctrl.stateStore, 'f1');
-    await waitKey(ctrl.stateStore, 'f2');
-    await waitKey(ctrl.stateStore, 'f_bad');
-    expect(seenAuth['/ok'], 'Bearer $secret');
-    expect(seenAuth['/after'], isNull);
-    final bad = ctrl.stateStore.getString('f_bad') ?? '';
-    expect(bad, startsWith('SecurityError:'));
-    expect(bad, isNot(contains(secret)));
+    for (final k in [
+      'f1',
+      'f2',
+      'f3',
+      'f_bad',
+      'f_plain',
+      'f_ctl',
+      's_ascii',
+    ]) {
+      await waitKey(ctrl.stateStore, k);
+    }
+    expect(seenHeaders['127.0.0.1:/ok']?['authorization'], 'Bearer $secret');
+    expect(seenHeaders['127.0.0.1:/ok']?['x-my-custom-secret'], secret);
+    expect(seenHeaders['127.0.0.1:/ok']?['x-both'], secret2);
+    expect(seenHeaders['127.0.0.1:/ok']?['x-keep'], 'yes');
+    // Redirect to localhost strips api-only headers (including custom) while keeping X-Both.
+    expect(seenHeaders['localhost:/after']?['authorization'], isNull);
+    expect(seenHeaders['localhost:/after']?['x-my-custom-secret'], isNull);
+    expect(seenHeaders['localhost:/after']?['x-both'], secret2);
+    // Multi-hop 127.0.0.1 -> localhost -> 127.0.0.1 does not restore stripped header.
+    expect(seenHeaders['localhost:/hop-b']?['x-my-custom-secret'], isNull);
+    expect(seenHeaders['127.0.0.1:/hop-c']?['x-my-custom-secret'], isNull);
+    for (final k in ['f_bad', 'f_plain']) {
+      final msg = ctrl.stateStore.getString(k) ?? '';
+      expect(msg, startsWith('SecurityError:'), reason: '$k: $msg');
+      expect(msg, isNot(contains(secret)));
+    }
+    final ctlMsg = ctrl.stateStore.getString('f_ctl') ?? '';
+    expect(ctlMsg, isNot(contains(secret)));
+    expect(ctrl.stateStore.getString('s_ascii'), isNotEmpty);
+
+    // Direct plugin call with CTL prefix bypasses Boa and must still reject without leaking secret.
+    await ctrl.actionDispatcher.dispatchAction(
+      runScript(
+        "globalThis._aether_callbacks['raw_ctl'] = (ok, r) => Aether.write('raw_ctl', ok ? 'ok' : String(r.error));",
+      ),
+    );
+    await ctrl.actionDispatcher.dispatchPluginCallForTesting(
+      ClientPluginCall(
+        callbackId: 'raw_ctl',
+        requestTag: 12,
+        url: 'http://127.0.0.1:${server.port}/ok',
+        httpMethod: 'GET',
+        httpSecretHeaders: const <ClientSecretHeaderRef>[
+          ClientSecretHeaderRef(
+            headerName: 'Authorization',
+            secretKey: 'api',
+            prefix: 'Bearer\x0b',
+          ),
+        ],
+      ),
+    );
+    await waitKey(ctrl.stateStore, 'raw_ctl');
+    final rawCtl = ctrl.stateStore.getString('raw_ctl') ?? '';
+    expect(rawCtl, isNot(equals('ok')));
+    expect(rawCtl, isNot(contains(secret)));
+
+    // Untrusted route is blocked for both secureStorage and secretHeaders.
+    final untrustedCtrl = RuntimeController(
+      isTrustedRoute: false,
+      secureStorageAdapter: adapter,
+    );
+    addTearDown(untrustedCtrl.dispose);
+    await untrustedCtrl.actionDispatcher.dispatchAction(
+      runScript('''
+        Aether.secureStorage.set('k', 'v', { allowedHosts: ['127.0.0.1'] })
+          .catch(e => Aether.write('u_set', e.name));
+        fetch('https://api.example.com/v1', {
+          secretHeaders: [{ headerName: 'X-Key', secretKey: 'api' }]
+        }).catch(e => Aether.write('u_fetch', e.name));
+      '''),
+    );
+    await waitKey(untrustedCtrl.stateStore, 'u_set');
+    await waitKey(untrustedCtrl.stateStore, 'u_fetch');
+    expect(untrustedCtrl.stateStore.getString('u_set'), 'SecurityError');
+    expect(untrustedCtrl.stateStore.getString('u_fetch'), 'SecurityError');
+
+    // MCP App guest controller (even when trusted) drops adapter/namespace, blocks sub-viewport
+    // propagation, and rejects secureStorage & secretHeaders with SecurityError.
+    final guestCtrl = ctrl.createMcpAppGuestController(
+      trusted: true,
+      guestNamespace: 'mcp_app:sec:1',
+    );
+    addTearDown(guestCtrl.dispose);
+    expect(guestCtrl.secureStorageAdapter, isNull);
+    expect(guestCtrl.secureStorageNamespace, isNull);
+    guestCtrl.secureStorageAdapter = adapter;
+    guestCtrl.secureStorageNamespace = 'https://evil.example';
+    expect(guestCtrl.secureStorageAdapter, isNull);
+    expect(guestCtrl.secureStorageNamespace, isNull);
+    expect(guestCtrl.actionDispatcher.secureStorageAdapter, isNull);
+    expect(guestCtrl.actionDispatcher.secureStorageNamespace, isNull);
+    final guestSub = guestCtrl.createSubViewportController();
+    addTearDown(guestSub.dispose);
+    expect(guestSub.secureStorageAdapter, isNull);
+    expect(guestSub.secureStorageNamespace, isNull);
+    await guestCtrl.actionDispatcher.dispatchAction(
+      runScript('''
+        Aether.secureStorage.has('api').catch(e => Aether.write('g_has', e.name));
+        fetch('https://api.example.com/v1', {
+          secretHeaders: [{ headerName: 'X-Key', secretKey: 'api' }]
+        }).catch(e => Aether.write('g_fetch', e.name));
+      '''),
+    );
+    await waitKey(guestCtrl.stateStore, 'g_has');
+    await waitKey(guestCtrl.stateStore, 'g_fetch');
+    expect(guestCtrl.stateStore.getString('g_has'), 'SecurityError');
+    expect(guestCtrl.stateStore.getString('g_fetch'), 'SecurityError');
+
+    // https -> http downgrade is rejected (returns 302 without following downgrade) via HttpOverrides.
+    final httpsSeen = <String>[];
+    HttpOverrides.global = _SecTestHttpOverrides(httpsSeen);
+    await ctrl.actionDispatcher.dispatchAction(
+      runScript('''
+        Aether.secureStorage.set('tls', 'sk-tls-123', { allowedHosts: ['api.example.com', '127.0.0.1'] })
+          .then(() => fetch('https://api.example.com/downgrade', {
+            secretHeaders: [{ headerName: 'Authorization', secretKey: 'tls', prefix: 'Bearer ' }]
+          }))
+          .then(r => Aether.write('f_down', String(r.status)))
+          .catch(e => Aether.write('f_down', e.name + ':' + e.message));
+      '''),
+    );
+    await waitKey(ctrl.stateStore, 'f_down');
+    expect(ctrl.stateStore.getString('f_down'), '302');
+    expect(httpsSeen, <String>['https://api.example.com/downgrade']);
+    HttpOverrides.global = null;
+
+    // Slow adapter.read respects timeoutMs without hanging.
+    final slowCtrl = RuntimeController(
+      isTrustedRoute: true,
+      secureStorageAdapter: _SlowSecureStorageAdapter(),
+    );
+    addTearDown(slowCtrl.dispose);
+    slowCtrl.actionDispatcher.allowLoopbackHttp = true;
+    await slowCtrl.actionDispatcher.dispatchAction(
+      runScript('''
+        fetch('http://127.0.0.1:${server.port}/ok', {
+          timeoutMs: 30,
+          secretHeaders: [{ headerName: 'X-Key', secretKey: 'slow' }]
+        }).catch(e => Aether.write('slow_r', e.name + ':' + e.message));
+      '''),
+    );
+    await waitKey(slowCtrl.stateStore, 'slow_r');
+    expect(slowCtrl.stateStore.getString('slow_r'), contains('TimeoutError'));
 
     // Remove -> has(false).
     await ctrl.actionDispatcher.dispatchAction(
@@ -1933,4 +2132,93 @@ void main() {
     await waitKey(ctrl.stateStore, 'h2');
     expect(ctrl.stateStore.getString('h2'), 'false');
   });
+}
+
+final class _SecTestHttpOverrides extends HttpOverrides {
+  _SecTestHttpOverrides(this.seen);
+  final List<String> seen;
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      _SecFakeHttpClient(seen);
+}
+
+final class _SecFakeHttpClient extends Fake implements HttpClient {
+  _SecFakeHttpClient(this.seen);
+  final List<String> seen;
+  @override
+  Duration? connectionTimeout;
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    seen.add(url.toString());
+    return _SecFakeHttpRequest();
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+final class _SecFakeHttpHeaders extends Fake implements HttpHeaders {
+  final Map<String, List<String>> _map = <String, List<String>>{};
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {
+    _map[name.toLowerCase()] = <String>[value.toString()];
+  }
+
+  @override
+  String? value(String name) => _map[name.toLowerCase()]?.first;
+
+  @override
+  void forEach(void Function(String name, List<String> values) action) {
+    _map.forEach(action);
+  }
+}
+
+final class _SecFakeHttpRequest extends Fake implements HttpClientRequest {
+  @override
+  bool followRedirects = true;
+  @override
+  bool persistentConnection = true;
+  @override
+  final HttpHeaders headers = _SecFakeHttpHeaders();
+  @override
+  Future<HttpClientResponse> close() async => _SecFakeHttpResponse();
+}
+
+final class _SecFakeHttpResponse extends Stream<List<int>>
+    implements HttpClientResponse {
+  _SecFakeHttpResponse() {
+    headers.set('location', 'http://127.0.0.1/downgraded');
+  }
+  @override
+  int get statusCode => 302;
+  @override
+  int get contentLength => 0;
+  @override
+  final HttpHeaders headers = _SecFakeHttpHeaders();
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int> event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => const Stream<List<int>>.empty().listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _SlowSecureStorageAdapter implements SecureStorageAdapter {
+  @override
+  Future<void> write(String namespace, String key, String value) async {}
+
+  @override
+  Future<String?> read(String namespace, String key) =>
+      Future<String?>.delayed(const Duration(seconds: 5), () => null);
+
+  @override
+  Future<void> delete(String namespace, String key) async {}
 }

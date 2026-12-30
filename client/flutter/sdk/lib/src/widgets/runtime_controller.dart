@@ -112,8 +112,8 @@ final class RuntimeController extends ChangeNotifier {
     this.isMcpAppGuest = false,
     String guestNamespace = '',
   }) : _filePickerAdapter = filePickerAdapter,
-       _secureStorageAdapter = secureStorageAdapter,
-       _secureStorageNamespace = secureStorageNamespace,
+       _secureStorageAdapter = isMcpAppGuest ? null : secureStorageAdapter,
+       _secureStorageNamespace = isMcpAppGuest ? null : secureStorageNamespace,
        _ownsStateStore = stateStore == null,
        stateStore = stateStore ?? StateStore(isTrusted: isTrustedRoute),
        nativeViewRegistry = nativeViewRegistry ?? NativeViewRegistry() {
@@ -201,7 +201,9 @@ final class RuntimeController extends ChangeNotifier {
     actionDispatcher.secureStorageAdapter = isMcpAppGuest
         ? null
         : _secureStorageAdapter;
-    actionDispatcher.secureStorageNamespace = _secureStorageNamespace;
+    actionDispatcher.secureStorageNamespace = isMcpAppGuest
+        ? null
+        : _secureStorageNamespace;
   }
 
   /// Whether this controller hosts a mounted native `.pb` `<McpApp>` guest
@@ -436,7 +438,7 @@ final class RuntimeController extends ChangeNotifier {
   SecureStorageAdapter? get secureStorageAdapter => _secureStorageAdapter;
 
   set secureStorageAdapter(SecureStorageAdapter? adapter) {
-    _secureStorageAdapter = adapter;
+    _secureStorageAdapter = isMcpAppGuest ? null : adapter;
     actionDispatcher.secureStorageAdapter = isMcpAppGuest ? null : adapter;
   }
 
@@ -447,8 +449,8 @@ final class RuntimeController extends ChangeNotifier {
   String? get secureStorageNamespace => _secureStorageNamespace;
 
   set secureStorageNamespace(String? namespace) {
-    _secureStorageNamespace = namespace;
-    actionDispatcher.secureStorageNamespace = namespace;
+    _secureStorageNamespace = isMcpAppGuest ? null : namespace;
+    actionDispatcher.secureStorageNamespace = isMcpAppGuest ? null : namespace;
   }
 
   /// Optional host adapter for `<video>` / `<audio>` native playback.
@@ -1211,7 +1213,7 @@ final class RuntimeController extends ChangeNotifier {
     sub._lastViewportHeight = _lastViewportHeight;
     sub._lastFontScale = _lastFontScale;
     sub.filePickerAdapter = filePickerAdapter;
-    if (!sub.isMcpAppGuest) {
+    if (!isMcpAppGuest && !sub.isMcpAppGuest) {
       sub.secureStorageAdapter = secureStorageAdapter;
       sub.secureStorageNamespace = secureStorageNamespace;
     }
