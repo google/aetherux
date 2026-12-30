@@ -44,7 +44,7 @@ use crate::resolver::{
     normalize_lexically, FileResolver,
 };
 use oxc_allocator::{TakeIn, Vec as ArenaVec};
-use oxc_ast_visit::{walk_mut, VisitMut};
+use oxc_ast_visit::{walk, walk_mut, Visit, VisitMut};
 use oxc_syntax::scope::ScopeFlags;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -97,7 +97,8 @@ pub fn compile_web_host_functions(source: &str) -> Result<String, String> {
 
 /// Compiles `entry_path` (typically `src/host_functions/web.ts` or
 /// `src/host_functions/web/index.ts`) and all transitively imported relative
-/// modules confined to `src_root` into a single classic IIFE script.
+/// modules confined to `src_root` into a single IIFE script (loaded via
+/// `<script type="module">`).
 pub fn compile_web_host_functions_with_resolver(
     entry_path: &Path,
     src_root: &Path,
@@ -157,15 +158,18 @@ fn check_symlink_confined(
     src_root: &Path,
     context: &str,
 ) -> Result<(), String> {
-    if let (Some(rr), Some(rp)) = (real_root, real_path) {
-        if !is_within(rp, rr) {
-            return Err(format!(
-                "{context}: AE1061: resolves via symlink outside the source root (`{}`)",
-                src_root.display()
-            ));
-        }
+    match (real_root, real_path) {
+        (Some(rr), Some(rp)) if !is_within(rp, rr) => Err(format!(
+            "{context}: AE1061: resolves via symlink outside the source root (`{}`)",
+            src_root.display()
+        )),
+        (None, Some(_)) => Err(format!(
+            "{context}: AE1061: cannot verify symlink confinement because the source root (`{}`) \
+             could not be canonicalized",
+            src_root.display()
+        )),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 fn collect_value_specifiers(
@@ -564,9 +568,6 @@ fn emit_helper_module(module: &LoadedModule, prefix: &str) -> Result<String, Str
             Statement::ExportDeclaration(decl) => {
                 let inner = decl.unbox().declaration;
                 check_unsupported_ts_declaration(&inner, label, source)?;
-                if inner.is_typescript_syntax() {
-                    continue;
-                }
                 match inner {
                     Declaration::VariableDeclaration(v) if v.declare => continue,
                     Declaration::VariableDeclaration(v) => {
@@ -662,6 +663,7 @@ fn emit_helper_module(module: &LoadedModule, prefix: &str) -> Result<String, Str
     if let Some(err) = strip.error {
         return Err(err);
     }
+    check_host_module_body(&body, source, label)?;
 
     let mut final_body = sh.vec();
     if needs_default_var {
@@ -802,7 +804,13 @@ fn emit_entry_module(
                 if decl.export_kind.is_type()
                     || (!decl.specifiers.is_empty()
                         && decl.specifiers.iter().all(|s| s.export_kind.is_type())) => {}
-            Statement::ExportDeclaration(decl) if decl.declaration.is_typescript_syntax() => {
+            Statement::ExportDeclaration(decl)
+                if decl.declaration.is_typescript_syntax()
+                    && !matches!(
+                        &decl.declaration,
+                        Declaration::ClassDeclaration(c) if !c.declare
+                    ) =>
+            {
                 check_unsupported_ts_declaration(&decl.declaration, label, source)?;
             }
             Statement::ExportDeclaration(_) | Statement::ExportNamedDeclaration(_) => {
@@ -836,6 +844,7 @@ fn emit_entry_module(
     if let Some(err) = strip.error {
         return Err(err);
     }
+    check_host_module_body(&body, source, label)?;
     preamble.extend(body);
     Ok(emit::program_text(sh, preamble, 1))
 }
@@ -858,7 +867,9 @@ fn compile_web_host_functions_inner(
                 norm_root.display()
             ));
         }
-        let real_root = res.canonical_path(&norm_root);
+        let canonical_root_probe =
+            if norm_root.as_os_str().is_empty() { Path::new(".") } else { &norm_root };
+        let real_root = res.canonical_path(canonical_root_probe);
         let real_entry = res.canonical_path(&norm_entry);
         check_symlink_confined(
             real_root.as_deref(),
@@ -1242,6 +1253,84 @@ impl<'a> VisitMut<'a> for StripTypes<'_> {
     fn visit_jsx_fragment(&mut self, frag: &mut JSXFragment<'a>) {
         self.refuse(frag.span, "JSX syntax");
     }
+}
+
+/// Rejects constructs that cannot execute accurately inside a bundled
+/// synchronous IIFE script: top-level `await` / `for await`, dynamic
+/// `import()`, and `import.meta`.
+struct HostModuleChecks<'s> {
+    error: Option<String>,
+    source: &'s str,
+    label: &'s str,
+    nested_depth: usize,
+}
+
+impl HostModuleChecks<'_> {
+    fn refuse(&mut self, span: Span, what: &str) {
+        if self.error.is_none() {
+            self.error = Some(format!(
+                "{} line {}: {what} is not supported in bundled host functions",
+                self.label,
+                line_of(self.source, span)
+            ));
+        }
+    }
+}
+
+impl<'a> Visit<'a> for HostModuleChecks<'_> {
+    fn visit_function(&mut self, it: &Function<'a>, flags: ScopeFlags) {
+        self.nested_depth += 1;
+        walk::walk_function(self, it, flags);
+        self.nested_depth -= 1;
+    }
+
+    fn visit_arrow_function_expression(&mut self, it: &ArrowFunctionExpression<'a>) {
+        self.nested_depth += 1;
+        walk::walk_arrow_function_expression(self, it);
+        self.nested_depth -= 1;
+    }
+
+    fn visit_static_block(&mut self, it: &StaticBlock<'a>) {
+        self.nested_depth += 1;
+        walk::walk_static_block(self, it);
+        self.nested_depth -= 1;
+    }
+
+    fn visit_await_expression(&mut self, it: &AwaitExpression<'a>) {
+        if self.nested_depth == 0 {
+            self.refuse(it.span, "top-level `await`");
+        }
+        walk::walk_await_expression(self, it);
+    }
+
+    fn visit_for_of_statement(&mut self, it: &ForOfStatement<'a>) {
+        if it.r#await && self.nested_depth == 0 {
+            self.refuse(it.span, "top-level `for await`");
+        }
+        walk::walk_for_of_statement(self, it);
+    }
+
+    fn visit_import_expression(&mut self, it: &ImportExpression<'a>) {
+        self.refuse(it.span, "dynamic `import()`");
+        walk::walk_import_expression(self, it);
+    }
+
+    fn visit_import_meta(&mut self, it: &ImportMeta) {
+        self.refuse(it.span, "`import.meta`");
+    }
+}
+
+fn check_host_module_body<'a>(
+    body: &ArenaVec<'a, Statement<'a>>,
+    source: &str,
+    label: &str,
+) -> Result<(), String> {
+    let mut checks = HostModuleChecks { error: None, source, label, nested_depth: 0 };
+    checks.visit_statements(body);
+    if let Some(err) = checks.error {
+        return Err(err);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1646,5 +1735,350 @@ export default { 'acme.run': { run: () => inc(new Box().v) + __ae_m0 } };
         assert!(err.contains("AE1061") && err.contains("symlink"), "{err}");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn symlink_confinement_handles_dot_root_and_fails_closed() {
+        use super::{check_symlink_confined, compile_web_host_functions_with_resolver};
+        use crate::resolver::FileResolver;
+        use std::path::{Path, PathBuf};
+
+        // Direct fail-closed check: (None, Some(_)) must return AE1061.
+        let err = check_symlink_confined(
+            None,
+            Some(Path::new("/etc/passwd")),
+            Path::new("."),
+            "host_functions/web.ts",
+        )
+        .unwrap_err();
+        assert!(err.contains("AE1061"), "{err}");
+
+        // Resolver mimicking `std::fs::canonicalize` against a virtual cwd without
+        // mutating process-wide cwd (returns None for empty path `""`).
+        struct RelDiskResolver {
+            cwd: PathBuf,
+            root_unresolvable: bool,
+        }
+        impl FileResolver for RelDiskResolver {
+            fn read_to_string(&self, path: &Path) -> Result<String, std::io::Error> {
+                std::fs::read_to_string(self.cwd.join(path))
+            }
+            fn canonical_path(&self, path: &Path) -> Option<PathBuf> {
+                if path.as_os_str().is_empty() {
+                    return None;
+                }
+                if self.root_unresolvable && path == Path::new(".") {
+                    return None;
+                }
+                std::fs::canonicalize(self.cwd.join(path)).ok()
+            }
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let dir = std::env::temp_dir()
+                .join(format!("aether_host_fn_dot_root_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let src = dir.join("src");
+            std::fs::create_dir_all(src.join("host_functions")).unwrap();
+            let outside = dir.join("outside.ts");
+            std::fs::write(&outside, "export const x = 1;\n").unwrap();
+            std::fs::write(src.join("host_functions/ok.ts"), "export const ok = 2;\n").unwrap();
+            symlink(&outside, src.join("host_functions/escape.ts")).unwrap();
+            std::fs::write(
+                src.join("host_functions/web.ts"),
+                "import { ok } from './ok';\nexport default { 'a.ok': { run: () => ok } };\n",
+            )
+            .unwrap();
+
+            let resolver = RelDiskResolver { cwd: src.clone(), root_unresolvable: false };
+            for root in [Path::new("."), Path::new("./"), Path::new("")] {
+                let js = compile_web_host_functions_with_resolver(
+                    Path::new("./host_functions/web.ts"),
+                    root,
+                    &resolver,
+                )
+                .unwrap();
+                assert!(parses_as_script(&js), "{js}");
+            }
+
+            // Fail closed if src_root cannot be canonicalized while the entry can.
+            let unresolvable = RelDiskResolver { cwd: src.clone(), root_unresolvable: true };
+            let err = compile_web_host_functions_with_resolver(
+                Path::new("./host_functions/web.ts"),
+                Path::new("."),
+                &unresolvable,
+            )
+            .unwrap_err();
+            assert!(err.contains("AE1061"), "{err}");
+
+            // Escaping symlink must still be rejected with src_root = ".".
+            std::fs::write(
+                src.join("host_functions/web.ts"),
+                "import { x } from './escape';\nexport default { 'a.x': { run: () => x } };\n",
+            )
+            .unwrap();
+            for root in [Path::new("."), Path::new("./"), Path::new("")] {
+                let err = compile_web_host_functions_with_resolver(
+                    Path::new("./host_functions/web.ts"),
+                    root,
+                    &resolver,
+                )
+                .unwrap_err();
+                assert!(err.contains("AE1061"), "{root:?}: {err}");
+            }
+
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn handles_abstract_class_and_rejects_tla_dynamic_import_and_import_meta() {
+        use super::compile_web_host_functions_with_resolver;
+        use crate::resolver::MemoryFileResolver;
+        use std::collections::HashMap;
+        use std::path::{Path, PathBuf};
+
+        // Helper `export abstract class` is preserved and stripped cleanly.
+        let mut files = HashMap::new();
+        files.insert(
+            PathBuf::from("/app/src/host_functions/base.ts"),
+            "export abstract class Base { abstract n(): number; label(): string { return 'ok'; } }\n"
+                .to_string(),
+        );
+        files.insert(
+            PathBuf::from("/app/src/host_functions/web.ts"),
+            r#"
+import { Base } from './base';
+type ImportedType = import('./base').Base;
+class Impl extends Base { n() { return 3; } }
+export default {
+  'acme.async': { run: async () => await Promise.resolve((new Impl() as ImportedType).label()) },
+};
+"#
+            .to_string(),
+        );
+        let js = compile_web_host_functions_with_resolver(
+            Path::new("/app/src/host_functions/web.ts"),
+            Path::new("/app/src"),
+            &MemoryFileResolver::new(files),
+        )
+        .unwrap();
+        assert!(parses_as_script(&js), "{js}");
+        assert!(js.contains("class Base"), "{js}");
+        assert!(!js.contains("abstract"), "{js}");
+
+        let refused = [
+            ("export abstract class Base {}\nexport default {};", "only the default export"),
+            ("const v = await Promise.resolve(1);\nexport default {};", "top-level `await`"),
+            ("for await (const x of xs) {}\nexport default {};", "top-level `for await`"),
+            ("class C extends (await f()) {}\nexport default {};", "top-level `await`"),
+            ("export default { a: { run: () => import('./x') } };", "dynamic `import()`"),
+            ("export default { a: { run: async () => await import('https://x') } };", "dynamic `import()`"),
+            ("export default { a: { run: () => import.meta.url } };", "`import.meta`"),
+        ];
+        for (src, expected) in refused {
+            let mut m = HashMap::new();
+            m.insert(PathBuf::from("/app/src/host_functions/web.ts"), src.to_string());
+            let err = compile_web_host_functions_with_resolver(
+                Path::new("/app/src/host_functions/web.ts"),
+                Path::new("/app/src"),
+                &MemoryFileResolver::new(m),
+            )
+            .unwrap_err();
+            assert!(err.contains(expected), "{src:?} -> {err}");
+        }
+    }
+
+    #[test]
+    fn executes_bundled_host_functions_in_boa() {
+        use super::compile_web_host_functions_with_resolver;
+        use crate::resolver::MemoryFileResolver;
+        use boa_engine::{Context, Source};
+        use std::collections::HashMap;
+        use std::path::{Path, PathBuf};
+
+        let mut files = HashMap::new();
+        files.insert(
+            PathBuf::from("/app/src/lib/shared.mjs"),
+            r#"
+globalThis.__order.push('shared');
+globalThis.__sharedEvals = (globalThis.__sharedEvals || 0) + 1;
+export const secret = 42;
+export let count = 0;
+export function inc() { count += 1; return count; }
+export function double(n) { return n * 2; }
+export default { kind: 'shared-default' };
+"#
+            .to_string(),
+        );
+        files.insert(
+            PathBuf::from("/app/src/lib/a.ts"),
+            r#"
+import { double, inc, type Unused } from './shared.mjs';
+globalThis.__order.push('a');
+const local = 'A';
+export function fromA(x: number): string { return local + ':' + double(x) + ':' + inc(); }
+export { secret as sharedSecret } from './shared.mjs';
+"#
+            .to_string(),
+        );
+        files.insert(
+            PathBuf::from("/app/src/lib/b.js"),
+            r#"
+import def, * as ns from './shared.mjs';
+globalThis.__order.push('b');
+const local = 'B';
+export const tag = local + ':' + def.kind + ':' + ns.secret;
+export function readLiveCount() { return ns.count; }
+export default function formatB(v) { return tag + '=' + v; }
+"#
+            .to_string(),
+        );
+        files.insert(
+            PathBuf::from("/app/src/lib/star_only.ts"),
+            "export * from './shared.mjs';\n".to_string(),
+        );
+        files.insert(
+            PathBuf::from("/app/src/lib/barrel.ts"),
+            r#"
+export * from './shared.mjs';
+export * as aNs from './a';
+export const secret = 99;
+export abstract class Base {
+  abstract num(): number;
+  tag(): string { return 'ok:' + this.num(); }
+}
+export const { p, ...extra } = { p: 1, z: 9 };
+export const [r, ...rest] = [2, 3, 4];
+export const { q: [nested] } = { q: [5] };
+export function overloaded(x: string): string;
+export function overloaded(x: number): number;
+export function overloaded(x: string | number) { return typeof x + ':' + x; }
+export default {
+  'acme.barrel': { allowUntrusted: true, run: () => overloaded(secret) },
+};
+"#
+            .to_string(),
+        );
+        files.insert(
+            PathBuf::from("/app/src/lib/anon_fn.ts"),
+            "export default function (x: number) { return x + 10; }\n".to_string(),
+        );
+        files.insert(
+            PathBuf::from("/app/src/lib/anon_cls.ts"),
+            "export default class { v: number = 7; }\n".to_string(),
+        );
+        files.insert(
+            PathBuf::from("/app/src/host_functions/web/init.ts"),
+            "globalThis.__order.push('init');\n".to_string(),
+        );
+        files.insert(
+            PathBuf::from("/app/src/host_functions/web.ts"),
+            r#"
+import type { HostFunctions } from 'aether/host';
+import './web/init';
+const local = 'ENTRY';
+const host = 'user-host';
+const install = 'user-install';
+const __ae_m0 = 'user-ae-m0';
+
+function useHoisted() { return anonFn(new AnonCls().v); }
+
+import { fromA, sharedSecret, type Ignored } from '../lib/a';
+import formatB, { tag as bTag, readLiveCount } from '../lib/b';
+import * as starOnly from '../lib/star_only';
+import barrelDef, * as barrelNs from '../lib/barrel';
+import { secret as barrelSecret, Base, p, r, rest, extra, nested, aNs } from '../lib/barrel';
+import anonFn from '../lib/anon_fn';
+import AnonCls from '../lib/anon_cls';
+
+class Derived extends Base { num(): number { return 12; } }
+
+export default {
+  ...barrelDef,
+  'acme.info': {
+    run: () => ({
+      local, host, install, __ae_m0,
+      sharedEvals: (globalThis as Record<string, unknown>).__sharedEvals,
+      order: (globalThis as Record<string, unknown>).__order,
+      fromA: fromA(sharedSecret),
+      liveCountNs: readLiveCount(),
+      liveCountReexport: barrelNs.count,
+      formatB: formatB(bTag),
+      barrelSecret,
+      starOnlyHasDefault: 'default' in starOnly,
+      abstractTag: new Derived().tag(),
+      destruct: { p, r, rest, extra, nested },
+      aNsSecret: aNs.sharedSecret,
+      hoisted: useHoisted(),
+    }),
+  },
+} satisfies HostFunctions;
+"#
+            .to_string(),
+        );
+
+        let js = compile_web_host_functions_with_resolver(
+            Path::new("/app/src/host_functions/web.ts"),
+            Path::new("/app/src"),
+            &MemoryFileResolver::new(files),
+        )
+        .unwrap();
+
+        let mut ctx = Context::default();
+        let harness = r#"
+            globalThis.__order = [];
+            globalThis.__reg = {};
+            globalThis.window = {
+              AetherPlugins: {
+                actions: {
+                  host: {
+                    register(id, fn, opts) { globalThis.__reg[id] = { fn, opts }; },
+                  },
+                },
+              },
+            };
+        "#;
+        ctx.eval(Source::from_bytes(harness.as_bytes())).unwrap();
+        ctx.eval(Source::from_bytes(js.as_bytes())).expect("bundled JS failed to execute");
+        let probe = r#"
+            JSON.stringify({
+              ids: Object.keys(globalThis.__reg).sort(),
+              barrelUntrusted: globalThis.__reg['acme.barrel'].opts.allowUntrusted,
+              infoUntrusted: globalThis.__reg['acme.info'].opts.allowUntrusted,
+              barrelOut: globalThis.__reg['acme.barrel'].fn(),
+              info: globalThis.__reg['acme.info'].fn(),
+            })
+        "#;
+        let out = ctx.eval(Source::from_bytes(probe.as_bytes())).unwrap();
+        let text = out.as_string().unwrap().to_std_string().unwrap();
+        let actual: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let expected = serde_json::json!({
+            "ids": ["acme.barrel", "acme.info"],
+            "barrelUntrusted": true,
+            "infoUntrusted": false,
+            "barrelOut": "number:99",
+            "info": {
+                "local": "ENTRY",
+                "host": "user-host",
+                "install": "user-install",
+                "__ae_m0": "user-ae-m0",
+                "sharedEvals": 1,
+                "order": ["init", "shared", "a", "b"],
+                "fromA": "A:84:1",
+                "liveCountNs": 1,
+                "liveCountReexport": 1,
+                "formatB": "B:shared-default:42=B:shared-default:42",
+                "barrelSecret": 99,
+                "starOnlyHasDefault": false,
+                "abstractTag": "ok:12",
+                "destruct": { "p": 1, "r": 2, "rest": [3, 4], "extra": { "z": 9 }, "nested": 5 },
+                "aNsSecret": 42,
+                "hoisted": 17,
+            },
+        });
+        assert_eq!(actual, expected);
     }
 }

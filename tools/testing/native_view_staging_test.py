@@ -878,6 +878,62 @@ class NativeViewStagingTest(unittest.TestCase):
     with self.assertRaisesRegex(ValueError, "escapes"):
       scaffolder.stage_host_functions(self.app, android, "android")
 
+    # Validation happens before wiping existing staged host_dir.
+    os.unlink(host)
+    a_host = os.path.join(
+        android, "app", "src", "main", "java", "com", "google", "aetherux", "app", "host"
+    )
+    sentinel = os.path.join(a_host, "Existing.kt")
+    _write(sentinel, "// keep me\n")
+    _write(os.path.join(host, "android.kt"), "// entry\n")
+    _write(os.path.join(host, "android", "AppHostFunctions.kt"), "// dup\n")
+    with self.assertRaisesRegex(ValueError, "collision"):
+      scaffolder.stage_host_functions(self.app, android, "android")
+    self.assertTrue(os.path.isfile(sentinel))
+
+    # Cyclic directory symlink is rejected.
+    shutil.rmtree(host)
+    os.makedirs(os.path.join(host, "android"), exist_ok=True)
+    os.symlink(os.path.join(host, "android"), os.path.join(host, "android", "loop"))
+    with self.assertRaisesRegex(ValueError, "cyclic"):
+      scaffolder.stage_host_functions(self.app, android, "android")
+
+    # Broken macos.swift symlink rejects instead of falling back to ios.swift.
+    shutil.rmtree(host)
+    macos = os.path.join(self.tmp, "macos")
+    _write(os.path.join(host, "ios.swift"), "// ios fallback\n")
+    os.symlink(os.path.join(host, "missing.swift"), os.path.join(host, "macos.swift"))
+    with self.assertRaisesRegex(ValueError, "broken or non-file symlink"):
+      scaffolder.stage_host_functions(self.app, macos, "macos")
+
+    # Duplicate Swift basenames across nested iOS subdirs are rejected.
+    shutil.rmtree(host)
+    _write(os.path.join(host, "ios", "SubA", "Helper.swift"), "// a\n")
+    _write(os.path.join(host, "ios", "SubB", "helper.swift"), "// b\n")
+    with self.assertRaisesRegex(ValueError, "duplicate basename"):
+      scaffolder.stage_host_functions(self.app, ios, "ios")
+
+    # Nested AppHostFunctions.swift colliding with ios.swift is rejected.
+    shutil.rmtree(host)
+    _write(os.path.join(host, "ios.swift"), "// entry\n")
+    _write(os.path.join(host, "ios", "Sub", "AppHostFunctions.swift"), "// dup\n")
+    with self.assertRaisesRegex(ValueError, "duplicate basename"):
+      scaffolder.stage_host_functions(self.app, ios, "ios")
+
+    # Reserved Apple harness filename is rejected.
+    shutil.rmtree(host)
+    _write(os.path.join(host, "ios", "Sub", "ContentView.swift"), "// reserved\n")
+    with self.assertRaisesRegex(ValueError, "reserved Apple harness filename"):
+      scaffolder.stage_host_functions(self.app, ios, "ios")
+
+    # Android still allows matching basenames in distinct subdirectories.
+    shutil.rmtree(host)
+    _write(os.path.join(host, "android", "a", "Helper.kt"), "package x.a\n")
+    _write(os.path.join(host, "android", "b", "Helper.kt"), "package x.b\n")
+    self.quietly(scaffolder.stage_host_functions, self.app, android, "android")
+    self.assertTrue(os.path.isfile(os.path.join(a_host, "a", "Helper.kt")))
+    self.assertTrue(os.path.isfile(os.path.join(a_host, "b", "Helper.kt")))
+
   def test_network_config_carries_client_version(self):
     android = os.path.join(self.tmp, "android")
     scaffolder.stage_network_config(self.app, self.tmp, android, self.config)

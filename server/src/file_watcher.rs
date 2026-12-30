@@ -24,7 +24,7 @@ use notify::{RecursiveMode, Watcher};
 
 #[cfg(all(feature = "bazel", target_os = "macos"))]
 mod notify {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::{mpsc, Arc, Mutex};
@@ -43,6 +43,7 @@ mod notify {
     pub enum EventKind {
         Create,
         Modify(event::ModifyKind),
+        Remove,
     }
 
     impl EventKind {
@@ -51,6 +52,9 @@ mod notify {
         }
         pub fn is_create(&self) -> bool {
             matches!(self, EventKind::Create)
+        }
+        pub fn is_remove(&self) -> bool {
+            matches!(self, EventKind::Remove)
         }
     }
 
@@ -134,6 +138,12 @@ mod notify {
                 for (root, mode) in &snapshot_roots {
                     walk_dir(root, matches!(mode, RecursiveMode::Recursive), &mut files);
                 }
+                let current: HashSet<PathBuf> = files.iter().map(|(p, _)| p.clone()).collect();
+                let removed: Vec<PathBuf> =
+                    known.keys().filter(|k| !current.contains(*k)).cloned().collect();
+                for r in &removed {
+                    known.remove(r);
+                }
                 let mut changed = Vec::new();
                 for (path, mtime) in files {
                     match known.insert(path.clone(), mtime) {
@@ -148,7 +158,14 @@ mod notify {
                         _ => {}
                     }
                 }
+                let was_initialized = initialized;
                 initialized = true;
+                if was_initialized && !removed.is_empty() {
+                    let ev = Event { kind: EventKind::Remove, paths: removed };
+                    if tx.send(Ok(ev)).is_err() {
+                        break;
+                    }
+                }
                 if !changed.is_empty() {
                     let ev =
                         Event { kind: EventKind::Modify(event::ModifyKind::Data), paths: changed };
@@ -182,6 +199,21 @@ pub fn async_recompress_asset_on_disk(path: std::path::PathBuf) {
         state.order.push_back(path);
         queue.ready.notify_one();
     }
+}
+
+fn is_dist_scripts_path(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    s.contains("_aether/scripts") || s.contains("_aether\\scripts")
+}
+
+fn is_host_functions_script_filename(fname: &str) -> bool {
+    fname.starts_with("host_functions.") && fname.ends_with(".js")
+}
+
+fn is_host_functions_script_path(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    (s.contains("_aether/scripts/") || s.contains("_aether\\scripts\\"))
+        && s.rsplit(['/', '\\']).next().is_some_and(is_host_functions_script_filename)
 }
 
 fn is_recompressible_asset(path: &Path) -> bool {
@@ -585,7 +617,7 @@ pub fn spawn_file_watcher(
                         let mut is_dist_aether_event = false;
                         for p in &event.paths {
                             let s = p.to_string_lossy();
-                            if s.contains("_aether/scripts") || s.contains("_aether\\scripts") {
+                            if is_dist_scripts_path(p) {
                                 is_dist_aether_event = true;
                                 if p.is_file() {
                                     async_recompress_asset_on_disk(p.clone());
@@ -603,9 +635,12 @@ pub fn spawn_file_watcher(
                                 let is_runtime = (fname.starts_with("aether.")
                                     && fname.ends_with(".js"))
                                     || fname == aether_runtime_plan::build::RUNTIME_MANIFEST;
-                                if is_runtime {
-                                    // A rebuilt runtime: its code and its head (chunk hashes).
+                                let is_host_fn = is_host_functions_script_filename(&fname);
+                                if is_runtime || is_host_fn {
+                                    // A rebuilt runtime or host functions script updates head hashes.
                                     crate::jit::web::reload_web_head_config_cache();
+                                }
+                                if is_runtime {
                                     if let Ok(mut guard) = runtime_cache.write() {
                                         if guard.is_some() {
                                             *guard = None;
@@ -855,15 +890,6 @@ pub fn spawn_file_watcher(
                             {
                                 crate::jit::engine::reload_offline_bundle_cache();
                             }
-                            if p.starts_with(&dist_scripts_dir)
-                                && p.file_name()
-                                    .and_then(|n| n.to_str())
-                                    .is_some_and(|n| {
-                                        n.starts_with("host_functions.") && n.ends_with(".js")
-                                    })
-                            {
-                                crate::jit::web::reload_web_head_config_cache();
-                            }
                             if p_str.contains("native_views") {
                                 crate::jit::native_views::reload_native_views_cache();
                             }
@@ -974,6 +1000,17 @@ pub fn spawn_file_watcher(
                                     "timestamp": now_ms as i64
                                 });
                                 let _ = tx_chan.send(payload.to_string());
+                            }
+                        }
+                    } else if event.kind.is_remove() {
+                        for p in &event.paths {
+                            if is_host_functions_script_path(p) {
+                                crate::static_cache::invalidate_static_file(p);
+                                if let Ok(mut fc) = file_cache.write() {
+                                    fc.remove(p);
+                                }
+                                file_content_hashes.remove(p);
+                                crate::jit::web::reload_web_head_config_cache();
                             }
                         }
                     }
@@ -1123,5 +1160,22 @@ mod tests {
         assert!(!dist.join("host_functions").exists());
         assert!(dist.join("assets/public.js").is_file());
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn recognizes_dist_host_functions_script_paths() {
+        assert!(is_host_functions_script_path(Path::new(
+            "/app/dist/_aether/scripts/host_functions.abc123.js"
+        )));
+        assert!(is_host_functions_script_path(Path::new(
+            "dist\\_aether\\scripts\\host_functions.deadbeef.js"
+        )));
+        assert!(!is_host_functions_script_path(Path::new(
+            "/app/dist/_aether/scripts/host_functions.abc123.js.gz"
+        )));
+        assert!(!is_host_functions_script_path(Path::new("/app/dist/host_functions.abc123.js")));
+        assert!(!is_host_functions_script_path(Path::new(
+            "/app/dist/_aether/scripts/aether.abc123.js"
+        )));
     }
 }

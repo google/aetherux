@@ -140,13 +140,19 @@ script at `/_aether/scripts/host_functions.<hash>.js`.
     diamond dependencies evaluate once. Bare npm specifiers (other than
     `import type`, such as `import type { HostFunctions } from "aether/host"`),
     imports escaping `src/` lexically or via symlink (`AE1061`), circular
-    imports, and runtime TypeScript/JSX syntax (`enum`, non-ambient
-    `namespace`, parameter properties, decorators, JSX) are rejected. Named and
-    default imports are snapshot-bound at module evaluation time, while
-    namespace imports and re-exports read through live getters. Editing
-    `web.ts`, `web/`, or any imported helper requires running `aether build` to
-    emit the updated hashed script; `aether dev` picks up the new hashed URL
-    once rebuilt.
+    imports, top-level `await` / `for await`, dynamic `import()`, `import.meta`,
+    and runtime TypeScript/JSX syntax (`enum`, non-ambient `namespace`,
+    parameter properties, decorators, JSX) are rejected. Use the `type` modifier
+    for type-only imports and re-exports (`import type`, `import { type Foo }`,
+    `export type { ... }`, matching `verbatimModuleSyntax`). Named and default
+    imports are snapshot-bound at module evaluation time, while namespace
+    imports and re-exports read through live getters. Note that unlike `.ts`
+    files (and unlike `src/host_functions/`, which is never copied as a public
+    asset), `.mjs` modules placed under `src/lib/` are also copied verbatim into
+    `dist/lib/` as static assets. Editing `web.ts`, `web/`, or any imported
+    helper requires running `aether build` to emit the updated hashed script;
+    `aether dev` picks up the new hashed URL (and drops removed scripts) once
+    rebuilt.
 *   **Android**: Provide `src/host_functions/android.kt` alone,
     `src/host_functions/android/**/*.kt` alone (defining
     `AppHostFunctions.registerAll`), or both together for incremental
@@ -155,7 +161,11 @@ script at `/_aether/scripts/host_functions.<hash>.js`.
 *   **iOS & macOS**: Provide `ios.swift` alone, `ios/**/*.swift` alone, or both
     together, staged into `Sources/Host/`. On macOS, `macos.swift` and/or
     `macos/**/*.swift` are used when present; if neither provides any `.swift`
-    files, staging falls back to `ios.swift` / `ios/`.
+    files, staging falls back to `ios.swift` / `ios/`. Every staged `.swift`
+    file must have a case-insensitively unique basename across all
+    subdirectories (for Xcode Debug builds) and must not reuse reserved harness
+    names (`AetherApp.swift`, `ContentView.swift`, `NativeViewsRegistry.swift`,
+    `AetherGeneratedAppIntents.swift`, `MediaCast.swift`).
 *   **Flutter**: Provide `flutter.dart` alone, `flutter/**/*.dart` alone (which
     must include `flutter/app_host_functions.dart` because the harness imports
     `host/app_host_functions.dart`), or both together, staged into `lib/host/`

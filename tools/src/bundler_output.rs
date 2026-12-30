@@ -740,8 +740,45 @@ pub(super) fn write_web_host_functions(
     dist_path: &Path,
 ) -> Result<Option<String>, Box<dyn std::error::Error>> {
     let host_dir = src_root_dir.join(HOST_FUNCTIONS_DIR);
+    if host_dir.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+        let src_probe =
+            if src_root_dir.as_os_str().is_empty() { Path::new(".") } else { src_root_dir };
+        match (fs::canonicalize(src_probe).ok(), fs::canonicalize(&host_dir).ok()) {
+            (Some(rs), Some(rh)) if !rh.starts_with(&rs) => {
+                return Err(format!(
+                    "❌ {}: AE1061: host_functions directory escapes `src/` via symlink",
+                    host_dir.display()
+                )
+                .into());
+            }
+            (None, Some(_)) => {
+                return Err(format!(
+                    "❌ {}: AE1061: cannot verify host_functions symlink confinement",
+                    host_dir.display()
+                )
+                .into());
+            }
+            (_, None) => {
+                return Err(format!(
+                    "❌ {}: host_functions directory is a broken symlink",
+                    host_dir.display()
+                )
+                .into());
+            }
+            _ => {}
+        }
+    }
     let web_file = host_dir.join("web.ts");
     let web_index = host_dir.join("web").join("index.ts");
+    for candidate in [&web_file, &web_index] {
+        if candidate.is_dir() {
+            return Err(format!(
+                "❌ {}: expected a file, found a directory",
+                candidate.display()
+            )
+            .into());
+        }
+    }
     let has_entry = |p: &Path| {
         p.is_file() || p.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink())
     };

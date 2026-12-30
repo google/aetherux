@@ -506,12 +506,28 @@ class StageFlutterTest(unittest.TestCase):
     with open(os.path.join(staged, "app_host_functions.dart"), encoding="utf-8") as f:
       self.assertEqual(f.read(), stage_flutter.dart_default_host_functions())
 
-    # 6. Symlink escape is rejected.
+    # 6. Symlink escape is rejected without wiping previously staged files.
+    sentinel = os.path.join(staged, "keep.dart")
+    _write(sentinel, "// keep\n")
     outside = os.path.join(self.app, "src", "secret.dart")
     _write(outside, "// secret\n")
     os.symlink(outside, os.path.join(host, "flutter", "escape.dart"))
     with self.assertRaisesRegex(ValueError, "escapes"):
       stage_flutter.stage_flutter_host_functions(self.app, dest)
+    self.assertTrue(os.path.isfile(sentinel))
+
+    # 7. Cyclic directory symlink is rejected.
+    os.unlink(os.path.join(host, "flutter", "escape.dart"))
+    os.symlink(os.path.join(host, "flutter"), os.path.join(host, "flutter", "loop"))
+    with self.assertRaisesRegex(ValueError, "cyclic"):
+      stage_flutter.stage_flutter_host_functions(self.app, dest)
+
+    # 8. Read-only staged directory/file is cleanly replaced on re-stage.
+    os.unlink(os.path.join(host, "flutter", "loop"))
+    os.chmod(sentinel, 0o444)
+    os.chmod(staged, 0o555)
+    self._quiet(stage_flutter.stage_flutter_host_functions, self.app, dest)
+    self.assertFalse(os.path.exists(sentinel))
 
 
 if __name__ == "__main__":

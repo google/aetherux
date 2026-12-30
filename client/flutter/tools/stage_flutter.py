@@ -26,6 +26,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 from typing import Any
 
@@ -410,6 +411,27 @@ def ensure_ios_camera_usage(plist_path: str) -> bool:
   return True
 
 
+def _make_tree_writable(root_dir: str) -> None:
+  """Recursively grants user-write permission under `root_dir` before removal."""
+  if not os.path.isdir(root_dir):
+    return
+  for root, dirs, files in os.walk(root_dir):
+    for name in (*dirs, *files):
+      path = os.path.join(root, name)
+      try:
+        mode = stat.S_IMODE(os.lstat(path).st_mode)
+        if not (mode & stat.S_IWUSR):
+          os.chmod(path, mode | stat.S_IWUSR)
+      except OSError:
+        pass
+  try:
+    mode = stat.S_IMODE(os.lstat(root_dir).st_mode)
+    if not (mode & stat.S_IWUSR):
+      os.chmod(root_dir, mode | stat.S_IWUSR)
+  except OSError:
+    pass
+
+
 def _ensure_within_host_root(path: str, real_root: str, root_label: str) -> str:
   """Ensures `path` resolves inside `real_root` and returns its real path."""
   real_path = os.path.realpath(path)
@@ -446,15 +468,20 @@ def stage_flutter_host_functions(abs_app_dir: str, dest_flutter: str) -> None:
   if os.path.islink(src) or os.path.exists(src):
     _ensure_within_host_root(src, real_host_root, "src/host_functions/")
     if os.path.islink(src) and not os.path.isfile(src):
-      raise ValueError(f"Host functions entry {src!r} is a broken symlink")
+      raise ValueError(
+          f"Host functions entry {src!r} is a broken or non-file symlink"
+      )
     if os.path.isfile(src):
       single_path = src
 
   companion_dir = os.path.join(host_src_root, "flutter")
   dir_files: list[tuple[str, str]] = []
-  seen_lower: dict[str, str] = {}
+  seen_lower: dict[str, tuple[str, str]] = {}
   if single_path is not None:
-    seen_lower[dest_entry_name.lower()] = "src/host_functions/flutter.dart"
+    seen_lower[dest_entry_name.lower()] = (
+        "src/host_functions/flutter.dart",
+        dest_entry_name,
+    )
 
   if os.path.islink(companion_dir) or os.path.exists(companion_dir):
     real_companion = _ensure_within_host_root(
@@ -491,19 +518,23 @@ def stage_flutter_host_functions(abs_app_dir: str, dest_flutter: str) -> None:
           )
           if not os.path.isfile(f_path):
             raise ValueError(
-                f"Host functions file {f_path!r} is a broken symlink or not a"
-                " regular file"
+                f"Host functions file {f_path!r} is a broken or non-file"
+                " symlink"
+                if os.path.islink(f_path)
+                else f"Host functions file {f_path!r} is not a regular file"
             )
           rel = os.path.relpath(f_path, companion_dir)
           rel_posix = rel.replace(os.sep, "/")
           key = rel_posix.lower()
           src_label = f"src/host_functions/flutter/{rel_posix}"
           if key in seen_lower:
+            prev_label, prev_dest = seen_lower[key]
             raise ValueError(
-                f"Host functions filename collision between {seen_lower[key]!r}"
-                f" and {src_label!r} (both map to {rel_posix!r})"
+                f"Host functions filename collision between {prev_label!r}"
+                f" (maps to {prev_dest!r}) and {src_label!r}"
+                f" (maps to {rel_posix!r})"
             )
-          seen_lower[key] = src_label
+          seen_lower[key] = (src_label, rel_posix)
           dir_files.append((f_path, rel))
 
   if single_path is None and dir_files:
@@ -522,6 +553,7 @@ def stage_flutter_host_functions(abs_app_dir: str, dest_flutter: str) -> None:
   if os.path.islink(host_dir):
     os.unlink(host_dir)
   elif os.path.exists(host_dir):
+    _make_tree_writable(host_dir)
     shutil.rmtree(host_dir)
   os.makedirs(host_dir, exist_ok=True)
 

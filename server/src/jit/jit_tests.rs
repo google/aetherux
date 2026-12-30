@@ -492,3 +492,27 @@ fn test_sync_headless_style_context_seeds_stylesheet_and_tokens_for_audit() {
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn test_scan_dir_preloads_mjs_and_strips_route_stem() {
+    assert_eq!(super::screen_cache::route_stem_for_source("lib/math.mjs"), "lib/math");
+    let temp_dir = std::env::temp_dir().join(format!(
+        "aether_scan_mjs_test_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    let src = temp_dir.join("src");
+    std::fs::create_dir_all(src.join("lib")).unwrap();
+    let route = src.join("index.tsx");
+    let mjs = src.join("lib/math.mjs");
+    std::fs::write(&route, "export default () => null;\n").unwrap();
+    std::fs::write(&mjs, "export const x = 1;\n").unwrap();
+
+    let mut index = std::collections::HashMap::new();
+    let mut files_map = std::collections::HashMap::new();
+    super::screen_cache::scan_dir_recursive(&src, &src, &mut index, &mut files_map);
+    assert!(files_map.contains_key(&mjs), "expected {} in preloaded files", mjs.display());
+    assert!(index.contains_key("index"));
+    assert!(!index.contains_key("lib/math"));
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}

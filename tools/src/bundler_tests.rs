@@ -975,7 +975,26 @@ fn web_host_functions_are_compiled_hashed_and_replaced() {
         fs::write(&web_index, "import {leaked} from './link';\nexport default {leaked};").unwrap();
         let err = write_web_host_functions(&src, &dist).unwrap_err().to_string();
         assert!(err.contains("AE1061"), "{err}");
+
+        // An empty `src/host_functions` symlink escaping `src/` is rejected.
+        let empty_outside = root.join("empty_outside");
+        fs::create_dir_all(&empty_outside).unwrap();
+        fs::remove_dir_all(src.join(HOST_FUNCTIONS_DIR)).unwrap();
+        std::os::unix::fs::symlink(&empty_outside, src.join(HOST_FUNCTIONS_DIR)).unwrap();
+        let err = write_web_host_functions(&src, &dist).unwrap_err().to_string();
+        assert!(err.contains("AE1061"), "{err}");
     }
+
+    // `web.ts` or `web/index.ts` as a directory produces a clear error.
+    let _ = fs::remove_dir_all(src.join(HOST_FUNCTIONS_DIR));
+    let _ = fs::remove_file(src.join(HOST_FUNCTIONS_DIR));
+    fs::create_dir_all(src.join(HOST_FUNCTIONS_DIR).join("web.ts")).unwrap();
+    let err = write_web_host_functions(&src, &dist).unwrap_err().to_string();
+    assert!(err.contains("expected a file, found a directory"), "{err}");
+    fs::remove_dir_all(src.join(HOST_FUNCTIONS_DIR).join("web.ts")).unwrap();
+    fs::create_dir_all(src.join(HOST_FUNCTIONS_DIR).join("web").join("index.ts")).unwrap();
+    let err = write_web_host_functions(&src, &dist).unwrap_err().to_string();
+    assert!(err.contains("expected a file, found a directory"), "{err}");
 
     let _ = fs::remove_dir_all(&root);
 }

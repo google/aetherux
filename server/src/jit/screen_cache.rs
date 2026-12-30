@@ -222,6 +222,93 @@ pub fn resolve_target_route_file(
     (target_file_path, resolved_extension, disk_io_ms)
 }
 
+pub(crate) fn scan_dir_recursive(
+    dir: &Path,
+    src_root: &Path,
+    index: &mut HashMap<String, RouteFileMatch>,
+    files_map: &mut HashMap<PathBuf, crate::state::FileCacheEntry>,
+) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                let dir_name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                if !dir_name.starts_with('.') && dir_name != "node_modules" && dir_name != "dist" {
+                    scan_dir_recursive(&p, src_root, index, files_map);
+                }
+            } else if p.is_file() {
+                let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+                let resolved_ext = match ext {
+                    _ if super::a2ui::is_a2ui_path(&p) => super::a2ui::A2UI_EXTENSION_TAG,
+                    _ if super::aot_route::is_aot_route_path(&p) => super::aot_route::AOT_ROUTE_TAG,
+                    "tsx" | "jsx" => "tsx",
+                    "kt" | "kts" => "kt",
+                    "swift" => "swift",
+                    "dart" => "dart",
+                    "md" => "md",
+                    _ => {
+                        if ext == "ts"
+                            || ext == "js"
+                            || ext == "mjs"
+                            || ext == "json"
+                            || ext == "css"
+                            || ext == "html"
+                        {
+                            if let Ok(content) = std::fs::read_to_string(&p) {
+                                let mtime = p
+                                    .metadata()
+                                    .and_then(|m| m.modified())
+                                    .unwrap_or(std::time::SystemTime::now());
+                                files_map.insert(
+                                    p.clone(),
+                                    crate::state::FileCacheEntry { content, modified: mtime },
+                                );
+                            }
+                        }
+                        continue;
+                    }
+                };
+                if let Ok(content) = std::fs::read_to_string(&p) {
+                    let mtime = p
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .unwrap_or(std::time::SystemTime::now());
+                    files_map.insert(
+                        p.clone(),
+                        crate::state::FileCacheEntry { content, modified: mtime },
+                    );
+                }
+                if let Ok(rel) = p.strip_prefix(src_root) {
+                    let rel_str = rel.to_string_lossy().replace('\\', "/");
+                    let mut stem = super::aot_route::strip_aot_route_extension(
+                        aether_a2ui_compiler::strip_a2ui_extension(&rel_str),
+                    )
+                    .to_string();
+                    for e in &[".tsx", ".jsx", ".kt", ".kts", ".swift", ".dart", ".md"] {
+                        if let Some(stripped) = stem.strip_suffix(e) {
+                            stem = stripped.to_string();
+                        }
+                    }
+                    let clean_stem = stem.trim_start_matches('/');
+                    let match_entry = RouteFileMatch {
+                        target_file_path: p.clone(),
+                        resolved_extension: resolved_ext,
+                    };
+                    index.insert(clean_stem.to_string(), match_entry.clone());
+                    index.insert(format!("/{}", clean_stem), match_entry.clone());
+                    if clean_stem == "index" {
+                        index.insert("".to_string(), match_entry.clone());
+                        index.insert("/".to_string(), match_entry.clone());
+                    } else if let Some(dir_stem) = clean_stem.strip_suffix("/index") {
+                        index.insert(dir_stem.to_string(), match_entry.clone());
+                        index.insert(format!("/{}", dir_stem), match_entry.clone());
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn scan_and_index_src_routes(state: &ServerState) {
     let src_root = state.project_root.join(&state.config.routing.src_dir);
     if !src_root.exists() {
@@ -229,97 +316,6 @@ pub fn scan_and_index_src_routes(state: &ServerState) {
     }
     let mut index = HashMap::new();
     let mut files_map = HashMap::new();
-
-    fn scan_dir_recursive(
-        dir: &Path,
-        src_root: &Path,
-        index: &mut HashMap<String, RouteFileMatch>,
-        files_map: &mut HashMap<PathBuf, crate::state::FileCacheEntry>,
-    ) {
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if p.is_dir() {
-                    let dir_name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                    if !dir_name.starts_with('.')
-                        && dir_name != "node_modules"
-                        && dir_name != "dist"
-                    {
-                        scan_dir_recursive(&p, src_root, index, files_map);
-                    }
-                } else if p.is_file() {
-                    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
-                    let resolved_ext = match ext {
-                        _ if super::a2ui::is_a2ui_path(&p) => super::a2ui::A2UI_EXTENSION_TAG,
-                        _ if super::aot_route::is_aot_route_path(&p) => {
-                            super::aot_route::AOT_ROUTE_TAG
-                        }
-                        "tsx" | "jsx" => "tsx",
-                        "kt" | "kts" => "kt",
-                        "swift" => "swift",
-                        "dart" => "dart",
-                        "md" => "md",
-                        _ => {
-                            if ext == "ts"
-                                || ext == "js"
-                                || ext == "json"
-                                || ext == "css"
-                                || ext == "html"
-                            {
-                                if let Ok(content) = std::fs::read_to_string(&p) {
-                                    let mtime = p
-                                        .metadata()
-                                        .and_then(|m| m.modified())
-                                        .unwrap_or(std::time::SystemTime::now());
-                                    files_map.insert(
-                                        p.clone(),
-                                        crate::state::FileCacheEntry { content, modified: mtime },
-                                    );
-                                }
-                            }
-                            continue;
-                        }
-                    };
-                    if let Ok(content) = std::fs::read_to_string(&p) {
-                        let mtime = p
-                            .metadata()
-                            .and_then(|m| m.modified())
-                            .unwrap_or(std::time::SystemTime::now());
-                        files_map.insert(
-                            p.clone(),
-                            crate::state::FileCacheEntry { content, modified: mtime },
-                        );
-                    }
-                    if let Ok(rel) = p.strip_prefix(src_root) {
-                        let rel_str = rel.to_string_lossy().replace('\\', "/");
-                        let mut stem = super::aot_route::strip_aot_route_extension(
-                            aether_a2ui_compiler::strip_a2ui_extension(&rel_str),
-                        )
-                        .to_string();
-                        for e in &[".tsx", ".jsx", ".kt", ".kts", ".swift", ".dart", ".md"] {
-                            if let Some(stripped) = stem.strip_suffix(e) {
-                                stem = stripped.to_string();
-                            }
-                        }
-                        let clean_stem = stem.trim_start_matches('/');
-                        let match_entry = RouteFileMatch {
-                            target_file_path: p.clone(),
-                            resolved_extension: resolved_ext,
-                        };
-                        index.insert(clean_stem.to_string(), match_entry.clone());
-                        index.insert(format!("/{}", clean_stem), match_entry.clone());
-                        if clean_stem == "index" {
-                            index.insert("".to_string(), match_entry.clone());
-                            index.insert("/".to_string(), match_entry.clone());
-                        } else if let Some(dir_stem) = clean_stem.strip_suffix("/index") {
-                            index.insert(dir_stem.to_string(), match_entry.clone());
-                            index.insert(format!("/{}", dir_stem), match_entry.clone());
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     scan_dir_recursive(&src_root, &src_root, &mut index, &mut files_map);
 
@@ -702,8 +698,8 @@ pub(crate) fn route_stem_for_source(rel_src: &str) -> String {
     )
     .to_string();
     for ext in &[
-        ".tsx", ".ts", ".jsx", ".js", ".kt", ".kts", ".swift", ".dart", ".pb", ".json", ".html",
-        ".md",
+        ".tsx", ".ts", ".jsx", ".js", ".mjs", ".kt", ".kts", ".swift", ".dart", ".pb", ".json",
+        ".html", ".md",
     ] {
         if let Some(stripped) = stem.strip_suffix(ext) {
             stem = stripped.to_string();

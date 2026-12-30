@@ -701,6 +701,17 @@ _HOST_FUNCTIONS = {
 }
 
 
+# Swift basenames owned by the iOS/macOS harness and staged generator targets under `Sources/`.
+# Xcode Debug builds reject duplicate `.swift` basenames in the same target even across subdirs.
+_RESERVED_APPLE_SWIFT_BASENAMES = frozenset({
+    "aetherapp.swift",
+    "contentview.swift",
+    "nativeviewsregistry.swift",
+    "aethergeneratedappintents.swift",
+    "mediacast.swift",
+})
+
+
 def _ensure_within_host_root(path: str, real_root: str, root_label: str) -> str:
   """Ensures `path` resolves inside `real_root` and returns its real path."""
   real_path = os.path.realpath(path)
@@ -723,6 +734,7 @@ def _collect_host_function_sources(
     src_dir_name: str,
     ext: str,
     dest_entry_name: str,
+    unique_basenames: bool = False,
 ) -> tuple[str | None, list[tuple[str, str]]]:
   """Collects and validates single-file and companion-directory host sources."""
   single = os.path.join(host_src_root, src_name)
@@ -730,15 +742,21 @@ def _collect_host_function_sources(
   if os.path.islink(single) or os.path.exists(single):
     _ensure_within_host_root(single, real_host_root, "src/host_functions/")
     if os.path.islink(single) and not os.path.isfile(single):
-      raise ValueError(f"Host functions entry {single!r} is a broken symlink")
+      raise ValueError(
+          f"Host functions entry {single!r} is a broken or non-file symlink"
+      )
     if os.path.isfile(single):
       single_path = single
 
   companion_dir = os.path.join(host_src_root, src_dir_name)
   dir_files: list[tuple[str, str]] = []
-  seen_lower: dict[str, str] = {}
+  seen_lower: dict[str, tuple[str, str]] = {}
+  seen_basenames: dict[str, str] = {}
   if single_path is not None:
-    seen_lower[dest_entry_name.lower()] = f"src/host_functions/{src_name}"
+    single_label = f"src/host_functions/{src_name}"
+    seen_lower[dest_entry_name.lower()] = (single_label, dest_entry_name)
+    if unique_basenames:
+      seen_basenames[dest_entry_name.lower()] = single_label
 
   if os.path.islink(companion_dir) or os.path.exists(companion_dir):
     real_companion = _ensure_within_host_root(
@@ -775,19 +793,38 @@ def _collect_host_function_sources(
           )
           if not os.path.isfile(f_path):
             raise ValueError(
-                f"Host functions file {f_path!r} is a broken symlink or not a"
-                " regular file"
+                f"Host functions file {f_path!r} is a broken or non-file"
+                " symlink"
+                if os.path.islink(f_path)
+                else f"Host functions file {f_path!r} is not a regular file"
             )
           rel = os.path.relpath(f_path, companion_dir)
           rel_posix = rel.replace(os.sep, "/")
           key = rel_posix.lower()
           src_label = f"src/host_functions/{src_dir_name}/{rel_posix}"
           if key in seen_lower:
+            prev_label, prev_dest = seen_lower[key]
             raise ValueError(
-                f"Host functions filename collision between {seen_lower[key]!r}"
-                f" and {src_label!r} (both map to {rel_posix!r})"
+                f"Host functions filename collision between {prev_label!r}"
+                f" (maps to {prev_dest!r}) and {src_label!r}"
+                f" (maps to {rel_posix!r})"
             )
-          seen_lower[key] = src_label
+          if unique_basenames:
+            base_lower = fname.lower()
+            if base_lower in _RESERVED_APPLE_SWIFT_BASENAMES:
+              raise ValueError(
+                  f"Host functions file {src_label!r} collides with reserved"
+                  f" Apple harness filename {fname!r}; rename the file"
+              )
+            if base_lower in seen_basenames:
+              raise ValueError(
+                  "Host functions Swift filename collision between"
+                  f" {seen_basenames[base_lower]!r} and {src_label!r}"
+                  f" (duplicate basename {fname!r}; Xcode requires unique"
+                  " .swift filenames across subdirectories)"
+              )
+            seen_basenames[base_lower] = src_label
+          seen_lower[key] = (src_label, rel_posix)
           dir_files.append((f_path, rel))
 
   return single_path, dir_files
@@ -811,6 +848,7 @@ def stage_host_functions(abs_app_dir: str, dest: str, platform: str):
   else:
     real_host_root = os.path.realpath(host_src_root)
 
+  unique_basenames = platform in ("ios", "macos")
   single_path, dir_files = _collect_host_function_sources(
       host_src_root,
       real_host_root,
@@ -818,6 +856,7 @@ def stage_host_functions(abs_app_dir: str, dest: str, platform: str):
       src_dir_name,
       ext,
       dest_entry_name,
+      unique_basenames=unique_basenames,
   )
   used_src_name = src_name
   used_dir_name = src_dir_name
@@ -829,6 +868,7 @@ def stage_host_functions(abs_app_dir: str, dest: str, platform: str):
         "ios",
         ".swift",
         dest_entry_name,
+        unique_basenames=True,
     )
     used_src_name = "ios.swift"
     used_dir_name = "ios"
