@@ -968,24 +968,12 @@ private const val MAX_HOST_INVOKE_VALUE_BYTES = 256 * 1024
 
 private fun parseHostInvokeArgs(argsJson: String): Map<String, String>? {
   if (argsJson.isEmpty()) return emptyMap()
-  return try {
-    val obj = org.json.JSONObject(argsJson)
-    val out = LinkedHashMap<String, String>(obj.length())
-    val keys = obj.keys()
-    while (keys.hasNext()) {
-      val k = keys.next()
-      val v = obj.get(k)
-      out[k] =
-        when (v) {
-          org.json.JSONObject.NULL -> "null"
-          is String -> v
-          else -> v.toString()
-        }
-    }
-    out
-  } catch (_: org.json.JSONException) {
-    null
+  val obj = Json.parseObject(argsJson) ?: return null
+  val out = LinkedHashMap<String, String>(obj.size)
+  for ((k, v) in obj) {
+    out[k] = Json.displayString(v) ?: "null"
   }
+  return out
 }
 
 private fun pluginError(callbackId: String, message: String): ClientPluginResult =

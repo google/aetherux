@@ -1115,22 +1115,24 @@ void main() {
         },
       ]);
     });
-    ctrl.actionDispatcher.registerAsyncHostFunction(
-      'test.async',
-      (_, args, _, _) async {
-        final delta = FlutterDevtools.encodeStateDelta(<Object?>[
-          <String, Object?>{
-            'op': 'replace',
-            'path': 'delta_key',
-            'value': 'from_delta',
-          },
-        ]);
-        return HostFunctionReply(
-          resultJson: '{"seen":"${args['flag']}:${args['n']}"}',
-          stateDelta: delta,
-        );
-      },
-    );
+    ctrl.actionDispatcher.registerAsyncHostFunction('test.async', (
+      _,
+      args,
+      _,
+      _,
+    ) async {
+      final delta = FlutterDevtools.encodeStateDelta(<Object?>[
+        <String, Object?>{
+          'op': 'replace',
+          'path': 'delta_key',
+          'value': 'from_delta',
+        },
+      ]);
+      return HostFunctionReply(
+        resultJson: '{"seen":"${args['flag']}:${args['n']}"}',
+        stateDelta: delta,
+      );
+    });
     HostFunctionRegistry.registerAsync(
       'test.public',
       (_, _, _, _) async => const HostFunctionReply(resultJson: '"pub"'),
@@ -1165,22 +1167,26 @@ void main() {
     }
 
     final gate = Completer<void>();
-    ctrl.actionDispatcher.registerAsyncHostFunction(
-      'test.gate',
-      (_, _, _, _) async {
-        await gate.future;
-        return const HostFunctionReply(resultJson: '"unblocked"');
-      },
-    );
-    ctrl.actionDispatcher.registerAsyncHostFunction(
-      'test.release',
-      (_, _, _, _) async {
-        if (!gate.isCompleted) {
-          gate.complete();
-        }
-        return const HostFunctionReply(resultJson: '"released"');
-      },
-    );
+    ctrl.actionDispatcher.registerAsyncHostFunction('test.gate', (
+      _,
+      _,
+      _,
+      _,
+    ) async {
+      await gate.future;
+      return const HostFunctionReply(resultJson: '"unblocked"');
+    });
+    ctrl.actionDispatcher.registerAsyncHostFunction('test.release', (
+      _,
+      _,
+      _,
+      _,
+    ) async {
+      if (!gate.isCompleted) {
+        gate.complete();
+      }
+      return const HostFunctionReply(resultJson: '"released"');
+    });
 
     await ctrl.actionDispatcher.dispatchAction(
       scriptAction('''
