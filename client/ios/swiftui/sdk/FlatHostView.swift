@@ -171,7 +171,7 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
           guard
             let data = AetherBlobRegistry.shared.read(store: store, blobId: blobId, owner: owner)
           else { return nil }
-          return ImageCache.decodeImage(from: data)
+          return ImageCache.decodeStrictRasterImage(from: data)
         }.value
       }
       let (key, resolved) = ImageCache.source(for: url, scope: scope)
@@ -600,7 +600,10 @@ internal func prewarmLocalAssetImage(_ url: String, layoutCache: LayoutCache? = 
     private var _images: FlatImageLoader?
     var images: FlatImageLoader {
       if let existing = _images {
-        existing.stateStore = env.stateStore
+        if existing.stateStore !== env.stateStore {
+          existing.cancel()
+          existing.stateStore = env.stateStore
+        }
         return existing
       }
       let loader = FlatImageLoader(host: self)

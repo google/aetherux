@@ -16,6 +16,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:aether_flutter_devtools/aether_flutter_devtools.dart';
 import 'package:aether_flutter/aether_flutter.dart';
@@ -2183,6 +2184,25 @@ void main() {
           await req.response.close();
           return;
         }
+        if (req.uri.path == '/r301put') {
+          req.response.statusCode = 301;
+          req.response.headers.set(
+            'location',
+            'http://127.0.0.1:${server.port}/after301put',
+          );
+          await req.response.close();
+          return;
+        }
+        if (req.uri.path == '/combo') {
+          req.response.statusCode = 200;
+          req.response.headers.contentType = ContentType(
+            'application',
+            'octet-stream',
+          );
+          req.response.write(req.headers.value('authorization') ?? '');
+          await req.response.close();
+          return;
+        }
         req.response.statusCode = 200;
         req.response.write('ok');
         await req.response.close();
@@ -2364,7 +2384,122 @@ void main() {
     await waitKey(guest.stateStore, 'g_err');
     expect(guest.stateStore.getString('g_err'), 'SecurityError');
 
-    // 5. dispose() unlinks remaining spilled temp files.
+    // 5. 512 count cap, >= 1 MiB + > 128 MiB expansion cap, longest-key-first,
+    //    301 PUT body drop, blobs + secretHeaders combo, and positive 1x1 PNG decode.
+    final countCtrl = RuntimeController(isTrustedRoute: true);
+    addTearDown(countCtrl.dispose);
+    for (var i = 0; i < AetherBlobRegistry.maxBlobCount; i++) {
+      await reg.register(
+        countCtrl.stateStore,
+        Uint8List.fromList(const <int>[1]),
+      );
+    }
+    await expectLater(
+      reg.register(countCtrl.stateStore, Uint8List.fromList(const <int>[1])),
+      throwsA(isA<BlobBudgetExceededException>()),
+    );
+
+    final bShort = await reg.register(
+      ctrl.stateStore,
+      Uint8List.fromList(utf8.encode('S')),
+    );
+    final bLong = await reg.register(
+      ctrl.stateStore,
+      Uint8List.fromList(utf8.encode('L')),
+    );
+    final lkf = reg.prepareSubstitutions(
+      ctrl.stateStore,
+      '__B__LONG__/__B__',
+      <ClientBlobSubstitution>[
+        ClientBlobSubstitution(
+          placeholder: '__B__',
+          blobId: bShort.blobId,
+          encoding: 'utf8',
+        ),
+        ClientBlobSubstitution(
+          placeholder: '__B__LONG__',
+          blobId: bLong.blobId,
+          encoding: 'utf8',
+        ),
+      ],
+      owner: const BlobOwner(),
+    );
+    final lkfBytes = <int>[];
+    await for (final c in lkf.openStream()) {
+      lkfBytes.addAll(c);
+    }
+    expect(utf8.decode(lkfBytes), 'L/S');
+
+    final threeMiB = Uint8List(3 * 1024 * 1024)
+      ..fillRange(0, 3 * 1024 * 1024, 0x41);
+    final h3 = await reg.register(ctrl.stateStore, threeMiB);
+    expect(h3.byteLength, 3 * 1024 * 1024);
+    expect(
+      () => reg.prepareSubstitutions(
+        ctrl.stateStore,
+        '__X__' * 44,
+        <ClientBlobSubstitution>[
+          ClientBlobSubstitution(
+            placeholder: '__X__',
+            blobId: h3.blobId,
+            encoding: 'utf8',
+          ),
+        ],
+        owner: const BlobOwner(),
+      ),
+      throwsA(isA<BlobBudgetExceededException>()),
+    );
+    reg.release(ctrl.stateStore, h3.blobId);
+
+    ctrl.secureStorageAdapter = InMemorySecureStorageAdapter();
+    await ctrl.actionDispatcher.dispatchAction(
+      runScript('''
+        Aether.secureStorage.set('bk', 'sk-fl-combo', { allowedHosts: ['127.0.0.1'] })
+          .then(() => Promise.all([
+            fetch('$base/r301put', { method: 'PUT', bodyBlobId: '${hSmall.blobId}' }),
+            fetch('$base/combo', {
+              method: 'POST',
+              body: '__D__',
+              bodyBlobSubstitutions: { '__D__': { blobId: '${bShort.blobId}', encoding: 'base64' } },
+              secretHeaders: [{ headerName: 'Authorization', secretKey: 'bk', prefix: 'Bearer ' }],
+              responseType: 'blob'
+            }).then(r => Aether.write('combo_id', r.blob.blobId))
+          ]))
+          .then(() => Aether.write('done_extra', '1'));
+      '''),
+    );
+    await waitKey(ctrl.stateStore, 'done_extra');
+    expect(seenMethods['/after301put'], 'GET');
+    expect(seenBodies['/after301put'], isEmpty);
+    final comboId = ctrl.stateStore.getString('combo_id')!;
+    expect(
+      utf8.decode((await reg.read(ctrl.stateStore, comboId))!),
+      'Bearer sk-fl-combo',
+    );
+
+    final pngBytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
+    );
+    final hPng = await reg.register(
+      ctrl.stateStore,
+      pngBytes,
+      mimeType: 'image/png',
+    );
+    final blobUrl = '${AetherBlobRegistry.urlPrefix}${hPng.blobId}';
+    final extracted = AetherBlobRegistry.extractBlobIdFromUrl(blobUrl);
+    expect(extracted, hPng.blobId);
+    final statPng = reg.stat(ctrl.stateStore, extracted!);
+    expect(AetherBlobRegistry.isSafeImageMime(statPng!.mimeType), isTrue);
+    expect(AetherBlobRegistry.isSafeImageMime('image/svg+xml'), isFalse);
+    final rawPng = (await reg.read(ctrl.stateStore, extracted))!;
+    final codec = await ui.instantiateImageCodec(rawPng);
+    final frame = await codec.getNextFrame();
+    expect(frame.image.width, 1);
+    expect(frame.image.height, 1);
+    frame.image.dispose();
+    codec.dispose();
+
+    // 6. dispose() unlinks remaining spilled temp files.
     final dlFile = reg.backingFile(ctrl.stateStore, dlId);
     expect(dlFile, isNotNull);
     expect(dlFile!.existsSync(), isTrue);

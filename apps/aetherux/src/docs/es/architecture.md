@@ -298,12 +298,15 @@ metadatos JSON `BlobHandle` de `< 500 B`
     `GET`/`HEAD` y mutuamente excluyentes), pase `bodyBlobId` (binario puro),
     `bodyMultipart` (hasta `64` partes de texto/blob) o `bodyBlobSubstitutions`
     junto con una plantilla `body` de texto no vacía (hasta `16` claves ASCII
-    imprimibles de `1..128` bytes, codificación `'base64'` o `'utf8'`, reemplazo
-    en una sola pasada priorizando la clave más larga, con límite de `64`
-    ocurrencias y `128 MiB` expandidos). Los SDKs nativos descartan cuerpos blob
-    en cambios `301`/`302`/`303` a `GET` y fallan con `SecurityError` en
-    redirecciones `307`/`308` entre orígenes; Web fuerza `redirect: 'error'`
-    cuando hay un cuerpo de solicitud blob.
+    imprimibles de `1..128` bytes, codificación `'base64'` o `'utf8'` — tenga en
+    cuenta que `'utf8'` inserta bytes sin procesar tal cual, sin validación
+    UTF-8 ni escape JSON —, reemplazo en una sola pasada priorizando la clave
+    más larga, con límite de `64` ocurrencias y `128 MiB` expandidos). Los SDKs
+    nativos descartan cuerpos blob en cambios `301`/`302`/`303` a `GET` y fallan
+    con `SecurityError` en redirecciones `307`/`308` entre orígenes; Web fuerza
+    `redirect: 'error'` cuando hay un cuerpo de solicitud blob. `Aether.share`
+    sigue sujeto al límite de `50 MiB` (`shareMaxBytesTrusted`), menor que el
+    presupuesto de `128 MiB` del almacén de blobs.
 *   **Renderizado y funciones host**: `Aether.blobs.url(blobId)` devuelve
     `aether-blob://<blobId>` en nativo y una URL de objeto `blob:` diferida en
     Web (aceptada por `<Image>` solo para tipos MIME raster seguros
@@ -312,8 +315,10 @@ metadatos JSON `BlobHandle` de `< 500 B`
     `AetherBlobRegistry` (`register` / `registerFile` / `read` / `stat` /
     `release` / `releaseAll`); Web es opcional mediante
     `"web": { "plugins": { "blobs": true } }` (junto con `"device": true` para
-    envolver `showFilePicker`/`share`) y expone `Aether.blobs.register` y
-    `Aether.blobs.read` para funciones host Web.
+    envolver `showFilePicker`/`share`; si se omite, `Aether.blobs` es
+    `undefined`, las URL `blob:` siguen bloqueadas y `window.fetch` nativo
+    ignora silenciosamente las opciones de blob de `fetch()`) y expone
+    `Aether.blobs.register` y `Aether.blobs.read` para funciones host Web.
 
 ### Límites de ejecución de scripts y SSE de endpoint explícito
 

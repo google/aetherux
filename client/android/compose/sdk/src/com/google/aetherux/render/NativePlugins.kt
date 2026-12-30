@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.google.aetherux.adapter.NavigationListener
 import java.net.URL
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -547,7 +548,7 @@ private fun dispatchNativePluginCallWithDepth(
             isMcpGuest = isGuest,
             sessionOrigin = viewportState?.sessionOrigin,
           )
-        val responseType = req.responseType.trim().lowercase()
+        val responseType = req.responseType.trim().lowercase(Locale.ROOT)
         if (responseType !in setOf("", "text", "blob")) {
           resolvePluginOnJsThread(
             engine,
@@ -590,7 +591,7 @@ private fun dispatchNativePluginCallWithDepth(
           )
           return
         }
-        val initialMethodUpper = req.method.ifEmpty { "GET" }.uppercase()
+        val initialMethodUpper = req.method.ifEmpty { "GET" }.uppercase(Locale.ROOT)
         if ((hasBlobBody || hasMultipart || hasSubs) && initialMethodUpper in setOf("GET", "HEAD")) {
           resolvePluginOnJsThread(
             engine,
@@ -636,7 +637,7 @@ private fun dispatchNativePluginCallWithDepth(
             val injectedSecretValues = ArrayList<String>()
             try {
               var currentUrl = resolvedUrl
-              var currentMethod = req.method.ifEmpty { "GET" }.uppercase()
+              var currentMethod = req.method.ifEmpty { "GET" }.uppercase(Locale.ROOT)
               var currentBody = req.body
               var activeBlobBodyId = req.bodyBlobId
               var activeBlobBodyLen = 0L
@@ -899,6 +900,17 @@ private fun dispatchNativePluginCallWithDepth(
                 }
                 val closing = "--$multipartBoundary--\r\n".toByteArray(Charsets.UTF_8)
                 total += closing.size.toLong()
+                if (total > AetherBlobRegistry.MAX_EXPANDED_BODY_BYTES) {
+                  resolvePluginOnJsThread(
+                    engine,
+                    pluginError(
+                      callbackId,
+                      "fetch: multipart body exceeds maximum of ${AetherBlobRegistry.MAX_EXPANDED_BODY_BYTES} bytes",
+                    ),
+                    scope,
+                  )
+                  return@launch
+                }
                 multipartTotalLen = total
                 currentHeaders.keys.removeAll { it.trim().equals("content-type", ignoreCase = true) }
                 currentHeaders["Content-Type"] = "multipart/form-data; boundary=$multipartBoundary"
@@ -1131,7 +1143,7 @@ private fun dispatchNativePluginCallWithDepth(
                           activeMultipart = emptyList()
                           activePlannedSubs = null
                           currentHeaders.keys.removeAll {
-                            val l = it.trim().lowercase()
+                            val l = it.trim().lowercase(Locale.ROOT)
                             l in redirectGetStrippedBodyHeaders || l == "content-length"
                           }
                         }
@@ -2038,7 +2050,7 @@ private fun dispatchNativePluginCallWithDepth(
                     for (f in files) {
                       val uri = android.net.Uri.parse(f.uri)
                       val inputStream: java.io.InputStream =
-                        when (uri.scheme?.lowercase()) {
+                        when (uri.scheme?.lowercase(Locale.ROOT)) {
                           "content" ->
                             context?.contentResolver?.openInputStream(uri)
                               ?: throw java.io.IOException("Unable to open picked file")

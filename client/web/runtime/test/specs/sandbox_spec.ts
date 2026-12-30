@@ -405,6 +405,20 @@ describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
       expect(calls.length).toBe(1);
       expect(Array.isArray(calls[0].untrustedRpc)).toBe(true);
 
+      // A sandbox SHARE RPC carrying blobId must be dropped.
+      post(
+        {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'SHARE',
+          payload: {
+            title: 'Blob Attempt',
+            blobId: 'blob_11111111-2222-4333-8444-555555555555',
+          },
+        },
+        own,
+      );
+      expect(calls.length).toBe(1);
+
       // Once the host moves to a trusted route, a lingering sandbox iframe's
       // SHARE RPC must be dropped rather than escalating into trusted share.
       calls.length = 0;

@@ -270,11 +270,14 @@ PNGs) out of the embedded Boa heap without weakening
     (raw binary), `bodyMultipart` (up to `64` text/blob parts), or
     `bodyBlobSubstitutions` paired with a non-empty string `body` template (up
     to `16` printable-ASCII placeholder keys of `1..128` bytes, `'base64'` or
-    `'utf8'` encoding, single-pass longest-key-first replacement capped at `64`
-    total occurrences and `128 MiB` expanded size). Native SDKs drop blob
-    bodies on `301`/`302`/`303` downgrades to `GET` and fail closed with
-    `SecurityError` on cross-origin `307`/`308` redirects; Web forces
-    `redirect: 'error'` whenever a blob request body is present.
+    `'utf8'` encoding — note `'utf8'` splices raw bytes verbatim without UTF-8
+    validation or JSON escaping — single-pass longest-key-first replacement
+    capped at `64` total occurrences and `128 MiB` expanded size). Native SDKs
+    drop blob bodies on `301`/`302`/`303` downgrades to `GET` and fail closed
+    with `SecurityError` on cross-origin `307`/`308` redirects; Web forces
+    `redirect: 'error'` whenever a blob request body is present. `Aether.share`
+    remains subject to the `50 MiB` `shareMaxBytesTrusted` cap (smaller than the
+    `128 MiB` blob store budget).
 *   **Rendering & host functions**: `Aether.blobs.url(blobId)` returns
     `aether-blob://<blobId>` on native and a lazy `blob:` object URL on Web
     (accepted by `<Image>` only for safe raster MIME types
@@ -282,7 +285,9 @@ PNGs) out of the embedded Boa heap without weakening
     caches). Native `Aether.host()` handlers call `AetherBlobRegistry`
     `register` / `registerFile` / `read` / `stat` / `release` / `releaseAll`;
     Web is opt-in via `"web": { "plugins": { "blobs": true } }` (alongside
-    `"device": true` for `showFilePicker`/`share` wrapping) and exposes
+    `"device": true` for `showFilePicker`/`share` wrapping; when omitted,
+    `Aether.blobs` is `undefined`, `blob:` URLs stay blocked, and `fetch()` blob
+    options are silently ignored by native `window.fetch`) and exposes
     `Aether.blobs.register` and `Aether.blobs.read` for Web host functions.
 
 ### Script runtime ceilings and explicit-endpoint SSE

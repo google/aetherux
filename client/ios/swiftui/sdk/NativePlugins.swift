@@ -448,18 +448,24 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
     if [301, 302, 303].contains(response.statusCode) {
       let switchedToGet =
         mutableRequest.httpMethod?.uppercased() == "GET" || mutableRequest.httpBody == nil
-      if switchedToGet {
+      if currentHasBlobBody || switchedToGet {
         if currentHasBlobBody {
           lock.lock()
           hasBlobBody = false
           lock.unlock()
+          let methodUpper = mutableRequest.httpMethod?.uppercased() ?? ""
+          if methodUpper != "GET" && methodUpper != "HEAD" {
+            mutableRequest.httpMethod = "GET"
+          }
         }
         mutableRequest.httpBody = nil
         mutableRequest.httpBodyStream = nil
         if let fields = mutableRequest.allHTTPHeaderFields {
           for key in fields.keys {
             let lower = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if redirectGetStrippedBodyHeaders.contains(lower) || lower == "content-length" {
+            if redirectGetStrippedBodyHeaders.contains(lower) || lower == "content-length"
+              || lower == "transfer-encoding"
+            {
               mutableRequest.setValue(nil, forHTTPHeaderField: key)
             }
           }
@@ -2210,34 +2216,101 @@ public func dispatchNativePluginCall(
       let bodyMultipart = req.bodyMultipart
       let bodySubs = req.bodyBlobSubstitutions
       let bodyTemplate = req.body
-      SecureStorageRegistry.queue.async {
-        let isStillActive: () -> Bool = {
-          guard let tok = pendingToken else { return true }
-          return ActiveFetchRegistry.shared.isPending(store: store, requestID: reqID, token: tok)
+      @Sendable func isStillActive() -> Bool {
+        guard let tok = pendingToken else { return true }
+        return ActiveFetchRegistry.shared.isPending(store: store, requestID: reqID, token: tok)
+      }
+      @Sendable func rejectIfActive(_ message: String) {
+        if let tok = pendingToken {
+          let tracked = ActiveFetchRegistry.shared.finishPending(
+            store: store, requestID: reqID, token: tok)
+          if !tracked { return }
         }
-        let rejectIfActive: (String) -> Void = { message in
-          if let tok = pendingToken {
-            let tracked = ActiveFetchRegistry.shared.finishPending(
-              store: store, requestID: reqID, token: tok)
-            if !tracked { return }
-          }
-          reject(message)
-        }
-        let remainingTimeoutMs: () -> UInt32? = {
-          let nowNs = DispatchTime.now().uptimeNanoseconds
-          let elapsedNs = nowNs > startUptime ? (nowNs - startUptime) : 0
-          if elapsedNs >= budgetNs { return nil }
-          return UInt32(Swift.max(1, (budgetNs - elapsedNs) / 1_000_000))
-        }
+        reject(message)
+      }
+      @Sendable func remainingTimeoutMs() -> UInt32? {
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        let elapsedNs = nowNs > startUptime ? (nowNs - startUptime) : 0
+        if elapsedNs >= budgetNs { return nil }
+        return UInt32(Swift.max(1, (budgetNs - elapsedNs) / 1_000_000))
+      }
+      @Sendable func proceedWithRequest(
+        _ preparedRequest: URLRequest,
+        injectedSecretHeaders: [String: Set<String>],
+        injectedSecretValues: [String]
+      ) {
         guard isStillActive() else { return }
-        if remainingTimeoutMs() == nil {
+        guard let remMs = remainingTimeoutMs() else {
           rejectIfActive("TimeoutError: The operation timed out.")
           return
         }
-        var mutableRequest = baseRequest
-        var injectedSecretHeaders: [String: Set<String>] = [:]
-        var injectedSecretValues: [String] = []
-        if !refsSnapshot.isEmpty, let hostMatch = hostMatchSnapshot {
+        if !hasAnyBlobBody {
+          launchTask(
+            preparedRequest,
+            injectedSecretHeaders: injectedSecretHeaders,
+            injectedSecretValues: injectedSecretValues,
+            pendingToken: pendingToken,
+            timeoutMs: remMs)
+          return
+        }
+        // Materialize blob bodies on a concurrent queue so large file copies or base64 encoding
+        // never block concurrent `Aether.secureStorage.*` calls on `SecureStorageRegistry.queue`.
+        DispatchQueue.global(qos: .userInitiated).async {
+          guard isStillActive() else { return }
+          if remainingTimeoutMs() == nil {
+            rejectIfActive("TimeoutError: The operation timed out.")
+            return
+          }
+          var requestBody: AetherBlobRegistry.MaterializedBody? = nil
+          var overrideContentType = false
+          do {
+            if hasBodyBlob {
+              requestBody = try AetherBlobRegistry.shared.materializeRawBlob(
+                store: store, blobId: bodyBlobID, owner: blobOwner)
+            } else if hasBodyMultipart {
+              requestBody = try AetherBlobRegistry.shared.materializeMultipart(
+                store: store, parts: bodyMultipart, owner: blobOwner)
+              overrideContentType = true
+            } else if hasBodySubs {
+              requestBody = try AetherBlobRegistry.shared.materializeSubstitutions(
+                store: store, template: bodyTemplate, subs: bodySubs, owner: blobOwner)
+            }
+          } catch {
+            rejectIfActive(
+              SecureStorageRegistry.redactSecrets(
+                error.localizedDescription, secrets: injectedSecretValues))
+            return
+          }
+          guard isStillActive() else {
+            requestBody?.cleanup()
+            return
+          }
+          guard let finalRemMs = remainingTimeoutMs() else {
+            requestBody?.cleanup()
+            rejectIfActive("TimeoutError: The operation timed out.")
+            return
+          }
+          launchTask(
+            preparedRequest,
+            injectedSecretHeaders: injectedSecretHeaders,
+            injectedSecretValues: injectedSecretValues,
+            pendingToken: pendingToken,
+            timeoutMs: finalRemMs,
+            requestBody: requestBody,
+            overrideContentType: overrideContentType)
+        }
+      }
+
+      if !refsSnapshot.isEmpty, let hostMatch = hostMatchSnapshot {
+        SecureStorageRegistry.queue.async {
+          guard isStillActive() else { return }
+          if remainingTimeoutMs() == nil {
+            rejectIfActive("TimeoutError: The operation timed out.")
+            return
+          }
+          var mutableRequest = baseRequest
+          var injectedSecretHeaders: [String: Set<String>] = [:]
+          var injectedSecretValues: [String] = []
           let backend = SecureStorageRegistry.shared.backend
           for ref in refsSnapshot {
             guard isStillActive() else { return }
@@ -2284,51 +2357,13 @@ public func dispatchNativePluginCall(
             mutableRequest.setValue(combined, forHTTPHeaderField: ref.headerName)
             injectedSecretHeaders[ref.lower] = allowedSet
           }
+          proceedWithRequest(
+            mutableRequest,
+            injectedSecretHeaders: injectedSecretHeaders,
+            injectedSecretValues: injectedSecretValues)
         }
-        var requestBody: AetherBlobRegistry.MaterializedBody? = nil
-        var overrideContentType = false
-        if hasAnyBlobBody {
-          guard isStillActive() else { return }
-          if remainingTimeoutMs() == nil {
-            rejectIfActive("TimeoutError: The operation timed out.")
-            return
-          }
-          do {
-            if hasBodyBlob {
-              requestBody = try AetherBlobRegistry.shared.materializeRawBlob(
-                store: store, blobId: bodyBlobID, owner: blobOwner)
-            } else if hasBodyMultipart {
-              requestBody = try AetherBlobRegistry.shared.materializeMultipart(
-                store: store, parts: bodyMultipart, owner: blobOwner)
-              overrideContentType = true
-            } else if hasBodySubs {
-              requestBody = try AetherBlobRegistry.shared.materializeSubstitutions(
-                store: store, template: bodyTemplate, subs: bodySubs, owner: blobOwner)
-            }
-          } catch {
-            rejectIfActive(
-              SecureStorageRegistry.redactSecrets(
-                error.localizedDescription, secrets: injectedSecretValues))
-            return
-          }
-          guard isStillActive() else {
-            requestBody?.cleanup()
-            return
-          }
-        }
-        guard let remMs = remainingTimeoutMs() else {
-          requestBody?.cleanup()
-          rejectIfActive("TimeoutError: The operation timed out.")
-          return
-        }
-        launchTask(
-          mutableRequest,
-          injectedSecretHeaders: injectedSecretHeaders,
-          injectedSecretValues: injectedSecretValues,
-          pendingToken: pendingToken,
-          timeoutMs: remMs,
-          requestBody: requestBody,
-          overrideContentType: overrideContentType)
+      } else {
+        proceedWithRequest(baseRequest, injectedSecretHeaders: [:], injectedSecretValues: [])
       }
     }
 

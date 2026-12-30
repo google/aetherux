@@ -811,17 +811,18 @@ internal fun RenderImageNode(
   }
 
   val isAssetScheme = url.startsWith("asset://")
+  val isBlobUrl = url.startsWith(AetherBlobRegistry.URL_PREFIX)
   val isNetwork = url.startsWith("http://") || url.startsWith("https://") || url.startsWith("/")
 
   var bitmap by
-    remember(url, hasPostProcess) {
+    remember(url, hasPostProcess, resolvedStateStore, blobOwner) {
       mutableStateOf<android.graphics.Bitmap?>(
-        if (hasPostProcess) null else bitmapCache[ImageCache.cacheKey(url, imageScope)]
+        if (hasPostProcess || isBlobUrl) null else bitmapCache[ImageCache.cacheKey(url, imageScope)]
       )
     }
-  var svgContent by remember(url) { mutableStateOf<String?>(null) }
-  var resourceId by remember(url) { mutableIntStateOf(0) }
-  var loadFailed by remember(url) { mutableStateOf(false) }
+  var svgContent by remember(url, resolvedStateStore, blobOwner) { mutableStateOf<String?>(null) }
+  var resourceId by remember(url, resolvedStateStore, blobOwner) { mutableIntStateOf(0) }
+  var loadFailed by remember(url, resolvedStateStore, blobOwner) { mutableStateOf(false) }
 
   // Deferred until `shouldLoad` (lazy strategy / slot width known); keyed on both so a
   // srcset re-selection after measurement reloads the right candidate.
@@ -832,6 +833,8 @@ internal fun RenderImageNode(
     postProcessor,
     postProcessProps,
     fetchOptions,
+    resolvedStateStore,
+    blobOwner,
   ) {
     if (!shouldLoad || bitmap != null) return@LaunchedEffect
     Log.v { "Loading image node=$nodeId url='$url' isAsset=$isAssetScheme isNetwork=$isNetwork" }
@@ -846,6 +849,8 @@ internal fun RenderImageNode(
             postProcessProps,
             fetchOptions,
             imageScope,
+            resolvedStateStore,
+            blobOwner,
           )
         if (!fallbackLoaded.skipped) {
           if (fallbackLoaded.svg != null) svgContent = fallbackLoaded.svg
@@ -882,6 +887,8 @@ internal fun RenderImageNode(
           postProcessProps,
           fetchOptions,
           imageScope,
+          resolvedStateStore,
+          blobOwner,
         )
       if (!fallbackLoaded.skipped) {
         if (fallbackLoaded.svg != null) svgContent = fallbackLoaded.svg
@@ -921,7 +928,7 @@ internal fun RenderImageNode(
   } else if (bitmap != null) {
     Image(
       bitmap =
-        if (hasPostProcess) bitmap!!.asImageBitmap()
+        if (hasPostProcess || isBlobUrl) bitmap!!.asImageBitmap()
         else (bitmapCache.getImageBitmap(ImageCache.cacheKey(url, imageScope))
             ?: bitmap!!.asImageBitmap()),
       contentDescription = imageContentDescription,
@@ -994,23 +1001,31 @@ internal fun RenderImageNode(
             val page = pages[pageIndex]
             val pageSource = page.fullResUrl ?: page.url
             var pageBitmap by
-              remember(pageSource) { mutableStateOf<android.graphics.Bitmap?>(null) }
-            var pageSvg by remember(pageSource) { mutableStateOf<String?>(null) }
-            LaunchedEffect(pageSource) {
-              val loaded = loadImageSource(
+              remember(pageSource, resolvedStateStore, blobOwner) {
+                mutableStateOf<android.graphics.Bitmap?>(null)
+              }
+            var pageSvg by
+              remember(pageSource, resolvedStateStore, blobOwner) { mutableStateOf<String?>(null) }
+            LaunchedEffect(pageSource, resolvedStateStore, blobOwner) {
+              val loaded =
+                loadImageSource(
                   pageSource,
                   page.nodeId,
                   androidCtx,
                   layoutCache,
                   scope = imageScope,
+                  stateStore = resolvedStateStore,
+                  blobOwner = blobOwner,
                 )
               if (loaded.bitmap != null) pageBitmap = loaded.bitmap
               if (loaded.svg != null) pageSvg = loaded.svg
             }
             // Until the full-res bytes arrive, show what we already have for this image.
             val shownBitmap =
-              pageBitmap ?: (if (page.nodeId == nodeId) bitmap
-                  else bitmapCache[ImageCache.cacheKey(page.url, imageScope)])
+              pageBitmap
+                ?: if (page.nodeId == nodeId) bitmap
+                else if (page.url.startsWith(AetherBlobRegistry.URL_PREFIX)) null
+                else bitmapCache[ImageCache.cacheKey(page.url, imageScope)]
             val shownSvg = pageSvg ?: (if (page.nodeId == nodeId) svgContent else null)
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
               if (shownBitmap != null) {
@@ -2796,6 +2811,7 @@ private suspend fun loadRawImageSource(
       AetherBlobRegistry.extractBlobIdFromUrl(url) ?: return LoadedImageSource(failed = true)
     val store = stateStore ?: return LoadedImageSource(failed = true)
     val owner = blobOwner ?: return LoadedImageSource(failed = true)
+    if (!owner.isTrusted || owner.isMcpGuest) return LoadedImageSource(failed = true)
     val bmp =
       withContext(Dispatchers.IO) {
         val handle = AetherBlobRegistry.stat(store, blobId, owner) ?: return@withContext null

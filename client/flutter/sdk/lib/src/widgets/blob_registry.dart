@@ -155,7 +155,11 @@ final class _StoreBucket {
 }
 
 final class _CompiledMultipartPart {
-  const _CompiledMultipartPart(this.headerBytes, {this.inlineBytes, this.blobId});
+  const _CompiledMultipartPart(
+    this.headerBytes, {
+    this.inlineBytes,
+    this.blobId,
+  });
 
   final Uint8List headerBytes;
   final Uint8List? inlineBytes;
@@ -687,7 +691,9 @@ final class AetherBlobRegistry {
     BlobOwner owner = const BlobOwner(),
   }) async {
     final effectiveName =
-        name ?? file.uri.pathSegments.where((s) => s.isNotEmpty).lastOrNull ?? '';
+        name ??
+        file.uri.pathSegments.where((s) => s.isNotEmpty).lastOrNull ??
+        '';
     final resolvedMime =
         (mimeType.isEmpty || mimeType == 'application/octet-stream')
         ? guessMimeFromName(effectiveName)
@@ -769,7 +775,9 @@ final class AetherBlobRegistry {
     BlobOwner owner = const BlobOwner(),
     bool encodeBase64 = false,
   }) async* {
-    final entry = isValidBlobId(blobId) ? _buckets[store]?.entries[blobId] : null;
+    final entry = isValidBlobId(blobId)
+        ? _buckets[store]?.entries[blobId]
+        : null;
     if (entry == null || entry.owner != owner) {
       throw StateError("fetch: blob '$blobId' was not found");
     }
@@ -789,7 +797,9 @@ final class AetherBlobRegistry {
       final data = entry.bytes!;
       for (var offset = 0; offset < data.length; offset += _base64ChunkBytes) {
         final end = math.min(offset + _base64ChunkBytes, data.length);
-        yield ascii.encode(base64.encode(Uint8List.sublistView(data, offset, end)));
+        yield ascii.encode(
+          base64.encode(Uint8List.sublistView(data, offset, end)),
+        );
       }
       return;
     }
@@ -826,7 +836,10 @@ final class AetherBlobRegistry {
       return false;
     }
     bucket.entries.remove(blobId);
-    bucket.totalBytes = math.max(0, bucket.totalBytes - entry.handle.byteLength);
+    bucket.totalBytes = math.max(
+      0,
+      bucket.totalBytes - entry.handle.byteLength,
+    );
     _deleteQuietly(entry.file);
     return true;
   }
@@ -886,7 +899,9 @@ final class AetherBlobRegistry {
     var total = 0;
     for (final part in parts) {
       if (!isValidMultipartName(part.name)) {
-        throw const FormatException('fetch: bodyMultipart part name is invalid');
+        throw const FormatException(
+          'fetch: bodyMultipart part name is invalid',
+        );
       }
       if (part.blobId.isNotEmpty && part.value.isNotEmpty) {
         throw const FormatException(
@@ -1072,9 +1087,7 @@ final class AetherBlobRegistry {
           );
         }
         total += matched.expandedLen;
-        segments.add(
-          _SubSegment.blob(matched.blobId, base64: matched.base64),
-        );
+        segments.add(_SubSegment.blob(matched.blobId, base64: matched.base64));
         pos += matched.bytes.length;
         litStart = pos;
       } else {

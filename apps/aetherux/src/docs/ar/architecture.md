@@ -278,11 +278,14 @@ await Aether.secureStorage?.remove('openai');
     الطلبات (غير المسموح بها في `GET`/`HEAD` والمتنافية فيما بينها)، مرّر
     `bodyBlobId` (ثنائي خام)، أو `bodyMultipart` (حتى `64` جزءاً نصياً/ثنائياً)،
     أو `bodyBlobSubstitutions` مع قالب نصي غير فارغ في `body` (حتى `16` مفتاح
-    ASCII قابل للطباعة بطول `1..128` بايت، بترميز `'base64'` أو `'utf8'`، مع
-    استبدال أحادي المرور بأولوية المفتاح الأطول وبحد أقصى `64` موضعاً وحجم موسّع
-    `128 MiB`). تسقط حزم SDK الأصلية أجسام blob عند التحويل `301`/`302`/`303`
-    إلى `GET` وتفشل بخطأ `SecurityError` في عمليات إعادة التوجيه عبر الأصول
-    `307`/`308`؛ بينما يفرض الويب `redirect: 'error'` عند وجود جسم طلب blob.
+    ASCII قابل للطباعة بطول `1..128` بايت، بترميز `'base64'` أو `'utf8'`
+    (علماً بأن `'utf8'` يدرج البايتات الخام كما هي دون تحقق من UTF-8 أو تهريب
+    JSON)، مع استبدال أحادي المرور بأولوية المفتاح الأطول وبحد أقصى `64` موضعاً
+    وحجم موسّع `128 MiB`). تسقط حزم SDK الأصلية أجسام blob عند التحويل
+    `301`/`302`/`303` إلى `GET` وتفشل بخطأ `SecurityError` في عمليات إعادة
+    التوجيه عبر الأصول `307`/`308`؛ بينما يفرض الويب `redirect: 'error'` عند
+    وجود جسم طلب blob. وتبقى `Aether.share` خاضعة لحد `50 MiB`
+    (`shareMaxBytesTrusted`)، وهو أصغر من ميزانية مخزن blob البالغة `128 MiB`.
 *   **العرض ودوال المضيف**: يعيد `Aether.blobs.url(blobId)` الرابط
     `aether-blob://<blobId>` على المنصات الأصلية ورابط كائن `blob:` مؤجلاً على
     الويب (يقبله `<Image>` فقط لأنواع الصور النقطية الآمنة
@@ -291,8 +294,10 @@ await Aether.secureStorage?.remove('openai');
     `AetherBlobRegistry` (`register` / `registerFile` / `read` / `stat` /
     `release` / `releaseAll`)؛ وعلى الويب تكون الميزة اختيارية عبر
     `"web": { "plugins": { "blobs": true } }` (مع `"device": true` لتغليف
-    `showFilePicker`/`share`) وتوفر `Aether.blobs.register` و
-    `Aether.blobs.read` لدوال المضيف على الويب.
+    `showFilePicker`/`share`؛ وعند حذفه يكون `Aether.blobs` `undefined` وتبقى
+    روابط `blob:` محظورة وتتجاهل `window.fetch` الأصلية خيارات blob في
+    `fetch()` بصمت) وتوفر `Aether.blobs.register` و`Aether.blobs.read` لدوال
+    المضيف على الويب.
 
 ### حدود تشغيل النصوص البرمجية وSSE بنقطة نهاية صريحة
 

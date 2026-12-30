@@ -522,7 +522,10 @@ internal class FlatHostView(
       (_images
           ?: FlatImageLoader(this) { scope ?: env.coroutineScope }.also { _images = it })
         .also {
-          it.stateStore = env.stateStore
+          if (it.stateStore !== env.stateStore) {
+            it.cancel()
+            it.stateStore = env.stateStore
+          }
           it.viewportState = env.viewportState
         }
 

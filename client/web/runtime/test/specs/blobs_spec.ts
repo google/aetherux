@@ -100,6 +100,7 @@ function makeFakeWin(opts?: {origin?: string; trusted?: boolean; mcpGuest?: bool
     calls,
     createdUrls,
     revokedUrls,
+    listeners,
     setNextResponse: (r: any) => { nextResponse = r; },
     origFetch,
   };
@@ -307,5 +308,95 @@ describe('Aether.blobs plugin', () => {
       win.Aether.share({blobId: handles[0].blobId}, ['/api/public/*']),
     ).toBeRejectedWithError(/SecurityError/);
     dispose();
+  });
+
+  it('enforces MIME re-wrap, setMaxStoreBytes trust, 512 count cap, >=1 MiB, longest-key-first, expansion cap, and nav-complete cleanup', async () => {
+    const {win, calls, listeners, revokedUrls} = makeFakeWin();
+    let trusted = true;
+    win.Aether.isCurrentRouteTrusted = () => trusted;
+    const rawPicker = async () => ({status: 'cancelled', uri: '', name: '', files: []});
+    win.Aether.device = {showFilePicker: rawPicker};
+    const dispose = installBlobs(win);
+    const blobs = win.Aether.blobs;
+
+    // MIME re-wrap when overriding a Blob's original type (e.g. SVG -> PNG).
+    const svgAsPng = await blobs.register(
+      new Blob(['<svg/>'], {type: 'image/svg+xml'}),
+      {mimeType: 'image/png'},
+    );
+    const stored = await blobs.read(svgAsPng.blobId);
+    expect(stored?.type).toBe('image/png');
+
+    // isSafeBoundUrl fails closed once route becomes untrusted; navigation-complete purges blobs.
+    const pngUrl = await blobs.url(svgAsPng.blobId);
+    const fakeImg: any = {localName: 'img', ownerDocument: {defaultView: win}};
+    expect(isSafeBoundUrl(fakeImg, 'src', pngUrl!)).toBe(true);
+    trusted = false;
+    expect(isSafeBoundUrl(fakeImg, 'src', pngUrl!)).toBe(false);
+    expect(() => blobs.setMaxStoreBytes(10)).toThrowError(/SecurityError/);
+    for (const fn of listeners.get('aether:navigation-complete') ?? []) fn();
+    expect(revokedUrls).toContain(pngUrl!);
+    trusted = true;
+    expect(await blobs.stat(svgAsPng.blobId)).toBeNull();
+
+    // >= 1 MiB blob & 3 MiB * 44 (> 128 MiB) expansion cap + longest-key-first.
+    const threeMiB = new Uint8Array(3 * 1024 * 1024);
+    threeMiB[0] = 0x41;
+    threeMiB[threeMiB.length - 1] = 0x5a;
+    const h3 = await blobs.register(threeMiB, {mimeType: 'application/octet-stream'});
+    expect(h3.byteLength).toBe(3 * 1024 * 1024);
+    await expectAsync(
+      win.fetch('https://api.example.com/big', {
+        method: 'POST',
+        body: '__X__'.repeat(44),
+        bodyBlobSubstitutions: {__X__: {blobId: h3.blobId, encoding: 'utf8'}},
+      }),
+    ).toBeRejected();
+    await blobs.release(h3.blobId);
+
+    const bS = await blobs.register(new TextEncoder().encode('S'));
+    const bL = await blobs.register(new TextEncoder().encode('L'));
+    await win.fetch('https://api.example.com/lkf', {
+      method: 'POST',
+      body: '__B__LONG__/__B__',
+      bodyBlobSubstitutions: {
+        __B__: {blobId: bS.blobId, encoding: 'utf8'},
+        __B__LONG__: {blobId: bL.blobId, encoding: 'utf8'},
+      },
+    });
+    expect(calls[calls.length - 1].bodyText).toBe('L/S');
+
+    // Empty bodyBlobSubstitutions & empty blobId / both value+blobId in multipart rejected.
+    await expectAsync(
+      win.fetch('https://api.example.com/e1', {
+        method: 'POST',
+        body: 'x',
+        bodyBlobSubstitutions: {},
+      }),
+    ).toBeRejected();
+    await expectAsync(
+      win.fetch('https://api.example.com/e2', {
+        method: 'POST',
+        bodyMultipart: [{name: 'f', blobId: ''}],
+      }),
+    ).toBeRejected();
+    await expectAsync(
+      win.fetch('https://api.example.com/e3', {
+        method: 'POST',
+        bodyMultipart: [{name: 'f', value: '', blobId: bS.blobId}],
+      }),
+    ).toBeRejected();
+    await blobs.release(bS.blobId);
+    await blobs.release(bL.blobId);
+
+    // 512 blob count cap.
+    for (let i = 0; i < 512; i++) {
+      await blobs.register(new Uint8Array([1]));
+    }
+    await expectAsync(blobs.register(new Uint8Array([1]))).toBeRejected();
+
+    dispose();
+    // Restores the exact original unbound showFilePicker reference.
+    expect(win.Aether.device.showFilePicker).toBe(rawPicker);
   });
 });

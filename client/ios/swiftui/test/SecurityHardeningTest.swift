@@ -1357,6 +1357,203 @@ class SecurityHardeningTests: XCTestCase {
       plugin: "blobs", method: "release", callbackId: "",
       params: "{\"blobId\":\"\(dlId)\"}", context: ctx)
     XCTAssertNil(AetherBlobRegistry.shared.stat(store: store, blobId: dlId))
+
+    // 5. 512 blob count cap.
+    let countStore = StateStore()
+    defer { AetherBlobRegistry.shared.releaseAll(for: countStore) }
+    for _ in 0..<AetherBlobRegistry.maxBlobCount {
+      _ = try AetherBlobRegistry.shared.register(store: countStore, data: Data([1]))
+    }
+    XCTAssertThrowsError(
+      try AetherBlobRegistry.shared.register(store: countStore, data: Data([1])))
+
+    // 6. Longest-key-first matching & > 128 MiB substitution expansion cap.
+    let bShort = try AetherBlobRegistry.shared.register(store: store, data: Data("S".utf8))
+    let bLong = try AetherBlobRegistry.shared.register(store: store, data: Data("L".utf8))
+    var sShort = ClientPluginCall.BlobSubstitution()
+    sShort.placeholder = "__B__"
+    sShort.blobID = bShort.blobId
+    sShort.encoding = "utf8"
+    var sLong = ClientPluginCall.BlobSubstitution()
+    sLong.placeholder = "__B__LONG__"
+    sLong.blobID = bLong.blobId
+    sLong.encoding = "utf8"
+    let lkfMat = try AetherBlobRegistry.shared.materializeSubstitutions(
+      store: store, template: "__B__LONG__/__B__", subs: [sShort, sLong], owner: BlobOwner())
+    defer { lkfMat.cleanup() }
+    guard case .data(let lkfData, _) = lkfMat else { return XCTFail("expected inline data") }
+    XCTAssertEqual(String(data: lkfData, encoding: .utf8), "L/S")
+
+    let threeMiB = try AetherBlobRegistry.shared.register(
+      store: store, data: Data(repeating: 0x41, count: 3 * 1024 * 1024))
+    var sBig = ClientPluginCall.BlobSubstitution()
+    sBig.placeholder = "__X__"
+    sBig.blobID = threeMiB.blobId
+    sBig.encoding = "utf8"
+    let tpl44 = String(repeating: "__X__", count: 44)  // 132 MiB > 128 MiB
+    XCTAssertThrowsError(
+      try AetherBlobRegistry.shared.materializeSubstitutions(
+        store: store, template: tpl44, subs: [sBig], owner: BlobOwner()))
+    AetherBlobRegistry.shared.release(store: store, blobId: threeMiB.blobId)
+
+    // 7. 301/302 on PUT/PATCH drops small blob body & switches to GET; 308 cross-origin rejected.
+    for (code, method) in [(301, "PUT"), (302, "PATCH")] {
+      let g = ScriptFetchRedirectGuard(
+        policy: ScriptFetchPolicy(trust: trust, initialScheme: "https"), hasBlobBody: true)
+      let resp = HTTPURLResponse(
+        url: URL(string: "https://api.example.com/a")!, statusCode: code, httpVersion: nil,
+        headerFields: nil)!
+      var req = URLRequest(url: URL(string: "https://api.example.com/b")!)
+      req.httpMethod = method
+      req.httpBody = Data("small-blob".utf8)
+      req.setValue("10", forHTTPHeaderField: "Content-Length")
+      req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+      req.setValue("chunked", forHTTPHeaderField: "Transfer-Encoding")
+      var out: URLRequest?
+      g.urlSession(scriptFetchSession, task: dummyTask, willPerformHTTPRedirection: resp, newRequest: req) {
+        out = $0
+      }
+      XCTAssertEqual(out?.httpMethod, "GET")
+      XCTAssertNil(out?.httpBody)
+      XCTAssertNil(out?.httpBodyStream)
+      XCTAssertNil(out?.value(forHTTPHeaderField: "Content-Length"))
+      XCTAssertNil(out?.value(forHTTPHeaderField: "Content-Type"))
+      XCTAssertNil(out?.value(forHTTPHeaderField: "Transfer-Encoding"))
+    }
+    let g308 = ScriptFetchRedirectGuard(
+      policy: ScriptFetchPolicy(trust: trust, initialScheme: "https"), hasBlobBody: true)
+    let r308 = HTTPURLResponse(
+      url: URL(string: "https://api.example.com/a")!, statusCode: 308, httpVersion: nil,
+      headerFields: nil)!
+    var req308 = URLRequest(url: URL(string: "https://evil.example.com/b")!)
+    req308.httpMethod = "PUT"
+    var out308: URLRequest? = req308
+    g308.urlSession(scriptFetchSession, task: dummyTask, willPerformHTTPRedirection: r308, newRequest: req308) {
+      out308 = $0
+    }
+    XCTAssertNil(out308)
+    XCTAssertTrue((g308.rejectedError ?? "").contains("SecurityError"))
+
+    // 8. Strict raster decode accepts 1x1 PNG and rejects SVG/PDF bytes.
+    let pngData = try XCTUnwrap(
+      Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="))
+    XCTAssertNotNil(ImageCache.decodeStrictRasterImage(from: pngData))
+    XCTAssertNil(ImageCache.decodeStrictRasterImage(from: Data("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8)))
+    XCTAssertNil(ImageCache.decodeStrictRasterImage(from: Data("%PDF-1.4\n%%EOF".utf8)))
+
+    // 9. blobs + secretHeaders combo (secrets on SecureStorageRegistry.queue, blob on concurrent queue).
+    let prevBackend = SecureStorageRegistry.shared.backend
+    let memBackend = InMemorySecureStorageBackend()
+    SecureStorageRegistry.shared.backend = memBackend
+    defer { SecureStorageRegistry.shared.backend = prevBackend }
+    let secNs = SecureStorageRegistry.namespace(sessionOrigin: nil)
+    try memBackend.set(
+      namespace: secNs, key: "blob_api",
+      entry: SecureStorageEntry(value: "sk-combo-99", allowedHosts: ["api.example.com"]))
+    let comboBox = LockedRequestBox()
+    MockURLProtocol.requestHandler = { req in
+      comboBox.request = req
+      let resp = HTTPURLResponse(
+        url: req.url!, statusCode: 200, httpVersion: nil,
+        headerFields: ["Content-Type": "application/octet-stream"])!
+      return (resp, Data("combo-ok".utf8))
+    }
+    let comboBytes = engine.evaluateScriptSandboxedInRowScope(
+      script:
+        "fetch('https://api.example.com/combo', { method: 'POST', body: '__D__', bodyBlobSubstitutions: { '__D__': { blobId: '\(small.blobId)', encoding: 'base64' } }, secretHeaders: [{ headerName: 'Authorization', secretKey: 'blob_api', prefix: 'Bearer ' }], responseType: 'blob' }).then(function(r) { Aether.write('combo_len', String(r.blob.byteLength)); });",
+      namespaceId: "blob-t", isTrusted: true, allowedRpc: [], rowScope: Data())
+    for c in try ClientScriptExecutionResponse(serializedBytes: comboBytes).pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: c, context: ctx)
+    }
+    let comboDeadline = Date().addingTimeInterval(5.0)
+    while store.getState(key: "combo_len") == nil && Date() < comboDeadline {
+      Thread.sleep(forTimeInterval: 0.005)
+    }
+    XCTAssertEqual(store.getState(key: "combo_len"), "8")
+    XCTAssertEqual(comboBox.request?.value(forHTTPHeaderField: "Authorization"), "Bearer sk-combo-99")
+
+    // 10. showFilePicker({ returnHandles: true }) picked + cancel.
+    let prevPicker = DeviceHardware.shared.filePickerAdapter
+    defer { DeviceHardware.shared.filePickerAdapter = prevPicker }
+    let fpURL = FileManager.default.temporaryDirectory.appendingPathComponent("fp_\(UUID().uuidString).png")
+    try pngData.write(to: fpURL)
+    defer { try? FileManager.default.removeItem(at: fpURL) }
+    let picker = StubBlobFilePicker()
+    picker.setNext([PickedFile(uri: fpURL.absoluteString, name: "fp.png")])
+    DeviceHardware.shared.filePickerAdapter = picker
+    let fpBytes = engine.evaluateScriptSandboxedInRowScope(
+      script:
+        "Aether.device.showFilePicker({ returnHandles: true }).then(function(l) { Aether.write('fp_res', l.length + ':' + (l[0] ? l[0].mimeType : '')); });",
+      namespaceId: "blob-t", isTrusted: true, allowedRpc: [], rowScope: Data())
+    for c in try ClientScriptExecutionResponse(serializedBytes: fpBytes).pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: c, context: ctx)
+    }
+    let fpDeadline = Date().addingTimeInterval(5.0)
+    while store.getState(key: "fp_res") == nil && Date() < fpDeadline {
+      Thread.sleep(forTimeInterval: 0.005)
+    }
+    XCTAssertEqual(store.getState(key: "fp_res"), "1:image/png")
+
+    picker.setNext([])
+    let fpCancelBytes = engine.evaluateScriptSandboxedInRowScope(
+      script:
+        "Aether.device.showFilePicker({ returnHandles: true }).then(function(l) { Aether.write('fp_cancel', String(l.length)); });",
+      namespaceId: "blob-t", isTrusted: true, allowedRpc: [], rowScope: Data())
+    for c in try ClientScriptExecutionResponse(serializedBytes: fpCancelBytes).pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: c, context: ctx)
+    }
+    let fpcDeadline = Date().addingTimeInterval(5.0)
+    while store.getState(key: "fp_cancel") == nil && Date() < fpcDeadline {
+      Thread.sleep(forTimeInterval: 0.005)
+    }
+    XCTAssertEqual(store.getState(key: "fp_cancel"), "0")
+
+    // 11. share({ blobId }) presents materialized file; untrusted & guest plugin dispatch rejected.
+    let shareLog = ConsentLog()
+    CanvasPresenter.shareSheetTestHandler = { items, _, _ in
+      for item in items {
+        if let u = item as? URL {
+          shareLog.append(u.lastPathComponent)
+        }
+      }
+    }
+    defer { CanvasPresenter.shareSheetTestHandler = nil }
+    var shCall = ClientPluginCall()
+    var shParams = ClientShareParams()
+    shParams.blobID = small.blobId
+    shCall.request = .share(shParams)
+    AetherUXSdk.dispatchNativePluginCall(call: shCall, context: ctx)
+    let shDeadline = Date().addingTimeInterval(5.0)
+    while shareLog.entries.isEmpty && Date() < shDeadline {
+      Thread.sleep(forTimeInterval: 0.005)
+    }
+    XCTAssertEqual(shareLog.entries.first, "hi.txt")
+
+    let untrustedTrust = RouteTrust.untrusted(route: "/u", allowedRpc: ["https://api.example.com/*"])
+    let untrustedCtx = PluginCallContext(
+      engine: engine, trust: untrustedTrust, stateStore: store, namespace: "blob-u")
+    let uDenial = untrustedRouteDenial(plugin: "blobs", method: "stat")
+    XCTAssertTrue((uDenial ?? "").contains("SecurityError"))
+    AetherUXSdk.dispatchNativePluginCall(
+      plugin: "blobs", method: "release", callbackId: "",
+      params: "{\"blobId\":\"\(small.blobId)\"}", context: untrustedCtx)
+    XCTAssertNotNil(AetherBlobRegistry.shared.stat(store: store, blobId: small.blobId))
+    let guestStore = StateStore()
+    guestStore.setRouteTrusted(trusted: true)
+    let guestHandle = McpAppGuestHandle(
+      embedId: "e_blob", trusted: true, serverOrigin: nil, notifyOutbox: {},
+      onToolCall: { _, _ in }, onOpenLink: { _ in })
+    McpAppGuestRegistry.shared.register(guestHandle, for: guestStore)
+    defer { McpAppGuestRegistry.shared.unregister(guestStore) }
+    let gBlob = try AetherBlobRegistry.shared.register(store: guestStore, data: Data([7]))
+    defer { AetherBlobRegistry.shared.releaseAll(for: guestStore) }
+    let guestCtx = PluginCallContext(
+      engine: AotEngine(stateStore: guestStore, layoutCache: nil), trust: trust,
+      stateStore: guestStore, namespace: "mcp:blob")
+    AetherUXSdk.dispatchNativePluginCall(
+      plugin: "blobs", method: "release", callbackId: "",
+      params: "{\"blobId\":\"\(gBlob.blobId)\"}", context: guestCtx)
+    XCTAssertNotNil(AetherBlobRegistry.shared.stat(store: guestStore, blobId: gBlob.blobId))
   }
 }
 
@@ -1379,6 +1576,26 @@ private final class LockedRequestBox: @unchecked Sendable {
 }
 
 /// What a test consent handler was asked, in order.
+private final class StubBlobFilePicker: FilePickerAdapter, @unchecked Sendable {
+  private let lock = NSLock()
+  private var nextFiles: [PickedFile] = []
+
+  func setNext(_ files: [PickedFile]) {
+    lock.lock()
+    nextFiles = files
+    lock.unlock()
+  }
+
+  func showFilePicker(
+    options: FilePickerOptions, completion: @escaping @Sendable ([PickedFile]?) -> Void
+  ) {
+    lock.lock()
+    let snapshot = nextFiles
+    lock.unlock()
+    completion(snapshot)
+  }
+}
+
 private final class ConsentLog: @unchecked Sendable {
   private let lock = NSLock()
   private var items: [String] = []

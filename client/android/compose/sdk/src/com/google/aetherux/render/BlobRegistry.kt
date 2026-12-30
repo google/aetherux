@@ -25,6 +25,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 import java.util.UUID
 import java.util.WeakHashMap
 
@@ -128,11 +129,11 @@ object AetherBlobRegistry {
   }
 
   internal fun isSafeImageMime(mimeType: String): Boolean =
-    SAFE_IMAGE_MIMES.contains(mimeType.trim().lowercase())
+    SAFE_IMAGE_MIMES.contains(mimeType.trim().lowercase(Locale.ROOT))
 
   internal fun sanitizeMimeType(raw: String?): String {
     if (raw.isNullOrBlank()) return "application/octet-stream"
-    val base = raw.substringBefore(';').trim().lowercase()
+    val base = raw.substringBefore(';').trim().lowercase(Locale.ROOT)
     if (base.isEmpty() || base.length > MAX_MIME_BYTES) return "application/octet-stream"
     val slash = base.indexOf('/')
     if (slash <= 0 || slash == base.length - 1 || base.indexOf('/', slash + 1) >= 0) {
@@ -151,18 +152,33 @@ object AetherBlobRegistry {
     val sb = StringBuilder()
     var utf8Len = 0
     var lastDot = false
-    for (ch in raw) {
-      val code = ch.code
-      if (code <= 0x1F || code == 0x7F || ch == '/' || ch == '\\' || ch == '"') {
+    var i = 0
+    while (i < raw.length) {
+      val cp = raw.codePointAt(i)
+      i += Character.charCount(cp)
+      if (
+        cp <= 0x1F ||
+          cp == 0x7F ||
+          cp == '/'.code ||
+          cp == '\\'.code ||
+          cp == '"'.code ||
+          (cp in 0xD800..0xDFFF)
+      ) {
         lastDot = false
         continue
       }
-      if (ch == '.' && lastDot) continue
-      val charBytes = ch.toString().toByteArray(Charsets.UTF_8).size
-      if (utf8Len + charBytes > MAX_NAME_BYTES) break
-      sb.append(ch)
-      utf8Len += charBytes
-      lastDot = ch == '.'
+      if (cp == '.'.code && lastDot) continue
+      val cpBytes =
+        when {
+          cp <= 0x7F -> 1
+          cp <= 0x7FF -> 2
+          cp <= 0xFFFF -> 3
+          else -> 4
+        }
+      if (utf8Len + cpBytes > MAX_NAME_BYTES) break
+      sb.appendCodePoint(cp)
+      utf8Len += cpBytes
+      lastDot = cp == '.'.code
     }
     return sb.toString().trim('.').trim()
   }
@@ -177,13 +193,13 @@ object AetherBlobRegistry {
     rng.nextBytes(bytes)
     val sb = StringBuilder("----AetherBlob")
     for (b in bytes) {
-      sb.append(String.format("%02x", b))
+      sb.append(String.format(Locale.ROOT, "%02x", b))
     }
     return sb.toString()
   }
 
   internal fun guessMimeFromName(name: String): String {
-    val ext = name.substringAfterLast('.', "").lowercase()
+    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
     return when (ext) {
       "png" -> "image/png"
       "jpg", "jpeg" -> "image/jpeg"
@@ -203,7 +219,8 @@ object AetherBlobRegistry {
     }
   }
 
-  private fun generateBlobId(): String = "blob_${UUID.randomUUID().toString().lowercase()}"
+  private fun generateBlobId(): String =
+    "blob_${UUID.randomUUID().toString().lowercase(Locale.ROOT)}"
 
   private fun createTempFile(context: Context?, blobId: String): File {
     val base = context?.applicationContext?.cacheDir
@@ -465,7 +482,8 @@ object AetherBlobRegistry {
         '\r' -> sb.append("\\r")
         '\t' -> sb.append("\\t")
         else ->
-          if (c.code < 0x20) sb.append(String.format("\\u%04x", c.code)) else sb.append(c)
+          if (c.code < 0x20) sb.append(String.format(Locale.ROOT, "\\u%04x", c.code))
+          else sb.append(c)
       }
     }
     sb.append('"')

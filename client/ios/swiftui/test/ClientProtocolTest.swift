@@ -309,7 +309,7 @@ final class ClientProtocolTests: XCTestCase {
     XCTAssertEqual(brr.blobID, bid)
 
     var bu = Aetherux_Protocol_PluginCall()
-    bu.blobUrl.blobID = bid
+    bu.blobURL.blobID = bid
     guard case .blobUrl(let bur)? = try ClientPluginCall(serializedBytes: bu.serializedData()).request
     else { return XCTFail() }
     XCTAssertEqual(bur.blobID, bid)

@@ -288,7 +288,10 @@ export function installBlobs(targetWin?: any): () => void {
 
   const entries = new Map<string, BlobEntry>();
   const safeBlobUrls = new Set<string>();
+  const isSafeBlobUrl = (u: string): boolean =>
+    isRuntimeRouteTrusted(win) && !isMcpGuestWindow(win) && safeBlobUrls.has(u);
   win.__ae_blob_urls = safeBlobUrls;
+  win.__ae_is_safe_blob_url = isSafeBlobUrl;
   let maxStoreBytes = DEFAULT_MAX_STORE_BYTES;
   let totalBytes = 0;
   let filePickerPending = false;
@@ -340,10 +343,12 @@ export function installBlobs(targetWin?: any): () => void {
     const blobId = `blob_${nextUuidV4(win)}`;
     const cleanMime = sanitizeMimeType(mimeType);
     const cleanName = sanitizeName(name);
+    const storedBlob: Blob =
+      blob.type === cleanMime ? blob : new OrigBlob([blob], {type: cleanMime});
     const handle: BlobHandle = cleanName
       ? {blobId, mimeType: cleanMime, byteLength: size, name: cleanName}
       : {blobId, mimeType: cleanMime, byteLength: size};
-    entries.set(blobId, {handle, origin, blob, objectUrl: null});
+    entries.set(blobId, {handle, origin, blob: storedBlob, objectUrl: null});
     totalBytes += size;
     return cloneHandle(handle);
   };
@@ -429,6 +434,7 @@ export function installBlobs(targetWin?: any): () => void {
     },
 
     setMaxStoreBytes(maxBytes: number): void {
+      assertTrustedOrigin(win, 'Aether.blobs');
       if (typeof maxBytes === 'number' && Number.isFinite(maxBytes)) {
         maxStoreBytes = Math.max(0, Math.floor(maxBytes));
       }
@@ -441,8 +447,14 @@ export function installBlobs(targetWin?: any): () => void {
   const onPageHide = (): void => {
     releaseAll();
   };
+  const onSpaNav = (): void => {
+    if (!isRuntimeRouteTrusted(win) || isMcpGuestWindow(win)) {
+      releaseAll();
+    }
+  };
   if (typeof win.addEventListener === 'function') {
     win.addEventListener('pagehide', onPageHide);
+    win.addEventListener('aether:navigation-complete', onSpaNav);
   }
 
   // --- fetch wrapper -------------------------------------------------------
@@ -477,11 +489,7 @@ export function installBlobs(targetWin?: any): () => void {
       const hasBodyBlob =
         rawBodyBlobId !== undefined && rawBodyBlobId !== null && rawBodyBlobId !== '';
       const hasBodyMultipart = hasMpOpt && (!Array.isArray(rawBodyMultipart) || rawBodyMultipart.length > 0);
-      const hasBodySubs =
-        hasSubOpt &&
-        (typeof rawBodySubs !== 'object' ||
-          Array.isArray(rawBodySubs) ||
-          Object.keys(rawBodySubs as object).length > 0);
+      const hasBodySubs = hasSubOpt;
       const hasAnyBlobBody = hasBodyBlob || hasBodyMultipart || hasBodySubs;
 
       if (!wantsBlobResponse && !hasAnyBlobBody) {
@@ -612,8 +620,8 @@ export function installBlobs(targetWin?: any): () => void {
           const pVal = getOwn(part, 'value');
           const pBlob = getOwn(part, 'blobId');
           const pFilename = getOwn(part, 'filename');
-          const hasPVal = pVal !== undefined && pVal !== null && pVal !== '';
-          const hasPBlob = pBlob !== undefined && pBlob !== null && pBlob !== '';
+          const hasPVal = pVal !== undefined && pVal !== null;
+          const hasPBlob = pBlob !== undefined && pBlob !== null;
           if (hasPVal && hasPBlob) {
             throw new TypeError('fetch: bodyMultipart part cannot specify both value and blobId');
           }
@@ -673,6 +681,9 @@ export function installBlobs(targetWin?: any): () => void {
           throw new TypeError('fetch: bodyBlobSubstitutions must be an object');
         }
         const subKeys = Object.keys(rawBodySubs as Record<string, unknown>);
+        if (subKeys.length === 0) {
+          throw new TypeError('fetch: bodyBlobSubstitutions must be a non-empty object');
+        }
         if (subKeys.length > MAX_SUBSTITUTIONS) {
           throw new RangeError(
             `fetch: bodyBlobSubstitutions exceeds maximum of ${MAX_SUBSTITUTIONS} entries`,
@@ -921,10 +932,11 @@ export function installBlobs(targetWin?: any): () => void {
 
   // --- showFilePicker wrapper (zero device.ts bytes) -----------------------
   const origDevice = win.Aether.device;
-  const origShowFilePicker =
+  const rawShowFilePicker =
     origDevice && typeof origDevice.showFilePicker === 'function'
-      ? origDevice.showFilePicker.bind(origDevice)
+      ? origDevice.showFilePicker
       : null;
+  const origShowFilePicker = rawShowFilePicker ? rawShowFilePicker.bind(origDevice) : null;
   let wrappedShowFilePicker: ((options?: any) => Promise<any>) | null = null;
   if (origShowFilePicker) {
     wrappedShowFilePicker = async (options?: any): Promise<any> => {
@@ -1020,8 +1032,15 @@ export function installBlobs(targetWin?: any): () => void {
       const title = typeof getOwn(opts, 'title') === 'string' ? (opts.title as string) : undefined;
       const text = typeof getOwn(opts, 'text') === 'string' ? (opts.text as string) : undefined;
       const url = typeof getOwn(opts, 'url') === 'string' ? (opts.url as string) : undefined;
+      const rawExistingFiles = getOwn(opts, 'files');
+      const hasExistingFiles = Array.isArray(rawExistingFiles) && rawExistingFiles.length > 0;
       const nav = win.navigator;
-      if (typeof OrigFile === 'function' && nav && typeof nav.share === 'function') {
+      if (
+        !hasExistingFiles &&
+        typeof OrigFile === 'function' &&
+        nav &&
+        typeof nav.share === 'function'
+      ) {
         const file = new OrigFile([entry.blob], safeName, {type: entry.handle.mimeType});
         const canShare =
           typeof nav.canShare !== 'function' || nav.canShare({files: [file]});
@@ -1050,13 +1069,14 @@ export function installBlobs(targetWin?: any): () => void {
   const dispose = (): void => {
     if (typeof win.removeEventListener === 'function') {
       win.removeEventListener('pagehide', onPageHide);
+      win.removeEventListener('aether:navigation-complete', onSpaNav);
     }
     releaseAll();
     if (rawFetch && wrappedFetch && win.fetch === wrappedFetch) {
       win.fetch = rawFetch;
     }
-    if (origDevice && wrappedShowFilePicker && origDevice.showFilePicker === wrappedShowFilePicker) {
-      origDevice.showFilePicker = origShowFilePicker;
+    if (origDevice && rawShowFilePicker && wrappedShowFilePicker && origDevice.showFilePicker === wrappedShowFilePicker) {
+      origDevice.showFilePicker = rawShowFilePicker;
     }
     if (rawShare && wrappedShare && win.Aether?.share === wrappedShare) {
       win.Aether.share = rawShare;
@@ -1066,6 +1086,9 @@ export function installBlobs(targetWin?: any): () => void {
     }
     if (win.__ae_blob_urls === safeBlobUrls) {
       delete win.__ae_blob_urls;
+    }
+    if (win.__ae_is_safe_blob_url === isSafeBlobUrl) {
+      delete win.__ae_is_safe_blob_url;
     }
     if (win.__ae_blobs_dispose === dispose) {
       delete win.__ae_blobs_dispose;

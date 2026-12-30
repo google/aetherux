@@ -23,6 +23,7 @@ import 'package:flutter/widgets.dart';
 
 import '../ffi/upb_node.g.dart';
 import '../ffi/upb_tree.dart';
+import '../state/observable_state_store.dart';
 import 'blob_registry.dart';
 import 'runtime_controller.dart';
 
@@ -653,6 +654,7 @@ final class _RichImageViewState extends State<RichImageView> {
   bool _loadFailed = false;
   bool _lazyActivated = false;
   String _loadedForKey = '';
+  StateStore? _loadedForStore;
 
   @override
   void initState() {
@@ -663,7 +665,21 @@ final class _RichImageViewState extends State<RichImageView> {
   @override
   void didUpdateWidget(covariant RichImageView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.resolvedUrl != widget.resolvedUrl) {
+    final storeChanged =
+        !identical(oldWidget.controller, widget.controller) ||
+        !identical(
+          oldWidget.controller.stateStore,
+          widget.controller.stateStore,
+        );
+    if (oldWidget.resolvedUrl != widget.resolvedUrl || storeChanged) {
+      if (storeChanged) {
+        _loadedForKey = '';
+        _loadedForStore = null;
+        _networkBytes = null;
+        _loadFailed = false;
+        _frozenFirstFrame?.dispose();
+        _frozenFirstFrame = null;
+      }
       _maybeStartLoad();
     }
   }
@@ -703,13 +719,14 @@ final class _RichImageViewState extends State<RichImageView> {
       return;
     }
     if (url.startsWith(AetherBlobRegistry.urlPrefix)) {
-      if (_loadedForKey == url) {
+      final store = widget.controller.stateStore;
+      if (_loadedForKey == url && identical(_loadedForStore, store)) {
         return;
       }
       _loadedForKey = url;
+      _loadedForStore = store;
       _loadFailed = false;
       final blobId = AetherBlobRegistry.extractBlobIdFromUrl(url);
-      final store = widget.controller.stateStore;
       if (blobId == null || !store.isRouteTrusted || isGuest) {
         if (mounted) {
           setState(() => _loadFailed = true);
@@ -744,7 +761,9 @@ final class _RichImageViewState extends State<RichImageView> {
           blobId,
           owner: owner,
         );
-        if (!mounted || _loadedForKey != url) {
+        if (!mounted ||
+            _loadedForKey != url ||
+            !identical(_loadedForStore, store)) {
           return;
         }
         if (bytes != null) {

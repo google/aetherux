@@ -291,11 +291,14 @@ await Aether.secureStorage?.remove('openai');
     （`GET`/`HEAD` では不可、相互排他）には `bodyBlobId`（生バイナリ）、
     `bodyMultipart`（最大 `64` パート）、または空でない文字列 `body` テンプレート
     と組み合わせる `bodyBlobSubstitutions`（`1..128` バイトの印字可能 ASCII キー
-    最大 `16` 個、`'base64'` または `'utf8'`、最長一致・単一パス置換、合計最大
-    `64` 箇所かつ展開後最大 `128 MiB`）を使用できます。ネイティブ SDK は
-    `301`/`302`/`303` の `GET` 変換時に blob 本文を破棄し、クロスオリジン
+    最大 `16` 個、`'base64'` または `'utf8'` — なお `'utf8'` は UTF-8 検証や
+    JSON エスケープを行わず生バイトをそのまま挿入します —、最長一致・単一パス
+    置換、合計最大 `64` 箇所かつ展開後最大 `128 MiB`）を使用できます。ネイティブ
+    SDK は `301`/`302`/`303` の `GET` 変換時に blob 本文を破棄し、クロスオリジン
     `307`/`308` リダイレクトでは `SecurityError` でフェイルクローズします。
     Web では blob リクエスト本文がある場合に常に `redirect: 'error'` を強制します。
+    `Aether.share` には引き続き `50 MiB` の `shareMaxBytesTrusted` 上限（blob
+    ストア上限 `128 MiB` より小さい値）が適用されます。
 *   **描画とホスト関数**: `Aether.blobs.url(blobId)` はネイティブで
     `aether-blob://<blobId>`、Web で遅延生成の `blob:` オブジェクト URL を返し
     ます（`<Image>` は SVG を除く安全なラスター MIME タイプ
@@ -303,7 +306,9 @@ await Aether.secureStorage?.remove('openai');
     します）。ネイティブの `Aether.host()` ハンドラーは `AetherBlobRegistry` の
     `register` / `registerFile` / `read` / `stat` / `release` / `releaseAll` を
     呼び出します。Web は `"web": { "plugins": { "blobs": true } }` によるオプト
-    イン（`showFilePicker`/`share` のラップには `"device": true` を併用）で、
+    イン（`showFilePicker`/`share` のラップには `"device": true` を併用。省略時
+    は `Aether.blobs` が `undefined` となり、`blob:` URL はブロックされたままで、
+    `fetch()` の blob オプションは標準の `window.fetch` に黙って無視されます）で、
     Web ホスト関数向けに `Aether.blobs.register` と `Aether.blobs.read` を提供
     します。
 

@@ -62,7 +62,7 @@ export function isSafeBoundUrl(
   return (
     SECURITY_SAFE_URL.test(url) ||
     ((((typeof HAS_BLOBS === 'undefined' || HAS_BLOBS) &&
-      Boolean((el?.ownerDocument?.defaultView as any)?.__ae_blob_urls?.has(url))) ||
+      Boolean((el?.ownerDocument?.defaultView as any)?.__ae_is_safe_blob_url?.(url))) ||
       SAFE_IMG_DATA.test(url)) &&
       /^(?:img:(?:(?:ae-)?src|ae-(?:full-res|lazy))|video:(?:ae-)?poster)$/i.test(
         `${el?.localName}:${attr}`,

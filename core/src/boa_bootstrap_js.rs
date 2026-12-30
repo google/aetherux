@@ -762,7 +762,7 @@ globalThis.Aether = {
           if (!success) { reject(result); return; }
           if (wantsHandles) {
             try {
-              const raw = result && typeof result.body === 'string' ? result.body : '[]';
+              const raw = result && typeof result.body === 'string' ? (result.body || '[]') : '[]';
               resolve(JSON.parse(raw));
             } catch (err) {
               reject(err);

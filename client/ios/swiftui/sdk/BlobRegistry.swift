@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import Foundation
+import aether_client_core_shared
 
 /// Lightweight metadata returned to Boa scripts for a host-owned binary blob.
 public struct BlobHandle: Equatable, Hashable, Sendable {
