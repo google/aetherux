@@ -35,7 +35,10 @@ pub(crate) const ALWAYS_ALLOWED_PLUGINS: &[&str] = &["timer", "system", "i18n"];
 /// capabilities into one with all of them.
 #[cfg(feature = "boa_scripting")]
 pub(crate) fn plugin_allowed(allowed_rpc: &[String], plugin: &str, method: &str) -> bool {
-    if ALWAYS_ALLOWED_PLUGINS.contains(&plugin) || (plugin == "sse" && method == "unsubscribe") {
+    if ALWAYS_ALLOWED_PLUGINS.contains(&plugin)
+        || (plugin == "sse" && method == "unsubscribe")
+        || (plugin == "http" && method == "abort")
+    {
         return true;
     }
     allowed_rpc.iter().any(|p| {
@@ -65,6 +68,7 @@ pub fn plugin_call_capability(call: &PluginCall) -> (&'static str, &'static str)
         RequestOneof::TimerSet(_) => ("timer", "setTimeout"),
         RequestOneof::TimerClear(_) => ("timer", "clearTimeout"),
         RequestOneof::HttpFetch(_) => ("http", "fetch"),
+        RequestOneof::HttpAbort(_) => ("http", "abort"),
         RequestOneof::Clipboard(clip) => match clip.action() {
             crate::layout_proto::clipboard_params::Action::Read => ("clipboard", "readText"),
             _ => ("clipboard", "writeText"),
@@ -420,11 +424,78 @@ pub(crate) fn build_plugin_call(
                 Some(b) => b,
                 None => obj_string(params_obj, "body", context)?.unwrap_or_default(),
             };
-            extra_bytes += url.len() + method_str.len() + body.len();
+            let read_u32_opt = |key: &str, max_val: u32, ctx: &mut Context| -> JsResult<u32> {
+                let raw = match options_obj.as_ref() {
+                    Some(opt) => {
+                        let v = opt.get(JsString::from(key), ctx)?;
+                        if !v.is_null_or_undefined() {
+                            Some(v)
+                        } else {
+                            None
+                        }
+                    }
+                    None => None,
+                };
+                let raw = match (raw, params_obj) {
+                    (Some(v), _) => Some(v),
+                    (None, Some(p)) => {
+                        let v = p.get(JsString::from(key), ctx)?;
+                        if !v.is_null_or_undefined() {
+                            Some(v)
+                        } else {
+                            None
+                        }
+                    }
+                    (None, None) => None,
+                };
+                let Some(val) = raw else { return Ok(0) };
+                let n = val.to_number(ctx)?;
+                if !n.is_finite() || n <= 0.0 {
+                    return Ok(0);
+                }
+                Ok(n.min(max_val as f64) as u32)
+            };
+            let timeout_ms =
+                read_u32_opt("timeoutMs", SECURITY_SCRIPT_MAX_FETCH_TIMEOUT_MS, context)?;
+            let max_bytes =
+                read_u32_opt("maxBytes", SECURITY_SCRIPT_MAX_VALUE_BYTES as u32, context)?;
+            let request_id = match obj_string(options_obj.as_ref(), "requestId", context)? {
+                Some(r) if !r.is_empty() => r,
+                _ => obj_string(params_obj, "requestId", context)?.unwrap_or_default(),
+            };
+            if request_id.len() > SECURITY_MAX_FETCH_REQUEST_ID_BYTES {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!(
+                        "fetch: requestId exceeds maximum length of \
+                         {SECURITY_MAX_FETCH_REQUEST_ID_BYTES} bytes"
+                    ),
+                    context,
+                );
+                return Ok(None);
+            }
+            let raw_cache = match obj_string(options_obj.as_ref(), "cache", context)? {
+                Some(c) if !c.is_empty() => c,
+                _ => obj_string(params_obj, "cache", context)?.unwrap_or_default(),
+            };
+            let cache_mode = raw_cache.trim().to_ascii_lowercase();
+            if !matches!(cache_mode.as_str(), "" | "default" | "no-store" | "no-cache") {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!("fetch: unsupported cache mode '{raw_cache}'"),
+                    context,
+                );
+                return Ok(None);
+            }
+            extra_bytes += url.len() + method_str.len() + body.len() + request_id.len() + cache_mode.len();
             let mut req = crate::layout_proto::HttpFetchRequest::new();
             req.set_url(url);
             req.set_method(method_str);
             req.set_body(body);
+            req.set_timeout_ms(timeout_ms);
+            req.set_max_bytes(max_bytes);
+            req.set_request_id(request_id);
+            req.set_cache_mode(cache_mode);
             let headers_val = match options_obj {
                 Some(opt) => Some(opt.get(JsString::from("headers"), context)?),
                 None => match params_obj {
@@ -445,6 +516,16 @@ pub(crate) fn build_plugin_call(
                 }
             }
             call.set_http_fetch(req);
+        }
+        ("http", "abort") => {
+            let request_id = obj_string(params_obj, "requestId", context)?.unwrap_or_default();
+            if request_id.is_empty() || request_id.len() > SECURITY_MAX_FETCH_REQUEST_ID_BYTES {
+                return Ok(None);
+            }
+            extra_bytes += request_id.len();
+            let mut req = crate::layout_proto::HttpAbortRequest::new();
+            req.set_request_id(request_id);
+            call.set_http_abort(req);
         }
         ("clipboard", "readText") => {
             let target_state_key =

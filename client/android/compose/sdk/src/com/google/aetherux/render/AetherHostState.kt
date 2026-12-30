@@ -841,6 +841,13 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
   @Volatile var sessionOrigin: String? = null
 
   /**
+   * Optional per-viewport override mirroring `AppPolicy.allowLoopbackHttp` (default false): allows
+   * plain `http://` script fetches to strict loopback hosts (`127.0.0.1`, `localhost`, `::1`) when
+   * [isTrusted], not an MCP App guest, and [sessionOrigin] is null.
+   */
+  @Volatile var allowLoopbackHttp: Boolean = false
+
+  /**
    * The most trust any route in this viewport gets: false keeps every route untrusted whatever its
    * source says (a developer opened a foreign app as untrusted). True by default: routes get their
    * own trust.

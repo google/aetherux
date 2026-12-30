@@ -337,6 +337,11 @@ message AppPolicy {
   // aether_app_config.json; see `aether_common::offline` and
   // STATE_SEMANTICS.md §6a). Unset: none.
   OfflinePolicy offline = 8;
+  // Whether trusted, non-MCP-guest routes may issue plain `http://` script
+  // fetches to strict loopback hosts (`127.0.0.1`, `localhost`, `::1`).
+  // Configured via `sandbox.allow_loopback_http` in aether_app_config.json.
+  // Default false.
+  bool allow_loopback_http = 9;
 }
 
 // `offline` in aether_app_config.json, as native clients use it. A developer

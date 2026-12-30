@@ -1241,10 +1241,34 @@ pub(crate) fn plugin_result_to_js(result: &PluginResult, context: &mut Context) 
             (true, obj.into())
         }
         PayloadOneof::Http(http) => {
+            let raw = http.body().as_bytes();
+            let cb_id = result.callback_id().to_str().unwrap_or("");
+            if cb_id.starts_with("fetch_") && raw.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES {
+                let msg = format!(
+                    "Response exceeds maxBytes ({SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes)"
+                );
+                let obj = ObjectInitializer::new(context)
+                    .property(JsString::from("status"), JsString::from("error"), attr)
+                    .property(JsString::from("error"), JsString::from(msg), attr)
+                    .build();
+                return (false, obj.into());
+            }
             let body = http.body().to_str().unwrap_or("");
+            let mut hdr_init = ObjectInitializer::new(context);
+            for (k, v) in http.headers().iter() {
+                if let (Ok(ks), Ok(vs)) = (k.to_str(), v.to_str()) {
+                    let lower = ks.trim().to_ascii_lowercase();
+                    if lower == "set-cookie" || lower == "set-cookie2" || lower.is_empty() {
+                        continue;
+                    }
+                    hdr_init.property(JsString::from(lower), JsString::from(vs), attr);
+                }
+            }
+            let headers_obj = hdr_init.build();
             let obj = ObjectInitializer::new(context)
                 .property(JsString::from("status"), http.status(), attr)
                 .property(JsString::from("body"), JsString::from(body), attr)
+                .property(JsString::from("headers"), headers_obj, attr)
                 .build();
             (true, obj.into())
         }

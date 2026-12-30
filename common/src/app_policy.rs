@@ -96,6 +96,10 @@ pub struct AppPolicy {
     /// `sandbox.external_routes.allow`, each entry validated.
     pub external_allow: Vec<String>,
     pub external_trust: ExternalTrust,
+    /// `sandbox.allow_loopback_http`: allow plain `http://` script fetches to
+    /// strict loopback hosts (`127.0.0.1`, `localhost`, `::1`) on trusted,
+    /// non-MCP-guest routes. Default false.
+    pub allow_loopback_http: bool,
 }
 
 impl AppPolicy {
@@ -206,7 +210,16 @@ impl AppPolicy {
                  host opens other origins' apps and must not register host push tokens for them"
                 .to_string());
         }
-        Ok(AppPolicy { app_kind, external_allow, external_trust })
+        let allow_loopback_http = match config.pointer("/sandbox/allow_loopback_http") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(other) => {
+                return Err(format!(
+                    "`sandbox.allow_loopback_http` must be a boolean, not {other}"
+                ))
+            }
+        };
+        Ok(AppPolicy { app_kind, external_allow, external_trust, allow_loopback_http })
     }
 
     /// How this app may open `url`, a URL from an origin it does not own.
@@ -598,6 +611,7 @@ mod tests {
             (json!({ "auth": "oauth" }), "auth"),
             (json!({ "endpoints": { "default": { "auth": "oauth" } } }), "auth"),
             (json!({ "media": { "pip": "yes" } }), "media.pip"),
+            (json!({ "sandbox": { "allow_loopback_http": "yes" } }), "allow_loopback_http"),
         ] {
             let err = AppPolicy::from_config(&config).unwrap_err();
             assert!(err.contains(key), "{config}: {err}");
@@ -650,5 +664,14 @@ mod tests {
         }
         policy(json!({ "app_kind": "dev_host", "media": { "pip": false } }));
         policy(json!({ "media": { "background_audio": true, "pip": true } }));
+    }
+
+    #[test]
+    fn allow_loopback_http_defaults_false_and_parses_bool() {
+        assert!(!policy(json!({})).allow_loopback_http);
+        assert!(!policy(json!({ "sandbox": {} })).allow_loopback_http);
+        assert!(!policy(json!({ "sandbox": { "allow_loopback_http": null } })).allow_loopback_http);
+        assert!(!policy(json!({ "sandbox": { "allow_loopback_http": false } })).allow_loopback_http);
+        assert!(policy(json!({ "sandbox": { "allow_loopback_http": true } })).allow_loopback_http);
     }
 }

@@ -30,6 +30,11 @@ class AppPolicy(
   val perOriginTrust: Boolean,
   /** `sandbox.external_routes.allow`: the origins the app may open in-app. */
   val externalAllow: List<String>,
+  /**
+   * `sandbox.allow_loopback_http`: allow plain `http://` script fetches to strict loopback hosts
+   * (`127.0.0.1`, `localhost`, `::1`) on trusted, non-MCP-guest routes. Default false.
+   */
+  val allowLoopbackHttp: Boolean = false,
 ) {
   /** How the app may open a URL from an origin it does not own. */
   enum class ExternalAccess {
@@ -66,11 +71,12 @@ class AppPolicy(
     @JvmStatic
     fun fromBundle(bundleBytes: ByteArray): AppPolicy {
       val flat = LayoutCache.appPolicyOf(bundleBytes) ?: return CLOSED
-      if (flat.size < 2) return CLOSED
+      if (flat.size < 3) return CLOSED
       return AppPolicy(
         devHost = flat[0] == "1",
         perOriginTrust = flat[1] == "1",
-        externalAllow = flat.drop(2).filterNotNull(),
+        externalAllow = flat.drop(3).filterNotNull(),
+        allowLoopbackHttp = flat[2] == "1",
       )
     }
   }

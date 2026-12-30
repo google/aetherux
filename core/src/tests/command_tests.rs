@@ -244,9 +244,11 @@ fn the_app_policy_comes_from_the_bundle_and_defaults_closed() {
     // Per-origin trust without a developer host (a bundle the bundler would have refused)
     // reads as untrusted.
     policy.set_app_kind(app_policy::AppKind::Unspecified);
+    policy.set_allow_loopback_http(true);
     bundle.set_app_policy(policy);
     let app = aetherux_client_app_policy(bundle.serialize().unwrap());
     assert!(!app.dev_host && !app.per_origin_trust);
+    assert!(app.allow_loopback_http);
     assert_eq!(
         aetherux_client_external_access(app, "https://example.com/".to_string()),
         ClientExternalAccess::Untrusted
@@ -259,6 +261,7 @@ fn a_developer_host_requires_dev_servers_but_for_loopback_and_named_origins() {
         dev_host: true,
         external_allow: vec!["local_network".to_string(), "https://aetherux.dev".to_string()],
         per_origin_trust: true,
+        allow_loopback_http: false,
     };
     assert_eq!(
         aetherux_client_external_access(host.clone(), "http://192.168.1.20:3000/".to_string()),

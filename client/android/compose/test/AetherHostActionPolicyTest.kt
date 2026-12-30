@@ -1829,4 +1829,267 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       stateStore.close()
     }
   }
+
+  @Test
+  fun testFetchHardeningLoopbackPolicyMaxBytesHeadersAndAbort() {
+    val application = org.robolectric.RuntimeEnvironment.getApplication()
+    val originalAppFlags = application.applicationInfo.flags
+    val prevFactory = urlConnectionFactory
+    val prevPolicy = com.google.aetherux.render.RouteResolver.appPolicy
+    val store = StateStore().apply { setRouteTrusted(true) }
+    val engine = AotEngine(store)
+    val trustedVp = trustedViewportState().apply { isTrusted = true }
+    val untrustedVp = trustedViewportState().apply {
+      isTrusted = false
+      allowedRpc = listOf("http://127.0.0.1:4311/*", "https://example.com/*")
+    }
+    val sessionVp = trustedViewportState().apply {
+      isTrusted = true
+      sessionOrigin = "https://foreign.example"
+      allowLoopbackHttp = true
+    }
+
+    fun fakeConn(
+      url: java.net.URL,
+      status: Int = 200,
+      body: ByteArray = ByteArray(0),
+      headers: Map<String, List<String>> = emptyMap(),
+      contentLength: Long = body.size.toLong(),
+      blockLatch: java.util.concurrent.CountDownLatch? = null,
+    ): java.net.HttpURLConnection =
+      object : java.net.HttpURLConnection(url) {
+        override fun connect() {
+          blockLatch?.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        override fun disconnect() {
+          blockLatch?.countDown()
+        }
+        override fun usingProxy(): Boolean = false
+        override fun getResponseCode(): Int {
+          connect()
+          return status
+        }
+        override fun getContentLengthLong(): Long = contentLength
+        override fun getHeaderFields(): Map<String, List<String>> = headers
+        override fun getHeaderField(name: String?): String? =
+          headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
+        override fun getInputStream(): java.io.InputStream = java.io.ByteArrayInputStream(body)
+      }
+
+    try {
+      application.applicationInfo.flags =
+        originalAppFlags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE.inv()
+      com.google.aetherux.render.RuntimeEnv.configureFrom(application)
+      assertThat(com.google.aetherux.render.RuntimeEnv.debuggable).isFalse()
+      com.google.aetherux.render.RouteResolver.appPolicy = com.google.aetherux.render.AppPolicy.CLOSED
+
+      // Loopback HTTP denied by default on release builds.
+      assertThat(
+        com.google.aetherux.render.scriptFetchDenialReason(
+          "http://127.0.0.1:4311/x", "http://127.0.0.1:4311/x", "http", trustedVp, store, true, false
+        )
+      ).contains("SecurityError")
+
+      // Enabled on trusted non-session non-guest route: strictly 127.0.0.1, localhost, ::1.
+      trustedVp.allowLoopbackHttp = true
+      assertThat(
+        com.google.aetherux.render.scriptFetchDenialReason(
+          "http://127.0.0.1:4311/x", "http://127.0.0.1:4311/x", "http", trustedVp, store, true, false
+        )
+      ).isNull()
+      assertThat(
+        com.google.aetherux.render.scriptFetchDenialReason(
+          "http://localhost:4311/x", "http://localhost:4311/x", "http", trustedVp, store, true, false
+        )
+      ).isNull()
+      assertThat(
+        com.google.aetherux.render.scriptFetchDenialReason(
+          "http://[::1]:4311/x", "http://[::1]:4311/x", "http", trustedVp, store, true, false
+        )
+      ).isNull()
+      assertThat(
+        com.google.aetherux.render.scriptFetchDenialReason(
+          "http://192.168.1.1/x", "http://192.168.1.1/x", "http", trustedVp, store, true, false
+        )
+      ).contains("SecurityError")
+      assertThat(
+        com.google.aetherux.render.scriptFetchDenialReason(
+          "http://169.254.169.254/latest", "http://169.254.169.254/latest", "http", trustedVp, store, true, false
+        )
+      ).contains("SecurityError")
+      assertThat(
+        com.google.aetherux.render.scriptFetchDenialReason(
+          "http://localhost.evil.com/x", "http://localhost.evil.com/x", "http", trustedVp, store, true, false
+        )
+      ).contains("SecurityError")
+
+      // Denied on untrusted route (even if allowLoopbackHttp = true) and on foreign-origin session.
+      untrustedVp.allowLoopbackHttp = true
+      assertThat(
+        com.google.aetherux.render.scriptFetchDenialReason(
+          "http://127.0.0.1:4311/x", "http://127.0.0.1:4311/x", "http", untrustedVp, store, false, false
+        )
+      ).contains("SecurityError")
+      assertThat(
+        com.google.aetherux.render.scriptFetchDenialReason(
+          "http://127.0.0.1:4311/x", "http://127.0.0.1:4311/x", "http", sessionVp, store, true, false
+        )
+      ).contains("SecurityError")
+
+      // https -> http://127.0.0.1 redirect downgrade is forbidden even with allowLoopbackHttp = true.
+      assertThat(
+        com.google.aetherux.render.scriptFetchDenialReason(
+          "http://127.0.0.1:4311/x", "http://127.0.0.1:4311/x", "https", trustedVp, store, true, false
+        )
+      ).contains("Redirect from https to http")
+
+      // Headers stripped of set-cookie, maxBytes enforced (with and without Content-Length), downgrade blocked.
+      val seenUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
+      urlConnectionFactory = { url ->
+        seenUrls.add(url.toString())
+        when (url.path) {
+          "/ok" -> fakeConn(
+            url,
+            200,
+            "hello".toByteArray(),
+            mapOf(
+              "Content-Type" to listOf("text/plain"),
+              "Set-Cookie" to listOf("sid=secret"),
+              "Set-Cookie2" to listOf("sid2=secret"),
+            ),
+          )
+          "/big-cl" -> fakeConn(url, 200, ByteArray(100), contentLength = 100)
+          "/big-stream" -> fakeConn(url, 200, ByteArray(100), contentLength = -1)
+          "/redir-down" -> fakeConn(url, 302, ByteArray(0), mapOf("Location" to listOf("http://127.0.0.1:4311/ok")))
+          else -> fakeConn(url, 404, ByteArray(0))
+        }
+      }
+      val resp = engine.evaluateScript(
+        """
+        fetch('https://example.com/ok', { maxBytes: 16, timeoutMs: 2000, cache: 'no-cache' }).then(function(r) {
+          Aether.write('f_ok', r.headers.get('content-type') + '|' + String(r.headers.get('set-cookie')) + '|' + String(r.headers.get('set-cookie2')));
+        });
+        fetch('https://example.com/big-cl', { maxBytes: 16 }).catch(function(e) {
+          Aether.write('f_cl', e.message);
+        });
+        fetch('https://example.com/big-stream', { maxBytes: 16 }).catch(function(e) {
+          Aether.write('f_st', e.message);
+        });
+        fetch('https://example.com/redir-down').then(function(r) {
+          Aether.write('f_rd', String(r.status));
+        });
+        """.trimIndent(),
+        "global",
+        true,
+        listOf(),
+      )
+      withAwaitedScope { scope ->
+        for (c in resp.pluginCallsList) {
+          dispatchNativePluginCall(c, engine, trustedVp, scope, stateStore = store)
+        }
+      }
+      assertThat(store.getState("f_ok")).isEqualTo("text/plain|null|null")
+      assertThat(store.getState("f_cl")).contains("maxBytes")
+      assertThat(store.getState("f_st")).contains("maxBytes")
+      assertThat(store.getState("f_rd")).isEqualTo("302")
+      assertThat(seenUrls).doesNotContain("http://127.0.0.1:4311/ok")
+
+      // Mid-flight AbortController.abort() cancels the active HttpURLConnection and clears tracking.
+      val abortLatch = java.util.concurrent.CountDownLatch(1)
+      val abortStarted = java.util.concurrent.CountDownLatch(1)
+      val abortDisconnected = java.util.concurrent.CountDownLatch(1)
+      val closeLatch = java.util.concurrent.CountDownLatch(1)
+      val closeDisconnected = java.util.concurrent.CountDownLatch(1)
+      val closeStarted = java.util.concurrent.CountDownLatch(1)
+      fun blockingConn(
+        url: java.net.URL,
+        latch: java.util.concurrent.CountDownLatch,
+        disconnected: java.util.concurrent.CountDownLatch,
+        started: java.util.concurrent.CountDownLatch? = null,
+      ): java.net.HttpURLConnection =
+        object : java.net.HttpURLConnection(url) {
+          override fun connect() {
+            started?.countDown()
+            latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+          }
+          override fun disconnect() {
+            disconnected.countDown()
+            latch.countDown()
+          }
+          override fun usingProxy(): Boolean = false
+          override fun getResponseCode(): Int {
+            connect()
+            throw java.io.IOException("cancelled")
+          }
+          override fun getInputStream(): java.io.InputStream = java.io.ByteArrayInputStream(ByteArray(0))
+        }
+      urlConnectionFactory = { url ->
+        when (url.path) {
+          "/hang-abort" -> blockingConn(url, abortLatch, abortDisconnected, abortStarted)
+          "/hang-close" -> blockingConn(url, closeLatch, closeDisconnected, closeStarted)
+          else -> fakeConn(url, 404, ByteArray(0))
+        }
+      }
+      val abortResp = engine.evaluateScript(
+        """
+        const ac = new AbortController();
+        fetch('https://example.com/hang-abort', { signal: ac.signal }).catch(function(e) {
+          Aether.write('f_ab', e.name);
+        });
+        ac.abort();
+        """.trimIndent(),
+        "global",
+        true,
+        listOf(),
+      )
+      assertThat(abortResp.pluginCallsList).hasSize(2)
+      withAwaitedScope { scope ->
+        dispatchNativePluginCall(
+          abortResp.pluginCallsList[0], engine, trustedVp, scope, stateStore = store
+        )
+        assertThat(abortStarted.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+        dispatchNativePluginCall(
+          abortResp.pluginCallsList[1], engine, trustedVp, scope, stateStore = store
+        )
+      }
+      assertThat(store.getState("f_ab")).isEqualTo("AbortError")
+      assertThat(abortDisconnected.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+      assertThat(com.google.aetherux.render.ActiveFetchRegistry.activeCount(store)).isEqualTo(0)
+
+      // StateStore.close() cancels any still-in-flight script fetch for that store.
+      val tempStore = StateStore().apply { setRouteTrusted(true) }
+      val tempEngine = AotEngine(tempStore)
+      val closeResp = tempEngine.evaluateScript(
+        "fetch('https://example.com/hang-close');",
+        "global",
+        true,
+        listOf(),
+      )
+      val bgJob = kotlinx.coroutines.SupervisorJob()
+      val bgScope = kotlinx.coroutines.CoroutineScope(bgJob + kotlinx.coroutines.Dispatchers.IO)
+      try {
+        for (c in closeResp.pluginCallsList) {
+          dispatchNativePluginCall(c, tempEngine, trustedVp, bgScope, stateStore = tempStore)
+        }
+        assertThat(closeStarted.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+        assertThat(com.google.aetherux.render.ActiveFetchRegistry.activeCount(tempStore)).isEqualTo(1)
+        tempStore.close()
+        assertThat(closeDisconnected.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+        assertThat(com.google.aetherux.render.ActiveFetchRegistry.activeCount(tempStore)).isEqualTo(0)
+      } finally {
+        tempEngine.close()
+        bgJob.cancel()
+      }
+    } finally {
+      application.applicationInfo.flags = originalAppFlags
+      com.google.aetherux.render.RuntimeEnv.configureFrom(application)
+      urlConnectionFactory = prevFactory
+      com.google.aetherux.render.RouteResolver.appPolicy = prevPolicy
+      trustedVp.close()
+      untrustedVp.close()
+      sessionVp.close()
+      engine.close()
+      store.close()
+    }
+  }
 }

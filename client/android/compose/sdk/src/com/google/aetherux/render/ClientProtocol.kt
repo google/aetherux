@@ -1375,7 +1375,13 @@ data class ClientHttpFetchRequest(
   val method: String = "",
   val headersMap: Map<String, String> = emptyMap(),
   val body: String = "",
+  val timeoutMs: Int = 0,
+  val maxBytes: Int = 0,
+  val requestId: String = "",
+  val cacheMode: String = "",
 )
+
+data class ClientHttpAbortRequest(val requestId: String = "")
 
 data class ClientFilePickerRequest(
   val mimeTypesList: List<String> = emptyList(),
@@ -1424,6 +1430,7 @@ class ClientPluginCall(
   private val _sseSubscribe: ClientSseSubscribeRequest? = null,
   private val _sseUnsubscribe: ClientSseUnsubscribeRequest? = null,
   private val _hostInvoke: ClientHostInvokeRequest? = null,
+  private val _httpAbort: ClientHttpAbortRequest? = null,
 ) {
   enum class RequestCase {
     ROUTER_PUSH,
@@ -1448,6 +1455,7 @@ class ClientPluginCall(
     SSE_SUBSCRIBE,
     SSE_UNSUBSCRIBE,
     HOST_INVOKE,
+    HTTP_ABORT,
     REQUEST_NOT_SET,
   }
 
@@ -1504,6 +1512,9 @@ class ClientPluginCall(
 
   val hostInvoke: ClientHostInvokeRequest
     get() = _hostInvoke ?: ClientHostInvokeRequest()
+
+  val httpAbort: ClientHttpAbortRequest
+    get() = _httpAbort ?: ClientHttpAbortRequest()
 
   companion object {
     val DEFAULT = ClientPluginCall()
@@ -1571,12 +1582,22 @@ private constructor(val callbackId: String, private val cursorBytes: ByteArray) 
       return ClientPluginResult(callbackId, w.toByteArray())
     }
 
-    fun http(callbackId: String, status: Int, body: String): ClientPluginResult {
+    fun http(
+      callbackId: String,
+      status: Int,
+      body: String,
+      headers: Map<String, String> = emptyMap(),
+    ): ClientPluginResult {
       val w = UpbBinaryWriter(128)
       w.writeString(callbackId)
       w.writeByte(PAYLOAD_HTTP)
       w.writeInt(status)
       w.writeString(body)
+      w.writeInt(headers.size)
+      for ((k, v) in headers) {
+        w.writeString(k)
+        w.writeString(v)
+      }
       return ClientPluginResult(callbackId, w.toByteArray())
     }
 
@@ -2801,6 +2822,10 @@ internal object ClientProtocolDecoder {
               method = c.readString(),
               headersMap = readStringMap(c),
               body = c.readString(),
+              timeoutMs = c.readInt(),
+              maxBytes = c.readInt(),
+              requestId = c.readString(),
+              cacheMode = c.readString(),
             ),
         )
       13 ->
@@ -2881,6 +2906,12 @@ internal object ClientProtocolDecoder {
           requestCase = ClientPluginCall.RequestCase.HOST_INVOKE,
           _hostInvoke =
             ClientHostInvokeRequest(functionId = c.readString(), argsJson = c.readString()),
+        )
+      24 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.HTTP_ABORT,
+          _httpAbort = ClientHttpAbortRequest(requestId = c.readString()),
         )
       else -> ClientPluginCall(callbackId = callbackId)
     }

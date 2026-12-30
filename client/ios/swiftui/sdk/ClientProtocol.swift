@@ -1550,6 +1550,14 @@ public struct ClientPluginCall: Hashable, Sendable {
     public var method: String = ""
     public var headers: [String: String] = [:]
     public var body: String = ""
+    public var timeoutMs: UInt32 = 0
+    public var maxBytes: UInt32 = 0
+    public var requestID: String = ""
+    public var cacheMode: String = ""
+    public init() {}
+  }
+  public struct HttpAbortRequest: Hashable, Sendable {
+    public var requestID: String = ""
     public init() {}
   }
   public struct FilePickerRequest: Hashable, Sendable {
@@ -1625,6 +1633,7 @@ public struct ClientPluginCall: Hashable, Sendable {
     case sseSubscribe(SseSubscribeRequest)
     case sseUnsubscribe(SseUnsubscribeRequest)
     case hostInvoke(HostInvokeRequest)
+    case httpAbort(HttpAbortRequest)
   }
 
   public var callbackID: String = ""
@@ -1671,6 +1680,10 @@ public struct ClientPluginCall: Hashable, Sendable {
       r.method = c.str()
       r.headers = readStringMap(&c)
       r.body = c.str()
+      r.timeoutMs = UInt32(bitPattern: c.i32())
+      r.maxBytes = UInt32(bitPattern: c.i32())
+      r.requestID = c.str()
+      r.cacheMode = c.str()
       request = .httpFetch(r)
     case 13: request = .clipboard(ClientClipboardParams(cursor: &c))
     case 14: request = .dialog(ClientDialogParams(cursor: &c))
@@ -1704,6 +1717,10 @@ public struct ClientPluginCall: Hashable, Sendable {
       r.functionID = c.str()
       r.argsJson = c.str()
       request = .hostInvoke(r)
+    case 24:
+      var r = HttpAbortRequest()
+      r.requestID = c.str()
+      request = .httpAbort(r)
     default: request = nil
     }
   }
@@ -1754,7 +1771,7 @@ public struct ClientPluginResult: Hashable, Sendable {
   public enum OneOf_Payload: Hashable, Sendable {
     case error(String)
     case ack(AckStatus)
-    case http(status: Int32, body: String)
+    case http(status: Int32, body: String, headers: [String: String])
     case clipboardText(String)
     case media(uri: String)
     case position(latitude: Double, longitude: Double, accuracy: Double)
@@ -1790,10 +1807,15 @@ public struct ClientPluginResult: Hashable, Sendable {
       w.byte(3)
       w.i32(status.rawValue)
       w.str("")
-    case .http(let status, let body)?:
+    case .http(let status, let body, let headers)?:
       w.byte(4)
       w.i32(status)
       w.str(body)
+      w.i32(Int32(clamping: headers.count))
+      for key in headers.keys.sorted() {
+        w.str(key)
+        w.str(headers[key] ?? "")
+      }
     case .clipboardText(let text)?:
       w.byte(5)
       w.str(text)

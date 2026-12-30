@@ -139,6 +139,27 @@ overridden by a remote server):
     build --distribution store`; store builds reject `"*"` wildcards and never
     fall back to prebuilt bundles (`AE6001`–`AE6005`).
 
+### Script `fetch` hardening & loopback HTTP (`sandbox.allow_loopback_http`)
+
+Script-tier `fetch(url, options)` supports `signal` (`AbortController` /
+`AbortSignal`, including `AbortSignal.abort()` and `AbortSignal.timeout(ms)`),
+`timeoutMs` (clamped to `300000` ms), `maxBytes` (clamped to `262144` bytes for
+script text bodies; oversized responses reject with an error rather than
+truncating), and `cache` (`"default"`, `"no-store"`, or `"no-cache"`). Response
+`headers` expose case-insensitive `.get(name)` and `.has(name)` with
+`set-cookie` and `set-cookie2` stripped. In-flight requests are automatically
+cancelled when their owning screen or sandbox tears down.
+
+On native clients, script `fetch` requires `https://` in release builds (trusted
+non-MCP-guest routes may call outbound `https://` hosts without listing them in
+`allowed_rpc`; untrusted routes require `allowed_rpc`, and MCP App guests follow
+`connectDomains`). To connect to a local companion daemon in a release build,
+set `"sandbox": { "allow_loopback_http": true }` in `aether_app_config.json`
+(default `false`). This permits plain `http://` strictly to parsed loopback
+hosts (`127.0.0.1`, `localhost`, `::1`) on trusted, non-MCP-guest, non-session
+routes; private LAN/link-local addresses and `https://` to `http://` redirect
+downgrades remain forbidden.
+
 ## Offline cold start and live streaming
 
 1.  **Offline cold start**: Native apps ship `bundle.bin` in app assets so the

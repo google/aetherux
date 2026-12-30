@@ -281,7 +281,7 @@ class LayoutCache : AutoCloseable {
     private external fun nativeCompleteLayoutResponse(handle: Long, response: ByteArray): ByteArray?
 
     // Plain native: parses a bundle of unbounded size.
-    // `["1"|"0" dev_host, "1"|"0" per_origin_trust, allow...]`.
+    // `["1"|"0" dev_host, "1"|"0" per_origin_trust, "1"|"0" allow_loopback_http, allow...]`.
     @JvmStatic @Keep private external fun nativeAppPolicy(bundle: ByteArray): Array<String?>?
 
     // Plain native: parses a bundle of unbounded size.

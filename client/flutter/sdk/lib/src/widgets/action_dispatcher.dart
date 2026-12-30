@@ -15,6 +15,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -118,6 +119,27 @@ typedef AsyncHostFunctionHandler = Future<HostFunctionReply?> Function(
   Uint8List payload,
   String payloadType,
 );
+
+final class _ActiveFetch {
+  _ActiveFetch(this.client);
+
+  final HttpClient client;
+  bool aborted = false;
+  bool _closed = false;
+
+  void cancel() {
+    aborted = true;
+    close(force: true);
+  }
+
+  void close({bool force = false}) {
+    if (_closed && !force) {
+      return;
+    }
+    _closed = true;
+    client.close(force: force);
+  }
+}
 
 typedef _ResolvedHostFunction = ({
   HostFunctionHandler? syncHandler,
@@ -525,6 +547,19 @@ final class ActionDispatcher {
   /// Number of active script-owned `Aether.subscribe()` streams.
   int get activeSseSubscriptionCount => _sseSubscriptions.length;
 
+  /// Whether trusted, non-MCP-guest routes may issue plain `http://` script
+  /// fetches to strict loopback hosts (`127.0.0.1`, `localhost`, `::1`).
+  bool allowLoopbackHttp = false;
+
+  /// Test hook overriding `kDebugMode` plain-HTTP allowance for script fetches.
+  @visibleForTesting
+  bool? allowPlainHttpForTesting;
+
+  final Map<String, _ActiveFetch> _activeFetches = <String, _ActiveFetch>{};
+
+  /// Number of in-flight script `http.fetch` requests owned by this dispatcher.
+  int get activeFetchCount => _activeFetches.length;
+
   /// Optional host file picker adapter for `Aether.device.showFilePicker()`.
   FilePickerAdapter? filePickerAdapter;
 
@@ -787,6 +822,10 @@ final class ActionDispatcher {
       unawaited(client.dispose());
     }
     _sseSubscriptions.clear();
+    for (final fetch in _activeFetches.values) {
+      fetch.cancel();
+    }
+    _activeFetches.clear();
   }
 
   /// Dispatches [action] originating from [nodeKey] (for debounce/throttle/`once`
@@ -4294,6 +4333,10 @@ final class ActionDispatcher {
         reloadRouter();
       case 5: // SystemRefresh
         refreshViewport();
+      case 12: // HttpFetch
+        unawaited(
+          _handleHttpFetchPlugin(call, isTrusted: isTrusted, context: context),
+        );
       case 13: // Clipboard
         final clip = call.clipboard;
         if (clip != null) {
@@ -4346,11 +4389,274 @@ final class ActionDispatcher {
         unawaited(
           _handleHostInvokePlugin(call, isTrusted: isTrusted, context: context),
         );
+      case 24: // HttpAbort
+        _handleHttpAbortPlugin(call);
     }
   }
 
   static const int _maxHostFunctionIdBytes = 256;
   static const int _maxHostInvokeValueBytes = 256 * 1024;
+  static const int _defaultFetchTimeoutMs = 30000;
+  static const int _maxFetchTimeoutMs = 300000;
+  static const int _maxFetchRedirects = 10;
+
+  static const Set<String> _forbiddenScriptRequestHeaders = <String>{
+    'cookie',
+    'authorization',
+    'host',
+    'origin',
+    'referer',
+    'set-cookie',
+    'content-length',
+    'connection',
+    'transfer-encoding',
+  };
+
+  static bool _isForbiddenScriptRequestHeader(String name) {
+    final lower = name.trim().toLowerCase();
+    return _forbiddenScriptRequestHeaders.contains(lower) ||
+        lower.startsWith('sec-') ||
+        lower.startsWith('proxy-');
+  }
+
+  /// Whether [host] (parsed from a URL) is a strict loopback host
+  /// (`127.0.0.1`, `localhost`, or `::1`).
+  static bool isStrictLoopbackHost(String host) {
+    var bare = host.trim().toLowerCase();
+    if (bare.startsWith('[') && bare.endsWith(']')) {
+      bare = bare.substring(1, bare.length - 1);
+    }
+    return bare == '127.0.0.1' || bare == 'localhost' || bare == '::1';
+  }
+
+  String? _scriptFetchDenialReason(
+    Uri resolved, {
+    required String initialScheme,
+    required bool isTrusted,
+  }) {
+    final scheme = resolved.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') {
+      return 'SecurityError: Only http(s) URLs may be fetched';
+    }
+    if (initialScheme == 'https' && scheme != 'https') {
+      return 'SecurityError: Redirect from https to http is not allowed';
+    }
+    if (scheme != 'https') {
+      final debugPlain = allowPlainHttpForTesting ?? kDebugMode;
+      final allowLoopback =
+          isTrusted &&
+          !isMcpAppGuest &&
+          allowLoopbackHttp &&
+          isStrictLoopbackHost(resolved.host);
+      if (!debugPlain && !allowLoopback) {
+        return 'SecurityError: Only https URLs may be fetched';
+      }
+    }
+    if (!_isOutboundRpcAllowed(resolved.toString(), isTrusted: isTrusted)) {
+      return isMcpAppGuest
+          ? 'SecurityError: Network request is blocked by MCP App connectDomains'
+          : 'SecurityError: Network request is blocked by RPC allowlist';
+    }
+    return null;
+  }
+
+  void _handleHttpAbortPlugin(ClientPluginCall call) {
+    final reqId = call.httpRequestId ?? '';
+    if (reqId.isEmpty) {
+      return;
+    }
+    final active = _activeFetches.remove(reqId);
+    active?.cancel();
+  }
+
+  Future<void> _handleHttpFetchPlugin(
+    ClientPluginCall call, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    final cb = call.callbackId;
+    Future<void> reject(String message) async {
+      if (!_disposed && cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(cb, message),
+          context: context,
+        );
+      }
+    }
+
+    final rawUrl = (call.url ?? '').trim();
+    final parsed = Uri.tryParse(rawUrl);
+    Uri? resolved;
+    if (parsed != null && parsed.hasScheme) {
+      resolved = parsed.hasAuthority ? parsed : null;
+    } else if (parsed != null && baseUri != null) {
+      resolved = baseUri!.resolveUri(parsed);
+    }
+    if (resolved == null) {
+      await reject('Invalid url parameters');
+      return;
+    }
+    final initialScheme = resolved.scheme.toLowerCase();
+    final initialDenial = _scriptFetchDenialReason(
+      resolved,
+      initialScheme: initialScheme,
+      isTrusted: isTrusted,
+    );
+    if (initialDenial != null) {
+      await reject(initialDenial);
+      return;
+    }
+
+    final rawTimeout = call.httpTimeoutMs ?? 0;
+    final timeoutMs = rawTimeout > 0
+        ? math.min(rawTimeout, _maxFetchTimeoutMs)
+        : _defaultFetchTimeoutMs;
+    final rawMax = call.httpMaxBytes ?? 0;
+    final maxBytes = rawMax > 0
+        ? math.min(rawMax, _maxHostInvokeValueBytes)
+        : _maxHostInvokeValueBytes;
+    final reqId = (call.httpRequestId ?? '').isNotEmpty
+        ? call.httpRequestId!
+        : cb;
+    final cacheMode = (call.httpCacheMode ?? '').trim().toLowerCase();
+
+    final active = _ActiveFetch(HttpClient());
+    active.client.connectionTimeout = Duration(milliseconds: timeoutMs);
+    if (reqId.isNotEmpty) {
+      _activeFetches.remove(reqId)?.cancel();
+      _activeFetches[reqId] = active;
+    }
+
+    final deadline = DateTime.now().add(Duration(milliseconds: timeoutMs));
+    Duration remaining() {
+      final left = deadline.difference(DateTime.now());
+      return left.isNegative ? Duration.zero : left;
+    }
+
+    try {
+      var currentUri = resolved;
+      var method = (call.httpMethod ?? '').trim().isEmpty
+          ? 'GET'
+          : call.httpMethod!.trim().toUpperCase();
+      var body = call.httpBody ?? '';
+      for (var hop = 0; hop <= _maxFetchRedirects; hop++) {
+        if (active.aborted || _disposed) {
+          return;
+        }
+        final request = await active.client
+            .openUrl(method, currentUri)
+            .timeout(remaining());
+        request.followRedirects = false;
+        request.persistentConnection = false;
+        var hasCacheControl = false;
+        final hdrs = call.httpHeaders ?? const <String, String>{};
+        hdrs.forEach((k, v) {
+          if (!_isForbiddenScriptRequestHeader(k)) {
+            if (k.trim().toLowerCase() == 'cache-control') {
+              hasCacheControl = true;
+            }
+            request.headers.set(k, v);
+          }
+        });
+        if ((cacheMode == 'no-store' || cacheMode == 'no-cache') &&
+            !hasCacheControl) {
+          request.headers.set('cache-control', cacheMode);
+        }
+        if (body.isNotEmpty &&
+            (method == 'POST' ||
+                method == 'PUT' ||
+                method == 'PATCH' ||
+                method == 'DELETE')) {
+          final encoded = utf8.encode(body);
+          request.contentLength = encoded.length;
+          request.add(encoded);
+        }
+        final response = await request.close().timeout(remaining());
+        final status = response.statusCode;
+        if (!isMcpAppGuest &&
+            (status == 301 ||
+                status == 302 ||
+                status == 303 ||
+                status == 307 ||
+                status == 308) &&
+            hop < _maxFetchRedirects) {
+          final loc = response.headers.value(HttpHeaders.locationHeader);
+          if (loc != null && loc.isNotEmpty) {
+            final nextUri = currentUri.resolve(loc);
+            final denial = _scriptFetchDenialReason(
+              nextUri,
+              initialScheme: initialScheme,
+              isTrusted: isTrusted,
+            );
+            if (denial == null) {
+              unawaited(response.drain<void>().catchError((_) {}));
+              currentUri = nextUri;
+              if ((status == 301 || status == 302 || status == 303) &&
+                  method != 'GET' &&
+                  method != 'HEAD') {
+                method = 'GET';
+                body = '';
+              }
+              continue;
+            }
+          }
+        }
+        if (response.contentLength > maxBytes) {
+          active.client.close(force: true);
+          await reject('Response exceeds maxBytes ($maxBytes bytes)');
+          return;
+        }
+        final builder = BytesBuilder(copy: false);
+        var total = 0;
+        await for (final chunk in response.timeout(remaining())) {
+          if (active.aborted || _disposed) {
+            return;
+          }
+          total += chunk.length;
+          if (total > maxBytes) {
+            active.client.close(force: true);
+            await reject('Response exceeds maxBytes ($maxBytes bytes)');
+            return;
+          }
+          builder.add(chunk);
+        }
+        if (active.aborted || _disposed) {
+          return;
+        }
+        final respHeaders = <String, String>{};
+        response.headers.forEach((name, values) {
+          final lower = name.trim().toLowerCase();
+          if (lower.isEmpty ||
+              lower == 'set-cookie' ||
+              lower == 'set-cookie2') {
+            return;
+          }
+          respHeaders[lower] = values.join(', ');
+        });
+        final respBody = utf8.decode(builder.takeBytes(), allowMalformed: true);
+        if (cb.isNotEmpty) {
+          await _resolvePluginResult(
+            ClientPluginResult.http(cb, status, respBody, headers: respHeaders),
+            context: context,
+          );
+        }
+        return;
+      }
+    } on TimeoutException {
+      if (!active.aborted) {
+        await reject('TimeoutError: The operation timed out.');
+      }
+    } catch (e) {
+      if (!active.aborted) {
+        await reject(e.toString());
+      }
+    } finally {
+      active.close();
+      if (reqId.isNotEmpty && identical(_activeFetches[reqId], active)) {
+        _activeFetches.remove(reqId);
+      }
+    }
+  }
 
   static Map<String, String>? _decodeHostInvokeArgs(String argsJson) {
     if (argsJson.isEmpty) {

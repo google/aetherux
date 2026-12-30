@@ -236,12 +236,26 @@ final class ClientProtocolTests: XCTestCase {
     fetch.httpFetch.method = "POST"
     fetch.httpFetch.headers = ["A": "1", "B": "2"]
     fetch.httpFetch.body = "{}"
+    fetch.httpFetch.timeoutMs = 5000
+    fetch.httpFetch.maxBytes = 1024
+    fetch.httpFetch.requestID = "fetch_1"
+    fetch.httpFetch.cacheMode = "no-store"
     let f = try ClientPluginCall(serializedBytes: fetch.serializedData())
     guard case .httpFetch(let h)? = f.request else { return XCTFail() }
     XCTAssertEqual(h.url, "https://example.com/x")
     XCTAssertEqual(h.method, "POST")
     XCTAssertEqual(h.headers, ["A": "1", "B": "2"])
     XCTAssertEqual(h.body, "{}")
+    XCTAssertEqual(h.timeoutMs, 5000)
+    XCTAssertEqual(h.maxBytes, 1024)
+    XCTAssertEqual(h.requestID, "fetch_1")
+    XCTAssertEqual(h.cacheMode, "no-store")
+
+    var abort = Aetherux_Protocol_PluginCall()
+    abort.httpAbort.requestID = "fetch_1"
+    guard case .httpAbort(let a)? = try ClientPluginCall(serializedBytes: abort.serializedData()).request
+    else { return XCTFail() }
+    XCTAssertEqual(a.requestID, "fetch_1")
 
     var pop = Aetherux_Protocol_PluginCall()
     pop.routerPop = Aetherux_Protocol_RouterPopRequest()
@@ -277,7 +291,7 @@ final class ClientProtocolTests: XCTestCase {
       nil,
       .error("boom"),
       .ack(.pluginAckStatusDowngraded),
-      .http(status: 404, body: "missing"),
+      .http(status: 404, body: "missing", headers: ["content-type": "text/plain"]),
       .clipboardText("copied"),
       .media(uri: "file:///a.jpg"),
       .position(latitude: 37.5, longitude: -122.25, accuracy: 3),
@@ -295,9 +309,10 @@ final class ClientProtocolTests: XCTestCase {
       case nil: XCTAssertNil(proto.payload)
       case .error(let m)?: XCTAssertEqual(proto.error, m)
       case .ack(let s)?: XCTAssertEqual(proto.ack.status.rawValue, Int(s.rawValue))
-      case .http(let status, let body)?:
+      case .http(let status, let body, let headers)?:
         XCTAssertEqual(proto.http.status, status)
         XCTAssertEqual(proto.http.body, body)
+        XCTAssertEqual(proto.http.headers, headers)
       case .clipboardText(let t)?: XCTAssertEqual(proto.clipboardText.text, t)
       case .media(let uri)?: XCTAssertEqual(proto.media.uri, uri)
       case .position(let lat, let lng, let acc)?:

@@ -170,7 +170,15 @@ class SecurityHardeningTests: XCTestCase {
   // MARK: - #11(d) fetch redirects
 
   func testFetchPolicyDeniesForeignHostsAndDowngrades() {
+    let savedDevMode = RuntimeEnv.shared.isDevMode
+    let savedAppPolicy = RuntimeEnv.shared.appPolicy
+    defer {
+      RuntimeEnv.shared.isDevMode = savedDevMode
+      RuntimeEnv.shared.appPolicy = savedAppPolicy
+    }
     RuntimeEnv.shared.isDevMode = false
+    RuntimeEnv.shared.appPolicy = ClientAppPolicy(
+      devHost: false, externalAllow: [], perOriginTrust: false)
     let untrusted = ScriptFetchPolicy(
       trust: .untrusted(route: "/x", allowedRpc: ["https://api.example.com/v1/*"]),
       initialScheme: "https")
@@ -189,6 +197,42 @@ class SecurityHardeningTests: XCTestCase {
       "an https request may not be redirected to http even in dev mode")
     let devHttp = ScriptFetchPolicy(trust: .hostOwned, initialScheme: "http")
     XCTAssertNil(devHttp.denialReason(for: URL(string: "http://localhost:8080/x")!))
+
+    // `allowLoopbackHttp` only permits strict loopback hosts on trusted, non-guest, non-session routes.
+    RuntimeEnv.shared.isDevMode = false
+    let loopTrusted = ScriptFetchPolicy(
+      trust: RouteTrust(isTrusted: true, allowLoopbackHttp: true), initialScheme: "http")
+    XCTAssertNil(loopTrusted.denialReason(for: URL(string: "http://127.0.0.1:4311/health")!))
+    XCTAssertNil(loopTrusted.denialReason(for: URL(string: "http://localhost:4311/health")!))
+    XCTAssertNil(loopTrusted.denialReason(for: URL(string: "http://[::1]:4311/health")!))
+    XCTAssertNotNil(loopTrusted.denialReason(for: URL(string: "http://192.168.1.1/x")!))
+    XCTAssertNotNil(loopTrusted.denialReason(for: URL(string: "http://169.254.169.254/latest")!))
+    XCTAssertNotNil(loopTrusted.denialReason(for: URL(string: "http://localhost.evil.com/x")!))
+
+    let loopDefaultOff = ScriptFetchPolicy(trust: .hostOwned, initialScheme: "http")
+    XCTAssertNotNil(loopDefaultOff.denialReason(for: URL(string: "http://127.0.0.1:4311/health")!))
+
+    let loopUntrusted = ScriptFetchPolicy(
+      trust: RouteTrust(
+        isTrusted: false, allowedRpc: ["http://127.0.0.1:4311/*"], allowLoopbackHttp: true),
+      initialScheme: "http")
+    XCTAssertNotNil(loopUntrusted.denialReason(for: URL(string: "http://127.0.0.1:4311/health")!))
+
+    let loopSession = ScriptFetchPolicy(
+      trust: RouteTrust(
+        isTrusted: true, sessionOrigin: "https://foreign.example", allowLoopbackHttp: true),
+      initialScheme: "http")
+    XCTAssertNotNil(loopSession.denialReason(for: URL(string: "http://127.0.0.1:4311/health")!))
+
+    let loopDowngrade = ScriptFetchPolicy(
+      trust: RouteTrust(isTrusted: true, allowLoopbackHttp: true), initialScheme: "https")
+    XCTAssertNotNil(loopDowngrade.denialReason(for: URL(string: "http://127.0.0.1:4311/health")!))
+
+    let loopMcpGuest = ScriptFetchPolicy(
+      trust: RouteTrust(isTrusted: true, allowLoopbackHttp: true),
+      initialScheme: "http",
+      isMcpGuest: true)
+    XCTAssertNotNil(loopMcpGuest.denialReason(for: URL(string: "http://127.0.0.1:4311/health")!))
   }
 
   func testRedirectGuardStopsDeniedHops() {

@@ -42,17 +42,23 @@ public struct RouteTrust: Equatable, Sendable {
   /// route, because the developer trusted the app to act like its own build, not to read this
   /// device unasked.
   public let sessionOrigin: String?
+  /// Whether this trusted, non-MCP-guest, non-session route may issue plain `http://` script
+  /// fetches to strict loopback hosts (`127.0.0.1`, `localhost`, `::1`). Mirrors
+  /// `sandbox.allow_loopback_http` in `aether_app_config.json`. Default false.
+  public let allowLoopbackHttp: Bool
 
   public init(
     isTrusted: Bool,
     allowedRpc: [String] = [],
     currentRoute: String = "",
-    sessionOrigin: String? = nil
+    sessionOrigin: String? = nil,
+    allowLoopbackHttp: Bool = false
   ) {
     self.isTrusted = isTrusted
     self.allowedRpc = allowedRpc
     self.currentRoute = currentRoute
     self.sessionOrigin = sessionOrigin
+    self.allowLoopbackHttp = allowLoopbackHttp
   }
 
   /// Trust for content authored by the host application itself.
@@ -440,6 +446,7 @@ public final class RouteTrustRegistry: @unchecked Sendable {
     entries.removeObject(forKey: stateStore)
     lock.unlock()
     SseSubscriptionRegistry.shared.closeAll(for: stateStore)
+    ActiveFetchRegistry.shared.cancelAll(for: stateStore)
   }
 
   public func trust(for stateStore: StateStore) -> RouteTrust {

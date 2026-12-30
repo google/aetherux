@@ -1320,4 +1320,199 @@ void main() {
       isFalse,
     );
   });
+
+  test('fetch hardening: headers, maxBytes, abort, loopback policy', () async {
+    final previousHttpOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
+
+    Future<void> waitUntil(
+      bool Function() done, {
+      String Function()? describe,
+    }) async {
+      for (var i = 0; i < 200; i++) {
+        if (done()) {
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(done(), isTrue, reason: describe?.call());
+    }
+
+    ClientAction scriptAction(String payload) => ClientAction(
+      trigger: 'onTap',
+      scriptPayload: payload,
+      commands: const <ClientCommand>[],
+      debounceMs: 0,
+      throttleMs: 0,
+      rowScope: Uint8List(0),
+      once: false,
+      intersectionRatio: 0.0,
+      intersectionDirection: 0,
+      dwellMs: 0,
+      visibilityGroup: '',
+    );
+
+    final slowRelease = Completer<void>();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async {
+      if (!slowRelease.isCompleted) {
+        slowRelease.complete();
+      }
+      await server.close(force: true);
+    });
+    server.listen((req) async {
+      final path = req.uri.path;
+      if (path == '/ok') {
+        req.response.headers.set('Content-Type', 'application/json');
+        req.response.headers.set('Set-Cookie', 'sid=secret');
+        req.response.headers.set('Set-Cookie2', 'sid2=secret');
+        req.response.write('{"ok":true}');
+        await req.response.close();
+      } else if (path == '/big-cl') {
+        final data = utf8.encode('x' * 100);
+        req.response.contentLength = data.length;
+        req.response.add(data);
+        await req.response.close();
+      } else if (path == '/big-chunked') {
+        req.response.headers.chunkedTransferEncoding = true;
+        req.response.write('x' * 100);
+        await req.response.close();
+      } else if (path == '/slow') {
+        await slowRelease.future;
+        req.response.write('late');
+        await req.response.close();
+      } else {
+        req.response.statusCode = 404;
+        await req.response.close();
+      }
+    });
+    final base = 'http://127.0.0.1:${server.port}';
+
+    // Release mode with allowLoopbackHttp=false denies http://127.0.0.1.
+    final deniedCtrl = RuntimeController(isTrustedRoute: true);
+    addTearDown(deniedCtrl.dispose);
+    deniedCtrl.actionDispatcher.allowPlainHttpForTesting = false;
+    await deniedCtrl.actionDispatcher.dispatchAction(
+      scriptAction('''
+        fetch('$base/ok').catch(function(e) {
+          Aether.write('denied', e.name);
+        });
+      '''),
+    );
+    await waitUntil(
+      () => deniedCtrl.stateStore.getString('denied') != null,
+      describe: () => 'denied=${deniedCtrl.stateStore.getString('denied')}',
+    );
+    expect(deniedCtrl.stateStore.getString('denied'), 'SecurityError');
+
+    // Release mode with allowLoopbackHttp=true on trusted route allows 127.0.0.1,
+    // still denies 192.168.1.1 and 169.254.169.254.
+    final ctrl = RuntimeController(isTrustedRoute: true);
+    addTearDown(ctrl.dispose);
+    ctrl.actionDispatcher.allowPlainHttpForTesting = false;
+    ctrl.actionDispatcher.allowLoopbackHttp = true;
+    await ctrl.actionDispatcher.dispatchAction(
+      scriptAction('''
+        fetch('$base/ok', { maxBytes: 64, cache: 'no-store' }).then(function(r) {
+          Aether.write('ok_hdr', r.headers.get('content-type') + '|' + String(r.headers.get('set-cookie')) + '|' + String(r.headers.get('set-cookie2')));
+          return r.text();
+        }).then(function(t) {
+          Aether.write('ok_body', t);
+        });
+        fetch('$base/big-cl', { maxBytes: 16 }).catch(function(e) {
+          Aether.write('big_cl', e.message);
+        });
+        fetch('$base/big-chunked', { maxBytes: 16 }).catch(function(e) {
+          Aether.write('big_ch', e.message);
+        });
+        fetch('http://192.168.1.1/x').catch(function(e) {
+          Aether.write('lan', e.name);
+        });
+        fetch('http://169.254.169.254/latest').catch(function(e) {
+          Aether.write('meta', e.name);
+        });
+        fetch('$base/slow', { timeoutMs: 80 }).catch(function(e) {
+          Aether.write('to', e.name);
+        });
+        const ac = new AbortController();
+        fetch('$base/slow', { signal: ac.signal }).catch(function(e) {
+          Aether.write('ab', e.name);
+        });
+        ac.abort();
+      '''),
+    );
+    await waitUntil(
+      () =>
+          ctrl.stateStore.getString('ok_body') != null &&
+          ctrl.stateStore.getString('big_cl') != null &&
+          ctrl.stateStore.getString('big_ch') != null &&
+          ctrl.stateStore.getString('lan') != null &&
+          ctrl.stateStore.getString('meta') != null &&
+          ctrl.stateStore.getString('to') != null &&
+          ctrl.stateStore.getString('ab') != null,
+      describe: () =>
+          'ok_hdr=${ctrl.stateStore.getString('ok_hdr')} '
+          'ok_body=${ctrl.stateStore.getString('ok_body')} '
+          'big_cl=${ctrl.stateStore.getString('big_cl')} '
+          'big_ch=${ctrl.stateStore.getString('big_ch')} '
+          'lan=${ctrl.stateStore.getString('lan')} '
+          'meta=${ctrl.stateStore.getString('meta')} '
+          'to=${ctrl.stateStore.getString('to')} '
+          'ab=${ctrl.stateStore.getString('ab')}',
+    );
+    expect(ctrl.stateStore.getString('ok_hdr'), 'application/json|null|null');
+    expect(ctrl.stateStore.getString('ok_body'), '{"ok":true}');
+    expect(ctrl.stateStore.getString('big_cl'), contains('maxBytes'));
+    expect(ctrl.stateStore.getString('big_ch'), contains('maxBytes'));
+    expect(ctrl.stateStore.getString('lan'), 'SecurityError');
+    expect(ctrl.stateStore.getString('meta'), 'SecurityError');
+    expect(ctrl.stateStore.getString('to'), 'TimeoutError');
+    expect(ctrl.stateStore.getString('ab'), 'AbortError');
+    expect(ctrl.actionDispatcher.activeFetchCount, 0);
+
+    // Untrusted route denies http://127.0.0.1 even when allowLoopbackHttp=true.
+    final untrusted = RuntimeController(isTrustedRoute: false);
+    addTearDown(untrusted.dispose);
+    untrusted.actionDispatcher.currentRoutePath = '/untrusted/fetch';
+    untrusted.actionDispatcher.allowPlainHttpForTesting = false;
+    untrusted.actionDispatcher.allowLoopbackHttp = true;
+    untrusted.actionDispatcher.allowedRpcs = <RpcAllowPattern>[
+      RpcAllowPattern.tryParse('http.fetch')!,
+      RpcAllowPattern.tryParse('$base/*')!,
+    ];
+    await untrusted.actionDispatcher.dispatchAction(
+      scriptAction('''
+        fetch('$base/ok').then(function(r) {
+          Aether.write('sandbox.u_ok', String(r.status));
+        }).catch(function(e) {
+          Aether.write('sandbox.u_err', e.name);
+        });
+      '''),
+    );
+    await waitUntil(
+      () => untrusted.stateStore.getString('sandbox.u_err') != null,
+      describe: () =>
+          'u_err=${untrusted.stateStore.getString('sandbox.u_err')} '
+          'u_ok=${untrusted.stateStore.getString('sandbox.u_ok')}',
+    );
+    expect(untrusted.stateStore.getString('sandbox.u_err'), 'SecurityError');
+    expect(untrusted.stateStore.getString('sandbox.u_ok'), isNull);
+
+    // Disposing the controller cancels any still-in-flight script fetches.
+    final disposable = RuntimeController(isTrustedRoute: true);
+    disposable.actionDispatcher.allowPlainHttpForTesting = false;
+    disposable.actionDispatcher.allowLoopbackHttp = true;
+    await disposable.actionDispatcher.dispatchAction(
+      scriptAction("fetch('$base/slow');"),
+    );
+    await waitUntil(
+      () => disposable.actionDispatcher.activeFetchCount == 1,
+      describe: () => 'active=${disposable.actionDispatcher.activeFetchCount}',
+    );
+    disposable.dispose();
+    expect(disposable.actionDispatcher.activeFetchCount, 0);
+  });
 }

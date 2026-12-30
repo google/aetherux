@@ -92,7 +92,8 @@ extension ClientPluginResult {
     case .error(let message)?: payload = .error(message)
     case .ack(let ack)?:
       payload = .ack(AckStatus(rawValue: Int32(ack.status.rawValue)) ?? .pluginAckStatusSuccess)
-    case .http(let http)?: payload = .http(status: http.status, body: http.body)
+    case .http(let http)?:
+      payload = .http(status: http.status, body: http.body, headers: http.headers)
     case .clipboardText(let clip)?: payload = .clipboardText(clip.text)
     case .media(let media)?: payload = .media(uri: media.uri)
     case .position(let pos)?:

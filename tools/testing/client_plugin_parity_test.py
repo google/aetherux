@@ -308,6 +308,88 @@ def _host_invoke_flutter() -> list[str]:
   )
 
 
+def _http_fetch_boa() -> list[str]:
+  return _check_all(
+      ("core", "src", "boa_bootstrap_js.rs"),
+      [
+          ("AbortController", r"globalThis\.AbortController\s*="),
+          ("AbortSignal", r"globalThis\.AbortSignal\s*="),
+          ("http.abort dispatch", r"method:\s*'abort'"),
+          ("response headers helper", r"headers:\s*makeFetchHeaders\b"),
+      ],
+  )
+
+
+def _http_fetch_web() -> list[str]:
+  return _check_all(
+      ("client", "web", "runtime", "src", "plugins", "sandbox.ts"),
+      [
+          ("FETCH_ABORT handler", r"case\s+'FETCH_ABORT':"),
+          ("inFlightFetches tracking", r"inFlightFetches"),
+      ],
+  ) + _check_all(
+      ("client", "web", "runtime", "src", "sandbox_runner.ts"),
+      [
+          ("sandboxed fetch headers", r"makeSandboxHeaders\b"),
+          ("sandboxed fetch abort", r"FETCH_ABORT"),
+      ],
+  )
+
+
+def _http_fetch_android() -> list[str]:
+  return _http_fetch_boa() + _check_all(
+      (
+          "client",
+          "android",
+          "compose",
+          "sdk",
+          "src",
+          "com",
+          "google",
+          "aetherux",
+          "render",
+          "NativePlugins.kt",
+      ),
+      [
+          ("HTTP_FETCH dispatch arm", r"RequestCase\.HTTP_FETCH\b"),
+          ("HTTP_ABORT dispatch arm", r"RequestCase\.HTTP_ABORT\b"),
+          ("ActiveFetchRegistry", r"object\s+ActiveFetchRegistry\b"),
+          ("isStrictLoopbackHost", r"fun\s+isStrictLoopbackHost\b"),
+      ],
+  )
+
+
+def _http_fetch_ios() -> list[str]:
+  return _http_fetch_boa() + _check_all(
+      ("client", "ios", "swiftui", "sdk", "NativePlugins.swift"),
+      [
+          ("httpFetch dispatch arm", r"case\s+\.httpFetch\b"),
+          ("httpAbort dispatch arm", r"case\s+\.httpAbort\b"),
+          ("ActiveFetchRegistry", r"class\s+ActiveFetchRegistry\b"),
+          ("isStrictLoopbackHost", r"func\s+isStrictLoopbackHost\b"),
+      ],
+  )
+
+
+def _http_fetch_flutter() -> list[str]:
+  return _http_fetch_boa() + _check_all(
+      (
+          "client",
+          "flutter",
+          "sdk",
+          "lib",
+          "src",
+          "widgets",
+          "action_dispatcher.dart",
+      ),
+      [
+          ("HttpFetch tag 12 dispatch arm", r"case\s+12:"),
+          ("HttpAbort tag 24 dispatch arm", r"case\s+24:"),
+          ("isStrictLoopbackHost", r"isStrictLoopbackHost\b"),
+      ],
+  )
+
+
 _CHECKS: dict[str, dict[str, Callable[[], list[str]]]] = {
     "device.showFilePicker": {
         "web": _file_picker_web,
@@ -326,6 +408,12 @@ _CHECKS: dict[str, dict[str, Callable[[], list[str]]]] = {
         "android": _host_invoke_android,
         "ios": _host_invoke_ios,
         "flutter": _host_invoke_flutter,
+    },
+    "http.fetch": {
+        "web": _http_fetch_web,
+        "android": _http_fetch_android,
+        "ios": _http_fetch_ios,
+        "flutter": _http_fetch_flutter,
     },
 }
 

@@ -960,6 +960,9 @@ pub(super) fn load_app_policy_for(
     if policy.external_trust == ExternalTrust::PerOrigin {
         proto.set_external_trust(app_policy::ExternalTrust::PerOrigin);
     }
+    if policy.allow_loopback_http {
+        proto.set_allow_loopback_http(true);
+    }
     let auth = aether_common::auth::AuthPolicy::from_app_config(&config)
         .map_err(|e| format!("aether_app_config.json: {e}"))?;
     proto.set_auth(match auth.mode {

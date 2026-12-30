@@ -3628,6 +3628,18 @@ message HttpFetchRequest {
   string method = 2;
   map<string, string> headers = 3;
   string body = 4;
+  // Per-request timeout in milliseconds (0 = platform default; clamped to 300_000).
+  uint32 timeout_ms = 5;
+  // Maximum response body bytes (0 = default cap; bounded by 256 KiB for script text bodies).
+  uint32 max_bytes = 6;
+  // Optional caller-assigned identifier (<= 128 UTF-8 bytes) used by HttpAbortRequest.
+  string request_id = 7;
+  // Optional cache mode: "" | "default" | "no-store" | "no-cache".
+  string cache_mode = 8;
+}
+
+message HttpAbortRequest {
+  string request_id = 1;
 }
 
 message FilePickerRequest {
@@ -3689,6 +3701,7 @@ message PluginCall {
     SseSubscribeRequest sse_subscribe = 29;
     SseUnsubscribeRequest sse_unsubscribe = 30;
     HostInvokeRequest host_invoke = 31;
+    HttpAbortRequest http_abort = 32;
   }
 }
 
@@ -3703,6 +3716,8 @@ message PluginAck {
 message HttpFetchResponse {
   int32 status = 1;
   string body = 2;
+  // Response headers with lowercased names, excluding `set-cookie` and `set-cookie2`.
+  map<string, string> headers = 3;
 }
 
 message ClipboardText {

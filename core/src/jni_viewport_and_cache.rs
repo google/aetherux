@@ -2351,7 +2351,7 @@ pub unsafe extern "system" fn nativeCacheResolveRouteMeta<'local>(
     optional_strings_to_jarray(&mut env, &items)
 }
 
-/// `aetherux_client_app_policy` as `["1"|"0" dev_host, "1"|"0" per_origin_trust, allow...]`.
+/// `aetherux_client_app_policy` as `["1"|"0" dev_host, "1"|"0" per_origin_trust, "1"|"0" allow_loopback_http, allow...]`.
 #[no_mangle]
 pub unsafe extern "system" fn nativeCacheAppPolicy<'local>(
     mut env: JNIEnv<'local>,
@@ -2361,7 +2361,11 @@ pub unsafe extern "system" fn nativeCacheAppPolicy<'local>(
     let bytes = if bundle.is_null() { Vec::new() } else { jbytearray_to_vec(&mut env, &bundle) };
     let policy = crate::aetherux_client_app_policy(bytes);
     let flag = |b: bool| Some(if b { "1" } else { "0" }.to_string());
-    let mut items = vec![flag(policy.dev_host), flag(policy.per_origin_trust)];
+    let mut items = vec![
+        flag(policy.dev_host),
+        flag(policy.per_origin_trust),
+        flag(policy.allow_loopback_http),
+    ];
     items.extend(policy.external_allow.into_iter().map(Some));
     optional_strings_to_jarray(&mut env, &items)
 }
@@ -2432,6 +2436,7 @@ pub unsafe extern "system" fn nativeCacheExternalAccess<'local>(
         dev_host: dev_host != 0,
         external_allow: jarray_to_strings(&mut env, &external_allow),
         per_origin_trust: per_origin_trust != 0,
+        allow_loopback_http: false,
     };
     let url = jstring_to_rust_string(&mut env, url);
     match crate::aetherux_client_external_access(policy, url) {
@@ -2454,6 +2459,7 @@ pub unsafe extern "system" fn nativeCacheRequiresDevServer<'local>(
         dev_host: dev_host != 0,
         external_allow: jarray_to_strings(&mut env, &external_allow),
         per_origin_trust: false,
+        allow_loopback_http: false,
     };
     let url = jstring_to_rust_string(&mut env, url);
     u8::from(crate::aetherux_client_requires_dev_server(policy, url))

@@ -1559,6 +1559,10 @@ final class ClientPluginCall {
     this.httpMethod,
     this.httpHeaders,
     this.httpBody,
+    this.httpTimeoutMs,
+    this.httpMaxBytes,
+    this.httpRequestId,
+    this.httpCacheMode,
     this.clipboard,
     this.dialog,
     this.haptic,
@@ -1633,6 +1637,10 @@ final class ClientPluginCall {
           headers[k] = c.readString();
         }
         final body = c.readString();
+        final timeoutMs = c.readInt32();
+        final maxBytes = c.readInt32();
+        final requestId = c.readString();
+        final cacheMode = c.readString();
         return ClientPluginCall(
           callbackId: callbackId,
           requestTag: tag,
@@ -1640,6 +1648,10 @@ final class ClientPluginCall {
           httpMethod: method,
           httpHeaders: Map<String, String>.unmodifiable(headers),
           httpBody: body,
+          httpTimeoutMs: timeoutMs,
+          httpMaxBytes: maxBytes,
+          httpRequestId: requestId,
+          httpCacheMode: cacheMode,
         );
       case 13:
         return ClientPluginCall(
@@ -1716,6 +1728,12 @@ final class ClientPluginCall {
           hostFunctionId: c.readString(),
           hostArgsJson: c.readString(),
         );
+      case 24:
+        return ClientPluginCall(
+          callbackId: callbackId,
+          requestTag: tag,
+          httpRequestId: c.readString(),
+        );
       default:
         return ClientPluginCall(callbackId: callbackId, requestTag: tag);
     }
@@ -1733,6 +1751,10 @@ final class ClientPluginCall {
   final String? httpMethod;
   final Map<String, String>? httpHeaders;
   final String? httpBody;
+  final int? httpTimeoutMs;
+  final int? httpMaxBytes;
+  final String? httpRequestId;
+  final String? httpCacheMode;
   final ClipboardCommandPayload? clipboard;
   final DialogCommandPayload? dialog;
   final HapticCommandPayload? haptic;
@@ -2084,12 +2106,23 @@ abstract final class ClientPluginResult {
   }
 
   /// Encodes an `HttpFetchResponse` reply (`payload_tag = 4`).
-  static Uint8List http(String callbackId, int status, String body) {
+  static Uint8List http(
+    String callbackId,
+    int status,
+    String body, {
+    Map<String, String> headers = const <String, String>{},
+  }) {
     final w = UpbBinaryWriter()
       ..writeString(callbackId)
       ..writeUint8(4)
       ..writeInt32(status)
-      ..writeString(body);
+      ..writeString(body)
+      ..writeInt32(headers.length);
+    for (final entry in headers.entries) {
+      w
+        ..writeString(entry.key)
+        ..writeString(entry.value);
+    }
     return w.takeBytes();
   }
 

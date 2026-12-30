@@ -158,6 +158,29 @@ incluida en el paquete del cliente (nunca anulado por un servidor remoto):
     rechazan comodines `"*"` y nunca recurren a paquetes precompilados
     (`AE6001`–`AE6005`).
 
+### Endurecimiento de `fetch` en scripts y HTTP loopback (`sandbox.allow_loopback_http`)
+
+La función `fetch(url, options)` en scripts admite `signal` (`AbortController` /
+`AbortSignal`, incluidos `AbortSignal.abort()` y `AbortSignal.timeout(ms)`),
+`timeoutMs` (limitado a `300000` ms), `maxBytes` (limitado a `262144` bytes para
+cuerpos de texto; las respuestas más grandes se rechazan con error en lugar de
+truncarse) y `cache` (`"default"`, `"no-store"` o `"no-cache"`). Los encabezados
+de respuesta (`headers`) exponen `.get(name)` y `.has(name)` sin distinguir
+mayúsculas/minúsculas y eliminan `set-cookie` y `set-cookie2`. Las solicitudes
+en curso se cancelan automáticamente al desmontar la pantalla o el sandbox.
+
+En clientes nativos, `fetch` en scripts exige `https://` en compilaciones de
+lanzamiento (las rutas confiables que no son invitados de MCP App pueden llamar
+a hosts `https://` externos sin listarlos en `allowed_rpc`; las rutas no
+confiables requieren `allowed_rpc` y los invitados de MCP App siguen
+`connectDomains`). Para conectarte a un demonio local en una compilación de
+lanzamiento, configura `"sandbox": { "allow_loopback_http": true }` en
+`aether_app_config.json` (predeterminado `false`). Esto permite `http://`
+únicamente hacia hosts loopback analizados (`127.0.0.1`, `localhost`, `::1`) en
+rutas confiables que no son invitados de MCP App ni sesiones externas; las
+direcciones privadas de LAN/enlace local y las redirecciones de `https://` a
+`http://` siguen prohibidas.
+
 ## Arranque en frío sin conexión y transmisión en vivo
 
 1.  **Arranque en frío sin conexión**: Las apps nativas incluyen

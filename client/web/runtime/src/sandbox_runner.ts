@@ -144,16 +144,90 @@ function computeStateDelta(original, current) {
   return delta;
 }
 
+function makeSandboxHeaders(raw) {
+  const map = Object.create(null);
+  if (raw && typeof raw === 'object') {
+    for (const k of Object.keys(raw)) {
+      const lower = String(k).trim().toLowerCase();
+      if (!lower || lower === 'set-cookie' || lower === 'set-cookie2') continue;
+      map[lower] = String(raw[k]);
+    }
+  }
+  return Object.freeze({
+    get: (name) => {
+      const k = String(name == null ? '' : name)
+        .trim()
+        .toLowerCase();
+      return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : null;
+    },
+    has: (name) => {
+      const k = String(name == null ? '' : name)
+        .trim()
+        .toLowerCase();
+      return Object.prototype.hasOwnProperty.call(map, k);
+    },
+  });
+}
+
+function makeSandboxAbortError(reason) {
+  if (reason !== undefined) return reason;
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
 function sandboxedFetch(url, options) {
+  let opts;
+  let signal;
+  let wireOpts;
+  try {
+    opts = options && typeof options === 'object' ? options : {};
+    signal = opts.signal;
+    if (signal && signal.aborted) {
+      return Promise.reject(makeSandboxAbortError(signal.reason));
+    }
+    wireOpts = {};
+    if (opts.method !== undefined) wireOpts.method = opts.method;
+    if (opts.headers !== undefined) wireOpts.headers = opts.headers;
+    if (opts.body !== undefined) wireOpts.body = opts.body;
+    if (opts.timeoutMs !== undefined) wireOpts.timeoutMs = opts.timeoutMs;
+    if (opts.maxBytes !== undefined) wireOpts.maxBytes = opts.maxBytes;
+    if (opts.cache !== undefined) wireOpts.cache = opts.cache;
+  } catch (err) {
+    return Promise.reject(err);
+  }
   return new Promise((resolve, reject) => {
     const rpcId =
       'fetch_' + Math.random().toString(36).slice(2) + '_' + Date.now();
-    pendingFetches.set(rpcId, {resolve, reject});
+    let onAbort = null;
+    const cleanup = () => {
+      if (signal && onAbort && typeof signal.removeEventListener === 'function') {
+        try {
+          signal.removeEventListener('abort', onAbort);
+        } catch {}
+      }
+      onAbort = null;
+    };
+    if (signal && typeof signal.addEventListener === 'function') {
+      onAbort = () => {
+        if (!pendingFetches.delete(rpcId)) return;
+        cleanup();
+        postToPage({
+          type: AE.IPC_HOST_RPC,
+          actionType: 'FETCH_ABORT',
+          rpcId,
+          payload: {},
+        });
+        reject(makeSandboxAbortError(signal.reason));
+      };
+      signal.addEventListener('abort', onAbort, {once: true});
+    }
+    pendingFetches.set(rpcId, {resolve, reject, cleanup});
     postToPage({
       type: AE.IPC_HOST_RPC,
       actionType: 'FETCH',
       rpcId,
-      payload: {url: String(url || ''), options: options || {}},
+      payload: {url: String(url || ''), options: wireOpts},
     });
   });
 }
@@ -805,14 +879,21 @@ async function onPageMessage(data) {
     const pending = pendingFetches.get(data.rpcId);
     if (pending) {
       pendingFetches.delete(data.rpcId);
+      if (typeof pending.cleanup === 'function') pending.cleanup();
       if (data.error || !data.success) {
-        pending.reject(new Error(data.error || 'Network error'));
+        const msg = String(data.error || 'Network error');
+        const err = new Error(msg);
+        if (msg.startsWith('SecurityError:')) err.name = 'SecurityError';
+        else if (msg.startsWith('TimeoutError:')) err.name = 'TimeoutError';
+        else if (msg.startsWith('AbortError:')) err.name = 'AbortError';
+        pending.reject(err);
       } else {
         const bt = data.body || '';
         pending.resolve({
           ok: data.status >= 200 && data.status < 300,
           status: data.status,
           statusText: data.status === 200 ? 'OK' : String(data.status),
+          headers: makeSandboxHeaders(data.headers),
           text: () => Promise.resolve(bt),
           json: () => Promise.resolve(JSON.parse(bt)),
         });

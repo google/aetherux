@@ -989,24 +989,213 @@ globalThis.aether = globalThis.Aether;
     delete globalThis._aether_callbacks[id];
   };
 })();
-globalThis.fetch = function(url, options) {
-  return new Promise(function(resolve, reject) {
-    const id = 'fetch_' + Math.random().toString(36).substring(2, 9);
-    globalThis._aether_callbacks[id] = function(success, result) {
-      if (success) {
-        resolve({
-          ok: result.status >= 200 && result.status < 300,
-          status: result.status,
-          json: function() { return Promise.resolve(__aether_parse_json_view__(result.body)); },
-          text: function() { return Promise.resolve(result.body); }
-        });
-      } else {
-        reject(new Error(result.error || 'Network error'));
-      }
-    };
-    globalThis._aether_plugin_queue.push({plugin: 'http', method: 'fetch', callbackId: id, params: { url: url, options: options || {} }});
+(function() {
+  function makeNamedError(name, message) {
+    const err = new Error(String(message));
+    err.name = name;
+    return err;
+  }
+  function defaultAbortReason(reason) {
+    return reason !== undefined ? reason : makeNamedError('AbortError', 'The operation was aborted.');
+  }
+  function AbortSignal() {
+    throw new TypeError('Illegal constructor');
+  }
+  function createAbortSignal() {
+    const sig = Object.create(AbortSignal.prototype);
+    sig._aborted = false;
+    sig._reason = undefined;
+    sig._listeners = [];
+    sig.onabort = null;
+    return sig;
+  }
+  Object.defineProperty(AbortSignal.prototype, 'aborted', {
+    get: function() { return Boolean(this._aborted); },
+    enumerable: true
   });
-};
+  Object.defineProperty(AbortSignal.prototype, 'reason', {
+    get: function() { return this._reason; },
+    enumerable: true
+  });
+  AbortSignal.prototype.throwIfAborted = function() {
+    if (this._aborted) throw this._reason;
+  };
+  AbortSignal.prototype.addEventListener = function(type, fn, opts) {
+    if (type !== 'abort' || typeof fn !== 'function' || this._aborted) return;
+    for (let i = 0; i < this._listeners.length; i++) {
+      if (this._listeners[i].fn === fn) return;
+    }
+    this._listeners.push({ fn: fn, once: Boolean(opts && opts.once) });
+  };
+  AbortSignal.prototype.removeEventListener = function(type, fn) {
+    if (type !== 'abort' || typeof fn !== 'function') return;
+    for (let i = this._listeners.length - 1; i >= 0; i--) {
+      if (this._listeners[i].fn === fn) this._listeners.splice(i, 1);
+    }
+  };
+  function fireAbort(sig, reason) {
+    if (sig._aborted) return;
+    sig._aborted = true;
+    sig._reason = defaultAbortReason(reason);
+    const ev = { type: 'abort', target: sig };
+    const listeners = sig._listeners.slice();
+    sig._listeners.length = 0;
+    if (typeof sig.onabort === 'function') {
+      try { sig.onabort.call(sig, ev); } catch (_) {}
+    }
+    for (let i = 0; i < listeners.length; i++) {
+      try { listeners[i].fn.call(sig, ev); } catch (_) {}
+    }
+  }
+  AbortSignal.abort = function(reason) {
+    const sig = createAbortSignal();
+    sig._aborted = true;
+    sig._reason = defaultAbortReason(reason);
+    return sig;
+  };
+  AbortSignal.timeout = function(ms) {
+    const delay = Math.max(0, Number(ms) || 0);
+    const sig = createAbortSignal();
+    globalThis.setTimeout(function() {
+      fireAbort(sig, makeNamedError('TimeoutError', 'The operation timed out.'));
+    }, delay);
+    return sig;
+  };
+  function AbortController() {
+    if (!(this instanceof AbortController)) {
+      throw new TypeError("Constructor AbortController requires 'new'");
+    }
+    this.signal = createAbortSignal();
+  }
+  AbortController.prototype.abort = function(reason) {
+    fireAbort(this.signal, reason);
+  };
+  globalThis.AbortSignal = AbortSignal;
+  globalThis.AbortController = AbortController;
+
+  function makeFetchHeaders(raw) {
+    const map = Object.create(null);
+    if (raw && typeof raw === 'object') {
+      const keys = Object.keys(raw);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const lower = String(k).trim().toLowerCase();
+        if (!lower || lower === 'set-cookie' || lower === 'set-cookie2') continue;
+        map[lower] = String(raw[k]);
+      }
+    }
+    return Object.freeze({
+      get: function(name) {
+        const k = String(name == null ? '' : name).trim().toLowerCase();
+        return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : null;
+      },
+      has: function(name) {
+        const k = String(name == null ? '' : name).trim().toLowerCase();
+        return Object.prototype.hasOwnProperty.call(map, k);
+      },
+      forEach: function(cb) {
+        if (typeof cb !== 'function') return;
+        const keys = Object.keys(map);
+        for (let i = 0; i < keys.length; i++) cb(map[keys[i]], keys[i]);
+      },
+      entries: function() {
+        return Object.keys(map).map(function(k) { return [k, map[k]]; });
+      }
+    });
+  }
+
+  function makeFetchError(message) {
+    const msg = String(message || 'Network error');
+    const err = new Error(msg);
+    if (msg.indexOf('SecurityError:') === 0) err.name = 'SecurityError';
+    else if (msg.indexOf('AbortError:') === 0) err.name = 'AbortError';
+    else if (msg.indexOf('TimeoutError:') === 0) err.name = 'TimeoutError';
+    return err;
+  }
+
+  let _fetchSeq = 0;
+  globalThis.fetch = function(url, options) {
+    let opts;
+    let signal;
+    let wireOpts;
+    try {
+      opts = (options && typeof options === 'object') ? options : {};
+      signal = opts.signal;
+      if (signal && signal.aborted) {
+        return Promise.reject(defaultAbortReason(signal.reason));
+      }
+      wireOpts = {};
+      if (opts.method !== undefined) wireOpts.method = opts.method;
+      if (opts.headers !== undefined) wireOpts.headers = opts.headers;
+      if (opts.body !== undefined) wireOpts.body = opts.body;
+      if (opts.timeoutMs !== undefined) wireOpts.timeoutMs = opts.timeoutMs;
+      if (opts.maxBytes !== undefined) wireOpts.maxBytes = opts.maxBytes;
+      if (opts.cache !== undefined) wireOpts.cache = opts.cache;
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return new Promise(function(resolve, reject) {
+      const id = 'fetch_' + (++_fetchSeq) + '_' + Math.random().toString(36).substring(2, 9);
+      wireOpts.requestId = id;
+      let settled = false;
+      let onAbort = null;
+      function cleanup() {
+        if (signal && onAbort && typeof signal.removeEventListener === 'function') {
+          try { signal.removeEventListener('abort', onAbort); } catch (_) {}
+        }
+        onAbort = null;
+        delete globalThis._aether_callbacks[id];
+      }
+      if (signal && typeof signal.addEventListener === 'function') {
+        onAbort = function() {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          try {
+            globalThis._aether_plugin_queue.push({
+              plugin: 'http',
+              method: 'abort',
+              callbackId: '',
+              params: { requestId: id }
+            });
+          } catch (_) {}
+          reject(defaultAbortReason(signal.reason));
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      globalThis._aether_callbacks[id] = function(success, result) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (success) {
+          resolve({
+            ok: result.status >= 200 && result.status < 300,
+            status: result.status,
+            headers: makeFetchHeaders(result.headers),
+            json: function() { return Promise.resolve(__aether_parse_json_view__(result.body)); },
+            text: function() { return Promise.resolve(result.body); }
+          });
+        } else {
+          reject(makeFetchError(result && result.error ? result.error : 'Network error'));
+        }
+      };
+      try {
+        globalThis._aether_plugin_queue.push({
+          plugin: 'http',
+          method: 'fetch',
+          callbackId: id,
+          params: { url: url, options: wireOpts }
+        });
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(err);
+        }
+      }
+    });
+  };
+})();
 
 globalThis.input = new Proxy({}, {
   get(target, prop) {
@@ -1587,6 +1776,10 @@ pub(crate) const FREEZE_JS: &str = r#"
   Object.freeze(g.setInterval);
   Object.freeze(g.clearInterval);
   Object.freeze(g.fetch);
+  Object.freeze(g.AbortController);
+  Object.freeze(g.AbortController.prototype);
+  Object.freeze(g.AbortSignal);
+  Object.freeze(g.AbortSignal.prototype);
   const names = [
     'Aether', 'aether', 'console', 'input',
     'formatNumber', 'parseNumber', 'formatDateTime', 'formatRelativeTime', 'formatList',
@@ -1596,6 +1789,7 @@ pub(crate) const FREEZE_JS: &str = r#"
     '__aether_invoke_canvas_draw__', '__aether_register_canvas_draw__',
     '__aether_invoke_mcp_teardown__',
     'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'fetch',
+    'AbortController', 'AbortSignal',
     '__aether_read_value__', '__aether_write_value__',
     '__aether_get_entity__', '__aether_parse_json_view__',
     '__aether_enqueue_plugin__', '__aether_mcp_app_call__', '__aether_console_log__',

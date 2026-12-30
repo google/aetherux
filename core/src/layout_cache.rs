@@ -1932,6 +1932,16 @@ pub struct ClientAppPolicy {
     /// Whether allowed origins' own servers decide their routes' trust. Never set without
     /// `dev_host`.
     pub per_origin_trust: bool,
+    /// Whether trusted, non-MCP-guest routes may issue plain `http://` script fetches to strict
+    /// loopback hosts (`127.0.0.1`, `localhost`, `::1`).
+    #[cfg_attr(
+        all(
+            feature = "uniffi_bindings",
+            any(target_os = "ios", target_os = "android", target_os = "macos", target_os = "linux")
+        ),
+        uniffi(default = false)
+    )]
+    pub allow_loopback_http: bool,
 }
 
 /// How an app may open a URL from an origin it does not own.
@@ -1982,6 +1992,7 @@ pub fn aetherux_client_app_policy(bundle_bytes: Vec<u8>) -> ClientAppPolicy {
             .filter_map(|o| o.to_str().ok().map(str::to_string))
             .collect(),
         per_origin_trust: dev_host && policy.external_trust() == ExternalTrust::PerOrigin,
+        allow_loopback_http: policy.allow_loopback_http(),
     }
 }
 
@@ -2082,6 +2093,7 @@ pub fn aetherux_client_external_access(
         } else {
             ExternalTrust::Untrusted
         },
+        allow_loopback_http: policy.allow_loopback_http,
     };
     match policy.external_access(&url) {
         ExternalAccess::Refuse => ClientExternalAccess::Refuse,
@@ -2107,6 +2119,7 @@ pub fn aetherux_client_requires_dev_server(policy: ClientAppPolicy, url: String)
         app_kind: if policy.dev_host { AppKind::DevHost } else { AppKind::App },
         external_allow: policy.external_allow,
         external_trust: ExternalTrust::Untrusted,
+        allow_loopback_http: false,
     };
     policy.requires_dev_server(&url)
 }

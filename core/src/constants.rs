@@ -102,6 +102,12 @@ pub const SECURITY_SCRIPT_MAX_VALUE_BYTES: usize = 256 * 1024;
 /// Maximum UTF-8 byte length of a `host.invoke` `function_id`.
 pub const SECURITY_MAX_HOST_FUNCTION_ID_BYTES: usize = 256;
 
+/// Upper bound on per-request `http.fetch` `timeoutMs` (5 minutes).
+pub const SECURITY_SCRIPT_MAX_FETCH_TIMEOUT_MS: u32 = 300_000;
+
+/// Maximum UTF-8 byte length of an `http.fetch` / `http.abort` `request_id`.
+pub const SECURITY_MAX_FETCH_REQUEST_ID_BYTES: usize = 128;
+
 /// Largest console message a script may emit (1 KiB). Longer messages are
 /// truncated at a character boundary before they reach the log.
 pub const SECURITY_SCRIPT_MAX_CONSOLE_BYTES: usize = 1024;

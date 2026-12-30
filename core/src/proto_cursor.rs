@@ -730,4 +730,27 @@ mod tests {
         assert_eq!(res.host_invoke().result_json().to_str().unwrap(), "");
         assert!(!res.host_invoke().handled());
     }
+
+    #[test]
+    fn plugin_result_round_trips_http_headers_cursor() {
+        let mut cursor = Vec::new();
+        cc::write_str(&mut cursor, b"fetch_1");
+        cc::write_byte(&mut cursor, 4);
+        cc::write_i32(&mut cursor, 200);
+        cc::write_str(&mut cursor, b"ok");
+        cc::write_i32(&mut cursor, 2);
+        cc::write_str(&mut cursor, b"content-type");
+        cc::write_str(&mut cursor, b"application/json");
+        cc::write_str(&mut cursor, b"etag");
+        cc::write_str(&mut cursor, b"\"v1\"");
+        let bytes = aether_plugin_result_from_cursor(cursor);
+        let res = <lp::PluginResult as Parse>::parse(&bytes).unwrap();
+        assert_eq!(res.http().status(), 200);
+        assert_eq!(res.http().body().to_str().unwrap(), "ok");
+        assert_eq!(
+            res.http().headers().get("content-type").and_then(|v| v.to_str().ok()),
+            Some("application/json")
+        );
+        assert_eq!(res.http().headers().get("etag").and_then(|v| v.to_str().ok()), Some("\"v1\""));
+    }
 }

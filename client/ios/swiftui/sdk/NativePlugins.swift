@@ -193,10 +193,26 @@ private final class CapabilityConsentSettled: @unchecked Sendable {
   }
 }
 
+private let maxScriptFetchTimeoutMs: UInt32 = 300_000
+private let defaultScriptFetchMaxBytes = 256 * 1024
+
+internal func isStrictLoopbackHost(_ host: String) -> Bool {
+  var bare = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  if bare.hasPrefix("[") && bare.hasSuffix("]") {
+    bare = String(bare.dropFirst().dropLast())
+  }
+  return bare == "127.0.0.1" || bare == "localhost" || bare == "::1"
+}
+
+private struct ScriptFetchError: LocalizedError, Sendable {
+  let message: String
+  var errorDescription: String? { message }
+}
+
 /// The checks every hop of a script `http.fetch` must pass, the request the script issued and each
 /// 3xx target alike, so an allowlisted endpoint cannot bounce the request to a host the route may
 /// not reach or step it down to plain http.
-struct ScriptFetchPolicy {
+struct ScriptFetchPolicy: Sendable {
   let trust: RouteTrust
   /// Scheme of the request the script issued; no later hop may downgrade from https.
   let initialScheme: String
@@ -204,17 +220,28 @@ struct ScriptFetchPolicy {
   var isMcpGuest: Bool = false
   /// The guest `StateStore` carrying `connectDomains`, when `isMcpGuest` is true.
   var stateStore: StateStore? = nil
+  /// Optional explicit loopback override (in addition to `trust.allowLoopbackHttp` and
+  /// `RuntimeEnv.shared.appPolicy.allowLoopbackHttp`). Only effective on trusted, non-guest,
+  /// non-session routes for strict loopback hosts (`127.0.0.1`, `localhost`, `::1`).
+  var allowLoopbackHttp: Bool = false
 
   /// The `SecurityError` message for a hop to `url`, or `nil` when the hop is allowed.
   func denialReason(for url: URL) -> String? {
     guard let scheme = url.scheme?.lowercased(), NormalizedRoute.webSchemes.contains(scheme) else {
       return "SecurityError: Only http(s) URLs may be fetched"
     }
-    if scheme != "https" && !RuntimeEnv.shared.isDevMode {
-      return "SecurityError: Only https URLs may be fetched"
-    }
     if initialScheme == "https" && scheme != "https" {
       return "SecurityError: Redirect from https to http is not allowed"
+    }
+    if scheme != "https" {
+      let loopbackOptIn =
+        allowLoopbackHttp || trust.allowLoopbackHttp || RuntimeEnv.shared.appPolicy.allowLoopbackHttp
+      let allowLoopback =
+        trust.isTrusted && !isMcpGuest && trust.sessionOrigin == nil && loopbackOptIn
+        && isStrictLoopbackHost(url.host ?? "")
+      if !RuntimeEnv.shared.isDevMode && !allowLoopback {
+        return "SecurityError: Only https URLs may be fetched"
+      }
     }
     if isMcpGuest {
       guard let store = stateStore, store.mcpAppIsConnectAllowed(url: url.absoluteString) else {
@@ -270,6 +297,128 @@ final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
       return
     }
     completionHandler(request)
+  }
+}
+
+/// Per-task delegate combining `ScriptFetchRedirectGuard` with streaming `maxBytes` enforcement
+/// and sanitized response header extraction.
+private final class ScriptFetchTaskDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+  struct Outcome: Sendable {
+    let status: Int
+    let body: String
+    let headers: [String: String]
+  }
+
+  private let redirectGuard: ScriptFetchRedirectGuard
+  private let maxBytes: Int
+  private let onComplete: @Sendable (Int, Result<Outcome, Error>, Bool) -> Void
+  private let lock = NSLock()
+  private var httpResponse: HTTPURLResponse?
+  private var buffer = Data()
+  private var overflowError: String?
+  private var finished = false
+
+  init(
+    policy: ScriptFetchPolicy,
+    maxBytes: Int,
+    onComplete: @escaping @Sendable (Int, Result<Outcome, Error>, Bool) -> Void
+  ) {
+    self.redirectGuard = ScriptFetchRedirectGuard(policy: policy)
+    self.maxBytes = maxBytes
+    self.onComplete = onComplete
+    super.init()
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    redirectGuard.urlSession(
+      session, task: task, willPerformHTTPRedirection: response, newRequest: request,
+      completionHandler: completionHandler)
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    dataTask: URLSessionDataTask,
+    didReceive response: URLResponse,
+    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+  ) {
+    let maxBytes = self.maxBytes
+    lock.lock()
+    httpResponse = response as? HTTPURLResponse
+    if response.expectedContentLength > Int64(maxBytes) {
+      overflowError = "Response exceeds maxBytes (\(maxBytes) bytes)"
+      lock.unlock()
+      completionHandler(.cancel)
+      return
+    }
+    lock.unlock()
+    completionHandler(.allow)
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    let maxBytes = self.maxBytes
+    lock.lock()
+    if overflowError != nil || finished {
+      lock.unlock()
+      return
+    }
+    if buffer.count + data.count > maxBytes {
+      overflowError = "Response exceeds maxBytes (\(maxBytes) bytes)"
+      buffer.removeAll(keepingCapacity: false)
+      lock.unlock()
+      dataTask.cancel()
+      return
+    }
+    buffer.append(data)
+    lock.unlock()
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    lock.lock()
+    if finished {
+      lock.unlock()
+      return
+    }
+    finished = true
+    let overflow = overflowError
+    let resp = httpResponse
+    let bytes = buffer
+    buffer.removeAll(keepingCapacity: false)
+    lock.unlock()
+
+    let taskID = task.taskIdentifier
+    if let overflow {
+      onComplete(taskID, .failure(ScriptFetchError(message: overflow)), false)
+      return
+    }
+    if let error {
+      let nsErr = error as NSError
+      let isCancelled = nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled
+      if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorTimedOut {
+        onComplete(
+          taskID,
+          .failure(ScriptFetchError(message: "TimeoutError: \(error.localizedDescription)")),
+          false)
+      } else {
+        onComplete(taskID, .failure(error), isCancelled)
+      }
+      return
+    }
+    var headers: [String: String] = [:]
+    if let raw = resp?.allHeaderFields {
+      for (k, v) in raw {
+        let lower = String(describing: k).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.isEmpty || lower == "set-cookie" || lower == "set-cookie2" { continue }
+        headers[lower] = String(describing: v)
+      }
+    }
+    let body = String(data: bytes, encoding: .utf8) ?? ""
+    onComplete(taskID, .success(Outcome(status: resp?.statusCode ?? 200, body: body, headers: headers)), false)
   }
 }
 
@@ -536,6 +685,7 @@ func pluginCallName(_ request: ClientPluginCall.OneOf_Request) -> String {
   case .sseSubscribe: return "sse.subscribe"
   case .sseUnsubscribe: return "sse.unsubscribe"
   case .hostInvoke: return "host.invoke"
+  case .httpAbort: return "http.abort"
   }
 }
 
@@ -822,7 +972,7 @@ public func dispatchNativePluginCall(
       var next = context
       next.chainDepth = 0
       let res = ClientPluginResult(
-        callbackID: callbackId, payload: .http(status: 200, body: envelope))
+        callbackID: callbackId, payload: .http(status: 200, body: envelope, headers: [:]))
       resolvePluginResult(next, res)
     }
     client.onEvent = { name, json in
@@ -1059,6 +1209,11 @@ public func dispatchNativePluginCall(
     let cancelled = owner.clearTimeout(id: req.timerID)
     resolve(success: true, ["cancelled": cancelled])
 
+  case .httpAbort(let req):
+    if !req.requestID.isEmpty {
+      ActiveFetchRegistry.shared.cancel(store: store, requestID: req.requestID)
+    }
+
   case .httpFetch(let req):
     guard let url = URL(string: req.url),
       let scheme = url.scheme?.lowercased(),
@@ -1079,33 +1234,61 @@ public func dispatchNativePluginCall(
     }
     var urlRequest = URLRequest(url: url)
     urlRequest.httpMethod = req.method.isEmpty ? "GET" : req.method
+    if req.timeoutMs > 0 {
+      urlRequest.timeoutInterval =
+        TimeInterval(Swift.min(req.timeoutMs, maxScriptFetchTimeoutMs)) / 1000.0
+    }
+    switch req.cacheMode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "no-store", "no-cache":
+      urlRequest.cachePolicy = .reloadIgnoringLocalCacheData
+    case "default":
+      urlRequest.cachePolicy = .useProtocolCachePolicy
+    default:
+      break
+    }
     for (key, val) in req.headers where !isForbiddenScriptRequestHeader(key) {
       urlRequest.setValue(val, forHTTPHeaderField: key)
     }
     if !req.body.isEmpty {
       urlRequest.httpBody = Data(req.body.utf8)
     }
+    let effectiveMaxBytes =
+      req.maxBytes > 0
+      ? Int(Swift.min(req.maxBytes, UInt32(defaultScriptFetchMaxBytes)))
+      : defaultScriptFetchMaxBytes
+    let reqID = req.requestID.isEmpty ? callbackId : req.requestID
 
-    let task = scriptFetchSession.dataTask(with: urlRequest) { data, response, error in
-      if let error = error {
-        reject(error.localizedDescription)
+    let delegate = ScriptFetchTaskDelegate(policy: policy, maxBytes: effectiveMaxBytes) {
+      taskID, outcome, isCancelled in
+      let wasTracked =
+        reqID.isEmpty
+        ? false
+        : ActiveFetchRegistry.shared.removeIfSame(store: store, requestID: reqID, taskID: taskID)
+      if isCancelled && !wasTracked {
         return
       }
-
-      let httpResponse = response as? HTTPURLResponse
-      let statusCode = httpResponse?.statusCode ?? 200
-      let responseText = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-
-      resolve(
-        success: true,
-        [
-          "status": statusCode,
-          "body": responseText,
-        ])
+      switch outcome {
+      case .success(let res):
+        guard !callbackId.isEmpty else { return }
+        var next = context
+        if !dispatchWindow.isOpen { next.chainDepth = 0 }
+        resolvePluginResult(
+          next,
+          ClientPluginResult(
+            callbackID: callbackId,
+            payload: .http(status: Int32(res.status), body: res.body, headers: res.headers)))
+      case .failure(let error):
+        reject(error.localizedDescription)
+      }
     }
+    let task = scriptFetchSession.dataTask(with: urlRequest)
     // A task-specific delegate is consulted before the session's, so this guard sees every
-    // redirect of this request and no other; the task keeps it alive until it completes.
-    task.delegate = ScriptFetchRedirectGuard(policy: policy)
+    // redirect and response chunk of this request and no other; the task keeps it alive until it
+    // completes.
+    task.delegate = delegate
+    if !reqID.isEmpty {
+      ActiveFetchRegistry.shared.register(store: store, requestID: reqID, task: task)
+    }
     task.resume()
 
   case .nodeMethod(let req):
@@ -1393,15 +1576,31 @@ private func legacyPluginRequest(
     }
 
   case "http":
-    guard method == "fetch" else { return unsupportedMethod }
-    guard let url = params["url"] as? String else { return .invalid("Invalid url parameters") }
-    let options = params["options"] as? [String: Any] ?? [:]
-    var req = ClientPluginCall.HttpFetchRequest()
-    req.url = url
-    req.method = options["method"] as? String ?? ""
-    req.headers = options["headers"] as? [String: String] ?? [:]
-    req.body = options["body"] as? String ?? ""
-    return .request(.httpFetch(req))
+    switch method {
+    case "fetch":
+      guard let url = params["url"] as? String else { return .invalid("Invalid url parameters") }
+      let options = params["options"] as? [String: Any] ?? [:]
+      var req = ClientPluginCall.HttpFetchRequest()
+      req.url = url
+      req.method = options["method"] as? String ?? ""
+      req.headers = options["headers"] as? [String: String] ?? [:]
+      req.body = options["body"] as? String ?? ""
+      if let t = options["timeoutMs"] as? NSNumber, t.doubleValue.isFinite, t.doubleValue > 0 {
+        req.timeoutMs = UInt32(Swift.min(t.doubleValue, Double(maxScriptFetchTimeoutMs)))
+      }
+      if let m = options["maxBytes"] as? NSNumber, m.doubleValue.isFinite, m.doubleValue > 0 {
+        req.maxBytes = UInt32(Swift.min(m.doubleValue, Double(defaultScriptFetchMaxBytes)))
+      }
+      req.requestID = options["requestId"] as? String ?? ""
+      req.cacheMode = options["cache"] as? String ?? ""
+      return .request(.httpFetch(req))
+    case "abort":
+      var req = ClientPluginCall.HttpAbortRequest()
+      req.requestID = params["requestId"] as? String ?? ""
+      return .request(.httpAbort(req))
+    default:
+      return unsupportedMethod
+    }
 
   case "sse":
     switch method {
@@ -1516,6 +1715,75 @@ public func dispatchNativePluginCall(
   case .invalid(let message):
     resolvePluginCallback(
       context, callbackId: callbackId, success: false, resultJson: jsonErrorPayload(message))
+  }
+}
+
+/// Tracks in-flight script `http.fetch` tasks keyed by owning `StateStore`.
+/// Cancelled automatically when `RouteTrustRegistry.shared.unregister(_:)` runs for a store.
+public final class ActiveFetchRegistry: @unchecked Sendable {
+  public static let shared = ActiveFetchRegistry()
+  private let lock = NSLock()
+  private let entries = NSMapTable<StateStore, TaskBox>.weakToStrongObjects()
+
+  private final class TaskBox {
+    var tasks: [String: URLSessionTask] = [:]
+  }
+
+  func register(store: StateStore, requestID: String, task: URLSessionTask) {
+    lock.lock()
+    let box = entries.object(forKey: store) ?? TaskBox()
+    let previous = box.tasks.updateValue(task, forKey: requestID)
+    entries.setObject(box, forKey: store)
+    lock.unlock()
+    previous?.cancel()
+  }
+
+  /// Removes `requestID` if it still points to `taskID`. Returns true if removed (meaning it had
+  /// not already been cancelled via `cancel` or `cancelAll`).
+  @discardableResult
+  func removeIfSame(store: StateStore, requestID: String, taskID: Int) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let box = entries.object(forKey: store),
+      let current = box.tasks[requestID],
+      current.taskIdentifier == taskID
+    else { return false }
+    box.tasks.removeValue(forKey: requestID)
+    if box.tasks.isEmpty { entries.removeObject(forKey: store) }
+    return true
+  }
+
+  @discardableResult
+  public func cancel(store: StateStore, requestID: String) -> Bool {
+    lock.lock()
+    guard let box = entries.object(forKey: store) else {
+      lock.unlock()
+      return false
+    }
+    let removed = box.tasks.removeValue(forKey: requestID)
+    if box.tasks.isEmpty { entries.removeObject(forKey: store) }
+    lock.unlock()
+    if let removed {
+      removed.cancel()
+      return true
+    }
+    return false
+  }
+
+  public func cancelAll(for store: StateStore) {
+    lock.lock()
+    let tasks = entries.object(forKey: store).map { Array($0.tasks.values) } ?? []
+    entries.removeObject(forKey: store)
+    lock.unlock()
+    for task in tasks {
+      task.cancel()
+    }
+  }
+
+  public func activeCount(for store: StateStore) -> Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return entries.object(forKey: store)?.tasks.count ?? 0
   }
 }
 
