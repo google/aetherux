@@ -3208,14 +3208,17 @@ function isHostRouteTrusted(win: any): boolean {
 }
 
 // A handler may return the `StateDelta` to apply, directly or as a promise.
-function applyHostResultIfDelta(res: unknown): void {
+function applyHostResultIfDelta(
+  res: unknown,
+  options?: {isTrusted?: boolean},
+): void {
   if (
     res &&
     typeof res === 'object' &&
     !Array.isArray(res) &&
     ('operations' in (res as any) || 'stateDelta' in (res as any))
   ) {
-    applyStateDeltaViaStatePlugin(res as Record<string, unknown>);
+    applyStateDeltaViaStatePlugin(res as Record<string, unknown>, options);
   }
 }
 
@@ -3244,8 +3247,9 @@ const hostRegistry = {
   invokeUntrusted(
     functionId: string,
     args?: Record<string, unknown>,
+    isAlive?: () => boolean,
   ): Promise<unknown> {
-    return callHost(functionId, args, true);
+    return callHost(functionId, args, true, isAlive);
   },
   invoke(call: HostFunctionCall, event?: any): unknown {
     const win = typeof window !== 'undefined' ? (window as any) : null;
@@ -3328,6 +3332,7 @@ function callHost(
   functionId: string,
   args?: Record<string, unknown>,
   forceUntrusted = false,
+  isAlive?: () => boolean,
 ): Promise<unknown> {
   let id: string;
   try {
@@ -3387,6 +3392,7 @@ function callHost(
   }
   const cleanArgs =
     args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+  const deltaOpts = isTrusted ? undefined : {isTrusted: false};
   try {
     const res = entry.fn({
       functionId: id,
@@ -3396,7 +3402,9 @@ function callHost(
       payloadType: '',
     });
     return Promise.resolve(res).then((val) => {
-      applyHostResultIfDelta(val);
+      if (!isAlive || isAlive()) {
+        applyHostResultIfDelta(val, deltaOpts);
+      }
       return val === null ? undefined : val;
     });
   } catch (err) {

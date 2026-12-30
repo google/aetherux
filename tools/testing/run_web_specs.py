@@ -190,7 +190,8 @@ def main(argv):
         "esbuild sandbox runner bundle",
         [esbuild, os.path.join(_RUNTIME_DIR, "src", "sandbox_runner.ts")]
         + ["--bundle", "--preserve-symlinks", "--loader:.ts=ts", "--format=iife",
-           "--minify", "--target=es2020",
+           "--minify", "--legal-comments=none", "--define:IS_DEV=true",
+           "--define:ALL_ROUTES_TRUSTED=false", "--target=es2020",
            f"--outfile={os.path.join(tmp, 'sandbox_runner.js')}",
            "--log-level=warning"],
         cwd=_RUNTIME_DIR,

@@ -337,22 +337,19 @@ function createSandboxStorageProxy(area, stateTarget, postRpc) {
 }
 
 function sandboxedHostInvoke(functionId, args) {
-  let id;
-  try {
-    if (functionId == null || functionId === '') {
-      return Promise.reject(new Error('Aether.host: functionId must not be empty'));
-    }
-    if (typeof functionId !== 'string') {
-      return Promise.reject(new Error('Aether.host: functionId must be a string'));
-    }
-    id = functionId;
-  } catch (err) {
-    return Promise.reject(err);
+  if (functionId == null || functionId === '') {
+    return Promise.reject(new Error('Aether.host: functionId must not be empty'));
   }
-  const idBytes = hostTextEncoder
-    ? hostTextEncoder.encode(id).byteLength
-    : id.length * 3;
-  if (id.length > MAX_HOST_FN_ID_BYTES || idBytes > MAX_HOST_FN_ID_BYTES) {
+  if (typeof functionId !== 'string') {
+    return Promise.reject(new Error('Aether.host: functionId must be a string'));
+  }
+  const id = functionId;
+  if (
+    id.length > MAX_HOST_FN_ID_BYTES ||
+    (hostTextEncoder
+      ? hostTextEncoder.encode(id).byteLength
+      : id.length * 3) > MAX_HOST_FN_ID_BYTES
+  ) {
     return Promise.reject(
       new Error(
         'Aether.host: functionId exceeds maximum length of ' +
@@ -1142,13 +1139,15 @@ async function onPageMessage(data) {
       typeof rpcId === 'string' ? pendingHostCalls.get(rpcId) : undefined;
     if (pending) {
       pendingHostCalls.delete(rpcId);
-      if (data.error || !data.success) {
-        const msg = String(data.error || 'Host function failed');
+      const errVal = hostHasOwn.call(data, 'error') ? data.error : undefined;
+      const ok = hostHasOwn.call(data, 'success') ? data.success : false;
+      if (errVal || !ok) {
+        const msg = String(errVal || 'Host function failed');
         const err = new Error(msg);
-        if (
-          data.errorName === 'SecurityError' ||
-          msg.startsWith('SecurityError:')
-        ) {
+        const errName = hostHasOwn.call(data, 'errorName')
+          ? data.errorName
+          : undefined;
+        if (errName === 'SecurityError' || msg.startsWith('SecurityError:')) {
           err.name = 'SecurityError';
         }
         pending.reject(err);

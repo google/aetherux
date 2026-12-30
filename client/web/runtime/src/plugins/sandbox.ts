@@ -37,8 +37,12 @@ export {SANDBOX_NODE_METHODS};
 const ROUTE_SCRIPTS_URL_PREFIX = '/_aether/scripts/routes/';
 const IPC_HOST_INVOKE_RESPONSE = '__AE_HOST_INVOKE_RESPONSE__';
 const hasOwn = Object.prototype.hasOwnProperty;
+const objToString = Object.prototype.toString;
 const MAX_HOST_FN_ID_BYTES = 256;
+const MAX_HOST_RPC_ID_LEN = 128;
 const MAX_HOST_VALUE_BYTES = 256 * 1024;
+const MAX_HOST_ARG_NODES = 8192;
+const MAX_HOST_ERROR_CHARS = 4096;
 const MAX_IN_FLIGHT_HOST_CALLS = 32;
 const hostUtf8Encoder =
   typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
@@ -47,27 +51,102 @@ function hostUtf8ByteLen(s: string): number {
   return hostUtf8Encoder ? hostUtf8Encoder.encode(s).byteLength : s.length * 3;
 }
 
+interface HostArgBudget {
+  nodes: number;
+  bytes: number;
+}
+
+function isPlainHostObject(value: unknown): value is Record<string, unknown> {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    ArrayBuffer.isView(value)
+  ) {
+    return false;
+  }
+  if (objToString.call(value) !== '[object Object]') return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === null || Object.getPrototypeOf(proto) === null;
+}
+
+function chargeHostArgBytes(budget: HostArgBudget, s: string): void {
+  if (
+    s.length > MAX_HOST_VALUE_BYTES ||
+    budget.bytes + s.length > MAX_HOST_VALUE_BYTES
+  ) {
+    throw new Error(
+      `Aether.host: args exceed maximum size of ${MAX_HOST_VALUE_BYTES} bytes`,
+    );
+  }
+  budget.bytes += hostUtf8ByteLen(s);
+  if (budget.bytes > MAX_HOST_VALUE_BYTES) {
+    throw new Error(
+      `Aether.host: args exceed maximum size of ${MAX_HOST_VALUE_BYTES} bytes`,
+    );
+  }
+}
+
 function sanitizeHostArgs(
   value: unknown,
   depth: number,
   seen: Set<unknown>,
+  budget: HostArgBudget,
 ): unknown {
-  if (value === null || typeof value !== 'object') return value;
+  if (
+    value === null ||
+    typeof value === 'boolean' ||
+    typeof value === 'number' ||
+    value === undefined
+  ) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    chargeHostArgBytes(budget, value);
+    return value;
+  }
+  if (typeof value !== 'object') {
+    throw new Error('Aether.host: args must be JSON-serializable');
+  }
   if (depth > 16) throw new Error('Aether.host: args nesting too deep');
   if (seen.has(value)) throw new Error('Aether.host: args must not be circular');
   seen.add(value);
   try {
     if (Array.isArray(value)) {
-      return value.map((item) => sanitizeHostArgs(item, depth + 1, seen));
+      budget.nodes += 1 + value.length;
+      if (budget.nodes > MAX_HOST_ARG_NODES) {
+        throw new Error('Aether.host: args exceed maximum complexity');
+      }
+      const out = new Array<unknown>(value.length);
+      for (let i = 0; i < value.length; i++) {
+        if (!hasOwn.call(value, i)) {
+          out[i] = null;
+        } else {
+          const item = sanitizeHostArgs(value[i], depth + 1, seen, budget);
+          out[i] = item === undefined ? null : item;
+        }
+      }
+      return out;
+    }
+    if (!isPlainHostObject(value)) {
+      throw new Error('Aether.host: args must be plain JSON objects');
+    }
+    budget.nodes += 1;
+    if (budget.nodes > MAX_HOST_ARG_NODES) {
+      throw new Error('Aether.host: args exceed maximum complexity');
     }
     const out: Record<string, unknown> = {};
-    for (const k of Object.keys(value as Record<string, unknown>)) {
+    for (const k in value) {
+      if (!hasOwn.call(value, k)) continue;
+      if (++budget.nodes > MAX_HOST_ARG_NODES) {
+        throw new Error('Aether.host: args exceed maximum complexity');
+      }
+      chargeHostArgBytes(budget, k);
       if (isForbiddenStateKey(k)) continue;
-      out[k] = sanitizeHostArgs(
-        (value as Record<string, unknown>)[k],
-        depth + 1,
-        seen,
-      );
+      const v = sanitizeHostArgs(value[k], depth + 1, seen, budget);
+      if (v !== undefined) {
+        out[k] = v;
+      }
     }
     return out;
   } finally {
@@ -163,6 +242,7 @@ interface HostWindow {
       invokeUntrusted?: (
         functionId: string,
         args?: Record<string, unknown>,
+        isAlive?: () => boolean,
       ) => Promise<unknown>;
     };
     mcpApp?: {isActive?: boolean};
@@ -631,7 +711,13 @@ export class IframeSandbox {
         }
         case 'HOST_INVOKE': {
           const rpcId = hasOwn.call(rpc, 'rpcId') ? rpc.rpcId : undefined;
-          if (typeof rpcId !== 'string' || !rpcId) break;
+          if (
+            typeof rpcId !== 'string' ||
+            !rpcId ||
+            rpcId.length > MAX_HOST_RPC_ID_LEN
+          ) {
+            break;
+          }
           const rpcEpoch = this.epoch;
           const sendHostReply = (msg: Record<string, unknown>) => {
             if (this.epoch !== rpcEpoch) return;
@@ -655,7 +741,7 @@ export class IframeSandbox {
               typeof (err as {name?: unknown}).name === 'string'
                 ? (err as {name: string}).name
                 : '';
-            const rawMsg =
+            const fullMsg =
               err &&
               typeof err === 'object' &&
               typeof (err as {message?: unknown}).message === 'string'
@@ -663,10 +749,18 @@ export class IframeSandbox {
                 : typeof err === 'string'
                   ? err
                   : 'Host function failed';
-            const msg =
+            const rawMsg =
+              fullMsg.length > MAX_HOST_ERROR_CHARS
+                ? fullMsg.slice(0, MAX_HOST_ERROR_CHARS)
+                : fullMsg;
+            const prefixed =
               name === 'SecurityError' && !rawMsg.startsWith('SecurityError:')
                 ? `SecurityError: ${rawMsg}`
                 : rawMsg || 'Host function failed';
+            const msg =
+              prefixed.length > MAX_HOST_ERROR_CHARS
+                ? prefixed.slice(0, MAX_HOST_ERROR_CHARS)
+                : prefixed;
             sendHostReply({
               type: IPC_HOST_INVOKE_RESPONSE,
               rpcId,
@@ -719,13 +813,16 @@ export class IframeSandbox {
           }
           const rawArgs = hasOwn.call(p, 'args') ? p.args : undefined;
           let cleanArgs: Record<string, unknown> = {};
-          if (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)) {
+          if (rawArgs !== undefined && rawArgs !== null) {
+            if (!isPlainHostObject(rawArgs)) {
+              sendHostError('Aether.host: args must be a plain object');
+              break;
+            }
             try {
-              cleanArgs = sanitizeHostArgs(
-                rawArgs,
-                0,
-                new Set(),
-              ) as Record<string, unknown>;
+              cleanArgs = sanitizeHostArgs(rawArgs, 0, new Set(), {
+                nodes: 0,
+                bytes: 0,
+              }) as Record<string, unknown>;
               const argsJson = JSON.stringify(cleanArgs);
               if (
                 typeof argsJson === 'string' &&
@@ -743,7 +840,7 @@ export class IframeSandbox {
             }
           }
           const hostApi = A?.host;
-          if (!hostApi) {
+          if (hostApi == null) {
             sendHostReply({
               type: IPC_HOST_INVOKE_RESPONSE,
               rpcId,
@@ -752,7 +849,11 @@ export class IframeSandbox {
             });
             break;
           }
-          if (typeof hostApi.invokeUntrusted !== 'function') {
+          if (
+            (typeof hostApi !== 'object' && typeof hostApi !== 'function') ||
+            !hasOwn.call(hostApi, 'invokeUntrusted') ||
+            typeof hostApi.invokeUntrusted !== 'function'
+          ) {
             sendHostError(
               'SecurityError: Aether.host untrusted invocation is unavailable',
             );
@@ -762,7 +863,11 @@ export class IframeSandbox {
           let callPromise: Promise<unknown>;
           try {
             callPromise = Promise.resolve(
-              hostApi.invokeUntrusted(rawFnId, cleanArgs),
+              hostApi.invokeUntrusted(
+                rawFnId,
+                cleanArgs,
+                () => this.epoch === rpcEpoch,
+              ),
             );
           } catch (err) {
             inFlightHostIds.delete(rpcId);
@@ -774,6 +879,7 @@ export class IframeSandbox {
               if (this.epoch === rpcEpoch) inFlightHostIds.delete(rpcId);
               if (this.epoch !== rpcEpoch) return;
               const normalized = val === null ? undefined : val;
+              let wireResult: unknown = undefined;
               if (normalized !== undefined) {
                 if (
                   typeof normalized === 'function' ||
@@ -789,14 +895,24 @@ export class IframeSandbox {
                   sendHostError('Aether.host: return value is not cloneable');
                   return;
                 }
+                if (typeof serialized !== 'string') {
+                  sendHostError('Aether.host: return value is not cloneable');
+                  return;
+                }
                 if (
-                  typeof serialized === 'string' &&
-                  (serialized.length > MAX_HOST_VALUE_BYTES ||
-                    hostUtf8ByteLen(serialized) > MAX_HOST_VALUE_BYTES)
+                  serialized.length > MAX_HOST_VALUE_BYTES ||
+                  hostUtf8ByteLen(serialized) > MAX_HOST_VALUE_BYTES
                 ) {
                   sendHostError(
                     `Aether.host: result exceeds maximum size of ${MAX_HOST_VALUE_BYTES} bytes`,
                   );
+                  return;
+                }
+                try {
+                  const parsed = JSON.parse(serialized);
+                  wireResult = parsed === null ? undefined : parsed;
+                } catch {
+                  sendHostError('Aether.host: return value is not cloneable');
                   return;
                 }
               }
@@ -804,7 +920,7 @@ export class IframeSandbox {
                 type: IPC_HOST_INVOKE_RESPONSE,
                 rpcId,
                 success: true,
-                result: normalized,
+                result: wireResult,
               });
             },
             (err) => {
