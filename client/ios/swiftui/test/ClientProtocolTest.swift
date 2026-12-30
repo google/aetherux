@@ -284,6 +284,8 @@ final class ClientProtocolTests: XCTestCase {
       .biometric(status: "success", method: "face"),
       .files([.init(uri: "u1", name: "n1"), .init(uri: "u2", name: "n2")]),
       .timerFired,
+      .hostInvoke(resultJson: #"{"ok":true}"#, handled: true),
+      .hostInvoke(resultJson: "", handled: false),
     ]
     for payload in payloads {
       let result = ClientPluginResult(callbackID: "cb", payload: payload)
@@ -310,6 +312,10 @@ final class ClientProtocolTests: XCTestCase {
         XCTAssertEqual(proto.files.files.map(\.name), files.map(\.name))
       case .timerFired?:
         guard case .timerFired? = proto.payload else { return XCTFail("\(proto)") }
+      case .hostInvoke(let resultJson, let handled)?:
+        guard case .hostInvoke(let resp)? = proto.payload else { return XCTFail("\(proto)") }
+        XCTAssertEqual(resp.resultJson, resultJson)
+        XCTAssertEqual(resp.handled, handled)
       }
     }
   }

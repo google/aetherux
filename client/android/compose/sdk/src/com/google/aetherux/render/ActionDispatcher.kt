@@ -4324,6 +4324,12 @@ private fun dispatchProtoCommand(
         Log.w("INVOKE_HOST_FUNCTION: refused, a session cannot call host functions")
         return
       }
+      if (!isTrusted && p.functionId.startsWith("aether.")) {
+        Log.w(
+          "INVOKE_HOST_FUNCTION: reserved host function '${p.functionId}' is blocked on untrusted routes"
+        )
+        return
+      }
       val argEngine =
         if (p.args.isEmpty()) null else engine ?: viewportState?.getOrCreateEngine(stateStore)
       val args =
@@ -4337,22 +4343,31 @@ private fun dispatchProtoCommand(
       // A typed payload gets the args that name its fields written in, so the handler reads one
       // final message; it still receives every arg.
       val payload = DirectJniBridge.patchHostPayload(p.payloadType, p.payload, args) ?: p.payload
-      val delta =
-        HostFunctionRegistry.invoke(
-          HostFunctionCall(
-            p.functionId,
-            p.instanceId,
-            args,
-            payload,
-            p.payloadType,
-            event,
-            stateStore,
-          ),
-          isTrusted,
+      val deltaCall =
+        HostFunctionCall(
+          p.functionId,
+          p.instanceId,
+          args,
+          payload,
+          p.payloadType,
+          event,
+          stateStore,
         )
-      if (delta != null && delta.isNotEmpty()) {
-        stateStore.applyStateDelta(delta)
-        onStateChanged?.invoke()
+      HostFunctionRegistry.invokeAsync(deltaCall, isTrusted) { outcome ->
+        when (outcome) {
+          is AsyncHostInvokeOutcome.Completed -> {
+            val delta = outcome.reply?.stateDelta
+            if (delta != null && delta.isNotEmpty()) {
+              stateStore.applyStateDelta(delta)
+              onStateChanged?.invoke()
+            }
+          }
+          is AsyncHostInvokeOutcome.Failed -> {
+            Log.w("INVOKE_HOST_FUNCTION: '${p.functionId}' threw: ${outcome.error.message}")
+          }
+          AsyncHostInvokeOutcome.Unregistered,
+          AsyncHostInvokeOutcome.Denied -> Unit
+        }
       }
     }
     CommandType.COMMAND_TYPE_AUTH -> {

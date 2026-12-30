@@ -68,6 +68,17 @@ ElevatedButton(
 プラットフォーム側で `id` に対応するハンドラが登録されていない
 場合は、呼び出しをログに記録して安全にスキップします。
 
+### スクリプトから戻り値を待機する
+
+非同期スクリプト ハンドラ内では、`await Aether.host(id, args?)` はハンドラの
+JSON 結果で解決される `Promise` を返します（ハンドラが未登録の場合、値を返さない
+場合、または `null` を返す場合は `undefined`）。ネイティブ クライアントでは、
+ハンドラが返した `StateDelta` は `Promise` が解決される前に適用され、シリアライズ
+された `args` と `resultJson` の上限はいずれも 256 KiB UTF-8 です（`functionId` の
+上限は 256 バイト UTF-8）。信頼されていないルートから `allowUntrusted = false` の
+関数や予約済みの `aether.*` ID を呼び出した場合、および MCP App ゲストから
+`callTool` 以外のホスト関数を呼び出した場合は `SecurityError` で拒否されます。
+
 ## `src/host_functions/` でのハンドラ登録
 
 スタンドアロンの Aether アプリでは、任意のハンドラ ファイルを
@@ -142,10 +153,10 @@ TypeScript 構文を拒否します）。
 
 | プラットフォーム | 登録 API |
 | :--- | :--- |
-| **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` |
-| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` |
-| **ウェブ** | `Aether.host.register(id, (call, event) => ..., { allowUntrusted })` |
-| **Flutter** | `StateBridge.registerHostFunction(id, (instanceId, args, payload, type) async => ...)` |
+| **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` または `registerAsync(id, allowUntrusted) { call, cb -> ... }` |
+| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` または `registerAsync(id, allowUntrusted:) { call async throws in ... }` |
+| **ウェブ** | `Aether.host.register(id, async (call, event) => ..., { allowUntrusted })` |
+| **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)`（または `HostFunctionRegistry.registerAsync(...)`） |
 | **React Native** | `<AetherHost>` の `hostFunctions={['acme.logEvent']}` と `onHostCall={(name, args) => ...}` |
 
 ## 信頼ルール

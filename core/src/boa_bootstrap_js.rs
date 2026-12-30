@@ -790,19 +790,63 @@ globalThis.Aether = {
       };
     }
   };
+  let _hostCallSeq = 0;
+  function makeHostError(message) {
+    const msg = String(message || 'Host function error');
+    const err = new Error(msg);
+    if (msg.indexOf('SecurityError:') === 0) err.name = 'SecurityError';
+    return err;
+  }
   Aether.host = function(functionId, args) {
     const id = String(functionId == null ? '' : functionId);
-    const cleanArgs = (args && typeof args === 'object') ? args : {};
+    const cleanArgs = (args && typeof args === 'object' && !Array.isArray(args)) ? args : {};
     if (id === 'callTool' && isMcpActive()) {
       return Aether.mcpApp.callTool(cleanArgs.name, cleanArgs.arguments);
     }
-    globalThis._aether_plugin_queue.push({
-      plugin: 'host',
-      method: 'invoke',
-      callbackId: '',
-      params: { functionId: id, args: cleanArgs }
+    if (isMcpActive()) {
+      return Promise.reject(makeHostError('SecurityError: Aether.host is blocked inside MCP App guests'));
+    }
+    if (!id) {
+      return Promise.reject(makeHostError('Aether.host: functionId must not be empty'));
+    }
+    if (id.length > 256) {
+      return Promise.reject(makeHostError('Aether.host: functionId exceeds maximum length of 256 bytes'));
+    }
+    return new Promise(function(resolve, reject) {
+      const cbId = 'host_' + (++_hostCallSeq) + '_' + Math.random().toString(36).substring(2, 9);
+      globalThis._aether_callbacks[cbId] = function(success, result) {
+        if (!success) {
+          reject(makeHostError(result && result.error ? result.error : 'Host function error'));
+          return;
+        }
+        if (!result || result.handled === false) {
+          resolve(undefined);
+          return;
+        }
+        const raw = typeof result.resultJson === 'string' ? result.resultJson : '';
+        if (!raw) {
+          resolve(undefined);
+          return;
+        }
+        try {
+          const parsed = __aether_parse_json_view__(raw);
+          resolve(parsed === null ? undefined : parsed);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      try {
+        globalThis._aether_plugin_queue.push({
+          plugin: 'host',
+          method: 'invoke',
+          callbackId: cbId,
+          params: { functionId: id, args: cleanArgs }
+        });
+      } catch (err) {
+        delete globalThis._aether_callbacks[cbId];
+        reject(err);
+      }
     });
-    return undefined;
   };
   globalThis.__aether_invoke_mcp_teardown__ = function() {
     if (_mcpStopped) return;

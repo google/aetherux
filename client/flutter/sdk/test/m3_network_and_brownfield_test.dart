@@ -1086,4 +1086,140 @@ void main() {
     );
     expect(ctrlA.stateStore.getString('sandbox.aSawA'), 'secretA');
   });
+
+  test('Aether.host async replies, StateDelta, and trust', () async {
+    ClientAction scriptAction(String payload) => ClientAction(
+      trigger: 'onTap',
+      scriptPayload: payload,
+      commands: const <ClientCommand>[],
+      debounceMs: 0,
+      throttleMs: 0,
+      rowScope: Uint8List(0),
+      once: false,
+      intersectionRatio: 0.0,
+      intersectionDirection: 0,
+      dwellMs: 0,
+      visibilityGroup: '',
+    );
+
+    final ctrl = RuntimeController(isTrustedRoute: true);
+    addTearDown(ctrl.dispose);
+    addTearDown(HostFunctionRegistry.clear);
+
+    HostFunctionRegistry.register('test.sync', (_, args, _, _) async {
+      return FlutterDevtools.encodeStateDelta(<Object?>[
+        <String, Object?>{
+          'op': 'replace',
+          'path': 'sync_arg',
+          'value': args['v'] ?? '',
+        },
+      ]);
+    });
+    ctrl.actionDispatcher.registerAsyncHostFunction(
+      'test.async',
+      (_, args, _, _) async {
+      final delta = FlutterDevtools.encodeStateDelta(<Object?>[
+        <String, Object?>{
+          'op': 'replace',
+          'path': 'delta_key',
+          'value': 'from_delta',
+        },
+      ]);
+      return HostFunctionReply(
+        resultJson: '{"seen":"${args['flag']}:${args['n']}"}',
+        stateDelta: delta,
+      );
+    });
+    HostFunctionRegistry.registerAsync(
+      'test.public',
+      (_, _, _, _) async => const HostFunctionReply(resultJson: '"pub"'),
+      allowUntrusted: true,
+    );
+    HostFunctionRegistry.registerAsync(
+      'test.fail',
+      (_, _, _, _) async => throw StateError('host boom'),
+    );
+    HostFunctionRegistry.registerAsync(
+      'test.huge',
+      (_, _, _, _) async => HostFunctionReply(
+        resultJson: '"${'a' * (256 * 1024)}"',
+        stateDelta: FlutterDevtools.encodeStateDelta(<Object?>[
+          <String, Object?>{
+            'op': 'replace',
+            'path': 'huge_delta',
+            'value': 'must_not_apply',
+          },
+        ]),
+      ),
+    );
+
+    await ctrl.actionDispatcher.dispatchAction(
+      scriptAction('''
+        Aether.host('test.sync', { v: 'ok' }).then(function(r) {
+          Aether.write('sync_res', String(r));
+        });
+        Aether.host('test.async', { flag: true, n: 7 }).then(function(r) {
+          Aether.write('async_res', r.seen + '|' + Aether.read('delta_key'));
+        });
+        Aether.host('test.missing').then(function(r) {
+          Aether.write('missing_res', String(r));
+        });
+        Aether.host('test.fail').catch(function(e) {
+          Aether.write('fail_res', e.message);
+        });
+        Aether.host('test.huge').catch(function(e) {
+          Aether.write('huge_res', e.message);
+        });
+      '''),
+    );
+
+    expect(ctrl.stateStore.getString('sync_arg'), 'ok');
+    expect(ctrl.stateStore.getString('sync_res'), 'undefined');
+    expect(ctrl.stateStore.getString('async_res'), 'true:7|from_delta');
+    expect(ctrl.stateStore.getString('missing_res'), 'undefined');
+    expect(ctrl.stateStore.getString('fail_res'), contains('host boom'));
+    expect(ctrl.stateStore.getString('huge_res'), contains('maximum size'));
+    expect(ctrl.stateStore.getString('huge_delta'), isNull);
+
+    // Declarative INVOKE_HOST_FUNCTION also executes registerAsync handlers.
+    ctrl.stateStore.setString('delta_key', 'before');
+    await ctrl.actionDispatcher.dispatchCommand(
+      ClientCommand(
+        commandType: 20,
+        payloadTag: 20,
+        payload: InvokeHostFunctionCommandPayload(
+          functionId: 'test.async',
+          instanceId: '',
+          args: const <String, ClientExpr>{},
+          payload: Uint8List(0),
+          payloadType: '',
+          passEvent: false,
+        ),
+        once: false,
+      ),
+    );
+    expect(ctrl.stateStore.getString('delta_key'), 'from_delta');
+
+    // Untrusted route: allowUntrusted=false rejects with SecurityError;
+    // allowUntrusted=true succeeds.
+    final untrusted = RuntimeController(isTrustedRoute: false);
+    addTearDown(untrusted.dispose);
+    untrusted.actionDispatcher.currentRoutePath = '/untrusted/host';
+    await untrusted.actionDispatcher.dispatchAction(
+      scriptAction('''
+        Aether.host('test.sync').catch(function(e) {
+          Aether.write('sandbox.u_denied', e.name);
+        });
+        Aether.host('test.public').then(function(r) {
+          Aether.write('sandbox.u_pub', String(r));
+        });
+        Aether.host('aether.reserved').catch(function(e) {
+          Aether.write('sandbox.u_res', e.name);
+        });
+      '''),
+    );
+    expect(untrusted.stateStore.getString('sandbox.u_denied'), 'SecurityError');
+    expect(untrusted.stateStore.getString('sandbox.u_pub'), 'pub');
+    expect(untrusted.stateStore.getString('sandbox.u_res'), 'SecurityError');
+  });
 }

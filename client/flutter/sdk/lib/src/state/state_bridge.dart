@@ -242,6 +242,28 @@ final class StateBridge {
     ctrl.actionDispatcher.registerHostFunction(functionId, handler);
   }
 
+  /// Registers an async host function returning a [HostFunctionReply] on the
+  /// bound [controller].
+  void registerAsyncHostFunction(
+    String functionId,
+    AsyncHostFunctionHandler handler, {
+    bool allowUntrusted = false,
+  }) {
+    _checkAlive();
+    final ctrl = controller;
+    if (ctrl == null) {
+      throw StateError(
+        'Cannot registerAsyncHostFunction on StateBridge without a bound '
+        'RuntimeController.',
+      );
+    }
+    ctrl.actionDispatcher.registerAsyncHostFunction(
+      functionId,
+      handler,
+      allowUntrusted: allowUntrusted,
+    );
+  }
+
   void _checkAlive() {
     if (_disposed) {
       throw StateError('StateBridge has already been disposed.');

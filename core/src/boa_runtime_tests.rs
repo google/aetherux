@@ -2699,4 +2699,233 @@ export default function TableBench() {
         let mod_a_resp = ScriptExecutionResponse::parse(&mod_a).unwrap();
         assert_eq!(mod_a_resp.plugin_calls().len(), 1);
     }
+
+    #[test]
+    fn host_invoke_resolves_json_undefined_errors_and_enforces_security() {
+        use crate::layout_proto::{HostInvokeResponse, PluginResult};
+        use crate::layout_rust_proto::ScriptExecutionResponse;
+        use protobuf::Parse as _;
+
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+
+        let store = Arc::new(StateStore::new());
+        store.set_route_trusted(true);
+
+        // 1. Trusted call resolves JSON object (AetherNativeView), supports property access & JSON.stringify.
+        let (_, calls) = BoaRuntime::execute_sandboxed_collect(
+            r#"
+            globalThis.__r = '';
+            Aether.host('acme.echo', { x: 42, label: 'hi' }).then(function(res) {
+                const { x, label } = res;
+                Aether.write('echo', x + ':' + label + ':' + JSON.stringify(res));
+            });
+            'queued'
+            "#,
+            store.clone(),
+            None,
+            "host-test-trusted".to_string(),
+            true,
+            &[],
+        )
+        .expect("executes");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(plugin_call_capability(&calls[0]), ("host", "invoke"));
+        let cb_id = calls[0].callback_id().to_str().unwrap().to_string();
+        assert!(cb_id.starts_with("host_"), "unexpected cb_id: {cb_id}");
+        let req = calls[0].host_invoke();
+        assert_eq!(req.function_id().to_str().unwrap(), "acme.echo");
+        let parsed_args: serde_json::Value =
+            serde_json::from_str(req.args_json().to_str().unwrap()).unwrap();
+        assert_eq!(parsed_args, serde_json::json!({ "x": 42, "label": "hi" }));
+
+        let mut ok_res = PluginResult::new();
+        ok_res.set_callback_id(cb_id);
+        let mut hi = HostInvokeResponse::new();
+        hi.set_handled(true);
+        hi.set_result_json(r#"{"x":42,"label":"hi"}"#);
+        ok_res.set_host_invoke(hi);
+        BoaRuntime::resolve_callback(ok_res, store.clone(), None).expect("resolves");
+        assert_eq!(
+            store.get_state("echo".to_string()).as_deref(),
+            Some(r#"42:hi:{"x":42,"label":"hi"}"#),
+        );
+
+        // 2. Unregistered (handled=false), empty result_json, and "null" all resolve to undefined.
+        let (_, calls) = BoaRuntime::execute_sandboxed_collect(
+            r#"
+            Aether.host('acme.missing').then(function(v) { Aether.write('missing', String(v)); });
+            Aether.host('acme.empty').then(function(v) { Aether.write('empty', String(v)); });
+            Aether.host('acme.null').then(function(v) { Aether.write('nullv', String(v)); });
+            "#,
+            store.clone(),
+            None,
+            "host-test-trusted".to_string(),
+            true,
+            &[],
+        )
+        .expect("executes");
+        assert_eq!(calls.len(), 3);
+        let mut seen_ids = std::collections::HashSet::new();
+        for (idx, (handled, json)) in [(false, ""), (true, ""), (true, "null")].iter().enumerate() {
+            let cid = calls[idx].callback_id().to_str().unwrap().to_string();
+            assert!(seen_ids.insert(cid.clone()), "callback IDs must be unique");
+            let mut r = PluginResult::new();
+            r.set_callback_id(cid);
+            let mut payload = HostInvokeResponse::new();
+            payload.set_handled(*handled);
+            payload.set_result_json(*json);
+            r.set_host_invoke(payload);
+            BoaRuntime::resolve_callback(r, store.clone(), None).expect("resolves");
+        }
+        assert_eq!(store.get_state("missing".to_string()).as_deref(), Some("undefined"));
+        assert_eq!(store.get_state("empty".to_string()).as_deref(), Some("undefined"));
+        assert_eq!(store.get_state("nullv".to_string()).as_deref(), Some("undefined"));
+
+        // 3. Error and SecurityError reject with Error (and name='SecurityError' when prefixed).
+        let (_, calls) = BoaRuntime::execute_sandboxed_collect(
+            r#"
+            Aether.host('acme.fail').catch(function(e) { Aether.write('fail', e.name + ':' + e.message); });
+            Aether.host('acme.denied').catch(function(e) { Aether.write('denied', e.name + ':' + e.message); });
+            "#,
+            store.clone(),
+            None,
+            "host-test-trusted".to_string(),
+            true,
+            &[],
+        )
+        .expect("executes");
+        assert_eq!(calls.len(), 2);
+        let mut r1 = PluginResult::new();
+        r1.set_callback_id(calls[0].callback_id().to_str().unwrap());
+        r1.set_error("boom");
+        BoaRuntime::resolve_callback(r1, store.clone(), None).expect("resolves");
+        let mut r2 = PluginResult::new();
+        r2.set_callback_id(calls[1].callback_id().to_str().unwrap());
+        r2.set_error("SecurityError: nope");
+        BoaRuntime::resolve_callback(r2, store.clone(), None).expect("resolves");
+        assert_eq!(store.get_state("fail".to_string()).as_deref(), Some("Error:boom"));
+        assert_eq!(
+            store.get_state("denied".to_string()).as_deref(),
+            Some("SecurityError:SecurityError: nope")
+        );
+
+        // 4. Oversized result_json (> SECURITY_SCRIPT_MAX_VALUE_BYTES) rejects cleanly.
+        let (_, calls) = BoaRuntime::execute_sandboxed_collect(
+            "Aether.host('acme.big').catch(function(e) { Aether.write('big', e.message); });",
+            store.clone(),
+            None,
+            "host-test-trusted".to_string(),
+            true,
+            &[],
+        )
+        .expect("executes");
+        assert_eq!(calls.len(), 1);
+        let mut r_big = PluginResult::new();
+        r_big.set_callback_id(calls[0].callback_id().to_str().unwrap());
+        let mut p_big = HostInvokeResponse::new();
+        p_big.set_handled(true);
+        let huge = format!("\"{}\"", "a".repeat(SECURITY_SCRIPT_MAX_VALUE_BYTES));
+        p_big.set_result_json(huge);
+        r_big.set_host_invoke(p_big);
+        BoaRuntime::resolve_callback(r_big, store.clone(), None).expect("resolves");
+        assert!(
+            store
+                .get_state("big".to_string())
+                .unwrap_or_default()
+                .contains("exceeds maximum size")
+        );
+
+        // 5. Empty, >256-byte, multi-byte >256-byte UTF-8 functionId, and oversized args reject without queuing.
+        let (_, calls) = BoaRuntime::execute_sandboxed_collect(
+            &format!(
+                r#"
+                Aether.host('').catch(function(e) {{ Aether.write('e_empty', e.message); }});
+                Aether.host('a'.repeat(257)).catch(function(e) {{ Aether.write('e_long', e.message); }});
+                Aether.host('\u{{1F600}}'.repeat(70)).catch(function(e) {{ Aether.write('e_utf8', e.message); }});
+                Aether.host('acme.hugeArgs', {{ s: 'x'.repeat({}) }}).catch(function(e) {{ Aether.write('e_args', e.message); }});
+                "#,
+                SECURITY_SCRIPT_MAX_VALUE_BYTES + 1
+            ),
+            store.clone(),
+            None,
+            "host-test-trusted".to_string(),
+            true,
+            &[],
+        )
+        .expect("executes");
+        assert!(calls.is_empty(), "invalid host calls must not queue: {calls:?}");
+        assert!(store.get_state("e_empty".to_string()).unwrap_or_default().contains("empty"));
+        assert!(store.get_state("e_long".to_string()).unwrap_or_default().contains("256"));
+        assert!(store.get_state("e_utf8".to_string()).unwrap_or_default().contains("256"));
+        assert!(store.get_state("e_args".to_string()).unwrap_or_default().contains("maximum size"));
+
+        // 6. Untrusted route: `aether.*` rejected without queuing; non-reserved queues even with empty allowed_rpc (gated by client registry).
+        let untrusted_store = Arc::new(StateStore::new());
+        untrusted_store.set_route_trusted(false);
+        let (_, u_calls) = BoaRuntime::execute_sandboxed_collect(
+            r#"
+            Aether.host('aether.devHost.resetOrigins').catch(function(e) {
+                Aether.write('u_reserved', e.name + ':' + e.message);
+            });
+            Aether.host('acme.public', { k: 'v' });
+            "#,
+            untrusted_store.clone(),
+            None,
+            "/untrusted/host".to_string(),
+            false,
+            &[],
+        )
+        .expect("executes");
+        assert_eq!(u_calls.len(), 1, "only acme.public should queue");
+        assert_eq!(u_calls[0].host_invoke().function_id().to_str().unwrap(), "acme.public");
+        assert!(
+            untrusted_store
+                .get_state("u_reserved".to_string())
+                .unwrap_or_default()
+                .starts_with("SecurityError:")
+        );
+
+        // 7. MCP App guest: non-callTool rejected without queuing (both via Aether.host and raw plugin queue); callTool routes to mcpApp.
+        let parent_vp = Arc::new(crate::AetherHostState::new());
+        let guest_store = Arc::new(StateStore::new());
+        parent_vp.mcp_app_init_guest_store(
+            "embed_1".into(),
+            store.clone(),
+            guest_store.clone(),
+            "m1".into(),
+            "dark".into(),
+            true,
+            vec![],
+        );
+        let guest_engine = crate::AotEngine::new(guest_store.clone(), None);
+        let guest_bytes = guest_engine.evaluate_script_sandboxed(
+            r#"
+            Aether.host('acme.secret').catch(function(e) { Aether.write('g_secret', e.name); });
+            globalThis._aether_callbacks['raw_1'] = function(ok, r) {
+                Aether.write('g_raw', ok ? 'ok' : r.error);
+            };
+            globalThis._aether_plugin_queue.push({
+                plugin: 'host',
+                method: 'invoke',
+                callbackId: 'raw_1',
+                params: { functionId: 'acme.secret', args: {} }
+            });
+            Aether.host('callTool', { name: 'ping', arguments: {} });
+            "#
+            .to_string(),
+            "/guest".to_string(),
+            true,
+            vec!["*".to_string()],
+        );
+        let guest_resp = ScriptExecutionResponse::parse(&guest_bytes).unwrap();
+        assert!(guest_resp.plugin_calls().is_empty(), "MCP guest must not queue host.invoke");
+        assert_eq!(guest_store.get_state("g_secret".to_string()).as_deref(), Some("SecurityError"));
+        assert!(
+            guest_store
+                .get_state("g_raw".to_string())
+                .unwrap_or_default()
+                .starts_with("SecurityError:")
+        );
+    }
 }

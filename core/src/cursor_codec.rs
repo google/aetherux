@@ -878,6 +878,11 @@ pub fn write_plugin_call(buf: &mut Vec<u8>, call: lp::PluginCallView<'_>) {
             write_byte(buf, 22);
             write_str(buf, unsub.subscription_id().as_bytes());
         }
+        RequestOneof::HostInvoke(hi) => {
+            write_byte(buf, 23);
+            write_str(buf, hi.function_id().as_bytes());
+            write_str(buf, hi.args_json().as_bytes());
+        }
         _ => write_byte(buf, 0),
     }
 }
@@ -1013,6 +1018,14 @@ pub fn encode_plugin_result_from_cursor(cursor_bytes: &[u8]) -> Option<Vec<u8>> 
         }
         10 => {
             res.set_timer_fired(lp::TimerFired::new());
+        }
+        11 => {
+            let result_json = r.read_str()?;
+            let handled = r.read_u8()? != 0;
+            let mut hi = lp::HostInvokeResponse::new();
+            hi.set_result_json(result_json);
+            hi.set_handled(handled);
+            res.set_host_invoke(hi);
         }
         _ => {}
     }

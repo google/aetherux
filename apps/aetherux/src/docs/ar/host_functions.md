@@ -65,6 +65,17 @@ ElevatedButton(
 يُترجم كل استدعاء إلى أمر `INVOKE_HOST_FUNCTION`. وإذا لم تسجّل المنصة
 معالجاً للمعرّف `id`، فإنها تسجّل الاستدعاء في السجلات وتتخطاه بأمان.
 
+### انتظار القيم المُرجعة من النصوص البرمجية
+
+داخل معالجات النصوص البرمجية غير المتزامنة، يُرجع `await Aether.host(id, args?)`
+كائن `Promise` يُحسم بنتيجة JSON من المعالج (أو `undefined` عندما يكون المعالج
+غير مسجّل أو لا يُرجع قيمة أو يُرجع `null`). في العملاء الأصليين، يُطبَّق أي
+`StateDelta` يُرجعه المعالج قبل حسم الـ `Promise`، ويقتصر حجم كلٍّ من `args`
+المتسلسلة و`resultJson` على 256 كيلوبايت بترميز UTF-8 (وحجم `functionId` على
+256 بايت بترميز UTF-8). يؤدي استدعاء دالة مضبوطة على `allowUntrusted = false`
+أو معرّف محجوز `aether.*` من مسار غير موثوق إلى الرفض بخطأ `SecurityError`،
+وكذلك استدعاء أي دالة مضيف أخرى غير `callTool` من ضيف MCP App.
+
 ## تسجيل المعالجات في `src/host_functions/`
 
 في تطبيقات Aether المستقلة، ضع ملفات المعالجات الاختيارية في المجلد
@@ -137,10 +148,10 @@ TypeScript الخاصة بوقت التشغيل مثل `enum`).
 
 | المنصة | واجهة برمجة تطبيقات التسجيل |
 | :--- | :--- |
-| **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` |
-| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` |
-| **الويب** | `Aether.host.register(id, (call, event) => ..., { allowUntrusted })` |
-| **Flutter** | `StateBridge.registerHostFunction(id, (instanceId, args, payload, type) async => ...)` |
+| **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` أو `registerAsync(id, allowUntrusted) { call, cb -> ... }` |
+| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` أو `registerAsync(id, allowUntrusted:) { call async throws in ... }` |
+| **الويب** | `Aether.host.register(id, async (call, event) => ..., { allowUntrusted })` |
+| **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)` (أو `HostFunctionRegistry.registerAsync(...)`) |
 | **React Native** | `hostFunctions={['acme.logEvent']}` و`onHostCall={(name, args) => ...}` على `<AetherHost>` |
 
 ## قواعد الثقة

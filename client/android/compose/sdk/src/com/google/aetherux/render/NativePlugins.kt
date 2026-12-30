@@ -608,6 +608,128 @@ fun dispatchNativePluginCall(
           SseSubscriptionRegistry.remove(stateStore, subId)
         }
       }
+      ClientPluginCall.RequestCase.HOST_INVOKE -> {
+        val req = call.hostInvoke
+        val functionId = req.functionId
+        val argsJson = req.argsJson
+        if (McpAppGuestRegistry.isGuest(stateStore)) {
+          val msg = "SecurityError: Aether.host is blocked inside MCP App guests"
+          Log.w(msg)
+          resolvePluginOnJsThread(engine, pluginError(callbackId, msg), scope)
+          return
+        }
+        if (viewportState?.sessionOrigin != null) {
+          val msg = "SecurityError: Host functions are not callable from a session"
+          Log.w(msg)
+          resolvePluginOnJsThread(engine, pluginError(callbackId, msg), scope)
+          return
+        }
+        if (functionId.isEmpty()) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "Aether.host: functionId must not be empty"),
+            scope,
+          )
+          return
+        }
+        if (functionId.toByteArray(Charsets.UTF_8).size > MAX_HOST_FUNCTION_ID_BYTES) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(
+              callbackId,
+              "Aether.host: functionId exceeds maximum length of $MAX_HOST_FUNCTION_ID_BYTES bytes",
+            ),
+            scope,
+          )
+          return
+        }
+        if (!isTrusted && functionId.startsWith("aether.")) {
+          val msg =
+            "SecurityError: reserved host function '$functionId' is blocked on untrusted routes"
+          Log.w(msg)
+          resolvePluginOnJsThread(engine, pluginError(callbackId, msg), scope)
+          return
+        }
+        if (argsJson.toByteArray(Charsets.UTF_8).size > MAX_HOST_INVOKE_VALUE_BYTES) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(
+              callbackId,
+              "Aether.host: args exceed maximum size of $MAX_HOST_INVOKE_VALUE_BYTES bytes",
+            ),
+            scope,
+          )
+          return
+        }
+        val args = parseHostInvokeArgs(argsJson)
+        if (args == null) {
+          resolvePluginOnJsThread(
+            engine,
+            pluginError(callbackId, "Aether.host: args must be a JSON object"),
+            scope,
+          )
+          return
+        }
+        val hostCall =
+          HostFunctionCall(
+            functionId = functionId,
+            instanceId = "",
+            args = args,
+            payload = ByteArray(0),
+            payloadType = "",
+            event = ByteArray(0),
+            stateStore = stateStore,
+          )
+        HostFunctionRegistry.invokeAsync(hostCall, isTrusted) { outcome ->
+          when (outcome) {
+            AsyncHostInvokeOutcome.Unregistered ->
+              resolvePluginOnJsThread(
+                engine,
+                ClientPluginResult.hostInvoke(callbackId, "", handled = false),
+                scope,
+              )
+            AsyncHostInvokeOutcome.Denied ->
+              resolvePluginOnJsThread(
+                engine,
+                pluginError(
+                  callbackId,
+                  "SecurityError: Host function '$functionId' is not callable from an untrusted route",
+                ),
+                scope,
+              )
+            is AsyncHostInvokeOutcome.Completed -> {
+              val json = outcome.reply?.resultJson ?: ""
+              if (json.toByteArray(Charsets.UTF_8).size > MAX_HOST_INVOKE_VALUE_BYTES) {
+                resolvePluginOnJsThread(
+                  engine,
+                  pluginError(
+                    callbackId,
+                    "Aether.host: result exceeds maximum size of $MAX_HOST_INVOKE_VALUE_BYTES bytes",
+                  ),
+                  scope,
+                )
+                return@invokeAsync
+              }
+              val delta = outcome.reply?.stateDelta
+              if (delta != null && delta.isNotEmpty()) {
+                stateStore.applyStateDelta(delta)
+                onStateChanged?.invoke()
+              }
+              resolvePluginOnJsThread(
+                engine,
+                ClientPluginResult.hostInvoke(callbackId, json, handled = true),
+                scope,
+              )
+            }
+            is AsyncHostInvokeOutcome.Failed -> {
+              val msg =
+                outcome.error.message?.takeIf { it.isNotEmpty() }
+                  ?: "Host function '$functionId' failed"
+              resolvePluginOnJsThread(engine, pluginError(callbackId, msg), scope)
+            }
+          }
+        }
+      }
       ClientPluginCall.RequestCase.SHARE -> {
         // Untrusted or MCP App guest: only for a user gesture, which the SHARE command consumes.
         if (
@@ -777,6 +899,31 @@ internal fun untrustedClipboardPluginDenial(
       CLIPBOARD_TOO_LONG_UNTRUSTED_MESSAGE
     else -> null
   }
+
+private const val MAX_HOST_FUNCTION_ID_BYTES = 256
+private const val MAX_HOST_INVOKE_VALUE_BYTES = 256 * 1024
+
+private fun parseHostInvokeArgs(argsJson: String): Map<String, String>? {
+  if (argsJson.isEmpty()) return emptyMap()
+  return try {
+    val obj = org.json.JSONObject(argsJson)
+    val out = LinkedHashMap<String, String>(obj.length())
+    val keys = obj.keys()
+    while (keys.hasNext()) {
+      val k = keys.next()
+      val v = obj.get(k)
+      out[k] =
+        when (v) {
+          org.json.JSONObject.NULL -> "null"
+          is String -> v
+          else -> v.toString()
+        }
+    }
+    out
+  } catch (_: org.json.JSONException) {
+    null
+  }
+}
 
 private fun pluginError(callbackId: String, message: String): ClientPluginResult =
   ClientPluginResult.error(callbackId, message)

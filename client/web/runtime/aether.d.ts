@@ -1407,7 +1407,7 @@ declare module 'aether' {
   ) => unknown;
 
   export interface HostAPI {
-    (id: string, args?: Record<string, unknown>): void;
+    (id: string, args?: Record<string, unknown>): Promise<unknown>;
     register(
       id: string,
       fn: HostFunction,

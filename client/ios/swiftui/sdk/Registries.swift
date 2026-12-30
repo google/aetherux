@@ -1772,20 +1772,50 @@ public struct HostFunctionCall: @unchecked Sendable {
 /// client applies like a server delta, or nil.
 public typealias HostFunction = @Sendable (HostFunctionCall) -> Data?
 
-/// The host functions `INVOKE_HOST_FUNCTION` commands can reach, keyed by `function_id` (for
-/// example `app.feed.open`, or `<controller module>#<function>`). Mirrors Android's
-/// `HostFunctionRegistry`.
+/// Result of an `AsyncHostFunction`: optional JSON text resolved by `await Aether.host(...)` in
+/// scripts (capped at 256 KiB UTF-8) and optional serialized `StateDelta` bytes applied before the
+/// script Promise resolves.
+public struct HostFunctionReply: Hashable, Sendable {
+  public var resultJson: String?
+  public var stateDelta: Data?
+
+  public init(resultJson: String? = nil, stateDelta: Data? = nil) {
+    self.resultJson = resultJson
+    self.stateDelta = stateDelta
+  }
+}
+
+/// An asynchronous function the host app exposes to scripts and layouts.
+public typealias AsyncHostFunction =
+  @Sendable (HostFunctionCall) async throws -> HostFunctionReply
+
+/// The host functions `INVOKE_HOST_FUNCTION` commands and script `Aether.host(...)` calls can
+/// reach, keyed by `function_id` (for example `app.feed.open`, or `<controller module>#<function>`).
+/// Mirrors Android's `HostFunctionRegistry`.
 ///
-/// A call to an id with no registration is logged and skipped, never an error, so a layout that
-/// names a function an older app does not have degrades to a no-op. A function is callable from an
-/// untrusted route only when registered with `allowUntrusted: true`: a host function runs app code
-/// with app privileges, so a layout the client cannot vouch for does not reach it by default.
+/// A call to an id with no registration is logged and skipped (resolving `undefined` in scripts),
+/// never an error, so a layout that names a function an older app does not have degrades to a no-op.
+/// A function is callable from an untrusted route only when registered with `allowUntrusted: true`:
+/// a host function runs app code with app privileges, so a layout the client cannot vouch for does
+/// not reach it by default.
 public final class HostFunctionRegistry: @unchecked Sendable {
   public static let shared = HostFunctionRegistry()
 
-  private struct Entry {
-    let function: HostFunction
+  private enum Handler: Sendable {
+    case sync(HostFunction)
+    case async(AsyncHostFunction)
+  }
+
+  private struct Entry: Sendable {
+    let handler: Handler
     let allowUntrusted: Bool
+  }
+
+  enum ResolvedHandler: Sendable {
+    case unregistered
+    case denied
+    case sync(HostFunction)
+    case async(AsyncHostFunction)
   }
 
   private var entries: [String: Entry] = [:]
@@ -1797,7 +1827,18 @@ public final class HostFunctionRegistry: @unchecked Sendable {
     guard !functionID.isEmpty else { return }
     lock.lock()
     defer { lock.unlock() }
-    entries[functionID] = Entry(function: function, allowUntrusted: allowUntrusted)
+    entries[functionID] = Entry(handler: .sync(function), allowUntrusted: allowUntrusted)
+  }
+
+  /// Registers an asynchronous handler under `functionID`, replacing any existing sync or async
+  /// registration for that id. `allowUntrusted` defaults to `false`.
+  public func registerAsync(
+    _ functionID: String, allowUntrusted: Bool = false, _ function: @escaping AsyncHostFunction
+  ) {
+    guard !functionID.isEmpty else { return }
+    lock.lock()
+    defer { lock.unlock() }
+    entries[functionID] = Entry(handler: .async(function), allowUntrusted: allowUntrusted)
   }
 
   public func unregister(_ functionID: String) {
@@ -1829,25 +1870,41 @@ public final class HostFunctionRegistry: @unchecked Sendable {
     entries.removeAll()
   }
 
-  /// Runs `call` if a function is registered under its id and may run for a route of `isTrusted`.
-  /// Returns the handler's `StateDelta` bytes, or nil when nothing ran or it returned none. The
-  /// handler runs outside the lock, so it may register or unregister functions.
-  func invoke(_ call: HostFunctionCall, isTrusted: Bool) -> Data? {
+  /// Resolves the registered handler under `functionID` and checks `isTrusted` outside execution.
+  func resolve(_ functionID: String, isTrusted: Bool) -> ResolvedHandler {
     lock.lock()
-    let entry = entries[call.functionID]
+    let entry = entries[functionID]
     lock.unlock()
-    guard let entry else {
+    guard let entry else { return .unregistered }
+    guard isTrusted || entry.allowUntrusted else { return .denied }
+    switch entry.handler {
+    case .sync(let fn): return .sync(fn)
+    case .async(let fn): return .async(fn)
+    }
+  }
+
+  /// Runs `call` if a synchronous function is registered under its id and may run for a route of
+  /// `isTrusted`. Returns the handler's `StateDelta` bytes, or nil when nothing ran or it returned
+  /// none. The handler runs outside the lock, so it may register or unregister functions.
+  func invoke(_ call: HostFunctionCall, isTrusted: Bool) -> Data? {
+    switch resolve(call.functionID, isTrusted: isTrusted) {
+    case .unregistered:
       RuntimeEnv.shared.logger.warning(
         "INVOKE_HOST_FUNCTION: no host function registered for '\(call.functionID, privacy: .public)'"
       )
       return nil
-    }
-    guard isTrusted || entry.allowUntrusted else {
+    case .denied:
       RuntimeEnv.shared.logger.warning(
         "INVOKE_HOST_FUNCTION: '\(call.functionID, privacy: .public)' is not callable from an untrusted route"
       )
       return nil
+    case .async:
+      RuntimeEnv.shared.logger.warning(
+        "INVOKE_HOST_FUNCTION: '\(call.functionID, privacy: .public)' is registered async and requires async dispatch"
+      )
+      return nil
+    case .sync(let fn):
+      return fn(call)
     }
-    return entry.function(call)
   }
 }

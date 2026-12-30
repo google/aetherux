@@ -1573,6 +1573,8 @@ final class ClientPluginCall {
     this.sseSubscriptionId,
     this.sseChannels,
     this.sseEndpoint,
+    this.hostFunctionId,
+    this.hostArgsJson,
   });
 
   factory ClientPluginCall.read(UpbBinaryCursor c) {
@@ -1707,6 +1709,13 @@ final class ClientPluginCall {
           requestTag: tag,
           sseSubscriptionId: c.readString(),
         );
+      case 23:
+        return ClientPluginCall(
+          callbackId: callbackId,
+          requestTag: tag,
+          hostFunctionId: c.readString(),
+          hostArgsJson: c.readString(),
+        );
       default:
         return ClientPluginCall(callbackId: callbackId, requestTag: tag);
     }
@@ -1738,6 +1747,8 @@ final class ClientPluginCall {
   final String? sseSubscriptionId;
   final List<String>? sseChannels;
   final String? sseEndpoint;
+  final String? hostFunctionId;
+  final String? hostArgsJson;
 }
 
 /// Decoded `ScriptExecutionResponse` from `c_aether_aot_evaluate_script_sandboxed`
@@ -2096,6 +2107,20 @@ abstract final class ClientPluginResult {
         ..writeString(file.uri)
         ..writeString(file.name);
     }
+    return w.takeBytes();
+  }
+
+  /// Encodes a `HostInvokeResponse` reply (`payload_tag = 11`).
+  static Uint8List hostInvoke(
+    String callbackId, {
+    String resultJson = '',
+    bool handled = true,
+  }) {
+    final w = UpbBinaryWriter()
+      ..writeString(callbackId)
+      ..writeUint8(11)
+      ..writeString(resultJson)
+      ..writeUint8(handled ? 1 : 0);
     return w.takeBytes();
   }
 }

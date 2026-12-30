@@ -23,7 +23,7 @@
     },
     "ios_sdk_sources": {
       "min_files": 75,
-      "raw_bytes": 3962161,
+      "raw_bytes": 4002818,
       "tolerance_bytes": 32768
     },
     "flutter_sdk_sources": {

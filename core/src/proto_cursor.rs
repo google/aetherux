@@ -705,4 +705,29 @@ mod tests {
         assert_eq!(res.callback_id().to_str().unwrap(), "cb-1");
         assert_eq!(res.error().to_str().unwrap(), "boom");
     }
+
+    #[test]
+    fn plugin_result_round_trips_host_invoke_cursor() {
+        let mut cursor = Vec::new();
+        cc::write_str(&mut cursor, b"host_1");
+        cc::write_byte(&mut cursor, 11);
+        cc::write_str(&mut cursor, br#"{"ok":true}"#);
+        cc::write_byte(&mut cursor, 1);
+        let bytes = aether_plugin_result_from_cursor(cursor);
+        let res = <lp::PluginResult as Parse>::parse(&bytes).unwrap();
+        assert_eq!(res.callback_id().to_str().unwrap(), "host_1");
+        assert_eq!(res.host_invoke().result_json().to_str().unwrap(), r#"{"ok":true}"#);
+        assert!(res.host_invoke().handled());
+
+        let mut unhandled = Vec::new();
+        cc::write_str(&mut unhandled, b"host_2");
+        cc::write_byte(&mut unhandled, 11);
+        cc::write_str(&mut unhandled, b"");
+        cc::write_byte(&mut unhandled, 0);
+        let bytes = aether_plugin_result_from_cursor(unhandled);
+        let res = <lp::PluginResult as Parse>::parse(&bytes).unwrap();
+        assert_eq!(res.callback_id().to_str().unwrap(), "host_2");
+        assert_eq!(res.host_invoke().result_json().to_str().unwrap(), "");
+        assert!(!res.host_invoke().handled());
+    }
 }

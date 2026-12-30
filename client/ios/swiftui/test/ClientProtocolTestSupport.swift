@@ -102,6 +102,8 @@ extension ClientPluginResult {
     case .files(let files)?:
       payload = .files(files.files.map { PickedFile(uri: $0.uri, name: $0.name) })
     case .timerFired?: payload = .timerFired
+    case .hostInvoke(let hi)?:
+      payload = .hostInvoke(resultJson: hi.resultJson, handled: hi.handled)
     case nil: payload = nil
     }
   }

@@ -1778,6 +1778,23 @@ fn host_function_calls_lower_to_invoke_host_function() {
 }
 
 #[test]
+fn awaited_host_function_stays_in_script_tier() {
+    let tsx = r#"import { useState } from 'react';
+        export default function App() {
+            const [out, setOut] = useState('');
+            return (<Box id="root">
+                <Button id="ask" onClick={async () => { const x = await Aether.host('acme.echo', { a: 1 }); setOut(String(x)); }} />
+                <Text id="out">{out}</Text>
+            </Box>);
+        }"#;
+    let screen = UIScreen::parse(&compile_str(tsx).expect("compiles")).expect("parse");
+    let root = screen.root();
+    assert!(typed_command_of(&root, 0).is_none(), "awaited Aether.host must stay in script tier");
+    let btn = root.children().get(0).expect("button child");
+    assert!(btn.actions().iter().any(|a| !a.script_payload().is_empty()) || !screen.script_module().is_empty());
+}
+
+#[test]
 fn set_locale_and_use_translation_lowerings() {
     let tsx = r#"
         import { useState } from 'react';

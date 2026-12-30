@@ -82,6 +82,7 @@ pub fn plugin_call_capability(call: &PluginCall) -> (&'static str, &'static str)
         RequestOneof::SetLocale(_) => ("i18n", "setLocale"),
         RequestOneof::SseSubscribe(_) => ("sse", "subscribe"),
         RequestOneof::SseUnsubscribe(_) => ("sse", "unsubscribe"),
+        RequestOneof::HostInvoke(_) => ("host", "invoke"),
         _ => ("", ""),
     }
 }
@@ -679,6 +680,72 @@ pub(crate) fn build_plugin_call(
             req.set_subscription_id(subscription_id);
             call.set_sse_unsubscribe(req);
         }
+        ("host", "invoke") => {
+            let function_id = obj_string(params_obj, "functionId", context)?.unwrap_or_default();
+            if function_id.is_empty() {
+                reject_blocked_callback(
+                    callback_id,
+                    "Aether.host: functionId must not be empty",
+                    context,
+                );
+                return Ok(None);
+            }
+            if function_id.len() > SECURITY_MAX_HOST_FUNCTION_ID_BYTES {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!(
+                        "Aether.host: functionId exceeds maximum length of \
+                         {SECURITY_MAX_HOST_FUNCTION_ID_BYTES} bytes"
+                    ),
+                    context,
+                );
+                return Ok(None);
+            }
+            if !is_trusted && function_id.starts_with("aether.") {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!(
+                        "SecurityError: reserved host function '{function_id}' is blocked on \
+                         untrusted routes"
+                    ),
+                    context,
+                );
+                return Ok(None);
+            }
+            let args_val = match params_obj {
+                Some(p) => {
+                    let v = p.get(JsString::from("args"), context)?;
+                    if !v.is_null_or_undefined() {
+                        js_value_to_serde_json(&v, context, 0)?
+                            .unwrap_or_else(|| serde_json::Value::Object(Default::default()))
+                    } else {
+                        serde_json::Value::Object(Default::default())
+                    }
+                }
+                None => serde_json::Value::Object(Default::default()),
+            };
+            let args_obj = match args_val {
+                serde_json::Value::Object(_) => args_val,
+                _ => serde_json::Value::Object(Default::default()),
+            };
+            let args_json = args_obj.to_string();
+            if args_json.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES {
+                reject_blocked_callback(
+                    callback_id,
+                    &format!(
+                        "Aether.host: args exceed maximum size of \
+                         {SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes"
+                    ),
+                    context,
+                );
+                return Ok(None);
+            }
+            extra_bytes += function_id.len() + args_json.len();
+            let mut req = crate::layout_proto::HostInvokeRequest::new();
+            req.set_function_id(function_id);
+            req.set_args_json(args_json);
+            call.set_host_invoke(req);
+        }
         _ => {
             aether_debug!("unknown plugin call {}.{} dropped", plugin, method);
             return Ok(None);
@@ -793,11 +860,27 @@ pub(crate) fn native_enqueue_plugin(
         None
     };
 
-    let mut blocked_mcp_fetch = false;
+    let is_host_invoke = plugin == "host" && method == "invoke";
+    let mut blocked_reason: Option<&'static str> = None;
     let mut is_trusted = false;
     let allowed = CURRENT_STATE.with(|cell| {
         if let Some(ref state) = *cell.borrow() {
             is_trusted = state.is_trusted;
+            if is_host_invoke {
+                if state.state_store.is_mcp_app_guest() {
+                    blocked_reason =
+                        Some("SecurityError: Aether.host is blocked inside MCP App guests");
+                    return false;
+                }
+                if state.plugin_calls.len() >= SECURITY_MAX_PLUGIN_CALLS_PER_BATCH {
+                    blocked_reason = Some("Aether.host: plugin call batch limit exceeded");
+                    return false;
+                }
+                // Per-function `allowUntrusted` in each client's HostFunctionRegistry is the
+                // trust gate (matching declarative `INVOKE_HOST_FUNCTION` and Web `Aether.host`);
+                // reserved `aether.*` IDs are rejected for untrusted routes in `build_plugin_call`.
+                return true;
+            }
             if !state.is_trusted && state.state_store.is_mcp_app_guest() {
                 if let Some(ref url) = fetch_url {
                     if !state.state_store.mcp_app_is_connect_allowed(url.clone()) {
@@ -806,7 +889,7 @@ pub(crate) fn native_enqueue_plugin(
                             state.namespace,
                             url
                         );
-                        blocked_mcp_fetch = true;
+                        blocked_reason = Some("Blocked by MCP App connectDomains policy");
                         return false;
                     }
                     return state.plugin_calls.len() < SECURITY_MAX_PLUGIN_CALLS_PER_BATCH;
@@ -823,16 +906,15 @@ pub(crate) fn native_enqueue_plugin(
             }
             state.plugin_calls.len() < SECURITY_MAX_PLUGIN_CALLS_PER_BATCH
         } else {
+            if is_host_invoke {
+                blocked_reason = Some("Aether.host: no active script state");
+            }
             false
         }
     });
     if !allowed {
-        if blocked_mcp_fetch {
-            reject_blocked_callback(
-                &callback_id,
-                "Blocked by MCP App connectDomains policy",
-                context,
-            );
+        if let Some(reason) = blocked_reason {
+            reject_blocked_callback(&callback_id, reason, context);
         }
         return Ok(JsValue::undefined());
     }
@@ -841,13 +923,22 @@ pub(crate) fn native_enqueue_plugin(
         build_plugin_call(&plugin, &method, &callback_id, params_obj.as_ref(), is_trusted, context)?
     {
         check_script_budget("native_enqueue_plugin", cost)?;
-        CURRENT_STATE.with(|cell| {
+        let pushed = CURRENT_STATE.with(|cell| {
             if let Some(ref mut state) = *cell.borrow_mut() {
                 if state.plugin_calls.len() < SECURITY_MAX_PLUGIN_CALLS_PER_BATCH {
                     state.plugin_calls.push(call);
+                    return true;
                 }
             }
+            false
         });
+        if !pushed && is_host_invoke {
+            reject_blocked_callback(
+                &callback_id,
+                "Aether.host: plugin call batch limit exceeded",
+                context,
+            );
+        }
     }
 
     Ok(JsValue::undefined())

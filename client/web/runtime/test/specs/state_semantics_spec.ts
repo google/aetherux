@@ -1162,6 +1162,7 @@ describe('§8 command_key delta operations', () => {
     const win = page.window as any;
     resetState(page, {hostOut: ''});
     const wasTrusted = win.Aether.isCurrentRouteTrusted;
+    const prevMcpApp = win.Aether.mcpApp;
     try {
       win.Aether.isCurrentRouteTrusted = () => true;
       win.Aether.host.register('test.host.direct', (call: any) => ({
@@ -1169,19 +1170,126 @@ describe('§8 command_key delta operations', () => {
           {op: 'replace', state_path: 'hostOut', value: `n=${call.args.n}`},
         ],
       }));
-      expect(win.Aether.host('test.host.missing')).toBeUndefined();
-      win.Aether.host('test.host.direct', {n: 7});
-      await page.settle();
+      win.Aether.host.register('test.host.async', async (call: any) => ({
+        doubled: Number(call.args.n) * 2,
+      }));
+      win.Aether.host.register('test.host.null', async () => null);
+      win.Aether.host.register('test.host.throw', () => {
+        throw new Error('sync boom');
+      });
+      win.Aether.host.register('test.host.reject', async () => {
+        throw new Error('async boom');
+      });
+      win.Aether.host.register(
+        'test.host.public',
+        async (call: any) => `ok:${call.args.v}`,
+        {allowUntrusted: true},
+      );
+      win.Aether.host.register(
+        'aether.reserved',
+        async () => 'should-not-run',
+        {allowUntrusted: true},
+      );
+      win.Aether.host.register(
+        'callTool',
+        async () => ({tool: 'ran'}),
+        {allowUntrusted: true},
+      );
+
+      // Unregistered resolves to undefined (no unhandled rejection).
+      expect(await win.Aether.host('test.host.missing')).toBeUndefined();
+
+      // StateDelta is applied before the returned Promise resolves.
+      await win.Aether.host('test.host.direct', {n: 7});
       expect(page.Aether.state.hostOut).toBe('n=7');
 
-      // Trusted-only by default, as for the command.
+      // Async return values resolve; null normalizes to undefined.
+      expect(await win.Aether.host('test.host.async', {n: 21})).toEqual({
+        doubled: 42,
+      });
+      expect(await win.Aether.host('test.host.null')).toBeUndefined();
+
+      const expectRejected = async (
+        p: Promise<unknown>,
+        pattern: RegExp | string,
+        name?: string,
+      ) => {
+        try {
+          await p;
+          fail(`expected promise to reject matching ${pattern}`);
+        } catch (err: any) {
+          if (name !== undefined) expect(err.name).toBe(name);
+          if (typeof pattern === 'string') {
+            expect(String(err.message)).toBe(pattern);
+          } else {
+            expect(String(err.message)).toMatch(pattern);
+          }
+        }
+      };
+
+      // Thrown or rejected handlers reject the Promise.
+      await expectRejected(win.Aether.host('test.host.throw'), 'sync boom');
+      await expectRejected(win.Aether.host('test.host.reject'), 'async boom');
+
+      // Empty or >256-byte IDs reject.
+      await expectRejected(win.Aether.host(''), /empty/);
+      await expectRejected(win.Aether.host('a'.repeat(257)), /256/);
+      await expectRejected(
+        win.Aether.host('\u{1F600}'.repeat(70)),
+        /256/,
+      );
+
+      // Trusted-only by default; allowUntrusted works; aether.* blocked when untrusted.
       win.Aether.isCurrentRouteTrusted = () => false;
-      win.Aether.host('test.host.direct', {n: 8});
-      await page.settle();
+      await expectRejected(
+        win.Aether.host('test.host.direct', {n: 8}),
+        /SecurityError/,
+        'SecurityError',
+      );
       expect(page.Aether.state.hostOut).toBe('n=7');
+      expect(await win.Aether.host('test.host.public', {v: 'hi'})).toBe('ok:hi');
+      await expectRejected(
+        win.Aether.host('aether.reserved'),
+        /SecurityError/,
+        'SecurityError',
+      );
+
+      // Declarative host.invoke stays fire-and-forget on denial/missing.
+      expect(
+        win.Aether.host.invoke({
+          functionId: 'test.host.direct',
+          instanceId: '',
+          args: {n: 9},
+          payload: '',
+          payloadType: '',
+        }),
+      ).toBeUndefined();
+
+      // MCP App guest blocks non-callTool host functions even when allowUntrusted.
+      win.Aether.mcpApp = {isActive: true};
+      await expectRejected(
+        win.Aether.host('test.host.public', {v: 'x'}),
+        /SecurityError/,
+        'SecurityError',
+      );
+      expect(await win.Aether.host('callTool', {name: 'ping'})).toEqual({
+        tool: 'ran',
+      });
     } finally {
-      win.Aether.host.unregister('test.host.direct');
+      for (const id of [
+        'test.host.direct',
+        'test.host.async',
+        'test.host.null',
+        'test.host.throw',
+        'test.host.reject',
+        'test.host.public',
+        'aether.reserved',
+        'callTool',
+      ]) {
+        win.Aether.host.unregister(id);
+      }
       win.Aether.isCurrentRouteTrusted = wasTrusted;
+      win.Aether.mcpApp = prevMcpApp;
     }
   });
 

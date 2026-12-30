@@ -1567,6 +1567,11 @@ public struct ClientPluginCall: Hashable, Sendable {
     public var subscriptionID: String = ""
     public init() {}
   }
+  public struct HostInvokeRequest: Hashable, Sendable {
+    public var functionID: String = ""
+    public var argsJson: String = ""
+    public init() {}
+  }
   public struct NodeMethodRequest: Hashable, Sendable {
     /// `NodeMethodRequest.Method`; an unknown wire number is kept rather than guessed into a
     /// real method.
@@ -1619,6 +1624,7 @@ public struct ClientPluginCall: Hashable, Sendable {
     case setLocale(ClientSetLocaleParams)
     case sseSubscribe(SseSubscribeRequest)
     case sseUnsubscribe(SseUnsubscribeRequest)
+    case hostInvoke(HostInvokeRequest)
   }
 
   public var callbackID: String = ""
@@ -1693,6 +1699,11 @@ public struct ClientPluginCall: Hashable, Sendable {
       var r = SseUnsubscribeRequest()
       r.subscriptionID = c.str()
       request = .sseUnsubscribe(r)
+    case 23:
+      var r = HostInvokeRequest()
+      r.functionID = c.str()
+      r.argsJson = c.str()
+      request = .hostInvoke(r)
     default: request = nil
     }
   }
@@ -1750,6 +1761,7 @@ public struct ClientPluginResult: Hashable, Sendable {
     case biometric(status: String, method: String)
     case files([PickedFile])
     case timerFired
+    case hostInvoke(resultJson: String, handled: Bool)
   }
 
   public var callbackID: String = ""
@@ -1806,6 +1818,10 @@ public struct ClientPluginResult: Hashable, Sendable {
       }
     case .timerFired?:
       w.byte(10)
+    case .hostInvoke(let resultJson, let handled)?:
+      w.byte(11)
+      w.str(resultJson)
+      w.byte(handled ? 1 : 0)
     case nil:
       w.byte(0)
     }

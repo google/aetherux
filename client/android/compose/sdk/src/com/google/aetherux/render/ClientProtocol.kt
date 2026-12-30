@@ -1390,6 +1390,8 @@ data class ClientSseSubscribeRequest(
 
 data class ClientSseUnsubscribeRequest(val subscriptionId: String = "")
 
+data class ClientHostInvokeRequest(val functionId: String = "", val argsJson: String = "")
+
 class ClientNodeMethodRequest(
   val targetNodeId: String = "",
   val method: NodeMethodRequest.Method = NodeMethodRequest.Method.NODE_METHOD_BLUR,
@@ -1421,6 +1423,7 @@ class ClientPluginCall(
   private val _setLocale: ClientSetLocaleParams? = null,
   private val _sseSubscribe: ClientSseSubscribeRequest? = null,
   private val _sseUnsubscribe: ClientSseUnsubscribeRequest? = null,
+  private val _hostInvoke: ClientHostInvokeRequest? = null,
 ) {
   enum class RequestCase {
     ROUTER_PUSH,
@@ -1444,6 +1447,7 @@ class ClientPluginCall(
     SET_LOCALE,
     SSE_SUBSCRIBE,
     SSE_UNSUBSCRIBE,
+    HOST_INVOKE,
     REQUEST_NOT_SET,
   }
 
@@ -1498,6 +1502,9 @@ class ClientPluginCall(
   val sseUnsubscribe: ClientSseUnsubscribeRequest
     get() = _sseUnsubscribe ?: ClientSseUnsubscribeRequest()
 
+  val hostInvoke: ClientHostInvokeRequest
+    get() = _hostInvoke ?: ClientHostInvokeRequest()
+
   companion object {
     val DEFAULT = ClientPluginCall()
 
@@ -1545,6 +1552,7 @@ private constructor(val callbackId: String, private val cursorBytes: ByteArray) 
     const val PAYLOAD_BIOMETRIC = 8
     const val PAYLOAD_FILES = 9
     const val PAYLOAD_TIMER_FIRED = 10
+    const val PAYLOAD_HOST_INVOKE = 11
 
     fun error(callbackId: String, message: String): ClientPluginResult {
       val w = UpbBinaryWriter(64)
@@ -1628,6 +1636,19 @@ private constructor(val callbackId: String, private val cursorBytes: ByteArray) 
       val w = UpbBinaryWriter(32)
       w.writeString(callbackId)
       w.writeByte(PAYLOAD_TIMER_FIRED)
+      return ClientPluginResult(callbackId, w.toByteArray())
+    }
+
+    fun hostInvoke(
+      callbackId: String,
+      resultJson: String = "",
+      handled: Boolean = true,
+    ): ClientPluginResult {
+      val w = UpbBinaryWriter(64)
+      w.writeString(callbackId)
+      w.writeByte(PAYLOAD_HOST_INVOKE)
+      w.writeString(resultJson)
+      w.writeBool(handled)
       return ClientPluginResult(callbackId, w.toByteArray())
     }
   }
@@ -2853,6 +2874,13 @@ internal object ClientProtocolDecoder {
           callbackId = callbackId,
           requestCase = ClientPluginCall.RequestCase.SSE_UNSUBSCRIBE,
           _sseUnsubscribe = ClientSseUnsubscribeRequest(subscriptionId = c.readString()),
+        )
+      23 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.HOST_INVOKE,
+          _hostInvoke =
+            ClientHostInvokeRequest(functionId = c.readString(), argsJson = c.readString()),
         )
       else -> ClientPluginCall(callbackId = callbackId)
     }

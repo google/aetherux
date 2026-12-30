@@ -3184,6 +3184,41 @@ const hostFunctions = new Map<
   {fn: HostFunction; allowUntrusted: boolean}
 >();
 
+const MAX_HOST_FUNCTION_ID_BYTES = 256;
+
+function hostIdByteLength(id: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(id).length;
+  }
+  return id.length;
+}
+
+function makeHostError(message: string): Error {
+  const err = new Error(message);
+  if (message.startsWith('SecurityError:')) {
+    err.name = 'SecurityError';
+  }
+  return err;
+}
+
+function isHostRouteTrusted(win: any): boolean {
+  return typeof win?.Aether?.isCurrentRouteTrusted === 'function'
+    ? Boolean(win.Aether.isCurrentRouteTrusted())
+    : Boolean(win?.[AE.ID_SYSTEM]?.is_trusted ?? false);
+}
+
+// A handler may return the `StateDelta` to apply, directly or as a promise.
+function applyHostResultIfDelta(res: unknown): void {
+  if (
+    res &&
+    typeof res === 'object' &&
+    !Array.isArray(res) &&
+    ('operations' in (res as any) || 'stateDelta' in (res as any))
+  ) {
+    applyStateDeltaViaStatePlugin(res as Record<string, unknown>);
+  }
+}
+
 /**
  * The page's host-function registry. An id with no handler is a logged no-op;
  * an untrusted route may only call functions registered with `allowUntrusted`.
@@ -3206,7 +3241,24 @@ const hostRegistry = {
     hostFunctions.clear();
   },
   invoke(call: HostFunctionCall, event?: any): unknown {
-    const entry = hostFunctions.get(call?.functionId);
+    const win = typeof window !== 'undefined' ? (window as any) : null;
+    const functionId = String(call?.functionId ?? '');
+    if (Boolean(win?.Aether?.mcpApp?.isActive) && functionId !== 'callTool') {
+      console.debug(
+        '⚡ [Aether Actions]',
+        `🛡️ [Security] Host function ${JSON.stringify(functionId)} denied inside MCP App guest.`,
+      );
+      return undefined;
+    }
+    const isTrusted = isHostRouteTrusted(win);
+    if (!isTrusted && functionId.startsWith('aether.')) {
+      console.debug(
+        '⚡ [Aether Actions]',
+        `🛡️ [Security] Reserved host function ${JSON.stringify(functionId)} denied on an untrusted route.`,
+      );
+      return undefined;
+    }
+    const entry = hostFunctions.get(functionId);
     if (!entry) {
       console.debug(
         '⚡ [Aether Actions]',
@@ -3214,11 +3266,6 @@ const hostRegistry = {
       );
       return undefined;
     }
-    const win = typeof window !== 'undefined' ? (window as any) : null;
-    const isTrusted =
-      typeof win?.Aether?.isCurrentRouteTrusted === 'function'
-        ? win.Aether.isCurrentRouteTrusted()
-        : (win?.[AE.ID_SYSTEM]?.is_trusted ?? false);
     if (!isTrusted && !entry.allowUntrusted) {
       console.debug(
         '⚡ [Aether Actions]',
@@ -3226,17 +3273,6 @@ const hostRegistry = {
       );
       return undefined;
     }
-    // A handler may return the `StateDelta` to apply, directly or as a promise.
-    const applyIfDelta = (res: unknown) => {
-      if (
-        res &&
-        typeof res === 'object' &&
-        !Array.isArray(res) &&
-        ('operations' in (res as any) || 'stateDelta' in (res as any))
-      ) {
-        applyStateDeltaViaStatePlugin(res as Record<string, unknown>);
-      }
-    };
     // `pass_event` hands the host the `$event` field map (STATE_SEMANTICS.md
     // §10), as Android and iOS do, not the DOM event; the raw event stays
     // the handler's second argument.
@@ -3246,7 +3282,7 @@ const hostRegistry = {
     try {
       const res = entry.fn(call, event);
       if (res && typeof (res as any).then === 'function') {
-        (res as Promise<unknown>).then(applyIfDelta, (err) => {
+        (res as Promise<unknown>).then(applyHostResultIfDelta, (err) => {
           console.debug(
             '⚡ [Aether Actions]',
             `❌ Host function ${JSON.stringify(call.functionId)} rejected:`,
@@ -3254,7 +3290,7 @@ const hostRegistry = {
           );
         });
       } else {
-        applyIfDelta(res);
+        applyHostResultIfDelta(res);
       }
       return res;
     } catch (err) {
@@ -3272,23 +3308,89 @@ const hostRegistry = {
 export type HostApi = ((
   functionId: string,
   args?: Record<string, unknown>,
-) => unknown) &
+) => Promise<unknown>) &
   typeof hostRegistry;
 
 /**
- * `Aether.host`. Calling it runs a host function the same way the
- * `invokeHostFunction` command does, so script-tier code and lowered
- * handlers share one trust check; the registry methods hang off it.
+ * `Aether.host`. Returns a Promise resolving to the handler's return value (or
+ * `undefined` when unregistered or `null`), applying any returned `StateDelta`
+ * before resolution. Rejects on validation failure, trust denial, MCP App guest
+ * isolation, or handler error.
  */
 export const host: HostApi = Object.assign(
-  (functionId: string, args?: Record<string, unknown>) =>
-    hostRegistry.invoke({
-      functionId,
-      instanceId: '',
-      args: args ?? {},
-      payload: '',
-      payloadType: '',
-    }),
+  (
+    functionId: string,
+    args?: Record<string, unknown>,
+  ): Promise<unknown> => {
+    const id = String(functionId == null ? '' : functionId);
+    if (!id) {
+      return Promise.reject(
+        makeHostError('Aether.host: functionId must not be empty'),
+      );
+    }
+    if (
+      id.length > MAX_HOST_FUNCTION_ID_BYTES ||
+      hostIdByteLength(id) > MAX_HOST_FUNCTION_ID_BYTES
+    ) {
+      return Promise.reject(
+        makeHostError(
+          `Aether.host: functionId exceeds maximum length of ${MAX_HOST_FUNCTION_ID_BYTES} bytes`,
+        ),
+      );
+    }
+    const win = typeof window !== 'undefined' ? (window as any) : null;
+    if (Boolean(win?.Aether?.mcpApp?.isActive) && id !== 'callTool') {
+      return Promise.reject(
+        makeHostError(
+          'SecurityError: Aether.host is blocked inside MCP App guests',
+        ),
+      );
+    }
+    const isTrusted = isHostRouteTrusted(win);
+    if (!isTrusted && id.startsWith('aether.')) {
+      return Promise.reject(
+        makeHostError(
+          `SecurityError: reserved host function '${id}' is blocked on untrusted routes`,
+        ),
+      );
+    }
+    const entry = hostFunctions.get(id);
+    if (!entry) {
+      console.debug(
+        '⚡ [Aether Actions]',
+        `⚠️ No host function registered for ${JSON.stringify(id)}; skipped.`,
+      );
+      return Promise.resolve(undefined);
+    }
+    if (!isTrusted && !entry.allowUntrusted) {
+      console.debug(
+        '⚡ [Aether Actions]',
+        `🛡️ [Security] Host function ${JSON.stringify(id)} denied on an untrusted route.`,
+      );
+      return Promise.reject(
+        makeHostError(
+          `SecurityError: Host function '${id}' is not callable from an untrusted route`,
+        ),
+      );
+    }
+    const cleanArgs =
+      args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+    try {
+      const res = entry.fn({
+        functionId: id,
+        instanceId: '',
+        args: cleanArgs,
+        payload: '',
+        payloadType: '',
+      });
+      return Promise.resolve(res).then((val) => {
+        applyHostResultIfDelta(val);
+        return val === null ? undefined : val;
+      });
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  },
   hostRegistry,
 );
 

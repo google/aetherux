@@ -14,6 +14,7 @@
 
 // Native plugin dispatcher for script `aether.*` calls.
 
+import CoreFoundation
 import Foundation
 import SwiftUI
 import aether_client_core_shared
@@ -535,6 +536,7 @@ func pluginCallName(_ request: ClientPluginCall.OneOf_Request) -> String {
   case .setLocale: return "i18n.setLocale"
   case .sseSubscribe: return "sse.subscribe"
   case .sseUnsubscribe: return "sse.unsubscribe"
+  case .hostInvoke: return "host.invoke"
   }
 }
 
@@ -837,6 +839,98 @@ public func dispatchNativePluginCall(
   case .sseUnsubscribe(let req):
     if !req.subscriptionID.isEmpty {
       SseSubscriptionRegistry.shared.remove(store: store, subscriptionId: req.subscriptionID)
+    }
+
+  case .hostInvoke(let req):
+    let functionID = req.functionID
+    let argsJson = req.argsJson
+    @Sendable func resolveHost(_ result: ClientPluginResult) {
+      guard !callbackId.isEmpty else { return }
+      var next = context
+      if !dispatchWindow.isOpen { next.chainDepth = 0 }
+      resolvePluginResult(next, result)
+    }
+    if McpAppGuestRegistry.shared.isGuest(store) {
+      logger.error("[Security] host.invoke is blocked inside MCP App guests")
+      reject("SecurityError: Aether.host is blocked inside MCP App guests")
+      return
+    }
+    if trust.sessionOrigin != nil {
+      logger.error("[Security] host.invoke is blocked from a session")
+      reject("SecurityError: Host functions are not callable from a session")
+      return
+    }
+    guard !functionID.isEmpty else {
+      reject("Aether.host: functionId must not be empty")
+      return
+    }
+    guard functionID.utf8.count <= maxHostFunctionIDBytes else {
+      reject("Aether.host: functionId exceeds maximum length of \(maxHostFunctionIDBytes) bytes")
+      return
+    }
+    if !trust.isTrusted && functionID.hasPrefix("aether.") {
+      logger.error(
+        "[Security] reserved host function '\(functionID, privacy: .public)' blocked on untrusted route"
+      )
+      reject("SecurityError: reserved host function '\(functionID)' is blocked on untrusted routes")
+      return
+    }
+    guard argsJson.utf8.count <= maxHostInvokeValueBytes else {
+      reject("Aether.host: args exceed maximum size of \(maxHostInvokeValueBytes) bytes")
+      return
+    }
+    guard let args = decodeHostInvokeArgs(argsJson) else {
+      reject("Aether.host: args must be a JSON object")
+      return
+    }
+    @Sendable func finishReply(_ reply: HostFunctionReply) {
+      let json = reply.resultJson ?? ""
+      if json.utf8.count > maxHostInvokeValueBytes {
+        reject("Aether.host: result exceeds maximum size of \(maxHostInvokeValueBytes) bytes")
+        return
+      }
+      if let delta = reply.stateDelta, !delta.isEmpty {
+        _ = store.applyStateDelta(bytes: delta)
+        wakeCanvasDrain()
+      }
+      resolveHost(
+        ClientPluginResult(
+          callbackID: callbackId, payload: .hostInvoke(resultJson: json, handled: true)))
+    }
+    let hostCall = HostFunctionCall(
+      functionID: functionID,
+      instanceID: "",
+      args: args,
+      payload: Data(),
+      payloadType: "",
+      event: Data(),
+      storeID: ObjectIdentifier(store),
+      stateStore: store)
+    switch HostFunctionRegistry.shared.resolve(functionID, isTrusted: trust.isTrusted) {
+    case .unregistered:
+      logger.warning(
+        "INVOKE_HOST_FUNCTION: no host function registered for '\(functionID, privacy: .public)'")
+      resolveHost(
+        ClientPluginResult(
+          callbackID: callbackId, payload: .hostInvoke(resultJson: "", handled: false)))
+    case .denied:
+      logger.warning(
+        "INVOKE_HOST_FUNCTION: '\(functionID, privacy: .public)' is not callable from an untrusted route"
+      )
+      reject("SecurityError: Host function '\(functionID)' is not callable from an untrusted route")
+    case .sync(let fn):
+      let delta = fn(hostCall)
+      finishReply(HostFunctionReply(resultJson: nil, stateDelta: delta))
+    case .async(let fn):
+      Task {
+        do {
+          let reply = try await fn(hostCall)
+          finishReply(reply)
+        } catch {
+          let message = error.localizedDescription
+          reject(message.isEmpty ? "Host function '\(functionID)' failed" : message)
+        }
+      }
     }
 
   case .filePicker(let req):
@@ -1326,9 +1420,63 @@ private func legacyPluginRequest(
       return unsupportedMethod
     }
 
+  case "host":
+    switch method {
+    case "invoke":
+      var req = ClientPluginCall.HostInvokeRequest()
+      req.functionID = params["functionId"] as? String ?? ""
+      if let argsObj = params["args"] as? [String: Any],
+        JSONSerialization.isValidJSONObject(argsObj),
+        let data = try? JSONSerialization.data(withJSONObject: argsObj),
+        let json = String(data: data, encoding: .utf8)
+      {
+        req.argsJson = json
+      } else {
+        req.argsJson = "{}"
+      }
+      return .request(.hostInvoke(req))
+    default:
+      return unsupportedMethod
+    }
+
   default:
     return .invalid("Unsupported plugin \(plugin)")
   }
+}
+
+private let maxHostFunctionIDBytes = 256
+private let maxHostInvokeValueBytes = 256 * 1024
+
+private func decodeHostInvokeArgs(_ argsJson: String) -> [String: String]? {
+  if argsJson.isEmpty { return [:] }
+  guard let data = argsJson.data(using: .utf8),
+    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+  else {
+    return nil
+  }
+  var out: [String: String] = [:]
+  out.reserveCapacity(obj.count)
+  for (key, value) in obj {
+    if value is NSNull {
+      out[key] = "null"
+    } else if let str = value as? String {
+      out[key] = str
+    } else if let num = value as? NSNumber {
+      if CFGetTypeID(num) == CFBooleanGetTypeID() {
+        out[key] = num.boolValue ? "true" : "false"
+      } else {
+        out[key] = num.stringValue
+      }
+    } else if JSONSerialization.isValidJSONObject(value),
+      let subData = try? JSONSerialization.data(withJSONObject: value),
+      let subStr = String(data: subData, encoding: .utf8)
+    {
+      out[key] = subStr
+    } else {
+      out[key] = String(describing: value)
+    }
+  }
+  return out
 }
 
 /// The script API's string spelling of a plugin call (`plugin: "clipboard", method: "readText"`,

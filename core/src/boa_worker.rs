@@ -1307,6 +1307,47 @@ pub(crate) fn plugin_result_to_js(result: &PluginResult, context: &mut Context) 
                 .build();
             (true, obj.into())
         }
+        PayloadOneof::HostInvoke(resp) => {
+            if !resp.handled() {
+                let obj = ObjectInitializer::new(context)
+                    .property(JsString::from("handled"), false, attr)
+                    .property(JsString::from("resultJson"), JsString::from(""), attr)
+                    .build();
+                return (true, obj.into());
+            }
+            let raw = resp.result_json().as_bytes();
+            if raw.len() > SECURITY_SCRIPT_MAX_VALUE_BYTES {
+                let msg = format!(
+                    "Aether.host: result exceeds maximum size of \
+                     {SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes"
+                );
+                let obj = ObjectInitializer::new(context)
+                    .property(JsString::from("status"), JsString::from("error"), attr)
+                    .property(JsString::from("error"), JsString::from(msg), attr)
+                    .build();
+                return (false, obj.into());
+            }
+            match std::str::from_utf8(raw) {
+                Ok(text) => {
+                    let obj = ObjectInitializer::new(context)
+                        .property(JsString::from("handled"), true, attr)
+                        .property(JsString::from("resultJson"), JsString::from(text), attr)
+                        .build();
+                    (true, obj.into())
+                }
+                Err(_) => {
+                    let obj = ObjectInitializer::new(context)
+                        .property(JsString::from("status"), JsString::from("error"), attr)
+                        .property(
+                            JsString::from("error"),
+                            JsString::from("Aether.host: result is not valid UTF-8"),
+                            attr,
+                        )
+                        .build();
+                    (false, obj.into())
+                }
+            }
+        }
         PayloadOneof::TimerFired(_) | _ => {
             let obj = ObjectInitializer::new(context).build();
             (true, obj.into())

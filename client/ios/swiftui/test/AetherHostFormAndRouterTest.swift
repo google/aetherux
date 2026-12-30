@@ -2291,4 +2291,184 @@ extension AetherHostTests {
       XCTAssertNil(stateStore.getState(key: "popover.menu.open"))
     }
   }
+
+  func testHostInvokeAsyncRegistryAndSecurity() throws {
+    struct TestHostError: LocalizedError {
+      let message: String
+      var errorDescription: String? { message }
+    }
+    func stringDelta(_ key: String, _ value: String) -> Data {
+      var delta = Aetherux_Protocol_StateDelta()
+      var op = Aetherux_Protocol_StatePatchOperation()
+      op.op = .patchOpReplace
+      op.statePath = key
+      var literal = Aetherux_Protocol_LiteralValue()
+      literal.stringValue = value
+      op.value = literal
+      delta.operations.append(op)
+      return (try? delta.serializedData()) ?? Data()
+    }
+    func waitUntil(_ label: String, timeout: TimeInterval = 5.0, _ predicate: () -> Bool) {
+      let deadline = Date().addingTimeInterval(timeout)
+      while !predicate() && Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.005)
+      }
+      XCTAssertTrue(predicate(), "Timed out waiting for \(label)")
+    }
+
+    let store = StateStore()
+    store.setRouteTrusted(trusted: true)
+    let engine = AotEngine(stateStore: store, layoutCache: nil)
+    let guestStore = StateStore()
+    let untrustedStore = StateStore()
+    untrustedStore.setRouteTrusted(trusted: false)
+    let untrustedEngine = AotEngine(stateStore: untrustedStore, layoutCache: nil)
+
+    HostFunctionRegistry.shared.register("test.sync") { call in
+      stringDelta("sync_arg", call.args["v"] ?? "")
+    }
+    HostFunctionRegistry.shared.registerAsync("test.async") { call in
+      let flag = call.args["flag"] ?? ""
+      let n = call.args["n"] ?? ""
+      return HostFunctionReply(
+        resultJson: #"{"flag":"\#(flag)","n":"\#(n)"}"#,
+        stateDelta: stringDelta("delta_key", "applied_first"))
+    }
+    HostFunctionRegistry.shared.registerAsync("test.public", allowUntrusted: true) { _ in
+      HostFunctionReply(resultJson: #""pub""#)
+    }
+    HostFunctionRegistry.shared.registerAsync("test.throw") { _ in
+      throw TestHostError(message: "host boom")
+    }
+    HostFunctionRegistry.shared.registerAsync("test.huge") { _ in
+      HostFunctionReply(
+        resultJson: "\"" + String(repeating: "x", count: 256 * 1024) + "\"",
+        stateDelta: stringDelta("huge_delta", "bad"))
+    }
+    HostFunctionRegistry.shared.registerAsync("aether.reserved", allowUntrusted: true) { _ in
+      HostFunctionReply(resultJson: #""nope""#)
+    }
+    McpAppGuestRegistry.shared.register(
+      McpAppGuestHandle(
+        embedId: "embed_host", trusted: true, serverOrigin: nil, notifyOutbox: {},
+        onToolCall: { _, _ in }, onOpenLink: { _ in }),
+      for: guestStore)
+    defer {
+      McpAppGuestRegistry.shared.unregister(guestStore)
+      HostFunctionRegistry.shared.clear()
+    }
+
+    let resData = engine.evaluateScriptSandboxed(
+      script: """
+        Aether.host('test.sync', { v: 'ok' }).then(function(r) {
+          Aether.write('sync_res', String(r));
+        });
+        Aether.host('test.async', { flag: true, n: 7 }).then(function(r) {
+          Aether.write('async_res', r.flag + ':' + r.n + '|' + Aether.read('delta_key'));
+        });
+        Aether.host('test.missing').then(function(r) {
+          Aether.write('missing_res', String(r));
+        });
+        Aether.host('test.throw').catch(function(e) {
+          Aether.write('throw_res', e.message);
+        });
+        Aether.host('test.huge').catch(function(e) {
+          Aether.write('huge_res', e.message);
+        });
+        """,
+      namespaceId: "host-invoke-ios",
+      isTrusted: true,
+      allowedRpc: [])
+    let resp = try ClientScriptExecutionResponse(serializedBytes: resData)
+    XCTAssertEqual(resp.pluginCalls.count, 5)
+    let ctx = PluginCallContext(
+      engine: engine, trust: .hostOwned, stateStore: store, namespace: "host-invoke-ios")
+    for call in resp.pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: ctx)
+    }
+    waitUntil("trusted host.invoke resolutions") {
+      store.getState(key: "sync_res") != nil
+        && store.getState(key: "async_res") != nil
+        && store.getState(key: "missing_res") != nil
+        && store.getState(key: "throw_res") != nil
+        && store.getState(key: "huge_res") != nil
+    }
+    XCTAssertEqual(store.getState(key: "sync_arg"), "ok")
+    XCTAssertEqual(store.getState(key: "sync_res"), "undefined")
+    XCTAssertEqual(store.getState(key: "async_res"), "true:7|applied_first")
+    XCTAssertEqual(store.getState(key: "missing_res"), "undefined")
+    XCTAssertEqual(store.getState(key: "throw_res"), "host boom")
+    XCTAssertTrue((store.getState(key: "huge_res") ?? "").contains("maximum size"))
+    XCTAssertNil(store.getState(key: "huge_delta"))
+
+    // Foreign-origin session rejected with SecurityError.
+    let sessData = engine.evaluateScriptSandboxed(
+      script: "Aether.host('test.public').catch(function(e) { Aether.write('sess_err', e.name); });",
+      namespaceId: "host-invoke-ios",
+      isTrusted: true,
+      allowedRpc: [])
+    let sessResp = try ClientScriptExecutionResponse(serializedBytes: sessData)
+    let sessCtx = PluginCallContext(
+      engine: engine,
+      trust: RouteTrust(isTrusted: true, sessionOrigin: "https://foreign.example"),
+      stateStore: store,
+      namespace: "host-invoke-ios")
+    AetherUXSdk.dispatchNativePluginCall(call: sessResp.pluginCalls[0], context: sessCtx)
+    waitUntil("session rejection") { store.getState(key: "sess_err") != nil }
+    XCTAssertEqual(store.getState(key: "sess_err"), "SecurityError")
+
+    // MCP App guest rejected directly.
+    let guestData = engine.evaluateScriptSandboxed(
+      script: "Aether.host('test.public').catch(function(e) { Aether.write('guest_err', e.name); });",
+      namespaceId: "host-invoke-ios",
+      isTrusted: true,
+      allowedRpc: [])
+    let guestResp = try ClientScriptExecutionResponse(serializedBytes: guestData)
+    let guestCtx = PluginCallContext(
+      engine: engine, trust: .hostOwned, stateStore: guestStore, namespace: "host-invoke-ios")
+    AetherUXSdk.dispatchNativePluginCall(call: guestResp.pluginCalls[0], context: guestCtx)
+    waitUntil("guest rejection") { store.getState(key: "guest_err") != nil }
+    XCTAssertEqual(store.getState(key: "guest_err"), "SecurityError")
+
+    // Untrusted route: allowUntrusted=false rejects; allowUntrusted=true succeeds; aether.* rejects.
+    let uData = untrustedEngine.evaluateScriptSandboxed(
+      script: """
+        Aether.host('test.sync').catch(function(e) { Aether.write('sandbox.u_denied', e.name); });
+        Aether.host('test.public').then(function(r) { Aether.write('sandbox.u_pub', String(r)); });
+        Aether.host('aether.reserved').catch(function(e) { Aether.write('sandbox.u_res', e.name); });
+        """,
+      namespaceId: "/untrusted/host",
+      isTrusted: false,
+      allowedRpc: [])
+    let uResp = try ClientScriptExecutionResponse(serializedBytes: uData)
+    XCTAssertEqual(uResp.pluginCalls.count, 2)
+    let uCtx = PluginCallContext(
+      engine: untrustedEngine,
+      trust: .untrusted(route: "/untrusted/host", allowedRpc: []),
+      stateStore: untrustedStore,
+      namespace: "/untrusted/host")
+    for call in uResp.pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(call: call, context: uCtx)
+    }
+    waitUntil("untrusted resolutions") {
+      untrustedStore.getState(key: "sandbox.u_denied") != nil
+        && untrustedStore.getState(key: "sandbox.u_pub") != nil
+    }
+    XCTAssertEqual(untrustedStore.getState(key: "sandbox.u_denied"), "SecurityError")
+    XCTAssertEqual(untrustedStore.getState(key: "sandbox.u_pub"), "pub")
+    XCTAssertEqual(untrustedStore.getState(key: "sandbox.u_res"), "SecurityError")
+
+    // Declarative INVOKE_HOST_FUNCTION also invokes registerAsync handlers.
+    store.setState(key: "delta_key", value: "before")
+    var params = Aetherux_Protocol_InvokeHostFunctionParams()
+    params.functionID = "test.async"
+    var declCmd = Aetherux_Protocol_Command()
+    declCmd.type = .invokeHostFunction
+    declCmd.invokeHostFunctionParams = params
+    handleProtoCommand(
+      ClientCommand(declCmd), stateStore: store, navigationListener: nil, trust: .hostOwned)
+    waitUntil("declarative registerAsync delta") {
+      store.getState(key: "delta_key") == "applied_first"
+    }
+  }
 }

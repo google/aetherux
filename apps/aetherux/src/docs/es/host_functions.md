@@ -67,6 +67,19 @@ Cada llamada se compila en un comando `INVOKE_HOST_FUNCTION`. Si una
 plataforma no registró un controlador para `id`, registra la llamada y la
 omite de forma segura.
 
+### Espera valores de retorno desde scripts
+
+Dentro de controladores de script asíncronos, `await Aether.host(id, args?)`
+devuelve una `Promise` que se resuelve con el resultado JSON del controlador (o
+`undefined` cuando el controlador no está registrado, no devuelve nada o
+devuelve `null`). En clientes nativos, cualquier `StateDelta` devuelto por el
+controlador se aplica antes de que se resuelva la `Promise`, y tanto `args`
+serializado como `resultJson` tienen un límite de 256 KiB UTF-8 (`functionId`
+tiene un límite de 256 bytes UTF-8). Llamar a una función con
+`allowUntrusted = false` o a un identificador reservado `aether.*` desde una
+ruta no confiable rechaza con `SecurityError`, al igual que llamar a cualquier
+función del host distinta de `callTool` desde un invitado de MCP App.
+
 ## Registra controladores en `src/host_functions/`
 
 En apps independientes de Aether, coloca archivos opcionales de
@@ -140,10 +153,10 @@ controladores directamente en el registro del SDK:
 
 | Plataforma | API de registro |
 | :--- | :--- |
-| **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` |
-| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` |
-| **Web** | `Aether.host.register(id, (call, event) => ..., { allowUntrusted })` |
-| **Flutter** | `StateBridge.registerHostFunction(id, (instanceId, args, payload, type) async => ...)` |
+| **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` o `registerAsync(id, allowUntrusted) { call, cb -> ... }` |
+| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` o `registerAsync(id, allowUntrusted:) { call async throws in ... }` |
+| **Web** | `Aether.host.register(id, async (call, event) => ..., { allowUntrusted })` |
+| **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)` (o `HostFunctionRegistry.registerAsync(...)`) |
 | **React Native** | `hostFunctions={['acme.logEvent']}` y `onHostCall={(name, args) => ...}` en `<AetherHost>` |
 
 ## Reglas de confianza

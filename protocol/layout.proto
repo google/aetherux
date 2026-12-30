@@ -3645,6 +3645,11 @@ message SseUnsubscribeRequest {
   string subscription_id = 1;
 }
 
+message HostInvokeRequest {
+  string function_id = 1;
+  string args_json = 2;
+}
+
 message NodeMethodRequest {
   enum Method {
     NODE_METHOD_BLUR = 0;
@@ -3683,6 +3688,7 @@ message PluginCall {
     SetLocaleParams set_locale = 28;
     SseSubscribeRequest sse_subscribe = 29;
     SseUnsubscribeRequest sse_unsubscribe = 30;
+    HostInvokeRequest host_invoke = 31;
   }
 }
 
@@ -3729,6 +3735,11 @@ message PickedFiles {
 
 message TimerFired {}
 
+message HostInvokeResponse {
+  string result_json = 1;
+  bool handled = 2;
+}
+
 message PluginResult {
   string callback_id = 1;
   oneof payload {
@@ -3741,6 +3752,7 @@ message PluginResult {
     BiometricOutcome biometric = 8;
     PickedFiles files = 9;
     TimerFired timer_fired = 10;
+    HostInvokeResponse host_invoke = 11;
   }
 }
 

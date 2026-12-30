@@ -99,6 +99,9 @@ pub const BOA_UNCATCHABLE_ABORT_RECYCLE: u32 = 16;
 /// truncated, so a script cannot silently persist a corrupted prefix.
 pub const SECURITY_SCRIPT_MAX_VALUE_BYTES: usize = 256 * 1024;
 
+/// Maximum UTF-8 byte length of a `host.invoke` `function_id`.
+pub const SECURITY_MAX_HOST_FUNCTION_ID_BYTES: usize = 256;
+
 /// Largest console message a script may emit (1 KiB). Longer messages are
 /// truncated at a character boundary before they reach the log.
 pub const SECURITY_SCRIPT_MAX_CONSOLE_BYTES: usize = 1024;

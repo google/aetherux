@@ -225,6 +225,89 @@ def _subscribe_flutter() -> list[str]:
   )
 
 
+def _host_invoke_boa() -> list[str]:
+  return _check_all(
+      ("core", "src", "boa_bootstrap_js.rs"),
+      [
+          ("Aether.host", r"Aether\.host\s*=\s*function\b"),
+          ("host.invoke callbackId", r"plugin:\s*'host'"),
+      ],
+  )
+
+
+def _host_invoke_web() -> list[str]:
+  return _check_all(
+      ("client", "web", "runtime", "src", "plugins", "actions.ts"),
+      [
+          ("HostApi returns Promise", r"Promise<unknown>"),
+          ("host.register export", r"win\.Aether\.host\s*=\s*host\b"),
+      ],
+  ) + _check_all(
+      ("client", "web", "runtime", "aether.d.ts"),
+      [
+          (
+              "HostAPI returns Promise<unknown>",
+              r"interface\s+HostAPI\s*\{[^}]*Promise<unknown>",
+          ),
+      ],
+  )
+
+
+def _host_invoke_android() -> list[str]:
+  return _host_invoke_boa() + _check_all(
+      (
+          "client",
+          "android",
+          "compose",
+          "sdk",
+          "src",
+          "com",
+          "google",
+          "aetherux",
+          "render",
+          "NativePlugins.kt",
+      ),
+      [
+          ("HOST_INVOKE dispatch arm", r"RequestCase\.HOST_INVOKE\b"),
+          (
+              "ClientPluginResult.hostInvoke resolution",
+              r"ClientPluginResult\.hostInvoke\b",
+          ),
+      ],
+  )
+
+
+def _host_invoke_ios() -> list[str]:
+  return _host_invoke_boa() + _check_all(
+      ("client", "ios", "swiftui", "sdk", "NativePlugins.swift"),
+      [
+          ("hostInvoke dispatch arm", r"case\s+\.hostInvoke\b"),
+          ("hostInvoke result payload", r"\.hostInvoke\(resultJson:"),
+      ],
+  )
+
+
+def _host_invoke_flutter() -> list[str]:
+  return _host_invoke_boa() + _check_all(
+      (
+          "client",
+          "flutter",
+          "sdk",
+          "lib",
+          "src",
+          "widgets",
+          "action_dispatcher.dart",
+      ),
+      [
+          ("HostInvoke tag 23 dispatch arm", r"case\s+23:"),
+          (
+              "ClientPluginResult.hostInvoke resolution",
+              r"ClientPluginResult\.hostInvoke\b",
+          ),
+      ],
+  )
+
+
 _CHECKS: dict[str, dict[str, Callable[[], list[str]]]] = {
     "device.showFilePicker": {
         "web": _file_picker_web,
@@ -237,6 +320,12 @@ _CHECKS: dict[str, dict[str, Callable[[], list[str]]]] = {
         "android": _subscribe_android,
         "ios": _subscribe_ios,
         "flutter": _subscribe_flutter,
+    },
+    "host.invoke": {
+        "web": _host_invoke_web,
+        "android": _host_invoke_android,
+        "ios": _host_invoke_ios,
+        "flutter": _host_invoke_flutter,
     },
 }
 

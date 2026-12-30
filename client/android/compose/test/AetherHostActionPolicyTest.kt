@@ -1553,4 +1553,218 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       storeB.close()
     }
   }
+
+  @Test
+  fun testHostInvokeAsyncRegistryAndSecurity() {
+    fun stringDelta(key: String, value: String): ByteArray =
+      com.google.aetherux.protocol.StateDelta.newBuilder()
+        .addOperations(
+          com.google.aetherux.protocol.StatePatchOperation.newBuilder()
+            .setOp(com.google.aetherux.protocol.PatchOpType.PATCH_OP_REPLACE)
+            .setStatePath(key)
+            .setValue(com.google.aetherux.protocol.LiteralValue.newBuilder().setStringValue(value))
+        )
+        .build()
+        .toByteArray()
+
+    val stateStore = StateStore()
+    stateStore.setRouteTrusted(true)
+    val engine = AotEngine(stateStore)
+    val viewportState = trustedViewportState().apply { isTrusted = true }
+    val guestStore = StateStore()
+    val guestVp = trustedViewportState().apply { isTrusted = true }
+    val guestEngine = guestVp.getOrCreateEngine(guestStore)
+    val sessionVp =
+      trustedViewportState().apply {
+        isTrusted = true
+        sessionOrigin = "https://foreign.example"
+      }
+    val untrustedStore = StateStore()
+    untrustedStore.setRouteTrusted(false)
+    val untrustedEngine = AotEngine(untrustedStore)
+    val untrustedVp = trustedViewportState().apply { isTrusted = false }
+
+    val registry = com.google.aetherux.render.HostFunctionRegistry
+    registry.register("test.sync") { call -> stringDelta("sync_arg", call.args["v"].orEmpty()) }
+    registry.registerAsync("test.async") { call, cb ->
+      val delta = stringDelta("delta_key", "applied_first")
+      val json = """{"flag":"${call.args["flag"]}","n":"${call.args["n"]}"}"""
+      cb.complete(Result.success(com.google.aetherux.render.HostFunctionReply(json, delta)))
+      // Second completion must be ignored (at-most-once delivery).
+      cb.complete(Result.failure(IllegalStateException("duplicate")))
+    }
+    registry.registerAsync("test.public", allowUntrusted = true) { _, cb ->
+      cb.complete(Result.success(com.google.aetherux.render.HostFunctionReply("\"pub\"")))
+    }
+    registry.registerAsync("test.throw") { _, _ -> throw IllegalStateException("host boom") }
+    registry.registerAsync("test.huge") { _, cb ->
+      val big = "\"${"x".repeat(256 * 1024)}\""
+      cb.complete(
+        Result.success(
+          com.google.aetherux.render.HostFunctionReply(big, stringDelta("huge_delta", "bad"))
+        )
+      )
+    }
+    registry.registerAsync("aether.reserved", allowUntrusted = true) { _, cb ->
+      cb.complete(Result.success(com.google.aetherux.render.HostFunctionReply("\"nope\"")))
+    }
+
+    val guestHandle =
+      com.google.aetherux.render.McpAppGuestHandle(
+        embedId = "embed_host",
+        guestStore = guestStore,
+        guestViewport = guestVp,
+        guestEngine = guestEngine,
+        onWakeup = {},
+        onToolCall = { _, _ -> },
+        onOpenLink = {},
+      )
+    com.google.aetherux.render.McpAppGuestRegistry.register(guestHandle)
+
+    try {
+      val resp =
+        engine.evaluateScript(
+          """
+          Aether.host('test.sync', { v: 'ok' }).then(function(r) {
+            Aether.write('sync_res', String(r));
+          });
+          Aether.host('test.async', { flag: true, n: 7 }).then(function(r) {
+            Aether.write('async_res', r.flag + ':' + r.n + '|' + Aether.read('delta_key'));
+          });
+          Aether.host('test.missing').then(function(r) {
+            Aether.write('missing_res', String(r));
+          });
+          Aether.host('test.throw').catch(function(e) {
+            Aether.write('throw_res', e.message);
+          });
+          Aether.host('test.huge').catch(function(e) {
+            Aether.write('huge_res', e.message);
+          });
+          """
+            .trimIndent(),
+          "global",
+          true,
+          listOf(),
+        )
+      assertThat(resp.pluginCallsList).hasSize(5)
+      withAwaitedScope { scope ->
+        for (call in resp.pluginCallsList) {
+          dispatchNativePluginCall(
+            call = call,
+            engine = engine,
+            viewportState = viewportState,
+            scope = scope,
+            stateStore = stateStore,
+          )
+        }
+      }
+      assertThat(stateStore.getState("sync_arg")).isEqualTo("ok")
+      assertThat(stateStore.getState("sync_res")).isEqualTo("undefined")
+      assertThat(stateStore.getState("async_res")).isEqualTo("true:7|applied_first")
+      assertThat(stateStore.getState("missing_res")).isEqualTo("undefined")
+      assertThat(stateStore.getState("throw_res")).isEqualTo("host boom")
+      assertThat(stateStore.getState("huge_res")).contains("maximum size")
+      assertThat(stateStore.getState("huge_delta")).isNull()
+
+      // Session (foreign origin) is rejected with SecurityError even when allowUntrusted = true.
+      val sessionResp =
+        engine.evaluateScript(
+          "Aether.host('test.public').catch(function(e) { Aether.write('sess_err', e.name); });",
+          "global",
+          true,
+          listOf(),
+        )
+      withAwaitedScope { scope ->
+        dispatchNativePluginCall(
+          call = sessionResp.pluginCallsList[0],
+          engine = engine,
+          viewportState = sessionVp,
+          scope = scope,
+          stateStore = stateStore,
+        )
+      }
+      assertThat(stateStore.getState("sess_err")).isEqualTo("SecurityError")
+
+      // MCP App guest is rejected by NativePlugins.kt even if dispatched directly.
+      val guestResp =
+        engine.evaluateScript(
+          "Aether.host('test.public').catch(function(e) { Aether.write('guest_err', e.name); });",
+          "global",
+          true,
+          listOf(),
+        )
+      withAwaitedScope { scope ->
+        dispatchNativePluginCall(
+          call = guestResp.pluginCallsList[0],
+          engine = engine,
+          viewportState = guestVp,
+          scope = scope,
+          stateStore = guestStore,
+        )
+      }
+      assertThat(stateStore.getState("guest_err")).isEqualTo("SecurityError")
+
+      // Untrusted route: allowUntrusted=false rejects; allowUntrusted=true succeeds; aether.* rejects.
+      val uResp =
+        untrustedEngine.evaluateScript(
+          """
+          Aether.host('test.sync').catch(function(e) { Aether.write('sandbox.u_denied', e.name); });
+          Aether.host('test.public').then(function(r) { Aether.write('sandbox.u_pub', String(r)); });
+          Aether.host('aether.reserved').catch(function(e) { Aether.write('sandbox.u_res', e.name); });
+          """
+            .trimIndent(),
+          "/untrusted/host",
+          false,
+          listOf(),
+        )
+      // aether.reserved was already rejected in Rust before queueing; 2 calls queued.
+      assertThat(uResp.pluginCallsList).hasSize(2)
+      withAwaitedScope { scope ->
+        for (call in uResp.pluginCallsList) {
+          dispatchNativePluginCall(
+            call = call,
+            engine = untrustedEngine,
+            viewportState = untrustedVp,
+            scope = scope,
+            stateStore = untrustedStore,
+          )
+        }
+      }
+      assertThat(untrustedStore.getState("sandbox.u_denied")).isEqualTo("SecurityError")
+      assertThat(untrustedStore.getState("sandbox.u_pub")).isEqualTo("pub")
+      assertThat(untrustedStore.getState("sandbox.u_res")).isEqualTo("SecurityError")
+
+      // Declarative INVOKE_HOST_FUNCTION also invokes registerAsync handlers and applies StateDelta.
+      stateStore.setState("delta_key", "before")
+      val declCmd =
+        com.google.aetherux.protocol.Command.newBuilder()
+          .setType(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_INVOKE_HOST_FUNCTION)
+          .setInvokeHostFunctionParams(
+            com.google.aetherux.protocol.InvokeHostFunctionParams.newBuilder()
+              .setFunctionId("test.async")
+          )
+          .build()
+      withAwaitedScope { scope ->
+        com.google.aetherux.render.handleProtoCommand(
+          cmd = com.google.aetherux.render.ClientCommand.parseFrom(declCmd.toByteArray()),
+          stateStore = stateStore,
+          scope = scope,
+          engine = engine,
+          viewportState = viewportState,
+        )
+      }
+      assertThat(stateStore.getState("delta_key")).isEqualTo("applied_first")
+    } finally {
+      com.google.aetherux.render.McpAppGuestRegistry.unregister(guestHandle)
+      registry.clear()
+      sessionVp.close()
+      guestVp.close()
+      untrustedVp.close()
+      untrustedEngine.close()
+      untrustedStore.close()
+      viewportState.close()
+      engine.close()
+      stateStore.close()
+    }
+  }
 }

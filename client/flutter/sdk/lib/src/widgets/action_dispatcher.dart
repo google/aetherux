@@ -95,12 +95,45 @@ typedef HostFunctionHandler = Future<Uint8List?> Function(
   String payloadType,
 );
 
+/// Reply returned by an [AsyncHostFunctionHandler]: optional JSON text
+/// resolved by `await Aether.host(...)` in scripts (capped at 256 KiB UTF-8)
+/// and optional serialized `StateDelta` bytes applied before the Promise
+/// resolves.
+final class HostFunctionReply {
+  /// Creates a host-function reply.
+  const HostFunctionReply({this.resultJson, this.stateDelta});
+
+  /// Optional JSON text resolved by `await Aether.host(...)`.
+  final String? resultJson;
+
+  /// Optional serialized `StateDelta` bytes applied before resolution.
+  final Uint8List? stateDelta;
+}
+
+/// Host function returning a [HostFunctionReply] (JSON result and/or
+/// `StateDelta` bytes).
+typedef AsyncHostFunctionHandler = Future<HostFunctionReply?> Function(
+  String instanceId,
+  Map<String, String> args,
+  Uint8List payload,
+  String payloadType,
+);
+
+typedef _ResolvedHostFunction = ({
+  HostFunctionHandler? syncHandler,
+  AsyncHostFunctionHandler? asyncHandler,
+  bool denied,
+});
+
 /// Process-wide registry of host functions callable via
-/// `COMMAND_TYPE_INVOKE_HOST_FUNCTION` or `McpAppResolver` (`mcp.readResource`)
-/// when not overridden on a specific [RuntimeController] / [ActionDispatcher].
+/// `COMMAND_TYPE_INVOKE_HOST_FUNCTION`, script `Aether.host(...)`, or
+/// `McpAppResolver` (`mcp.readResource`) when not overridden on a specific
+/// [RuntimeController] / [ActionDispatcher].
 abstract final class HostFunctionRegistry {
   static final Map<String, HostFunctionHandler> _handlers =
       <String, HostFunctionHandler>{};
+  static final Map<String, AsyncHostFunctionHandler> _asyncHandlers =
+      <String, AsyncHostFunctionHandler>{};
   static final Set<String> _untrustedIds = <String>{};
 
   /// Registers [handler] under [functionId].
@@ -109,7 +142,24 @@ abstract final class HostFunctionRegistry {
     HostFunctionHandler handler, {
     bool allowUntrusted = false,
   }) {
+    _asyncHandlers.remove(functionId);
     _handlers[functionId] = handler;
+    if (allowUntrusted) {
+      _untrustedIds.add(functionId);
+    } else {
+      _untrustedIds.remove(functionId);
+    }
+  }
+
+  /// Registers an async [handler] returning a [HostFunctionReply] under
+  /// [functionId], replacing any existing registration for that id.
+  static void registerAsync(
+    String functionId,
+    AsyncHostFunctionHandler handler, {
+    bool allowUntrusted = false,
+  }) {
+    _handlers.remove(functionId);
+    _asyncHandlers[functionId] = handler;
     if (allowUntrusted) {
       _untrustedIds.add(functionId);
     } else {
@@ -120,24 +170,46 @@ abstract final class HostFunctionRegistry {
   /// Removes the handler registered under [functionId].
   static void unregister(String functionId) {
     _handlers.remove(functionId);
+    _asyncHandlers.remove(functionId);
     _untrustedIds.remove(functionId);
   }
 
   /// Clears all globally registered host functions.
   static void clear() {
     _handlers.clear();
+    _asyncHandlers.clear();
     _untrustedIds.clear();
   }
+
+  /// Whether [functionId] is registered (ignoring route trust).
+  static bool isRegistered(String functionId) =>
+      _handlers.containsKey(functionId) ||
+      _asyncHandlers.containsKey(functionId);
 
   /// Whether [functionId] is registered and callable under [isTrusted].
   static bool hasRegisteredFunction(
     String functionId, {
     bool isTrusted = true,
   }) {
-    if (!_handlers.containsKey(functionId)) {
+    if (!isRegistered(functionId)) {
       return false;
     }
     return isTrusted || _untrustedIds.contains(functionId);
+  }
+
+  static _ResolvedHostFunction? _lookup(
+    String functionId, {
+    required bool isTrusted,
+  }) {
+    final syncFn = _handlers[functionId];
+    final asyncFn = _asyncHandlers[functionId];
+    if (syncFn == null && asyncFn == null) {
+      return null;
+    }
+    if (!isTrusted && !_untrustedIds.contains(functionId)) {
+      return (syncHandler: null, asyncHandler: null, denied: true);
+    }
+    return (syncHandler: syncFn, asyncHandler: asyncFn, denied: false);
   }
 
   /// Invokes [functionId] directly and returns its raw response bytes, or
@@ -150,14 +222,21 @@ abstract final class HostFunctionRegistry {
     String payloadType = '',
     bool isTrusted = true,
   }) async {
-    final handler = _handlers[functionId];
-    if (handler == null) {
+    final resolved = _lookup(functionId, isTrusted: isTrusted);
+    if (resolved == null || resolved.denied) {
       return null;
     }
-    if (!isTrusted && !_untrustedIds.contains(functionId)) {
-      return null;
+    final bytes = payload ?? Uint8List(0);
+    if (resolved.syncHandler != null) {
+      return resolved.syncHandler!(instanceId, args, bytes, payloadType);
     }
-    return handler(instanceId, args, payload ?? Uint8List(0), payloadType);
+    final reply = await resolved.asyncHandler!(
+      instanceId,
+      args,
+      bytes,
+      payloadType,
+    );
+    return reply?.stateDelta;
   }
 }
 
@@ -482,6 +561,8 @@ final class ActionDispatcher {
 
   final Map<String, HostFunctionHandler> _hostFunctions =
       <String, HostFunctionHandler>{};
+  final Map<String, AsyncHostFunctionHandler> _asyncHostFunctions =
+      <String, AsyncHostFunctionHandler>{};
   final Set<String> _untrustedHostFunctions = <String>{};
   final Set<String> _firedSessionOnceKeys = <String>{};
   final Set<String> _firedRouteOnceIds = <String>{};
@@ -551,7 +632,24 @@ final class ActionDispatcher {
     HostFunctionHandler handler, {
     bool allowUntrusted = false,
   }) {
+    _asyncHostFunctions.remove(functionId);
     _hostFunctions[functionId] = handler;
+    if (allowUntrusted) {
+      _untrustedHostFunctions.add(functionId);
+    } else {
+      _untrustedHostFunctions.remove(functionId);
+    }
+  }
+
+  /// Registers an async host function returning a [HostFunctionReply] on this
+  /// dispatcher, replacing any existing registration for [functionId].
+  void registerAsyncHostFunction(
+    String functionId,
+    AsyncHostFunctionHandler handler, {
+    bool allowUntrusted = false,
+  }) {
+    _hostFunctions.remove(functionId);
+    _asyncHostFunctions[functionId] = handler;
     if (allowUntrusted) {
       _untrustedHostFunctions.add(functionId);
     } else {
@@ -562,19 +660,30 @@ final class ActionDispatcher {
   /// Removes the host function registered as [functionId], if any.
   void unregisterHostFunction(String functionId) {
     _hostFunctions.remove(functionId);
+    _asyncHostFunctions.remove(functionId);
     _untrustedHostFunctions.remove(functionId);
+  }
+
+  _ResolvedHostFunction? _lookupHostFunction(
+    String functionId, {
+    required bool isTrusted,
+  }) {
+    final syncFn = _hostFunctions[functionId];
+    final asyncFn = _asyncHostFunctions[functionId];
+    if (syncFn != null || asyncFn != null) {
+      if (!isTrusted && !_untrustedHostFunctions.contains(functionId)) {
+        return (syncHandler: null, asyncHandler: null, denied: true);
+      }
+      return (syncHandler: syncFn, asyncHandler: asyncFn, denied: false);
+    }
+    return HostFunctionRegistry._lookup(functionId, isTrusted: isTrusted);
   }
 
   /// Whether [functionId] is registered on this dispatcher or in
   /// [HostFunctionRegistry] and callable under [isTrusted].
   bool hasHostFunction(String functionId, {bool isTrusted = true}) {
-    if (_hostFunctions.containsKey(functionId)) {
-      return isTrusted || _untrustedHostFunctions.contains(functionId);
-    }
-    return HostFunctionRegistry.hasRegisteredFunction(
-      functionId,
-      isTrusted: isTrusted,
-    );
+    final resolved = _lookupHostFunction(functionId, isTrusted: isTrusted);
+    return resolved != null && !resolved.denied;
   }
 
   /// Directly invokes [functionId] on this dispatcher or in
@@ -588,26 +697,33 @@ final class ActionDispatcher {
     String payloadType = '',
     bool isTrusted = true,
   }) async {
-    final handler = _hostFunctions[functionId];
-    if (handler != null) {
-      if (!isTrusted && !_untrustedHostFunctions.contains(functionId)) {
-        return null;
-      }
-      return handler(instanceId, args, payload ?? Uint8List(0), payloadType);
+    final resolved = _lookupHostFunction(functionId, isTrusted: isTrusted);
+    if (resolved == null || resolved.denied) {
+      return null;
     }
-    return HostFunctionRegistry.invokeDirect(
-      functionId,
-      instanceId: instanceId,
-      args: args,
-      payload: payload,
-      payloadType: payloadType,
-      isTrusted: isTrusted,
+    final bytes = payload ?? Uint8List(0);
+    if (resolved.syncHandler != null) {
+      return resolved.syncHandler!(instanceId, args, bytes, payloadType);
+    }
+    final reply = await resolved.asyncHandler!(
+      instanceId,
+      args,
+      bytes,
+      payloadType,
     );
+    return reply?.stateDelta;
   }
 
   /// Copies all host functions registered on this dispatcher into [other].
   void copyHostFunctionsTo(ActionDispatcher other) {
     other._hostFunctions.addAll(_hostFunctions);
+    other._asyncHostFunctions.addAll(_asyncHostFunctions);
+    for (final id in _hostFunctions.keys) {
+      other._asyncHostFunctions.remove(id);
+    }
+    for (final id in _asyncHostFunctions.keys) {
+      other._hostFunctions.remove(id);
+    }
     other._untrustedHostFunctions.addAll(_untrustedHostFunctions);
   }
 
@@ -3650,11 +3766,16 @@ final class ActionDispatcher {
       }
       return;
     }
+    if (!isTrusted && p.functionId.startsWith('aether.')) {
+      debugPrint(
+        '[SecurityError] Reserved host function "${p.functionId}" is blocked '
+        'on untrusted routes.',
+      );
+      return;
+    }
     if (!_hostFunctions.containsKey(p.functionId) &&
-        !HostFunctionRegistry.hasRegisteredFunction(
-          p.functionId,
-          isTrusted: true,
-        )) {
+        !_asyncHostFunctions.containsKey(p.functionId) &&
+        !HostFunctionRegistry.isRegistered(p.functionId)) {
       if (p.functionId == 'router.reload') {
         reloadRouter();
       } else if (p.functionId == 'system.refresh') {
@@ -3973,8 +4094,8 @@ final class ActionDispatcher {
 
   /// Plugin request tags an `<McpApp>` guest may never use, even when the
   /// resolver marked it trusted: GoBack (3), RouterReload (4), SystemRefresh
-  /// (5), Camera (7), Location (8), Biometric (9), FilePicker (18), and
-  /// SseSubscribe (21).
+  /// (5), Camera (7), Location (8), Biometric (9), FilePicker (18),
+  /// SseSubscribe (21), and HostInvoke (23).
   static const Set<int> _guestBlockedPluginTags = <int>{
     3,
     4,
@@ -3984,6 +4105,7 @@ final class ActionDispatcher {
     9,
     18,
     21,
+    23,
   };
 
   Future<void> _resolvePluginResult(
@@ -4215,6 +4337,156 @@ final class ActionDispatcher {
         );
       case 22: // SseUnsubscribe
         _handleSseUnsubscribePlugin(call);
+      case 23: // HostInvoke
+        await _handleHostInvokePlugin(
+          call,
+          isTrusted: isTrusted,
+          context: context,
+        );
+    }
+  }
+
+  static const int _maxHostFunctionIdBytes = 256;
+  static const int _maxHostInvokeValueBytes = 256 * 1024;
+
+  static Map<String, String>? _decodeHostInvokeArgs(String argsJson) {
+    if (argsJson.isEmpty) {
+      return const <String, String>{};
+    }
+    try {
+      final decoded = jsonDecode(argsJson);
+      if (decoded is! Map<String, dynamic>) {
+        return null;
+      }
+      final out = <String, String>{};
+      decoded.forEach((key, value) {
+        if (value == null) {
+          out[key] = 'null';
+        } else if (value is String) {
+          out[key] = value;
+        } else if (value is num || value is bool) {
+          out[key] = value.toString();
+        } else {
+          out[key] = jsonEncode(value);
+        }
+      });
+      return out;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> _handleHostInvokePlugin(
+    ClientPluginCall call, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    final cb = call.callbackId;
+    final functionId = call.hostFunctionId ?? '';
+    final argsJson = call.hostArgsJson ?? '';
+    Future<void> reject(String message) async {
+      if (cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.error(cb, message),
+          context: context,
+        );
+      }
+    }
+
+    if (functionId.isEmpty) {
+      await reject('Aether.host: functionId must not be empty');
+      return;
+    }
+    if (utf8.encode(functionId).length > _maxHostFunctionIdBytes) {
+      await reject(
+        'Aether.host: functionId exceeds maximum length of '
+        '$_maxHostFunctionIdBytes bytes',
+      );
+      return;
+    }
+    if (!isTrusted && functionId.startsWith('aether.')) {
+      await reject(
+        "SecurityError: reserved host function '$functionId' is blocked on "
+        'untrusted routes',
+      );
+      return;
+    }
+    if (utf8.encode(argsJson).length > _maxHostInvokeValueBytes) {
+      await reject(
+        'Aether.host: args exceed maximum size of '
+        '$_maxHostInvokeValueBytes bytes',
+      );
+      return;
+    }
+    final args = _decodeHostInvokeArgs(argsJson);
+    if (args == null) {
+      await reject('Aether.host: args must be a JSON object');
+      return;
+    }
+    final resolved = _lookupHostFunction(functionId, isTrusted: isTrusted);
+    if (resolved == null) {
+      debugPrint(
+        'INVOKE_HOST_FUNCTION: no host function registered for "$functionId".',
+      );
+      if (cb.isNotEmpty) {
+        await _resolvePluginResult(
+          ClientPluginResult.hostInvoke(cb, handled: false),
+          context: context,
+        );
+      }
+      return;
+    }
+    if (resolved.denied) {
+      debugPrint(
+        '[SecurityError] Host function "$functionId" is not callable from an '
+        'untrusted route.',
+      );
+      await reject(
+        "SecurityError: Host function '$functionId' is not callable from an "
+        'untrusted route',
+      );
+      return;
+    }
+    HostFunctionReply? reply;
+    try {
+      if (resolved.syncHandler != null) {
+        final delta = await resolved.syncHandler!('', args, Uint8List(0), '');
+        reply = delta != null ? HostFunctionReply(stateDelta: delta) : null;
+      } else {
+        reply = await resolved.asyncHandler!('', args, Uint8List(0), '');
+      }
+    } catch (e) {
+      await reject(e.toString());
+      return;
+    }
+    if (_disposed) {
+      return;
+    }
+    final resultJson = reply?.resultJson ?? '';
+    if (utf8.encode(resultJson).length > _maxHostInvokeValueBytes) {
+      await reject(
+        'Aether.host: result exceeds maximum size of '
+        '$_maxHostInvokeValueBytes bytes',
+      );
+      return;
+    }
+    final delta = reply?.stateDelta;
+    if (delta != null && delta.isNotEmpty) {
+      stateStore.applyDeltaBytes(
+        delta,
+        source: StateWriteSource.layoutCommand,
+        isTrusted: isTrusted,
+      );
+    }
+    if (cb.isNotEmpty) {
+      await _resolvePluginResult(
+        ClientPluginResult.hostInvoke(
+          cb,
+          resultJson: resultJson,
+          handled: true,
+        ),
+        context: context,
+      );
     }
   }
 

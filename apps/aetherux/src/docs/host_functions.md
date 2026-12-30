@@ -64,6 +64,18 @@ ElevatedButton(
 Each call compiles to an `INVOKE_HOST_FUNCTION` command. If a platform hasn't
 registered a handler for `id`, it logs the call and skips it safely.
 
+### Await return values from scripts
+
+Inside async script handlers, `await Aether.host(id, args?)` returns a `Promise`
+that resolves with the handler's JSON result (or `undefined` when the handler is
+unregistered, returns nothing, or returns `null`). On native clients, any
+`StateDelta` returned by the handler is applied before the `Promise` resolves,
+and both serialized `args` and `resultJson` are capped at 256 KiB UTF-8
+(`functionId` is capped at 256 UTF-8 bytes). Calling an `allowUntrusted = false`
+function or a reserved `aether.*` id from an untrusted route rejects with a
+`SecurityError`, as does calling any host function other than `callTool` from an
+MCP App guest.
+
 ## Register handlers in `src/host_functions/`
 
 In standalone Aether apps, place optional handler files in `src/host_functions/`
@@ -136,10 +148,10 @@ on the SDK registry:
 
 | Platform | Registration API |
 | :--- | :--- |
-| **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` |
-| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` |
-| **Web** | `Aether.host.register(id, (call, event) => ..., { allowUntrusted })` |
-| **Flutter** | `StateBridge.registerHostFunction(id, (instanceId, args, payload, type) async => ...)` |
+| **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` or `registerAsync(id, allowUntrusted) { call, cb -> ... }` |
+| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` or `registerAsync(id, allowUntrusted:) { call async throws in ... }` |
+| **Web** | `Aether.host.register(id, async (call, event) => ..., { allowUntrusted })` |
+| **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)` (or `HostFunctionRegistry.registerAsync(...)`) |
 | **React Native** | `hostFunctions={['acme.logEvent']}` and `onHostCall={(name, args) => ...}` on `<AetherHost>` |
 
 ## Trust rules

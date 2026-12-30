@@ -2475,6 +2475,12 @@ public func handleProtoCommand(
       {
         payload = patched
       }
+      guard trust.isTrusted || !params.functionID.hasPrefix("aether.") else {
+        RuntimeEnv.shared.logger.warning(
+          "INVOKE_HOST_FUNCTION: reserved host function '\(params.functionID, privacy: .public)' is blocked on untrusted routes"
+        )
+        break
+      }
       let call = HostFunctionCall(
         functionID: params.functionID, instanceID: params.instanceID, args: args,
         payload: payload, payloadType: params.payloadType,
@@ -2482,11 +2488,35 @@ public func handleProtoCommand(
           ? (InteractionEvent.extractFields(fromScope: rowScope) ?? Data()) : Data(),
         storeID: ObjectIdentifier(stateStore),
         stateStore: stateStore)
-      if let delta = HostFunctionRegistry.shared.invoke(call, isTrusted: trust.isTrusted),
-        !delta.isEmpty
-      {
-        _ = stateStore.applyStateDelta(bytes: delta)
-        wakeCanvasDrain()
+      switch HostFunctionRegistry.shared.resolve(params.functionID, isTrusted: trust.isTrusted) {
+      case .unregistered:
+        RuntimeEnv.shared.logger.warning(
+          "INVOKE_HOST_FUNCTION: no host function registered for '\(params.functionID, privacy: .public)'"
+        )
+      case .denied:
+        RuntimeEnv.shared.logger.warning(
+          "INVOKE_HOST_FUNCTION: '\(params.functionID, privacy: .public)' is not callable from an untrusted route"
+        )
+      case .sync(let fn):
+        if let delta = fn(call), !delta.isEmpty {
+          _ = stateStore.applyStateDelta(bytes: delta)
+          wakeCanvasDrain()
+        }
+      case .async(let fn):
+        let functionID = params.functionID
+        Task {
+          do {
+            let reply = try await fn(call)
+            if let delta = reply.stateDelta, !delta.isEmpty {
+              _ = stateStore.applyStateDelta(bytes: delta)
+              wakeCanvasDrain()
+            }
+          } catch {
+            RuntimeEnv.shared.logger.warning(
+              "INVOKE_HOST_FUNCTION: '\(functionID, privacy: .public)' threw: \(error.localizedDescription, privacy: .public)"
+            )
+          }
+        }
       }
     }
 
