@@ -232,23 +232,32 @@ escribir código puente en `src/host_functions/`:
 *   **Registro automático y generación de código**: `aether_native_views.d.ts`
     emite `<Component>HostFunctions` y `<Component>HostFunctionId`. Los arneses
     nativos llaman a símbolos opcionales `register_host_functions` en Android,
-    iOS, macOS y Flutter (`registerAllNativeViewHostFunctions(controller)`), y
-    los paquetes web se registran al cargarse. Los binarios de cliente más
-    antiguos sin una función resuelven `undefined` sin romper
-    `client_versions.json`.
+    iOS, macOS y Flutter (`registerAllNativeViewHostFunctions(controller)`)
+    antes de `AppHostFunctions.registerAll` para que prevalezcan las
+    anulaciones de la aplicación. En la web, las páginas completas emiten
+    etiquetas `<script src="..." defer>` deduplicadas para los scripts
+    `web.host_functions` preparados después del entorno de ejecución y antes de
+    `src/host_functions/web.ts`, de modo que las rutas sin el elemento de vista
+    también registran las funciones del paquete y prevalecen las anulaciones de
+    la aplicación. Los binarios de cliente más antiguos sin una función
+    resuelven `undefined` sin romper `client_versions.json`.
 *   **`@aether/three-live` (motor fijado `2.0.1`)**: Registra automáticamente
     `threeLive.readCamera`, `threeLive.getBounds`, `threeLive.capturePhoto`
     (guarda la imagen en `Aether.blobs` / `AetherBlobRegistry`;
-    `onPhotoCaptured` también incluye `blobId` opcional),
-    `threeLive.activateAR`, `threeLive.exportModel` (`"glb"` o `"usdz"`),
-    `threeLive.encodeSceneLink` y `threeLive.decodeSceneLink` (formato DEFLATE
-    sin procesar + base64url sin relleno `#s=z:` con límite de codificación de
-    `128 KiB` y decodificación en flujo de `256 KiB`). Las siete son solo para
-    rutas confiables (`allowUntrusted: false`) y la búsqueda de vistas tiene
-    alcance débil por `StateStore` propietario. `cameraControls`,
-    `minCameraOrbit`, `maxCameraOrbit`, `shadowIntensity` y `shadowSoftness`
-    son reactivas; las propiedades `screenSpaceContactShadows*` se declaran
-    para `three-live` v2.1+ (sin efecto en el motor v2.0.1 fijado).
+    `options.mimeType` se aplica en la web mientras que Android e iOS codifican
+    PNG `image/png`; `onPhotoCaptured` también incluye `blobId` opcional),
+    `threeLive.activateAR` (activación idempotente), `threeLive.exportModel`
+    (`"glb"` o `"usdz"`), `threeLive.encodeSceneLink` y
+    `threeLive.decodeSceneLink` (formato DEFLATE sin procesar + base64url sin
+    relleno `#s=z:` con límite de codificación de `128 KiB` y decodificación en
+    flujo de `256 KiB`). Las siete son solo para rutas confiables
+    (`allowUntrusted: false`) y la búsqueda de vistas tiene alcance débil por
+    `StateStore` propietario. Con `three-live` `v2.0.1` fijado, `cameraControls`,
+    `minCameraOrbit` y `maxCameraOrbit` son reactivas en las tres plataformas,
+    mientras que `shadowIntensity` y `shadowSoftness` son reactivas solo en la
+    web (en nativo esperan la actualización del SDK `three-live` `v2.1+`). Las
+    propiedades `screenSpaceContactShadows*` se declaran para `three-live`
+    `v2.1+` (sin efecto en el motor `v2.0.1` fijado).
 
 ## Siguientes pasos
 

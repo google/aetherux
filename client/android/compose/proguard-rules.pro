@@ -103,3 +103,12 @@
     public <init>();
 }
 -dontwarn androidx.camera.**
+
+# Preserve optional reflection-resolved members on ThreeLiveFilamentRenderer when
+# `@aether/three-live` is linked (`ThreeLiveView.kt` reads `orbit` and probes `setShadow`).
+-if class com.google.threelive.filament.ThreeLiveFilamentRenderer
+-keepclassmembers class com.google.threelive.filament.ThreeLiveFilamentRenderer {
+    public *** getOrbit();
+    public void setShadow(float, float);
+}
+

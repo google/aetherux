@@ -1167,6 +1167,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
             register: (id: string, fn: any, opts: any) => {
               registry.set(id, {fn, opts});
             },
+            isRegistered: (id: string) => registry.has(id),
           },
           blobs: {
             register: async (blob: Blob, opts?: any) => {
@@ -1205,7 +1206,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
         await p;
         fail(`Expected rejection matching ${re}`);
       } catch (e: any) {
-        expect(String(e?.message ?? e)).toMatch(re);
+        expect(String(e?.message || e?.name || e)).toMatch(re);
       }
     };
 
@@ -1306,5 +1307,128 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       call('threeLive.encodeSceneLink', {code: '1'}),
       /SecurityError/,
     );
+    trusted = true;
+
+    // MCP App guest is rejected.
+    win.Aether.mcpApp = {isActive: true};
+    await expectReject(
+      call('threeLive.encodeSceneLink', {code: '1'}),
+      /SecurityError/,
+    );
+    win.Aether.mcpApp = {isActive: false};
+
+    // Fail-closed when isCurrentRouteTrusted is missing.
+    const savedTrustFn = win.Aether.isCurrentRouteTrusted;
+    delete win.Aether.isCurrentRouteTrusted;
+    await expectReject(
+      call('threeLive.encodeSceneLink', {code: '1'}),
+      /SecurityError/,
+    );
+    win.Aether.isCurrentRouteTrusted = savedTrustFn;
+
+    // Negative theta normalizes into [0, 360).
+    el.getCameraOrbit = () => ({theta: -Math.PI / 2, phi: Math.PI / 2, radius: 5});
+    const camNeg = await call('threeLive.readCamera', {viewId: 'a'});
+    expect(camNeg.orbit).toBe('270deg 90deg 5m');
+
+    // Empty string, invalid UTF-8, UTF-8 byte cap, and truncated DEFLATE (zero unhandledrejection).
+    const emptyEnc = await call('threeLive.encodeSceneLink', {code: ''});
+    expect(await call('threeLive.decodeSceneLink', {payload: emptyEnc.payload})).toEqual({
+      code: '',
+      byteLength: 0,
+    });
+    const badUtf8 = zlib.deflateRawSync(Buffer.from([0xff, 0xfe, 0x80])).toString('base64url');
+    await expectReject(call('threeLive.decodeSceneLink', {payload: 's=z:' + badUtf8}), /.+/);
+    // 100k 3-byte UTF-8 chars = 300k bytes > 256 KiB even though .length < 256 KiB.
+    await expectReject(
+      call('threeLive.decodeSceneLink', {payload: 's=z:' + 'あ'.repeat(100_000)}),
+      /exceeds maximum size/,
+    );
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const trunc = Buffer.from([0x78, 0x9c, 0x05]).toString('base64url');
+      await expectReject(call('threeLive.decodeSceneLink', {payload: 's=z:' + trunc}), /.+/);
+      await new Promise<void>((r) => setTimeout(r, 20));
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+    expect(unhandled).toEqual([]);
+
+    // exportModel USDZ via exportUSDZ and via prepareUSDZ (rejecting non-blob: URLs).
+    el.exportUSDZ = async () => new Blob([new Uint8Array([0x50, 0x4b])], {type: 'model/vnd.usdz+zip'});
+    const usdzDirect = await call('threeLive.exportModel', {viewId: 'a', format: 'usdz'});
+    expect(usdzDirect.mimeType).toBe('model/vnd.usdz+zip');
+    expect(usdzDirect.byteLength).toBe(2);
+    delete el.exportUSDZ;
+    el.prepareUSDZ = async () => 'https://evil.example/steal.usdz';
+    await expectReject(
+      call('threeLive.exportModel', {viewId: 'a', format: 'usdz'}),
+      /No loaded scene/,
+    );
+    const revoked: string[] = [];
+    win.URL.revokeObjectURL = (u: string) => revoked.push(u);
+    win.fetch = async () => ({
+      ok: true,
+      blob: async () => new Blob([new Uint8Array([1, 2, 3])], {type: 'model/vnd.usdz+zip'}),
+    });
+    el.prepareUSDZ = async () => 'blob:https://aether.example/u1';
+    const usdzPrep = await call('threeLive.exportModel', {viewId: 'a', format: 'usdz'});
+    expect(usdzPrep.byteLength).toBe(3);
+    expect(revoked).toEqual(['blob:https://aether.example/u1']);
+
+    // Reactive onPhotoCaptured emits blobId when trusted.
+    let capturedDetail: any = null;
+    el.setAttribute('ae-on-photo-captured', 'h_photo');
+    win.Aether.executeAction = (hash: string, _node: any, ev: any) => {
+      if (hash === 'h_photo') capturedDetail = ev;
+    };
+    el.setAttribute('data-photo-capture-revision', '1');
+    for (let i = 0; i < 12; i++)
+      await new Promise<void>((r) => win.setTimeout(r, 0));
+    expect(capturedDetail?.blobId).toMatch(/^blob_/);
+    expect(capturedDetail?.filePath).toMatch(/^blob:managed\//);
+
+    // capturePhoto fails cleanly when Aether.blobs is absent.
+    const savedBlobs = win.Aether.blobs;
+    delete win.Aether.blobs;
+    await expectReject(
+      call('threeLive.capturePhoto', {viewId: 'a'}),
+      /requires Aether\.blobs/,
+    );
+    win.Aether.blobs = savedBlobs;
+
+    // App-authored override is preserved across aether:boot.
+    const customOverride = async () => ({custom: true});
+    registry.set('threeLive.readCamera', {fn: customOverride, opts: {allowUntrusted: false}});
+    win.dispatchEvent(new win.CustomEvent('aether:boot'));
+    expect(registry.get('threeLive.readCamera')!.fn).toBe(customOverride);
+  });
+
+  it('safely registers threeLive.encodeSceneLink on a route with no <ae-three-live> element', async () => {
+    const registry = new Map<string, {fn: any; opts: any}>();
+    const {win} = await boot('<div>No 3D here</div>', 'https://aether.example/home', (w) => {
+      w.TextEncoder = TextEncoder;
+      w.CompressionStream = (globalThis as any).CompressionStream;
+      w.DecompressionStream = (globalThis as any).DecompressionStream;
+      w.Aether = {
+        isCurrentRouteTrusted: () => true,
+        host: {
+          register: (id: string, fn: any, opts: any) => registry.set(id, {fn, opts}),
+          isRegistered: (id: string) => registry.has(id),
+        },
+      };
+    });
+    expect(win.document.querySelector('three-live')).toBeNull();
+    const enc = await registry.get('threeLive.encodeSceneLink')!.fn({
+      functionId: 'threeLive.encodeSceneLink',
+      args: {code: 'hi'},
+    });
+    const dec = await registry.get('threeLive.decodeSceneLink')!.fn({
+      functionId: 'threeLive.decodeSceneLink',
+      args: {payload: enc.hash},
+    });
+    expect(dec.code).toBe('hi');
   });
 });

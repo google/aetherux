@@ -220,21 +220,29 @@ A native view package may also declare an optional `host_functions` map in
 *   **Auto-registration & codegen**: `aether_native_views.d.ts` emits
     `<Component>HostFunctions` and `<Component>HostFunctionId`. Native
     harnesses call optional `register_host_functions` symbols on Android, iOS,
-    macOS, and Flutter (`registerAllNativeViewHostFunctions(controller)`), and
-    Web packages register when loaded. Older client binaries without a function
-    resolve `undefined` without breaking `client_versions.json`.
+    macOS, and Flutter (`registerAllNativeViewHostFunctions(controller)`) before
+    `AppHostFunctions.registerAll` so app overrides win. On Web, full pages
+    emit deduplicated `<script src="..." defer>` tags for staged
+    `web.host_functions` scripts after the runtime and before
+    `src/host_functions/web.ts`, so routes without the view element still
+    register package host functions and app overrides win. Older client binaries
+    without a function resolve `undefined` without breaking
+    `client_versions.json`.
 *   **`@aether/three-live` (pinned engine `2.0.1`)**: Auto-registers
     `threeLive.readCamera`, `threeLive.getBounds`, `threeLive.capturePhoto`
-    (stores image in `Aether.blobs` / `AetherBlobRegistry`; `onPhotoCaptured`
-    also carries optional `blobId`), `threeLive.activateAR`,
-    `threeLive.exportModel` (`"glb"` or `"usdz"`), `threeLive.encodeSceneLink`,
-    and `threeLive.decodeSceneLink` (raw DEFLATE + unpadded base64url `#s=z:`
-    format with a `128 KiB` encode cap and `256 KiB` streaming decode cap). All
-    seven are trusted-only (`allowUntrusted: false`), and view lookups are
-    weakly scoped per owning `StateStore`. `cameraControls`, `minCameraOrbit`,
-    `maxCameraOrbit`, `shadowIntensity`, and `shadowSoftness` are reactive;
-    `screenSpaceContactShadows*` props are declared for `three-live` v2.1+
-    (no-op on the pinned v2.0.1 engine).
+    (stores image in `Aether.blobs` / `AetherBlobRegistry`; `options.mimeType`
+    applies on Web while Android and iOS encode PNG `image/png`;
+    `onPhotoCaptured` also carries optional `blobId`), `threeLive.activateAR`
+    (idempotent activation), `threeLive.exportModel` (`"glb"` or `"usdz"`),
+    `threeLive.encodeSceneLink`, and `threeLive.decodeSceneLink` (raw DEFLATE +
+    unpadded base64url `#s=z:` format with a `128 KiB` encode cap and `256 KiB`
+    streaming decode cap). All seven are trusted-only (`allowUntrusted: false`),
+    and view lookups are weakly scoped per owning `StateStore`. Under pinned
+    `three-live` `v2.0.1`, `cameraControls`, `minCameraOrbit`, and
+    `maxCameraOrbit` are reactive on all three platforms, while
+    `shadowIntensity` and `shadowSoftness` are reactive on Web only (native
+    awaits the `three-live` `v2.1+` SDK bump). `screenSpaceContactShadows*`
+    props are declared for `three-live` `v2.1+` (no-op on pinned `v2.0.1`).
 
 ## What's next
 

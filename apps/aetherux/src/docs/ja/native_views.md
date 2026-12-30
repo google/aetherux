@@ -245,24 +245,33 @@ const [selectedPoint, setSelectedPoint] = useState("");
 *   **自動登録とコード生成**: `aether_native_views.d.ts` は
     `<Component>HostFunctions` と `<Component>HostFunctionId` を出力します。
     ネイティブ ハーネスは Android、iOS、macOS、Flutter
-    （`registerAllNativeViewHostFunctions(controller)`）でオプションの
-    `register_host_functions` シンボルを呼び出し、ウェブ パッケージは
-    読み込み時に登録します。関数を持たない古いクライアント バイナリは
-    `client_versions.json` を壊さずに `undefined` を返します。
+    （`registerAllNativeViewHostFunctions(controller)`）で、アプリの
+    上書きが優先されるように `AppHostFunctions.registerAll` の前に
+    オプションの `register_host_functions` シンボルを呼び出します。ウェブ
+    では、フルページでランタイムの後かつ `src/host_functions/web.ts` の前に
+    ステージング済み `web.host_functions` スクリプト用の重複排除された
+    `<script src="..." defer>` タグが出力されるため、ビュー要素を含まない
+    ルートでもパッケージのホスト関数が登録され、アプリの上書きが優先されます。
+    関数を持たない古いクライアント バイナリは `client_versions.json` を
+    壊さずに `undefined` を返します。
 *   **`@aether/three-live`（固定エンジン `2.0.1`）**:
     `threeLive.readCamera`、`threeLive.getBounds`、`threeLive.capturePhoto`
-    （画像を `Aether.blobs` / `AetherBlobRegistry` に保存し、
-    `onPhotoCaptured` にもオプションの `blobId` を付与）、
-    `threeLive.activateAR`、`threeLive.exportModel`（`"glb"` または `"usdz"`）、
+    （画像を `Aether.blobs` / `AetherBlobRegistry` に保存。
+    `options.mimeType` はウェブで適用され、Android と iOS では PNG
+    `image/png` でエンコード。`onPhotoCaptured` にもオプションの `blobId` を
+    付与）、`threeLive.activateAR`（べき等な起動）、
+    `threeLive.exportModel`（`"glb"` または `"usdz"`）、
     `threeLive.encodeSceneLink`、`threeLive.decodeSceneLink`（`128 KiB`
     エンコード上限と `256 KiB` ストリーミング デコード上限を備えた raw
     DEFLATE + パディングなし base64url `#s=z:` 形式）を自動登録します。
     7 つすべて信頼済み専用（`allowUntrusted: false`）で、ビュー検索は所有する
-    `StateStore` ごとに弱参照でスコープされます。`cameraControls`、
-    `minCameraOrbit`、`maxCameraOrbit`、`shadowIntensity`、
-    `shadowSoftness` はリアクティブです。`screenSpaceContactShadows*`
-    プロパティは `three-live` v2.1+ 向けに宣言されています（固定された
-    v2.0.1 エンジンでは no-op です）。
+    `StateStore` ごとに弱参照でスコープされます。固定された `three-live`
+    `v2.0.1` では、`cameraControls`、`minCameraOrbit`、`maxCameraOrbit` は
+    3 つのプラットフォームすべてでリアクティブですが、`shadowIntensity` と
+    `shadowSoftness` はウェブのみでリアクティブです（ネイティブは
+    `three-live` `v2.1+` SDK 更新待ち）。`screenSpaceContactShadows*`
+    プロパティは `three-live` `v2.1+` 向けに宣言されています（固定された
+    `v2.0.1` では no-op です）。
 
 ## 次のステップ
 

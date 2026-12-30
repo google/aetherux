@@ -21,6 +21,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import com.google.aetherux.render.AetherBlobRegistry
+import com.google.aetherux.render.AsyncHostFunction
 import com.google.aetherux.render.BlobOwner
 import com.google.aetherux.render.HostFunctionCall
 import com.google.aetherux.render.HostFunctionCallback
@@ -207,7 +208,9 @@ object ThreeLiveSceneLinkCodec {
     val out = ByteArrayOutputStream()
     val buf = ByteArray(16 * 1024)
     try {
-      inflater.setInput(compressed)
+      // JDK `Inflater(nowrap = true)` requires a trailing dummy byte (per its Javadoc) so
+      // short raw DEFLATE streams such as the 2-byte empty stream `03 00` finish cleanly.
+      inflater.setInput(compressed.copyOf(compressed.size + 1))
       while (!inflater.finished()) {
         val n =
           try {
@@ -246,20 +249,92 @@ object ThreeLiveSceneLinkCodec {
   }
 }
 
-private fun runOnMain(block: () -> Unit) {
+private fun runOnMain(onRejected: () -> Unit, block: () -> Unit) {
   val looper = Looper.getMainLooper()
   if (looper == null || Looper.myLooper() == looper) {
     block()
-  } else {
-    Handler(looper).post(block)
+  } else if (!Handler(looper).post(block)) {
+    onRejected()
   }
 }
 
 private fun completeJson(cb: HostFunctionCallback, value: Map<String, Any?>) {
-  cb.complete(Result.success(HostFunctionReply(resultJson = MiniJson.stringify(value))))
+  try {
+    cb.complete(Result.success(HostFunctionReply(resultJson = MiniJson.stringify(value))))
+  } catch (e: Exception) {
+    cb.complete(Result.failure(e))
+  }
 }
 
-private fun parseMeshesArg(raw: String?): Set<String>? {
+private fun parseRawArgs(call: HostFunctionCall): Map<String, Any?>? {
+  val raw = call.rawArgsJson
+  if (raw.isEmpty()) return null
+  return MiniJson.parseObjectOrNull(raw)
+}
+
+private fun optionalStringArg(call: HostFunctionCall, key: String, fnName: String): String? {
+  val raw = parseRawArgs(call)
+  if (raw != null) {
+    if (!raw.containsKey(key)) return null
+    val v = raw[key] ?: return null
+    return v as? String
+      ?: throw IllegalArgumentException("TypeError: threeLive.$fnName: $key must be a string")
+  }
+  return call.args[key]
+}
+
+private fun requiredStringArg(call: HostFunctionCall, key: String, fnName: String): String {
+  val raw = parseRawArgs(call)
+  if (raw != null) {
+    val v = raw[key]
+    return v as? String
+      ?: throw IllegalArgumentException("TypeError: threeLive.$fnName: $key must be a string")
+  }
+  return call.args[key]
+    ?: throw IllegalArgumentException("TypeError: threeLive.$fnName: $key must be a string")
+}
+
+private fun optionalOptionsJsonArg(call: HostFunctionCall): String {
+  val raw = parseRawArgs(call)
+  if (raw != null) {
+    if (!raw.containsKey("options") || raw["options"] == null) return ""
+    val v = raw["options"]
+    if (v !is Map<*, *>) {
+      throw IllegalArgumentException(
+        "TypeError: threeLive.capturePhoto: options must be an object"
+      )
+    }
+    return MiniJson.stringify(v)
+  }
+  return call.args["options"] ?: ""
+}
+
+private fun optionalMeshesArg(call: HostFunctionCall): Set<String>? {
+  val raw = parseRawArgs(call)
+  if (raw != null) {
+    if (!raw.containsKey("meshes")) return null
+    val v = raw["meshes"] ?: return null
+    val arr =
+      v as? List<*>
+        ?: throw IllegalArgumentException(
+          "TypeError: threeLive.getBounds: meshes must be a string[]"
+        )
+    if (arr.isEmpty()) return null
+    val out = LinkedHashSet<String>(arr.size)
+    for (item in arr) {
+      val s =
+        item as? String
+          ?: throw IllegalArgumentException(
+            "TypeError: threeLive.getBounds: meshes entries must be strings"
+          )
+      out.add(s)
+    }
+    return out
+  }
+  return parseMeshesArg(call.args["meshes"])
+}
+
+fun parseMeshesArg(raw: String?): Set<String>? {
   if (raw == null || raw.isBlank()) return null
   val trimmed = raw.trim()
   if (!trimmed.startsWith("[")) {
@@ -279,17 +354,22 @@ private fun parseMeshesArg(raw: String?): Set<String>? {
   return out
 }
 
-/**
- * Registers `@aether/three-live`'s standard async host functions with [HostFunctionRegistry]
- * (`allowUntrusted = false` for every entry). Idempotent; safe to call multiple times.
- */
-fun registerThreeLiveHostFunctions() {
-  HostFunctionRegistry.registerAsync("threeLive.readCamera", allowUntrusted = false) {
-    call: HostFunctionCall,
-    cb: HostFunctionCallback ->
-    val viewId = call.args["viewId"]
+/** Returns `@aether/three-live`'s standard async host function handlers keyed by function ID. */
+fun createThreeLiveHostFunctions(): Map<String, AsyncHostFunction> = linkedMapOf(
+  "threeLive.readCamera" to AsyncHostFunction { call: HostFunctionCall, cb: HostFunctionCallback ->
+    val viewId =
+      try {
+        optionalStringArg(call, "viewId", "readCamera")
+      } catch (e: Exception) {
+        cb.complete(Result.failure(e))
+        return@AsyncHostFunction
+      }
     val store = call.stateStore
-    runOnMain {
+    runOnMain(
+      onRejected = {
+        cb.complete(Result.failure(IllegalStateException("threeLive: main looper is shutting down")))
+      }
+    ) {
       try {
         val handle = ThreeLiveViewRegistry.resolve(store, viewId)
         completeJson(cb, handle.readCamera())
@@ -297,22 +377,23 @@ fun registerThreeLiveHostFunctions() {
         cb.complete(Result.failure(e))
       }
     }
-  }
-
-  HostFunctionRegistry.registerAsync("threeLive.getBounds", allowUntrusted = false) {
-    call: HostFunctionCall,
-    cb: HostFunctionCallback ->
-    val viewId = call.args["viewId"]
-    val meshesRaw = call.args["meshes"]
+  },
+  "threeLive.getBounds" to AsyncHostFunction { call: HostFunctionCall, cb: HostFunctionCallback ->
+    val viewId: String?
+    val filter: Set<String>?
+    try {
+      viewId = optionalStringArg(call, "viewId", "getBounds")
+      filter = optionalMeshesArg(call)
+    } catch (e: Exception) {
+      cb.complete(Result.failure(e))
+      return@AsyncHostFunction
+    }
     val store = call.stateStore
-    val filter =
-      try {
-        parseMeshesArg(meshesRaw)
-      } catch (e: Exception) {
-        cb.complete(Result.failure(e))
-        return@registerAsync
+    runOnMain(
+      onRejected = {
+        cb.complete(Result.failure(IllegalStateException("threeLive: main looper is shutting down")))
       }
-    runOnMain {
+    ) {
       try {
         val handle = ThreeLiveViewRegistry.resolve(store, viewId)
         completeJson(cb, handle.getBounds(filter))
@@ -320,21 +401,29 @@ fun registerThreeLiveHostFunctions() {
         cb.complete(Result.failure(e))
       }
     }
-  }
-
-  HostFunctionRegistry.registerAsync("threeLive.capturePhoto", allowUntrusted = false) {
-    call: HostFunctionCall,
-    cb: HostFunctionCallback ->
-    val viewId = call.args["viewId"]
-    val optionsJson = call.args["options"] ?: ""
+  },
+  "threeLive.capturePhoto" to AsyncHostFunction { call: HostFunctionCall, cb: HostFunctionCallback ->
+    val viewId: String?
+    val optionsJson: String
+    try {
+      viewId = optionalStringArg(call, "viewId", "capturePhoto")
+      optionsJson = optionalOptionsJsonArg(call)
+    } catch (e: Exception) {
+      cb.complete(Result.failure(e))
+      return@AsyncHostFunction
+    }
     val store = call.stateStore
     if (store == null) {
       cb.complete(
         Result.failure(IllegalStateException("threeLive: no active StateStore for host call"))
       )
-      return@registerAsync
+      return@AsyncHostFunction
     }
-    runOnMain {
+    runOnMain(
+      onRejected = {
+        cb.complete(Result.failure(IllegalStateException("threeLive: main looper is shutting down")))
+      }
+    ) {
       try {
         val handle = ThreeLiveViewRegistry.resolve(store, viewId)
         handle.capturePhoto(optionsJson, store) { result ->
@@ -347,14 +436,21 @@ fun registerThreeLiveHostFunctions() {
         cb.complete(Result.failure(e))
       }
     }
-  }
-
-  HostFunctionRegistry.registerAsync("threeLive.activateAR", allowUntrusted = false) {
-    call: HostFunctionCall,
-    cb: HostFunctionCallback ->
-    val viewId = call.args["viewId"]
+  },
+  "threeLive.activateAR" to AsyncHostFunction { call: HostFunctionCall, cb: HostFunctionCallback ->
+    val viewId =
+      try {
+        optionalStringArg(call, "viewId", "activateAR")
+      } catch (e: Exception) {
+        cb.complete(Result.failure(e))
+        return@AsyncHostFunction
+      }
     val store = call.stateStore
-    runOnMain {
+    runOnMain(
+      onRejected = {
+        cb.complete(Result.failure(IllegalStateException("threeLive: main looper is shutting down")))
+      }
+    ) {
       try {
         val handle = ThreeLiveViewRegistry.resolve(store, viewId)
         completeJson(cb, handle.activateAR())
@@ -362,29 +458,37 @@ fun registerThreeLiveHostFunctions() {
         cb.complete(Result.failure(e))
       }
     }
-  }
-
-  HostFunctionRegistry.registerAsync("threeLive.exportModel", allowUntrusted = false) {
-    call: HostFunctionCall,
-    cb: HostFunctionCallback ->
-    val format = call.args["format"]
+  },
+  "threeLive.exportModel" to AsyncHostFunction { call: HostFunctionCall, cb: HostFunctionCallback ->
+    val format: String?
+    val viewId: String?
+    try {
+      format = optionalStringArg(call, "format", "exportModel")
+      viewId = optionalStringArg(call, "viewId", "exportModel")
+    } catch (e: Exception) {
+      cb.complete(Result.failure(e))
+      return@AsyncHostFunction
+    }
     if (format != "glb" && format != "usdz") {
       cb.complete(
         Result.failure(
           IllegalArgumentException("threeLive.exportModel: format must be 'glb' or 'usdz'")
         )
       )
-      return@registerAsync
+      return@AsyncHostFunction
     }
-    val viewId = call.args["viewId"]
     val store = call.stateStore
     if (store == null) {
       cb.complete(
         Result.failure(IllegalStateException("threeLive: no active StateStore for host call"))
       )
-      return@registerAsync
+      return@AsyncHostFunction
     }
-    runOnMain {
+    runOnMain(
+      onRejected = {
+        cb.complete(Result.failure(IllegalStateException("threeLive: main looper is shutting down")))
+      }
+    ) {
       val snapshot: Pair<ByteArray, Context?> =
         try {
           val handle = ThreeLiveViewRegistry.resolve(store, viewId)
@@ -435,31 +539,34 @@ fun registerThreeLiveHostFunctions() {
         }
       }
     }
-  }
-
-  HostFunctionRegistry.registerAsync("threeLive.encodeSceneLink", allowUntrusted = false) {
-    call: HostFunctionCall,
-    cb: HostFunctionCallback ->
+  },
+  "threeLive.encodeSceneLink" to AsyncHostFunction { call: HostFunctionCall, cb: HostFunctionCallback ->
     try {
-      val code =
-        call.args["code"]
-          ?: throw IllegalArgumentException("threeLive.encodeSceneLink: code must be a string")
+      val code = requiredStringArg(call, "code", "encodeSceneLink")
       completeJson(cb, ThreeLiveSceneLinkCodec.encode(code))
     } catch (e: Exception) {
       cb.complete(Result.failure(e))
     }
-  }
-
-  HostFunctionRegistry.registerAsync("threeLive.decodeSceneLink", allowUntrusted = false) {
-    call: HostFunctionCall,
-    cb: HostFunctionCallback ->
+  },
+  "threeLive.decodeSceneLink" to AsyncHostFunction { call: HostFunctionCall, cb: HostFunctionCallback ->
     try {
-      val payload =
-        call.args["payload"]
-          ?: throw IllegalArgumentException("threeLive.decodeSceneLink: payload must be a string")
+      val payload = requiredStringArg(call, "payload", "decodeSceneLink")
       completeJson(cb, ThreeLiveSceneLinkCodec.decode(payload))
     } catch (e: Exception) {
       cb.complete(Result.failure(e))
+    }
+  },
+)
+
+/**
+ * Registers `@aether/three-live`'s standard async host functions with [HostFunctionRegistry]
+ * (`allowUntrusted = false` for every entry). Idempotent and preserves any handler already
+ * registered by the host app (e.g. across activity recreation).
+ */
+fun registerThreeLiveHostFunctions() {
+  for ((id, handler) in createThreeLiveHostFunctions()) {
+    if (!HostFunctionRegistry.isRegistered(id)) {
+      HostFunctionRegistry.registerAsync(id, allowUntrusted = false, handler = handler)
     }
   }
 }

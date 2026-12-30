@@ -26,8 +26,9 @@ struct AetherApp: App {
   #endif
 
   init() {
-    // The app's own host functions (`src/host_functions/ios.swift`), once per process and before
-    // any layout can call one.
+    // Register native view packages (and their host functions) before the app's own
+    // `src/host_functions/ios.swift` so app-authored handlers win on override.
+    HostModel.registerNativeViewsIfNeeded()
     AppHostFunctions.registerAll()
   }
 

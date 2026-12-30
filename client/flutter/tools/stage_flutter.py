@@ -24,6 +24,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import posixpath
 import re
 import shutil
 import stat
@@ -159,15 +160,55 @@ def _resolve_dart_entry_and_symbol(
   )
   raw_reg = (raw_reg or "").strip()
   pkg_dir = package_dir_name(pkg)
+  if "\\" in raw_reg:
+    raise ValueError(
+        f"{pkg.name}: invalid Flutter registration symbol {raw_reg!r} (contains backslash)"
+    )
   if ":" in raw_reg and not raw_reg.startswith("package:"):
     rel_file, fn_name = raw_reg.rsplit(":", 1)
-    rel_clean = rel_file.strip().lstrip("./").replace(os.sep, "/")
-    if rel_clean.startswith("flutter/"):
-      rel_clean = rel_clean[len("flutter/") :]
-    return f"{pkg_dir}/{rel_clean}", fn_name.strip()
+    rel_clean = rel_file.strip()
+    if (
+        not rel_clean
+        or rel_clean.startswith("/")
+        or "//" in rel_clean
+        or ".." in rel_clean.split("/")
+    ):
+      raise ValueError(
+          f"{pkg.name}: Flutter registration path {raw_reg!r} escapes package root"
+      )
+    while rel_clean.startswith("./"):
+      rel_clean = rel_clean[2:]
+    norm = posixpath.normpath(rel_clean)
+    if norm in ("", ".", "..") or norm.startswith(("../", "/")):
+      raise ValueError(
+          f"{pkg.name}: Flutter registration path {raw_reg!r} escapes package root"
+      )
+    if norm.startswith("flutter/"):
+      norm = norm[len("flutter/") :]
+      if not norm or norm.startswith("/"):
+        raise ValueError(
+            f"{pkg.name}: Flutter registration path {raw_reg!r} is invalid"
+        )
+    full = posixpath.normpath(f"{pkg_dir}/{norm}")
+    if not full.startswith(f"{pkg_dir}/"):
+      raise ValueError(
+          f"{pkg.name}: Flutter registration path {raw_reg!r} escapes package root"
+      )
+    return full, fn_name.strip()
   if raw_reg.startswith("package:") and ":" in raw_reg[len("package:") :]:
     idx = raw_reg.rfind(":")
-    return raw_reg[:idx].strip(), raw_reg[idx + 1 :].strip()
+    uri = raw_reg[:idx].strip()
+    pkg_path = uri[len("package:") :]
+    parts = pkg_path.split("/")
+    if (
+        len(parts) < 2
+        or pkg_path.startswith("/")
+        or any(seg in ("", ".", "..") for seg in parts)
+    ):
+      raise ValueError(
+          f"{pkg.name}: invalid Flutter package URI in {raw_reg!r}"
+      )
+    return uri, raw_reg[idx + 1 :].strip()
 
   fn_name = raw_reg
   sources = pkg.sources("flutter")
@@ -212,6 +253,12 @@ def dart_registry(
     raw_hf = (pkg.register_host_functions_symbol("flutter") or "").strip()
     if raw_hf:
       hf_uri, hf_fn = _resolve_dart_entry_and_symbol(pkg, raw_hf)
+      if (hf_uri, hf_fn) == (import_uri, fn_name):
+        raise ValueError(
+            f"{pkg.name}: flutter.register_host_functions ({raw_hf!r}) must"
+            " differ from flutter.register because their Dart parameter types"
+            " differ (RuntimeController vs NativeViewRegistry)"
+        )
       hf_alias = alias_for(hf_uri)
       hf_calls.append(
           f"  {hf_alias}.{hf_fn}(controller); // {pkg.name}@{pkg.version}"

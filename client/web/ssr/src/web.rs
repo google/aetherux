@@ -157,6 +157,13 @@ pub struct WebHeadConfig {
     /// renders this head, so untrusted route code never runs beside it.
     #[serde(skip)]
     pub host_functions_script: Option<String>,
+    /// URLs of staged native-view package `web.host_functions` scripts
+    /// (`/native_views/<Component>/<rel>.js`) from `dist/native_views/native_views.json`.
+    /// Loaded on full pages as deferred classic scripts after the runtime and
+    /// before `host_functions_script` so app overrides win and routes that do
+    /// not mount the view element still receive its package host functions.
+    #[serde(skip)]
+    pub package_host_functions_scripts: Vec<String>,
     /// The app's credential policy as JSON (`{"mode":"bearer","origins":[..]}`,
     /// `aether_common::auth`), which full pages carry as the `__AE_AUTH__` JSON
     /// tag for the runtime's credential attachment. `None` (no `auth`
@@ -229,6 +236,7 @@ impl Default for WebHeadConfig {
             markdown_alternate: false,
             plugins: std::collections::BTreeMap::new(),
             host_functions_script: None,
+            package_host_functions_scripts: Vec::new(),
             auth_policy_json: None,
             media_policy_json: None,
             notifications_policy_json: None,

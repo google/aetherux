@@ -1352,6 +1352,54 @@ fn build_aether_html_chunks_from_artifacts_impl(
     // The app's host functions (host_functions.md): a module script after
     // the runtime, so it registers into the runtime's registry before boot.
     // Full pages only; the URL is the bundler's, never route content.
+    // Native-view package `web.host_functions` scripts: deferred classic scripts
+    // loaded after the runtime and before the app's own `host_functions_script`
+    // so app overrides win, `document.currentScript` stays populated, and routes
+    // without the view element still register the package's host functions.
+    // Deduplicated against earlier tags, companion `script_urls`,
+    // `host_functions_script`, and script `src` already rendered in `chunk1`
+    // (such as a package's `web.html` template referencing the same script).
+    let mut package_host_functions_tags = String::new();
+    if is_standalone_page && !effective_head_cfg.package_host_functions_scripts.is_empty() {
+        let mut seen = std::collections::HashSet::new();
+        if let Some(app_hf) = effective_head_cfg.host_functions_script.as_deref() {
+            if !app_hf.is_empty() {
+                seen.insert(app_hf.to_string());
+                seen.insert(crate::url_base::asset_url(app_hf).into_owned());
+            }
+        }
+        if artifacts.is_trusted {
+            if let Some(ref urls) = artifacts.script_urls {
+                for u in urls {
+                    seen.insert(u.clone());
+                    seen.insert(crate::url_base::asset_url(u).into_owned());
+                }
+            }
+        }
+        for url in &effective_head_cfg.package_host_functions_scripts {
+            if url.is_empty() || !url.starts_with("/native_views/") {
+                continue;
+            }
+            let resolved = crate::url_base::asset_url(url).into_owned();
+            if seen.contains(url) || seen.contains(&resolved) {
+                continue;
+            }
+            let escaped = html_escape_cow(&resolved);
+            let escaped_raw = html_escape_cow(url);
+            let attr_resolved = format!("src=\"{escaped}\"");
+            let attr_raw = format!("src=\"{escaped_raw}\"");
+            if chunk1.contains(&attr_resolved) || chunk1.contains(&attr_raw) {
+                seen.insert(url.clone());
+                seen.insert(resolved);
+                continue;
+            }
+            package_host_functions_tags.push_str("<script src=\"");
+            package_host_functions_tags.push_str(&escaped);
+            package_host_functions_tags.push_str("\" defer></script>\n");
+            seen.insert(url.clone());
+            seen.insert(resolved);
+        }
+    }
     let host_functions_tag = match effective_head_cfg.host_functions_script.as_deref() {
         Some(url) if is_standalone_page && !url.is_empty() => {
             format!(
@@ -1408,7 +1456,7 @@ fn build_aether_html_chunks_from_artifacts_impl(
     };
     let chunk2_engine = format!(
         r#"<script id="{id_state}" type="application/json">{state_json}</script>
-{system_tag}{companion_scripts}{auth_tag}{media_tag}{notifications_tag}{bundle_url_tag}{offline_config_tag}{aether_manifest_tag}{runtime_tag}{host_functions_tag}{route_code_tags}{offline_tag}{resources_tag}
+{system_tag}{companion_scripts}{auth_tag}{media_tag}{notifications_tag}{bundle_url_tag}{offline_config_tag}{aether_manifest_tag}{runtime_tag}{package_host_functions_tags}{host_functions_tag}{route_code_tags}{offline_tag}{resources_tag}
 {boot_tag}"#,
         id_state = ID_STATE,
         system_tag = system_tag,
@@ -1420,6 +1468,7 @@ fn build_aether_html_chunks_from_artifacts_impl(
         offline_config_tag = offline_config_tag,
         aether_manifest_tag = artifacts.lfh_manifest_tag,
         runtime_tag = runtime_tag,
+        package_host_functions_tags = package_host_functions_tags,
         host_functions_tag = host_functions_tag,
         route_code_tags = route_code_tags,
         offline_tag = artifacts.offline_tag,

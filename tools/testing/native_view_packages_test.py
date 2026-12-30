@@ -1893,6 +1893,74 @@ class FirstPartyPackagesTest(unittest.TestCase):
         },
     )
     self.assertIn("valid symbol", "\n".join(nvp.validate_manifest(bad_sym)))
+    for malformed in ("foo..bar", "foo.", ".foo", "1bad"):
+      self.assertIn(
+          "valid symbol",
+          "\n".join(
+              nvp.validate_manifest(
+                  dict(
+                      base,
+                      android={
+                          "sources": ["a.kt"],
+                          "register": "r",
+                          "register_host_functions": malformed,
+                      },
+                  )
+              )
+          ),
+          malformed,
+      )
+
+    # Case-insensitive AETHER.foo and AETHER namespace are rejected.
+    self.assertTrue(
+        nvp.validate_manifest(dict(base, host_functions={"AETHER.foo": {}}))
+    )
+    self.assertTrue(
+        nvp.validate_manifest(
+            dict(base, host_functions_namespace="AETHER", host_functions={})
+        )
+    )
+
+    # web.host_functions rejects traversal, absolute paths, and backslashes.
+    for bad_whf in ("../evil.js", "/etc/passwd", "\\evil.js", "web\\host.js"):
+      self.assertIn(
+          "web.host_functions",
+          "\n".join(
+              nvp.validate_manifest(
+                  dict(
+                      base,
+                      web={"entry": "web/web.html", "host_functions": bad_whf},
+                  )
+              )
+          ),
+          bad_whf,
+      )
+
+    # Flutter register_host_functions rejects path traversal and malformed package URIs.
+    for bad_dart in (
+        "a/../../evil.dart:fn",
+        "../evil.dart:fn",
+        "/abs/evil.dart:fn",
+        "a\\evil.dart:fn",
+        "package:foo/../bar.dart:fn",
+        "package:foo:fn",
+    ):
+      self.assertIn(
+          "flutter.register_host_functions",
+          "\n".join(
+              nvp.validate_manifest(
+                  dict(
+                      base,
+                      flutter={
+                          "sources": ["flutter/v.dart"],
+                          "register": "registerV",
+                          "register_host_functions": bad_dart,
+                      },
+                  )
+              )
+          ),
+          bad_dart,
+      )
 
     pkg_a = nvp.Package(
         name="@acme/alpha",

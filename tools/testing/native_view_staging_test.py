@@ -2051,6 +2051,31 @@ class NativeViewStagingTest(unittest.TestCase):
     with open(os.path.join(dist_nv, "native_views.json")) as f:
       stamp = json.load(f)
     self.assertFalse(stamp["host_functions"]["demoView.ping"]["allowUntrusted"])
+    self.assertEqual(
+        stamp["host_functions_scripts"],
+        ["/native_views/DemoView/web/demo_host.js"],
+    )
+
+    # Symlink escape in web.host_functions is rejected during load_package.
+    outside = os.path.join(self.tmp, "escape_host.js")
+    _write(outside, "// outside\n")
+    link_pkg = os.path.join(self.tmp, "escape_pkg")
+    _write(
+        os.path.join(link_pkg, "aether_native_view.json"),
+        json.dumps({
+            "name": "@acme/escape",
+            "version": "1.0.0",
+            "contract": "^3",
+            "component": "Escape",
+            "web": {"entry": "web/web.html", "host_functions": "web/host.js"},
+        }),
+    )
+    _write(os.path.join(link_pkg, "web", "web.html"), "<div></div>")
+    os.symlink(outside, os.path.join(link_pkg, "web", "host.js"))
+    with self.assertRaisesRegex(
+        native_view_packages.PackageError, "escapes package root"
+    ):
+      native_view_packages.load_package(link_pkg, {"path": "./escape_pkg"})
 
 
 if __name__ == "__main__":

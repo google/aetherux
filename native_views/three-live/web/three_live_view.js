@@ -1991,8 +1991,8 @@ async function runPhotoCapture(node, revStr, rawOptions) {
     const aether = typeof window !== 'undefined' ? window.Aether : null;
     const canRegisterBlob = Boolean(
         aether && aether.blobs && !(aether.mcpApp && aether.mcpApp.isActive) &&
-        (typeof aether.isCurrentRouteTrusted !== 'function' ||
-         aether.isCurrentRouteTrusted()));
+        typeof aether.isCurrentRouteTrusted === 'function' &&
+        aether.isCurrentRouteTrusted());
     const res = await capturePhotoInternal(node, rawOptions, {
       registerBlob: canRegisterBlob,
       requireBlobs: false,
@@ -2561,8 +2561,8 @@ function assertTrustedWebHostCall() {
     throw makeSecurityError(
         'threeLive host functions are blocked inside MCP App guests');
   }
-  if (a && typeof a.isCurrentRouteTrusted === 'function' &&
-      !a.isCurrentRouteTrusted()) {
+  if (!(a && typeof a.isCurrentRouteTrusted === 'function' &&
+        a.isCurrentRouteTrusted())) {
     throw makeSecurityError(
         'threeLive host functions are not callable from an untrusted route');
   }
@@ -2598,12 +2598,13 @@ async function runDeflateStream(transform, inputBytes, maxOutBytes, label) {
   const writer = transform.writable.getWriter();
   const reader = transform.readable.getReader();
   let aborted = false;
+  let writeErr = null;
   const writePromise = (async () => {
     try {
       await writer.write(inputBytes);
       await writer.close();
     } catch (err) {
-      if (!aborted) throw err;
+      if (!aborted) writeErr = err;
     }
   })();
   const chunks = [];
@@ -2639,6 +2640,7 @@ async function runDeflateStream(transform, inputBytes, maxOutBytes, label) {
     throw err;
   }
   await writePromise;
+  if (writeErr !== null) throw writeErr;
   const out = new Uint8Array(total);
   let off = 0;
   for (const c of chunks) {
@@ -2766,7 +2768,8 @@ const THREE_LIVE_HOST_FUNCTIONS = {
         null;
     if (o && Number.isFinite(o.theta) && Number.isFinite(o.phi) &&
         Number.isFinite(o.radius)) {
-      orbit = fmtOrbitNum((o.theta * 180) / Math.PI) + 'deg ' +
+      const thetaDeg = ((((o.theta * 180) / Math.PI) % 360) + 360) % 360;
+      orbit = fmtOrbitNum(thetaDeg) + 'deg ' +
           fmtOrbitNum((o.phi * 180) / Math.PI) + 'deg ' +
           fmtOrbitNum(o.radius) + 'm';
     }
@@ -2903,7 +2906,7 @@ const THREE_LIVE_HOST_FUNCTIONS = {
       blob = await node.exportUSDZ();
     } else if (typeof node.prepareUSDZ === 'function') {
       const url = await node.prepareUSDZ();
-      if (!url || typeof url !== 'string') {
+      if (!url || typeof url !== 'string' || !url.startsWith('blob:')) {
         throw new Error('No loaded scene to export as usdz');
       }
       try {
@@ -2971,7 +2974,9 @@ const THREE_LIVE_HOST_FUNCTIONS = {
       throw new TypeError(
           'threeLive.decodeSceneLink: payload must be a string');
     }
-    if (raw.length > MAX_SCENE_LINK_DECODE_BYTES) {
+    if (raw.length > MAX_SCENE_LINK_DECODE_BYTES ||
+        new TextEncoder().encode(raw).byteLength >
+            MAX_SCENE_LINK_DECODE_BYTES) {
       throw new Error(
           'Scene link payload exceeds maximum size of ' +
           MAX_SCENE_LINK_DECODE_BYTES + ' bytes');
@@ -3000,6 +3005,8 @@ const THREE_LIVE_HOST_FUNCTIONS = {
   },
 };
 
+const registeredHostRegistries = new WeakSet();
+
 function registerThreeLiveHostFunctions() {
   if (typeof window === 'undefined') return;
   const h =
@@ -3007,9 +3014,13 @@ function registerThreeLiveHostFunctions() {
        window.AetherPlugins.actions.host) ||
       (window.Aether && window.Aether.host);
   if (!h || typeof h.register !== 'function') return;
+  const hasCheck = typeof h.isRegistered === 'function';
+  if (!hasCheck && registeredHostRegistries.has(h)) return;
   for (const [id, fn] of Object.entries(THREE_LIVE_HOST_FUNCTIONS)) {
+    if (hasCheck && h.isRegistered(id)) continue;
     h.register(id, fn, {allowUntrusted: false});
   }
+  if (!hasCheck) registeredHostRegistries.add(h);
 }
 
 installAttributeHandlers();

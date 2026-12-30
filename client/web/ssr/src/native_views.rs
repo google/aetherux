@@ -1145,6 +1145,66 @@ pub fn try_render_native_view(node_type: &str, attrs: &HashMap<String, String>) 
     None
 }
 
+/// Reads validated `web.host_functions` script URLs staged into
+/// `<dist_dir>/native_views/native_views.json` (`host_functions_scripts`).
+///
+/// Only root-absolute `/native_views/...` paths resolving to a regular file
+/// inside `<dist_dir>/native_views` (after canonicalization) are returned; any
+/// traversal, foreign URL, missing file, or symlink escape is skipped.
+pub fn native_view_host_function_scripts(dist_dir: &std::path::Path) -> Vec<String> {
+    let nv_dir = dist_dir.join("native_views");
+    let stamp_path = nv_dir.join("native_views.json");
+    let Ok(stamp_str) = std::fs::read_to_string(&stamp_path) else {
+        return Vec::new();
+    };
+    let Ok(stamp) = serde_json::from_str::<serde_json::Value>(&stamp_str) else {
+        return Vec::new();
+    };
+    let Some(arr) = stamp.get("host_functions_scripts").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let Ok(real_nv_dir) = std::fs::canonicalize(&nv_dir) else {
+        return Vec::new();
+    };
+    let mut allowed_roots = vec![real_nv_dir];
+    if std::fs::symlink_metadata(&stamp_path).is_ok_and(|m| m.file_type().is_symlink()) {
+        if let Ok(real_stamp) = std::fs::canonicalize(&stamp_path) {
+            if let Some(parent) = real_stamp.parent() {
+                allowed_roots.push(parent.to_path_buf());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in arr {
+        let Some(url) = item.as_str() else { continue };
+        let Some(rel) = url.strip_prefix("/native_views/") else { continue };
+        if rel.is_empty()
+            || rel.starts_with('/')
+            || rel.contains('\\')
+            || rel.contains('?')
+            || rel.contains('#')
+            || rel.contains("//")
+            || rel.chars().any(|c| c.is_control())
+            || rel.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
+        {
+            continue;
+        }
+        let candidate = nv_dir.join(rel);
+        let Ok(real_candidate) = std::fs::canonicalize(&candidate) else { continue };
+        let confined = allowed_roots
+            .iter()
+            .any(|root| real_candidate.starts_with(root) && real_candidate != *root);
+        if !confined || !real_candidate.is_file() {
+            continue;
+        }
+        if seen.insert(url.to_string()) {
+            out.push(url.to_string());
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1180,5 +1240,42 @@ mod tests {
         );
         assert_eq!(template_markup("<div><!-- kept --></div>"), "<div><!-- kept --></div>");
         assert_eq!(template_markup("<!-- unterminated"), "<!-- unterminated");
+    }
+
+    #[test]
+    fn native_view_host_function_scripts_validates_and_confines_paths() {
+        let base = std::env::temp_dir().join(format!(
+            "aether_ssr_nv_hf_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let nv = base.join("dist/native_views");
+        std::fs::create_dir_all(nv.join("Demo/web")).unwrap();
+        std::fs::write(nv.join("Demo/web/host.js"), "// ok").unwrap();
+        let outside = base.join("outside.js");
+        std::fs::write(&outside, "// evil").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, nv.join("Demo/web/escape.js")).unwrap();
+        let stamp = serde_json::json!({
+            "host_functions_scripts": [
+                "/native_views/Demo/web/host.js",
+                "/native_views/Demo/web/host.js",
+                "/native_views/Demo/web/missing.js",
+                "/native_views/Demo/web/escape.js",
+                "/native_views/../outside.js",
+                "/native_views//Demo/web/host.js",
+                "/native_views/Demo\\web\\host.js",
+                "/native_views/Demo/web/host.js?x=1",
+                "https://evil.example/x.js",
+                "/_aether/scripts/other.js"
+            ]
+        });
+        std::fs::write(nv.join("native_views.json"), stamp.to_string()).unwrap();
+        let found = native_view_host_function_scripts(&base.join("dist"));
+        assert_eq!(found, vec!["/native_views/Demo/web/host.js".to_string()]);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

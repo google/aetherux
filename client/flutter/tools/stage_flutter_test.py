@@ -569,6 +569,58 @@ class StageFlutterTest(unittest.TestCase):
         empty,
     )
 
+    # Reject path traversal in relative and package: Dart registration symbols.
+    for bad_sym in (
+        "a/../../evil.dart:fn",
+        "../evil.dart:fn",
+        "/abs/evil.dart:fn",
+        "a\\b.dart:fn",
+        "package:foo/../bar.dart:fn",
+        "package:onlypkg:fn",
+    ):
+      bad_pkg = nvp.Package(
+          name="@aether/bad",
+          version="1.0.0",
+          component="Bad",
+          root=pkg_dir,
+          manifest={
+              "name": "@aether/bad",
+              "version": "1.0.0",
+              "contract": "^3",
+              "component": "Bad",
+              "flutter": {
+                  "sources": ["flutter/gauge.dart"],
+                  "register": "registerGauge",
+                  "register_host_functions": bad_sym,
+              },
+          },
+          source={"path": "./bad"},
+      )
+      with self.assertRaises(ValueError, msg=bad_sym):
+        stage_flutter.dart_registry([bad_pkg])
+
+    # Reject register_host_functions == register (incompatible Dart parameter types).
+    same_pkg = nvp.Package(
+        name="@aether/same",
+        version="1.0.0",
+        component="Same",
+        root=pkg_dir,
+        manifest={
+            "name": "@aether/same",
+            "version": "1.0.0",
+            "contract": "^3",
+            "component": "Same",
+            "flutter": {
+                "sources": ["flutter/gauge.dart"],
+                "register": "registerGauge",
+                "register_host_functions": "registerGauge",
+            },
+        },
+        source={"path": "./same"},
+    )
+    with self.assertRaisesRegex(ValueError, "must differ"):
+      stage_flutter.dart_registry([same_pkg])
+
 
 if __name__ == "__main__":
   unittest.main()

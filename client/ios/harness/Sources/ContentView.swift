@@ -910,11 +910,21 @@ final class HostModel: ObservableObject {
 
   /// Boots the session once: registers native views, configures `RuntimeEnv`, initialises
   /// the layout cache, renders the bundled layout (or fetches one) and opens the live stream.
+  private static var nativeViewsRegistered = false
+
+  /// Registers native view packages once per process. Called from `AetherApp.init()` before
+  /// `AppHostFunctions.registerAll()` and from `start()` when `HostModel` is hosted in tests.
+  static func registerNativeViewsIfNeeded() {
+    guard !nativeViewsRegistered else { return }
+    nativeViewsRegistered = true
+    NativeViewsRegistry.registerAll()
+  }
+
   func start() {
     guard !didStart else { return }
     didStart = true
 
-    NativeViewsRegistry.registerAll()
+    Self.registerNativeViewsIfNeeded()
     // Host-owned presentation seam: without this, `aether.device.showFilePicker()` rejects with
     // "No file picker is available" (see DeviceHardware.filePickerAdapter).
     #if canImport(UIKit)

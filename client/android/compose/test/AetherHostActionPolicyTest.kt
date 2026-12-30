@@ -1709,6 +1709,50 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       }
       assertThat(stateStore.getState("guest_err")).isEqualTo("SecurityError")
 
+      // `rawArgsJson` preserves JSON types (null vs "null", numbers vs strings) for Aether.host.
+      var capturedRaw = ""
+      registry.registerAsync("test.raw", allowUntrusted = false) { call, cb ->
+        capturedRaw = call.rawArgsJson
+        cb.complete(Result.success(com.google.aetherux.render.HostFunctionReply(resultJson = "true")))
+      }
+      val rawVp = trustedViewportState().apply { isTrusted = true }
+      val rawResp =
+        engine.evaluateScript(
+          "Aether.host('test.raw', { n: null, i: 123, s: 'ok' });",
+          "global",
+          true,
+          listOf(),
+        )
+      withAwaitedScope { scope ->
+        dispatchNativePluginCall(
+          call = rawResp.pluginCallsList[0],
+          engine = engine,
+          viewportState = rawVp,
+          scope = scope,
+          stateStore = stateStore,
+        )
+      }
+      assertThat(capturedRaw).contains("\"n\":null")
+      assertThat(capturedRaw).contains("\"i\":123")
+      assertThat(capturedRaw).contains("\"s\":\"ok\"")
+      val rawGuestResp =
+        engine.evaluateScript(
+          "Aether.host('test.raw', { s: 'x' }).catch(function(e) { Aether.write('raw_guest_err', e.name); });",
+          "global",
+          true,
+          listOf(),
+        )
+      withAwaitedScope { scope ->
+        dispatchNativePluginCall(
+          call = rawGuestResp.pluginCallsList[0],
+          engine = engine,
+          viewportState = guestVp,
+          scope = scope,
+          stateStore = guestStore,
+        )
+      }
+      assertThat(stateStore.getState("raw_guest_err")).isEqualTo("SecurityError")
+
       // Untrusted route: allowUntrusted=false rejects; allowUntrusted=true succeeds; aether.* rejects.
       val uResp =
         untrustedEngine.evaluateScript(

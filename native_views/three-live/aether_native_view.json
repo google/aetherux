@@ -38,8 +38,8 @@
     "exposureSpeed": {"type": "number", "reactive": true, "doc": "Adaptive exposure eye-adaptation speed when exposure is \"auto\" (default 1.5)."},
     "environmentImage": {"type": "string", "format": "url"},
     "skyboxImage": {"type": "string", "format": "url"},
-    "shadowIntensity": {"type": "number", "default": 0, "reactive": true},
-    "shadowSoftness": {"type": "number", "default": 0.5, "reactive": true},
+    "shadowIntensity": {"type": "number", "default": 0, "reactive": true, "doc": "Directional shadow darkness (0-1). Under pinned three-live v2.0.1, reactive on Web only; native reactive updates await three-live v2.1+."},
+    "shadowSoftness": {"type": "number", "default": 0.5, "reactive": true, "doc": "Directional shadow softness (0-1). Under pinned three-live v2.0.1, reactive on Web only; native reactive updates await three-live v2.1+."},
     "screenSpaceContactShadows": {"type": "enum", "values": ["off", "on", "auto"], "default": "off", "reactive": true, "doc": "Short-range screen-space directional contact shadows (off, on, or auto). Requires three-live v2.1+; accepted as a no-op on the pinned v2.0.1 engine."},
     "screenSpaceContactShadowDistance": {"type": "number", "reactive": true, "doc": "Maximum world-space raymarch distance in meters for screen-space contact shadows (0.05-2.0, default 0.3). Requires three-live v2.1+."},
     "screenSpaceContactShadowIntensity": {"type": "number", "reactive": true, "doc": "Darkening strength for screen-space contact shadows (0.0-1.0, default 0.55). Requires three-live v2.1+."},
@@ -247,7 +247,7 @@
       }
     },
     "threeLive.capturePhoto": {
-      "description": "Captures a HUD-free viewport photo snapshot and stores it in the session blob registry.",
+      "description": "Captures a HUD-free viewport photo snapshot and stores it in the session blob registry. options.mimeType currently applies on Web; Android and iOS encode PNG (image/png).",
       "allowUntrusted": false,
       "platforms": ["web", "android", "ios"],
       "params": {

@@ -249,6 +249,9 @@ public struct NativeViewScope: @unchecked Sendable {
   /// The `StateStore` owning the surface rendering this native view.
   public var stateStore: StateStore { context.stateStore }
 
+  /// Whether the owning surface is a sandboxed MCP App guest.
+  public var isMcpGuest: Bool { McpAppGuestRegistry.shared.isGuest(context.stateStore) }
+
   /// Viewport pointer for `UpbNode` accessors.
   public var vp: Int64 { context.vp }
 

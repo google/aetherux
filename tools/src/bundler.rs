@@ -515,6 +515,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all(&aether_styles_dir)?;
     fs::create_dir_all(&aether_scripts_dir)?;
     app_config.web_head.host_functions_script = write_web_host_functions(&src_root_dir, dist_path)?;
+    app_config.web_head.package_host_functions_scripts =
+        aether_web_ssr::native_views::native_view_host_function_scripts(dist_path);
     write_web_custom_plugins(
         &src_root_dir,
         dist_path,

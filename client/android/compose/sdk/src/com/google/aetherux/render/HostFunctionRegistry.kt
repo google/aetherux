@@ -41,6 +41,12 @@ class HostFunctionCall(
    * called.
    */
   val stateStore: StateStore? = null,
+  /**
+   * Original JSON object payload passed to script `Aether.host(id, args)`, or empty when invoked
+   * declaratively without JSON arguments. Lets handlers distinguish `null` from `"null"` and
+   * non-string values from stringified entries in [args].
+   */
+  val rawArgsJson: String = "",
 )
 
 /**

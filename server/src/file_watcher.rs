@@ -892,6 +892,9 @@ pub fn spawn_file_watcher(
                             }
                             if p_str.contains("native_views") {
                                 crate::jit::native_views::reload_native_views_cache();
+                                if p_str.ends_with("native_views.json") {
+                                    crate::jit::web::reload_web_head_config_cache();
+                                }
                             }
                             if p_str.ends_with(".mock.json") {
                                 crate::dynamic_state::preload_mock_data(

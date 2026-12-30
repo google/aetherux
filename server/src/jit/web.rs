@@ -250,8 +250,10 @@ pub fn get_resolved_web_head_config_arc(
     let src_rel = if app_cfg.src.is_empty() { "src" } else { app_cfg.src.trim_start_matches("./") };
     web_head_cfg.icon_assets =
         Some(aether_web_ssr::web::IconAssets::detect(&app_cfg.base_dir.join(src_rel)));
-    web_head_cfg.host_functions_script =
-        find_host_functions_script(&crate::config::server_paths().dist_dir);
+    let dist_dir = &crate::config::server_paths().dist_dir;
+    web_head_cfg.host_functions_script = find_host_functions_script(dist_dir);
+    web_head_cfg.package_host_functions_scripts =
+        aether_web_ssr::native_views::native_view_host_function_scripts(dist_dir);
     web_head_cfg.auth_policy_json = app_cfg.auth_policy_json();
     web_head_cfg.media_policy_json = app_cfg.media_policy_json();
     web_head_cfg.notifications_policy_json = expected_notifications_json;

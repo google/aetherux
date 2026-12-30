@@ -27,6 +27,7 @@ import glob
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -101,10 +102,45 @@ _CAPABILITY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _HOST_FN_NS_RE = re.compile(r"^[a-z][A-Za-z0-9_]*$")
 _HOST_FN_ID_RE = re.compile(r"^[a-z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_.]*$")
 _HOST_FN_PARAM_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
-_HOST_FN_SYMBOL_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
+_HOST_FN_SYMBOL_RE = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$"
+)
+_DART_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _DART_HOST_FN_SYMBOL_RE = re.compile(
     r"^(?:(?:package:)?[A-Za-z0-9_./-]+:)?[A-Za-z_][A-Za-z0-9_]*$"
 )
+
+
+def _is_valid_dart_host_fn_symbol(rhf: str) -> bool:
+  if "\\" in rhf or not _DART_HOST_FN_SYMBOL_RE.fullmatch(rhf):
+    return False
+  if rhf.startswith("package:"):
+    rest = rhf[len("package:") :]
+    if ":" not in rest:
+      return False
+    pkg_path, fn_name = rest.rsplit(":", 1)
+    parts = pkg_path.split("/")
+    if (
+        len(parts) < 2
+        or pkg_path.startswith("/")
+        or any(seg in ("", ".", "..") for seg in parts)
+    ):
+      return False
+    return bool(_DART_IDENT_RE.fullmatch(fn_name))
+  if ":" in rhf:
+    rel_file, fn_name = rhf.rsplit(":", 1)
+    if (
+        not rel_file
+        or rel_file.startswith("/")
+        or "//" in rel_file
+        or ".." in rel_file.split("/")
+    ):
+      return False
+    norm = posixpath.normpath(rel_file)
+    if norm in ("", ".", "..") or norm.startswith(("../", "/")):
+      return False
+    return bool(_DART_IDENT_RE.fullmatch(fn_name))
+  return bool(_DART_IDENT_RE.fullmatch(rhf))
 _HOST_FN_KEYS = frozenset(
     ["description", "capability", "allowUntrusted", "platforms", "params", "returns"]
 )
@@ -646,7 +682,9 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
             not isinstance(whf, str)
             or not whf
             or os.path.isabs(whf)
-            or ".." in whf.replace("\\", "/").split("/")
+            or whf.startswith(("/", "\\"))
+            or "\\" in whf
+            or ".." in whf.split("/")
         ):
           errors.append(
               f"{where}: 'web.host_functions' must be a relative path inside"
@@ -683,8 +721,11 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
         errors.append(f"{where}: '{platform}.register' is required")
       if "register_host_functions" in block:
         rhf = block["register_host_functions"]
-        pat = _DART_HOST_FN_SYMBOL_RE if platform == "flutter" else _HOST_FN_SYMBOL_RE
-        if not isinstance(rhf, str) or not rhf or not pat.fullmatch(rhf):
+        if platform == "flutter":
+          valid_rhf = isinstance(rhf, str) and bool(rhf) and _is_valid_dart_host_fn_symbol(rhf)
+        else:
+          valid_rhf = isinstance(rhf, str) and bool(rhf) and bool(_HOST_FN_SYMBOL_RE.fullmatch(rhf))
+        if not valid_rhf:
           errors.append(
               f"{where}: '{platform}.register_host_functions' must be a valid"
               " symbol name"
@@ -1476,8 +1517,32 @@ def load_package(root: str, source: dict[str, Any]) -> Package:
   if entry and not os.path.isfile(entry):
     raise PackageError(f"{pkg.name}: web entry not found: {entry}")
   web_hf = pkg.web_host_functions()
-  if web_hf and not os.path.isfile(web_hf):
-    raise PackageError(f"{pkg.name}: web host_functions not found: {web_hf}")
+  if web_hf:
+    if not os.path.isfile(web_hf):
+      raise PackageError(f"{pkg.name}: web host_functions not found: {web_hf}")
+    real_root = os.path.realpath(root)
+    real_whf = os.path.realpath(web_hf)
+    allowed_roots = [real_root]
+    manifest_file = os.path.join(root, MANIFEST_NAME)
+    if os.path.islink(manifest_file):
+      # Bazel runfiles/sandbox trees create real directories with per-file
+      # symlinks pointing into the real package directory.
+      allowed_roots.append(os.path.dirname(os.path.realpath(manifest_file)))
+    confined = False
+    for cand_root in allowed_roots:
+      try:
+        if (
+            os.path.commonpath([cand_root, real_whf]) == cand_root
+            and real_whf != cand_root
+        ):
+          confined = True
+          break
+      except ValueError:
+        continue
+    if not confined:
+      raise PackageError(
+          f"{pkg.name}: web host_functions escapes package root: {web_hf}"
+      )
   if entry and entry.endswith((".html", ".htm")):
     with open(entry, encoding="utf-8", errors="replace") as f:
       if "${children" in f.read():
@@ -2687,6 +2752,20 @@ def stamp_data(
       host_fns[fn_id] = meta
   if host_fns:
     out["host_functions"] = host_fns
+  if platform == "web":
+    hf_scripts: list[str] = []
+    seen_scripts: set[str] = set()
+    for p in linked:
+      web_hf = p.web_host_functions()
+      if not web_hf:
+        continue
+      rel = os.path.relpath(web_hf, p.root).replace(os.sep, "/")
+      url = f"/native_views/{p.component}/{rel}"
+      if url not in seen_scripts:
+        seen_scripts.add(url)
+        hf_scripts.append(url)
+    if hf_scripts:
+      out["host_functions_scripts"] = hf_scripts
   return out
 
 

@@ -1745,6 +1745,10 @@ public struct HostFunctionCall: @unchecked Sendable {
   /// surface. Mirrors Android's `HostFunctionCall.stateStore` so async host functions can read and
   /// update the calling surface's state directly.
   public var stateStore: StateStore? = nil
+  /// Original JSON object payload passed to script `Aether.host(id, args)`, or empty when invoked
+  /// declaratively without JSON arguments. Lets handlers distinguish `null` from `"null"` and
+  /// non-string values from stringified entries in `args`.
+  public var rawArgsJson: String = ""
 
   public init(
     functionID: String,
@@ -1754,7 +1758,8 @@ public struct HostFunctionCall: @unchecked Sendable {
     payloadType: String,
     event: Data = Data(),
     storeID: ObjectIdentifier? = nil,
-    stateStore: StateStore? = nil
+    stateStore: StateStore? = nil,
+    rawArgsJson: String = ""
   ) {
     self.functionID = functionID
     self.instanceID = instanceID
@@ -1764,6 +1769,7 @@ public struct HostFunctionCall: @unchecked Sendable {
     self.event = event
     self.storeID = storeID
     self.stateStore = stateStore
+    self.rawArgsJson = rawArgsJson
   }
 }
 

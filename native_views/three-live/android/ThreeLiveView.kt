@@ -75,6 +75,7 @@ import com.google.threelive.LayersController
 import com.google.threelive.MiniJson
 import com.google.threelive.ObjectDetectionLoop
 import com.google.threelive.Objectives
+import com.google.threelive.OrbitCameraState
 import com.google.threelive.PlanarMirrorOccluderCullMode
 import com.google.threelive.SceneEditOp
 import com.google.threelive.SceneEditOptions
@@ -657,7 +658,7 @@ fun registerThreeLive() {
     Box(modifier = modifier.fillMaxSize()) {
       val simUi = remember { mutableStateOf(SimUi()) }
       val simInput = remember { SimInput() }
-      val triggerAr: () -> Boolean = {
+      val triggerAr: (Boolean) -> Boolean = { allowToggleOff ->
         if (config.prefersSceneViewerModal && !isInlineARActive) {
           if (
             tlCaps.check(ThreeLiveCapability.EXTERNAL_HANDOFF, "SceneViewer") &&
@@ -671,7 +672,7 @@ fun registerThreeLive() {
             false
           }
         } else if (tlCaps.check(ThreeLiveCapability.CAMERA, "ar")) {
-          isInlineARActive = !isInlineARActive
+          isInlineARActive = if (allowToggleOff) !isInlineARActive else true
           true
         } else {
           false
@@ -680,7 +681,9 @@ fun registerThreeLive() {
       if (isRobolectric) {
         HeadlessViewport(config, isInlineARActive)
       } else {
-        ThreeLiveRendererViewport(config, scope, isInlineARActive, simUi, simInput, triggerAr)
+        ThreeLiveRendererViewport(config, scope, isInlineARActive, simUi, simInput) {
+          triggerAr(false)
+        }
       }
 
       // Declarative Aether overlay children (live in both 3D mode AND inline AR mode).
@@ -691,7 +694,7 @@ fun registerThreeLive() {
         ArButton(
           active = isInlineARActive,
           modifier = Modifier.align(Alignment.BottomEnd),
-          onClick = { triggerAr() },
+          onClick = { triggerAr(true) },
         )
       }
     }
@@ -1214,6 +1217,8 @@ private class ViewRuntime(
   }
 
   fun dispose() {
+    lastGlbBytes = null
+    lastSceneThreeLive = null
     main.removeCallbacks(cameraFlush)
     main.removeCallbacks(walkPitchFlush)
     pendingWalkPitch = null
@@ -2123,8 +2128,7 @@ private class ViewRuntime(
 
   private fun dispatchSceneLoaded(meta: ThreeLiveSceneMetadata) {
     if (meta.threeLiveJson.isNotEmpty() && meta.threeLiveJson != "{}") {
-      @Suppress("UNCHECKED_CAST")
-      lastSceneThreeLive = MiniJson.parseObjectOrNull(meta.threeLiveJson) as? Map<String, Any?>
+      lastSceneThreeLive = MiniJson.parseObjectOrNull(meta.threeLiveJson)
     } else {
       lastSceneThreeLive = null
     }
@@ -2215,11 +2219,15 @@ private class ViewRuntime(
         format = CapturePhotoFormat.PNG,
       )
     val fovDeg =
-      if (appliedNavMode != WalkthroughNavigationMode.ORBIT) {
-        config.walkFov.removeSuffix("deg").trim().toDoubleOrNull() ?: 70.0
-      } else {
-        readOrbitFov(r) ?: (config.fieldOfView.removeSuffix("deg").trim().toDoubleOrNull() ?: 30.0)
-      }
+      finiteDouble(
+        if (appliedNavMode != WalkthroughNavigationMode.ORBIT) {
+          config.walkFov.removeSuffix("deg").trim().toDoubleOrNull() ?: 70.0
+        } else {
+          readOrbitFov(r)
+            ?: (config.fieldOfView.removeSuffix("deg").trim().toDoubleOrNull() ?: 30.0)
+        },
+        if (appliedNavMode != WalkthroughNavigationMode.ORBIT) 70.0 else 30.0,
+      )
     val hidden =
       config.hiddenLayers
         .split(",")
@@ -2233,17 +2241,26 @@ private class ViewRuntime(
       walkthrough?.takeIf { it.mode != WalkthroughNavigationMode.ORBIT }?.let { wt ->
         val eye = wt.pose.eyePosition()
         linkedMapOf(
-          "eyePosition" to listOf(eye[0], eye[1], eye[2]),
-          "yawDeg" to wt.pose.yawDeg,
-          "pitchDeg" to wt.pose.pitchDeg,
-          "eyeHeight" to wt.config.eyeHeight,
+          "eyePosition" to
+            listOf(
+              finiteDouble(eye[0], 0.0),
+              finiteDouble(eye[1], 0.0),
+              finiteDouble(eye[2], 0.0),
+            ),
+          "yawDeg" to finiteDouble(wt.pose.yawDeg, 0.0),
+          "pitchDeg" to finiteDouble(wt.pose.pitchDeg, 0.0),
+          "eyeHeight" to finiteDouble(wt.config.eyeHeight, 0.0),
         )
       }
     val walkPoseJson = if (walkPoseMap != null) MiniJson.stringify(walkPoseMap) else ""
     val scopeSnapshot = scopeRef()
     val blobStore =
       explicitStore
-        ?: if (scopeSnapshot.isTrusted && scopeSnapshot.viewportState?.sessionOrigin == null) {
+        ?: if (
+          scopeSnapshot.isTrusted &&
+            !scopeSnapshot.isMcpGuest &&
+            scopeSnapshot.viewportState?.sessionOrigin == null
+        ) {
           scopeSnapshot.stateStore
         } else {
           null
@@ -2389,16 +2406,19 @@ private class ViewRuntime(
   override val appContext: Context?
     get() = context.applicationContext ?: context
 
-  private fun readOrbitFov(r: Any?): Double? {
+  private fun finiteDouble(v: Double, fallback: Double): Double = if (v.isFinite()) v else fallback
+
+  private fun readOrbitState(r: Any?): OrbitCameraState? {
     if (r == null) return null
     return try {
-      val orbit = r.javaClass.getMethod("getOrbit").invoke(r) ?: return null
-      (orbit.javaClass.getMethod("getFieldOfViewDeg").invoke(orbit) as? Number)?.toDouble()
-        ?.takeIf { it.isFinite() }
+      r.javaClass.getMethod("getOrbit").invoke(r) as? OrbitCameraState
     } catch (_: Exception) {
       null
     }
   }
+
+  private fun readOrbitFov(r: Any?): Double? =
+    readOrbitState(r)?.fieldOfViewDeg?.takeIf { it.isFinite() }
 
   private fun fmtOrbitNum(v: Double): String {
     val rounded = Math.rint(v * 10000.0) / 10000.0
@@ -2413,50 +2433,51 @@ private class ViewRuntime(
   override fun readCamera(): Map<String, Any?> {
     val r = renderer
     var orbitStr = "0deg 90deg 3m"
+    val defaultFov = if (appliedNavMode != WalkthroughNavigationMode.ORBIT) 70.0 else 30.0
     var fovDeg =
-      if (appliedNavMode != WalkthroughNavigationMode.ORBIT) {
-        config.walkFov.removeSuffix("deg").trim().toDoubleOrNull() ?: 70.0
-      } else {
-        config.fieldOfView.removeSuffix("deg").trim().toDoubleOrNull() ?: 30.0
+      finiteDouble(
+        if (appliedNavMode != WalkthroughNavigationMode.ORBIT) {
+          config.walkFov.removeSuffix("deg").trim().toDoubleOrNull() ?: 70.0
+        } else {
+          config.fieldOfView.removeSuffix("deg").trim().toDoubleOrNull() ?: 30.0
+        },
+        defaultFov,
+      )
+    val orbit = readOrbitState(r)
+    if (orbit != null) {
+      val theta = orbit.theta
+      val phi = orbit.phi
+      val dist = orbit.distance
+      if (theta.isFinite() && phi.isFinite() && dist.isFinite()) {
+        val thetaDeg = ((theta * 180.0 / Math.PI) % 360.0 + 360.0) % 360.0
+        val phiDeg = 90.0 - phi * 180.0 / Math.PI
+        orbitStr = "${fmtOrbitNum(thetaDeg)}deg ${fmtOrbitNum(phiDeg)}deg ${fmtOrbitNum(dist)}m"
       }
-    if (r != null) {
-      try {
-        val orbit = r.javaClass.getMethod("getOrbit").invoke(r)
-        if (orbit != null) {
-          val theta = (orbit.javaClass.getMethod("getTheta").invoke(orbit) as? Number)?.toDouble()
-          val phi = (orbit.javaClass.getMethod("getPhi").invoke(orbit) as? Number)?.toDouble()
-          val dist = (orbit.javaClass.getMethod("getDistance").invoke(orbit) as? Number)?.toDouble()
-          if (theta != null && phi != null && dist != null &&
-            theta.isFinite() && phi.isFinite() && dist.isFinite()
-          ) {
-            val thetaDeg = ((theta * 180.0 / Math.PI) % 360.0 + 360.0) % 360.0
-            val phiDeg = 90.0 - phi * 180.0 / Math.PI
-            orbitStr = "${fmtOrbitNum(thetaDeg)}deg ${fmtOrbitNum(phiDeg)}deg ${fmtOrbitNum(dist)}m"
-          }
-          if (appliedNavMode == WalkthroughNavigationMode.ORBIT) {
-            (orbit.javaClass.getMethod("getFieldOfViewDeg").invoke(orbit) as? Number)?.toDouble()
-              ?.takeIf { it.isFinite() }
-              ?.let { fovDeg = it }
-          }
-        }
-      } catch (_: Exception) {}
+      if (appliedNavMode == WalkthroughNavigationMode.ORBIT && orbit.fieldOfViewDeg.isFinite()) {
+        fovDeg = orbit.fieldOfViewDeg
+      }
     }
     val target = readOrbitTarget(r).ifEmpty { "0.0000m 0.0000m 0.0000m" }
     val navMode = appliedNavMode.name.lowercase(java.util.Locale.ROOT)
     val out = linkedMapOf<String, Any?>(
       "orbit" to orbitStr,
       "target" to target,
-      "fovDeg" to fovDeg,
-      "lensShift" to config.cameraLensShift.toDouble(),
+      "fovDeg" to finiteDouble(fovDeg, defaultFov),
+      "lensShift" to finiteDouble(config.cameraLensShift.toDouble(), 0.0),
       "navigationMode" to navMode,
     )
     walkthrough?.takeIf { it.mode != WalkthroughNavigationMode.ORBIT }?.let { wt ->
       val eye = wt.pose.eyePosition()
       out["walkPose"] = linkedMapOf(
-        "eyePosition" to listOf(eye[0], eye[1], eye[2]),
-        "yawDeg" to wt.pose.yawDeg,
-        "pitchDeg" to wt.pose.pitchDeg,
-        "eyeHeight" to wt.config.eyeHeight,
+        "eyePosition" to
+          listOf(
+            finiteDouble(eye[0], 0.0),
+            finiteDouble(eye[1], 0.0),
+            finiteDouble(eye[2], 0.0),
+          ),
+        "yawDeg" to finiteDouble(wt.pose.yawDeg, 0.0),
+        "pitchDeg" to finiteDouble(wt.pose.pitchDeg, 0.0),
+        "eyeHeight" to finiteDouble(wt.config.eyeHeight, 0.0),
       )
     }
     lastSceneThreeLive?.let { out["sceneThreeLive"] = it }
@@ -2517,11 +2538,19 @@ private class ViewRuntime(
     val sx = maxX - minX
     val sy = maxY - minY
     val sz = maxZ - minZ
+    val cx = (minX + maxX) / 2.0
+    val cy = (minY + maxY) / 2.0
+    val cz = (minZ + maxZ) / 2.0
     val radius = Math.sqrt(sx * sx + sy * sy + sz * sz) / 2.0
+    if (!sx.isFinite() || !sy.isFinite() || !sz.isFinite() ||
+      !cx.isFinite() || !cy.isFinite() || !cz.isFinite() || !radius.isFinite()
+    ) {
+      throw IllegalStateException("Scene bounds overflow finite range")
+    }
     return linkedMapOf(
       "min" to listOf(minX, minY, minZ),
       "max" to listOf(maxX, maxY, maxZ),
-      "center" to listOf((minX + maxX) / 2.0, (minY + maxY) / 2.0, (minZ + maxZ) / 2.0),
+      "center" to listOf(cx, cy, cz),
       "size" to listOf(sx, sy, sz),
       "radius" to radius,
     )

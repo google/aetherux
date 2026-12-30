@@ -232,21 +232,30 @@ const [selectedPoint, setSelectedPoint] = useState("");
     كلّاً من `<Component>HostFunctions` و`<Component>HostFunctionId`. تستدعي
     أدوات التشغيل الأصلية رموز `register_host_functions` الاختيارية على
     Android وiOS وmacOS وFlutter
-    (`registerAllNativeViewHostFunctions(controller)`)، بينما تسجّل حزم الويب
-    عند تحميلها. أما ملفات العميل الأقدم التي لا تحتوي على دالة فتُعيد
-    `undefined` دون كسر `client_versions.json`.
+    (`registerAllNativeViewHostFunctions(controller)`) قبل
+    `AppHostFunctions.registerAll` حتى تكون الأولوية لتجاوزات التطبيق. وعلى
+    الويب، تصدر الصفحات الكاملة وسوم `<script src="..." defer>` دون تكرار
+    لنصوص `web.host_functions` المجهّزة بعد بيئة التشغيل وقبل
+    `src/host_functions/web.ts`، بحيث تسجّل المسارات التي لا تتضمن عنصر العرض
+    دوال مضيف الحزمة وتبقى الأولوية لتجاوزات التطبيق. أما ملفات العميل الأقدم
+    التي لا تحتوي على دالة فتُعيد `undefined` دون كسر `client_versions.json`.
 *   **`@aether/three-live` (المحرك المثبّت `2.0.1`)**: يسجّل تلقائياً
     `threeLive.readCamera` و`threeLive.getBounds` و`threeLive.capturePhoto`
-    (يحفظ الصورة في `Aether.blobs` / `AetherBlobRegistry`؛ كما يتضمن
-    `onPhotoCaptured` الحقل الاختياري `blobId`) و`threeLive.activateAR`
-    و`threeLive.exportModel` (`"glb"` أو `"usdz"`) و`threeLive.encodeSceneLink`
+    (يحفظ الصورة في `Aether.blobs` / `AetherBlobRegistry`؛ ينطبق الخيار
+    `options.mimeType` على الويب بينما يرمّز Android وiOS بصيغة PNG
+    `image/png`؛ كما يتضمن `onPhotoCaptured` الحقل الاختياري `blobId`)
+    و`threeLive.activateAR` (تفعيل غير متكرر الأثر) و`threeLive.exportModel`
+    (`"glb"` أو `"usdz"`) و`threeLive.encodeSceneLink`
     و`threeLive.decodeSceneLink` (تنسيق raw DEFLATE + base64url دون حشو
     `#s=z:` بحد ترميز `128 KiB` وحد فك ترميز متدفق `256 KiB`). جميعها السبع
     مقصورة على المسارات الموثوقة (`allowUntrusted: false`)، وعمليات البحث عن
-    العروض مقيدة بمرجع ضعيف لكل `StateStore` مالك. الخصائص `cameraControls`
-    و`minCameraOrbit` و`maxCameraOrbit` و`shadowIntensity` و`shadowSoftness`
-    تفاعلية؛ أما خصائص `screenSpaceContactShadows*` فمُصرّح عنها للإصدار
-    `three-live` v2.1+ (دون تأثير على المحرك المثبّت v2.0.1).
+    العروض مقيدة بمرجع ضعيف لكل `StateStore` مالك. في الإصدار المثبّت
+    `three-live` `v2.0.1`، تكون `cameraControls` و`minCameraOrbit`
+    و`maxCameraOrbit` تفاعلية على المنصات الثلاث جميعها، بينما تكون
+    `shadowIntensity` و`shadowSoftness` تفاعلية على الويب فقط (وتنتظر المنصات
+    الأصلية الترقية إلى `three-live` `v2.1+`). أما خصائص
+    `screenSpaceContactShadows*` فمُصرّح عنها للإصدار `three-live` `v2.1+`
+    (دون تأثير على المحرك المثبّت `v2.0.1`).
 
 ## الخطوات التالية
 

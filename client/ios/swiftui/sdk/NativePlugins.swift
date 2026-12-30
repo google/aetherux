@@ -1726,7 +1726,8 @@ public func dispatchNativePluginCall(
       payloadType: "",
       event: Data(),
       storeID: ObjectIdentifier(store),
-      stateStore: store)
+      stateStore: store,
+      rawArgsJson: argsJson)
     switch HostFunctionRegistry.shared.resolve(functionID, isTrusted: trust.isTrusted) {
     case .unregistered:
       logger.warning(

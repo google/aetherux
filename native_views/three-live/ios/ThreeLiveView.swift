@@ -1012,6 +1012,7 @@ import SwiftUI
     public var sim: ThreeLiveSimController?
     internal var stateStore: StateStore?
     internal var isTrusted: Bool
+    internal var isMcpGuest: Bool
     internal var onActivateAR: (@MainActor () -> Bool)?
 
     public init(
@@ -1028,6 +1029,7 @@ import SwiftUI
       self.sim = sim
       self.stateStore = nil
       self.isTrusted = false
+      self.isMcpGuest = false
       self.onActivateAR = nil
     }
 
@@ -1039,6 +1041,7 @@ import SwiftUI
       sim: ThreeLiveSimController?,
       stateStore: StateStore?,
       isTrusted: Bool,
+      isMcpGuest: Bool,
       onActivateAR: (@MainActor () -> Bool)?
     ) {
       self.config = config
@@ -1048,6 +1051,7 @@ import SwiftUI
       self.sim = sim
       self.stateStore = stateStore
       self.isTrusted = isTrusted
+      self.isMcpGuest = isMcpGuest
       self.onActivateAR = onActivateAR
     }
 
@@ -1057,6 +1061,7 @@ import SwiftUI
       weak var registeredStore: StateStore?
       var registeredViewId: String?
       var isTrustedRoute: Bool = false
+      var isMcpGuestRoute: Bool = false
       var onActivateAR: (@MainActor () -> Bool)?
       var lastGlbData: Data?
       var lastSceneThreeLive: [String: Any]?
@@ -1169,12 +1174,16 @@ import SwiftUI
         }
       }
 
-      func stop() {
+      func unregisterFromRegistry() {
         if let prevStore = registeredStore {
           ThreeLiveViewRegistry.shared.unregister(self, for: prevStore)
           registeredStore = nil
           registeredViewId = nil
         }
+      }
+
+      func stop() {
+        unregisterFromRegistry()
         onActivateAR = nil
         lastGlbData = nil
         lastSceneThreeLive = nil
@@ -2741,9 +2750,14 @@ import SwiftUI
       }
 
       func syncRegistration(
-        store: StateStore?, viewId: String, isTrusted: Bool, onActivateAR: (@MainActor () -> Bool)?
+        store: StateStore?,
+        viewId: String,
+        isTrusted: Bool,
+        isMcpGuest: Bool,
+        onActivateAR: (@MainActor () -> Bool)?
       ) {
         self.isTrustedRoute = isTrusted
+        self.isMcpGuestRoute = isMcpGuest
         self.onActivateAR = onActivateAR
         if registeredStore !== store || registeredViewId != viewId {
           if let prev = registeredStore {
@@ -2769,43 +2783,60 @@ import SwiftUI
         return s
       }
 
+      private func finiteDouble(_ v: Double, fallback: Double) -> Double {
+        v.isFinite ? v : fallback
+      }
+
       func readCameraJSON() throws -> String {
-        let thetaDeg =
-          ((orbit.theta * 180.0 / .pi).truncatingRemainder(dividingBy: 360.0) + 360.0)
-          .truncatingRemainder(dividingBy: 360.0)
-        // `orbit.phi` is elevation in radians; camera-orbit expects polar angle from +Y.
-        let phiDeg = 90.0 - orbit.phi * 180.0 / .pi
-        let orbitStr =
-          "\(fmtOrbitNum(thetaDeg))deg \(fmtOrbitNum(phiDeg))deg \(fmtOrbitNum(orbit.distance))m"
+        let orbitStr: String
+        let theta = Double(orbit.theta)
+        let phi = Double(orbit.phi)
+        let dist = Double(orbit.distance)
+        if theta.isFinite && phi.isFinite && dist.isFinite {
+          let thetaDeg =
+            ((theta * 180.0 / .pi).truncatingRemainder(dividingBy: 360.0) + 360.0)
+            .truncatingRemainder(dividingBy: 360.0)
+          // `orbit.phi` is elevation in radians; camera-orbit expects polar angle from +Y.
+          let phiDeg = 90.0 - phi * 180.0 / .pi
+          orbitStr =
+            "\(fmtOrbitNum(thetaDeg))deg \(fmtOrbitNum(phiDeg))deg \(fmtOrbitNum(dist))m"
+        } else {
+          orbitStr = "0deg 90deg 3m"
+        }
         let target = formatOrbitTarget()
-        let fovDeg: Double
+        let defaultFov = appliedNavMode != .orbit ? 70.0 : 30.0
+        let rawFov: Double
         if appliedNavMode != .orbit {
           let stripped = config.walkFov.replacingOccurrences(of: "deg", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-          fovDeg = Double(stripped) ?? 70.0
+          rawFov = Double(stripped) ?? 70.0
         } else {
-          fovDeg = Double(orbit.fieldOfViewDeg)
+          rawFov = Double(orbit.fieldOfViewDeg)
         }
         var dict: [String: Any] = [
           "orbit": orbitStr,
           "target": target.isEmpty ? "0.0000m 0.0000m 0.0000m" : target,
-          "fovDeg": fovDeg,
-          "lensShift": bookmarkLensShift ?? config.cameraLensShift,
+          "fovDeg": finiteDouble(rawFov, fallback: defaultFov),
+          "lensShift": finiteDouble(bookmarkLensShift ?? config.cameraLensShift, fallback: 0.0),
           "navigationMode": appliedNavMode.rawValue,
         ]
         if let wt = walkthrough, wt.mode != .orbit {
           let eye = wt.pose.eyePosition
           dict["walkPose"] = [
-            "eyePosition": [eye.x, eye.y, eye.z],
-            "yawDeg": wt.pose.yawDeg,
-            "pitchDeg": wt.pose.pitchDeg,
-            "eyeHeight": wt.config.eyeHeight,
+            "eyePosition": [
+              finiteDouble(Double(eye.x), fallback: 0.0),
+              finiteDouble(Double(eye.y), fallback: 0.0),
+              finiteDouble(Double(eye.z), fallback: 0.0),
+            ],
+            "yawDeg": finiteDouble(Double(wt.pose.yawDeg), fallback: 0.0),
+            "pitchDeg": finiteDouble(Double(wt.pose.pitchDeg), fallback: 0.0),
+            "eyeHeight": finiteDouble(Double(wt.config.eyeHeight), fallback: 0.0),
           ] as [String: Any]
         }
         if let tl = lastSceneThreeLive {
           dict["sceneThreeLive"] = tl
         }
-        return encodeJSONString(dict, fallback: "{}")
+        return try encodeHostJSON(dict)
       }
 
       func getBoundsJSON(meshes: Set<String>?) throws -> String {
@@ -2861,15 +2892,22 @@ import SwiftUI
         let sx = maxX - minX
         let sy = maxY - minY
         let sz = maxZ - minZ
+        let cx = (minX + maxX) / 2.0
+        let cy = (minY + maxY) / 2.0
+        let cz = (minZ + maxZ) / 2.0
         let radius = (sx * sx + sy * sy + sz * sz).squareRoot() / 2.0
-        return encodeJSONString(
-          [
-            "min": [minX, minY, minZ],
-            "max": [maxX, maxY, maxZ],
-            "center": [(minX + maxX) / 2.0, (minY + maxY) / 2.0, (minZ + maxZ) / 2.0],
-            "size": [sx, sy, sz],
-            "radius": radius,
-          ], fallback: "{}")
+        guard sx.isFinite, sy.isFinite, sz.isFinite,
+          cx.isFinite, cy.isFinite, cz.isFinite, radius.isFinite
+        else {
+          throw ThreeLiveHostError.message("Scene bounds overflow finite range")
+        }
+        return try encodeHostJSON([
+          "min": [minX, minY, minZ],
+          "max": [maxX, maxY, maxZ],
+          "center": [cx, cy, cz],
+          "size": [sx, sy, sz],
+          "radius": radius,
+        ])
       }
 
       func capturePhotoJSON(optionsJson: String, store: StateStore) async throws -> String {
@@ -2894,7 +2932,7 @@ import SwiftUI
           throw ThreeLiveHostError.message("SecurityError: Capability camera required for activateAR")
         }
         let activated = onActivateAR?() ?? false
-        return encodeJSONString(["supported": activated, "activated": activated], fallback: "{}")
+        return try encodeHostJSON(["supported": activated, "activated": activated])
       }
 
       func currentGlbData() -> Data? {
@@ -2918,14 +2956,16 @@ import SwiftUI
           if let s = jsonDouble(parsed["scale"]), s > 0 { scale = s }
           if let m = jsonInt(parsed["maxDimension"]), m > 0 { maxDim = m }
         }
-        let fovDeg: Double
+        let defaultFov = appliedNavMode != .orbit ? 70.0 : 30.0
+        let rawFov: Double
         if appliedNavMode != .orbit {
           let stripped = config.walkFov.replacingOccurrences(of: "deg", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-          fovDeg = Double(stripped) ?? 70.0
+          rawFov = Double(stripped) ?? 70.0
         } else {
-          fovDeg = Double(orbit.fieldOfViewDeg)
+          rawFov = Double(orbit.fieldOfViewDeg)
         }
+        let fovDeg = finiteDouble(rawFov, fallback: defaultFov)
         let hidden = Set(
           config.hiddenLayers.split(separator: ",").map {
             String($0).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2936,10 +2976,14 @@ import SwiftUI
         if let wt = walkthrough, wt.mode != .orbit {
           let eye = wt.pose.eyePosition
           let dict: [String: Any] = [
-            "eyePosition": [eye.x, eye.y, eye.z],
-            "yawDeg": wt.pose.yawDeg,
-            "pitchDeg": wt.pose.pitchDeg,
-            "eyeHeight": wt.config.eyeHeight,
+            "eyePosition": [
+              finiteDouble(Double(eye.x), fallback: 0.0),
+              finiteDouble(Double(eye.y), fallback: 0.0),
+              finiteDouble(Double(eye.z), fallback: 0.0),
+            ],
+            "yawDeg": finiteDouble(Double(wt.pose.yawDeg), fallback: 0.0),
+            "pitchDeg": finiteDouble(Double(wt.pose.pitchDeg), fallback: 0.0),
+            "eyeHeight": finiteDouble(Double(wt.config.eyeHeight), fallback: 0.0),
           ]
           walkPoseJson = encodeJSONString(dict, fallback: "")
         } else {
@@ -2948,7 +2992,7 @@ import SwiftUI
         let blobStore: StateStore?
         if let explicitStore {
           blobStore = explicitStore
-        } else if isTrustedRoute, let reg = registeredStore {
+        } else if isTrustedRoute, !isMcpGuestRoute, let reg = registeredStore {
           let trust = RouteTrustRegistry.shared.trust(for: reg)
           blobStore = (trust.isTrusted && trust.sessionOrigin == nil) ? reg : nil
         } else {
@@ -3035,7 +3079,7 @@ import SwiftUI
                 } else {
                   out["walkPose"] = NSNull()
                 }
-                completion(.success(encodeJSONString(out, fallback: "{}")))
+                completion(Result { try encodeHostJSON(out) })
               } else {
                 completion(
                   .failure(
@@ -3071,7 +3115,11 @@ import SwiftUI
       coordinator.capabilities = capabilities
       coordinator.simController = sim
       coordinator.syncRegistration(
-        store: stateStore, viewId: config.id, isTrusted: isTrusted, onActivateAR: onActivateAR)
+        store: stateStore,
+        viewId: config.id,
+        isTrusted: isTrusted,
+        isMcpGuest: isMcpGuest,
+        onActivateAR: onActivateAR)
       if !useCameraAR { arView.scene.addAnchor(coordinator.cameraAnchor) }
       let tap = UITapGestureRecognizer(
         target: coordinator, action: #selector(Coordinator.handleTap(_:)))
@@ -3118,7 +3166,11 @@ import SwiftUI
       coordinator.capabilities = capabilities
       coordinator.simController = sim
       coordinator.syncRegistration(
-        store: stateStore, viewId: config.id, isTrusted: isTrusted, onActivateAR: onActivateAR)
+        store: stateStore,
+        viewId: config.id,
+        isTrusted: isTrusted,
+        isMcpGuest: isMcpGuest,
+        onActivateAR: onActivateAR)
       coordinator.updateSim(previousResetKey: previousResetKey)
       coordinator.live?.capabilities = capabilities
       coordinator.live?.handsEnabled = config.handsEnabled && capabilities.sensors
@@ -3175,6 +3227,7 @@ import SwiftUI
     }
 
     public static func dismantleUIView(_ arView: ARView, coordinator: Coordinator) {
+      coordinator.unregisterFromRegistry()
       Task { @MainActor in
         coordinator.stop()
       }
@@ -3609,7 +3662,8 @@ import SwiftUI
           sim: sim,
           stateStore: scope.stateStore,
           isTrusted: scope.isTrusted,
-          onActivateAR: { handleARLaunch() }
+          isMcpGuest: scope.isMcpGuest,
+          onActivateAR: { handleARLaunch(allowToggleOff: false) }
         )
         // Rebuild the ARView when switching camera modes on a device with AR placement support.
         .id(isInlineARActive && capabilities.camera && QuickLookHelper.isARPlacementSupported)
@@ -3640,7 +3694,7 @@ import SwiftUI
     }
 
     @discardableResult
-    private func handleARLaunch() -> Bool {
+    private func handleARLaunch(allowToggleOff: Bool = true) -> Bool {
       if config.prefersQuickLookModal
         && QuickLookHelper.isARPlacementSupported
         && capabilities.check(.externalHandoff, feature: "QuickLook")
@@ -3667,8 +3721,8 @@ import SwiftUI
         }
         return true
       } else if capabilities.check(.camera, feature: "ar") {
-        // Option B: Toggle in-app RealityKit ARView camera mode or AR surface preview.
-        isInlineARActive.toggle()
+        // Option B: Enter (or toggle, when invoked from the built-in button) in-app RealityKit AR.
+        isInlineARActive = allowToggleOff ? !isInlineARActive : true
         return true
       }
       return false

@@ -297,6 +297,8 @@ internal constructor(
   val viewportState: AetherHostState? = null,
   /** The [StateStore] owning the surface rendering this native view, or null when unbound. */
   val stateStore: StateStore? = null,
+  /** Whether the owning surface is an untrusted/sandboxed MCP App guest. */
+  val isMcpGuest: Boolean = false,
   internal val policy: NativeViewPolicy =
     if (isTrusted) NativeViewPolicy.ALLOW_UNTRUSTED else NativeViewPolicy.BLOCK_UNTRUSTED,
   private val stateWriter: (key: String, value: String) -> Unit = { _, _ -> },
@@ -531,6 +533,7 @@ private fun NativeViewHost(
       vp = vp,
       viewportState = context.viewportState,
       stateStore = context.stateStore,
+      isMcpGuest = McpAppGuestRegistry.isGuest(context.stateStore),
       policy = effectivePolicy,
       stateWriter = { key, value ->
         context.stateStore.setState(key, value)

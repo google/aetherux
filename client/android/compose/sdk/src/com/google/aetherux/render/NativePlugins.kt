@@ -1911,6 +1911,7 @@ private fun dispatchNativePluginCallWithDepth(
             payloadType = "",
             event = ByteArray(0),
             stateStore = stateStore,
+            rawArgsJson = argsJson,
           )
         HostFunctionRegistry.invokeAsync(hostCall, isTrusted) { outcome ->
           when (outcome) {

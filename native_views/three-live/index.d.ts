@@ -66,7 +66,9 @@ export interface ThreeLiveProps {
   environmentIntensity?: number | string;
   environmentImage?: string;
   skyboxImage?: string;
+  /** Directional shadow darkness (0-1). Reactive on Web under pinned `three-live` v2.0.1; native reactive updates await v2.1+. */
   shadowIntensity?: number | string;
+  /** Directional shadow softness (0-1). Reactive on Web under pinned `three-live` v2.0.1; native reactive updates await v2.1+. */
   shadowSoftness?: number | string;
   /** Short-range screen-space directional contact shadows (`three-live` v2.1+; no-op on pinned v2.0.1). */
   screenSpaceContactShadows?: 'off' | 'on' | 'auto' | string;
@@ -544,6 +546,7 @@ export interface ThreeLiveHostFunctions {
   'threeLive.capturePhoto': {
     params: {
       viewId?: string;
+      /** Capture options. `mimeType` currently applies on Web; Android and iOS encode PNG (`image/png`). */
       options?: {scale?: number; maxDimension?: number; mimeType?: string};
     };
     returns: {

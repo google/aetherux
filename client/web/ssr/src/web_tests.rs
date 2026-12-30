@@ -620,6 +620,81 @@ fn host_functions_script_loads_after_the_runtime_on_full_pages() {
     assert!(!chunks(true, &WebHeadConfig::default()).contains("host_functions"));
 }
 
+/// Package `web.host_functions` scripts load as deferred classic scripts on full
+/// pages after the runtime and before the app's `host_functions_script`, respect
+/// `base_path` and HTML escaping, deduplicate against already-loaded tags (including
+/// a view template's `web.html`), and never emit on fragments.
+#[test]
+fn package_host_functions_scripts_emit_ordered_escaped_and_deduplicated() {
+    let mut artifacts = CanonicalLayoutArtifacts::default();
+    artifacts.is_trusted = true;
+    artifacts.shell_root_html =
+        r#"<div id="ae-root"><script src="/native_views/Already/web/view.js" defer></script></div>"#
+            .to_string();
+    artifacts.script_urls = Some(vec!["/native_views/Companion/web/hf.js".to_string()]);
+    artifacts.route = "/".to_string();
+    let head = WebHeadConfig {
+        host_functions_script: Some("/_aether/scripts/host_functions.abc123.js".to_string()),
+        package_host_functions_scripts: vec![
+            "/native_views/ThreeLive/web/three_live_view.js".to_string(),
+            "/native_views/ThreeLive/web/three_live_view.js".to_string(),
+            "/native_views/Already/web/view.js".to_string(),
+            "/native_views/Companion/web/hf.js".to_string(),
+            "/native_views/Esc&\"/web/hf.js".to_string(),
+            "https://evil.example/ignore.js".to_string(),
+        ],
+        ..Default::default()
+    };
+    let render = |standalone: bool, head: &WebHeadConfig| {
+        let (c1, c2, _, tail) = build_aether_html_chunks_from_artifacts_with_bridge_and_config(
+            &artifacts,
+            "",
+            "h",
+            "{}",
+            None,
+            standalone,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+            None,
+            None,
+            None,
+            Some(head),
+            false,
+        );
+        format!("{c1}{c2}{tail}")
+    };
+
+    let page = crate::url_base::with_url_base("/app", "", || render(true, &head));
+    let pkg_tag = r#"<script src="/app/native_views/ThreeLive/web/three_live_view.js" defer></script>"#;
+    let esc_tag = r#"<script src="/app/native_views/Esc&amp;&quot;/web/hf.js" defer></script>"#;
+    let app_tag = r#"<script type="module" src="/app/_aether/scripts/host_functions.abc123.js"></script>"#;
+    let rt_at = page.find("__AE_RUNTIME__").expect("runtime tag");
+    let pkg_at = page.find(pkg_tag).unwrap_or_else(|| panic!("missing pkg tag:\n{page}"));
+    let app_at = page.find(app_tag).expect("app host_functions tag");
+    let boot_at = page.find("__AE_BOOT__").expect("boot tag");
+    assert!(rt_at < pkg_at && pkg_at < app_at && app_at < boot_at, "{page}");
+    assert_eq!(page.matches(pkg_tag).count(), 1, "dedup duplicate entries");
+    assert!(page.contains(esc_tag), "HTML escaping + base_path:\n{page}");
+    assert_eq!(
+        page.matches("/native_views/Already/web/view.js").count(),
+        1,
+        "dedup against shell_root_html:\n{page}"
+    );
+    assert_eq!(
+        page.matches("/native_views/Companion/web/hf.js").count(),
+        1,
+        "dedup against companion script_urls:\n{page}"
+    );
+    assert!(!page.contains("evil.example"), "reject non-native_views URL");
+
+    let frag = crate::url_base::with_url_base("/app", "", || render(false, &head));
+    assert!(!frag.contains(pkg_tag), "must not emit on fragments");
+}
+
 /// `web.head.qr_decoder` reaches the runtime as `sys.qr_decoder`, and only when configured.
 #[test]
 fn qr_decoder_is_published_in_the_system_tag_when_configured() {

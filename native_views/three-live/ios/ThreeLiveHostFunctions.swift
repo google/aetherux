@@ -38,7 +38,7 @@ internal enum ThreeLiveHostError: LocalizedError, Sendable {
   }
 }
 
-private func encodeHostJSON(_ obj: Any) throws -> String {
+internal func encodeHostJSON(_ obj: Any) throws -> String {
   guard JSONSerialization.isValidJSONObject(obj) else {
     throw ThreeLiveHostError.message("threeLive: failed to serialize JSON result")
   }
@@ -91,6 +91,7 @@ internal enum ThreeLiveSceneLinkCodec {
         var out = Data()
         let flags = Int32(COMPRESSION_STREAM_FINALIZE.rawValue)
         while true {
+          let prevSrcSize = stream.pointee.src_size
           let status = compression_stream_process(stream, flags)
           if status == COMPRESSION_STATUS_ERROR {
             throw ThreeLiveHostError.message("\(label): invalid DEFLATE stream")
@@ -106,7 +107,7 @@ internal enum ThreeLiveSceneLinkCodec {
           if status == COMPRESSION_STATUS_END {
             return out
           }
-          if produced == 0 && stream.pointee.src_size == 0 {
+          if produced == 0 && stream.pointee.src_size >= prevSrcSize {
             throw ThreeLiveHostError.message("\(label): truncated DEFLATE stream")
           }
           stream.pointee.dst_ptr = dst
@@ -198,9 +199,62 @@ internal enum ThreeLiveSceneLinkCodec {
   }
 }
 
+private func parseRawArgs(_ call: HostFunctionCall) -> [String: Any]? {
+  guard !call.rawArgsJson.isEmpty,
+    let data = call.rawArgsJson.data(using: .utf8),
+    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+  else { return nil }
+  return obj
+}
+
+private func requiredStringArg(
+  _ call: HostFunctionCall, key: String, fnName: String
+) throws -> String {
+  if let raw = parseRawArgs(call) {
+    guard let s = raw[key] as? String else {
+      throw ThreeLiveHostError.message("TypeError: threeLive.\(fnName): \(key) must be a string")
+    }
+    return s
+  }
+  guard let s = call.args[key] else {
+    throw ThreeLiveHostError.message("TypeError: threeLive.\(fnName): \(key) must be a string")
+  }
+  return s
+}
+
+private func registerAsyncDefault(_ id: String, _ handler: @escaping AsyncHostFunction) {
+  guard !HostFunctionRegistry.shared.isRegistered(id) else { return }
+  HostFunctionRegistry.shared.registerAsync(id, allowUntrusted: false, handler)
+}
+
 #if canImport(UIKit) && canImport(RealityKit) && canImport(ThreeLiveRuntime)
+  private func optionalStringArg(
+    _ call: HostFunctionCall, key: String, fnName: String
+  ) throws -> String? {
+    if let raw = parseRawArgs(call) {
+      guard let val = raw[key], !(val is NSNull) else { return nil }
+      guard let s = val as? String else {
+        throw ThreeLiveHostError.message("TypeError: threeLive.\(fnName): \(key) must be a string")
+      }
+      return s
+    }
+    return call.args[key]
+  }
+
+  private func optionalOptionsJsonArg(_ call: HostFunctionCall) throws -> String {
+    if let raw = parseRawArgs(call) {
+      guard let val = raw["options"], !(val is NSNull) else { return "" }
+      guard val is [String: Any] else {
+        throw ThreeLiveHostError.message(
+          "TypeError: threeLive.capturePhoto: options must be an object")
+      }
+      return try encodeHostJSON(val)
+    }
+    return call.args["options"] ?? ""
+  }
+
   @MainActor
-  internal protocol ThreeLiveViewHandle: AnyObject {
+  internal protocol ThreeLiveViewHandle: AnyObject, Sendable {
     func readCameraJSON() throws -> String
     func getBoundsJSON(meshes: Set<String>?) throws -> String
     func capturePhotoJSON(optionsJson: String, store: StateStore) async throws -> String
@@ -315,52 +369,73 @@ internal enum ThreeLiveSceneLinkCodec {
     }
     return out
   }
+  private func optionalMeshesArg(_ call: HostFunctionCall) throws -> Set<String>? {
+    if let raw = parseRawArgs(call) {
+      guard let val = raw["meshes"], !(val is NSNull) else { return nil }
+      guard let parsed = val as? [Any] else {
+        throw ThreeLiveHostError.message(
+          "TypeError: threeLive.getBounds: meshes must be a string[]")
+      }
+      if parsed.isEmpty { return nil }
+      var out = Set<String>()
+      for item in parsed {
+        guard let s = item as? String else {
+          throw ThreeLiveHostError.message(
+            "TypeError: threeLive.getBounds: meshes entries must be strings")
+        }
+        out.insert(s)
+      }
+      return out
+    }
+    return try parseMeshesArg(call.args["meshes"])
+  }
 #endif
 
 /// Registers `@aether/three-live`'s standard async host functions with `HostFunctionRegistry`
-/// (`allowUntrusted: false` for every entry). Idempotent; safe to call multiple times.
+/// (`allowUntrusted: false` for every entry). Idempotent and preserves any handler already
+/// registered by the host app.
 public func registerThreeLiveHostFunctions() {
   #if canImport(UIKit) && canImport(RealityKit) && canImport(ThreeLiveRuntime)
-    HostFunctionRegistry.shared.registerAsync("threeLive.readCamera", allowUntrusted: false) {
-      call in
+    registerAsyncDefault("threeLive.readCamera") { call in
+      let viewId = try optionalStringArg(call, key: "viewId", fnName: "readCamera")
       let handle = try ThreeLiveViewRegistry.shared.resolve(
-        for: call.stateStore, viewId: call.args["viewId"])
+        for: call.stateStore, viewId: viewId)
       let json = try await MainActor.run { try handle.readCameraJSON() }
       return HostFunctionReply(resultJson: json)
     }
 
-    HostFunctionRegistry.shared.registerAsync("threeLive.getBounds", allowUntrusted: false) {
-      call in
-      let filter = try parseMeshesArg(call.args["meshes"])
+    registerAsyncDefault("threeLive.getBounds") { call in
+      let viewId = try optionalStringArg(call, key: "viewId", fnName: "getBounds")
+      let filter = try optionalMeshesArg(call)
       let handle = try ThreeLiveViewRegistry.shared.resolve(
-        for: call.stateStore, viewId: call.args["viewId"])
+        for: call.stateStore, viewId: viewId)
       let json = try await MainActor.run { try handle.getBoundsJSON(meshes: filter) }
       return HostFunctionReply(resultJson: json)
     }
 
-    HostFunctionRegistry.shared.registerAsync("threeLive.capturePhoto", allowUntrusted: false) {
-      call in
+    registerAsyncDefault("threeLive.capturePhoto") { call in
+      let viewId = try optionalStringArg(call, key: "viewId", fnName: "capturePhoto")
+      let optionsJson = try optionalOptionsJsonArg(call)
       guard let store = call.stateStore else {
         throw ThreeLiveHostError.message("threeLive: no active StateStore for host call")
       }
       let handle = try ThreeLiveViewRegistry.shared.resolve(
-        for: store, viewId: call.args["viewId"])
-      let optionsJson = call.args["options"] ?? ""
+        for: store, viewId: viewId)
       let json = try await handle.capturePhotoJSON(optionsJson: optionsJson, store: store)
       return HostFunctionReply(resultJson: json)
     }
 
-    HostFunctionRegistry.shared.registerAsync("threeLive.activateAR", allowUntrusted: false) {
-      call in
+    registerAsyncDefault("threeLive.activateAR") { call in
+      let viewId = try optionalStringArg(call, key: "viewId", fnName: "activateAR")
       let handle = try ThreeLiveViewRegistry.shared.resolve(
-        for: call.stateStore, viewId: call.args["viewId"])
+        for: call.stateStore, viewId: viewId)
       let json = try await MainActor.run { try handle.activateARJSON() }
       return HostFunctionReply(resultJson: json)
     }
 
-    HostFunctionRegistry.shared.registerAsync("threeLive.exportModel", allowUntrusted: false) {
-      call in
-      let format = call.args["format"]
+    registerAsyncDefault("threeLive.exportModel") { call in
+      let format = try optionalStringArg(call, key: "format", fnName: "exportModel")
+      let viewId = try optionalStringArg(call, key: "viewId", fnName: "exportModel")
       guard format == "glb" || format == "usdz" else {
         throw ThreeLiveHostError.message("threeLive.exportModel: format must be 'glb' or 'usdz'")
       }
@@ -368,7 +443,7 @@ public func registerThreeLiveHostFunctions() {
         throw ThreeLiveHostError.message("threeLive: no active StateStore for host call")
       }
       let handle = try ThreeLiveViewRegistry.shared.resolve(
-        for: store, viewId: call.args["viewId"])
+        for: store, viewId: viewId)
       guard let glb = await MainActor.run(body: { handle.currentGlbData() }), !glb.isEmpty else {
         throw ThreeLiveHostError.message("No loaded 3D scene to export")
       }
@@ -380,14 +455,13 @@ public func registerThreeLiveHostFunctions() {
         mime = "model/gltf-binary"
         name = "scene.glb"
       } else {
-        outData = try await Task.detached(priority: .userInitiated) {
-          do {
-            return try ThreeCompiler.glbToUSDZSync(glb)
-          } catch {
-            throw ThreeLiveHostError.message(
-              "Unsupported export format: usdz (\(error.localizedDescription))")
-          }
-        }.value
+        do {
+          // Offloads to `CompilerWorkerThread.shared`'s 8 MiB stack (avoids 512 KiB pool stack).
+          outData = try await ThreeCompiler.glbToUSDZ(glb)
+        } catch {
+          throw ThreeLiveHostError.message(
+            "Unsupported export format: usdz (\(error.localizedDescription))")
+        }
         mime = "model/vnd.usdz+zip"
         name = "scene.usdz"
       }
@@ -407,19 +481,13 @@ public func registerThreeLiveHostFunctions() {
     }
   #endif
 
-  HostFunctionRegistry.shared.registerAsync("threeLive.encodeSceneLink", allowUntrusted: false) {
-    call in
-    guard let code = call.args["code"] else {
-      throw ThreeLiveHostError.message("threeLive.encodeSceneLink: code must be a string")
-    }
+  registerAsyncDefault("threeLive.encodeSceneLink") { call in
+    let code = try requiredStringArg(call, key: "code", fnName: "encodeSceneLink")
     return HostFunctionReply(resultJson: try ThreeLiveSceneLinkCodec.encode(code))
   }
 
-  HostFunctionRegistry.shared.registerAsync("threeLive.decodeSceneLink", allowUntrusted: false) {
-    call in
-    guard let payload = call.args["payload"] else {
-      throw ThreeLiveHostError.message("threeLive.decodeSceneLink: payload must be a string")
-    }
+  registerAsyncDefault("threeLive.decodeSceneLink") { call in
+    let payload = try requiredStringArg(call, key: "payload", fnName: "decodeSceneLink")
     return HostFunctionReply(resultJson: try ThreeLiveSceneLinkCodec.decode(payload))
   }
 }
