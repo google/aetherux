@@ -1615,7 +1615,9 @@ internal fun ComponentRegistry.registerMediaComponents() {
         key(isFront, onBarcode != null) {
           AndroidView(
             factory = { ctx -> module.createViewfinder(ctx, lifecycleOwner, isFront, onBarcode) },
-            modifier = Modifier.matchParentSize(),
+            modifier =
+              Modifier.matchParentSize()
+                .aetherEmbeddedView(context.viewportState.backdropBlurScope),
             onRelease = { view -> module.releaseViewfinder(view) },
           )
         }
@@ -2015,6 +2017,7 @@ internal fun ComponentRegistry.registerMediaComponents() {
       Box(
         modifier =
           boxModifier
+            .aetherEmbeddedView(context.viewportState.backdropBlurScope)
             .background(Color.Black)
             .then(
               if (showsFacade) Modifier.clickable(role = Role.Button) { playRequested = true }

@@ -17,6 +17,12 @@
 package com.google.aetherux
 
 import android.content.Intent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -54,6 +60,8 @@ import com.google.aetherux.render.RouteMode
 import com.google.aetherux.render.RouteResolver
 import com.google.aetherux.render.RuntimeEnv
 import com.google.aetherux.render.StateStore
+import com.google.aetherux.render.aetherBackdropContributor
+import com.google.aetherux.render.aetherEmbeddedView
 import com.google.aetherux.render.applyResolvedRoute
 import com.google.aetherux.render.childCount
 import com.google.aetherux.render.isStackLayout
@@ -2257,6 +2265,47 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
     composeTestRule.onNodeWithText("Blurred Overlay").assertIsDisplayed()
     assertThat(viewportState.backdropBlurScope.hasSubscribers).isTrue()
     assertThat(viewportState.backdropBlurScope.contributors.size).isEqualTo(2)
+  }
+
+  /** Drawing a `SurfaceView` into a blur moves its picture on screen, so it is left out. */
+  @Test
+  fun backdropBlurLeavesOutSurfaceViews() {
+    val scope = com.google.aetherux.render.BackdropBlurScope()
+    var showSurface by mutableStateOf(false)
+    composeTestRule.setContent {
+      androidx.compose.foundation.layout.Box(Modifier.size(200.dp)) {
+        for (i in 0..1) {
+          androidx.compose.foundation.layout.Box(
+            Modifier.size(if (i == 0) 100.dp else 40.dp)
+              .aetherBackdropContributor(scope, parentHandle = 1L, childIndex = i)
+          ) {
+            if (i == 0) {
+              androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxSize().aetherEmbeddedView(scope)
+              ) {
+                androidx.compose.runtime.key(showSurface) {
+                  androidx.compose.ui.viewinterop.AndroidView(
+                    factory = {
+                      if (showSurface) android.view.SurfaceView(it) else android.view.View(it)
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    fun leftOut(): List<Int> {
+      composeTestRule.waitForIdle()
+      val out = ArrayList<com.google.aetherux.render.BackdropContributorNode>()
+      composeTestRule.runOnIdle { scope.collectSurfaceContributors(out) }
+      return out.map { it.childIndex }
+    }
+    assertThat(leftOut()).isEmpty()
+    showSurface = true
+    assertThat(leftOut()).containsExactly(0)
   }
 
   private fun withCapabilityTestView(

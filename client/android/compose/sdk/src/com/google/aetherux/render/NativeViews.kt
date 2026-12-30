@@ -572,5 +572,7 @@ private fun NativeViewHost(
       },
       fallback = { m -> RenderNativeViewFallback(node, m, context) },
     )
-  nodeScope.content(layoutModifier)
+  nodeScope.content(
+    layoutModifier.aetherEmbeddedView(context.viewportState.backdropBlurScope)
+  )
 }

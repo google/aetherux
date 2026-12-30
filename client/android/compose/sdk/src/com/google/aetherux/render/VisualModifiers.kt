@@ -66,15 +66,18 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.TraversableNode
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.node.traverseAncestors
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -94,6 +97,7 @@ internal object BackdropTraverseKey
 internal class BackdropBlurScope {
   val contributors = ArrayList<BackdropContributorNode>(8)
   val consumers = ArrayList<DrawModifierNode>(4)
+  val embeddedViews = ArrayList<EmbeddedViewNode>(2)
 
   val hasSubscribers: Boolean
     get() = consumers.isNotEmpty()
@@ -126,6 +130,24 @@ internal class BackdropBlurScope {
   }
 
   /**
+   * Adds to [out] the contributors that show a `SurfaceView`, which must not be drawn into a blur.
+   *
+   * A `SurfaceView`'s pixels are in a surface of their own, so a blur cannot show them anyway. And
+   * Android moves that surface to wherever the view was last drawn: drawing it a second time inside
+   * a blurred node shifts the picture on screen, away from where touches land.
+   */
+  fun collectSurfaceContributors(out: ArrayList<BackdropContributorNode>) {
+    for (i in 0 until embeddedViews.size) {
+      val view = embeddedViews[i]
+      if (!view.showsSurface()) continue
+      view.traverseAncestors(BackdropTraverseKey) { ancestor ->
+        if (ancestor is BackdropContributorNode) out.add(ancestor)
+        true
+      }
+    }
+  }
+
+  /**
    * Re-records every blurred surface: a source moved on screen without redrawing (a placement or
    * graphics-layer change), so the offsets the consumers baked into their blur are stale.
    */
@@ -134,6 +156,71 @@ internal class BackdropBlurScope {
       val c = consumers[i]
       if (c.node.isAttached) c.invalidateDraw()
     }
+  }
+}
+
+/** Marks a node that embeds an Android view, so [BackdropBlurScope] can find `SurfaceView`s. */
+internal fun Modifier.aetherEmbeddedView(scope: BackdropBlurScope): Modifier {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
+  return this.then(EmbeddedViewElement(scope))
+}
+
+internal data class EmbeddedViewElement(val scope: BackdropBlurScope) :
+  ModifierNodeElement<EmbeddedViewNode>() {
+  override fun create(): EmbeddedViewNode = EmbeddedViewNode(scope)
+
+  override fun update(node: EmbeddedViewNode) {
+    if (node.scope === scope) return
+    node.scope.embeddedViews.remove(node)
+    node.scope = scope
+    scope.embeddedViews.add(node)
+  }
+}
+
+internal class EmbeddedViewNode(var scope: BackdropBlurScope) :
+  Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+  private var showedSurface = false
+
+  override fun onAttach() {
+    scope.embeddedViews.add(this)
+  }
+
+  override fun onDetach() {
+    scope.embeddedViews.remove(this)
+    showedSurface = false
+  }
+
+  /** The view may be created after the blur was recorded: record it again without the surface. */
+  override fun ContentDrawScope.draw() {
+    drawContent()
+    val shows = scope.hasSubscribers && showsSurface()
+    if (shows != showedSurface) {
+      showedSurface = shows
+      if (shows) currentValueOf(LocalView).post { scope.invalidateConsumers() }
+    }
+  }
+
+  /** Whether a visible `SurfaceView` lies within this node. */
+  fun showsSurface(): Boolean {
+    if (!isAttached) return false
+    val coords = requireLayoutCoordinates()
+    if (!coords.isAttached) return false
+    val origin = coords.localToWindow(Offset.Zero)
+    val bounds = Rect(origin, Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
+    return containsSurface(currentValueOf(LocalView), bounds)
+  }
+
+  private fun containsSurface(view: android.view.View, bounds: Rect): Boolean {
+    if (view.visibility != android.view.View.VISIBLE) return false
+    if (view is android.view.SurfaceView) {
+      val at = IntArray(2).also { view.getLocationInWindow(it) }
+      val left = at[0].toFloat()
+      val top = at[1].toFloat()
+      return bounds.overlaps(Rect(left, top, left + view.width, top + view.height))
+    }
+    if (view !is android.view.ViewGroup) return false
+    for (i in 0 until view.childCount) if (containsSurface(view.getChildAt(i), bounds)) return true
+    return false
   }
 }
 
@@ -792,6 +879,7 @@ internal class PaintCache {
   private var lastBlurRadiusPx: Float = Float.NaN
   private var ancestorContributors: ArrayList<BackdropContributorNode>? = null
   private var sourceContributors: ArrayList<BackdropContributorNode>? = null
+  private var surfaceContributors: ArrayList<BackdropContributorNode>? = null
 
   fun invalidateShadows() {
     shadowPaints = null
@@ -837,6 +925,11 @@ internal class PaintCache {
 
   fun obtainSourceContributors(): ArrayList<BackdropContributorNode> =
     (sourceContributors ?: ArrayList<BackdropContributorNode>(4).also { sourceContributors = it })
+      .apply { clear() }
+
+  fun obtainSurfaceContributors(): ArrayList<BackdropContributorNode> =
+    (surfaceContributors
+        ?: ArrayList<BackdropContributorNode>(2).also { surfaceContributors = it })
       .apply { clear() }
 
   /** Reused by `drawInsetShadows`; allocated on the first inset shadow. */
@@ -895,6 +988,9 @@ private fun DrawScope.drawRealTimeBackdropBlur(
   val contributors = backdropScope.contributors
   if (contributors.isEmpty()) return false
 
+  val surfaces = cache.obtainSurfaceContributors()
+  backdropScope.collectSurfaceContributors(surfaces)
+  var skippedSurface = false
   val sources = cache.obtainSourceContributors()
   for (aIdx in ancestors.lastIndex downTo 0) {
     val anc = ancestors[aIdx]
@@ -910,7 +1006,7 @@ private fun DrawScope.drawRealTimeBackdropBlur(
           c.renderNode != null &&
           !sources.contains(c)
       ) {
-        sources.add(c)
+        if (surfaces.contains(c)) skippedSurface = true else sources.add(c)
       }
     }
     for (i in sliceStart + 1 until sources.size) {
@@ -923,7 +1019,8 @@ private fun DrawScope.drawRealTimeBackdropBlur(
       sources[j + 1] = cur
     }
   }
-  if (sources.isEmpty()) return false
+  // Over a surface alone there is nothing to blur, but the translucent tint still applies.
+  if (sources.isEmpty()) return skippedSurface
 
   val coords = ownerNode.requireLayoutCoordinates()
   if (!coords.isAttached) return false
