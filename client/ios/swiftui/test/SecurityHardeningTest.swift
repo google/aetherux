@@ -1510,12 +1510,14 @@ class SecurityHardeningTests: XCTestCase {
 
     // 11. share({ blobId }) presents materialized file; untrusted & guest plugin dispatch rejected.
     let shareLog = ConsentLog()
+    let sharePresented = expectation(description: "blob share sheet presented")
     CanvasPresenter.shareSheetTestHandler = { items, _, _ in
       for item in items {
         if let u = item as? URL {
           shareLog.append(u.lastPathComponent)
         }
       }
+      sharePresented.fulfill()
     }
     defer { CanvasPresenter.shareSheetTestHandler = nil }
     var shCall = ClientPluginCall()
@@ -1523,10 +1525,7 @@ class SecurityHardeningTests: XCTestCase {
     shParams.blobID = small.blobId
     shCall.request = .share(shParams)
     AetherUXSdk.dispatchNativePluginCall(call: shCall, context: ctx)
-    let shDeadline = Date().addingTimeInterval(5.0)
-    while shareLog.entries.isEmpty && Date() < shDeadline {
-      Thread.sleep(forTimeInterval: 0.005)
-    }
+    wait(for: [sharePresented], timeout: 5.0)
     XCTAssertEqual(shareLog.entries.first, "hi.txt")
 
     let untrustedTrust = RouteTrust.untrusted(route: "/u", allowedRpc: ["https://api.example.com/*"])
