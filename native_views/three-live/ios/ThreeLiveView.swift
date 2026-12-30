@@ -1544,6 +1544,7 @@ import SwiftUI
             var bestPoint: SIMD3<Float>? = nil
             for node in 0..<session.nodeCount {
               guard session.isEffectivelyVisible(node),
+                session.traits(at: node)?.pointerEventsNone != true,
                 let lb = session.localBounds(forNode: node)
               else { continue }
               let world = session.worldMatrix(of: node)
@@ -1606,7 +1607,18 @@ import SwiftUI
             if let hit = bestPoint { return hit }
           }
         }
-        return arView.hitTest(point, query: .nearest, mask: .all).first?.position
+        return pointerHit(at: point, in: arView)?.position
+      }
+
+      /// Nearest entity under `point` that touches can land on. Nodes with
+      /// `userData.xr.pointerEvents: 'none'` let them through to what is behind, as on web.
+      private func pointerHit(at point: CGPoint, in arView: ARView) -> CollisionCastHit? {
+        arView.hitTest(point, query: .all, mask: .all)
+          .filter { hit in
+            guard let live = live, let node = live.nodeIndex(for: hit.entity) else { return true }
+            return live.session.traits(at: node)?.pointerEventsNone != true
+          }
+          .min { $0.distance < $1.distance }
       }
 
       @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
@@ -1626,7 +1638,7 @@ import SwiftUI
           }
           return
         }
-        guard let hit = arView.hitTest(point, query: .nearest, mask: .all).first else { return }
+        guard let hit = pointerHit(at: point, in: arView) else { return }
         ensureGemini()
         if let world = sim {
           let hp = SIMD3<Double>(
@@ -1691,7 +1703,7 @@ import SwiftUI
         switch recognizer.state {
         case .began:
           let point = recognizer.location(in: arView)
-          guard let hit = arView.hitTest(point, query: .nearest, mask: .all).first,
+          guard let hit = pointerHit(at: point, in: arView),
             let found = holdToAskOptions(for: hit.entity, live: live),
             let controller = ensureGemini()
           else { return }

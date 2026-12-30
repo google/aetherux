@@ -405,6 +405,14 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     ):
       self.assertIn(needle, swift)
 
+  def test_ios_touches_pass_through_pointer_events_none(self):
+    swift = _read("ios", "ThreeLiveView.swift")
+    # Every touch goes through the one filtered hit test.
+    self.assertEqual(swift.count("arView.hitTest("), 1)
+    self.assertNotIn("query: .nearest", swift)
+    self.assertEqual(swift.count("pointerEventsNone != true"), 2)
+    self.assertGreaterEqual(swift.count("pointerHit(at: point, in: arView)"), 3)
+
   def test_ios_load_scene_pins_loaded_key_on_error(self):
     swift = _read("ios", "ThreeLiveView.swift")
     start = swift.index("private func loadSceneIfNeeded(")

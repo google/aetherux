@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+*   iOS: taps, long presses and tape-measure points pass through nodes with
+    `userData.xr.pointerEvents: 'none'` to what is behind them, as on Web.
 *   Web: code edits (`editPayload` with `code`) run again. The view now passes
     `allowClientScripts: true` to the engine's script runner when the element
     holds the `scripts` capability; before, every `append` / `replace` edit with
