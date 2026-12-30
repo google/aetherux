@@ -15,8 +15,8 @@
 /// Phase 4 layout, virtualized scroll, overlays, gestures, visibility, and
 /// lifecycle parity tests for the Flutter client runtime:
 /// - `conformance/testdata/lazy_scroll_plans.json` across all golden routes
-/// - `conformance/testdata/flex_layout_corpus.json` Tier A (69 synthetic cases,
-///   315 exact Web CSS bounds) and Tier B (18 golden routes)
+/// - `conformance/testdata/flex_layout_corpus.json` Tier A (76 synthetic cases,
+///   337 exact Web CSS bounds) and Tier B (18 golden routes)
 /// - Shared Rust conformance vectors: `CROSSING_VECTORS`,
 ///   `group_election_vectors`, `ACTIVE_ITEM_VECTORS`, `ALIGN_VECTORS`, and
 ///   `ADVANCE_VECTORS`
@@ -1237,7 +1237,7 @@ void main() {
     });
 
     testWidgets(
-      'matches flex_layout_corpus.json Tier A (69 cases, 315 nodes) & Tier B (18 routes)',
+      'matches flex_layout_corpus.json Tier A (76 cases, 337 nodes) & Tier B (18 routes)',
       (tester) async {
         tester.view.physicalSize = const Size(360, 640);
         tester.view.devicePixelRatio = 1.0;
@@ -1258,7 +1258,7 @@ void main() {
             jsonDecode(corpusFile!.readAsStringSync()) as Map<String, Object?>;
         final cases = (doc['cases'] as List<Object?>)
             .cast<Map<String, Object?>>();
-        expect(cases.length, 69);
+        expect(cases.length, 76);
 
         var matchedNodes = 0;
         final failures = <String>[];
@@ -1322,7 +1322,7 @@ void main() {
         }
 
         expect(failures, isEmpty, reason: failures.join('\n'));
-        expect(matchedNodes, 315);
+        expect(matchedNodes, 337);
 
         // Tier B: render all 18 golden routes at 360x640 and verify valid
         // finite container bounds matching Web CSS structural widths/positions.

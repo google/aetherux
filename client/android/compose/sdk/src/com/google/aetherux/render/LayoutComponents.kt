@@ -50,7 +50,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -582,8 +581,6 @@ internal fun RenderBoxNode(
       parentNode.semanticTagVal(vp) == SemanticTag.SEMANTIC_TAG_UL
   // NOTE: `list-style: none` was previously read from custom_styles; suppressing the marker
   // needs a typed field (schema gap).
-
-  val boxLayoutDir = env?.layoutDirection ?: LocalLayoutDirection.current
 
   if (!isListItem && node.isBoxFlowContainer(vp, renderFlags)) {
     RenderStackNode(

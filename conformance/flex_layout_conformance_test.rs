@@ -2870,7 +2870,7 @@ fn test_flex_layout_corpus_and_web_css_bounds() {
     assert_eq!(parsed.cases.len(), 76, "Expected 76 synthetic Tier A cases");
     assert_eq!(parsed.golden_routes.len(), 18, "Expected 18 golden routes in Tier B");
 
-    // Verify all 69 Tier A cases have non-empty bounds for every node in node_order.
+    // Verify all 76 Tier A cases have non-empty bounds for every node in node_order.
     for case in &parsed.cases {
         for node_id in &case.node_order {
             assert!(
