@@ -854,7 +854,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
     } else {
       let pathPart = String(qIndex.map { rawPath[..<$0] } ?? rawPath[...])
         .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-      let queryPart = qIndex.map { String(rawPath[rawPath.index(after: qIndex)...]) }
+      let queryPart = qIndex.map { String(rawPath[rawPath.index(after: $0)...]) }
       let baseWithPath = pathPart.isEmpty ? baseUrl : baseUrl.appendingPathComponent(pathPart)
       let targetUrl: URL
       if let queryPart, !queryPart.isEmpty,
