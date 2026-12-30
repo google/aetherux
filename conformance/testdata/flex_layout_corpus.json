@@ -2906,6 +2906,230 @@
           "height": 200.0
         }
       }
+    },
+    {
+      "id": "70_box_absolute_inset_stretch",
+      "category": "box_out_of_flow",
+      "description": "320x200 BOX with an unsized absolute BOX layer pinned to all four edges: the layer fills the BOX, and its own absolute 100x20 child (bottom=16, left=10) sits at (10, 164).",
+      "screen_pb_base64": "Ch03MF9ib3hfYWJzb2x1dGVfaW5zZXRfc3RyZXRjaBIdNzBfYm94X2Fic29sdXRlX2luc2V0X3N0cmV0Y2gacQoEcm9vdBpYCgVsYXllchoqCgNiYXLKCyIKBQ0AAMhCEgUNAACgQfgBAoICDhIFDQAAgEEaBQ0AACBBygsi+AECggIcCgUNAAAAABIFDQAAAAAaBQ0AAAAAIgUNAAAAAMoLDgoFDQAAoEMSBQ0AAEhD",
+      "node_order": [
+        "root",
+        "layer",
+        "bar"
+      ],
+      "web_bounds": {
+        "bar": {
+          "x": 10.0,
+          "y": 164.0,
+          "width": 100.0,
+          "height": 20.0
+        },
+        "layer": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 320.0,
+          "height": 200.0
+        },
+        "root": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 320.0,
+          "height": 200.0
+        }
+      }
+    },
+    {
+      "id": "71_box_absolute_partial_inset_stretch",
+      "category": "box_out_of_flow",
+      "description": "320x200 BOX with an absolute 60px-tall sheet (left=8, right=8, bottom=8): 304px wide at (8, 132).",
+      "screen_pb_base64": "CiU3MV9ib3hfYWJzb2x1dGVfcGFydGlhbF9pbnNldF9zdHJldGNoEiU3MV9ib3hfYWJzb2x1dGVfcGFydGlhbF9pbnNldF9zdHJldGNoGkUKBHJvb3QaLAoFc2hlZXTKCyISBQ0AAHBC+AECggIVEgUNAAAAQRoFDQAAAEEiBQ0AAABBygsOCgUNAACgQxIFDQAASEM=",
+      "node_order": [
+        "root",
+        "sheet"
+      ],
+      "web_bounds": {
+        "root": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 320.0,
+          "height": 200.0
+        },
+        "sheet": {
+          "x": 8.0,
+          "y": 132.0,
+          "width": 304.0,
+          "height": 60.0
+        }
+      }
+    },
+    {
+      "id": "72_box_percent_insets",
+      "category": "box_out_of_flow",
+      "description": "320x200 BOX with an absolute 80x40 child at left=50%, top=25%: at (160, 50).",
+      "screen_pb_base64": "ChU3Ml9ib3hfcGVyY2VudF9pbnNldHMSFTcyX2JveF9wZXJjZW50X2luc2V0cxpDCgRyb290GioKA3BjdMoLIgoFDQAAoEISBQ0AACBC+AECggIOCgUVAACAPhoFFQAAAD/KCw4KBQ0AAKBDEgUNAABIQw==",
+      "node_order": [
+        "root",
+        "pct"
+      ],
+      "web_bounds": {
+        "pct": {
+          "x": 160.0,
+          "y": 50.0,
+          "width": 80.0,
+          "height": 40.0
+        },
+        "root": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 320.0,
+          "height": 200.0
+        }
+      }
+    },
+    {
+      "id": "73_stack_percent_insets",
+      "category": "box_out_of_flow",
+      "description": "320x200 column Stack with an absolute 80x40 child at right=25%, bottom=10%: at (160, 140).",
+      "screen_pb_base64": "Chc3M19zdGFja19wZXJjZW50X2luc2V0cxIXNzNfc3RhY2tfcGVyY2VudF9pbnNldHMaSAoEcm9vdBABGioKA3BjdMoLIgoFDQAAoEISBQ0AACBC+AECggIOEgUVzczMPSIFFQAAgD7KCxEKBQ0AAKBDEgUNAABIQ5ADAg==",
+      "node_order": [
+        "root",
+        "pct"
+      ],
+      "web_bounds": {
+        "pct": {
+          "x": 160.0,
+          "y": 140.0,
+          "width": 80.0,
+          "height": 40.0
+        },
+        "root": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 320.0,
+          "height": 200.0
+        }
+      }
+    },
+    {
+      "id": "74_fixed_in_nested_box",
+      "category": "box_out_of_flow",
+      "description": "A fixed 80x30 child (bottom=16, left=20) of a 120x60 BOX inside a 320x200 BOX is placed against the 360x640 screen, at (20, 594), not against either BOX.",
+      "screen_pb_base64": "ChY3NF9maXhlZF9pbl9uZXN0ZWRfYm94EhY3NF9maXhlZF9pbl9uZXN0ZWRfYm94Gl4KBHJvb3QaRQoFaW5uZXIaKwoEZG9ja8oLIgoFDQAAoEISBQ0AAPBB+AEDggIOEgUNAACAQRoFDQAAoEHKCw4KBQ0AAPBCEgUNAABwQsoLDgoFDQAAoEMSBQ0AAEhD",
+      "node_order": [
+        "root",
+        "inner",
+        "dock"
+      ],
+      "web_bounds": {
+        "dock": {
+          "x": 20.0,
+          "y": 594.0,
+          "width": 80.0,
+          "height": 30.0
+        },
+        "inner": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 120.0,
+          "height": 60.0
+        },
+        "root": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 320.0,
+          "height": 200.0
+        }
+      }
+    },
+    {
+      "id": "75_fixed_layer_in_auto_box",
+      "category": "box_out_of_flow",
+      "description": "An unsized fixed BOX layer pinned to every edge, in a BOX with no height of its own: the layer fills the 360x640 screen, and its fixed 100x40 child (bottom=16, right=16) sits at (244, 584).",
+      "screen_pb_base64": "Cho3NV9maXhlZF9sYXllcl9pbl9hdXRvX2JveBIaNzVfZml4ZWRfbGF5ZXJfaW5fYXV0b19ib3gaawoEcm9vdBpZCgVsYXllchorCgRkb2NrygsiCgUNAADIQhIFDQAAIEL4AQOCAg4SBQ0AAIBBIgUNAACAQcoLIvgBA4ICHAoFDQAAAAASBQ0AAAAAGgUNAAAAACIFDQAAAADKCwcKBRUAAIA/",
+      "node_order": [
+        "root",
+        "layer",
+        "dock"
+      ],
+      "web_bounds": {
+        "dock": {
+          "x": 244.0,
+          "y": 584.0,
+          "width": 100.0,
+          "height": 40.0
+        },
+        "layer": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 360.0,
+          "height": 640.0
+        },
+        "root": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 360.0,
+          "height": 0.0
+        }
+      }
+    },
+    {
+      "id": "76_scroll_view_in_auto_column",
+      "category": "scroll",
+      "description": "300px-wide auto-height column Stack with a horizontal SCROLL_VIEW of three 160x50 boxes between two 20px boxes: a scroll view in a column flexes from 0%, which an auto-height column resolves to its content, so it is 50px tall and the column 90px.",
+      "screen_pb_base64": "Ch03Nl9zY3JvbGxfdmlld19pbl9hdXRvX2NvbHVtbhIdNzZfc2Nyb2xsX3ZpZXdfaW5fYXV0b19jb2x1bW4axAEKBHJvb3QQARoYCgVhYm92ZcoLDgoFDQAAlkMSBQ0AAKBBGnkKBXN0cmlwEAYaHwoGdGlsZV9hygsUCgUNAAAgQxIFDQAASEKFAQAAAAAaHwoGdGlsZV9iygsUCgUNAAAgQxIFDQAASEKFAQAAAAAaHwoGdGlsZV9jygsUCgUNAAAgQxIFDQAASEKFAQAAAADKCwoKBRUAAIA/kAMBGhgKBWJlbG93ygsOCgUNAACWQxIFDQAAoEHKCwoKBQ0AAJZDkAMC",
+      "node_order": [
+        "root",
+        "above",
+        "strip",
+        "tile_a",
+        "tile_b",
+        "tile_c",
+        "below"
+      ],
+      "web_bounds": {
+        "above": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 300.0,
+          "height": 20.0
+        },
+        "below": {
+          "x": 0.0,
+          "y": 70.0,
+          "width": 300.0,
+          "height": 20.0
+        },
+        "root": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 300.0,
+          "height": 90.0
+        },
+        "strip": {
+          "x": 0.0,
+          "y": 20.0,
+          "width": 300.0,
+          "height": 50.0
+        },
+        "tile_a": {
+          "x": 0.0,
+          "y": 20.0,
+          "width": 160.0,
+          "height": 50.0
+        },
+        "tile_b": {
+          "x": 160.0,
+          "y": 20.0,
+          "width": 160.0,
+          "height": 50.0
+        },
+        "tile_c": {
+          "x": 320.0,
+          "y": 20.0,
+          "width": 160.0,
+          "height": 50.0
+        }
+      }
     }
   ],
   "golden_routes": [

@@ -25,7 +25,7 @@ import aether_client_core_shared
 /// truth, and iOS vs Android).
 ///
 /// Evaluates:
-/// - **Tier A (69 Synthetic Fixed-Leaf Flexbox Cases)**: Isolates container layout math
+/// - **Tier A (76 Synthetic Fixed-Leaf Flexbox Cases)**: Isolates container layout math
 ///   (`flex_grow`, `flex_shrink`, `min/max` clamping, `justify_content`, `align_items`,
 ///   `align_self`, `gap`, `padding`/`margin` border-box, `flex_wrap`, `%` sizing, `aspect_ratio`,
 ///   3-level nested dashboard) using explicitly-sized leaf boxes so font metrics cannot mask
@@ -311,8 +311,8 @@ final class FlexLayoutBoundsTest: XCTestCase {
   func testEvaluateCrossPlatformFlexLayoutCorpus() throws {
     useFonts(.test)
     guard let r = try standardRun(fonts: .test) else { return }
-    XCTAssertEqual(r.cases, 69)
-    XCTAssertEqual(r.tierAPassed, 69)
+    XCTAssertEqual(r.cases, 76)
+    XCTAssertEqual(r.tierAPassed, 76)
     XCTAssertEqual(r.tierAMatched, 315)
     // Measured against the corpus regenerated with every node's id kept and no desktop
     // scrollbar gutter (flex_layout_conformance_test.rs); the routes now carry 16 fewer
@@ -389,7 +389,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
         + "diverged=\(diverged.count) (not allowlisted: \(mismatches.count)); flat-canvas nodes: "
         + "routes=\(fast.flatNodes) zoo=\(zooFlatNodes)")
     let fixed = allowlist.subtracting(diverged).sorted()
-    XCTAssertEqual(fast.tierAPassed, 69)
+    XCTAssertEqual(fast.tierAPassed, 76)
     XCTAssertEqual(fast.tierAMatched, 315)
     // Lazy lists only realise what is on screen (the first 640pt), so the fast path captures
     // fewer route nodes than the eager standard tree. Floors measured when the mode was added.

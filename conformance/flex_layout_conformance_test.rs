@@ -181,6 +181,32 @@ fn insets_vh(v: f32, h: f32) -> EdgeInsets {
     insets_trbl(v, h, v, h)
 }
 
+/// `position` with typed insets, for percentages (`None` = `auto`, unset).
+fn positioned(
+    ls: &mut LayoutStyle,
+    position: PositionType,
+    top: Option<DimensionValue>,
+    right: Option<DimensionValue>,
+    bottom: Option<DimensionValue>,
+    left: Option<DimensionValue>,
+) {
+    ls.set_position(position);
+    let mut e = EdgeInsets::new();
+    if let Some(v) = top {
+        e.set_top(v);
+    }
+    if let Some(v) = right {
+        e.set_right(v);
+    }
+    if let Some(v) = bottom {
+        e.set_bottom(v);
+    }
+    if let Some(v) = left {
+        e.set_left(v);
+    }
+    ls.set_inset(e);
+}
+
 /// `position: absolute` with the given physical insets (`None` = `auto`, unset).
 fn absolute(
     ls: &mut LayoutStyle,
@@ -2169,6 +2195,183 @@ fn build_synthetic_case_specs() -> Vec<RawCaseSpec> {
                 ],
             ),
         },
+        // 70-75. Out-of-flow children of a plain Box, the way app chrome floats over a full-bleed
+        // view: layers pinned to every edge, percentage insets, and `fixed` inside other boxes.
+        RawCaseSpec {
+            id: "70_box_absolute_inset_stretch",
+            category: "box_out_of_flow",
+            description: "320x200 BOX with an unsized absolute BOX layer pinned to all four edges: the layer fills the BOX, and its own absolute 100x20 child (bottom=16, left=10) sits at (10, 164).",
+            root: make_node(
+                "root",
+                NodeType::Box,
+                |ls| {
+                    ls.set_width(dim_dp(320.0));
+                    ls.set_height(dim_dp(200.0));
+                },
+                vec![make_node(
+                    "layer",
+                    NodeType::Box,
+                    |ls| absolute(ls, Some(0.0), Some(0.0), Some(0.0), Some(0.0)),
+                    vec![box_leaf("bar", Some(100.0), Some(20.0), |ls| {
+                        absolute(ls, None, None, Some(16.0), Some(10.0))
+                    })],
+                )],
+            ),
+        },
+        RawCaseSpec {
+            id: "71_box_absolute_partial_inset_stretch",
+            category: "box_out_of_flow",
+            description: "320x200 BOX with an absolute 60px-tall sheet (left=8, right=8, bottom=8): 304px wide at (8, 132).",
+            root: make_node(
+                "root",
+                NodeType::Box,
+                |ls| {
+                    ls.set_width(dim_dp(320.0));
+                    ls.set_height(dim_dp(200.0));
+                },
+                vec![box_leaf("sheet", None, Some(60.0), |ls| {
+                    absolute(ls, None, Some(8.0), Some(8.0), Some(8.0))
+                })],
+            ),
+        },
+        RawCaseSpec {
+            id: "72_box_percent_insets",
+            category: "box_out_of_flow",
+            description: "320x200 BOX with an absolute 80x40 child at left=50%, top=25%: at (160, 50).",
+            root: make_node(
+                "root",
+                NodeType::Box,
+                |ls| {
+                    ls.set_width(dim_dp(320.0));
+                    ls.set_height(dim_dp(200.0));
+                },
+                vec![box_leaf("pct", Some(80.0), Some(40.0), |ls| {
+                    positioned(
+                        ls,
+                        PositionType::Absolute,
+                        Some(dim_pct(0.25)),
+                        None,
+                        None,
+                        Some(dim_pct(0.5)),
+                    )
+                })],
+            ),
+        },
+        RawCaseSpec {
+            id: "73_stack_percent_insets",
+            category: "box_out_of_flow",
+            description: "320x200 column Stack with an absolute 80x40 child at right=25%, bottom=10%: at (160, 140).",
+            root: col_stack(
+                "root",
+                Some(320.0),
+                Some(200.0),
+                |_| {},
+                vec![box_leaf("pct", Some(80.0), Some(40.0), |ls| {
+                    positioned(
+                        ls,
+                        PositionType::Absolute,
+                        None,
+                        Some(dim_pct(0.25)),
+                        Some(dim_pct(0.1)),
+                        None,
+                    )
+                })],
+            ),
+        },
+        RawCaseSpec {
+            id: "74_fixed_in_nested_box",
+            category: "box_out_of_flow",
+            description: "A fixed 80x30 child (bottom=16, left=20) of a 120x60 BOX inside a 320x200 BOX is placed against the 360x640 screen, at (20, 594), not against either BOX.",
+            root: make_node(
+                "root",
+                NodeType::Box,
+                |ls| {
+                    ls.set_width(dim_dp(320.0));
+                    ls.set_height(dim_dp(200.0));
+                },
+                vec![make_node(
+                    "inner",
+                    NodeType::Box,
+                    |ls| {
+                        ls.set_width(dim_dp(120.0));
+                        ls.set_height(dim_dp(60.0));
+                    },
+                    vec![box_leaf("dock", Some(80.0), Some(30.0), |ls| {
+                        positioned(
+                            ls,
+                            PositionType::Fixed,
+                            None,
+                            None,
+                            Some(dim_dp(16.0)),
+                            Some(dim_dp(20.0)),
+                        )
+                    })],
+                )],
+            ),
+        },
+        RawCaseSpec {
+            id: "75_fixed_layer_in_auto_box",
+            category: "box_out_of_flow",
+            description: "An unsized fixed BOX layer pinned to every edge, in a BOX with no height of its own: the layer fills the 360x640 screen, and its fixed 100x40 child (bottom=16, right=16) sits at (244, 584).",
+            root: make_node(
+                "root",
+                NodeType::Box,
+                |ls| ls.set_width(dim_pct(1.0)),
+                vec![make_node(
+                    "layer",
+                    NodeType::Box,
+                    |ls| {
+                        positioned(
+                            ls,
+                            PositionType::Fixed,
+                            Some(dim_dp(0.0)),
+                            Some(dim_dp(0.0)),
+                            Some(dim_dp(0.0)),
+                            Some(dim_dp(0.0)),
+                        )
+                    },
+                    vec![box_leaf("dock", Some(100.0), Some(40.0), |ls| {
+                        positioned(
+                            ls,
+                            PositionType::Fixed,
+                            None,
+                            Some(dim_dp(16.0)),
+                            Some(dim_dp(16.0)),
+                            None,
+                        )
+                    })],
+                )],
+            ),
+        },
+        // 76. A scroll view in a column of auto height is as tall as its content, not 0.
+        RawCaseSpec {
+            id: "76_scroll_view_in_auto_column",
+            category: "scroll",
+            description: "300px-wide auto-height column Stack with a horizontal SCROLL_VIEW of three 160x50 boxes between two 20px boxes: a scroll view in a column flexes from 0%, which an auto-height column resolves to its content, so it is 50px tall and the column 90px.",
+            root: col_stack(
+                "root",
+                Some(300.0),
+                None,
+                |_| {},
+                vec![
+                    box_leaf("above", Some(300.0), Some(20.0), |_| {}),
+                    make_node(
+                        "strip",
+                        NodeType::ScrollView,
+                        |ls| {
+                            ls.set_direction(layout_rust_proto::StackDirection::Horizontal);
+                            ls.set_width(dim_pct(1.0));
+                        },
+                        vec![
+                            box_leaf("tile_a", Some(160.0), Some(50.0), |ls| ls.set_flex_shrink(0.0)),
+                            box_leaf("tile_b", Some(160.0), Some(50.0), |ls| ls.set_flex_shrink(0.0)),
+                            box_leaf("tile_c", Some(160.0), Some(50.0), |ls| ls.set_flex_shrink(0.0)),
+                        ],
+                    ),
+                    box_leaf("below", Some(300.0), Some(20.0), |_| {}),
+                ],
+            ),
+        },
     ]
 }
 
@@ -2664,7 +2867,7 @@ fn test_flex_layout_corpus_and_web_css_bounds() {
         assert_eq!(parsed, canonical, "flex_layout_corpus.json is out of sync");
     }
 
-    assert_eq!(parsed.cases.len(), 69, "Expected 69 synthetic Tier A cases");
+    assert_eq!(parsed.cases.len(), 76, "Expected 76 synthetic Tier A cases");
     assert_eq!(parsed.golden_routes.len(), 18, "Expected 18 golden routes in Tier B");
 
     // Verify all 69 Tier A cases have non-empty bounds for every node in node_order.

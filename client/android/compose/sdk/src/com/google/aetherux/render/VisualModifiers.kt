@@ -235,7 +235,12 @@ internal class BackdropContributorNode(
       }
     }
     val rn =
-      renderNode ?: android.graphics.RenderNode("aether_backdrop_src").also { renderNode = it }
+      renderNode
+        ?: android.graphics.RenderNode("aether_backdrop_src").also {
+          // Content may draw outside its box: an inset child is offset within it, and shadows spread.
+          it.clipToBounds = false
+          renderNode = it
+        }
     rn.setPosition(0, 0, w, h)
     val recordingCanvas = rn.beginRecording(w, h)
     val prevCanvas = drawContext.canvas
