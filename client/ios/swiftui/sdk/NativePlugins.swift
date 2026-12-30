@@ -1055,13 +1055,13 @@ public func dispatchNativePluginCall(
     let channels = req.channels
       .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
       .filter { !$0.isEmpty }
-    guard !subId.isEmpty, !channels.isEmpty else { return }
+    let rawEndpoint = req.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !subId.isEmpty, (!channels.isEmpty || !rawEndpoint.isEmpty) else { return }
     if McpAppGuestRegistry.shared.isGuest(store) {
       logger.error("[Security] SSE subscribe is blocked for MCP App guests")
       reject("SecurityError: SSE subscription is blocked for MCP App guests")
       return
     }
-    let rawEndpoint = req.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
     let endpoint = rawEndpoint.isEmpty ? "/_aether/api/v1/subscribe" : rawEndpoint
     guard let url = RuntimeEnv.shared.resolve(endpoint),
       let scheme = url.scheme?.lowercased(),
@@ -1098,12 +1098,17 @@ public func dispatchNativePluginCall(
     } else {
       subscribePath = pathPart
     }
+    let isVerbatim = channels.isEmpty && !rawEndpoint.isEmpty
     let observableStore = ObservableStateStore(coreStore: store)
     let client = SseClient(
       baseUrl: baseUrl,
       stateStore: observableStore,
       sessionConfiguration: SseSubscriptionRegistry.shared.sessionConfiguration,
       subscribePath: subscribePath)
+    client.allowsPlainHTTP = (scheme == "http")
+    client.verbatimEndpoint = isVerbatim
+    client.autoReconnect = !req.noReconnect
+    client.redirectPolicy = policy
     @Sendable func resolveSse(_ envelope: String) {
       guard !callbackId.isEmpty else { return }
       var next = context
@@ -1112,15 +1117,25 @@ public func dispatchNativePluginCall(
         callbackID: callbackId, payload: .http(status: 200, body: envelope, headers: [:]))
       resolvePluginResult(next, res)
     }
-    client.onEvent = { name, json in
-      let rawData = jsonObjectLiteral(json)
+    client.onRawEvent = { name, rawData in
       resolveSse(jsonObjectLiteral(["kind": "event", "event": name, "data": rawData]))
     }
     client.onError = { message in
       resolveSse(jsonObjectLiteral(["kind": "error", "error": message]))
     }
+    client.onClose = { [weak store, weak client] in
+      if let store, let client {
+        SseSubscriptionRegistry.shared.removeIfSame(
+          store: store, subscriptionId: subId, client: client)
+      }
+      resolveSse("{\"kind\":\"closed\"}")
+    }
     SseSubscriptionRegistry.shared.register(store: store, subscriptionId: subId, client: client)
-    client.subscribe(channels: channels)
+    if channels.isEmpty {
+      client.connect(channel: nil)
+    } else {
+      client.subscribe(channels: channels)
+    }
 
   case .sseUnsubscribe(let req):
     if !req.subscriptionID.isEmpty {
@@ -1756,6 +1771,7 @@ private func legacyPluginRequest(
       req.subscriptionID = params["subscriptionId"] as? String ?? ""
       req.channels = (params["channels"] as? [Any])?.compactMap { $0 as? String } ?? []
       req.endpoint = params["endpoint"] as? String ?? ""
+      req.noReconnect = (params["reconnect"] as? Bool) == false
       return .request(.sseSubscribe(req))
     case "unsubscribe":
       var req = ClientPluginCall.SseUnsubscribeRequest()
@@ -1961,7 +1977,9 @@ public final class SseSubscriptionRegistry: @unchecked Sendable {
 
   private func closeClient(_ client: SseClient) {
     client.onEvent = nil
+    client.onRawEvent = nil
     client.onError = nil
+    client.onClose = nil
     client.close()
   }
 
@@ -1991,6 +2009,22 @@ public final class SseSubscriptionRegistry: @unchecked Sendable {
       return true
     }
     return false
+  }
+
+  @discardableResult
+  public func removeIfSame(store: StateStore, subscriptionId: String, client: SseClient) -> Bool {
+    lock.lock()
+    guard let box = entries.object(forKey: store), box.clients[subscriptionId] === client else {
+      lock.unlock()
+      return false
+    }
+    box.clients.removeValue(forKey: subscriptionId)
+    if box.clients.isEmpty {
+      entries.removeObject(forKey: store)
+    }
+    lock.unlock()
+    closeClient(client)
+    return true
   }
 
   public func closeAll(for store: StateStore) {

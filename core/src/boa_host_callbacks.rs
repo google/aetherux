@@ -738,8 +738,10 @@ pub(crate) fn build_plugin_call(
             let subscription_id =
                 obj_string(params_obj, "subscriptionId", context)?.unwrap_or_default();
             let channels = obj_string_vec(params_obj, "channels", context)?;
-            let endpoint = obj_string(params_obj, "endpoint", context)?.unwrap_or_default();
-            if subscription_id.is_empty() || channels.is_empty() {
+            let raw_endpoint = obj_string(params_obj, "endpoint", context)?.unwrap_or_default();
+            let endpoint = raw_endpoint.trim().to_string();
+            let reconnect = obj_bool(params_obj, "reconnect", context)?.unwrap_or(true);
+            if subscription_id.is_empty() || (channels.is_empty() && endpoint.is_empty()) {
                 return Ok(None);
             }
             extra_bytes += subscription_id.len() + endpoint.len();
@@ -752,10 +754,11 @@ pub(crate) fn build_plugin_call(
                     req.channels_mut().push(trimmed.to_string());
                 }
             }
-            if req.channels().is_empty() {
+            if req.channels().is_empty() && endpoint.is_empty() {
                 return Ok(None);
             }
             req.set_endpoint(endpoint);
+            req.set_no_reconnect(!reconnect);
             call.set_sse_subscribe(req);
         }
         ("sse", "unsubscribe") => {

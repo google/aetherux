@@ -1392,6 +1392,7 @@ data class ClientSseSubscribeRequest(
   val subscriptionId: String = "",
   val channelsList: List<String> = emptyList(),
   val endpoint: String = "",
+  val noReconnect: Boolean = false,
 )
 
 data class ClientSseUnsubscribeRequest(val subscriptionId: String = "")
@@ -2892,6 +2893,7 @@ internal object ClientProtocolDecoder {
               subscriptionId = c.readString(),
               channelsList = readStringList(c),
               endpoint = c.readString(),
+              noReconnect = c.readBool(),
             ),
         )
       22 ->

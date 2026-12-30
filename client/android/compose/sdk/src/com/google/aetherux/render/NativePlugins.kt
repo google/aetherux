@@ -840,8 +840,9 @@ private fun dispatchNativePluginCallWithDepth(
         val req = call.sseSubscribe
         val subId = req.subscriptionId.ifEmpty { callbackId }
         val channels = req.channelsList.map { it.trim() }.filter { it.isNotEmpty() }
-        if (subId.isEmpty() || channels.isEmpty()) return
-        val rawEndpoint = req.endpoint.trim().ifEmpty { "/_aether/api/v1/subscribe" }
+        val explicitEndpoint = req.endpoint.trim()
+        if (subId.isEmpty() || (channels.isEmpty() && explicitEndpoint.isEmpty())) return
+        val rawEndpoint = explicitEndpoint.ifEmpty { "/_aether/api/v1/subscribe" }
         val resolvedUrl =
           RuntimeEnv.resolve(rawEndpoint, viewportState?.serverBaseUrl)
             ?: run {
@@ -856,40 +857,52 @@ private fun dispatchNativePluginCallWithDepth(
               return
             }
         val isGuest = McpAppGuestRegistry.isGuest(stateStore)
-        if (
-          isGuest ||
-            !McpAppGuestRegistry.isOutboundRpcAllowed(
-              rawEndpoint,
-              resolvedUrl,
-              viewportState,
-              stateStore,
-            )
-        ) {
-          Log.w("Script blocked from a non-allowlisted SSE subscription.")
-          val reason =
-            if (isGuest) {
-              "SecurityError: SSE subscription to '$resolvedUrl' is blocked for MCP App guests"
-            } else {
-              "SecurityError: SSE subscription to '$resolvedUrl' is blocked by RPC allowlist"
-            }
-          resolvePluginOnJsThread(engine, pluginError(callbackId, reason), scope)
-          return
-        }
-        if (isInsecureUntrustedRequest(resolvedUrl, trusted = false)) {
-          Log.w("Script blocked from a plain-http SSE subscription.")
+        if (isGuest) {
+          Log.w("Script blocked from an SSE subscription inside an MCP App guest.")
           resolvePluginOnJsThread(
             engine,
-            pluginError(callbackId, "SecurityError: $INSECURE_URL_MESSAGE"),
+            pluginError(
+              callbackId,
+              "SecurityError: SSE subscription to '$resolvedUrl' is blocked for MCP App guests",
+            ),
             scope,
           )
           return
         }
-        val parsed = URL(resolvedUrl)
+        val parsed =
+          try {
+            URL(resolvedUrl)
+          } catch (_: Exception) {
+            resolvePluginOnJsThread(
+              engine,
+              pluginError(callbackId, "Invalid SSE endpoint URL"),
+              scope,
+            )
+            return
+          }
+        val initialScheme = parsed.protocol.lowercase()
+        val denial =
+          scriptFetchDenialReason(
+            rawUrl = rawEndpoint,
+            resolvedUrl = resolvedUrl,
+            initialScheme = initialScheme,
+            viewportState = viewportState,
+            stateStore = stateStore,
+            isTrusted = isTrusted,
+            isGuest = false,
+          )
+        if (denial != null) {
+          Log.w("Script SSE subscription blocked: $denial")
+          resolvePluginOnJsThread(engine, pluginError(callbackId, denial), scope)
+          return
+        }
         val portSuffix = if (parsed.port >= 0) ":${parsed.port}" else ""
         val baseUrl = "${parsed.protocol}://${parsed.host}$portSuffix"
         val pathPart = parsed.path.ifEmpty { "/" }
         val subscribePath =
           if (!parsed.query.isNullOrEmpty()) "$pathPart?${parsed.query}" else pathPart
+        val isVerbatim = channels.isEmpty() && explicitEndpoint.isNotEmpty()
+        val clientRef = java.util.concurrent.atomic.AtomicReference<SseClient?>()
         val client =
           SseClient(
             baseUrl = baseUrl,
@@ -914,9 +927,37 @@ private fun dispatchNativePluginCallWithDepth(
                 )
               }
             },
+            verbatimEndpoint = isVerbatim,
+            autoReconnect = !req.noReconnect,
+            onClose = {
+              clientRef.get()?.let { SseSubscriptionRegistry.removeIfSame(stateStore, subId, it) }
+              if (callbackId.isNotEmpty()) {
+                resolvePluginOnJsThread(
+                  engine,
+                  ClientPluginResult.http(callbackId, 200, "{\"kind\":\"closed\"}"),
+                  scope,
+                )
+              }
+            },
+            redirectDenialReason = { _, nextUrl, sawHttps ->
+              scriptFetchDenialReason(
+                rawUrl = nextUrl,
+                resolvedUrl = nextUrl,
+                initialScheme = if (sawHttps) "https" else initialScheme,
+                viewportState = viewportState,
+                stateStore = stateStore,
+                isTrusted = isTrusted,
+                isGuest = false,
+              )
+            },
           )
+        clientRef.set(client)
         SseSubscriptionRegistry.register(stateStore, subId, client)
-        client.subscribe(channels)
+        if (channels.isEmpty()) {
+          client.connect(null)
+        } else {
+          client.subscribe(channels)
+        }
       }
       ClientPluginCall.RequestCase.SSE_UNSUBSCRIBE -> {
         val subId = call.sseUnsubscribe.subscriptionId
@@ -1454,6 +1495,19 @@ internal object SseSubscriptionRegistry {
       }
     removed?.close()
     return removed != null
+  }
+
+  fun removeIfSame(store: StateStore, subscriptionId: String, client: SseClient): Boolean {
+    val removed =
+      synchronized(lock) {
+        val map = byStore[store] ?: return false
+        if (map[subscriptionId] !== client) return false
+        map.remove(subscriptionId)
+        if (map.isEmpty()) byStore.remove(store)
+        true
+      }
+    if (removed) client.close()
+    return removed
   }
 
   fun closeAll(store: StateStore) {

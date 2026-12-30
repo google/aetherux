@@ -91,6 +91,23 @@ class SseClient(
   private val subscribePath: String = "/_aether/api/v1/subscribe",
   /** Optional observer invoked on the main thread when a connection or HTTP error occurs. */
   private val onError: ((String) -> Unit)? = null,
+  /**
+   * When true (with no channel query), connect to [subscribePath] verbatim without appending
+   * `platform`, `client_version`, `route`, or `channels` parameters, and skip implicit
+   * reload/state-delta handling (only [onEvent] receives events).
+   */
+  private val verbatimEndpoint: Boolean = false,
+  /** Whether to reconnect automatically on clean EOF or transient errors. Default true. */
+  private val autoReconnect: Boolean = true,
+  /** Optional observer invoked on the main thread when the stream terminates without reconnecting. */
+  private val onClose: (() -> Unit)? = null,
+  /**
+   * Optional per-hop redirect policy check returning a denial message to reject a redirect, or
+   * `null` to allow it. `https -> http` downgrades are always rejected even when omitted.
+   */
+  private val redirectDenialReason:
+    ((currentUrl: String, nextUrl: String, sawHttps: Boolean) -> String?)? =
+    null,
 ) : AutoCloseable {
 
   companion object {
@@ -297,6 +314,12 @@ class SseClient(
    * this screen to reload. The canvas keeps the route in `sys.active_route`, as on iOS.
    */
   internal fun subscribeUrl(channelQuery: String?): URL {
+    val cleanBase = baseUrl.trimEnd('/')
+    val rawPath = subscribePath.trim().ifEmpty { "/_aether/api/v1/subscribe" }
+    val normalizedPath = if (rawPath.startsWith("/")) rawPath else "/$rawPath"
+    if (verbatimEndpoint && channelQuery == null) {
+      return URL("$cleanBase$normalizedPath")
+    }
     val params = mutableListOf<String>()
     channelQuery?.let(params::add)
     params.add("platform=android")
@@ -305,9 +328,6 @@ class SseClient(
     if (!route.isNullOrEmpty()) {
       params.add("route=" + URLEncoder.encode(route, "UTF-8"))
     }
-    val cleanBase = baseUrl.trimEnd('/')
-    val rawPath = subscribePath.trim().ifEmpty { "/_aether/api/v1/subscribe" }
-    val normalizedPath = if (rawPath.startsWith("/")) rawPath else "/$rawPath"
     val sep = if (normalizedPath.contains("?")) "&" else "?"
     return URL("$cleanBase$normalizedPath$sep" + params.joinToString("&"))
   }
@@ -319,95 +339,154 @@ class SseClient(
       }
     }
     var attempt = 0
-    while (isActive) {
-      var connection: HttpURLConnection? = null
-      try {
-        val url = subscribeUrl(channelQuery)
-
-        connection =
-          connectionFactory(url).apply {
-            requestMethod = "GET"
-            setRequestProperty("Accept", "text/event-stream")
-            setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("X-Aether-Platform", "android")
-            setRequestProperty("X-Aether-Client-Version", clientVersion)
-            lastEventId?.let { id -> if (id.isNotEmpty()) setRequestProperty("Last-Event-ID", id) }
-            connectTimeout = 10000
-            readTimeout = 60000
-          }
-        activeConnection.set(connection)
-
-        val status = connection.responseCode
-        if (status != 200) {
-          if (status == 400 || status == 401 || status == 403 || status == 404) {
-            Log.w("SSE subscribe permanently rejected with HTTP $status; stopping reconnect.")
-            onError?.let { cb -> runOnMain { cb("SSE subscribe rejected with HTTP $status") } }
+    try {
+      outer@ while (isActive) {
+        var connection: HttpURLConnection? = null
+        try {
+          var currentUrl = subscribeUrl(channelQuery)
+          var sawHttps = currentUrl.protocol.equals("https", ignoreCase = true)
+          var status = -1
+          var redirectDenied = false
+          for (hop in 0..10) {
+            if (!isActive) break@outer
+            connection =
+              connectionFactory(currentUrl).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", "text/event-stream")
+                setRequestProperty("Cache-Control", "no-cache")
+                if (!verbatimEndpoint) {
+                  setRequestProperty("X-Aether-Platform", "android")
+                  setRequestProperty("X-Aether-Client-Version", clientVersion)
+                }
+                lastEventId?.let { id ->
+                  if (id.isNotEmpty()) setRequestProperty("Last-Event-ID", id)
+                }
+                connectTimeout = 10000
+                readTimeout = 60000
+              }
+            activeConnection.set(connection)
+            status = connection.responseCode
+            if (status in setOf(301, 302, 303, 307, 308) && hop < 10) {
+              val location = connection.getHeaderField("Location")
+              if (!location.isNullOrEmpty()) {
+                val nextUrl =
+                  try {
+                    URL(currentUrl, location)
+                  } catch (_: Exception) {
+                    null
+                  }
+                if (nextUrl != null) {
+                  val denial =
+                    if (sawHttps && !nextUrl.protocol.equals("https", ignoreCase = true)) {
+                      "SecurityError: Redirect from https to http is not allowed"
+                    } else {
+                      redirectDenialReason?.invoke(
+                        currentUrl.toString(),
+                        nextUrl.toString(),
+                        sawHttps,
+                      )
+                    }
+                  if (denial != null) {
+                    Log.w("SSE redirect blocked: $denial")
+                    onError?.let { cb -> runOnMain { cb(denial) } }
+                    redirectDenied = true
+                    break
+                  }
+                  activeConnection.compareAndSet(connection, null)
+                  connection.disconnect()
+                  connection = null
+                  if (nextUrl.protocol.equals("https", ignoreCase = true)) sawHttps = true
+                  currentUrl = nextUrl
+                  continue
+                }
+              }
+            }
             break
           }
-          onError?.let { cb -> runOnMain { cb("SSE subscribe failed with HTTP $status") } }
-          val backoff = computeBackoffMs(attempt++)
-          Log.v { "SSE subscribe failed with HTTP $status; retrying in ${backoff}ms" }
-          delay(backoff)
-          continue
-        }
-
-        attempt = 0
-        Log.v { "Connected to Aether SSE channel stream: $label" }
-        val reader = BufferedReader(InputStreamReader(connection.inputStream))
-        var currentEvent = "message"
-        val currentData = StringBuilder()
-
-        while (isActive) {
-          val line = reader.readLine() ?: break
-          if (line.isEmpty()) {
-            // Reload signals are meaningful without a `data:` line, matching iOS
-            // `SseClient.dispatch`.
-            if (currentData.isNotEmpty() || currentEvent in RELOAD_EVENTS) {
-              handleEvent(currentEvent, currentData.toString())
+          if (redirectDenied) break@outer
+          val activeConn = connection ?: break@outer
+          if (status != 200) {
+            if (status == 400 || status == 401 || status == 403 || status == 404) {
+              Log.w("SSE subscribe permanently rejected with HTTP $status; stopping reconnect.")
+              onError?.let { cb -> runOnMain { cb("SSE subscribe rejected with HTTP $status") } }
+              break
             }
-            currentData.setLength(0)
-            currentEvent = "message"
-          } else if (line.startsWith("id:")) {
-            lastEventId = line.substring(3).trim()
-          } else if (line.startsWith("event:")) {
-            currentEvent = line.substring(6).trim()
-          } else if (line.startsWith("data:")) {
-            if (currentData.isNotEmpty()) currentData.append("\n")
-            currentData.append(line.substring(5).trim())
+            onError?.let { cb -> runOnMain { cb("SSE subscribe failed with HTTP $status") } }
+            if (!autoReconnect) break
+            val backoff = computeBackoffMs(attempt++)
+            Log.v { "SSE subscribe failed with HTTP $status; retrying in ${backoff}ms" }
+            delay(backoff)
+            continue
           }
-        }
-        // The server closed the stream cleanly. Back off before
-        // reconnecting too: without this, a server that ends every
-        // stream straight away turns the loop into a busy spin.
-        if (isActive) {
+
+          attempt = 0
+          Log.v { "Connected to Aether SSE channel stream: $label" }
+          val reader = BufferedReader(InputStreamReader(activeConn.inputStream))
+          var currentEvent = "message"
+          val currentData = StringBuilder()
+          var hasData = false
+
+          while (isActive) {
+            val line = reader.readLine() ?: break
+            if (line.isEmpty()) {
+              // Reload signals are meaningful without a `data:` line, matching iOS
+              // `SseClient.dispatch`.
+              if (hasData || (!verbatimEndpoint && currentEvent in RELOAD_EVENTS)) {
+                handleEvent(currentEvent, currentData.toString(), hasData)
+              }
+              currentData.setLength(0)
+              hasData = false
+              currentEvent = "message"
+            } else if (line.startsWith(":")) {
+              continue
+            } else if (line.startsWith("id:")) {
+              val idVal = line.substring(3).trim()
+              if (!idVal.contains('\u0000')) lastEventId = idVal
+            } else if (line.startsWith("event:")) {
+              val ev = line.substring(6).trim()
+              currentEvent = ev.ifEmpty { "message" }
+            } else if (line.startsWith("data:")) {
+              if (hasData) currentData.append("\n")
+              hasData = true
+              val after = line.substring(5)
+              currentData.append(if (after.startsWith(" ")) after.substring(1) else after)
+            }
+          }
+          if (!autoReconnect) break
+          // The server closed the stream cleanly. Back off before
+          // reconnecting too: without this, a server that ends every
+          // stream straight away turns the loop into a busy spin.
+          if (isActive) {
+            val backoff = computeBackoffMs(attempt++)
+            Log.v { "SSE stream ended, reconnecting in ${backoff}ms" }
+            delay(backoff)
+          }
+        } catch (_: CancellationException) {
+          break
+        } catch (e: Exception) {
+          onError?.let { cb -> runOnMain { cb(e.message ?: "SSE connection error") } }
+          if (!autoReconnect) break
           val backoff = computeBackoffMs(attempt++)
-          Log.v { "SSE stream ended, reconnecting in ${backoff}ms" }
+          Log.v { "SSE connection error, reconnecting in ${backoff}ms: ${e.message}" }
           delay(backoff)
+        } finally {
+          activeConnection.compareAndSet(connection, null)
+          connection?.disconnect()
         }
-      } catch (_: CancellationException) {
-        break
-      } catch (e: Exception) {
-        onError?.let { cb -> runOnMain { cb(e.message ?: "SSE connection error") } }
-        val backoff = computeBackoffMs(attempt++)
-        Log.v { "SSE connection error, reconnecting in ${backoff}ms: ${e.message}" }
-        delay(backoff)
-      } finally {
-        activeConnection.compareAndSet(connection, null)
-        connection?.disconnect()
+      }
+    } finally {
+      if (!closed) {
+        onClose?.let { cb -> runOnMain { cb() } }
       }
     }
   }
 
-  /**
-   * Acts on one server-sent event: the host's [onEvent] observer sees it first; a reload signal
-   * asks the host to refetch (see [RELOAD_EVENTS]), and a state-bearing event's payload is applied
-   * through the trust gate (see [STATE_EVENTS]). An event may be both, as `layout_update` is for
-   * web. Anything else is logged and ignored.
-   */
-  internal fun handleEvent(event: String, data: String) {
-    if (data.isNotEmpty()) {
+  internal fun handleEvent(event: String, data: String, hasData: Boolean = data.isNotEmpty()) {
+    if (hasData) {
       onEvent?.let { observer -> runOnMain { observer(event, data) } }
     }
+    if (verbatimEndpoint) return
     if (event == "connected") Log.v { "SSE stream connected: $data" }
     val reload = event in RELOAD_EVENTS
     val state = event in STATE_EVENTS && data.isNotEmpty()

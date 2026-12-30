@@ -89,25 +89,31 @@ const __aether_sse__ = Object.freeze((function() {
   }
   return {
     subscribe: function(channels, options) {
-      const raw = Array.isArray(channels) ? channels : (channels ? [channels] : []);
+      const hasObjFirst = channels && typeof channels === 'object' && !Array.isArray(channels);
+      const opts = (options && typeof options === 'object') ? options : (hasObjFirst ? channels : {});
+      const raw = hasObjFirst ? [] : (Array.isArray(channels) ? channels : (channels ? [channels] : []));
       const channelList = [];
       for (let i = 0; i < raw.length; i++) {
         const c = String(raw[i] == null ? '' : raw[i]).trim();
         if (c.length > 0) channelList.push(c);
       }
-      if (channelList.length === 0) {
+      const endpoint = typeof opts.endpoint === 'string' ? opts.endpoint.trim() : '';
+      if (channelList.length === 0 && !endpoint) {
         return function() {};
       }
-      const opts = (options && typeof options === 'object') ? options : {};
-      const endpoint = typeof opts.endpoint === 'string' ? opts.endpoint.trim() : '';
-      const subKey = channelList.slice().sort().join(',');
+      const reconnect = opts.reconnect !== false;
+      const subKey = channelList.length > 0 ? channelList.slice().sort().join(',') : endpoint;
       const id = 'sse_' + (++seq) + '_' + Math.random().toString(36).substring(2, 9);
       subs[id] = { key: subKey };
       globalThis._aether_callbacks[id] = function(success, result) {
         if (!subs[id]) return;
         if (!success) {
+          delete subs[id];
+          delete globalThis._aether_callbacks[id];
           const msg = (result && result.error) ? String(result.error) : 'SSE error';
-          safeInvoke(opts.onError, new Error(msg));
+          const err = new Error(msg);
+          if (msg.indexOf('SecurityError:') === 0) err.name = 'SecurityError';
+          safeInvoke(opts.onError, err);
           return;
         }
         const rawBody = (result && typeof result.body === 'string') ? result.body : '';
@@ -115,8 +121,17 @@ const __aether_sse__ = Object.freeze((function() {
         let env = null;
         try { env = JSON.parse(rawBody); } catch (_) { return; }
         if (!env || typeof env !== 'object') return;
+        if (env.kind === 'closed') {
+          delete subs[id];
+          delete globalThis._aether_callbacks[id];
+          safeInvoke(opts.onClose);
+          return;
+        }
         if (env.kind === 'error') {
-          safeInvoke(opts.onError, new Error(String(env.error || 'SSE error')));
+          const msg = String(env.error || 'SSE error');
+          const err = new Error(msg);
+          if (msg.indexOf('SecurityError:') === 0) err.name = 'SecurityError';
+          safeInvoke(opts.onError, err);
           return;
         }
         if (env.kind === 'connected') {
@@ -152,7 +167,7 @@ const __aether_sse__ = Object.freeze((function() {
         plugin: 'sse',
         method: 'subscribe',
         callbackId: id,
-        params: { subscriptionId: id, channels: channelList, endpoint: endpoint }
+        params: { subscriptionId: id, channels: channelList, endpoint: endpoint, reconnect: reconnect }
       });
       return function() {
         unsubscribeById(id);

@@ -1556,4 +1556,102 @@ void main() {
     disposable.dispose();
     expect(disposable.actionDispatcher.activeFetchCount, 0);
   });
+
+  test('Aether.subscribe explicit endpoint verbatim, reconnect: false, loopback', () async {
+    final previousHttpOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
+
+    final seenUris = <String>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) async {
+      seenUris.add(req.uri.toString());
+      req.response.headers.set('content-type', 'text/event-stream');
+      req.response.write(
+        'event: step\ndata: {"pct":50}\n\n'
+        'event: done\ndata: ok\n\n'
+        'event: message\ndata: {"dynamic_state":{"injected":"bad"}}\n\n',
+      );
+      await req.response.close();
+    });
+    final endpoint = 'http://127.0.0.1:${server.port}/jobs/9/events?k=v';
+
+    ClientAction scriptAction(String payload) => ClientAction(
+      trigger: 'onTap',
+      scriptPayload: payload,
+      commands: const <ClientCommand>[],
+      debounceMs: 0,
+      throttleMs: 0,
+      rowScope: Uint8List(0),
+      once: false,
+      intersectionRatio: 0.0,
+      intersectionDirection: 0,
+      dwellMs: 0,
+      visibilityGroup: '',
+    );
+
+    Future<void> waitUntil(
+      bool Function() done, {
+      String Function()? why,
+    }) async {
+      for (var i = 0; i < 200; i++) {
+        if (done()) return;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(done(), isTrue, reason: why?.call());
+    }
+
+    // Denied by default in release mode without allowLoopbackHttp.
+    final denied = RuntimeController(isTrustedRoute: true);
+    addTearDown(denied.dispose);
+    denied.actionDispatcher.allowPlainHttpForTesting = false;
+    await denied.actionDispatcher.dispatchAction(
+      scriptAction('''
+        Aether.subscribe({
+          endpoint: '$endpoint',
+          reconnect: false,
+          onError: function(e) { Aether.write('err', e.name); }
+        });
+      '''),
+    );
+    await waitUntil(() => denied.stateStore.getString('err') != null);
+    expect(denied.stateStore.getString('err'), 'SecurityError');
+    expect(seenUris, isEmpty);
+
+    // Allowed with allowLoopbackHttp=true: verbatim URL, all named events, no reconnect.
+    final ctrl = RuntimeController(isTrustedRoute: true);
+    addTearDown(ctrl.dispose);
+    ctrl.actionDispatcher.allowPlainHttpForTesting = false;
+    ctrl.actionDispatcher.allowLoopbackHttp = true;
+    await ctrl.actionDispatcher.dispatchAction(
+      scriptAction('''
+        globalThis.__evs = [];
+        Aether.subscribe({
+          endpoint: '$endpoint',
+          reconnect: false,
+          onEvent: function(ev) {
+            globalThis.__evs.push(ev.event + ':' + ev.data);
+            Aether.write('evs', globalThis.__evs.join('|'));
+          },
+          onClose: function() { Aether.write('closed', 'yes'); }
+        });
+      '''),
+    );
+    await waitUntil(
+      () => ctrl.stateStore.getString('closed') == 'yes',
+      why: () =>
+          'evs=${ctrl.stateStore.getString('evs')} closed=${ctrl.stateStore.getString('closed')}',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(seenUris, <String>['/jobs/9/events?k=v']);
+    expect(
+      ctrl.stateStore.getString('evs'),
+      'step:{"pct":50}|done:ok|message:{"dynamic_state":{"injected":"bad"}}',
+    );
+    expect(ctrl.stateStore.getString('injected'), isNull);
+    expect(ctrl.actionDispatcher.activeSseSubscriptionCount, 0);
+  });
 }

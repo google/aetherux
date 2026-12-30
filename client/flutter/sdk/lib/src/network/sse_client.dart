@@ -227,12 +227,15 @@ final class SseClient {
     this.maxRetryDelay = const Duration(seconds: 5),
     this.coalesceWindow = const Duration(milliseconds: 16),
     this.autoReconnect = true,
+    this.verbatimEndpoint = false,
     this.onConnected,
     this.onReloadNeeded,
     this.onPushStateJson,
     this.onPushStateJsonBatch,
     this.onEvent,
     this.onError,
+    this.onClose,
+    this.redirectDenialReason,
     HttpClient? httpClient,
   }) : _channels = channels
            .map((c) => c.trim())
@@ -272,6 +275,11 @@ final class SseClient {
   /// Whether to automatically reconnect when the stream closes unexpectedly.
   final bool autoReconnect;
 
+  /// When `true` and [channels] is empty, connects to [subscribePath] verbatim
+  /// without appending `platform`, `client_version`, `route`, or `channels`,
+  /// and skips implicit reload/state-push handling.
+  final bool verbatimEndpoint;
+
   /// Invoked when the server emits `event: connected`.
   final void Function(Map<String, Object?> payload)? onConnected;
 
@@ -290,6 +298,14 @@ final class SseClient {
 
   /// Optional observer invoked when a stream request is rejected or fails.
   final void Function(String error)? onError;
+
+  /// Optional observer invoked when the stream stops without reconnecting.
+  final void Function()? onClose;
+
+  /// Optional per-hop redirect check returning a denial message to reject a
+  /// redirect, or `null` to allow it.
+  final String? Function(Uri url, {required String initialScheme})?
+  redirectDenialReason;
 
   final bool _ownsHttpClient;
   final HttpClient _httpClient;
@@ -311,6 +327,9 @@ final class SseClient {
   /// `client_version`, `route`, and `channels`.
   Uri buildSubscriptionUri() {
     final base = baseUri.resolve(subscribePath);
+    if (verbatimEndpoint && _channels.isEmpty) {
+      return base;
+    }
     final query = <String, String>{
       ...base.queryParameters,
       'platform': 'flutter',
@@ -384,6 +403,14 @@ final class SseClient {
     await _openStream();
   }
 
+  void _finishStopped() {
+    if (!_running || _disposed) {
+      return;
+    }
+    _running = false;
+    onClose?.call();
+  }
+
   Future<void> _openStream() async {
     if (!_running || _disposed) {
       return;
@@ -394,26 +421,82 @@ final class SseClient {
     _subscription = null;
 
     try {
-      final uri = buildSubscriptionUri();
-      final req = await _httpClient.getUrl(uri);
-      if (!_running || _disposed) {
-        req.abort();
-        return;
-      }
-      _activeRequest = req;
-      req.headers
-        ..set(HttpHeaders.acceptHeader, 'text/event-stream')
-        ..set(HttpHeaders.cacheControlHeader, 'no-cache')
-        ..set('X-Aether-Platform', 'flutter')
-        ..set('X-Aether-Client-Version', clientVersion);
-      if (_lastEventId != null && _lastEventId!.isNotEmpty) {
-        req.headers.set('Last-Event-ID', _lastEventId!);
-      }
+      var currentUri = buildSubscriptionUri();
+      var sawHttps = currentUri.scheme.toLowerCase() == 'https';
+      HttpClientResponse? resp;
+      for (var hop = 0; hop <= 10; hop++) {
+        final req = await _httpClient.getUrl(currentUri);
+        if (!_running || _disposed) {
+          req.abort();
+          return;
+        }
+        req.followRedirects = false;
+        _activeRequest = req;
+        req.headers
+          ..set(HttpHeaders.acceptHeader, 'text/event-stream')
+          ..set(HttpHeaders.cacheControlHeader, 'no-cache');
+        if (!verbatimEndpoint) {
+          req.headers
+            ..set('X-Aether-Platform', 'flutter')
+            ..set('X-Aether-Client-Version', clientVersion);
+        }
+        if (_lastEventId != null && _lastEventId!.isNotEmpty) {
+          req.headers.set('Last-Event-ID', _lastEventId!);
+        }
 
-      final resp = await req.close();
-      _activeRequest = null;
-      if (!_running || _disposed) {
-        await resp.drain<void>();
+        final candidate = await req.close();
+        _activeRequest = null;
+        if (!_running || _disposed) {
+          await candidate.drain<void>();
+          return;
+        }
+        final code = candidate.statusCode;
+        if ((code == 301 ||
+                code == 302 ||
+                code == 303 ||
+                code == 307 ||
+                code == 308) &&
+            hop < 10) {
+          final loc = candidate.headers.value(HttpHeaders.locationHeader);
+          if (loc != null && loc.isNotEmpty) {
+            Uri? nextUri;
+            try {
+              nextUri = currentUri.resolve(loc);
+            } catch (_) {
+              nextUri = null;
+            }
+            if (nextUri != null) {
+              final nextScheme = nextUri.scheme.toLowerCase();
+              final denial = (sawHttps && nextScheme != 'https')
+                  ? 'SecurityError: Redirect from https to http is not allowed'
+                  : redirectDenialReason?.call(
+                      nextUri,
+                      initialScheme: sawHttps
+                          ? 'https'
+                          : currentUri.scheme.toLowerCase(),
+                    );
+              if (denial != null) {
+                await candidate.drain<void>();
+                if (_running && !_disposed) {
+                  onError?.call(denial);
+                  _finishStopped();
+                }
+                return;
+              }
+              await candidate.drain<void>();
+              if (nextScheme == 'https') {
+                sawHttps = true;
+              }
+              currentUri = nextUri;
+              continue;
+            }
+          }
+        }
+        resp = candidate;
+        break;
+      }
+      if (resp == null) {
+        _finishStopped();
         return;
       }
       if (resp.statusCode != HttpStatus.ok) {
@@ -421,8 +504,14 @@ final class SseClient {
         await resp.drain<void>();
         if (_running && !_disposed) {
           onError?.call('SSE subscribe failed with HTTP $code');
-          if (code != 400 && code != 401 && code != 403 && code != 404) {
+          if (code != 400 &&
+              code != 401 &&
+              code != 403 &&
+              code != 404 &&
+              autoReconnect) {
             _scheduleReconnect();
+          } else {
+            _finishStopped();
           }
         }
         return;
@@ -437,10 +526,18 @@ final class SseClient {
               if (_running && !_disposed) {
                 onError?.call(err.toString());
               }
-              _scheduleReconnect();
+              if (autoReconnect) {
+                _scheduleReconnect();
+              } else {
+                _finishStopped();
+              }
             },
             onDone: () {
-              _scheduleReconnect();
+              if (autoReconnect) {
+                _scheduleReconnect();
+              } else {
+                _finishStopped();
+              }
             },
             cancelOnError: true,
           );
@@ -449,7 +546,11 @@ final class SseClient {
       if (_running && !_disposed) {
         onError?.call(err.toString());
       }
-      _scheduleReconnect();
+      if (autoReconnect) {
+        _scheduleReconnect();
+      } else {
+        _finishStopped();
+      }
     }
   }
 
@@ -461,6 +562,9 @@ final class SseClient {
       _lastEventId = event.id;
     }
     onEvent?.call(event);
+    if (verbatimEndpoint) {
+      return;
+    }
 
     switch (event.event) {
       case 'connected':

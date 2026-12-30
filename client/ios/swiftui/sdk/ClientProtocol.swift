@@ -1569,6 +1569,7 @@ public struct ClientPluginCall: Hashable, Sendable {
     public var subscriptionID: String = ""
     public var channels: [String] = []
     public var endpoint: String = ""
+    public var noReconnect: Bool = false
     public init() {}
   }
   public struct SseUnsubscribeRequest: Hashable, Sendable {
@@ -1707,6 +1708,7 @@ public struct ClientPluginCall: Hashable, Sendable {
       r.subscriptionID = c.str()
       r.channels = c.list { $0.str() }
       r.endpoint = c.str()
+      r.noReconnect = c.bool()
       request = .sseSubscribe(r)
     case 22:
       var r = SseUnsubscribeRequest()

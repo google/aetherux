@@ -18,7 +18,7 @@
     },
     "android_sdk_sources": {
       "min_files": 95,
-      "raw_bytes": 4118117,
+      "raw_bytes": 4154891,
       "tolerance_bytes": 32768
     },
     "ios_sdk_sources": {

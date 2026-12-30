@@ -197,6 +197,50 @@ código en `ActionDispatcher` (aún no se transfiere desde `bundle.bin` por C
 FFI), y `AbortSignal.timeout(ms)` todavía no está conectado porque `TimerSet` no
 está implementado en Flutter.
 
+### Límites de ejecución de scripts y SSE de endpoint explícito
+
+Los entornos nativos (Android, iOS, Flutter) ejecutan los scripts de pantalla
+dentro de un sandbox Boa embebido protegido por límites en
+`core/src/constants.rs` para que ningún controlador bloquee el renderizado ni
+agote la memoria:
+
+*   **Límite de ejecución**: `50 ms` por invocación
+    (`SECURITY_SCRIPT_EXECUTION_CEILING_MS`, verificado en los cruces JS→Rust;
+    un watchdog de `5×` invalida un espacio de nombres bloqueado tras `250 ms`).
+*   **Iteraciones de bucle**: `10,000` iteraciones por bucle JS
+    (`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`).
+*   **Profundidad de recursión**: `64` marcos de llamada
+    (`SECURITY_SCRIPT_MAX_RECURSION_DEPTH`).
+*   **Límites de expresiones regulares (CEL `matches`)**: `64 KiB` de texto
+    (`SECURITY_REGEX_MAX_HAYSTACK_BYTES`), `64 KiB` de NFA compilado
+    (`SECURITY_REGEX_SIZE_LIMIT_BYTES`) y `256` caracteres de patrón
+    (`SECURITY_REGEX_MAX_PATTERN_CHARS`).
+*   **Valor individual / cuerpo de `fetch`**: `256 KiB`
+    (`SECURITY_SCRIPT_MAX_VALUE_BYTES`).
+*   **Tamaño de código fuente de script**: `1 MiB`
+    (`SECURITY_SCRIPT_MAX_SOURCE_BYTES`).
+*   **`ArrayBuffer` / `TypedArray` individual**: `16 MiB`
+    (`SECURITY_SCRIPT_MAX_BUFFER_BYTES`).
+*   **Llamadas a plugins por lote**: `64` (`SECURITY_MAX_PLUGIN_CALLS_PER_BATCH`).
+
+Mueve el trabajo intensivo en CPU o con grandes cargas útiles (compresión,
+codificación QR, expresiones regulares sobre textos grandes, transformaciones
+binarias) a funciones de host delgadas en lugar de scripts en línea.
+
+Para Server-Sent Events de terceros o de un solo uso (como flujos de progreso o
+un demonio local), `Aether.subscribe` acepta un `endpoint` explícito con
+`channels` vacío u omitido: `Aether.subscribe([], { endpoint, onEvent })`,
+`Aether.subscribe(null, { endpoint, onEvent })` o
+`Aether.subscribe({ endpoint, onEvent, reconnect: false })`. Cuando `channels`
+está vacío y `endpoint` no lo está, los clientes se conectan al `endpoint` de
+forma literal (sin añadir `?channels=`, `platform` ni `route`), reenvían todos
+los eventos SSE con nombre (`{ event, data }`, incluidos textos que no son JSON)
+a `onEvent` sin mutar `StateStore` implícitamente, y aplican las mismas reglas
+de `https://`, `sandbox.allow_loopback_http`, `allowed_rpc` y bloqueo de
+descenso en redirecciones que `fetch`. Pasa `reconnect: false` (predeterminado
+`true`) para detener la conexión limpiamente al llegar a EOF o error sin
+reconectar e invocar `onClose` si se proporciona.
+
 ## Arranque en frío sin conexión y transmisión en vivo
 
 1.  **Arranque en frío sin conexión**: Las apps nativas incluyen

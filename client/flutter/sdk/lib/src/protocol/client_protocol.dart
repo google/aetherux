@@ -1577,6 +1577,7 @@ final class ClientPluginCall {
     this.sseSubscriptionId,
     this.sseChannels,
     this.sseEndpoint,
+    this.sseNoReconnect,
     this.hostFunctionId,
     this.hostArgsJson,
   });
@@ -1714,6 +1715,7 @@ final class ClientPluginCall {
           sseSubscriptionId: c.readString(),
           sseChannels: c.readStringList(),
           sseEndpoint: c.readString(),
+          sseNoReconnect: c.readBool(),
         );
       case 22:
         return ClientPluginCall(
@@ -1769,6 +1771,7 @@ final class ClientPluginCall {
   final String? sseSubscriptionId;
   final List<String>? sseChannels;
   final String? sseEndpoint;
+  final bool? sseNoReconnect;
   final String? hostFunctionId;
   final String? hostArgsJson;
 }

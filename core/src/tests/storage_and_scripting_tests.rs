@@ -690,6 +690,77 @@ fn test_sse_subscribe_and_unsubscribe_lifecycle() {
     assert_eq!(allowed_calls.len(), 2);
     assert!(allowed_calls[0].has_sse_subscribe());
     assert!(allowed_calls[1].has_sse_unsubscribe());
+
+    // Explicit endpoint with empty/omitted channels (`[]`, `null`, options-first),
+    // `reconnect: false`, custom named events, `closed` cleanup, and empty+empty no-op.
+    let exp_store = std::sync::Arc::new(StateStore::new());
+    let exp_engine = AotEngine::new(exp_store.clone(), None);
+    let exp_bytes = exp_engine.evaluate_script(
+        r#"
+        globalThis.__expEvs = [];
+        globalThis.__noop1 = Aether.subscribe([]);
+        globalThis.__noop2 = Aether.subscribe(null, {});
+        globalThis.__noop3 = Aether.subscribe({});
+        globalThis.__u1 = Aether.subscribe([], {
+            endpoint: 'http://127.0.0.1:4311/events',
+            reconnect: false,
+            onEvent: (ev) => {
+                globalThis.__expEvs.push(ev.event + ':' + ev.data);
+                Aether.write('exp_evs', globalThis.__expEvs.join('|'));
+            },
+            onClose: () => { Aether.write('exp_closed', 'yes'); },
+        });
+        globalThis.__u2 = Aether.subscribe(null, { endpoint: 'https://example.com/a' });
+        globalThis.__u3 = Aether.subscribe({ endpoint: 'https://example.com/b', reconnect: true });
+        "#
+        .to_string(),
+        "system".to_string(),
+    );
+    let exp_resp = layout_proto::ScriptExecutionResponse::parse(&exp_bytes).unwrap();
+    let exp_calls = exp_resp.plugin_calls();
+    assert_eq!(exp_calls.len(), 3);
+    let s1 = exp_calls.get(0).unwrap().sse_subscribe();
+    assert!(s1.channels().is_empty());
+    assert_eq!(s1.endpoint(), "http://127.0.0.1:4311/events");
+    assert!(s1.no_reconnect());
+    let s2 = exp_calls.get(1).unwrap().sse_subscribe();
+    assert!(s2.channels().is_empty());
+    assert_eq!(s2.endpoint(), "https://example.com/a");
+    assert!(!s2.no_reconnect());
+    let s3 = exp_calls.get(2).unwrap().sse_subscribe();
+    assert!(s3.channels().is_empty());
+    assert_eq!(s3.endpoint(), "https://example.com/b");
+    assert!(!s3.no_reconnect());
+
+    let id1 = s1.subscription_id().to_string();
+    let deliver1 = |body: &str| {
+        let mut http = layout_proto::HttpFetchResponse::new();
+        http.set_status(200);
+        http.set_body(body);
+        let mut pr = layout_proto::PluginResult::new();
+        pr.set_callback_id(id1.clone());
+        pr.set_http(http);
+        exp_engine.resolve_plugin_result(pr.serialize().unwrap());
+    };
+    deliver1(r#"{"kind":"event","event":"step","data":"{\"pct\":50}"}"#);
+    deliver1(r#"{"kind":"event","event":"done","data":"ok"}"#);
+    deliver1(r#"{"kind":"closed"}"#);
+    deliver1(r#"{"kind":"event","event":"after_close","data":"nope"}"#);
+    assert_eq!(
+        exp_store.get_state("exp_evs".to_string()).as_deref(),
+        Some("step:{\"pct\":50}|done:ok")
+    );
+    assert_eq!(exp_store.get_state("exp_closed".to_string()).as_deref(), Some("yes"));
+
+    // Unsubscribing by endpoint string closes the matching explicit-endpoint subscription,
+    // and calling __u1() after `closed` is a no-op.
+    let u_bytes = exp_engine.evaluate_script(
+        "globalThis.__u1(); Aether.unsubscribe('https://example.com/a'); globalThis.__u3();"
+            .to_string(),
+        "system".to_string(),
+    );
+    let u_resp = layout_proto::ScriptExecutionResponse::parse(&u_bytes).unwrap();
+    assert_eq!(u_resp.plugin_calls().len(), 2);
 }
 
 #[test]

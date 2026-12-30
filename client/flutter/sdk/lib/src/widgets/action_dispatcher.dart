@@ -72,6 +72,11 @@ typedef SseClientFactory = SseClient Function({
   required void Function(SseEvent event) onEvent,
   required void Function(List<String> batch) onPushStateJsonBatch,
   required void Function(String error) onError,
+  bool autoReconnect,
+  bool verbatimEndpoint,
+  void Function()? onClose,
+  String? Function(Uri url, {required String initialScheme})?
+  redirectDenialReason,
 });
 
 /// Host adapter invoked for `<input type="file">` and
@@ -4928,10 +4933,10 @@ final class ActionDispatcher {
         .map((c) => _interpolateSseChannel(c.trim()))
         .where((c) => c.isNotEmpty)
         .toList();
-    if (subId.isEmpty || channels.isEmpty) {
+    final rawEndpoint = (call.sseEndpoint ?? '').trim();
+    if (subId.isEmpty || (channels.isEmpty && rawEndpoint.isEmpty)) {
       return;
     }
-    final rawEndpoint = (call.sseEndpoint ?? '').trim();
     final endpoint = rawEndpoint.isEmpty
         ? '/_aether/api/v1/subscribe'
         : rawEndpoint;
@@ -4968,25 +4973,15 @@ final class ActionDispatcher {
       return;
     }
     final scheme = resolved.scheme.toLowerCase();
-    if (scheme != 'https' && !(scheme == 'http' && kDebugMode)) {
+    final denial = _scriptFetchDenialReason(
+      resolved,
+      initialScheme: scheme,
+      isTrusted: isTrusted,
+    );
+    if (denial != null) {
       if (cb.isNotEmpty) {
         await _resolvePluginResult(
-          ClientPluginResult.error(
-            cb,
-            'SecurityError: Only https URLs may be subscribed to',
-          ),
-          context: context,
-        );
-      }
-      return;
-    }
-    if (!_isOutboundRpcAllowed(resolved.toString(), isTrusted: isTrusted)) {
-      if (cb.isNotEmpty) {
-        await _resolvePluginResult(
-          ClientPluginResult.error(
-            cb,
-            'SecurityError: SSE subscription is blocked by RPC allowlist',
-          ),
+          ClientPluginResult.error(cb, denial),
           context: context,
         );
       }
@@ -5045,8 +5040,33 @@ final class ActionDispatcher {
       );
     }
 
+    final autoReconnect = !(call.sseNoReconnect ?? false);
+    final isVerbatim = channels.isEmpty && rawEndpoint.isNotEmpty;
+    late final SseClient client;
+    void onClose() {
+      if (identical(_sseSubscriptions[subId], client)) {
+        _sseSubscriptions.remove(subId);
+        unawaited(client.dispose());
+      }
+      if (!_disposed && cb.isNotEmpty) {
+        unawaited(
+          _resolvePluginResult(
+            ClientPluginResult.http(cb, 200, '{"kind":"closed"}'),
+            context: context,
+          ),
+        );
+      }
+    }
+
+    String? redirectDenial(Uri uri, {required String initialScheme}) =>
+        _scriptFetchDenialReason(
+          uri,
+          initialScheme: initialScheme,
+          isTrusted: isTrusted,
+        );
+
     final factory = sseClientFactory;
-    final client = factory != null
+    client = factory != null
         ? factory(
             baseUri: origin,
             subscribePath: subscribePath,
@@ -5055,15 +5075,23 @@ final class ActionDispatcher {
             onEvent: onEvent,
             onPushStateJsonBatch: onPushBatch,
             onError: onError,
+            autoReconnect: autoReconnect,
+            verbatimEndpoint: isVerbatim,
+            onClose: onClose,
+            redirectDenialReason: redirectDenial,
           )
         : SseClient(
             baseUri: origin,
             subscribePath: subscribePath,
             route: route,
             channels: channels,
+            autoReconnect: autoReconnect,
+            verbatimEndpoint: isVerbatim,
             onEvent: onEvent,
             onPushStateJsonBatch: onPushBatch,
             onError: onError,
+            onClose: onClose,
+            redirectDenialReason: redirectDenial,
           );
     final previous = _sseSubscriptions.remove(subId);
     if (previous != null) {

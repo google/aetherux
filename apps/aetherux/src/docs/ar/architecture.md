@@ -183,6 +183,47 @@ flowchart TD
 `ActionDispatcher` (لم يُمرّر بعد من `bundle.bin` عبر C FFI)، كما أن
 `AbortSignal.timeout(ms)` غير مدعومة بعد لأن `TimerSet` غير مُنفّذة في Flutter.
 
+### حدود تشغيل النصوص البرمجية وSSE بنقطة نهاية صريحة
+
+تشغّل بيئات التشغيل الأصلية (Android وiOS وFlutter) نصوص الشاشة داخل بيئة عزل
+Boa مضمّنة محمية بحدود في `core/src/constants.rs` حتى لا يعطّل معالج واحد
+العرض أو يستنزف الذاكرة:
+
+*   **حد وقت التنفيذ**: `50 ms` لكل استدعاء
+    (`SECURITY_SCRIPT_EXECUTION_CEILING_MS`، يُفحص عند عبور حدود JS→Rust؛ ويعطّل
+    مراقب `5×` مساحة الاسم المعلّقة بعد `250 ms`).
+*   **تكرارات الحلقات**: `10,000` تكرار لكل حلقة JS
+    (`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`).
+*   **عمق الاستدعاء الذاتي**: `64` إطار استدعاء
+    (`SECURITY_SCRIPT_MAX_RECURSION_DEPTH`).
+*   **حدود التعبيرات النمطية (CEL `matches`)**: نص بحث `64 KiB`
+    (`SECURITY_REGEX_MAX_HAYSTACK_BYTES`)، وآلة NFA مُجمّعة `64 KiB`
+    (`SECURITY_REGEX_SIZE_LIMIT_BYTES`)، و`256` حرفاً للنمط
+    (`SECURITY_REGEX_MAX_PATTERN_CHARS`).
+*   **قيمة واحدة / متن `fetch`**: `256 KiB`
+    (`SECURITY_SCRIPT_MAX_VALUE_BYTES`).
+*   **حجم مصدر النص البرمجي**: `1 MiB` (`SECURITY_SCRIPT_MAX_SOURCE_BYTES`).
+*   **`ArrayBuffer` / `TypedArray` واحد**: `16 MiB`
+    (`SECURITY_SCRIPT_MAX_BUFFER_BYTES`).
+*   **استدعاءات الإضافات لكل دفعة**: `64` (`SECURITY_MAX_PLUGIN_CALLS_PER_BATCH`).
+
+انقل العمليات الكثيفة للمعالج أو ذات الحمولات الكبيرة (الضغط، ترميز QR،
+التعبيرات النمطية على النصوص الطويلة، التحويلات الثنائية) إلى دوال مضيف خفيفة
+بدلاً من النصوص البرمجية المضمّنة.
+
+لأحداث Server-Sent Events من جهات خارجية أو ذات الاستخدام الواحد (مثل بثوث تقدم
+المهام أو خدمة محلية مرافقة)، تقبل `Aether.subscribe` معامل `endpoint` صريحاً
+مع `channels` فارغة أو محذوفة: `Aether.subscribe([], { endpoint, onEvent })` أو
+`Aether.subscribe(null, { endpoint, onEvent })` أو
+`Aether.subscribe({ endpoint, onEvent, reconnect: false })`. عندما تكون
+`channels` فارغة و`endpoint` غير فارغ، يتصل العملاء بـ `endpoint` حرفياً (دون
+إضافة `?channels=` أو `platform` أو `route`)، ويمررون جميع أحداث SSE المسماة
+(`{ event, data }` بما في ذلك النصوص غير JSON) إلى `onEvent` دون تعديل
+`StateStore` ضمنياً، ويطبقون قواعد `https://` و`sandbox.allow_loopback_http`
+و`allowed_rpc` وحظر خفض إعادة التوجيه نفسها المطبقة على `fetch`. مرّر
+`reconnect: false` (الافتراضي `true`) للتوقف بنظافة عند نهاية البث أو الخطأ دون
+إعادة الاتصال واستدعاء `onClose` الاختيارية.
+
 ## البدء البارد دون اتصال والبث المباشر
 
 1.  **البدء البارد دون اتصال**: تشحن التطبيقات الأصلية الملف `bundle.bin`

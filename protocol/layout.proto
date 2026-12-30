@@ -3651,6 +3651,9 @@ message SseSubscribeRequest {
   string subscription_id = 1;
   repeated string channels = 2;
   string endpoint = 3;
+  // When true, disable automatic reconnect on clean EOF or error (one-shot streams).
+  // Proto3 default false keeps auto-reconnect enabled for backwards compatibility.
+  bool no_reconnect = 4;
 }
 
 message SseUnsubscribeRequest {

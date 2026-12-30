@@ -174,6 +174,45 @@ programmatically on `ActionDispatcher` (not yet bridged from `bundle.bin` over C
 FFI), and `AbortSignal.timeout(ms)` is not yet wired because `TimerSet` is
 unimplemented on Flutter.
 
+### Script runtime ceilings and explicit-endpoint SSE
+
+Native runtimes (Android, iOS, Flutter) execute screen scripts inside an
+embedded Boa sandbox guarded by compile-time ceilings in `core/src/constants.rs`
+so a single handler cannot stall rendering or exhaust memory:
+
+*   **Execution ceiling**: `50 ms` per invocation
+    (`SECURITY_SCRIPT_EXECUTION_CEILING_MS`, enforced at JS→Rust boundary
+    crossings; a `5×` watchdog poisons a wedged namespace after `250 ms`).
+*   **Loop iterations**: `10,000` iterations per JS loop
+    (`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`).
+*   **Recursion depth**: `64` call frames
+    (`SECURITY_SCRIPT_MAX_RECURSION_DEPTH`).
+*   **Regex limits (CEL `matches`)**: `64 KiB` haystack
+    (`SECURITY_REGEX_MAX_HAYSTACK_BYTES`), `64 KiB` compiled NFA
+    (`SECURITY_REGEX_SIZE_LIMIT_BYTES`), and `256` pattern characters
+    (`SECURITY_REGEX_MAX_PATTERN_CHARS`).
+*   **Single value / `fetch` body**: `256 KiB` (`SECURITY_SCRIPT_MAX_VALUE_BYTES`).
+*   **Script source payload**: `1 MiB` (`SECURITY_SCRIPT_MAX_SOURCE_BYTES`).
+*   **Single `ArrayBuffer` / `TypedArray`**: `16 MiB`
+    (`SECURITY_SCRIPT_MAX_BUFFER_BYTES`).
+*   **Plugin calls per batch**: `64` (`SECURITY_MAX_PLUGIN_CALLS_PER_BATCH`).
+
+Move CPU-heavy or large-payload work (compression, QR encoding, large-text
+regexes, binary transforms) into thin host functions rather than inline scripts.
+
+For third-party or one-shot Server-Sent Events (such as job-progress streams or
+a local companion daemon), `Aether.subscribe` accepts an explicit `endpoint`
+with empty or omitted `channels` — `Aether.subscribe([], { endpoint, onEvent })`,
+`Aether.subscribe(null, { endpoint, onEvent })`, or
+`Aether.subscribe({ endpoint, onEvent, reconnect: false })`. When `channels` is
+empty and `endpoint` is non-empty, clients connect to `endpoint` verbatim
+(without appending `?channels=`, `platform`, or `route`), forward every named
+SSE event (`{ event, data }`, including non-JSON text payloads) to `onEvent`
+without implicitly mutating `StateStore`, and apply the same `https://`,
+`sandbox.allow_loopback_http`, `allowed_rpc`, and redirect-downgrade rules as
+`fetch`. Pass `reconnect: false` (default `true`) to stop cleanly on EOF or
+error without reconnecting and fire optional `onClose`.
+
 ## Offline cold start and live streaming
 
 1.  **Offline cold start**: Native apps ship `bundle.bin` in app assets so the

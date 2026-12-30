@@ -2182,4 +2182,135 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       store.close()
     }
   }
+
+  @Test
+  fun testSseExplicitEndpointVerbatimNoReconnectLoopbackAndRedirectDowngrade() {
+    val application = org.robolectric.RuntimeEnvironment.getApplication()
+    val originalAppFlags = application.applicationInfo.flags
+    val prevFactory = com.google.aetherux.render.SseClient.defaultConnectionFactory
+    val prevPolicy = com.google.aetherux.render.RouteResolver.appPolicy
+    val store = StateStore().apply { setRouteTrusted(true) }
+    val engine = AotEngine(store)
+    val vp = trustedViewportState().apply { isTrusted = true }
+    val seenUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    fun sseConn(
+      url: java.net.URL,
+      status: Int = 200,
+      body: String = "",
+      location: String? = null,
+    ): java.net.HttpURLConnection =
+      object : java.net.HttpURLConnection(url) {
+        override fun connect() {}
+        override fun disconnect() {}
+        override fun usingProxy(): Boolean = false
+        override fun getResponseCode(): Int = status
+        override fun getHeaderField(name: String?): String? =
+          if (name.equals("Location", ignoreCase = true)) location else null
+        override fun getInputStream(): java.io.InputStream =
+          java.io.ByteArrayInputStream(body.toByteArray(Charsets.UTF_8))
+      }
+
+    try {
+      application.applicationInfo.flags =
+        originalAppFlags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE.inv()
+      com.google.aetherux.render.RuntimeEnv.configureFrom(application)
+      com.google.aetherux.render.RouteResolver.appPolicy = com.google.aetherux.render.AppPolicy.CLOSED
+
+      com.google.aetherux.render.SseClient.defaultConnectionFactory = { url ->
+        seenUrls.add(url.toString())
+        when (url.path) {
+          "/jobs/1/events" -> sseConn(
+            url,
+            200,
+            "event: step\ndata: {\"pct\":50}\n\n" +
+              "event: done\ndata: ok\n\n" +
+              "event: message\ndata: {\"dynamic_state\":{\"injected\":\"bad\"}}\n\n",
+          )
+          "/redir-down" -> sseConn(url, 302, "", "http://127.0.0.1:4311/jobs/1/events")
+          else -> sseConn(url, 404)
+        }
+      }
+
+      // 1. Plain loopback HTTP is denied by default on release builds.
+      val deniedResp = engine.evaluateScript(
+        """
+        Aether.subscribe({
+          endpoint: 'http://127.0.0.1:4311/jobs/1/events?k=1',
+          reconnect: false,
+          onError: function(e) { Aether.write('sse_denied', e.name); }
+        });
+        """.trimIndent(),
+        "global",
+        true,
+        listOf(),
+      )
+      withAwaitedScope { scope ->
+        dispatchNativePluginCall(deniedResp.pluginCallsList[0], engine, vp, scope, stateStore = store)
+      }
+      assertThat(store.getState("sse_denied")).isEqualTo("SecurityError")
+      assertThat(seenUrls).isEmpty()
+
+      // 2. With allowLoopbackHttp = true, connects verbatim, delivers custom + plain-text events,
+      //    does not implicitly mutate StateStore, and fires onClose with zero reconnects.
+      vp.allowLoopbackHttp = true
+      val okResp = engine.evaluateScript(
+        """
+        globalThis.__evs = [];
+        Aether.subscribe({
+          endpoint: 'http://127.0.0.1:4311/jobs/1/events?k=1',
+          reconnect: false,
+          onEvent: function(ev) {
+            globalThis.__evs.push(ev.event + ':' + ev.data);
+            Aether.write('sse_evs', globalThis.__evs.join('|'));
+          },
+          onClose: function() { Aether.write('sse_closed', 'yes'); }
+        });
+        Aether.subscribe([], {
+          endpoint: 'https://example.com/redir-down',
+          reconnect: false,
+          onError: function(e) { Aether.write('sse_rd_err', e.name); }
+        });
+        """.trimIndent(),
+        "global",
+        true,
+        listOf(),
+      )
+      val bgJob = kotlinx.coroutines.SupervisorJob()
+      val bgScope = kotlinx.coroutines.CoroutineScope(bgJob + kotlinx.coroutines.Dispatchers.IO)
+      try {
+        for (c in okResp.pluginCallsList) {
+          dispatchNativePluginCall(c, engine, vp, bgScope, stateStore = store)
+        }
+        val deadline = System.currentTimeMillis() + 3000
+        while (
+          System.currentTimeMillis() < deadline &&
+            (store.getState("sse_closed") == null || store.getState("sse_rd_err") == null)
+        ) {
+          org.robolectric.shadows.ShadowLooper.idleMainLooper()
+          Thread.sleep(15)
+        }
+        Thread.sleep(100)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      } finally {
+        bgJob.cancel()
+      }
+      assertThat(seenUrls.count { it == "http://127.0.0.1:4311/jobs/1/events?k=1" }).isEqualTo(1)
+      assertThat(seenUrls.none { it.contains("channels=") || it.contains("platform=") }).isTrue()
+      assertThat(store.getState("sse_evs"))
+        .isEqualTo("step:{\"pct\":50}|done:ok|message:{\"dynamic_state\":{\"injected\":\"bad\"}}")
+      assertThat(store.getState("injected")).isNull()
+      assertThat(store.getState("sse_closed")).isEqualTo("yes")
+      assertThat(store.getState("sse_rd_err")).isEqualTo("SecurityError")
+    } finally {
+      com.google.aetherux.render.SseSubscriptionRegistry.closeAll(store)
+      application.applicationInfo.flags = originalAppFlags
+      com.google.aetherux.render.RuntimeEnv.configureFrom(application)
+      com.google.aetherux.render.SseClient.defaultConnectionFactory = prevFactory
+      com.google.aetherux.render.RouteResolver.appPolicy = prevPolicy
+      vp.close()
+      engine.close()
+      store.close()
+    }
+  }
 }

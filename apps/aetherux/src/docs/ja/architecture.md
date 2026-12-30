@@ -196,6 +196,48 @@ MCP App ゲストは `connectDomains` に従います）。リリース ビル�
 Flutter では `TimerSet` が未実装のため `AbortSignal.timeout(ms)` はまだサポートされて
 いません。
 
+### スクリプト実行上限と明示的エンドポイント SSE
+
+ネイティブ ランタイム（Android、iOS、Flutter）は、単一のハンドラーが描画を
+ブロックしたりメモリを枯渇させたりしないよう、`core/src/constants.rs` の上限で
+保護された組み込み Boa サンドボックス内で画面スクリプトを実行します。
+
+*   **実行時間上限**: 1 回の呼び出しあたり `50 ms`
+    （`SECURITY_SCRIPT_EXECUTION_CEILING_MS`、JS→Rust 境界で検証。`5×` の
+    ウォッチドッグが `250 ms` 後に停止した名前空間を無効化）。
+*   **ループ反復回数**: 1 つの JS ループあたり `10,000` 回
+    （`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`）。
+*   **再帰深度**: `64` フレーム（`SECURITY_SCRIPT_MAX_RECURSION_DEPTH`）。
+*   **正規表現上限（CEL `matches`）**: 対象文字列 `64 KiB`
+    （`SECURITY_REGEX_MAX_HAYSTACK_BYTES`）、コンパイル済み NFA `64 KiB`
+    （`SECURITY_REGEX_SIZE_LIMIT_BYTES`）、パターン `256` 文字
+    （`SECURITY_REGEX_MAX_PATTERN_CHARS`）。
+*   **単一の値 / `fetch` 本文**: `256 KiB`
+    （`SECURITY_SCRIPT_MAX_VALUE_BYTES`）。
+*   **スクリプト ソース サイズ**: `1 MiB`
+    （`SECURITY_SCRIPT_MAX_SOURCE_BYTES`）。
+*   **単一の `ArrayBuffer` / `TypedArray`**: `16 MiB`
+    （`SECURITY_SCRIPT_MAX_BUFFER_BYTES`）。
+*   **1 バッチあたりのプラグイン呼び出し数**: `64`
+    （`SECURITY_MAX_PLUGIN_CALLS_PER_BATCH`）。
+
+CPU 負荷の高い処理や大きなペイロード（圧縮、QR コード生成、長文に対する
+正規表現、バイナリ変換）はインライン スクリプトではなく薄いホスト関数へ
+切り出してください。
+
+サードパーティやワンショットの Server-Sent Events（ジョブ進捗ストリームや
+ローカル コンパニオン デーモンなど）では、`Aether.subscribe` に空または省略された
+`channels` と明示的な `endpoint` を渡せます（`Aether.subscribe([], { endpoint, onEvent })`、
+`Aether.subscribe(null, { endpoint, onEvent })`、または
+`Aether.subscribe({ endpoint, onEvent, reconnect: false })`）。`channels` が空で
+`endpoint` が空でない場合、クライアントは `?channels=`・`platform`・`route` を
+付けずに `endpoint` へそのまま接続し、すべての名前付き SSE イベント（JSON 以外の
+テキストを含む `{ event, data }`）を `StateStore` を暗黙に変更せずに `onEvent` へ
+転送します。`https://`、`sandbox.allow_loopback_http`、`allowed_rpc`、および
+リダイレクト ダウングレード禁止のルールは `fetch` と同じです。`reconnect: false`
+（デフォルト `true`）を指定すると、EOF またはエラー時に再接続せずに終了し、
+任意の `onClose` を呼び出します。
+
 ## オフラインコールドスタートとライブストリーミング
 
 1.  **オフラインコールドスタート**: ネイティブアプリはアプリアセット

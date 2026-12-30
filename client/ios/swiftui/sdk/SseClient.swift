@@ -296,10 +296,15 @@ public final class SseClient: NSObject, @unchecked Sendable {
   // Host hooks. Set from any thread, read on `queue`, invoked on the main queue.
   private let hookLock = NSLock()
   private var onEventHook: ((_ name: String, _ json: [String: Any]) -> Void)?
+  private var onRawEventHook: (@Sendable (_ name: String, _ data: String) -> Void)?
   private var onReloadRequestedHook: (() -> Void)?
   private var onErrorHook: (@Sendable (String) -> Void)?
+  private var onCloseHook: (@Sendable () -> Void)?
   private var clientVersionValue = SseClient.defaultClientVersion
   private var allowsPlainHTTPValue = false
+  private var autoReconnectValue = true
+  private var verbatimEndpointValue = false
+  private var redirectPolicyValue: ScriptFetchPolicy?
 
   /// The client version of a build that wasn't stamped (native_views/README.md §5).
   public static let defaultClientVersion = "v1"
@@ -335,6 +340,79 @@ public final class SseClient: NSObject, @unchecked Sendable {
       hookLock.lock()
       defer { hookLock.unlock() }
       allowsPlainHTTPValue = newValue
+    }
+  }
+
+  /// Fired on the main queue for every event carrying a `data:` field (including plain text or
+  /// non-object JSON), before `JSONSerialization`.
+  public var onRawEvent: (@Sendable (_ name: String, _ data: String) -> Void)? {
+    get {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      return onRawEventHook
+    }
+    set {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      onRawEventHook = newValue
+    }
+  }
+
+  /// Fired on the main queue when a stream ends without scheduling a reconnect (e.g. EOF with
+  /// `autoReconnect == false`). Not called when `close()` tears the stream down.
+  public var onClose: (@Sendable () -> Void)? {
+    get {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      return onCloseHook
+    }
+    set {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      onCloseHook = newValue
+    }
+  }
+
+  /// Whether the client automatically reconnects on clean EOF or errors. Default true.
+  public var autoReconnect: Bool {
+    get {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      return autoReconnectValue
+    }
+    set {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      autoReconnectValue = newValue
+    }
+  }
+
+  /// When true (with `connect(channel: nil)`), connect to `subscribePath` verbatim without
+  /// appending Aether query parameters or applying implicit reload/state-delta handling.
+  public var verbatimEndpoint: Bool {
+    get {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      return verbatimEndpointValue
+    }
+    set {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      verbatimEndpointValue = newValue
+    }
+  }
+
+  /// Optional per-hop redirect policy (mirrors script `http.fetch` enforcement).
+  internal var redirectPolicy: ScriptFetchPolicy? {
+    get {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      return redirectPolicyValue
+    }
+    set {
+      hookLock.lock()
+      defer { hookLock.unlock() }
+      redirectPolicyValue = newValue
     }
   }
 
@@ -393,6 +471,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
   private var singleChannel: String?
   private var session: URLSession?
   private var task: URLSessionDataTask?
+  private var activeRedirectGuard: ScriptFetchRedirectGuard?
   private var parser = SseEventParser()
   private var isClosed = false
   private var reconnectAttempt = 0
@@ -516,7 +595,9 @@ public final class SseClient: NSObject, @unchecked Sendable {
   /// Immediately triggers a reconnect if one is currently waiting on a backoff timer.
   public func retryPendingReconnectNow() {
     queue.async { [weak self] in
-      guard let self = self, !self.isClosed, self.hasSubscriptionLocked else { return }
+      guard let self = self, !self.isClosed, self.autoReconnect, self.hasSubscriptionLocked else {
+        return
+      }
       guard self.reconnectWorkItem != nil else { return }
       self.reconnectWorkItem?.cancel()
       self.reconnectWorkItem = nil
@@ -671,6 +752,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
     task = nil
     session?.invalidateAndCancel()
     session = nil
+    activeRedirectGuard = nil
     streamOpenedAt = nil
     eventsOnCurrentStream = 0
     parser.reset()
@@ -740,49 +822,66 @@ public final class SseClient: NSObject, @unchecked Sendable {
     let cleanPath = subscribePath.trimmingCharacters(in: .whitespacesAndNewlines)
     let rawPath = cleanPath.isEmpty ? "_aether/api/v1/subscribe" : cleanPath
     let qIndex = rawPath.firstIndex(of: "?")
-    let pathPart = String(qIndex.map { rawPath[..<$0] } ?? rawPath[...])
-      .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-    let queryPart = qIndex.map { String(rawPath[rawPath.index(after: $0)...]) }
-    let baseWithPath = pathPart.isEmpty ? baseUrl : baseUrl.appendingPathComponent(pathPart)
-    let targetUrl: URL
-    if let queryPart, !queryPart.isEmpty,
-      let withQuery = URL(string: baseWithPath.absoluteString + "?" + queryPart)
-    {
-      targetUrl = withQuery
-    } else {
-      targetUrl = baseWithPath
-    }
-    var components = URLComponents(url: targetUrl, resolvingAgainstBaseURL: true)
-    var queryItems: [URLQueryItem] = components?.queryItems ?? []
-    if singleChannelMode {
-      if let channel = singleChannel.map({ interpolateChannel($0) }) {
-        queryItems.append(URLQueryItem(name: "channel", value: channel))
+    let isVerbatim = verbatimEndpoint && singleChannelMode && singleChannel == nil
+    let url: URL
+    if isVerbatim {
+      var targetComps = URLComponents(url: baseUrl, resolvingAgainstBaseURL: false)
+      let rawCleanPath = String(qIndex.map { rawPath[..<$0] } ?? rawPath[...])
+      targetComps?.percentEncodedPath =
+        rawCleanPath.hasPrefix("/") ? rawCleanPath : "/\(rawCleanPath)"
+      if let qIndex {
+        let q = String(rawPath[rawPath.index(after: qIndex)...])
+        if !q.isEmpty { targetComps?.percentEncodedQuery = q }
       }
+      guard let verbatimUrl = targetComps?.url else { return }
+      url = verbatimUrl
     } else {
-      let resolvedChannels = activeChannels.map { interpolateChannel($0) }.sorted()
-      queryItems.append(
-        URLQueryItem(name: "channels", value: resolvedChannels.joined(separator: ",")))
+      let pathPart = String(qIndex.map { rawPath[..<$0] } ?? rawPath[...])
+        .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+      let queryPart = qIndex.map { String(rawPath[rawPath.index(after: qIndex)...]) }
+      let baseWithPath = pathPart.isEmpty ? baseUrl : baseUrl.appendingPathComponent(pathPart)
+      let targetUrl: URL
+      if let queryPart, !queryPart.isEmpty,
+        let withQuery = URL(string: baseWithPath.absoluteString + "?" + queryPart)
+      {
+        targetUrl = withQuery
+      } else {
+        targetUrl = baseWithPath
+      }
+      var components = URLComponents(url: targetUrl, resolvingAgainstBaseURL: true)
+      var queryItems: [URLQueryItem] = components?.queryItems ?? []
+      if singleChannelMode {
+        if let channel = singleChannel.map({ interpolateChannel($0) }) {
+          queryItems.append(URLQueryItem(name: "channel", value: channel))
+        }
+      } else {
+        let resolvedChannels = activeChannels.map { interpolateChannel($0) }.sorted()
+        queryItems.append(
+          URLQueryItem(name: "channels", value: resolvedChannels.joined(separator: ",")))
+      }
+      queryItems.append(URLQueryItem(name: "platform", value: PlatformShim.currentName))
+      queryItems.append(URLQueryItem(name: "client_version", value: clientVersion))
+      // The server scopes `file_changed` to the subscribed route; without one, every source edit
+      // in the project asks this screen to reload. Prefer the canvas's active route trust, falling
+      // back to `sys.active_route` when no canvas route is registered.
+      let trustRoute = RouteTrustRegistry.shared.trust(for: stateStore.core).currentRoute
+      let subscribedRoute =
+        !trustRoute.isEmpty ? trustRoute : stateStore.getState(key: "sys.active_route")
+      if let route = subscribedRoute, !route.isEmpty {
+        queryItems.append(URLQueryItem(name: "route", value: route))
+      }
+      components?.queryItems = queryItems
+      guard let builtUrl = components?.url else { return }
+      url = builtUrl
     }
-    queryItems.append(URLQueryItem(name: "platform", value: PlatformShim.currentName))
-    queryItems.append(URLQueryItem(name: "client_version", value: clientVersion))
-    // The server scopes `file_changed` to the subscribed route; without one, every source edit
-    // in the project asks this screen to reload. Prefer the canvas's active route trust, falling
-    // back to `sys.active_route` when no canvas route is registered.
-    let trustRoute = RouteTrustRegistry.shared.trust(for: stateStore.core).currentRoute
-    let subscribedRoute =
-      !trustRoute.isEmpty ? trustRoute : stateStore.getState(key: "sys.active_route")
-    if let route = subscribedRoute, !route.isEmpty {
-      queryItems.append(URLQueryItem(name: "route", value: route))
-    }
-    components?.queryItems = queryItems
-
-    guard let url = components?.url else { return }
 
     var request = URLRequest(url: url)
     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
     request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-    request.setValue(PlatformShim.currentName, forHTTPHeaderField: "X-Aether-Platform")
-    request.setValue(clientVersion, forHTTPHeaderField: "X-Aether-Client-Version")
+    if !isVerbatim {
+      request.setValue(PlatformShim.currentName, forHTTPHeaderField: "X-Aether-Platform")
+      request.setValue(clientVersion, forHTTPHeaderField: "X-Aether-Client-Version")
+    }
     if let lastEventId = parser.lastEventId, !lastEventId.isEmpty {
       request.setValue(lastEventId, forHTTPHeaderField: "Last-Event-ID")
     }
@@ -793,6 +892,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
     config.timeoutIntervalForRequest = 60
     config.timeoutIntervalForResource = 3600
     rejectedCurrentResponse = false
+    activeRedirectGuard = redirectPolicy.map { ScriptFetchRedirectGuard(policy: $0) }
     let proxy = SessionDelegateProxy(client: self)
     let newSession = URLSession(
       configuration: config, delegate: proxy, delegateQueue: delegateQueue)
@@ -815,7 +915,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
   }
 
   private func scheduleReconnectLocked() {
-    guard !isClosed, hasSubscriptionLocked, reconnectWorkItem == nil else { return }
+    guard !isClosed, autoReconnect, hasSubscriptionLocked, reconnectWorkItem == nil else { return }
     // Up to 50% additive jitter so clients that lost the same server do not reconnect in lockstep.
     let delay = Self.reconnectDelay(
       base: backoffBase, retryHint: parser.retryInterval, attempt: reconnectAttempt,
@@ -834,6 +934,33 @@ public final class SseClient: NSObject, @unchecked Sendable {
   }
 
   // MARK: - Stream callbacks (delivered on `queue` through `SessionDelegateProxy`)
+
+  fileprivate func streamWillRedirect(
+    session: URLSession,
+    task: URLSessionTask,
+    response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    guard session === self.session else {
+      completionHandler(nil)
+      return
+    }
+    if let guardObj = activeRedirectGuard {
+      guardObj.urlSession(
+        session, task: task, willPerformHTTPRedirection: response, newRequest: request,
+        completionHandler: completionHandler)
+      return
+    }
+    if response.url?.scheme?.lowercased() == "https",
+      request.url?.scheme?.lowercased() != "https"
+    {
+      logger.error("SseClient blocked https -> http redirect downgrade")
+      completionHandler(nil)
+      return
+    }
+    completionHandler(request)
+  }
 
   /// Accepts only a 2xx `text/event-stream` response. Anything else (a 5xx from a restarting dev
   /// server, a 401/403, a captive-portal or proxy login page served as 200 `text/html`) is
@@ -934,7 +1061,16 @@ public final class SseClient: NSObject, @unchecked Sendable {
     eventsOnCurrentStream = 0
     self.task = nil
     parser.reset()
-    scheduleReconnectLocked()
+    if autoReconnect {
+      scheduleReconnectLocked()
+    } else {
+      activeRedirectGuard = nil
+      self.session?.invalidateAndCancel()
+      self.session = nil
+      if let hook = onClose {
+        DispatchQueue.main.async { hook() }
+      }
+    }
   }
 
   // MARK: - Event handling (queue-confined)
@@ -943,7 +1079,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
     // Reload requests are meaningful without a body, so they are dispatched before the
     // data-bearing path, which needs at least one `data:` line. Flush any previously buffered
     // state payloads first so they land strictly before the reload callback.
-    if Self.reloadEventNames.contains(event.name), let hook = onReloadRequested {
+    if !verbatimEndpoint, Self.reloadEventNames.contains(event.name), let hook = onReloadRequested {
       flushPendingStateLocked()
       DispatchQueue.main.async { hook() }
     }
@@ -987,6 +1123,10 @@ public final class SseClient: NSObject, @unchecked Sendable {
   }
 
   private func handleEvent(event: String, dataString: String) {
+    if let rawHook = onRawEvent {
+      DispatchQueue.main.async { rawHook(event, dataString) }
+    }
+    if verbatimEndpoint { return }
     guard let data = dataString.data(using: .utf8) else { return }
     let json: [String: Any]
     do {
@@ -1039,6 +1179,22 @@ private final class SessionDelegateProxy: NSObject, URLSessionDataDelegate, @unc
   init(client: SseClient) {
     self.client = client
     super.init()
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    guard let client = client else {
+      completionHandler(nil)
+      return
+    }
+    client.streamWillRedirect(
+      session: session, task: task, response: response, newRequest: request,
+      completionHandler: completionHandler)
   }
 
   func urlSession(

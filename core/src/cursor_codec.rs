@@ -877,6 +877,7 @@ pub fn write_plugin_call(buf: &mut Vec<u8>, call: lp::PluginCallView<'_>) {
                 write_str(buf, ch.as_bytes());
             }
             write_str(buf, sub.endpoint().as_bytes());
+            write_byte(buf, u8::from(sub.no_reconnect()));
         }
         RequestOneof::SseUnsubscribe(unsub) => {
             write_byte(buf, 22);
