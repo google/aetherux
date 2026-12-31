@@ -355,6 +355,7 @@ def scaffold_app(
           "aether_compose_design_to_code",
           "aether_compose_migrate",
           "aether_a2ui",
+          "aether_app_architecture",
       ]
     elif dialect_clean == "swiftui":
       selected_skills = [
@@ -362,6 +363,7 @@ def scaffold_app(
           "aether_swiftui_design_to_code",
           "aether_swiftui_migrate",
           "aether_a2ui",
+          "aether_app_architecture",
       ]
     elif dialect_clean == "flutter":
       selected_skills = [
@@ -369,6 +371,7 @@ def scaffold_app(
           "aether_flutter_design_to_code",
           "aether_flutter_migrate",
           "aether_a2ui",
+          "aether_app_architecture",
       ]
     else:
       selected_skills = [
@@ -378,6 +381,7 @@ def scaffold_app(
           "aether_swiftui_migrate",
           "aether_flutter_migrate",
           "aether_a2ui",
+          "aether_app_architecture",
       ]
     for skill_name in selected_skills:
       src_skill_dir = os.path.join(skills_root, skill_name)
@@ -468,7 +472,6 @@ def scaffold_app(
   print(f"  ✓ Generated entrypoint layout ({entry_src} & src/index.mock.json)")
   print(f"  ✓ Created modular component ({comp_src})")
   print("  ✓ Created design tokens & styles (src/styles/)")
-  print("  ✓ Created custom view extension (src/native_views/CustomCard)")
   print("  ✓ Created client version manifests (client_versions.json)")
   if is_flutter_only:
     print("  ✓ Staged Flutter client package (flutter/)")

@@ -668,6 +668,7 @@ pub(super) fn collect_layout_files_recursive(
                 && name != "plugins"
                 && name != "client_versions"
                 && name != "js"
+                && name != "lib"
                 && name != "assets"
                 && name != "styles"
                 && name != "vendor"

@@ -43,6 +43,8 @@ or modifying screens:
     -   Flutter to Aether: `.agents/skills/aether_flutter_migrate/SKILL.md`
 -   **A2UI Streaming**:
     -   `.agents/skills/aether_a2ui/SKILL.md`
+-   **Full / Multi-Screen App Architecture** *(optional; skip for single screens)*:
+    -   `.agents/skills/aether_app_architecture/SKILL.md`
 
 ## 2. Key Authoring Conventions
 
@@ -66,8 +68,8 @@ or modifying screens:
         `'react-i18next'`, `'clsx'`, and `'lucide-react'` when migrating
         existing React code.)
     -   Do **not** import unsupported third-party npm UI libraries. Only
-        supported shims and relative project imports (`./components/...`) are
-        allowed.
+        supported shims and relative project imports (`./components/...`,
+        `./lib/...`) are allowed.
 -   **Prompt-to-UI vs. Design-to-Code**:
     -   When generating UI from a functional prompt without a visual mockup,
         **omit inline CSS** (`style={{...}}` / `className`) and use built-in
@@ -93,9 +95,18 @@ or modifying screens:
 -   **Data, Navigation & Host Wiring**:
     -   Place a `<route>.mock.json` sidecar next to `<route>.tsx` for offline
         mock data, or query live endpoints via `useQuery('id', '/api/...')`.
-    -   Navigate with `Aether.router.push('/route')` (or `useRouter()`), and
-        invoke host capabilities with `Aether.host('fn_id', { ... })` registered
-        in `src/host_functions/{web.ts,android.kt,ios.swift}`.
+    -   Navigate with `Aether.router.push('/route')` (or `useRouter()`).
+    -   **Shared-by-default split**: Keep all state, networking, workflows, and
+        UI in shared routes, `src/components/`, and `src/lib/` using built-ins
+        (global `fetch`, `Aether.secureStorage`, `Aether.blobs`,
+        `Aether.device.showFilePicker`, `Aether.clipboard`, `Aether.share`,
+        `Aether.openUrl`, `Aether.subscribe`, `useStorage`/`useSession`).
+        Reserve `Aether.host('fn_id', { ... })` in `src/host_functions/`
+        (`web.ts`, `android.kt`, `ios.swift`, `flutter.dart`, or matching
+        subdirectories) strictly for thin OS, hardware, binary, or CPU-heavy
+        primitives Aether does not provide. See
+        `.agents/skills/aether_app_architecture/SKILL.md` for the full built-ins
+        cheat sheet, opt-in Web plugin flags, and Boa/IPC limits.
 -   **Locale-Aware Formatting**:
     -   Use `formatNumber(value, "currency:USD")`,
         `formatNumber(value, "percent")`, or `formatDateTime(ts, "relative")`

@@ -24,6 +24,7 @@ filegroup(
     srcs = [
         "BUILD",
         "aether_a2ui/SKILL.md",
+        "aether_app_architecture/SKILL.md",
         "aether_compose_design_to_code/SKILL.md",
         "aether_compose_genui/SKILL.md",
         "aether_compose_migrate/SKILL.md",

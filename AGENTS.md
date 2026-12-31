@@ -55,6 +55,7 @@ Task                                                              | Recommended 
 **Migrate SwiftUI to Aether**                                     | [`skills/aether_swiftui_migrate/SKILL.md`](skills/aether_swiftui_migrate/SKILL.md)               | Migrate standard Apple SwiftUI `.swift` views to Aether SwiftUI or transpile to `.tsx` via `swift_compiler --emit-tsx`.
 **Migrate Flutter to Aether**                                     | [`skills/aether_flutter_migrate/SKILL.md`](skills/aether_flutter_migrate/SKILL.md)               | Migrate standard Flutter `.dart` screens to Aether Flutter or transpile to `.tsx` via `dartc --emit-tsx`.
 **Live Agent Streaming (A2UI / A2UI Express)**                    | [`skills/aether_a2ui/SKILL.md`](skills/aether_a2ui/SKILL.md)                                     | Author compact `~data` + `~view` `.a2ui` payloads or `.a2ui.jsonl` envelopes compiled by `aether_a2ui_compiler`.
+**Full / Multi-Screen App Architecture** *(optional)*             | [`skills/aether_app_architecture/SKILL.md`](skills/aether_app_architecture/SKILL.md)             | Keep state, networking, workflows, and UI in shared routes, `src/components/`, and `src/lib/`; reserve `src/host_functions/` strictly for thin OS/hardware/binary/CPU-heavy primitives. Skip for single screens or feeds.
 
 For a single-file compact reference of all components, props, hooks, and
 compiler diagnostics, read [`llms.txt`](llms.txt).
@@ -70,9 +71,14 @@ compiler diagnostics, read [`llms.txt`](llms.txt).
 -   **Navigation & Host Functions**: Navigate with
     `Aether.router.push('/route')` (or
     `const router = useRouter(); router.push('/route')`—never bare `router` or
-    `navigate`, `AE1050`). Call native/web host bridges with
-    `Aether.host('fn_id', { ... })` registered in
-    `src/host_functions/{web.ts,android.kt,ios.swift}`.
+    `navigate`, `AE1050`). Keep state, networking, and workflows in shared
+    routes, `src/components/`, and `src/lib/` using built-in APIs (`fetch`,
+    `Aether.secureStorage`, `Aether.blobs`, `Aether.device.showFilePicker`,
+    `Aether.clipboard`, `Aether.share`, `Aether.openUrl`, `Aether.subscribe`);
+    reserve `Aether.host('fn_id', { ... })` in
+    `src/host_functions/{web,android,ios,macos,flutter}` for thin OS, hardware,
+    binary, or CPU-heavy primitives Aether does not provide (see
+    [`skills/aether_app_architecture/SKILL.md`](skills/aether_app_architecture/SKILL.md)).
 
 ## 3. Repository Architecture
 

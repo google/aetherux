@@ -3401,3 +3401,27 @@ fn write_app_icons_generates_web_android_and_ios_launcher_assets_in_pure_rust() 
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn lib_directory_is_not_collected_as_routes() {
+    let tmp = std::env::temp_dir().join(format!(
+        "aether_bundler_lib_skip_{}",
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    let src = tmp.join("src");
+    fs::create_dir_all(src.join("lib").join("nested")).unwrap();
+    fs::write(src.join("index.tsx"), "export default () => <Box />;").unwrap();
+    fs::write(src.join("lib").join("helper.tsx"), "export const H = () => <Box />;").unwrap();
+    fs::write(src.join("lib").join("helper.kt"), "fun helper() = 1").unwrap();
+    fs::write(src.join("lib").join("helper.swift"), "func helper() -> Int { 1 }").unwrap();
+    fs::write(src.join("lib").join("helper.dart"), "int helper() => 1;").unwrap();
+    fs::write(src.join("lib").join("nested").join("util.tsx"), "export const U = () => <Box />;")
+        .unwrap();
+
+    let mut layouts = Vec::new();
+    collect_layout_files_recursive(&src, &src, &mut layouts).unwrap();
+    assert_eq!(layouts.len(), 1, "expected only index.tsx, got {layouts:?}");
+    assert_eq!(layouts[0].1, "index");
+
+    let _ = fs::remove_dir_all(&tmp);
+}

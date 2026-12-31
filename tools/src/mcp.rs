@@ -64,6 +64,7 @@ const DOC_JSX_GENUI: &str = include_str!("../../skills/aether_jsx_genui/SKILL.md
 const DOC_FLUTTER_GENUI: &str = include_str!("../../skills/aether_flutter_genui/SKILL.md");
 const DOC_DESIGN_TO_CODE: &str = include_str!("../../skills/aether_jsx_design_to_code/SKILL.md");
 const DOC_A2UI: &str = include_str!("../../skills/aether_a2ui/SKILL.md");
+const DOC_APP_ARCHITECTURE: &str = include_str!("../../skills/aether_app_architecture/SKILL.md");
 
 const MCP_USAGE: &str = "\
 Usage: aether mcp [--help]
@@ -552,6 +553,12 @@ fn resource_definitions() -> Vec<Value> {
             "description": "Reference for authoring A2UI v1.0 JSON/JSONL surfaces and A2UI Express shorthand.",
             "mimeType": "text/markdown"
         }),
+        json!({
+            "uri": "aether://docs/app-architecture",
+            "name": "Aether Full-App Architecture Skill",
+            "description": "Shared-vs-host boundary (src/lib and src/components vs. thin src/host_functions), built-in API cheat sheet, opt-in Web plugins, and Boa/IPC limits for multi-screen apps.",
+            "mimeType": "text/markdown"
+        }),
     ]
 }
 
@@ -564,6 +571,7 @@ fn read_resource_uri(uri: &str) -> Result<Value, String> {
         "aether://docs/flutter-genui" => DOC_FLUTTER_GENUI,
         "aether://docs/design-to-code" => DOC_DESIGN_TO_CODE,
         "aether://docs/a2ui" => DOC_A2UI,
+        "aether://docs/app-architecture" => DOC_APP_ARCHITECTURE,
         other => return Err(format!("Unknown resource URI: {other}")),
     };
     Ok(json!({
@@ -3969,6 +3977,10 @@ export default function CounterScreen() {
         assert!(res["text"].as_str().unwrap_or("").contains("Aether"));
         let swift_res = read_resource_uri("aether://docs/swiftui-genui").expect("read swiftui");
         assert!(swift_res["text"].as_str().unwrap_or("").contains("SwiftUI"));
+        let arch_res =
+            read_resource_uri("aether://docs/app-architecture").expect("read app architecture");
+        assert!(arch_res["text"].as_str().unwrap_or("").contains("host_functions"));
+        assert!(resource_definitions().iter().any(|r| r["uri"] == "aether://docs/app-architecture"));
 
         let prompt = build_prompt_response(
             "author_aether_screen",

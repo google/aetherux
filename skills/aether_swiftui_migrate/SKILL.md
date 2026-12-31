@@ -36,7 +36,7 @@ Use this skill when migrating:
         `@SceneStorage("key")` as-is — `aether_swift_compiler` lowers them
         directly to reactive `state.*`, `storage.*`, and `session.*` bindings.
     -   Replace `URLSession.shared.data(from:)` with
-        `@Query(id: "...", url: "...")` or `Aether.fetch(...)`, and replace
+        `@Query(id: "...", url: "...")` or global `fetch(...)`, and replace
         `NavigationPath` pushes with `NavigationLink(destination: "/route")` or
         `Aether.router.push("/route")`.
 3.  **Theme Tokens, Icons & Vector Graphics**:

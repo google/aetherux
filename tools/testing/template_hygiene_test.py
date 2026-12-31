@@ -192,6 +192,7 @@ class TemplateHygieneTest(unittest.TestCase):
         "aether_flutter_design_to_code",
         "aether_flutter_migrate",
         "aether_a2ui",
+        "aether_app_architecture",
     ):
       skill_file = os.path.join(_PROJECT_ROOT, "skills", skill_name, "SKILL.md")
       self.assertTrue(
