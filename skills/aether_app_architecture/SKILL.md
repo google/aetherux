@@ -120,6 +120,14 @@ pure-CEL builds). Design workflows around these compile-time limits
 - **Effects**: Only mount effects (`useEffect(fn, [])`) are supported (`AE2107`).
   Inside `use*` hooks/subcomponents, `useState` is instance-scoped (`AE1112`).
 
+### App to screen: `Aether.onHostEvent(type, handler)`
+- For something the app receives (file opened, shortcut, file drop); don't poll
+  or park an `Aether.host` promise for it. The app calls `HostEvents.emit`
+  (Android, iOS), `controller.emitHostEvent` (Flutter) or
+  `Aether.emitHostEvent` (Web, with `web.plugins.host_events: true`).
+- Events wait until a trusted route listens for their type. Return the
+  unsubscribe function from `useEffect`. For "what is true now" use state.
+
 ### `Aether.host(id, args?)` IPC contract
 - Namespace IDs with your app prefix (e.g. `acme.exportPdf`); `aether.*` is
   reserved. `id` must be a static string literal (`≤ 256` UTF-8 bytes).

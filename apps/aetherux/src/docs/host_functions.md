@@ -201,6 +201,40 @@ on the SDK registry:
 | **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)` (or `HostFunctionRegistry.registerAsync(...)`) |
 | **React Native** | `hostFunctions={['acme.logEvent']}` and `onHostCall={(name, args) => ...}` on `<AetherHost>` |
 
+## Send events to a screen
+
+A host function lets a script call the app. For the other direction (a file
+opened from another app, a keyboard shortcut, a file drop), the app sends an
+event and the screen's script listens for its type:
+
+```tsx
+export default function Viewer() {
+  const [path, setPath] = useState("");
+  useEffect(() => {
+    return Aether.onHostEvent("file-opened", (file) => setPath(file.path));
+  }, []);
+  return <Text>{path}</Text>;
+}
+```
+
+| Platform | Send |
+| :--- | :--- |
+| Android | `HostEvents.emit(stateStore, "file-opened", """{"path": "/a.pdf"}""")` |
+| iOS | `HostEvents.emit(stateStore, type: "file-opened", payloadJson: #"{"path": "/a.pdf"}"#)` |
+| Flutter | `controller.emitHostEvent('file-opened', {'path': '/a.pdf'})` |
+| Web | `Aether.emitHostEvent("file-opened", { path: "/a.pdf" })` |
+
+*   **Nothing is lost at a cold start**: An event sent before a script listens
+    for its type waits, across a route change too. Up to 64 events and 1 MiB
+    wait; past that, the oldest are dropped.
+*   **Limits**: The payload is JSON of at most 256 KiB and 16 levels, the type
+    at most 256 bytes. `emit` returns `false` for an event it refuses.
+*   **Trusted routes only**: Untrusted routes, MCP apps, and foreign origins
+    opened inside a developer host never receive events.
+*   **Web is opt-in**: Add `"web": { "plugins": { "host_events": true } }` to
+    `aether_app_config.json`. Page code that may run before the runtime has
+    loaded uses `(window.__ae_host_events ??= []).push([type, payload])`.
+
 ## Trust rules
 
 *   **Trusted routes only by default**: Untrusted routes can't invoke a host

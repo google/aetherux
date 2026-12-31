@@ -202,6 +202,41 @@ export default {
 | **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)`（または `HostFunctionRegistry.registerAsync(...)`） |
 | **React Native** | `<AetherHost>` の `hostFunctions={['acme.logEvent']}` と `onHostCall={(name, args) => ...}` |
 
+## 画面にイベントを送る
+
+ホスト関数はスクリプトからアプリを呼び出します。逆方向（別のアプリから
+開かれたファイル、キーボードショートカット、ファイルのドロップ）では、
+アプリがイベントを送り、画面のスクリプトがその種類を待ち受けます。
+
+```tsx
+export default function Viewer() {
+  const [path, setPath] = useState("");
+  useEffect(() => {
+    return Aether.onHostEvent("file-opened", (file) => setPath(file.path));
+  }, []);
+  return <Text>{path}</Text>;
+}
+```
+
+| プラットフォーム | 送信 |
+| :--- | :--- |
+| Android | `HostEvents.emit(stateStore, "file-opened", """{"path": "/a.pdf"}""")` |
+| iOS | `HostEvents.emit(stateStore, type: "file-opened", payloadJson: #"{"path": "/a.pdf"}"#)` |
+| Flutter | `controller.emitHostEvent('file-opened', {'path': '/a.pdf'})` |
+| Web | `Aether.emitHostEvent("file-opened", { path: "/a.pdf" })` |
+
+*   **コールドスタートでも失われない**: スクリプトが待ち受ける前に送られた
+    イベントは、ルートが変わっても保持されます。保持できるのは 64 件、
+    合計 1 MiB までで、超えると古いものから破棄されます。
+*   **上限**: ペイロードは 256 KiB、16 階層までの JSON、種類は 256 バイト
+    までです。拒否されたイベントに対して `emit` は `false` を返します。
+*   **信頼されたルートのみ**: 信頼されていないルート、MCP アプリ、開発者
+    ホスト内で開いた外部オリジンはイベントを受け取りません。
+*   **Web ではオプトイン**: `aether_app_config.json` に
+    `"web": { "plugins": { "host_events": true } }` を追加します。ランタイムの
+    読み込み前に実行される可能性があるページのコードでは
+    `(window.__ae_host_events ??= []).push([type, payload])` を使います。
+
 ## 信頼ルール
 
 *   **デフォルトでは信頼済みルートのみ**: ホスト関数で明示的に

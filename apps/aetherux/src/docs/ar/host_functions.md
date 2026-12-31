@@ -197,6 +197,41 @@ export default {
 | **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)` (أو `HostFunctionRegistry.registerAsync(...)`) |
 | **React Native** | `hostFunctions={['acme.logEvent']}` و`onHostCall={(name, args) => ...}` على `<AetherHost>` |
 
+## إرسال أحداث إلى شاشة
+
+تتيح دالة المضيف للنص البرمجي استدعاء التطبيق. أما في الاتجاه المعاكس (ملف
+فُتح من تطبيق آخر، أو اختصار لوحة مفاتيح، أو ملف أُفلت)، فيرسل التطبيق حدثاً
+ويستمع نص الشاشة البرمجي إلى نوعه:
+
+```tsx
+export default function Viewer() {
+  const [path, setPath] = useState("");
+  useEffect(() => {
+    return Aether.onHostEvent("file-opened", (file) => setPath(file.path));
+  }, []);
+  return <Text>{path}</Text>;
+}
+```
+
+| المنصة | الإرسال |
+| :--- | :--- |
+| Android | `HostEvents.emit(stateStore, "file-opened", """{"path": "/a.pdf"}""")` |
+| iOS | `HostEvents.emit(stateStore, type: "file-opened", payloadJson: #"{"path": "/a.pdf"}"#)` |
+| Flutter | `controller.emitHostEvent('file-opened', {'path': '/a.pdf'})` |
+| Web | `Aether.emitHostEvent("file-opened", { path: "/a.pdf" })` |
+
+*   **لا يضيع شيء عند التشغيل البارد**: يبقى الحدث المُرسل قبل أن يستمع نص
+    برمجي إلى نوعه في الانتظار، حتى بعد تغيير المسار. ينتظر ما يصل إلى 64 حدثاً
+    و1 MiB، وبعد ذلك تُحذف الأقدم.
+*   **الحدود**: الحمولة JSON بحجم 256 KiB و16 مستوى كحد أقصى، والنوع 256 بايت.
+    تُرجع `emit` القيمة `false` للحدث المرفوض.
+*   **المسارات الموثوقة فقط**: لا تتلقى المسارات غير الموثوقة وتطبيقات MCP
+    والأصول الخارجية المفتوحة داخل مضيف المطوّر أي أحداث.
+*   **اختياري على الويب**: أضف
+    `"web": { "plugins": { "host_events": true } }` إلى
+    `aether_app_config.json`. أما كود الصفحة الذي قد يعمل قبل تحميل بيئة
+    التشغيل فيستخدم `(window.__ae_host_events ??= []).push([type, payload])`.
+
 ## قواعد الثقة
 
 *   **المسارات الموثوقة فقط افتراضياً**: لا يمكن للمسارات غير الموثوقة

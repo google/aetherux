@@ -211,6 +211,42 @@ controladores directamente en el registro del SDK:
 | **Flutter** | `StateBridge.registerHostFunction(...)` / `registerAsyncHostFunction(...)` (o `HostFunctionRegistry.registerAsync(...)`) |
 | **React Native** | `hostFunctions={['acme.logEvent']}` y `onHostCall={(name, args) => ...}` en `<AetherHost>` |
 
+## Envía eventos a una pantalla
+
+Una función del host permite que un script llame a la app. En el sentido
+contrario (un archivo abierto desde otra app, un atajo de teclado, un archivo
+soltado), la app envía un evento y el script de la pantalla escucha su tipo:
+
+```tsx
+export default function Viewer() {
+  const [path, setPath] = useState("");
+  useEffect(() => {
+    return Aether.onHostEvent("file-opened", (file) => setPath(file.path));
+  }, []);
+  return <Text>{path}</Text>;
+}
+```
+
+| Plataforma | Envío |
+| :--- | :--- |
+| Android | `HostEvents.emit(stateStore, "file-opened", """{"path": "/a.pdf"}""")` |
+| iOS | `HostEvents.emit(stateStore, type: "file-opened", payloadJson: #"{"path": "/a.pdf"}"#)` |
+| Flutter | `controller.emitHostEvent('file-opened', {'path': '/a.pdf'})` |
+| Web | `Aether.emitHostEvent("file-opened", { path: "/a.pdf" })` |
+
+*   **Nada se pierde en un arranque en frío**: Un evento enviado antes de que un
+    script escuche su tipo queda en espera, también tras un cambio de ruta.
+    Esperan hasta 64 eventos y 1 MiB; a partir de ahí se descartan los más
+    antiguos.
+*   **Límites**: El contenido es JSON de 256 KiB y 16 niveles como máximo, y el
+    tipo, de 256 bytes. `emit` devuelve `false` si rechaza el evento.
+*   **Solo rutas confiables**: Las rutas no confiables, las apps MCP y los
+    orígenes externos abiertos en un host de desarrollo nunca reciben eventos.
+*   **En la web es opcional**: Añade
+    `"web": { "plugins": { "host_events": true } }` a `aether_app_config.json`.
+    El código de la página que pueda ejecutarse antes de que cargue el runtime usa
+    `(window.__ae_host_events ??= []).push([type, payload])`.
+
 ## Reglas de confianza
 
 *   **Solo rutas confiables de forma predeterminada**: Las rutas no

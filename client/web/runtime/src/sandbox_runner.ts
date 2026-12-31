@@ -718,6 +718,8 @@ function buildSandboxAetherContext(stateSnapshot) {
         return Promise.reject(err);
       },
     }),
+    // Host events are for the app's own routes.
+    onHostEvent: () => () => {},
     haptics: (type) => postHostRpc('HAPTIC', {type: type || 'impact'}),
     clipboard: {
       writeText: (text) => {

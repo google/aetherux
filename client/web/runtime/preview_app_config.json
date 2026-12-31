@@ -23,6 +23,7 @@
       "gestures": "lazy",
       "device": true,
       "blobs": true,
+      "host_events": true,
       "overlays": true,
       "images": true,
       "offline": "lazy",

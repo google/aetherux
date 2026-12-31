@@ -2116,6 +2116,13 @@ declare module 'aether' {
      * On Web, requires `"host_events": true` under `web.plugins`.
      */
     onHostEvent?: (type: string, handler: (payload: any) => void) => () => void;
+    /**
+     * Sends an event to the screen, from page code outside it. **Web only.**
+     * `payload` is anything JSON can hold, at most 256 KiB. Returns `false` when
+     * the event was refused. Code that may run before the runtime has loaded uses
+     * `(window.__ae_host_events ??= []).push([type, payload])` instead.
+     */
+    emitHostEvent?: (type: string, payload?: unknown) => boolean;
     /** Credential-provider auth commands (`STATE_SEMANTICS.md` §22). */
     auth: AuthAPI;
     /** Push notification commands (`STATE_SEMANTICS.md` §25). */
