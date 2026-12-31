@@ -1273,7 +1273,7 @@ impl AetherHostState {
 }
 
 /// Records that the script module `script` is being loaded into the
-/// `is_trusted` canvas realm for the current engine generation; returns
+/// `is_trusted` canvas realm for the current realm generation; returns
 /// `false` if that already happened (the draw fn is then genuinely missing).
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn claim_canvas_module_load(script: &str, is_trusted: bool) -> bool {
@@ -1281,9 +1281,9 @@ pub(crate) fn claim_canvas_module_load(script: &str, is_trusted: bool) -> bool {
     static LOADS: Mutex<Vec<(u64, bool, u64)>> = Mutex::new(Vec::new());
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     script.hash(&mut hasher);
-    let key = (hasher.finish(), is_trusted, BoaRuntime::contexts_created());
+    let key = (hasher.finish(), is_trusted, BoaRuntime::realm_generation());
     let mut loads = LOADS.lock_recover();
-    // Entries from earlier engine generations are stale.
+    // Entries from earlier generations are stale.
     loads.retain(|&(_, _, generation)| generation == key.2);
     if loads.contains(&key) {
         return false;

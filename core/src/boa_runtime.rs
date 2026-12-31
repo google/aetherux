@@ -564,6 +564,10 @@ static BOA_INVOCATIONS_TOTAL: AtomicU64 = AtomicU64::new(0);
 static BOA_CONTEXTS_LIVE: AtomicU64 = AtomicU64::new(0);
 static BOA_CONTEXTS_CREATED: AtomicU64 = AtomicU64::new(0);
 
+/// Goes up whenever a realm may have been lost, with whatever a script defined
+/// in it: a new engine, or a sweep that kept only some realms.
+static REALM_GENERATION: AtomicU64 = AtomicU64::new(0);
+
 impl BoaRuntime {
     pub fn set_scripting_enabled(enabled: bool) {
         SCRIPTING_ENABLED.store(enabled, Ordering::Relaxed);
@@ -587,6 +591,11 @@ impl BoaRuntime {
     /// Number of script `Context`s alive right now (0 or 1 by construction).
     pub fn contexts_live() -> u64 {
         BOA_CONTEXTS_LIVE.load(Ordering::SeqCst)
+    }
+
+    /// See `REALM_GENERATION`.
+    pub(crate) fn realm_generation() -> u64 {
+        REALM_GENERATION.load(Ordering::SeqCst)
     }
 
     /// Number of script `Context`s ever built in this process.

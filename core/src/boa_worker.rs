@@ -432,6 +432,7 @@ impl TrackedContext {
         let context = create_boa_context()?;
         BOA_CONTEXTS_LIVE.fetch_add(1, Ordering::SeqCst);
         BOA_CONTEXTS_CREATED.fetch_add(1, Ordering::SeqCst);
+        REALM_GENERATION.fetch_add(1, Ordering::SeqCst);
         BOA_VM_RESIDENT.store(true, Ordering::Relaxed);
         Ok(Self(context))
     }
@@ -819,6 +820,44 @@ impl ScriptWorker {
         self.uncatchable_aborts = 0;
     }
 
+    /// Frees the memory scripts have left behind, by dropping the engine unless
+    /// a script waits for the host: a subscription, a pending `fetch`, a timer.
+    /// Its callback lives in its realm and nothing registers it again, so those
+    /// realms stay and only the others go.
+    ///
+    /// A callback the host never answers keeps its realm. Past
+    /// `BOA_MAX_WAITING_REALMS` of them the engine is dropped after all.
+    fn sweep(&mut self) {
+        let mut waiting = std::collections::HashSet::new();
+        if let Some(context) = self.context.as_mut().map(|c| &mut c.0) {
+            for (key, slot) in &self.realms {
+                let previous = context.enter_realm(slot.realm.clone());
+                let has_callbacks = context
+                    .global_object()
+                    .get(JsString::from("_aether_callbacks"), context)
+                    .ok()
+                    .and_then(|callbacks| callbacks.as_object())
+                    .and_then(|callbacks| callbacks.own_property_keys(context).ok())
+                    .is_some_and(|keys| !keys.is_empty());
+                context.enter_realm(previous);
+                if has_callbacks {
+                    waiting.insert(key.clone());
+                }
+            }
+        }
+        if waiting.is_empty() || waiting.len() > BOA_MAX_WAITING_REALMS {
+            self.drop_engine();
+            return;
+        }
+        let before = self.realms.len();
+        self.realms.retain(|key, _| waiting.contains(key));
+        if self.realms.len() < before {
+            REALM_GENERATION.fetch_add(1, Ordering::SeqCst);
+        }
+        boa_engine::gc::force_collect();
+        self.invocations_since_sweep = 0;
+    }
+
     pub(crate) fn context(&mut self) -> Result<&mut Context, String> {
         if self.context.is_none() {
             self.context = Some(TrackedContext::new()?);
@@ -928,7 +967,7 @@ impl ScriptWorker {
         BOA_INVOCATIONS_TOTAL.fetch_add(1, Ordering::Relaxed);
         self.invocations_since_sweep += 1;
         if self.invocations_since_sweep >= BOA_GC_SWEEP_INTERVAL && !canvas_defers_sweep() {
-            self.drop_engine();
+            self.sweep();
         }
 
         let realm = self.realm_for(&req.namespace, req.is_trusted, &req.allowed_rpc)?;

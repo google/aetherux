@@ -752,6 +752,8 @@ export default function TableBench() {
     #[test]
     fn resident_context_count_does_not_grow() {
         let _worker = script_worker_guard();
+        // Another test's waiting callback would keep its engine.
+        BoaRuntime::reset_context();
         let store = Arc::new(StateStore::new());
         let created_before = BoaRuntime::contexts_created();
         for i in 0..300u32 {
@@ -1198,6 +1200,95 @@ export default function TableBench() {
         assert_eq!(store.get_state("cb.result".to_string()).as_deref(), Some("resolved"));
         assert_eq!(calls.len(), 1, "the callback's refresh call is returned: {calls:?}");
         assert_eq!(plugin_call_capability(&calls[0]), ("system", "refresh"));
+    }
+
+    /// A sweep that keeps one realm loses the others, with the draw functions
+    /// their canvases use, so those may load their module again.
+    #[test]
+    fn a_canvas_may_reload_its_module_after_a_partial_sweep() {
+        use crate::viewport_state::claim_canvas_module_load;
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        let run = |namespace: &str, trusted: bool, script: &str| {
+            BoaRuntime::execute_sandboxed(
+                script,
+                store.clone(),
+                None,
+                namespace.to_string(),
+                trusted,
+                &[],
+            )
+            .expect("runs");
+        };
+        run("canvas", false, "globalThis.draw = 1;");
+        run("route", true, "globalThis._aether_callbacks.sse_y = function() {};");
+        assert!(claim_canvas_module_load("module", false));
+        assert!(!claim_canvas_module_load("module", false));
+        let created = BoaRuntime::contexts_created();
+        for _ in 0..BOA_GC_SWEEP_INTERVAL {
+            run("route", true, "1;");
+        }
+        assert_eq!(BoaRuntime::contexts_created(), created, "the engine stays");
+        run("canvas", false, "if (globalThis.draw) throw new Error('its realm stayed');");
+        assert!(claim_canvas_module_load("module", false));
+        run("route", true, "delete globalThis._aether_callbacks.sse_y;");
+    }
+
+    /// Callbacks nobody answers don't add up: untrusted routes, each with a
+    /// realm of its own, can't keep the engine's memory for good.
+    #[test]
+    fn realms_with_unanswered_callbacks_are_bounded() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        let run = |namespace: String, script: &str| {
+            BoaRuntime::execute_sandboxed(script, store.clone(), None, namespace, false, &[])
+                .expect("runs");
+        };
+        run("first".to_string(), "globalThis._aether_callbacks.leak = 1;");
+        let created = BoaRuntime::contexts_created();
+        for i in 0..BOA_GC_SWEEP_INTERVAL {
+            run(format!("clean{i}"), "1;");
+        }
+        assert_eq!(BoaRuntime::contexts_created(), created, "one is worth waiting for");
+        for i in 0..(2 * BOA_GC_SWEEP_INTERVAL) {
+            run(format!("leaky{i}"), "globalThis._aether_callbacks.leak = 1;");
+        }
+        assert!(BoaRuntime::contexts_created() > created, "hundreds are not");
+    }
+
+    /// The engine is rebuilt every `BOA_GC_SWEEP_INTERVAL` invocations to free
+    /// its memory. A subscription or a pending `fetch` has its callback in that
+    /// engine, so the rebuild waits until there are none.
+    #[test]
+    fn a_waiting_callback_survives_many_invocations() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        let run = |script: &str| {
+            BoaRuntime::execute_raw(script, store.clone(), None, "route".to_string())
+        };
+        run("globalThis._aether_callbacks['sse_x'] = function(ok, r) { Aether.write('got', r.text); }; 1")
+            .expect("registers");
+        let created = BoaRuntime::contexts_created();
+        for _ in 0..(BOA_GC_SWEEP_INTERVAL + 25) {
+            run("1 + 1").expect("runs");
+        }
+        assert_eq!(BoaRuntime::contexts_created(), created, "no rebuild while it waits");
+        let mut res = PluginResult::new();
+        res.set_callback_id("sse_x");
+        let mut clip = crate::layout_proto::ClipboardText::new();
+        clip.set_text("late");
+        res.set_clipboard_text(clip);
+        BoaRuntime::resolve_callback(res, store.clone(), None).expect("resolves");
+        assert_eq!(store.get_state("got".to_string()).as_deref(), Some("late"));
+
+        run("delete globalThis._aether_callbacks['sse_x']; 1").expect("unsubscribes");
+        for _ in 0..BOA_GC_SWEEP_INTERVAL {
+            run("1 + 1").expect("runs");
+        }
+        assert!(BoaRuntime::contexts_created() > created, "then the rebuild happens");
     }
 
     #[test]

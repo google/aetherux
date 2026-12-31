@@ -89,8 +89,14 @@ pub const MAX_WATCHED_STATE_PATHS: usize = 8192;
 /// Sliding expiration window for rollback frames in `EntityArena` (30 seconds).
 pub const ENTITY_ROLLBACK_TTL_MS: u64 = 30_000;
 
-/// Number of script invocations between automatic Boa garbage collection sweeps.
+/// Script invocations between sweeps of the engine's memory. A sweep drops the
+/// engine and builds a new one, or, while a script waits for a callback, only
+/// collects its garbage.
 pub const BOA_GC_SWEEP_INTERVAL: u64 = 100;
+
+/// Most realms a sweep keeps because a script in them waits for a callback.
+/// Trusted routes share one; each untrusted route and MCP App has its own.
+pub const BOA_MAX_WAITING_REALMS: usize = 8;
 
 /// Invocations ending in an uncatchable error (Boa's loop, recursion, or
 /// stack limits) after which the engine is rebuilt. Boa 0.21 leaks roughly
