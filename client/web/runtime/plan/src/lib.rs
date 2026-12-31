@@ -267,6 +267,10 @@ pub struct Plan {
     /// Whether every route of the app is trusted (`sandbox.trusted_routes` has `"*"`).
     #[serde(default)]
     pub all_routes_trusted: bool,
+    /// Whether an untrusted script may only run in a worker
+    /// (`sandbox.require_isolated`).
+    #[serde(default)]
+    pub require_isolated_sandbox: bool,
 }
 
 impl Plan {
@@ -461,6 +465,19 @@ pub fn all_routes_trusted(config: &serde_json::Value) -> bool {
         .is_some_and(|r| r.iter().any(|v| v.as_str() == Some("*")))
 }
 
+/// Whether an untrusted script may only run in a worker, never in the sandbox
+/// frame's own window (`sandbox.require_isolated`, off by default).
+fn require_isolated_sandbox(config: &serde_json::Value, problems: &mut Vec<String>) -> bool {
+    match config.pointer("/sandbox/require_isolated") {
+        None | Some(serde_json::Value::Null) => false,
+        Some(serde_json::Value::Bool(on)) => *on,
+        Some(other) => {
+            problems.push(format!("sandbox.require_isolated: expected true or false; got {other}"));
+            false
+        }
+    }
+}
+
 /// Resolves an app's runtime plan from its parsed `aether_app_config.json`.
 /// `config_name` names the file in error messages.
 pub fn resolve(
@@ -476,6 +493,7 @@ pub fn resolve(
     let mut off: BTreeSet<String> = BTreeSet::new();
     let mut auto_added: BTreeMap<String, String> = BTreeMap::new();
     let custom = custom_plugin_names(config);
+    let require_isolated_sandbox = require_isolated_sandbox(config, &mut problems);
     let mut head: BTreeMap<String, PluginDetails> = BTreeMap::new();
 
     if config.get("plugins").is_some() {
@@ -670,7 +688,15 @@ pub fn resolve(
             Load::Lazy => lazy.push(spec.name.clone()),
         }
     }
-    Ok(Plan { mode, bundled, lazy, head, auto_added, all_routes_trusted: trusted_only })
+    Ok(Plan {
+        mode,
+        bundled,
+        lazy,
+        head,
+        auto_added,
+        all_routes_trusted: trusted_only,
+        require_isolated_sandbox,
+    })
 }
 
 /// What a page uses but the plan leaves out: one message per missing plugin.

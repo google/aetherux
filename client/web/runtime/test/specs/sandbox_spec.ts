@@ -1662,6 +1662,38 @@ describeDom('sandbox limits', () => {
     expect(warned.filter((m) => m.includes('No worker')).length).toBe(1);
   });
 
+  it('runs nothing without a worker when the app requires one', async () => {
+    page = bootGoldenPage('aetherux/debug');
+    const {Aether, window} = page;
+    const {sandbox} = Aether;
+    expect(sandbox.requireIsolated).toBe(false);
+    sandbox.requireIsolated = true;
+    const frame = () => page!.document.querySelector('iframe[sandbox]');
+    const ready = (worker: boolean) => {
+      const own = frame().contentWindow;
+      const sent = spyOn(own, 'postMessage');
+      window.dispatchEvent(
+        new window.MessageEvent('message', {
+          source: own,
+          data: {type: AE.IPC_SANDBOX_READY, worker},
+        }),
+      );
+      return sent.calls.allArgs().map(([msg]: any) => msg.type);
+    };
+    const first = sandbox.callHandler('h', {}).catch((e: Error) => e.message);
+    expect(ready(false)).toEqual([]);
+    expect(await first).toContain('sandbox.require_isolated');
+    expect(frame()).toBeNull();
+    // A canvas keeps drawing; that must not start a frame each time.
+    sandbox.postCanvas({type: 'CANVAS'}, {});
+    expect(frame()).toBeNull();
+
+    // The next request starts over, and runs once a worker is there.
+    sandbox.callHandler('h', {}).catch(() => {});
+    expect(ready(true)).toContain('CALL_HANDLER');
+    expect(sandbox.isolated).toBe(true);
+  });
+
   /** The runner's globals after it has started, over a fake clock. */
   function startedRunner() {
     const running = new Map<number, {fn: () => void; ms: number}>();

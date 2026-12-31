@@ -1064,7 +1064,8 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
     val prevFactory = urlConnectionFactory
     val requested =
       java.util.concurrent.CopyOnWriteArrayList<Triple<String, String?, Boolean>>()
-    var disconnects = 0
+    // Each prefetch closes its connection on a thread of its own.
+    val disconnects = java.util.concurrent.atomic.AtomicInteger()
 
     class RecordingConn(url: java.net.URL) : java.net.HttpURLConnection(url) {
       private var recorded = false
@@ -1072,7 +1073,7 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
       override fun connect() {}
 
       override fun disconnect() {
-        disconnects++
+        disconnects.incrementAndGet()
       }
 
       override fun usingProxy() = false
@@ -1146,7 +1147,7 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
           Triple("https://host.example/untrusted_prefetch_page.pb", null, false),
           Triple("https://session.example/session_prefetch_page.pb", null, false),
         )
-      assertThat(disconnects).isEqualTo(3)
+      assertThat(disconnects.get()).isEqualTo(3)
       assertThat(
           com.google.aetherux.render.ResourceCacheManager.get("prefetch:/untrusted_prefetch_page")
         )

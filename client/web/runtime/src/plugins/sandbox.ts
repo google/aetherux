@@ -274,6 +274,11 @@ function sandboxPolicy(runnerUrl: string): string {
 
 let warnedNotIsolated = false;
 
+/** `sandbox.require_isolated` in the app's config. */
+declare const REQUIRE_ISOLATED_SANDBOX: boolean;
+const NOT_ISOLATED =
+  "[Aether Sandbox] No worker could start, and the app's `sandbox.require_isolated` is on, so the untrusted script was not run. Allow `blob:` in the page's `worker-src` policy.";
+
 function escapeHtmlAttribute(s: string): string {
   return s
     .replace(/&/g, '&amp;')
@@ -585,6 +590,9 @@ export class IframeSandbox {
    * the page's event loop. Known once the frame reports ready.
    */
   isolated = false;
+  /** Refuse to run guest code when no worker could start; off by default. */
+  requireIsolated =
+    typeof REQUIRE_ISOLATED_SANDBOX !== 'undefined' && REQUIRE_ISOLATED_SANDBOX;
 
   constructor(
     timeoutMs: number = AE.SECURITY_SANDBOX_TIMEOUT_MS,
@@ -1446,8 +1454,16 @@ export class IframeSandbox {
         return;
       }
       if (data.type === AE.IPC_SANDBOX_READY) {
-        isReady = true;
         this.isolated = (data as {worker?: unknown}).worker === true;
+        if (this.requireIsolated && !this.isolated) {
+          // The frame has only the runner so far: guest code comes with the
+          // queued requests. The next request tries again in a new frame.
+          refused = true;
+          terminate(NOT_ISOLATED);
+          return;
+        }
+        refused = false;
+        isReady = true;
         if (!this.isolated && !warnedNotIsolated) {
           warnedNotIsolated = true;
           console.warn(
@@ -1474,7 +1490,10 @@ export class IframeSandbox {
       }
     };
 
-    this.terminate = () => {
+    // Whether the last frame was refused for `requireIsolated`.
+    let refused = false;
+    this.terminate = () => terminate('Sandbox terminated');
+    const terminate = (reason: string) => {
       if (!frame) return;
       if (frame.parentNode) {
         try {
@@ -1507,7 +1526,7 @@ export class IframeSandbox {
         pending.clear();
         for (const req of stale) {
           clearTimeout(req.timer);
-          req.reject(new Error('Sandbox terminated'));
+          req.reject(new Error(reason));
         }
       }
     };
@@ -1526,6 +1545,8 @@ export class IframeSandbox {
     };
 
     this.postCanvas = (message, state) => {
+      // A canvas draws again and again, so it doesn't try for another frame.
+      if (refused) return;
       ensureRoutes(state ?? {});
       const send = () => postToGuest(message);
       if (isReady) {

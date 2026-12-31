@@ -115,6 +115,15 @@ pub(super) fn provide_app_runtime(
                 plan.bundled
             ));
         }
+        if built.require_isolated_sandbox != plan.require_isolated_sandbox {
+            return Err(format!(
+                "--runtime-dir {} was built with sandbox.require_isolated {}, but the app sets it \
+                 to {}; rebuild it from the same aether_app_config.json",
+                dir.display(),
+                built.require_isolated_sandbox,
+                plan.require_isolated_sandbox
+            ));
+        }
         if built.scripts_base != scripts_base {
             return Err(format!(
                 "--runtime-dir {} was built for {}, but the app serves its scripts at {scripts_base}",

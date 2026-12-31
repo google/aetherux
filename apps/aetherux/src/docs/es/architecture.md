@@ -122,7 +122,10 @@ código arbitrario:
     en el contexto del host. Las rutas no confiables se ejecutan dentro de
     un `<iframe>` de origen `null` (`sandbox="allow-scripts"`) en la web y
     limitan los activadores de eventos a 8 comandos declarativos
-    (`AE1040`).
+    (`AE1040`). Allí sus scripts se ejecutan en un worker; si el navegador o la
+    política de la página no lo permite, se ejecutan en el propio iframe, que
+    protege menos la página. Usa `"sandbox": { "require_isolated": true }` para
+    que en ese caso no se ejecuten.
 *   **Confinamiento a la raíz del código fuente**: Las importaciones
     relativas (`./Card`, `../data.json`) deben permanecer dentro de
     `src/`; cualquier recorrido de rutas fuera de la raíz del código

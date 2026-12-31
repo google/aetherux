@@ -71,6 +71,9 @@ pub struct BuiltRuntime {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox_runner: Option<BuiltFile>,
     pub bundled: Vec<String>,
+    /// Whether it was built to run untrusted scripts only in a worker.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub require_isolated_sandbox: bool,
     /// How pages load each plugin, with each lazy chunk's hash.
     pub head: BTreeMap<String, PluginDetails>,
     pub auto_added: BTreeMap<String, String>,
@@ -336,6 +339,8 @@ fn build_in(
         && !opts.all_lazy_chunks
         && !plan.has("sandbox");
     flags.push(format!("--define:ALL_ROUTES_TRUSTED={all_trusted}"));
+    let require_isolated = plan.require_isolated_sandbox;
+    flags.push(format!("--define:REQUIRE_ISOLATED_SANDBOX={require_isolated}"));
     let has_blobs = plan.has("blobs");
     flags.push(format!("--define:HAS_BLOBS={has_blobs}"));
 
@@ -418,6 +423,7 @@ fn build_in(
         runtime,
         chunks,
         sandbox_runner,
+        require_isolated_sandbox: plan.require_isolated_sandbox,
         bundled: plan.bundled.clone(),
         head,
         auto_added: plan.auto_added.clone(),

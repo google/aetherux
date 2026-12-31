@@ -111,7 +111,10 @@ Aether separates declarative UI reactivity from arbitrary code execution:
     `aether_app_config.json` names first-party routes that run in the host
     context. Untrusted routes run inside a `null`-origin `<iframe>`
     (`sandbox="allow-scripts"`) on Web and cap event triggers at 8 declarative
-    commands (`AE1040`).
+    commands (`AE1040`). Their scripts run in a worker there; where a browser
+    or page policy doesn't allow one, they run in the frame itself, which
+    protects the page less. Set `"sandbox": { "require_isolated": true }` to
+    have them not run at all in that case.
 *   **Source root confinement**: Relative imports (`./Card`, `../data.json`)
     must stay inside `src/`; path traversal outside the source root fails at
     compile time (`AE1061`).

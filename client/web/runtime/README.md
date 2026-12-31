@@ -489,8 +489,8 @@ revisited route runs its own.
     *   The page needs `worker-src 'self' blob:` (SSR's policy has it). If no
         worker can start -- no module-worker support, a policy without it, or
         no ready signal within `SANDBOX_WORKER_START_MS` -- the frame runs the
-        guest code in its own window, as before, and logs a warning once: a
-        loop in it can then freeze the page. Desktop Chrome was seen to run
+        guest code in its own window, as before, and a development build warns
+        once: a loop in it can then freeze the page. Desktop Chrome was seen to run
         `sandbox="allow-scripts"` frames in their own process, which keeps the
         page responsive even then; don't count on it in other browsers.
         `IframeSandbox.isolated` (from `IPC_SANDBOX_READY`'s `worker` flag)
@@ -505,12 +505,15 @@ revisited route runs its own.
         to its whole origin. And without a worker the guest has a window, so it
         can navigate its own frame to another site, taking data along in the
         URL, unless the page's policy sets `frame-src`.
+    *   An app that would rather not run the script at all then sets
+        `"sandbox": {"require_isolated": true}` in `aether_app_config.json`. A
+        request that finds no worker fails with an error, and the next one tries
+        again.
     *   A guest may write plain data of at most 256 KiB to one state or storage
         key, as on Android and iOS. The page refuses any other write, with a
         warning in a development build; the guest's own copy keeps the value
-        until the route reloads. A guest
-        dialog shows at most 256 characters of title and 4,096 of message.
-        Limits both sides share are compared by
+        until the route reloads. A guest dialog shows at most 256 characters of
+        title and 4,096 of message. Limits both sides share are compared by
         `tools/testing/run_web_runtime_test.py`.
     *   Guest timers wait at least `SECURITY_MIN_DELAY_MS_UNTRUSTED`, and at
         most 3 timeouts and 8 intervals run at once; clearing one frees its

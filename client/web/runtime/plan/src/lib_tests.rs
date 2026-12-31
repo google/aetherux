@@ -142,6 +142,16 @@ fn untrusted_routes_always_get_the_sandbox() {
 }
 
 #[test]
+fn require_isolated_is_off_unless_the_config_turns_it_on() {
+    let plan = |sandbox| ok(json!({"sandbox": sandbox}), Mode::Production);
+    assert!(!plan(json!({})).require_isolated_sandbox);
+    assert!(!plan(json!({"require_isolated": false})).require_isolated_sandbox);
+    assert!(plan(json!({"require_isolated": true})).require_isolated_sandbox);
+    let p = problems(json!({"sandbox": {"require_isolated": "yes"}}));
+    assert_eq!(p, ["sandbox.require_isolated: expected true or false; got \"yes\""]);
+}
+
+#[test]
 fn grpc_and_notifications_follow_the_config() {
     let cfg = json!({
         "sandbox": {"trusted_routes": ["*"]},

@@ -3038,6 +3038,7 @@ fn prebuilt_runtime_must_match_the_app_and_mode() {
         chunks: Default::default(),
         sandbox_runner: None,
         bundled: plan.bundled.clone(),
+        require_isolated_sandbox: false,
         head: plan.head.clone(),
         auto_added: Default::default(),
         modules: Vec::new(),
@@ -3061,6 +3062,12 @@ fn prebuilt_runtime_must_match_the_app_and_mode() {
         .unwrap_err();
     assert!(err.contains("holds a production runtime"), "{err}");
     assert!(err.contains("development build"), "{err}");
+    // So does the app once it requires isolated scripts.
+    let isolated = aether_runtime_plan::Plan { require_isolated_sandbox: true, ..plan.clone() };
+    let err =
+        bundler_runtime::provide_app_runtime(&isolated, &tmp, &dist, "_aether/scripts", &source)
+            .unwrap_err();
+    assert!(err.contains("sandbox.require_isolated"), "{err}");
     // A different scripts directory refuses it too.
     let err =
         bundler_runtime::provide_app_runtime(&plan, &tmp, &dist, "static/js", &source).unwrap_err();
