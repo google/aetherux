@@ -2570,8 +2570,7 @@ mod tests {
         // (`YES` currently -> old row `2 == 3` -> "NO", new row `4 == 3` -> "NO") AND clearing
         // a dynamic class override `class.rows_each:0:row_label.hot` in the same batch.
         store.set_state("class.rows_each:0:row_label.hot".to_string(), "true".to_string());
-        vp.apply_changed_keys_outcome(vec!["class.rows_each:0:row_label.hot".to_string()])
-            .unwrap();
+        vp.apply_changed_keys_outcome(vec!["class.rows_each:0:row_label.hot".to_string()]).unwrap();
         assert!(vp
             .render_tree
             .load_full()
@@ -2621,8 +2620,7 @@ mod tests {
             .any(|c| c == "hot"));
 
         store.set_state("class.rows_each:0:row_label.hot".to_string(), "".to_string());
-        vp.apply_changed_keys_outcome(vec!["class.rows_each:0:row_label.hot".to_string()])
-            .unwrap();
+        vp.apply_changed_keys_outcome(vec!["class.rows_each:0:row_label.hot".to_string()]).unwrap();
         assert!(!vp
             .render_tree
             .load_full()
@@ -2632,5 +2630,88 @@ mod tests {
             .class_selectors()
             .iter()
             .any(|c| c == "hot"));
+    }
+
+    #[test]
+    fn repeater_in_place_update_clears_nulled_bindings_and_reports_dirty_phases() {
+        let mut screen = layout_proto::UIScreen::new();
+        screen.set_screen_id("repeater_null_in_place");
+        let mut root = node("root", layout_proto::NodeType::Box);
+
+        let mut each = node("items_each", layout_proto::NodeType::Each);
+        each.repeater_mut().set_items_state_key("items");
+        each.repeater_mut().set_item_variable_name("item");
+        let mut key_expr = crate::ProtoExpr::new();
+        key_expr.ident_expr_mut().set_name("item.id");
+        each.repeater_mut().set_key(key_expr);
+
+        let mut btn = node("row_btn", layout_proto::NodeType::Button);
+        let mut b_text = layout_proto::StateBinding::new();
+        b_text.set_key("text");
+        b_text.set_phases(crate::token_resolver::STYLE_PHASE_TEXT.into());
+        let mut text_ast = crate::ProtoExpr::new();
+        text_ast.ident_expr_mut().set_name("item.label");
+        b_text.set_ast(text_ast);
+        btn.state_bindings_mut().push(b_text);
+
+        let mut b_dis = layout_proto::StateBinding::new();
+        b_dis.set_key("disabled");
+        b_dis.set_phases(crate::token_resolver::STYLE_PHASE_PAINT.into());
+        let mut dis_ast = crate::ProtoExpr::new();
+        dis_ast.ident_expr_mut().set_name("item.disabled");
+        b_dis.set_ast(dis_ast);
+        btn.state_bindings_mut().push(b_dis);
+
+        let mut bg_ov = layout_proto::StyleOverride::new();
+        bg_ov.set_field(layout_proto::StyleField::Background);
+        let mut bg_ast = crate::ProtoExpr::new();
+        bg_ast.ident_expr_mut().set_name("item.bg");
+        bg_ov.set_value(bg_ast);
+        btn.style_overrides_mut().push(bg_ov);
+
+        each.children_mut().push(btn);
+        root.children_mut().push(each);
+        screen.set_root(root);
+
+        let store = Arc::new(StateStore::new());
+        store.set_state(
+            "items".to_string(),
+            r##"[{"id":"1","label":"Locked","disabled":true,"bg":"#FF0000"}]"##.to_string(),
+        );
+        let vp = AetherHostState::new();
+        apply_serialized_layout(&screen.serialize().unwrap_or_default(), &vp, store.clone(), None)
+            .unwrap();
+        let _ = store.poll_state_changes();
+
+        let tree_before = vp.render_tree.load_full().unwrap();
+        let btn_h = tree_before.find_by_id("items_each:k1:row_btn");
+        let n_before = tree_before.node(btn_h).unwrap();
+        assert_eq!(n_before.text_value(), "Locked");
+        assert!(n_before.disabled());
+        assert_eq!(n_before.layout_style().background_color().argb(), 0xFFFF0000u32);
+
+        // Update item 1 so label, disabled, and bg become null / omitted.
+        store.set_state("items".to_string(), r#"[{"id":"1","label":null}]"#.to_string());
+        let outcome = vp.apply_changed_keys_outcome(vec!["items".to_string()]).unwrap();
+        assert!(outcome.delta.changed_handles.contains(&btn_h));
+        let idx = outcome.delta.changed_handles.iter().position(|&h| h == btn_h).unwrap();
+        let phases = outcome.delta.phases_at(idx);
+        assert_ne!(
+            phases & crate::token_resolver::STYLE_PHASE_TEXT,
+            0,
+            "nulled text binding must report STYLE_PHASE_TEXT"
+        );
+        assert_ne!(
+            phases & crate::token_resolver::STYLE_PHASE_PAINT,
+            0,
+            "nulled disabled/background binding must report STYLE_PHASE_PAINT"
+        );
+
+        let tree_after = vp.render_tree.load_full().unwrap();
+        assert_eq!(tree_after.find_by_id("items_each:k1:row_btn"), btn_h);
+        let n_after = tree_after.node(btn_h).unwrap();
+        assert_eq!(n_after.text_value(), "");
+        assert!(!n_after.disabled());
+        assert!(!n_after.has_layout_style());
     }
 }

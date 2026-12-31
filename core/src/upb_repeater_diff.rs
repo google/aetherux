@@ -114,8 +114,8 @@ pub(crate) fn try_update_repeater_node_in_place(
         format!("{prefix}:{}", compiled.raw_id)
     };
     let class_changed = !resolved_id.is_empty() && ctx.class_changed_ids.contains(&resolved_id);
-    let has_class_override =
-        class_changed || (!resolved_id.is_empty() && state_store.has_class_overrides_for(&resolved_id));
+    let has_class_override = class_changed
+        || (!resolved_id.is_empty() && state_store.has_class_overrides_for(&resolved_id));
     if compiled.single_local_text_binding && !has_class_override {
         let sb = &compiled.state_bindings[0];
         let Ok(val) = eval_compiled_binding_expr(
@@ -187,14 +187,15 @@ pub(crate) fn try_update_repeater_node_in_place(
 
         for sb in &compiled.state_bindings {
             extra_deps.clear();
-            let Ok(val) = eval_compiled_binding_expr(
+            let eval_res = eval_compiled_binding_expr(
                 &sb.expr,
                 &mut row.row_scope,
                 hoisted_outer_values,
                 ctx.evaluator,
                 &mut row.evaluator_has_row_scope,
                 if skip_scope_update { None } else { Some(&mut extra_deps) },
-            ) else {
+            );
+            let Ok(val) = eval_res else {
                 return false;
             };
             if !skip_scope_update {
@@ -204,9 +205,9 @@ pub(crate) fn try_update_repeater_node_in_place(
                     }
                 }
             }
+            binding_phase_list.push((sb.attr_name.as_str(), sb.phases));
             // A null `open` closes rather than keeping the previous value.
             if val != ast_evaluator::EvaluatedValue::Null || sb.attr_name.as_str() == "open" {
-                binding_phase_list.push((sb.attr_name.as_str(), sb.phases));
                 let val_str = match val {
                     ast_evaluator::EvaluatedValue::Null => "false".to_string(),
                     ast_evaluator::EvaluatedValue::Array(_)
@@ -298,45 +299,77 @@ pub(crate) fn try_update_repeater_node_in_place(
         };
 
         let changed = changed || class_changed;
-        if changed || needs_action_scope_restamp {
-            let mut node = crate::upb_node_tree::copy_node_shallow(existing_view);
-            if changed {
-                let has_class_channel = compiled.has_static_class_channel
-                    || class_changed
-                    || state_store.has_class_overrides_for(&resolved_id);
-                let tpl = if has_class_channel
-                    || compiled.has_styled_run_classes
-                    || !template_archetypes_enabled()
-                {
-                    let existing_tpl = viewport_state
-                        .node_template_styles
-                        .lock_recover()
-                        .get(&resolved_id)
-                        .cloned();
-                    compiled.template_style.as_ref().cloned().or(existing_tpl).or_else(|| {
-                        let built = crate::NodeTemplateStyle::from_node(tpl_node);
-                        row.local_template_styles.push((resolved_id.clone(), built.clone()));
-                        Some(built)
-                    })
-                } else {
-                    None
-                };
-                viewport_state.remerge_node_classes_with_template(
-                    node.as_mut(),
-                    state_store,
-                    tpl.as_ref(),
-                    if new_attrs.is_empty() { None } else { Some(&new_attrs) },
-                    None,
-                    false,
-                );
-                if num_state_bindings > 0 || num_style_overrides > 0 || has_class_expr {
-                    row.local_eval_updates.push((resolved_id, new_attrs));
+        if changed {
+            let mut node = crate::upb_node_tree::copy_node_shallow(tpl_node);
+            if resolved_id != compiled.raw_id {
+                node.as_mut().set_id(resolved_id.as_str());
+            }
+            if compiled.any_binding_reads_row_scope {
+                let mut node_mut = node.as_mut();
+                let mut bindings = node_mut.state_bindings_mut();
+                for (i, reads_row) in compiled.binding_reads_row_scope.iter().enumerate() {
+                    if let Some(mut b) = bindings.get_mut(i) {
+                        if b.reads_row_scope() != *reads_row {
+                            b.set_reads_row_scope(*reads_row);
+                        }
+                    }
+                }
+            }
+            if compiled.had_unlinked_styles {
+                if node.has_layout_style() {
+                    node.clear_layout_style();
+                }
+                if node.has_hover_style() {
+                    node.clear_hover_style();
+                }
+                if node.has_active_style() {
+                    node.clear_active_style();
+                }
+                if !node.applied_style_overrides().is_empty() {
+                    node.applied_style_overrides_mut().clear();
                 }
             }
             if needs_action_scope_restamp {
                 stamp_action_row_scopes_compiled(&mut node.as_mut(), compiled, &mut row.row_scope);
+            } else if compiled.any_action_wants_row_scope
+                || compiled.action_had_row_scope.iter().any(|&h| h)
+            {
+                node.as_mut().actions_mut().copy_from(existing_view.actions());
             }
-            row.item_edits.push((handle, node, if changed { dirty_phases } else { 0 }));
+            let has_class_channel = compiled.has_static_class_channel
+                || class_changed
+                || state_store.has_class_overrides_for(&resolved_id);
+            let tpl = if has_class_channel
+                || compiled.has_styled_run_classes
+                || !template_archetypes_enabled()
+            {
+                let existing_tpl =
+                    viewport_state.node_template_styles.lock_recover().get(&resolved_id).cloned();
+                compiled.template_style.as_ref().cloned().or(existing_tpl).or_else(|| {
+                    let built = crate::NodeTemplateStyle::from_node(tpl_node);
+                    row.local_template_styles.push((resolved_id.clone(), built.clone()));
+                    Some(built)
+                })
+            } else {
+                None
+            };
+            viewport_state.remerge_node_classes_with_template(
+                node.as_mut(),
+                state_store,
+                tpl.as_ref(),
+                if new_attrs.is_empty() { None } else { Some(&new_attrs) },
+                None,
+                true,
+            );
+            crate::token_resolver::resolve_node_tokens_in_place(node.as_mut());
+            if num_state_bindings > 0 || num_style_overrides > 0 || has_class_expr {
+                row.local_eval_updates.push((resolved_id, new_attrs));
+            }
+            row.item_edits.push((handle, node, dirty_phases));
+        } else if needs_action_scope_restamp {
+            let mut node = crate::upb_node_tree::copy_node_shallow(existing_view);
+            stamp_action_row_scopes_compiled(&mut node.as_mut(), compiled, &mut row.row_scope);
+            row.item_edits.push((handle, node, 0));
         }
     } else if needs_action_scope_restamp {
         let mut node = crate::upb_node_tree::copy_node_shallow(existing_view);
