@@ -45,6 +45,9 @@ const MAX_HOST_ARG_NODES = 8192;
 const MAX_HOST_ERROR_CHARS = 4096;
 const MAX_IN_FLIGHT_HOST_CALLS = 32;
 const MAX_IN_FLIGHT_FETCHES = 32;
+/** The most of a title and of a message an untrusted dialog shows. */
+const MAX_DIALOG_TITLE_CHARS = 256;
+const MAX_DIALOG_MESSAGE_CHARS = 4096;
 const hostUtf8Encoder =
   typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
 
@@ -55,6 +58,67 @@ function hostUtf8ByteLen(s: string): number {
 interface HostArgBudget {
   nodes: number;
   bytes: number;
+}
+
+/**
+ * Whether `value` may go in one state key: plain data, of at most the 256 KiB
+ * a script may write on Android and iOS (`SECURITY_SCRIPT_MAX_VALUE_BYTES`).
+ * Sized as JSON, and only up to the limit, which also ends the walk of a
+ * cycle. Anything whose size it can't tell cheaply (a `BigInt`, a `RegExp`, an
+ * `Error`) is refused.
+ */
+function fitsValueCap(value: unknown): boolean {
+  let left = MAX_HOST_VALUE_BYTES;
+  const text = (s: string) => {
+    left -= s.length > left ? s.length : hostUtf8ByteLen(JSON.stringify(s));
+  };
+  // A string on its own is stored as it is.
+  if (typeof value === 'string') {
+    return (
+      value.length <= left && hostUtf8ByteLen(value) <= MAX_HOST_VALUE_BYTES
+    );
+  }
+  const todo: unknown[] = [value];
+  while (todo.length && left >= 0) {
+    const next = todo.pop();
+    if (typeof next === 'string') {
+      text(next);
+    } else if (next === null || next === undefined) {
+      left -= 4;
+    } else if (typeof next === 'number' || typeof next === 'boolean') {
+      left -= String(next).length;
+    } else if (typeof next !== 'object') {
+      return false;
+    } else if (ArrayBuffer.isView(next)) {
+      // A view brings its whole buffer along.
+      left -= next.buffer.byteLength;
+    } else if (next instanceof ArrayBuffer) {
+      left -= next.byteLength;
+    } else if (next instanceof Date) {
+      left -= 26;
+    } else if (next instanceof Map || next instanceof Set) {
+      left -= next.size + 2;
+      if (left < 0) break;
+      next.forEach((item: unknown, key: unknown) => todo.push(key, item));
+    } else {
+      const list = Array.isArray(next);
+      if (!list && !isPlainHostObject(next)) return false;
+      left -= list ? next.length + 1 : 1;
+      if (left < 0) break;
+      for (const key in next) {
+        if (!hasOwn.call(next, key)) continue;
+        if (!list) {
+          left -= 2;
+          text(key);
+        } else if (!/^\d+$/.test(key)) {
+          return false;
+        }
+        if (left < 0) break;
+        todo.push((next as Record<string, unknown>)[key]);
+      }
+    }
+  }
+  return left >= 0;
 }
 
 function isPlainHostObject(value: unknown): value is Record<string, unknown> {
@@ -338,6 +402,13 @@ function applyDelta(
   for (const [rawKey, v] of Object.entries(delta)) {
     const sk = sanitizeSandboxDeltaKey(rawKey);
     if (!sk) continue;
+    if (!fitsValueCap(v)) {
+      console.warn(
+        `[Aether Sandbox] Write to ${sk.slice(0, 100)} refused: not plain ` +
+          `data of at most ${MAX_HOST_VALUE_BYTES} bytes.`,
+      );
+      continue;
+    }
     sanitized[sk] = v;
   }
   const keys = Object.keys(sanitized);
@@ -681,7 +752,10 @@ export class IframeSandbox {
           break;
         case 'DIALOG_SHOW':
           if (p.title && p.message) {
-            A?.dialog?.show?.(String(p.title), String(p.message));
+            A?.dialog?.show?.(
+              String(p.title).slice(0, MAX_DIALOG_TITLE_CHARS),
+              String(p.message).slice(0, MAX_DIALOG_MESSAGE_CHARS),
+            );
           }
           break;
         case 'STORAGE_MUTATE':

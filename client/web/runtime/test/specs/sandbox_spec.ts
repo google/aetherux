@@ -1503,6 +1503,88 @@ describeDom('sandbox limits', () => {
     );
   });
 
+  it('refuses a guest write larger than native allows', () => {
+    page = bootGoldenPage('aetherux/debug');
+    const {Aether, window} = page;
+    const own = page.document.querySelector('iframe[sandbox]').contentWindow;
+    const warned: string[] = [];
+    window.console.warn = (m: string) => warned.push(String(m));
+    const send = (actionType: string, payload: unknown) =>
+      window.dispatchEvent(
+        new window.MessageEvent('message', {
+          source: own,
+          data: {type: AE.IPC_HOST_RPC, actionType, payload},
+        }),
+      );
+    const write = (value: unknown) => {
+      send('STATE_MUTATE', {key: 'v', value: 'before'});
+      send('STATE_MUTATE', {key: 'v', value});
+      return Aether._liveState.v !== 'before';
+    };
+    const cap = 256 * 1024;
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+
+    expect(write('x'.repeat(cap))).toBe(true);
+    expect(write(Array.from({length: 1000}, (_, id) => ({id})))).toBe(true);
+    expect(write({a: null, b: [true, 1.5], c: {d: 'e'}})).toBe(true);
+    expect(write(['x'.repeat(cap - 4)])).toBe(true);
+    expect(write(new window.Date(0))).toBe(true);
+    expect(write(new Array(50000))).toBe(true);
+    expect(warned.length).toBe(0);
+    const tooBig: Array<[string, unknown]> = [
+      ['text', 'x'.repeat(cap + 1)],
+      ['UTF-8 text', '\u00e9'.repeat(cap / 2 + 1)],
+      ['nested text', {a: [{b: 'x'.repeat(cap)}]}],
+      ['long key', {['k'.repeat(cap)]: 1}],
+      ['numbers', new Array(cap).fill(1)],
+      ['bytes', new Uint8Array(cap + 1)],
+      ['a view of a large buffer', new Uint8Array(new ArrayBuffer(cap + 1), 0, 1)],
+      ['escapes', {t: '\n'.repeat(cap / 2)}],
+      ['map', new Map([['k', 'x'.repeat(cap)]])],
+      ['big integer', BigInt(1) << BigInt(1e6)],
+      ['regular expression', new RegExp('x'.repeat(cap))],
+      ['error', new Error('x'.repeat(cap))],
+      ['boxed text', Object('x'.repeat(cap))],
+      ['named array item', Object.assign([], {big: 'x'.repeat(cap)})],
+      ['cycle', cycle],
+    ];
+    for (const [name, value] of tooBig) {
+      expect(write(value)).withContext(name).toBe(false);
+    }
+    expect(warned.length).toBe(tooBig.length);
+    expect(warned[0]).toContain('Write to v refused');
+
+    // Storage writes meet the same limit; removing a key still works.
+    const store = {area: 'storage', key: 'k'};
+    send('STORAGE_MUTATE', {...store, op: 'set', value: 'kept'});
+    send('STORAGE_MUTATE', {...store, op: 'set', value: 'x'.repeat(cap + 1)});
+    expect(Aether._liveState['sandbox.storage.k']).toBe('kept');
+    send('STORAGE_MUTATE', {...store, op: 'remove'});
+    expect(Aether._liveState['sandbox.storage.k']).toBeUndefined();
+  });
+
+  it('shortens the text of a guest dialog', () => {
+    page = bootGoldenPage('aetherux/debug');
+    const {Aether, window} = page;
+    const own = page.document.querySelector('iframe[sandbox]').contentWindow;
+    const shown: string[][] = [];
+    Aether.dialog = {show: (...text: string[]) => shown.push(text)};
+    window.dispatchEvent(
+      new window.MessageEvent('message', {
+        source: own,
+        data: {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'DIALOG_SHOW',
+          payload: {title: 't'.repeat(300), message: 'm'.repeat(5000)},
+        },
+      }),
+    );
+    expect(shown.map((text) => text.map((s) => s.length))).toEqual([
+      [256, 4096],
+    ]);
+  });
+
   it('names the page as self when it was opened by IPv6 address', () => {
     page = bootGoldenPage('aetherux/debug', {url: 'http://[::1]:8080/debug'});
     const {srcdoc} = page.document.querySelector('iframe[sandbox]');

@@ -472,6 +472,7 @@ py_test(
         "//core:src/computed.rs",
         "//core:src/computed_solve.rs",
         "//core:src/computed_tests.rs",
+        "//common:common_sources",
         "//core:src/constants.rs",
         "//core:src/cursor_codec.rs",
         "//core:src/entity_arena.rs",

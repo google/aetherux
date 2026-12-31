@@ -504,6 +504,13 @@ revisited route runs its own.
         an `allowed_rpc` check. And without a worker the guest has a window, so
         it can navigate its own frame to another site, taking data along in the
         URL, unless the page's policy sets `frame-src`.
+    *   A guest may write plain data of at most 256 KiB to one state or storage
+        key, as on Android and iOS. The page refuses any other write, with a
+        warning in a development build; the guest's own copy keeps the value
+        until the route reloads. A guest
+        dialog shows at most 256 characters of title and 4,096 of message.
+        Limits both sides share are compared by
+        `tools/testing/run_web_runtime_test.py`.
     *   Guest timers wait at least `SECURITY_MIN_DELAY_MS_UNTRUSTED`, and at
         most 3 timeouts and 8 intervals run at once; clearing one frees its
         place.

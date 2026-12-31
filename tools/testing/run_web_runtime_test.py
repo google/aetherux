@@ -31,6 +31,7 @@ runfiles copy of the tree, which holds exactly the files that target declares as
 """
 
 import json
+import math
 import os
 import re
 import sys
@@ -602,6 +603,58 @@ def test_web_runtime_sandbox_frame_has_no_inline_script():
     _report("Sandbox frame loads its runner by URL and runs guest code in a worker; no inline script", 3)
 
 
+# Limits that Web and native both enforce on an untrusted script, as
+# (native constant, Web file, Web constant). A value changed on one side only
+# makes a script work on one platform and fail on another.
+_SHARED_SCRIPT_LIMITS = (
+    ("SECURITY_SCRIPT_MAX_VALUE_BYTES", "plugins/sandbox.ts", "MAX_HOST_VALUE_BYTES"),
+    ("SECURITY_SCRIPT_MAX_VALUE_BYTES", "plugins/sandbox.ts", "MAX_BYTES_CAP"),
+    ("SECURITY_MAX_HOST_FUNCTION_ID_BYTES", "plugins/sandbox.ts", "MAX_HOST_FN_ID_BYTES"),
+    ("SECURITY_MAX_HOST_FUNCTION_ID_BYTES", "plugins/actions.ts", "MAX_HOST_FUNCTION_ID_BYTES"),
+    ("SECURITY_MAX_HOST_FUNCTION_ID_BYTES", "sandbox_runner.ts", "MAX_HOST_FN_ID_BYTES"),
+    ("SECURITY_SCRIPT_MAX_FETCH_TIMEOUT_MS", "plugins/sandbox.ts", "MAX_TIMEOUT"),
+    ("SECURITY_MAX_FETCH_REQUEST_ID_BYTES", "plugins/sandbox.ts", "MAX_HOST_RPC_ID_LEN"),
+    ("SECURITY_MAX_FETCH_RESPONSE_HEADERS", "plugins/sandbox.ts", "MAX_RESPONSE_HEADERS"),
+    ("SECURITY_MAX_FETCH_RESPONSE_HEADER_BYTES", "plugins/sandbox.ts", "MAX_RESPONSE_HEADER_BYTES"),
+    ("SECURITY_MIN_DELAY_MS_UNTRUSTED", "constants.ts", "SECURITY_MIN_DELAY_MS_UNTRUSTED"),
+    ("SECURITY_CANVAS_EXECUTION_CEILING_MS", "constants.ts", "SECURITY_CANVAS_EXECUTION_CEILING_MS"),
+    ("SECURITY_CANVAS_MAX_COMMANDS", "constants.ts", "SECURITY_CANVAS_MAX_COMMANDS"),
+    ("SECURITY_CANVAS_MAX_GRADIENTS", "constants.ts", "SECURITY_CANVAS_MAX_GRADIENTS"),
+    ("SECURITY_CANVAS_MAX_SAVE_DEPTH", "constants.ts", "SECURITY_CANVAS_MAX_SAVE_DEPTH"),
+    ("SECURITY_CANVAS_MAX_BYTES", "constants.ts", "SECURITY_CANVAS_MAX_BYTES"),
+    ("SECURITY_CANVAS_MAX_COST", "constants.ts", "SECURITY_CANVAS_MAX_COST"),
+)
+
+
+def _constant(src, name, where):
+    """The value of a numeric constant: digits, `_`, and products of them."""
+    found = re.findall(
+        rf"\b{name}(?::\s*\w+)?\s*=\s*([\d_]+(?:\s*\*\s*[\d_]+)*)\s*[;,]", src
+    )
+    assert found, f"no numeric {name} in {where}"
+    values = {
+        math.prod(int(factor.strip().replace("_", "")) for factor in text.split("*"))
+        for text in found
+    }
+    assert len(values) == 1, f"{name} has several values in {where}: {sorted(values)}"
+    return values.pop()
+
+
+def test_script_limits_match_native():
+    native = _read("core/src/constants.rs") + _read("common/src/constants.rs")
+    checked = set()
+    for rust_name, web_file, web_name in _SHARED_SCRIPT_LIMITS:
+        path = f"client/web/runtime/src/{web_file}"
+        checked.add(path)
+        web = _constant(_read(path), web_name, path)
+        rust = _constant(native, rust_name, "constants.rs")
+        assert web == rust, (
+            f"{path} {web_name} is {web}, but {rust_name} is {rust}: untrusted "
+            "scripts must meet the same limit on every platform"
+        )
+    _report("Untrusted script limits match between Web and native", len(checked))
+
+
 def test_web_runtime_plugin_order():
   # plugins.json is the one description of the runtime's plugins: its order is
   # the bundle's import order (hence plugin registration and every kernel hook)
@@ -1036,6 +1089,9 @@ class SourceGuardrailsTest(unittest.TestCase):
 
   def test_web_runtime_sandbox_frame_has_no_inline_script(self):
     test_web_runtime_sandbox_frame_has_no_inline_script()
+
+  def test_script_limits_match_native(self):
+    test_script_limits_match_native()
 
   def test_web_runtime_plugin_order(self):  # pylint: disable=bad-indentation
     test_web_runtime_plugin_order()  # pylint: disable=bad-indentation
