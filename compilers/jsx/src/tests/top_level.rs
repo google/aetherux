@@ -165,8 +165,7 @@ fn a_statement_that_throws_does_not_take_the_screen_down() {
     assert_eq!(vm.read_json("Aether.read('out')"), json!("yes"));
 }
 
-/// The value the script module derives for each binding of a changed
-/// constant, by the binding's key.
+/// What the script module derives for the screen's bindings, by key.
 fn derived_values(c: &Compiled) -> Vec<serde_json::Value> {
     let screen = c.screen();
     let mut keys: Vec<String> = screen
@@ -199,8 +198,92 @@ fn a_constant_changed_by_a_statement_shows_its_changed_value() {
     let html = html_of(&c);
     assert!(!html.contains("before"), "{html}");
     assert!(html.contains("fixed"), "{html}");
-    assert_eq!(derived_values(&c), vec![json!("after")]);
+    assert_eq!(derived_values(&c), vec![json!({ "title": "after" })]);
     assert_eq!(c.diags.len(), 0, "{:?}", c.diags);
+}
+
+/// Mounts the screen: loads the module, then renders with what it wrote.
+fn mounted_html(c: &Compiled) -> String {
+    let screen = c.screen();
+    let mut vm = StrictScriptVm::from_screen(&screen);
+    let mut state = serde_json::Map::new();
+    for (key, _) in screen.initial_state().iter() {
+        let key = key.to_string();
+        let value = vm.read_json(&format!("Aether.read({}) ?? null", json!(key)));
+        state.insert(key, value);
+    }
+    let registry =
+        aether_web_ssr::AtomicStyleRegistry::new(aether_web_ssr::CompilationMode::Production)
+            .freeze();
+    aether_web_ssr::transcode_protobuf_direct_single_pass(
+        &c.pb,
+        "/x",
+        "/_aether/styles/aether.css",
+        "testhash",
+        &serde_json::Value::Object(state).to_string(),
+        false,
+        &registry,
+    )
+    .expect("SSR transcode failed")
+    .shell_root_html
+    .split("<!--")
+    .map(|part| part.split_once("-->").map_or(part, |(_, text)| text))
+    .collect()
+}
+
+#[test]
+fn a_changed_constant_reads_right_wherever_a_binding_uses_it() {
+    let c = compile_files(&[(
+        "/app/index.tsx",
+        r#"
+        const C: any = { n: 1, m: { a: "before" }, list: [1, 2], size: 11 };
+        C.n = 2; C.m.a = "after"; C.list.push(3); C.size = 33;
+        let base = 100;
+        if (C.n === 2) { base = 200; }
+        function shout() { return C.m.a + "?"; }
+        function Tag({ label }: any) { return <Text>{"tag-" + label}</Text>; }
+        export default function App() {
+            const deep = C.m;
+            const { a } = C.m;
+            const [seed, setSeed] = useState(C.m.a);
+            return (
+                <VStack>
+                    <Text>{"direct-" + C.m.a}</Text>
+                    <Text>{"alias-" + deep.a}</Text>
+                    <Text>{"destructured-" + a}</Text>
+                    <Text>{"helper-" + shout()}</Text>
+                    <Tag label={C.m.a} />
+                    {C.m.a === "after" ? <Text>shown</Text> : <Text>hidden</Text>}
+                    {C.list.map((x: number, i: number) => <Text key={i}>{"row-" + (x + C.n)}</Text>)}
+                    <Text style={{ fontSize: C.size }}>sized</Text>
+                    <Text>{"base-" + base}</Text>
+                    <Text>{"seed-" + seed}</Text>
+                </VStack>
+            );
+        }"#,
+    )]);
+    assert_eq!(c.diags.len(), 0, "{:?}", c.diags);
+    let screen = c.screen();
+    let mut vm = StrictScriptVm::from_screen(&screen);
+    assert_eq!(vm.read_json("Aether.read('seed')"), json!("after"));
+    let html = mounted_html(&c);
+    assert!(!html.contains("before"), "{html}");
+    for text in [
+        "direct-after",
+        "alias-after",
+        "destructured-after",
+        "helper-after?",
+        "tag-after",
+        "shown",
+        "row-3",
+        "row-4",
+        "row-5",
+        "33px",
+        "base-200",
+        "seed-after",
+    ] {
+        assert!(html.contains(text), "{text} is missing: {html}");
+    }
 }
 
 #[test]
@@ -223,7 +306,12 @@ fn every_way_a_statement_changes_a_constant_is_seen() {
             ("/app/items.ts", "export const ITEMS: any[] = [{ label: 'before' }];"),
         ]);
         assert!(!html_of(&c).contains("before"), "{change}");
-        assert_eq!(derived_values(&c), vec![json!("after")], "{change}: {:?}", c.diags);
+        assert_eq!(
+            derived_values(&c),
+            vec![json!([{ "label": "after" }])],
+            "{change}: {:?}",
+            c.diags
+        );
     }
 }
 
@@ -277,6 +365,25 @@ fn a_declaration_a_statement_reads_may_throw_too() {
     ]);
     let mut vm = c.tap(0);
     assert_eq!(vm.read_json("Aether.read('out')"), json!("yes"));
+}
+
+#[test]
+fn a_guarded_declaration_keeps_its_scope_and_stays_live() {
+    // `g` is a name of the module's own prelude, and `n` changes after load.
+    let page = format!(
+        r#"
+        const g = String("G");
+        let n = Number("1");
+        class Missing extends NotOnThisClient {{}}
+        console.log(g);
+        function bump() {{ n += 1; return n; }}
+        function read() {{ bump(); return g + n + typeof Missing; }}
+        {TAP_PAGE_TAIL}"#
+    );
+    let c = compile_files(&[("/app/index.tsx", &page)]);
+    let mut vm = c.tap(0);
+    assert_eq!(vm.read_json("Aether.read('out')"), json!("G2undefined"));
+    assert_eq!(vm.read_json("Aether.helpers.n ?? 2"), json!(2));
 }
 
 #[test]
@@ -406,7 +513,7 @@ fn a_used_component_library_runs_what_it_imports() {
     );
     assert!(c.module().contains("SETUP"), "{}", c.module());
     assert!(!html_of(&c).contains("light"));
-    assert_eq!(derived_values(&c), vec![json!("dark")]);
+    assert_eq!(derived_values(&c), vec![json!({ "name": "dark" })]);
 }
 
 #[test]

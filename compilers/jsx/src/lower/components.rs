@@ -148,8 +148,14 @@ pub(super) struct Helpers<'a> {
     pub(super) effects: HashSet<(ModuleId, u32)>,
     /// Those of [`Self::effects`] that declare a `var` of their own.
     pub(super) var_effects: HashSet<(ModuleId, u32)>,
-    /// The constants such statements change: no build-time value.
-    pub(super) load_time_values: HashSet<(ModuleId, SymbolId)>,
+    /// The constants such statements change, which have no build-time value.
+    /// One that is plain data has the state key its loaded value is written
+    /// to; any other is read by the script module alone.
+    pub(super) load_time_values: HashMap<(ModuleId, SymbolId), Option<String>>,
+    /// The state keys among them that a binding reads.
+    pub(super) load_time_reads: std::cell::RefCell<HashSet<String>>,
+    /// How many times a binding has read one of them.
+    pub(super) load_time_read_count: std::cell::Cell<u32>,
     /// The imported modules whose such statements were taken.
     pub(super) effect_modules: HashSet<ModuleId>,
     /// Claimed identifier names for imported modules referenced as whole

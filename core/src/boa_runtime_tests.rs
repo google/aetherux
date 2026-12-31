@@ -397,9 +397,16 @@ export default function App() {
         };
 
         let (engine, store, viewport) = screen();
+        // Hosts ask for the module twice: once by name, once to derive.
+        let load = |engine: &crate::AotEngine, viewport: &Arc<crate::AetherHostState>| {
+            let script = viewport.get_script_module();
+            engine.evaluate_script_module(script, "/index".to_string(), true);
+        };
+        load(&engine, &viewport);
         engine.run_state_derivation(viewport.clone());
         assert_eq!(derived(&store).as_deref(), Some("n!"));
         tap(&engine);
+        load(&engine, &viewport);
         for n in ["2", "3"] {
             store.set_state("n".to_string(), n.to_string());
             engine.run_state_derivation(viewport.clone());
@@ -412,13 +419,18 @@ export default function App() {
         // Another screen's module takes the realm over; each is then loaded
         // again when its turn comes.
         let (other_engine, other_store, other_viewport) = screen();
-        other_engine.run_state_derivation(other_viewport);
+        other_engine.run_state_derivation(other_viewport.clone());
         assert_eq!(get(&other_store, "loads").as_deref(), Some("1"));
         engine.run_state_derivation(viewport.clone());
         assert_eq!(get(&store, "loads").as_deref(), Some("2"));
+        load(&other_engine, &other_viewport);
+        store.set_state("n".to_string(), "1".to_string());
+        engine.run_state_derivation(viewport.clone());
+        assert_eq!(derived(&store).as_deref(), Some("n!"), "never the other screen's derivation");
+        store.set_state("n".to_string(), "3".to_string());
         BoaRuntime::reset_context();
         engine.run_state_derivation(viewport.clone());
-        assert_eq!(get(&store, "loads").as_deref(), Some("3"));
+        assert_eq!(get(&store, "loads").as_deref(), Some("4"));
         assert_eq!(derived(&store).as_deref(), Some("n!!!"));
         assert_eq!(get(&store, "_error.sandbox").as_deref(), Some(""));
     }

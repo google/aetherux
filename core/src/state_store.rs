@@ -46,6 +46,10 @@ pub(crate) static NEXT_STATE_STORE_ID: std::sync::atomic::AtomicU64 =
     derive(uniffi::Object)
 )]
 pub struct StateStore {
+    /// The script module last evaluated for this store (a hash of its text)
+    /// and the number its realm was marked with then
+    /// (`AotEngine::evaluate_module_once`).
+    pub(crate) evaluated_module: Mutex<Option<(u64, u64)>>,
     pub(crate) values: std::sync::RwLock<HashMap<String, String>>,
     /// Pre-decoded structured `EvaluatedValue` entries populated directly from
     /// UPB `LiteralValueView` (`list_value`, `struct_value`, scalars) or lazily
@@ -345,6 +349,7 @@ impl StateStore {
     )]
     pub fn new() -> Self {
         let store = Self {
+            evaluated_module: Mutex::new(None),
             values: std::sync::RwLock::new(HashMap::new()),
             evaluated_values: std::sync::RwLock::new(HashMap::new()),
             pending_list_deltas: Mutex::new(HashMap::new()),

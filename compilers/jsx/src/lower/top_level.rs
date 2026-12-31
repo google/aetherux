@@ -202,16 +202,59 @@ pub(super) fn declaration_can_throw(stmt: &Statement<'_>, scoping: &oxc_semantic
         fn visit_ts_type_annotation(&mut self, _: &TSTypeAnnotation<'v>) {}
     }
     let declaration = match stmt {
-        Statement::VariableDeclaration(decl) => decl,
-        Statement::ExportDeclaration(export) => match &export.declaration {
-            Declaration::VariableDeclaration(decl) => decl,
-            _ => return false,
-        },
-        _ => return false,
+        Statement::ExportDeclaration(export) => Some(&export.declaration),
+        other => other.as_declaration(),
     };
     let mut risk = Risk { scoping, found: false };
-    risk.visit_variable_declaration(declaration);
+    match declaration {
+        Some(Declaration::VariableDeclaration(decl)) => risk.visit_variable_declaration(decl),
+        // `extends HTMLElement`, `static x = f()`.
+        Some(Declaration::ClassDeclaration(class)) => {
+            if class.heritage.is_some() {
+                return true;
+            }
+            for element in &class.body.body {
+                match element {
+                    ClassElement::PropertyDefinition(field) if field.r#static => {
+                        risk.visit_property_definition(field);
+                    }
+                    ClassElement::StaticBlock(_) => return true,
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
     risk.found
+}
+
+/// Whether `init` is data that state can hold: no function, instance or call.
+fn is_plain_data(init: &Expression<'_>) -> bool {
+    #[derive(Default)]
+    struct Code(bool);
+    impl<'v> Visit<'v> for Code {
+        fn visit_call_expression(&mut self, _: &CallExpression<'v>) {
+            self.0 = true;
+        }
+        fn visit_new_expression(&mut self, _: &NewExpression<'v>) {
+            self.0 = true;
+        }
+        fn visit_function(&mut self, _: &Function<'v>, _: oxc_syntax::scope::ScopeFlags) {
+            self.0 = true;
+        }
+        fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'v>) {
+            self.0 = true;
+        }
+        fn visit_class(&mut self, _: &Class<'v>) {
+            self.0 = true;
+        }
+        fn visit_reg_exp_literal(&mut self, _: &RegExpLiteral<'v>) {
+            self.0 = true;
+        }
+    }
+    let mut code = Code::default();
+    code.visit_expression(init);
+    !code.0
 }
 
 /// Whether `init` builds markup, which exists only at build time.
@@ -646,37 +689,73 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Stops the constants a statement changes from being read at build time:
-    /// their initializers are not their values. Bindings that read them are
-    /// derived in the script module instead.
+    /// their initializers are not their values. Bindings read what the
+    /// script module finds them to be instead.
     fn unfold_changed_values(&mut self, module: ModuleId, scan: &EffectScan) {
         for r in scan.changed(&self.graph.modules[module.index()].scoping) {
             let Some((key, binding)) = self.effect_binding(module, r) else { continue };
-            // A string or a number has nothing inside it to change.
             let Some(Binding::ModuleValue { init: Some(init) }) = binding else { continue };
-            if matches!(
+            // A string or a number has nothing inside it to change.
+            let primitive = matches!(
                 init.get_inner_expression(),
                 Expression::StringLiteral(_)
                     | Expression::NumericLiteral(_)
                     | Expression::BooleanLiteral(_)
                     | Expression::NullLiteral(_)
                     | Expression::TemplateLiteral(_)
-            ) {
+            );
+            if primitive && !scan.assigned.contains(&r) {
                 continue;
             }
+            let state_key = is_plain_data(init).then(|| {
+                self.helpers.derivation_count += 1;
+                let name = self.graph.modules[key.0.index()].scoping.symbol_name(key.1);
+                format!("__ae_derived_{name}_{}", self.helpers.derivation_count)
+            });
             self.classify_in(key.0, Some(key.1), Binding::ModuleValue { init: None });
-            self.helpers.load_time_values.insert(key);
+            self.helpers.load_time_values.insert(key, state_key);
         }
     }
 
-    /// Whether `binding`, an entry of a module's symbol table, is a constant
-    /// a top-level statement changes.
-    pub(super) fn is_load_time_value(&self, binding: &Binding<'a>) -> bool {
-        self.helpers.load_time_values.iter().any(|(module, symbol)| {
-            self.graph.modules[module.index()]
-                .symbols
-                .get(*symbol)
-                .is_some_and(|entry| std::ptr::eq(entry, binding))
+    /// What a binding reads for `binding`, an entry of a module's symbol
+    /// table, when it is a constant a top-level statement changes.
+    pub(super) fn load_time_value(&self, binding: &Binding<'a>) -> Option<Named<'_>> {
+        let (_, state_key) =
+            self.helpers.load_time_values.iter().find(|((module, symbol), _)| {
+                self.graph.modules[module.index()]
+                    .symbols
+                    .get(*symbol)
+                    .is_some_and(|entry| std::ptr::eq(entry, binding))
+            })?;
+        self.helpers.load_time_read_count.set(self.helpers.load_time_read_count.get() + 1);
+        Some(match state_key {
+            Some(key) => {
+                self.helpers.load_time_reads.borrow_mut().insert(key.clone());
+                Named::State(key)
+            }
+            None => Named::LoadTimeValue,
         })
+    }
+
+    /// Has the script module write the constants that bindings read to their
+    /// state keys. Called once everything is lowered.
+    pub(super) fn derive_load_time_values(&mut self) {
+        let reads = self.helpers.load_time_reads.take();
+        let mut values: Vec<((ModuleId, SymbolId), String)> = self
+            .helpers
+            .load_time_values
+            .iter()
+            .filter_map(|(symbol, key)| Some((*symbol, key.clone()?)))
+            .filter(|(_, key)| reads.contains(key))
+            .collect();
+        values.sort_by(|a, b| a.1.cmp(&b.1));
+        for ((module, symbol), key) in values {
+            let name = match self.helpers.emitted.get(&(module, symbol)) {
+                Some(name) => name.clone(),
+                None => self.graph.modules[module.index()].scoping.symbol_name(symbol).to_owned(),
+            };
+            self.record_derived_name(&key, &name);
+        }
     }
 
     /// Warns (AE1114) about an import nothing uses because a hook of a

@@ -342,6 +342,7 @@ fn try_apply_cached_archetype(
         *title_lock = archetype.title.clone();
     }
     viewport_state.set_script_module(archetype.script_module.clone());
+    state_store.forget_evaluated_module();
 
     let (gate_source, is_trusted) = if state_store.is_route_trusted() {
         (None, true)
@@ -1037,6 +1038,7 @@ fn apply_serialized_layout_unseeded(
         *title_lock = title_str.clone();
     }
     viewport_state.set_script_module(script_module_str.clone());
+    state_store.forget_evaluated_module();
 
     // 3. Extract and populate initial state variables from UIScreen
     let trusted = state_store.is_route_trusted();

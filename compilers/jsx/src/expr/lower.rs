@@ -1084,7 +1084,7 @@ fn refused(what: impl Into<String>, span: Span, fix: impl Into<String>) -> Lower
 /// The refusal for the constant `name`, which a top-level statement changes.
 fn load_time_value(name: &str, span: Span) -> LowerError {
     refused(
-        format!("the constant `{name}`, which a top-level statement changes,"),
+        format!("a value of `{name}`, which a top-level statement changes"),
         span,
         format!("The value of `{name}` is known only once the screen's scripts have run. Read it in the component body into a `const`, or build the final value in the declaration."),
     )

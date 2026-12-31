@@ -2100,8 +2100,10 @@ impl<'a> Lowerer<'a> {
             return;
         }
         let body = lazy_initializer_body(arg);
+        let load_time_reads = self.helpers.load_time_read_count.get();
         let mount = match self.try_to_proto_cel(body) {
-            Ok(cel) => {
+            // A constant the script module computes may not be in state yet.
+            Ok(cel) if load_time_reads == self.helpers.load_time_read_count.get() => {
                 self.state.mount_defaults.insert(key.clone(), cel.clone());
                 let mut sp = SetStateParams::new();
                 sp.set_key(&key);
@@ -2112,7 +2114,7 @@ impl<'a> Lowerer<'a> {
                 ));
                 Some(Ok(super::commands::set_state_command(sp)))
             }
-            Err(_) => self.record_mount_state_initializer(&key, arg).map(Err),
+            _ => self.record_mount_state_initializer(&key, arg).map(Err),
         };
         match mount {
             Some(mount) => {
@@ -2165,7 +2167,11 @@ impl<'a> Lowerer<'a> {
         let runtime_ok =
             !self.opts.scripting || self.lifecycle_runtime().0 == LifecycleRuntime::Eager;
         if runtime_ok {
-            if let Ok(cel) = self.try_to_proto_cel(lazy_initializer_body(expr)) {
+            let load_time_reads = self.helpers.load_time_read_count.get();
+            let lowered = self.try_to_proto_cel(lazy_initializer_body(expr));
+            // A constant the script module computes may not be in state yet.
+            let ready = load_time_reads == self.helpers.load_time_read_count.get();
+            if let (Ok(cel), true) = (lowered, ready) {
                 let mut sp = SetStateParams::new();
                 sp.set_key(key);
                 sp.set_value_expr(crate::expr::lower::cel_binary(

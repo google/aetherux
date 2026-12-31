@@ -1561,6 +1561,7 @@ impl StateStore {
     /// evaluation tool, not a client API.
     pub fn fork_detached(&self) -> Self {
         Self {
+            evaluated_module: Mutex::new(None),
             values: std::sync::RwLock::new(self.values.read_recover().clone()),
             evaluated_values: std::sync::RwLock::new(self.evaluated_values.read_recover().clone()),
             pending_list_deltas: Mutex::new(HashMap::new()),
@@ -2395,6 +2396,12 @@ impl StateStore {
         self.refresh_entity_bindings();
         self.refresh_derived_bindings();
         true
+    }
+
+    /// Has the next request evaluate this store's `script_module` anew: a
+    /// layout was applied.
+    pub(crate) fn forget_evaluated_module(&self) {
+        *self.evaluated_module.lock_recover() = None;
     }
 
     /// Writes `value` under `key` while pre-seeding `parsed_json_cache` with an

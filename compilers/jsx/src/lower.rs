@@ -1518,6 +1518,7 @@ impl<'a> Lowerer<'a> {
         // Both read the list of inlined components, which the audit consumes.
         self.audit_shadowed_imports();
         self.take_used_library_effects();
+        self.derive_load_time_values();
         self.audit_inlined_components();
         self.mark_phase(Phase::Lower);
 

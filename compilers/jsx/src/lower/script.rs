@@ -231,7 +231,7 @@ impl<'a> Lowerer<'a> {
                     let mut one = sh.vec_from([copy]);
                     fold.visit_statements(&mut one);
                     for folded in one {
-                        block.push(self.guarded_statement(sh, module, stmt, folded));
+                        block.extend(self.guarded_statement(sh, module, stmt, folded));
                     }
                 }
             }
@@ -248,7 +248,7 @@ impl<'a> Lowerer<'a> {
             let mut one = sh.vec_from([copy]);
             fold.visit_statements(&mut one);
             for folded in one {
-                comp_block.push(self.guarded_statement(sh, module, stmt, folded));
+                comp_block.extend(self.guarded_statement(sh, module, stmt, folded));
             }
         }
         let newly_hoisted = std::mem::take(&mut fold.hoisted_hook_fns);
@@ -280,7 +280,7 @@ impl<'a> Lowerer<'a> {
                 let mut one = sh.vec_from([copy]);
                 extra_fold.visit_statements(&mut one);
                 for folded in one {
-                    block.push(self.guarded_statement(sh, module, stmt, folded));
+                    block.extend(self.guarded_statement(sh, module, stmt, folded));
                 }
             }
             for item in newly_hoisted {
@@ -410,43 +410,71 @@ impl<'a> Lowerer<'a> {
         text
     }
 
-    /// `folded`, the emitted form of the module statement `stmt`, in the `try`
-    /// a screen with top-level statements puts around it when it is one or is
-    /// a declaration that can throw.
+    /// `folded`, the emitted form of the module statement `stmt`. On a screen
+    /// with top-level statements, one of them, and a declaration that can
+    /// throw, is guarded by a `try` of its own.
     fn guarded_statement(
         &self,
         sh: Shapes<'a>,
         module: ModuleId,
         stmt: &'a Statement<'a>,
         folded: Statement<'a>,
-    ) -> Statement<'a> {
+    ) -> ArenaVec<'a, Statement<'a>> {
         if self.helpers.effects.is_empty() {
-            return folded;
+            return sh.vec_from([folded]);
         }
         let key = (module, stmt.span().start);
         if self.helpers.var_effects.contains(&key) {
             // A function of its own keeps its `var` from meeting a `const` of
             // the same name in a block around it, which is a syntax error.
             let call = sh.call(sh.arrow_block(false, [], sh.vec_from([folded])), [], false);
-            return sh.try_report(sh.expr_stmt(call));
+            return sh.vec_from([sh.try_report(sh.expr_stmt(call))]);
         }
         if self.helpers.effects.contains(&key) {
-            return sh.try_report(folded);
+            return sh.vec_from([sh.try_report(folded)]);
         }
+        let scoping = &self.graph.modules[module.index()].scoping;
+        if !top_level::declaration_can_throw(stmt, scoping) {
+            return sh.vec_from([folded]);
+        }
+        // `let x; try { x = .. }`: the name outlives the `try` and stays in
+        // the module's block.
+        let mut out = sh.vec();
         match folded {
-            // `var`, because the name must outlive the `try`. Module names
-            // are unique, so it meets no other binding.
-            Statement::VariableDeclaration(mut decl)
-                if top_level::declaration_can_throw(
-                    stmt,
-                    &self.graph.modules[module.index()].scoping,
-                ) =>
+            Statement::VariableDeclaration(decl)
+                if decl
+                    .declarations
+                    .iter()
+                    .all(|d| matches!(d.id, BindingPattern::BindingIdentifier(_))) =>
             {
-                decl.kind = VariableDeclarationKind::Var;
-                sh.try_report(Statement::VariableDeclaration(decl))
+                for declarator in decl.unbox().declarations {
+                    let BindingPattern::BindingIdentifier(id) = &declarator.id else { continue };
+                    let name = id.name.as_str();
+                    out.push(sh.let_uninit(name));
+                    if let Some(init) = declarator.init {
+                        out.push(sh.try_report(sh.expr_stmt(sh.assign_named(name, init))));
+                    }
+                }
             }
-            other => other,
+            Statement::ClassDeclaration(mut class) if class.id.is_some() => {
+                let name = class.id.as_ref().map_or("", |id| id.name.as_str());
+                out.push(sh.let_uninit(name));
+                class.r#type = ClassType::ClassExpression;
+                let value = Expression::ClassExpression(class);
+                out.push(sh.try_report(sh.expr_stmt(sh.assign_named(name, value))));
+            }
+            other => out.push(other),
         }
+        out
+    }
+
+    /// Has `__ae_derive` write the module's `name` to the state key `key`,
+    /// before the values that may be derived from it.
+    pub(super) fn record_derived_name(&mut self, key: &str, name: &str) {
+        self.state.initial.entry(key.to_owned()).or_insert(serde_json::Value::Null);
+        let sh = Shapes::new(self.allocator);
+        let stmt = sh.expr_stmt(sh.write(key, sh.ident(name)));
+        self.helpers.derivation_statements.insert(0, stmt);
     }
 
     /// `const __ae_ns_N = { get a() { return a; }, get sub() { return __ae_ns_M; } }`:

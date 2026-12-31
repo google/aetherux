@@ -873,6 +873,9 @@ pub fn load_pre_derived_layout(
         *viewport_state.root_node_id.lock_recover() = Some(pre_derived.root_node_id);
         *viewport_state.title.lock_recover() = snap.title.clone();
         viewport_state.set_script_module(snap.script_module.clone());
+        if let Some(store) = viewport_state.state_store.lock_recover().as_ref() {
+            store.forget_evaluated_module();
+        }
         *viewport_state.active_theme.lock_recover() = snap.active_theme.clone();
         viewport_state.resource_manager.replace_specs(snap.resources.clone());
         *viewport_state.node_template_styles.lock_recover() = snap.node_template_styles.clone();

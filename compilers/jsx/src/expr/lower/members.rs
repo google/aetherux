@@ -226,6 +226,23 @@ pub(super) fn lower_computed_member<'a>(
     Ok(cel_binary("_[_]", obj, prop))
 }
 
+/// The refusal for `expr` when the name at its root, through props and
+/// constants, is one only the script module can read.
+fn load_time_root<'a>(expr: &Expression<'a>, ctx: LowerCtx<'_, 'a>) -> Option<LowerError> {
+    if ctx.gave_up() {
+        return None;
+    }
+    let expr = expr.get_inner_expression();
+    if let Expression::Identifier(id) = expr {
+        return match ctx.binding(id.name.as_str()) {
+            Binding::LoadTimeValue => Some(load_time_value(id.name.as_str(), id.span)),
+            Binding::Mapped(mapped, caller) => load_time_root(mapped, caller),
+            _ => None,
+        };
+    }
+    load_time_root(expr.as_member_expression()?.object(), ctx.deeper())
+}
+
 /// Lowers `object.prop` (also `object?.prop`): `.length` becomes
 /// `size(object)`, `Math.PI` folds, a mapped root is substituted in its own
 /// context, and a static root becomes a dotted identifier path.
@@ -234,10 +251,8 @@ pub(super) fn lower_static_member<'a>(
     ctx: LowerCtx<'_, 'a>,
 ) -> Lowered {
     let prop_name = mem.property.name.as_str();
-    if let Expression::Identifier(root) = mem.object.get_inner_expression() {
-        if matches!(ctx.binding(root.name.as_str()), Binding::LoadTimeValue) {
-            return Err(load_time_value(root.name.as_str(), root.span));
-        }
+    if let Some(refusal) = load_time_root(&mem.object, ctx) {
+        return Err(refusal);
     }
     // A namespace member is a constant the module exports or nothing a
     // binding can read: never a dotted state path.

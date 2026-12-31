@@ -734,10 +734,6 @@ pub struct AetherHostState {
     pub title: Mutex<String>,
     pub script_module: Mutex<String>,
     pub has_state_derivation: std::sync::atomic::AtomicBool,
-    /// The number the script realm was marked with when it last evaluated this
-    /// screen's `script_module`; 0 when it has yet to
-    /// (`AotEngine::run_state_derivation`).
-    pub(crate) evaluated_module: std::sync::atomic::AtomicU64,
     pub state_store: Mutex<Option<std::sync::Arc<StateStore>>>,
     /// Instance-expanded render tree, held entirely in UPB arena memory.
     ///
@@ -1336,7 +1332,6 @@ impl AetherHostState {
             title: Mutex::new(String::new()),
             script_module: Mutex::new(String::new()),
             has_state_derivation: std::sync::atomic::AtomicBool::new(false),
-            evaluated_module: std::sync::atomic::AtomicU64::new(0),
             state_store: Mutex::new(None),
             render_tree: arc_swap::ArcSwapOption::empty(),
             tree_edit_lock: Mutex::new(()),
@@ -1383,7 +1378,6 @@ impl AetherHostState {
             title: Mutex::new(self.title.lock_recover().clone()),
             script_module: Mutex::new(String::new()),
             has_state_derivation: std::sync::atomic::AtomicBool::new(false),
-            evaluated_module: std::sync::atomic::AtomicU64::new(0),
             state_store: Mutex::new(self.state_store.lock_recover().clone()),
             render_tree: arc_swap::ArcSwapOption::from(self.render_tree.load_full()),
             tree_edit_lock: Mutex::new(()),
@@ -1431,7 +1425,6 @@ impl AetherHostState {
     pub fn set_script_module(&self, script: String) {
         let has_script = !script.trim().is_empty();
         self.has_state_derivation.store(has_script, std::sync::atomic::Ordering::Relaxed);
-        self.evaluated_module.store(0, std::sync::atomic::Ordering::Relaxed);
         let mut slot = self.script_module.lock_recover();
         *slot = script;
     }
