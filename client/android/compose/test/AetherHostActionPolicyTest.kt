@@ -2555,6 +2555,67 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
   }
 
   @Test
+  fun testHostEventsReachTheScreensScriptAndNoOneElses() {
+    val store = StateStore().apply { setRouteTrusted(true) }
+    val engine = AotEngine(store)
+    val vp = com.google.aetherux.render.AetherHostState().apply { isTrusted = true }
+    vp.setStateStore(store)
+    val job = kotlinx.coroutines.SupervisorJob()
+    val scope =
+      kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + job)
+    fun awaitLog(expected: String) {
+      val deadline = System.currentTimeMillis() + 10_000
+      while (store.getState("log") != expected && System.currentTimeMillis() < deadline) {
+        Thread.sleep(10)
+      }
+      assertThat(store.getState("log")).isEqualTo(expected)
+    }
+    val emit = { type: String, json: String ->
+      com.google.aetherux.render.HostEvents.emit(store, type, json)
+    }
+    try {
+      // Two arrive before the script listens, as at a cold start.
+      assertThat(emit("open", """{"uri":"a"}""")).isTrue()
+      assertThat(emit("open", """{"uri":"b"}""")).isTrue()
+      assertThat(emit("open", "not json")).isFalse()
+      val resp =
+        engine.evaluateScript(
+          "globalThis.log = []; Aether.onHostEvent('open', function(e) {" +
+            " log.push(e.uri); Aether.write('log', log.join(',')); });",
+          "route",
+          true,
+          listOf(),
+        )
+      // A call that asks for another turn comes back through the dispatcher's own chain.
+      for (c in resp.pluginCallsList) {
+        com.google.aetherux.render.dispatchNativePluginCall(c, engine, vp, scope, stateStore = store)
+      }
+      awaitLog("a,b")
+      assertThat(emit("open", """{"uri":"c"}""")).isTrue()
+      awaitLog("a,b,c")
+      // More than a chain of plugin calls may be deep.
+      engine.evaluateScript("log.length = 0;", "route", true, listOf())
+      val many = (1..40).map { "e$it" }
+      store.setRouteTrusted(false)
+      for (uri in many) assertThat(emit("open", """{"uri":"$uri"}""")).isTrue()
+      store.setRouteTrusted(true)
+      assertThat(emit("open", """{"uri":"last"}""")).isTrue()
+      awaitLog((many + "last").joinToString(","))
+
+      // From here on the store shows another origin's app.
+      vp.sessionOrigin = "https://other.example"
+      assertThat(emit("open", """{"uri":"d"}""")).isFalse()
+      store.close()
+      assertThat(emit("open", "1")).isFalse()
+    } finally {
+      job.cancel()
+      vp.close()
+      engine.close()
+      store.close()
+    }
+  }
+
+  @Test
   fun testInPageRouteSwitchClearsLocationStackAndReseeds() {
     val store = StateStore().apply { setRouteTrusted(true) }
     val engine = AotEngine(store)

@@ -838,7 +838,12 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
    * In such a session the app's sensitive capabilities (camera, clipboard reads, location) ask the
    * user first, per origin ([capabilityConsent]), and the app cannot open other origins in-app.
    */
-  @Volatile var sessionOrigin: String? = null
+  @Volatile
+  var sessionOrigin: String? = null
+    set(value) {
+      field = value
+      if (value != null) attachedStateStore?.let { runCatching { it.refuseHostEvents() } }
+    }
 
   /**
    * Optional per-viewport override mirroring `AppPolicy.allowLoopbackHttp` (default false): allows
@@ -1212,6 +1217,7 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
       nativeSetStateStore(handle, stateStore.getRawHandle())
       attachedStateStore = stateStore
       stateStore.setRouteTrusted(isTrusted)
+      if (sessionOrigin != null) stateStore.refuseHostEvents()
     } finally {
       JniSafe.reachabilityFence(this)
       JniSafe.reachabilityFence(stateStore)

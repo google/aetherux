@@ -324,6 +324,7 @@ pub mod flat_ops;
 pub mod flat_paint;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod flat_scene;
+pub mod host_events;
 #[cfg(feature = "host_resolver")]
 pub mod host_resolver;
 /// Layout solver FFI driver shared by the JNI and C entry points (Phase 3).

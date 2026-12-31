@@ -2105,6 +2105,17 @@ declare module 'aether' {
      * On Web, requires `"blobs": true` under `web.plugins`.
      */
     blobs?: BlobsAPI;
+    /**
+     * Listens for events the app sends to its screen: a file opened from another
+     * app, a keyboard shortcut. `HostEvents.emit` sends one on Android and iOS,
+     * `RuntimeController.emitHostEvent` on Flutter, and `Aether.emitHostEvent`
+     * on Web. Returns a function that stops listening.
+     *
+     * An event sent before anyone listens for its type waits, across a route
+     * change too. Trusted, non-MCP-guest routes only; elsewhere nothing arrives.
+     * On Web, requires `"host_events": true` under `web.plugins`.
+     */
+    onHostEvent?: (type: string, handler: (payload: any) => void) => () => void;
     /** Credential-provider auth commands (`STATE_SEMANTICS.md` §22). */
     auth: AuthAPI;
     /** Push notification commands (`STATE_SEMANTICS.md` §25). */

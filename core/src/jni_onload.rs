@@ -359,6 +359,16 @@ pub(crate) fn register_state_store(env: &mut JNIEnv) -> Result<(), RegistrationE
             fn_ptr: nativeStateStoreSetRouteTrusted as *mut std::ffi::c_void,
         },
         NativeMethod {
+            name: "nativeEmitHostEvent".into(),
+            sig: "(JLjava/lang/String;Ljava/lang/String;)Z".into(),
+            fn_ptr: nativeStateStoreEmitHostEvent as *mut std::ffi::c_void,
+        },
+        NativeMethod {
+            name: "nativeRefuseHostEvents".into(),
+            sig: "(J)V".into(),
+            fn_ptr: nativeStateStoreRefuseHostEvents as *mut std::ffi::c_void,
+        },
+        NativeMethod {
             name: "nativeBindPersistentStorage".into(),
             sig: "(JJLjava/lang/String;)V".into(),
             fn_ptr: nativeStateStoreBindPersistentStorage as *mut std::ffi::c_void,

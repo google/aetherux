@@ -1726,6 +1726,7 @@ public struct ClientPluginCall: Hashable, Sendable {
     case blobStat(BlobStatRequest)
     case blobRelease(BlobReleaseRequest)
     case blobUrl(BlobUrlRequest)
+    case hostEventsSubscribe
   }
 
   public var callbackID: String = ""
@@ -1887,6 +1888,8 @@ public struct ClientPluginCall: Hashable, Sendable {
       var r = BlobUrlRequest()
       r.blobID = c.str()
       request = .blobUrl(r)
+    case 35:
+      request = .hostEventsSubscribe
     default: request = nil
     }
   }

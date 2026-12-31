@@ -57,7 +57,7 @@ globalThis._aether_resolve_callback = function(callbackId, success, result) {
       if (globalThis.console && globalThis.console.error) globalThis.console.error(e);
     }
     const cbStr = String(callbackId);
-    if (cbStr.indexOf('sse_') !== 0 && !__aether_active_rloc_ids__[cbStr]) {
+    if (cbStr.indexOf('sse_') !== 0 && cbStr.indexOf('hev_') !== 0 && !__aether_active_rloc_ids__[cbStr]) {
       delete globalThis._aether_callbacks[callbackId];
     }
     return true;
@@ -193,6 +193,81 @@ const __aether_sse__ = Object.freeze((function() {
       for (let i = 0; i < ids.length; i++) {
         unsubscribeById(ids[i]);
       }
+    }
+  };
+})());
+
+// `Aether.onHostEvent`. The store holds the events; `hev_*` is the callback the
+// host resolves whenever one may be waiting. Each call takes a single event, so
+// one slow listener doesn't use up the time of the next event's.
+const __aether_host_events__ = Object.freeze((function() {
+  const MAX_LISTENERS = 64;
+  const MAX_STORES = 32;
+  let seq = 0;
+  const stores = Object.create(null);
+  const order = [];
+
+  function drop(storeId) {
+    delete globalThis._aether_callbacks[stores[storeId].id];
+    delete stores[storeId];
+    order.splice(order.indexOf(storeId), 1);
+  }
+
+  // The listeners of the screen that is running; a new route starts empty.
+  function current(create) {
+    const ctx = __aether_router_loc_context__();
+    const sid = ctx.storeId;
+    if (stores[sid] && stores[sid].epoch !== ctx.epoch) drop(sid);
+    if (!stores[sid] && create) {
+      if (order.length >= MAX_STORES) drop(order[0]);
+      const id = 'hev_' + (++seq) + '_' + Math.random().toString(36).substring(2, 9);
+      stores[sid] = { sid: sid, epoch: ctx.epoch, id: id, listeners: [] };
+      order.push(sid);
+      globalThis._aether_callbacks[id] = function() { deliver(id); };
+    }
+    return stores[sid];
+  }
+
+  // Asks the host for a call of the callback, now and after every event.
+  function subscribe(st) {
+    globalThis._aether_plugin_queue.push({ plugin: 'host', method: 'eventsSubscribe', callbackId: st.id, params: {} });
+  }
+
+  function deliver(id) {
+    const st = current(false);
+    if (!st || st.id !== id) return;
+    const types = st.listeners.map(function(l) { return l.type; });
+    const event = __aether_take_host_event__(types);
+    if (!event) return;
+    if (event.more) subscribe(st);
+    const now = st.listeners.slice();
+    for (let i = 0; i < now.length; i++) {
+      if (!now[i].active || now[i].type !== event.type) continue;
+      try {
+        now[i].fn(JSON.parse(event.payload));
+      } catch (e) {
+        if (globalThis.console && globalThis.console.error) globalThis.console.error(e);
+      }
+    }
+  }
+
+  return {
+    on: function(type, fn) {
+      const none = function() {};
+      if (typeof type !== 'string' || !type || typeof fn !== 'function') return none;
+      // `undefined`: this script gets no host events.
+      if (__aether_take_host_event__([]) === undefined) return none;
+      const st = current(true);
+      if (st.listeners.length >= MAX_LISTENERS) return none;
+      const entry = { type: type, fn: fn, active: true };
+      st.listeners.push(entry);
+      subscribe(st);
+      return function() {
+        if (!entry.active) return;
+        entry.active = false;
+        st.listeners.splice(st.listeners.indexOf(entry), 1);
+        if (st.listeners.length === 0 && stores[st.sid] === st) drop(st.sid);
+      };
     }
   };
 })());
@@ -623,6 +698,7 @@ globalThis.Aether = {
     replaceLocation: function(opts) { __aether_router_loc__.replaceLocation(opts); },
     onLocationChange: function(cb) { return __aether_router_loc__.onLocationChange(cb); }
   },
+  onHostEvent: function(type, handler) { return __aether_host_events__.on(type, handler); },
   refresh: function() {
     globalThis._aether_plugin_queue.push({plugin: 'system', method: 'refresh', callbackId: '', params: {}});
   },
@@ -2355,7 +2431,8 @@ pub(crate) const FREEZE_JS: &str = r#"
     '__aether_read_value__', '__aether_write_value__',
     '__aether_get_entity__', '__aether_parse_json_view__',
     '__aether_enqueue_plugin__', '__aether_mcp_app_call__', '__aether_console_log__',
-    '__aether_router_loc_context__', '__aether_canonical_json__',
+    '__aether_router_loc_context__', '__aether_take_host_event__',
+    '__aether_canonical_json__',
     '__aether_format_number__', '__aether_parse_number__', '__aether_format_date_time__',
     '__aether_format_relative_time__', '__aether_format_list__',
     '__aether_format_message__', '__aether_message_exists__', '__aether_to_fixed__',

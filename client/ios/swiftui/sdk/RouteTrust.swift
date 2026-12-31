@@ -446,6 +446,7 @@ public final class RouteTrustRegistry: @unchecked Sendable {
     }
     lock.unlock()
     stateStore.setRouteTrusted(trusted: trust.isTrusted)
+    if trust.sessionOrigin != nil { stateStore.refuseHostEvents() }
     if !trust.currentRoute.isEmpty {
       let active = stateStore.getState(key: "sys.active_route") ?? ""
       let existingSeed = stateStore.getState(key: "_aether_loc_route") ?? ""

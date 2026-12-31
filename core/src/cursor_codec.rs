@@ -970,6 +970,7 @@ pub fn write_plugin_call(buf: &mut Vec<u8>, call: lp::PluginCallView<'_>) {
             write_byte(buf, 34);
             write_str(buf, bu.blob_id().as_bytes());
         }
+        RequestOneof::HostEventsSubscribe(_) => write_byte(buf, 35),
         _ => write_byte(buf, 0),
     }
 }

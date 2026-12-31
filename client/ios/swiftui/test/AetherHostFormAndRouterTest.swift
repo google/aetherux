@@ -2573,6 +2573,53 @@ extension AetherHostTests {
     XCTAssertEqual(delivered.count, 64)
   }
 
+  func testHostEventsReachTheScreensScriptAndNoOneElses() throws {
+    let store = StateStore()
+    let engine = AotEngine(stateStore: store, layoutCache: nil)
+    defer { withExtendedLifetime(engine) {} }
+    let trust = RouteTrust(isTrusted: true, currentRoute: "/viewer")
+    RouteTrustRegistry.shared.register(trust, for: store)
+    defer { RouteTrustRegistry.shared.unregister(store) }
+    func awaitLog(_ expected: String) {
+      let deadline = Date().addingTimeInterval(10)
+      while store.getState(key: "log") != expected, Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+      }
+      XCTAssertEqual(store.getState(key: "log"), expected)
+    }
+
+    // Two arrive before the script listens, as at a cold start.
+    XCTAssertTrue(HostEvents.emit(store, type: "open", payloadJson: #"{"uri":"a"}"#))
+    XCTAssertTrue(HostEvents.emit(store, type: "open", payloadJson: #"{"uri":"b"}"#))
+    XCTAssertFalse(HostEvents.emit(store, type: "open", payloadJson: "not json"))
+    let data = engine.evaluateScriptSandboxedInRowScope(
+      script: """
+        globalThis.log = [];
+        Aether.onHostEvent('open', function(e) {
+          log.push(e.uri); Aether.write('log', log.join(','));
+        });
+        """,
+      namespaceId: "route", isTrusted: true, allowedRpc: [], rowScope: Data())
+    let resp = try ClientScriptExecutionResponse(serializedBytes: data)
+    XCTAssertEqual(resp.pluginCalls.count, 1)
+    for call in resp.pluginCalls {
+      AetherUXSdk.dispatchNativePluginCall(
+        call: call,
+        context: PluginCallContext(
+          engine: engine, trust: trust, stateStore: store, namespace: "route"))
+    }
+    awaitLog("a,b")
+    XCTAssertTrue(HostEvents.emit(store, type: "open", payloadJson: #"{"uri":"c"}"#))
+    awaitLog("a,b,c")
+
+    // From here on the store shows another origin's app.
+    RouteTrustRegistry.shared.register(
+      RouteTrust(
+        isTrusted: true, currentRoute: "/viewer", sessionOrigin: "https://other.example"),
+      for: store)
+    XCTAssertFalse(HostEvents.emit(store, type: "open", payloadJson: #"{"uri":"d"}"#))
+  }
+
   func testInPageRouteSwitchClearsLocationStackAndReseeds() throws {
     let store = StateStore()
     store.setRouteTrusted(trusted: true)

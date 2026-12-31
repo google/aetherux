@@ -1490,6 +1490,112 @@ export default function TableBench() {
         assert!(BoaRuntime::contexts_created() > created, "then the rebuild happens");
     }
 
+    /// Runs `script`, then resolves the callback it subscribed for host events
+    /// for as long as it asks for another turn, as the platform SDKs do.
+    fn run_with_host_events(
+        store: &Arc<StateStore>,
+        namespace: &str,
+        trusted: bool,
+        script: &str,
+    ) -> Option<String> {
+        let (_, mut calls) = BoaRuntime::execute_sandboxed_collect(
+            script,
+            store.clone(),
+            None,
+            namespace.to_string(),
+            trusted,
+            &["host".to_string()],
+        )
+        .expect("runs");
+        let mut callback = None;
+        for _ in 0..100 {
+            let Some(call) =
+                calls.iter().find(|c| plugin_call_capability(c) == ("host", "eventsSubscribe"))
+            else {
+                break;
+            };
+            callback = Some(call.callback_id().to_string());
+            calls = wake_host_events(store, callback.as_deref().unwrap());
+        }
+        callback
+    }
+
+    fn wake_host_events(store: &Arc<StateStore>, callback: &str) -> Vec<PluginCall> {
+        let mut res = PluginResult::new();
+        res.set_callback_id(callback);
+        res.set_ack(crate::layout_proto::PluginAck::new());
+        BoaRuntime::resolve_callback(res, store.clone(), None).expect("wakes")
+    }
+
+    #[test]
+    fn host_events_reach_the_listeners_of_their_type() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        let emit = |t: &str, p: &str| assert!(store.emit_host_event(t.into(), p.into()));
+        let log = || store.get_state("log".to_string()).unwrap_or_default();
+        // Two come before anyone listens; `other` waits for a listener.
+        emit("open", r#"{"uri":"a"}"#);
+        emit("other", "1");
+        emit("open", r#"{"uri":"b"}"#);
+        let wake = run_with_host_events(
+            &store,
+            "route",
+            true,
+            "globalThis.log = [];
+             globalThis.add = function(s) { log.push(s); Aether.write('log', log.join(' ')); };
+             Aether.onHostEvent('open', function(e) { e.uri += '!'; throw new Error(add('first ' + e.uri)); });
+             globalThis.stop = Aether.onHostEvent('open', function(e) { add('second ' + e.uri); });",
+        )
+        .expect("subscribes");
+        assert_eq!(log(), "first a! second a first b! second b");
+
+        run_with_host_events(&store, "route", true, "stop(); stop();");
+        emit("open", r#"{"uri":"c"}"#);
+        wake_host_events(&store, &wake);
+        assert!(log().ends_with("first c!"), "{}", log());
+
+        // A new route: the old listeners are gone, and what is held stays.
+        store.reset_route_state();
+        emit("open", r#"{"uri":"d"}"#);
+        wake_host_events(&store, &wake);
+        assert!(log().is_empty() || !log().contains('d'), "{}", log());
+        run_with_host_events(
+            &store,
+            "route",
+            true,
+            "Aether.onHostEvent('other', function(e) { add('other ' + e); });
+             Aether.onHostEvent('open', function(e) { add('new ' + e.uri); });",
+        );
+        assert!(log().ends_with("other 1 new d!") || log().ends_with("other 1 new d"), "{}", log());
+    }
+
+    #[test]
+    fn scripts_that_are_not_the_apps_own_get_no_host_events() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let listen = "Aether.onHostEvent('t', function() { Aether.write('got', 'yes'); })();
+             Aether.onHostEvent('t', function() { Aether.write('got', 'yes'); });
+             globalThis._aether_plugin_queue.push(
+                 {plugin: 'host', method: 'eventsSubscribe', callbackId: 'hev_x', params: {}});";
+        for (namespace, trusted) in [("guest", false), ("mcp_app:x", true)] {
+            let store = Arc::new(StateStore::new());
+            store.emit_host_event("t".into(), "1".into());
+            store.set_route_trusted(trusted);
+            if trusted {
+                // Asking by hand gets it a callback, and still no event.
+                run_with_host_events(&store, namespace, trusted, listen);
+            } else {
+                assert_eq!(run_with_host_events(&store, namespace, trusted, listen), None);
+            }
+            assert_eq!(store.get_state("got".to_string()), None, "{namespace}");
+        }
+        let store = Arc::new(StateStore::new());
+        store.refuse_host_events();
+        run_with_host_events(&store, "route", true, "Aether.onHostEvent('t', function() {});");
+        assert!(!store.emit_host_event("t".into(), "1".into()));
+    }
+
     #[test]
     fn native_view_supports_array_and_object_operations_and_subtree_write() {
         let _worker = script_worker_guard();

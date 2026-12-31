@@ -1543,6 +1543,7 @@ class ClientPluginCall(
     BLOB_STAT,
     BLOB_RELEASE,
     BLOB_URL,
+    HOST_EVENTS_SUBSCRIBE,
     REQUEST_NOT_SET,
   }
 
@@ -3189,6 +3190,11 @@ internal object ClientProtocolDecoder {
           callbackId = callbackId,
           requestCase = ClientPluginCall.RequestCase.BLOB_URL,
           _blobUrl = ClientBlobUrlRequest(blobId = c.readString()),
+        )
+      35 ->
+        ClientPluginCall(
+          callbackId = callbackId,
+          requestCase = ClientPluginCall.RequestCase.HOST_EVENTS_SUBSCRIBE,
         )
       else -> ClientPluginCall(callbackId = callbackId)
     }

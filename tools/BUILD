@@ -494,6 +494,7 @@ py_test(
         "//core:src/flat_scene_builder.rs",
         "//core:src/flat_scene_flattener.rs",
         "//core:src/flat_scene_tests.rs",
+        "//core:src/host_events.rs",
         "//core:src/host_resolver.rs",
         "//core:src/jni_bridge.rs",
         "//core:src/jni_fast_text_and_scene.rs",

@@ -99,6 +99,7 @@ pub fn plugin_call_capability(call: &PluginCall) -> (&'static str, &'static str)
         RequestOneof::BlobStat(_) => ("blobs", "stat"),
         RequestOneof::BlobRelease(_) => ("blobs", "release"),
         RequestOneof::BlobUrl(_) => ("blobs", "url"),
+        RequestOneof::HostEventsSubscribe(_) => ("host", "eventsSubscribe"),
         _ => ("", ""),
     }
 }
@@ -651,6 +652,12 @@ pub(crate) fn build_plugin_call(
             let mut req = crate::layout_proto::RouterLocationSubscribeRequest::new();
             req.set_subscription_id(subscription_id);
             call.set_router_location_subscribe(req);
+        }
+        ("host", "eventsSubscribe") => {
+            if !is_trusted || is_mcp_guest || !callback_id.starts_with("hev_") {
+                return Ok(None);
+            }
+            call.set_host_events_subscribe(crate::layout_proto::HostEventsSubscribeRequest::new());
         }
         ("router", "locationUnsubscribe") => {
             let subscription_id =
@@ -2403,6 +2410,44 @@ pub(crate) fn native_router_loc_context(
     Ok(obj.into())
 }
 
+/// `__aether_take_host_event__(types)`: the oldest held event of one of `types`
+/// as `{type, payload, more}`, `null` when there is none, or `undefined` when
+/// this script gets no host events at all.
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_take_host_event(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    ensure_mutable_invocation_mode("onHostEvent")?;
+    let mut types = Vec::new();
+    if let Some(list) = args.first().and_then(|v| v.as_object()) {
+        let len = list.get(JsString::from("length"), context)?.to_length(context)?;
+        for i in 0..len.min(64) {
+            types.push(list.get(i, context)?.to_string(context)?.to_std_string_escaped());
+        }
+    }
+    check_script_budget("native_take_host_event", 1 + types.len() as u64)?;
+    let taken = CURRENT_STATE.with(|cell| {
+        let state = cell.borrow();
+        let state = state.as_ref()?;
+        let store = &state.state_store;
+        let allowed = state.is_trusted
+            && !state.namespace.starts_with("mcp_app:")
+            && store.accepts_host_events();
+        allowed.then(|| store.take_host_event(&types))
+    });
+    let Some(taken) = taken else { return Ok(JsValue::undefined()) };
+    let Some((event_type, payload, more)) = taken else { return Ok(JsValue::null()) };
+    let attr = Attribute::READONLY | Attribute::ENUMERABLE;
+    Ok(ObjectInitializer::new(context)
+        .property(JsString::from("type"), JsString::from(event_type), attr)
+        .property(JsString::from("payload"), JsString::from(payload), attr)
+        .property(JsString::from("more"), more, attr)
+        .build()
+        .into())
+}
+
 #[cfg(feature = "boa_scripting")]
 fn reject_blocked_callback(callback_id: &str, message: &str, context: &mut Context) {
     if callback_id.is_empty() {
@@ -2501,6 +2546,14 @@ pub(crate) fn native_enqueue_plugin(
         reject_blocked_callback(
             &callback_id,
             "SecurityError: callbackId may not use reserved 'rloc_' prefix",
+            context,
+        );
+        return Ok(JsValue::undefined());
+    }
+    if callback_id.starts_with("hev_") && !(plugin == "host" && method == "eventsSubscribe") {
+        reject_blocked_callback(
+            &callback_id,
+            "SecurityError: callbackId may not use reserved 'hev_' prefix",
             context,
         );
         return Ok(JsValue::undefined());

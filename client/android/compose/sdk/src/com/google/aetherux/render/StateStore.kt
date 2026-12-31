@@ -269,6 +269,26 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
     }
   }
 
+  /** Holds an event for the screen's script; see [HostEvents.emit], which also wakes it. */
+  internal fun holdHostEvent(type: String, payloadJson: String): Boolean {
+    val handle = getRawHandle()
+    try {
+      return nativeEmitHostEvent(handle, type, payloadJson)
+    } finally {
+      JniSafe.reachabilityFence(this)
+    }
+  }
+
+  /** Refuses host events for good: this store shows another origin's app. */
+  internal fun refuseHostEvents() {
+    val handle = getRawHandle()
+    try {
+      nativeRefuseHostEvents(handle)
+    } finally {
+      JniSafe.reachabilityFence(this)
+    }
+  }
+
   /**
    * Binds this store's `storage.*` keys to [layoutCache] under [namespace] (e.g. `"default"` for
    * the host app, `"origin:<origin>"` for a per-origin session), or clears the binding when
@@ -915,6 +935,7 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
     SseSubscriptionRegistry.closeAll(this)
     ActiveFetchRegistry.cancelAll(this)
     RouterLocationRegistry.clear(this)
+    HostEvents.clear(this)
     AetherBlobRegistry.releaseAll(this)
     if (handle != 0L) {
       NativeReaper.release {
@@ -1145,6 +1166,16 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
 
     // Plain native: one atomic store on the handle's store.
     @JvmStatic @Keep private external fun nativeSetRouteTrusted(handle: Long, trusted: Boolean)
+
+    @JvmStatic
+    @Keep
+    private external fun nativeEmitHostEvent(
+      handle: Long,
+      type: String,
+      payloadJson: String,
+    ): Boolean
+
+    @JvmStatic @Keep private external fun nativeRefuseHostEvents(handle: Long)
 
     @JvmStatic
     @Keep

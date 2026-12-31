@@ -123,6 +123,15 @@ pub const BOA_UNCATCHABLE_ABORT_RECYCLE: u32 = 16;
 /// truncated, so a script cannot silently persist a corrupted prefix.
 pub const SECURITY_SCRIPT_MAX_VALUE_BYTES: usize = 256 * 1024;
 
+/// Most host events a store holds until a script listens for their type.
+pub const SECURITY_MAX_HOST_EVENTS_HELD: usize = 64;
+
+/// Most bytes those events may take together (1 MiB).
+pub const SECURITY_MAX_HOST_EVENTS_HELD_BYTES: usize = 1024 * 1024;
+
+/// How deeply a host event's payload may nest, as `Aether.host` arguments.
+pub const SECURITY_MAX_HOST_EVENT_DEPTH: usize = 16;
+
 /// Maximum UTF-8 byte length of a `host.invoke` `function_id`.
 pub const SECURITY_MAX_HOST_FUNCTION_ID_BYTES: usize = 256;
 

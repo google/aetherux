@@ -129,6 +129,7 @@ swift_library(
         "sdk/ForeignOrigin.swift",
         "sdk/FormComponents.swift",
         "sdk/GesturePhysics.swift",
+        "sdk/HostEvents.swift",
         "sdk/Intents.swift",
         "sdk/InteractionEvent.swift",
         "sdk/KeyedEntityListSync.swift",

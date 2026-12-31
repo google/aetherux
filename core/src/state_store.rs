@@ -198,6 +198,8 @@ pub struct StateStore {
     /// Monotonic generation bumped on `reset_route_state()` so Boa drops stale location
     /// subscriptions and re-seeds on route swaps or same-path reloads.
     pub(crate) location_epoch: std::sync::atomic::AtomicU64,
+    /// Events from the app that no script has taken yet (`host_events.rs`).
+    pub(crate) host_events: Mutex<crate::host_events::HostEventQueue>,
 }
 
 #[derive(Clone, Debug)]
@@ -396,6 +398,7 @@ impl StateStore {
             mcp_app_guest: Mutex::new(None),
             store_id: NEXT_STATE_STORE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             location_epoch: std::sync::atomic::AtomicU64::new(0),
+            host_events: Mutex::default(),
         };
         store.seed_default_auth_state();
         store.seed_default_notifications_state();

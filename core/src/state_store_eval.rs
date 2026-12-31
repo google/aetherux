@@ -1640,6 +1640,7 @@ impl StateStore {
             location_epoch: std::sync::atomic::AtomicU64::new(
                 self.location_epoch.load(std::sync::atomic::Ordering::Relaxed),
             ),
+            host_events: Mutex::default(),
         }
     }
 

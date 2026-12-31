@@ -99,6 +99,34 @@ pub unsafe extern "system" fn nativeStateStoreSetRouteTrusted<'local>(
     STATE_STORE_HANDLES.with(handle, |store| store.set_route_trusted(trusted != 0));
 }
 
+/// Holds a host event for the screen's script (`StateStore::emit_host_event`).
+#[no_mangle]
+pub unsafe extern "system" fn nativeStateStoreEmitHostEvent<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    event_type: JString<'local>,
+    payload_json: JString<'local>,
+) -> jboolean {
+    let event_type = jstring_to_rust_string(&mut env, event_type);
+    let payload_json = jstring_to_rust_string(&mut env, payload_json);
+    let held = STATE_STORE_HANDLES
+        .with(handle, |store| store.emit_host_event(event_type, payload_json))
+        .unwrap_or(false);
+    jboolean::from(held)
+}
+
+/// Refuses host events on a store that belongs to another origin's session
+/// (`StateStore::refuse_host_events`).
+#[no_mangle]
+pub unsafe extern "system" fn nativeStateStoreRefuseHostEvents<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+) {
+    STATE_STORE_HANDLES.with(handle, |store| store.refuse_host_events());
+}
+
 /// Binds (or clears when `cache_handle == 0` or `namespace` is empty) the
 /// SQLite `LayoutCache` namespace that backs `storage.*` keys on `handle`.
 #[no_mangle]

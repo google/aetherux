@@ -117,7 +117,9 @@ private fun dispatchNativePluginCallWithDepth(
     result: ClientPluginResult,
     targetScope: kotlinx.coroutines.CoroutineScope,
   ) {
-    val nextDepth = if (dispatchOpen.get()) chainDepth + 1 else 0
+    // Each held host event is a chain of its own, as if it had just been emitted.
+    val startsFresh = call.requestCase == ClientPluginCall.RequestCase.HOST_EVENTS_SUBSCRIBE
+    val nextDepth = if (dispatchOpen.get() && !startsFresh) chainDepth + 1 else 0
     dispatchPluginResolutionOnJsThread(targetEngine, result, targetScope) { chainedCalls ->
       if (nextDepth > MAX_PLUGIN_CHAIN_DEPTH) {
         Log.e(
@@ -311,6 +313,16 @@ private fun dispatchNativePluginCallWithDepth(
                 ClientPluginResult.http(callbackId, 200, envelope),
                 scope,
               )
+            }
+          }
+        }
+      }
+      ClientPluginCall.RequestCase.HOST_EVENTS_SUBSCRIBE -> {
+        if (callbackId.isNotEmpty() && !stateStore.isClosed) {
+          val storeRef = java.lang.ref.WeakReference(stateStore)
+          HostEvents.subscribe(stateStore) {
+            if (storeRef.get()?.isClosed == false) {
+              resolvePluginOnJsThread(engine, ClientPluginResult.ack(callbackId, PluginAck.Status.PLUGIN_ACK_STATUS_SUCCESS), scope)
             }
           }
         }

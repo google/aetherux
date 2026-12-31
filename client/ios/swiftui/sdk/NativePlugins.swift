@@ -1067,6 +1067,7 @@ func pluginCallName(_ request: ClientPluginCall.OneOf_Request) -> String {
   case .blobStat: return "blobs.stat"
   case .blobRelease: return "blobs.release"
   case .blobUrl: return "blobs.url"
+  case .hostEventsSubscribe: return "host.eventsSubscribe"
   }
 }
 
@@ -1350,6 +1351,26 @@ public func dispatchNativePluginCall(
       let res = ClientPluginResult(
         callbackID: callbackId, payload: .http(status: 200, body: envelope, headers: [:]))
       resolvePluginResult(next, res)
+    }
+
+  case .hostEventsSubscribe:
+    guard !callbackId.isEmpty else { return }
+    let ns = context.namespace
+    HostEvents.subscribe(store) {
+      [weak store, weak engine = context.engine, weak nav = context.navigationListener,
+       weak cache = context.layoutCache, weak sched = context.scheduler] in
+      guard let store, let engine else { return }
+      let next = PluginCallContext(
+        engine: engine,
+        trust: RouteTrustRegistry.shared.trust(for: store),
+        stateStore: store,
+        navigationListener: nav,
+        layoutCache: cache,
+        namespace: ns,
+        scheduler: sched,
+        chainDepth: 0)
+      resolvePluginResult(
+        next, ClientPluginResult(callbackID: callbackId, payload: .ack(.pluginAckStatusSuccess)))
     }
 
   case .routerLocationUnsubscribe(let req):
