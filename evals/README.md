@@ -79,10 +79,19 @@ passed outright without an LLM turn, by diagnostic code.
 -   **`--arm=guided`**: Injects the dialect's `SKILL.md`
     (`skills/aether_<dialect>_genui/SKILL.md` or
     `skills/aether_<dialect>_design_to_code/SKILL.md`) plus `inspect/SPEC.md`
-    and `inspect/CALIBRATION.md` for Design-to-Code tasks.
+    and `inspect/CALIBRATION.md` for Design-to-Code tasks. Missing skill files
+    fail fast rather than falling back to an empty prompt.
+-   **`--arm=llms-txt` / `--arm=readme`**: Injects the repository's public
+    `llms.txt` or `README.md` directly.
 -   **`--arm=smoke`**: Offline deterministic CI smoke suite (40 cells:
     `5 p2c + 5 d2c` demoted floor tasks across `kt`, `swift`, `jsx`, `dart`)
     requiring **zero API keys**.
+
+By default, evals use local build binaries (`--binary=local` or `AETHER_*_BIN`).
+Pass `--binary=published [--pkg-version=latest]` to install `@aetherux/mcp` into
+an isolated scratch directory (clean `HOME`/`NPM_CONFIG_CACHE`, stripped GitHub
+tokens). Each `summary_*.json` and `report_*.md` records the resolved binary
+metadata and SHA-256 hashes of every loaded doc/skill.
 
 ### Standalone track (`--standalone`)
 

@@ -12,9 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type {Arm, Dialect, EvalTask, StageOutcome} from './types.ts';
+import type {
+  Arm,
+  Dialect,
+  EvalTask,
+  PromptContextMetadata,
+  PromptDocSource,
+  StageOutcome,
+  Track,
+} from './types.ts';
 
 /** Human-readable display label for each supported Aether UI dialect. */
 export const DIALECT_LABEL: Record<Dialect, string> = {
@@ -77,12 +86,61 @@ export const VANILLA_SYSTEM_PROMPTS: Record<Dialect, string> = {
   ].join('\n'),
 };
 
-function loadSkillMarkdown(repoRoot: string, skillDirName: string): string {
-  const skillPath = path.join(repoRoot, 'skills', skillDirName, 'SKILL.md');
-  if (fs.existsSync(skillPath)) {
-    return fs.readFileSync(skillPath, 'utf8');
+function readRequiredPublicDoc(repoRoot: string, relPath: string): {
+  content: string;
+  source: PromptDocSource;
+} {
+  const fullPath = path.join(repoRoot, relPath);
+  if (!fs.existsSync(fullPath)) {
+    throw new Error(
+      `Missing public documentation file required for eval prompt: ${relPath} (looked in ${fullPath}).`,
+    );
   }
-  return '';
+  const content = fs.readFileSync(fullPath, 'utf8');
+  return {
+    content,
+    source: {
+      path: relPath,
+      sha256: crypto.createHash('sha256').update(content, 'utf8').digest('hex'),
+      bytes: Buffer.byteLength(content, 'utf8'),
+    },
+  };
+}
+
+function loadSkillMarkdown(repoRoot: string, skillDirName: string): string {
+  return readRequiredPublicDoc(repoRoot, path.join('skills', skillDirName, 'SKILL.md')).content;
+}
+
+/** Returns SHA-256 metadata for all public docs injected for `(dialect, arm, tracks)`. */
+export function collectPromptContext(
+  repoRoot: string,
+  dialect: Dialect,
+  arm: Arm,
+  tracks: ReadonlyArray<Track>,
+): PromptContextMetadata {
+  if (arm === 'vanilla' || arm === 'smoke') {
+    return {arm, sources: []};
+  }
+  if (arm === 'llms-txt') {
+    return {arm, sources: [readRequiredPublicDoc(repoRoot, 'llms.txt').source]};
+  }
+  if (arm === 'readme') {
+    return {arm, sources: [readRequiredPublicDoc(repoRoot, 'README.md').source]};
+  }
+  const skillPrefix = DIALECT_SKILL_PREFIX[dialect];
+  const relPaths = new Set<string>();
+  const effectiveTracks: ReadonlyArray<Track> = tracks.length > 0 ? tracks : ['p2c', 'd2c'];
+  for (const track of effectiveTracks) {
+    const folder =
+      track === 'p2c'
+        ? `aether_${skillPrefix}_genui`
+        : `aether_${skillPrefix}_design_to_code`;
+    relPaths.add(path.join('skills', folder, 'SKILL.md'));
+  }
+  const sources = [...relPaths]
+    .sort()
+    .map((rel) => readRequiredPublicDoc(repoRoot, rel).source);
+  return {arm, sources};
 }
 
 const DIALECT_SKILL_PREFIX: Record<Dialect, string> = {
@@ -134,6 +192,24 @@ function buildAetherSystemPrompt(
 ): string {
   if (arm === 'vanilla' || arm === 'smoke') {
     return VANILLA_SYSTEM_PROMPTS[dialect];
+  }
+  if (arm === 'llms-txt') {
+    const doc = readRequiredPublicDoc(repoRoot, 'llms.txt').content;
+    return [
+      VANILLA_SYSTEM_PROMPTS[dialect],
+      '',
+      'Follow the public Aether documentation (`llms.txt`) below:',
+      doc,
+    ].join('\n');
+  }
+  if (arm === 'readme') {
+    const doc = readRequiredPublicDoc(repoRoot, 'README.md').content;
+    return [
+      VANILLA_SYSTEM_PROMPTS[dialect],
+      '',
+      'Follow the public Aether documentation (`README.md`) below:',
+      doc,
+    ].join('\n');
   }
   const skillPrefix = DIALECT_SKILL_PREFIX[dialect];
   const skillFolder =
@@ -430,28 +506,9 @@ export function buildRepairPrompt(
         ].join('\n')
       : '';
 
-  const hasOverflowOrClip = outcome.auditFindings.some(
-    (f) =>
-      f.includes('[AE6102]') ||
-      f.includes('[AE6103]') ||
-      f.includes('[AE6104]') ||
-      f.includes('[AE6202]') ||
-      f.includes('[AE6101]'),
-  );
-  const hasIdenticalStep = outcome.scriptErrors.some((e) =>
-    e.includes('identical to initial.png'),
-  );
-  const repairHints: string[] = [];
-  if (hasOverflowOrClip) {
-    repairHints.push(
-      '- **Layout & Clipping Hints**: For `[AE6102]`/`[AE6103]`/`[AE6104]` overflow, clipping, or overlap, reduce container padding/gaps/font-sizes, make long vertical lists scrollable (`overflowY: "auto"` / `verticalScroll` / `ScrollView` / `SingleChildScrollView` / `ListView`), avoid combining horizontal `.offset(x = ...)` with `.fillMaxWidth()` / `.frame(maxWidth: .infinity)`, and ensure flexible children in rows/columns can shrink (`flex: 1, minWidth: 0` / `Modifier.weight(1f)` / `.frame(maxWidth: .infinity)` / `Expanded`). For `[AE6202]` overlapping interactive targets, separate sibling buttons or place them in a non-overlapping row/column.',
-    );
-  }
-  if (hasIdenticalStep) {
-    repairHints.push(
-      '- **Interactivity Hints**: `step_1.png is identical to initial.png` means the interactive tap/drag did not visibly change the rendered UI. Ensure the interactive controls at the target coordinates or matching the target labels are wired to reactive state (`useState` / `remember { mutableStateOf(...) }` / `@State` / `setState`) and that the state change visibly updates the rendered text, selection highlight, or list items.',
-    );
-  }
+  // Rely on the compiler/audit diagnostics' own `suggested_fix` strings rather
+  // than hardcoded eval-only repair hints, so repair runs measure what real
+  // users and agents see.
   const imagesSection =
     attachedImages.length > 0
       ? [
@@ -459,10 +516,6 @@ export function buildRepairPrompt(
           ...attachedImages.map((img, i) => `${i + 1}. ${img.label}`),
           'Compare your render with the target (or, without a mock, with the task) and fix what differs or overflows.',
         ].join('\n')
-      : '';
-  const repairHintsSection =
-    repairHints.length > 0
-      ? `\n### Targeted Repair Guidance\n${repairHints.join('\n')}`
       : '';
 
   return [
@@ -481,7 +534,6 @@ export function buildRepairPrompt(
       ? `\n### Pixel Similarity Feedback\n${similarityFeedback}`
       : '',
     goldenFindingsText ? `\n${goldenFindingsText}` : '',
-    repairHintsSection,
     imagesSection ? `\n${imagesSection}` : '',
     '',
     '### Previous Code',

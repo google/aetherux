@@ -29,6 +29,8 @@ import {
   formatAuditLocation,
   goldenGatePasses,
   LAYOUT_VIOLATION_CODES,
+  parseBinaryMode,
+  prepareToolchain,
   runNativeCheck,
   stagePasses,
 } from '../src/compiler_runner.ts';
@@ -38,6 +40,7 @@ import {
   buildRepairPrompt,
   buildSystemPrompt,
   buildTaskUserPrompt,
+  collectPromptContext,
   repairImages,
 } from '../src/prompts.ts';
 import {buildEvalSummary, summarizeNativeChecks} from '../src/reporting.ts';
@@ -856,6 +859,74 @@ describe('Aether OSS Evals Suite', () => {
         result(),
       ]),
       {nativeChecked: 2, nativePassed: 1, nativePassRatePct: 50},
+    );
+  });
+
+  it('loads public doc arms, fails fast on missing skills, omits hardcoded repair hints, and validates --binary', () => {
+    const emptyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-missing-skill-'));
+    try {
+      assert.throws(
+        () => buildSystemPrompt(emptyRoot, 'jsx', 'guided', 'p2c'),
+        /Missing public documentation file/,
+      );
+      assert.throws(
+        () => buildSystemPrompt(emptyRoot, 'jsx', 'llms-txt', 'p2c'),
+        /llms\.txt/,
+      );
+    } finally {
+      fs.rmSync(emptyRoot, {recursive: true, force: true});
+    }
+
+    const llmsSys = buildSystemPrompt(REPO_ROOT, 'jsx', 'llms-txt', 'p2c');
+    const readmeSys = buildSystemPrompt(REPO_ROOT, 'jsx', 'readme', 'p2c');
+    assert.ok(llmsSys.includes('llms.txt'));
+    assert.ok(readmeSys.includes('README.md'));
+
+    const guidedCtx = collectPromptContext(REPO_ROOT, 'jsx', 'guided', ['p2c', 'd2c']);
+    assert.equal(guidedCtx.sources.length, 2);
+    for (const s of guidedCtx.sources) {
+      assert.match(s.sha256, /^[0-9a-f]{64}$/);
+      assert.ok(s.bytes > 0);
+    }
+    assert.equal(collectPromptContext(REPO_ROOT, 'jsx', 'vanilla', ['p2c']).sources.length, 0);
+    assert.equal(collectPromptContext(REPO_ROOT, 'jsx', 'llms-txt', ['p2c']).sources[0].path, 'llms.txt');
+
+    const task = loadTasks(REPO_ROOT, 'p2c', 'vanilla')[0]!;
+    const repair = buildRepairPrompt(task, 'jsx', 'export default function Component() { return <div/>; }', {
+      compiled: true,
+      mounted: true,
+      stepsPassed: 0,
+      stepsTotal: 1,
+      functionalPass: false,
+      auditClean: false,
+      auditViolations: 2,
+      initialSimilarityPct: null,
+      interactiveSimilarityPct: null,
+      holdoutSimilarityPct: null,
+      minSimilarityPct: null,
+      minAlignedSimilarityPct: null,
+      goldenPass: false,
+      overallPass: false,
+      sourceLoc: 1,
+      pbBytes: 100,
+      compilerDiagnostics: [],
+      scriptErrors: ['Interactive step_1.png is identical to initial.png'],
+      auditFindings: ['[AE6102] Overflow: Fix: let the row wrap.', '[AE6202] Overlap: Fix: add spacing.'],
+    });
+    assert.ok(repair.includes('[AE6102]'));
+    assert.ok(repair.includes('Fix: let the row wrap.'));
+    assert.ok(!repair.includes('### Targeted Repair Guidance'));
+    assert.ok(!repair.includes('Layout & Clipping Hints'));
+    assert.ok(!repair.includes('Interactivity Hints'));
+
+    const parsed = parseCliArgs(['--binary=published', '--pkg-version=0.2.0'], REPO_ROOT);
+    assert.equal(parsed.binary, 'published');
+    assert.equal(parsed.pkgVersion, '0.2.0');
+    assert.equal(parseBinaryMode('local'), 'local');
+    assert.throws(() => parseBinaryMode('remote'), /--binary must be/);
+    assert.throws(
+      () => prepareToolchain({binary: 'published', pkgVersion: '../evil', repoRoot: REPO_ROOT}),
+      /Invalid --pkg-version/,
     );
   });
 });

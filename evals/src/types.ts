@@ -16,7 +16,26 @@
 export type Dialect = 'kt' | 'swift' | 'jsx' | 'dart';
 export type Track = 'p2c' | 'd2c';
 /** Prompting and inspection arm for an evaluation run. */
-export type Arm = 'vanilla' | 'skill' | 'guided' | 'smoke';
+export type Arm = 'vanilla' | 'skill' | 'guided' | 'llms-txt' | 'readme' | 'smoke';
+export type BinaryMode = 'local' | 'published';
+
+export interface BinaryMetadata {
+  mode: BinaryMode;
+  renderBin: string;
+  packageVersion: string | null;
+  requestedVersion?: string;
+}
+
+export interface PromptDocSource {
+  path: string;
+  sha256: string;
+  bytes: number;
+}
+
+export interface PromptContextMetadata {
+  arm: Arm;
+  sources: PromptDocSource[];
+}
 /** Compiler diagnostic strictness profile. */
 export type CompilerProfileName = 'parity' | 'strict' | 'permissive';
 export type ProviderName = 'gemini' | 'openai' | 'anthropic' | 'ollama' | 'cmd';
@@ -288,6 +307,8 @@ export interface EvalSummary {
   model: string;
   thinkingLevel: ThinkingLevel;
   timestamp: string;
+  binary?: BinaryMetadata;
+  promptContext?: PromptContextMetadata;
   totalTasks: number;
   p2cTasks: number;
   d2cTasks: number;
@@ -343,6 +364,8 @@ export interface CliOptions {
   dialect: Dialect | 'all';
   track: Track | 'all';
   arm: Arm | 'all';
+  binary?: BinaryMode;
+  pkgVersion?: string;
   compilerProfile: CompilerProfileName;
   thinking: ThinkingLevel;
   fit: boolean;

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {execFile} from 'node:child_process';
+import {execFile, execFileSync} from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -30,6 +30,8 @@ import {getSmokeCode, resolveTutorialCanonicalStem} from './smoke_seed.ts';
 import type {
   Arm,
   AuditDiagnosticItem,
+  BinaryMetadata,
+  BinaryMode,
   CliOptions,
   CompilerProfileName,
   Dialect,
@@ -44,6 +46,155 @@ import type {
 import {decodeRgbaPng, evaluateVisualQuality} from './visual_judge.ts';
 
 const execFileAsync = promisify(execFile);
+
+export interface PreparedToolchain {
+  metadata: BinaryMetadata;
+  cleanup: () => void;
+}
+
+export function parseBinaryMode(value: string): BinaryMode {
+  if (value !== 'local' && value !== 'published') {
+    throw new Error(`--binary must be "local" or "published" (got "${value}")`);
+  }
+  return value;
+}
+
+/**
+ * Prepares the Aether CLI toolchain for an eval run. In `published` mode,
+ * installs `@aetherux/mcp@<version>` into an isolated scratch directory with
+ * clean `HOME`/`NPM_CONFIG_CACHE` and stripped GitHub/local override env vars,
+ * pointing `AETHER_*_BIN` and bundled font/harness dirs at the installed package.
+ */
+export function prepareToolchain(options: {
+  binary: BinaryMode;
+  pkgVersion?: string;
+  repoRoot: string;
+}): PreparedToolchain {
+  if (options.binary === 'local') {
+    return {
+      metadata: {
+        mode: 'local',
+        renderBin: findToolBinary(options.repoRoot, 'aether_render'),
+        packageVersion: null,
+      },
+      cleanup: () => {},
+    };
+  }
+
+  const requestedVersion = (options.pkgVersion ?? 'latest').trim();
+  if (!/^[a-zA-Z0-9._-]+$/.test(requestedVersion)) {
+    throw new Error(`Invalid --pkg-version "${requestedVersion}".`);
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-eval-published-'));
+  const overrideKeys = [
+    'AETHER_RENDER_BIN',
+    'AETHER_FIT_BIN',
+    'AETHER_FIX_BIN',
+    'AETHER_OUT_ROOT',
+    'AETHER_FONTS_DIR',
+    'AETHER_HARNESS_DIR',
+    'AETHER_VERSION_JSON',
+  ] as const;
+  const savedEnv = new Map<string, string | undefined>();
+  for (const k of overrideKeys) {
+    savedEnv.set(k, process.env[k]);
+  }
+  const cleanup = () => {
+    for (const [k, v] of savedEnv.entries()) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    fs.rmSync(tmpDir, {recursive: true, force: true});
+  };
+
+  try {
+    const tmpHome = path.join(tmpDir, 'home');
+    const tmpCache = path.join(tmpDir, 'npm-cache');
+    const binDir = path.join(tmpDir, 'bin');
+    fs.mkdirSync(tmpHome, {recursive: true});
+    fs.mkdirSync(tmpCache, {recursive: true});
+    fs.mkdirSync(binDir, {recursive: true});
+
+    const installEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      HOME: tmpHome,
+      USERPROFILE: tmpHome,
+      XDG_CACHE_HOME: path.join(tmpHome, '.cache'),
+      NPM_CONFIG_CACHE: tmpCache,
+    };
+    delete installEnv.GITHUB_TOKEN;
+    delete installEnv.GH_TOKEN;
+    for (const k of overrideKeys) {
+      delete installEnv[k];
+    }
+
+    const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    console.log(
+      `[evals] Installing published @aetherux/mcp@${requestedVersion} into isolated dir (${tmpDir})...`,
+    );
+    execFileSync(
+      npmCmd,
+      ['install', '--no-audit', '--no-fund', '--no-save', `@aetherux/mcp@${requestedVersion}`],
+      {cwd: tmpDir, env: installEnv, stdio: ['ignore', 'pipe', 'pipe']},
+    );
+
+    const mcpPkgDir = path.join(tmpDir, 'node_modules', '@aetherux', 'mcp');
+    const platKey = `${process.platform}-${process.arch}`;
+    const renderBin = path.join(
+      tmpDir,
+      'node_modules',
+      '@aetherux',
+      `mcp-${platKey}`,
+      'bin',
+      'aether_render',
+    );
+    if (!fs.existsSync(renderBin)) {
+      throw new Error(
+        `Published @aetherux/mcp did not install platform binary at ${renderBin}.`,
+      );
+    }
+
+    let installedVersion: string | null = null;
+    try {
+      const pkg = JSON.parse(
+        fs.readFileSync(path.join(mcpPkgDir, 'package.json'), 'utf8'),
+      ) as {version?: unknown};
+      if (typeof pkg.version === 'string') installedVersion = pkg.version;
+    } catch {
+      installedVersion = null;
+    }
+
+    const writeWrapper = (name: string, subcommand: string): string => {
+      const p = path.join(binDir, name);
+      const escaped = renderBin.replace(/'/g, "'\\''");
+      fs.writeFileSync(p, `#!/bin/sh\nexec '${escaped}' ${subcommand} "$@"\n`, {mode: 0o755});
+      return p;
+    };
+    const fitBin = writeWrapper('aether_fit_cli', 'fit');
+    const fixBin = writeWrapper('aether_fix_cli', 'fix');
+
+    process.env.AETHER_RENDER_BIN = renderBin;
+    process.env.AETHER_FIT_BIN = fitBin;
+    process.env.AETHER_FIX_BIN = fixBin;
+    process.env.AETHER_FONTS_DIR = path.join(mcpPkgDir, 'lib', 'fonts');
+    process.env.AETHER_HARNESS_DIR = path.join(mcpPkgDir, 'lib', 'harnesses');
+    process.env.AETHER_VERSION_JSON = path.join(mcpPkgDir, 'version.json');
+
+    return {
+      metadata: {
+        mode: 'published',
+        renderBin,
+        packageVersion: installedVersion,
+        requestedVersion,
+      },
+      cleanup,
+    };
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
+}
 
 export function findToolBinary(repoRoot: string, toolName: string): string {
   const envKey =
@@ -434,7 +585,7 @@ export async function runAetherRenderOnFile(
       interactiveChangedOk = framesDiffer(initCap, stepCap);
       if (!interactiveChangedOk) {
         rawScriptErrors.push(
-          'Interactive step_1.png is identical to initial.png (state transition did not update UI).',
+          'Interactive step_1.png is identical to initial.png (the targeted control did not update reactive state and visibly change the rendered UI).',
         );
       }
     }

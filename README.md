@@ -104,7 +104,7 @@ go straight to your platform guide:
 ## Benchmarks
 
 Aether's [benchmarks](apps/aetherux/src/docs/why.md#benchmarks) measure warm
-MCP latency on a 43-node interactive screen, code generation across 50 tasks
+MCP latency on a 43-node interactive screen, code generation across 55 tasks
 (`gemini-3.8-flash`), and compressed release binary deltas:
 
 *   **Agent loop speed**: `5 to 38 ms` compile · `43 to 73 ms` PNG render ·

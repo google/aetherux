@@ -16,7 +16,12 @@ import {execFileSync} from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import {evaluateSingleTask, findToolBinary} from './compiler_runner.ts';
+import {
+  evaluateSingleTask,
+  findToolBinary,
+  parseBinaryMode,
+  prepareToolchain,
+} from './compiler_runner.ts';
 import {
   classifyFlip,
   finalPassByTask,
@@ -24,7 +29,7 @@ import {
   loadBaselineSummary,
   writeFlipReport,
 } from './flips.ts';
-import {DIALECT_LABEL} from './prompts.ts';
+import {collectPromptContext, DIALECT_LABEL} from './prompts.ts';
 import {
   buildEvalSummary,
   writeComparisonMatrix,
@@ -125,6 +130,12 @@ export function parseCliArgs(argv: string[], repoRoot: string): CliOptions {
         break;
       case '--arm':
         options.arm = nextVal() as Arm | 'all';
+        break;
+      case '--binary':
+        options.binary = parseBinaryMode(nextVal().trim().toLowerCase());
+        break;
+      case '--pkg-version':
+        options.pkgVersion = nextVal().trim();
         break;
       case '--compiler-profile':
       case '--profile': {
@@ -397,8 +408,14 @@ export async function runEvalSuite(
   const arms: Arm[] =
     options.arm === 'all' ? ['vanilla', 'guided'] : [options.arm];
 
+  const toolchain = prepareToolchain({
+    binary: options.binary ?? 'local',
+    pkgVersion: options.pkgVersion,
+    repoRoot,
+  });
   const summaries: EvalSummary[] = [];
 
+  try {
   for (const dialect of dialects) {
     for (const arm of arms) {
       let suiteOpts: LoadTasksSuiteOptions | undefined;
@@ -457,7 +474,16 @@ export async function runEvalSuite(
         },
       );
 
-      const summary = buildEvalSummary(dialect, arm, results, options);
+      const promptContext = collectPromptContext(
+        repoRoot,
+        dialect,
+        arm,
+        [...new Set(tasks.map((t) => t.track))],
+      );
+      const summary = buildEvalSummary(dialect, arm, results, options, {
+        binary: toolchain.metadata,
+        promptContext,
+      });
       const {mdPath} = writeSingleArmReport(summary, options.outDir);
       console.log(
         `📊 Summary [${dialect}/${arm}]: 0-Shot=${summary.stages.zeroShot.overallPassRatePct.toFixed(
@@ -527,4 +553,7 @@ export async function runEvalSuite(
   const matrixPath = writeComparisonMatrix(summaries, options.outDir);
   console.log(`\n✨ Cross-dialect comparison matrix written to ${matrixPath}`);
   return summaries;
+  } finally {
+    toolchain.cleanup();
+  }
 }

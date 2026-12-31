@@ -18,9 +18,11 @@ import {DIALECT_LABEL} from './prompts.ts';
 import type {
   AggregateStageSummary,
   Arm,
+  BinaryMetadata,
   CliOptions,
   Dialect,
   EvalSummary,
+  PromptContextMetadata,
   StageOutcome,
   TaskEvalResult,
 } from './types.ts';
@@ -100,11 +102,17 @@ export function summarizeNativeChecks(
   };
 }
 
+export interface SummaryMetadata {
+  binary?: BinaryMetadata;
+  promptContext?: PromptContextMetadata;
+}
+
 export function buildEvalSummary(
   dialect: Dialect,
   arm: Arm,
   results: TaskEvalResult[],
   options: CliOptions,
+  metadata: SummaryMetadata = {},
 ): EvalSummary {
   const zeroShotOutcomes = results.map((r) => r.stages.zeroShot);
   // Results cached before the `+ Fix` stage existed carry no `plusFix`.
@@ -131,6 +139,8 @@ export function buildEvalSummary(
     model: arm === 'smoke' ? 'offline-smoke-fixture' : options.model,
     thinkingLevel: options.thinking,
     timestamp: new Date().toISOString(),
+    ...(metadata.binary ? {binary: metadata.binary} : {}),
+    ...(metadata.promptContext ? {promptContext: metadata.promptContext} : {}),
     totalTasks: results.length,
     p2cTasks: results.filter((r) => r.track === 'p2c').length,
     d2cTasks: results.filter((r) => r.track === 'd2c').length,
@@ -211,6 +221,24 @@ export function writeSingleArmReport(
     `- **Dialect**: **${DIALECT_LABEL[summary.dialect]}** (\`${summary.dialect}\`)`,
     `- **Tasks**: ${summary.totalTasks} (${summary.p2cTasks} Prompt-to-Code, ${summary.d2cTasks} Design-to-Code)`,
     `- **Timestamp**: ${summary.timestamp}`,
+    ...(summary.binary
+      ? [
+          `- **CLI Binary**: \`${summary.binary.mode}\` (${
+            summary.binary.packageVersion ? `v${summary.binary.packageVersion}, ` : ''
+          }\`${summary.binary.renderBin}\`)`,
+        ]
+      : []),
+    ...(summary.promptContext
+      ? [
+          `- **Prompt Context**: \`${summary.promptContext.arm}\`${
+            summary.promptContext.sources.length > 0
+              ? ` (${summary.promptContext.sources
+                  .map((s) => `\`${s.path}\`@${s.sha256.slice(0, 12)}`)
+                  .join(', ')})`
+              : ' (no Aether docs)'
+          }`,
+        ]
+      : []),
     '',
     '## Stage Progression Summary (`0-Shot` -> `+ Fix` -> `+ Fit` -> `+ Repair & Fit`)',
     '',
