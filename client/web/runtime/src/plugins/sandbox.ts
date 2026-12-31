@@ -186,7 +186,10 @@ function sandboxPolicy(runnerUrl: string): string {
   for (const base of [runnerUrl, document.baseURI]) {
     try {
       const url = new URL(base);
-      origins.add(url.origin === 'null' ? url.protocol : url.origin);
+      // A policy can't name an IPv6 address (a dev server on `[::1]`), but
+      // `'self'` matches the page's.
+      if (url.hostname.startsWith('[')) origins.add("'self'");
+      else origins.add(url.origin === 'null' ? url.protocol : url.origin);
     } catch {}
   }
   return [

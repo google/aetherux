@@ -1503,6 +1503,12 @@ describeDom('sandbox limits', () => {
     );
   });
 
+  it('names the page as self when it was opened by IPv6 address', () => {
+    page = bootGoldenPage('aetherux/debug', {url: 'http://[::1]:8080/debug'});
+    const {srcdoc} = page.document.querySelector('iframe[sandbox]');
+    expect(srcdoc).toContain("script-src 'self' 'unsafe-eval'");
+  });
+
   it('bounds the fetches of a guest and refuses a malformed id', async () => {
     page = bootGoldenPage('aetherux/debug');
     const {Aether, window} = page;
