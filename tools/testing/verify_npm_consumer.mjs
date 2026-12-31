@@ -92,6 +92,7 @@ function verifyPackageFiles(tmpDir, pkgName) {
   const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
   const targets = [];
   if (pkg.exports) collectTargets(pkg.exports, targets);
+  if (pkg.imports) collectTargets(pkg.imports, targets);
   if (pkg.bin) collectTargets(pkg.bin, targets);
   if (typeof pkg.main === 'string') targets.push(pkg.main);
   if (typeof pkg.types === 'string') targets.push(pkg.types);
@@ -301,9 +302,6 @@ async function main() {
         '--bundle',
         '--format=esm',
         '--platform=browser',
-        // mermaid-live/src/wasm.js guards `await import('node:fs/promises')`
-        // behind `url.protocol === 'file:'` for Node headless loading.
-        '--external:node:fs/promises',
         '--outfile=bundle.mjs',
       ],
       {cwd: tmpDir, env, stdio: 'inherit'},

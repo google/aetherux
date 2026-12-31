@@ -33,7 +33,7 @@ test('mermaid_live.wasm stays within its gzip budget', async () => {
 
 test('the element and API stay small', async () => {
   let total = 0;
-  for (const f of ['element.js', 'wasm.js', 'index.js']) {
+  for (const f of ['element.js', 'wasm.js', 'index.js', 'read_file_browser.js']) {
     total += gzipSync(await readFile(new URL(`../src/${f}`, import.meta.url)))
                  .length;
   }

@@ -66,8 +66,11 @@ async function instantiate(source) {
   const url =
       source instanceof URL ? source : new URL(String(source), import.meta.url);
   if (url.protocol === 'file:') {
-    // Node: read the file (fetch() has no file: support there).
-    const {readFile} = await import('node:fs/promises');
+    // Node: read the file (fetch() has no file: support there). Resolved via
+    // package.json `imports` so browser bundlers swap in a stub with no
+    // `node:fs/promises` reference, while unbundled browsers over HTTP(S) never
+    // evaluate this branch.
+    const {readFile} = await import('#read-file');
     return (await WebAssembly.instantiate(await readFile(url), {})).instance;
   }
   const response = fetch(url);

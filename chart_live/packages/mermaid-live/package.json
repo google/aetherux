@@ -27,6 +27,12 @@
     "./mermaid_live.wasm": "./src/mermaid_live.wasm",
     "./package.json": "./package.json"
   },
+  "imports": {
+    "#read-file": {
+      "browser": "./src/read_file_browser.js",
+      "default": "./src/read_file_node.js"
+    }
+  },
   "files": [
     "src/*.js",
     "src/mermaid_live.wasm",
