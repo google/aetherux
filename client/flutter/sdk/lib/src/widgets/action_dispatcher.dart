@@ -143,7 +143,9 @@ abstract final class SecureStorageHost {
   /// Stores [value] as the secret [key] unless one exists, for a host moving a
   /// secret out of storage of its own. Completes with true when it was stored
   /// and false when the key was already set (its value and hosts are kept), so
-  /// in both cases the caller can delete the old copy.
+  /// in both cases the caller can delete the old copy. Throws a
+  /// [FormatException] when the key holds an entry that cannot be read: keep
+  /// the old copy then, and delete the entry to migrate over it.
   static Future<bool> migrateIfAbsent(
     SecureStorageAdapter adapter, {
     required String key,
@@ -154,7 +156,13 @@ abstract final class SecureStorageHost {
     final entry = _checkedEntry(key, value, allowedHosts);
     final ns = _slotNamespace(namespace);
     return _serialized(adapter, () async {
-      if (await adapter.read(ns, key) != null) {
+      final stored = await adapter.read(ns, key);
+      if (stored != null) {
+        // An entry that cannot be read must not cost the caller the only good
+        // copy.
+        if (ActionDispatcher._decodeSecureStorageEntry(stored) == null) {
+          throw const FormatException('Corrupt secure storage entry');
+        }
         return false;
       }
       await adapter.write(ns, key, entry);

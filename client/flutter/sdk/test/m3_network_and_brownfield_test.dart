@@ -2079,6 +2079,9 @@ void main() {
       for (var n = 0; n < 8; n++) migrate('v$n', key: 'race'),
     ]);
     await expectLater(failed, throwsFormatException);
+    // An entry that cannot be read is an error, never "already stored".
+    await expectLater(migrate('v', key: 'corrupt'), throwsFormatException);
+    expect(await adapter.read('h:', 'corrupt'), '{}');
     expect(wins.where((won) => won), hasLength(1));
   });
 

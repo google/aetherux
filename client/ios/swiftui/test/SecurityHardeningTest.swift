@@ -848,19 +848,21 @@ class SecurityHardeningTests: XCTestCase {
   }
 
   func testSecureStorageHostHelpersMigrateAndRebind() throws {
-    /// Widens the window between the check and the write of a migration.
-    final class SlowHasBackend: SecureStorageBackend, @unchecked Sendable {
+    /// Widens the window between the check and the write of a migration, and can hold an entry that
+    /// cannot be read.
+    final class SlowBackend: SecureStorageBackend, @unchecked Sendable {
       let memory = InMemorySecureStorageBackend()
       func set(namespace: String, key: String, entry: SecureStorageEntry) throws {
         try memory.set(namespace: namespace, key: key, entry: entry)
       }
       func get(namespace: String, key: String) throws -> SecureStorageEntry? {
-        try memory.get(namespace: namespace, key: key)
+        if key == "corrupt" { throw SecureStorageError.invalidEntry }
+        let entry = try memory.get(namespace: namespace, key: key)
+        Thread.sleep(forTimeInterval: 0.002)
+        return entry
       }
       func has(namespace: String, key: String) throws -> Bool {
-        let present = try memory.has(namespace: namespace, key: key)
-        Thread.sleep(forTimeInterval: 0.002)
-        return present
+        try memory.has(namespace: namespace, key: key)
       }
       func remove(namespace: String, key: String) throws {
         try memory.remove(namespace: namespace, key: key)
@@ -868,7 +870,7 @@ class SecurityHardeningTests: XCTestCase {
     }
     let registry = SecureStorageRegistry.shared
     let prevBackend = registry.backend
-    let backend = SlowHasBackend()
+    let backend = SlowBackend()
     registry.backend = backend
     defer { registry.backend = prevBackend }
     let ns = SecureStorageRegistry.namespace(sessionOrigin: nil)
@@ -916,6 +918,11 @@ class SecurityHardeningTests: XCTestCase {
       wins.unlock()
     }
     XCTAssertEqual(stored, 1)
+
+    // An entry that cannot be read is an error, never "already stored".
+    XCTAssertThrowsError(
+      try registry.migrateIfAbsent(key: "corrupt", value: "v", allowedHosts: ["b.example.com"]))
+    XCTAssertFalse(try backend.has(namespace: ns, key: "corrupt"))
   }
 
   func testSecureStorageAndSecretHeadersHardeningMatrix() throws {

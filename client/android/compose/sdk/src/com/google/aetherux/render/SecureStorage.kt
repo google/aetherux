@@ -259,6 +259,8 @@ object SecureStorageRegistry {
    * Keystore and disk: call it off the main thread.
    *
    * @throws IllegalArgumentException if an argument breaks the rules of `Aether.secureStorage.set`.
+   * @throws Exception if the key holds an entry that cannot be read. Keep the old copy then; remove
+   *   the entry to migrate over it.
    */
   fun migrateIfAbsent(
     context: Context,
@@ -269,7 +271,9 @@ object SecureStorageRegistry {
     val entry = checkedEntry(key, value, allowedHosts)
     val ns = namespace(context, null)
     return serialized(context) { storage ->
-      if (storage.has(ns, key)) {
+      // Read, not `has`: an entry that cannot be decrypted (a restored backup without its Keystore
+      // key) must not cost the caller the only good copy.
+      if (storage.get(ns, key) != null) {
         false
       } else {
         storage.set(ns, key, entry)

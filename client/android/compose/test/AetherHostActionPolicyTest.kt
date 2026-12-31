@@ -3001,8 +3001,8 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
 
       // The check and the write are one step: of many racing migrations one wins.
       val racing = object : com.google.aetherux.render.SecureStorageBackend by memory {
-        override fun has(namespace: String, key: String): Boolean =
-          memory.has(namespace, key).also { Thread.sleep(2) }
+        override fun get(namespace: String, key: String) =
+          memory.get(namespace, key).also { Thread.sleep(2) }
       }
       registry.backend = racing
       val wins = java.util.concurrent.atomic.AtomicInteger()
@@ -3014,6 +3014,16 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
         }
         .forEach { it.join() }
       assertThat(wins.get()).isEqualTo(1)
+
+      // An entry that cannot be read is an error, never "already stored".
+      registry.backend = object : com.google.aetherux.render.SecureStorageBackend by memory {
+        override fun get(namespace: String, key: String): com.google.aetherux.render.SecureStorageEntry? =
+          throw java.io.IOException("Corrupt secure storage entry")
+      }
+      org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+        registry.migrateIfAbsent(context, "api", "new", listOf("b.example.com"))
+      }
+      assertThat(memory.get(ns, "api")).isEqualTo(before)
     } finally {
       registry.backend = prevBackend
     }

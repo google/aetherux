@@ -278,13 +278,15 @@ public final class SecureStorageRegistry: @unchecked Sendable {
   /// Writes to the namespace of the host's own routes, never a `dev_host` session's. Runs on the
   /// queue `Aether.secureStorage` uses and blocks until it is done: call it off the main thread,
   /// and not from a `SecureStorageBackend`. Throws `SecureStorageError.invalidArgument` if an
-  /// argument breaks the rules of `Aether.secureStorage.set`.
+  /// argument breaks the rules of `Aether.secureStorage.set`, and the backend's error if the key
+  /// holds an entry that cannot be read. Keep the old copy then; remove the entry to migrate over it.
   public func migrateIfAbsent(key: String, value: String, allowedHosts: [String]) throws -> Bool {
     let entry = try Self.checkedEntry(key: key, value: value, allowedHosts: allowedHosts)
     let ns = Self.namespace(sessionOrigin: nil)
     return try Self.queue.sync {
       let storage = backend
-      if try storage.has(namespace: ns, key: key) { return false }
+      // Read, not `has`: an entry that cannot be decoded must not cost the caller the only good copy.
+      if try storage.get(namespace: ns, key: key) != nil { return false }
       try storage.set(namespace: ns, key: key, entry: entry)
       return true
     }
