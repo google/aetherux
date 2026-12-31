@@ -42,10 +42,10 @@ class ThreeLiveOneBoaTest(unittest.TestCase):
     self.assertEqual(
         maven,
         [
-            "com.github.google.three-live:runtime:v2.2.0",
-            "com.github.google.three-live:arcore:v2.2.0",
-            "com.github.google.three-live:filament:v2.2.0",
-            "com.github.google.three-live:kernels:v2.2.0",
+            "com.github.google.three-live:runtime:v2.2.1",
+            "com.github.google.three-live:arcore:v2.2.1",
+            "com.github.google.three-live:filament:v2.2.1",
+            "com.github.google.three-live:kernels:v2.2.1",
         ],
     )
     for coord in maven:
