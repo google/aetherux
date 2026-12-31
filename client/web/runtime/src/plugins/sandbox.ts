@@ -177,24 +177,30 @@ function absoluteSandboxRunnerUrl(): string {
  * The policy of the sandbox frame, on top of the page's own, which the frame
  * inherits; its worker inherits both. The guest's requests go through the page
  * (`FETCH`, checked against `allowed_rpc`), so the frame itself may load only
- * scripts, from the two origins the runner and the route scripts come from.
- * That leaves `import()` able to send a GET to those origins. Evaluation is
- * left to the page's policy.
+ * the runner and the files under the route scripts' folder. That leaves
+ * `import()` able to send a GET to those paths, which CSP matches without the
+ * query. Evaluation is left to the page's policy.
  */
 function sandboxPolicy(runnerUrl: string): string {
-  const origins = new Set<string>();
-  for (const base of [runnerUrl, document.baseURI]) {
+  const sources = new Set<string>();
+  for (const path of [runnerUrl, appAssetUrl(ROUTE_SCRIPTS_URL_PREFIX)]) {
     try {
-      const url = new URL(base);
+      const url = new URL(path, document.baseURI);
       // A policy can't name an IPv6 address (a dev server on `[::1]`), but
       // `'self'` matches the page's.
-      if (url.hostname.startsWith('[')) origins.add("'self'");
-      else origins.add(url.origin === 'null' ? url.protocol : url.origin);
+      if (url.hostname.startsWith('[')) sources.add("'self'");
+      else if (url.origin === 'null') sources.add(url.protocol);
+      else {
+        // `;` and `,` would end the source list.
+        sources.add(
+          url.origin + url.pathname.replace(/[;,]/g, encodeURIComponent),
+        );
+      }
     } catch {}
   }
   return [
     "default-src 'none'",
-    `script-src ${[...origins].join(' ')} 'unsafe-eval'`,
+    `script-src ${[...sources].join(' ')} 'unsafe-eval'`,
     'worker-src blob:',
     'img-src data: blob:',
     "base-uri 'none'",

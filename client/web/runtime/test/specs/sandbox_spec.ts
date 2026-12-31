@@ -1491,7 +1491,12 @@ describeDom('sandbox limits', () => {
         .map((d: string) => [d.split(' ')[0], d.split(' ').slice(1).join(' ')]),
     );
     expect(policy['default-src']).toBe("'none'");
-    expect(policy['script-src']).toBe("https://aether.example 'unsafe-eval'");
+    const [runner, routes, evaluation] = policy['script-src'].split(' ');
+    expect(runner).toMatch(
+      /^https:\/\/aether\.example\/_aether\/scripts\/sandbox_runner[^/]*\.js$/,
+    );
+    expect(routes).toBe('https://aether.example/_aether/scripts/routes/');
+    expect(evaluation).toBe("'unsafe-eval'");
     expect(policy['worker-src']).toBe('blob:');
     // Everything else that can reach a server falls back to `default-src`.
     for (const name of ['connect-src', 'frame-src', 'media-src', 'font-src']) {
