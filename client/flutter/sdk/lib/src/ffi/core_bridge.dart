@@ -350,6 +350,28 @@ external void c_aether_state_store_set_route_trusted(int storePtr, int trusted);
 external int c_aether_state_store_is_route_trusted(int storePtr);
 
 @ffi.Native<
+  ffi.Uint8 Function(
+    ffi.Int64,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+  )
+>(symbol: 'c_aether_state_store_emit_host_event')
+external int c_aether_state_store_emit_host_event(
+  int storePtr,
+  ffi.Pointer<ffi.Uint8> typePtr,
+  int typeLen,
+  ffi.Pointer<ffi.Uint8> payloadPtr,
+  int payloadLen,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Int64)>(
+  symbol: 'c_aether_state_store_refuse_host_events',
+)
+external void c_aether_state_store_refuse_host_events(int storePtr);
+
+@ffi.Native<
   ffi.IntPtr Function(
     ffi.Int64,
     ffi.Pointer<ffi.Uint8>,

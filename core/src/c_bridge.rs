@@ -1238,6 +1238,38 @@ pub unsafe extern "C" fn c_aether_state_store_set_route_trusted(store_ptr: i64, 
     });
 }
 
+/// Holds a host event for the screen's script (`StateStore::emit_host_event`).
+/// Returns `1` when it was accepted.
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_state_store_emit_host_event(
+    store_ptr: i64,
+    type_ptr: *const u8,
+    type_len: usize,
+    payload_ptr: *const u8,
+    payload_len: usize,
+) -> u8 {
+    catch_ffi(0, || {
+        let Some(store) = clone_arc::<StateStore>(store_ptr) else {
+            return 0;
+        };
+        u8::from(store.emit_host_event(
+            str_from_raw(type_ptr, type_len).to_owned(),
+            str_from_raw(payload_ptr, payload_len).to_owned(),
+        ))
+    })
+}
+
+/// Refuses host events on a store that belongs to another origin's session
+/// (`StateStore::refuse_host_events`).
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_state_store_refuse_host_events(store_ptr: i64) {
+    catch_ffi((), || {
+        if let Some(store) = clone_arc::<StateStore>(store_ptr) {
+            store.refuse_host_events();
+        }
+    });
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_state_store_is_route_trusted(store_ptr: i64) -> u8 {
     catch_ffi(0, || {

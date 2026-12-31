@@ -444,6 +444,21 @@ final class RuntimeController extends ChangeNotifier {
     actionDispatcher.secureStorageAdapter = isMcpAppGuest ? null : adapter;
   }
 
+  /// Sends an event to the screen's script, which listens with
+  /// `Aether.onHostEvent(type, handler)`: a file opened from another app, a
+  /// keyboard shortcut. [payload] is anything `jsonEncode` takes.
+  ///
+  /// An event nobody listens for yet is held, so one sent at a cold start or
+  /// just before a navigation is not lost. It goes to the first trusted route
+  /// with a listener for [type]. At most 64 events and 1 MiB are held; past
+  /// that the oldest are dropped.
+  ///
+  /// Returns false when the event was refused: [type] is empty or over 256
+  /// bytes, the payload is over 256 KiB or 16 levels, this controller is
+  /// disposed, or it shows an MCP App or another origin's app.
+  bool emitHostEvent(String type, [Object? payload]) =>
+      actionDispatcher.emitHostEvent(type, jsonEncode(payload));
+
   String? _secureStorageNamespace;
 
   /// Optional isolation namespace (e.g. `sessionOrigin`) for

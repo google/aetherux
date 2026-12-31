@@ -1689,6 +1689,80 @@ void main() {
     expect(ctrl.actionDispatcher.activeSseSubscriptionCount, 0);
   });
 
+  test('host events reach the screen script and no one else', () async {
+    ClientAction script(String payload) => ClientAction(
+      trigger: 'onTap',
+      scriptPayload: payload,
+      commands: const <ClientCommand>[],
+      debounceMs: 0,
+      throttleMs: 0,
+      rowScope: Uint8List(0),
+      once: false,
+      intersectionRatio: 0.0,
+      intersectionDirection: 0,
+      dwellMs: 0,
+      visibilityGroup: '',
+    );
+    final ctrl = RuntimeController(isTrustedRoute: true);
+    addTearDown(ctrl.dispose);
+    Future<void> awaitLog(String expected) async {
+      for (var i = 0; i < 400; i++) {
+        if (ctrl.stateStore.getString('log') == expected) return;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(ctrl.stateStore.getString('log'), expected);
+    }
+
+    // Two arrive before the script listens, as at a cold start.
+    expect(ctrl.emitHostEvent('open', <String, String>{'uri': 'a'}), isTrue);
+    expect(ctrl.emitHostEvent('open', <String, String>{'uri': 'b'}), isTrue);
+    expect(ctrl.emitHostEvent(''), isFalse);
+    expect(ctrl.emitHostEvent('open', 'x' * (256 * 1024)), isFalse);
+    await ctrl.actionDispatcher.dispatchAction(
+      script('''
+        globalThis.log = [];
+        Aether.onHostEvent('open', function(e) {
+          log.push(e.uri); Aether.write('log', log.join(','));
+        });
+      '''),
+    );
+    await awaitLog('a,b');
+    expect(ctrl.emitHostEvent('open', <String, String>{'uri': 'c'}), isTrue);
+    await awaitLog('a,b,c');
+
+    // A handler's own calls go out in the order of its events.
+    final opened = <Object?>[];
+    HostFunctionRegistry.register('test.opened', (_, args, _, _) async {
+      opened.add(args['uri']);
+      return null;
+    });
+    addTearDown(() => HostFunctionRegistry.unregister('test.opened'));
+    for (final uri in <String>['1', '2', '3']) {
+      ctrl.emitHostEvent('call', <String, String>{'uri': uri});
+    }
+    await ctrl.actionDispatcher.dispatchAction(
+      script(
+        "Aether.onHostEvent('call', function(e) { Aether.host('test.opened', e); });",
+      ),
+    );
+    for (var i = 0; i < 400 && opened.length < 3; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(opened, <String>['1', '2', '3']);
+
+    // A session of another origin gets none, held ones included.
+    ctrl.emitHostEvent('late', 'secret');
+    ctrl.secureStorageNamespace = 'https://other.example';
+    expect(ctrl.emitHostEvent('open', <String, String>{'uri': 'd'}), isFalse);
+    await ctrl.actionDispatcher.dispatchAction(
+      script(
+        "Aether.onHostEvent('late', function(e) { Aether.write('late', e); });",
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(ctrl.stateStore.getString('late'), isNull);
+  });
+
   test('Aether.router same-route location stack and replace parity', () async {
     ClientAction makeScript(String payload) => ClientAction(
       trigger: 'onTap',

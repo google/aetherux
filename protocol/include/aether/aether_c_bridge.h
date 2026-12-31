@@ -132,6 +132,12 @@ void c_aether_state_store_begin_batch(int64_t store_ptr);
 void c_aether_state_store_commit_batch(int64_t store_ptr);
 void c_aether_state_store_set_route_trusted(int64_t store_ptr, uint8_t trusted);
 uint8_t c_aether_state_store_is_route_trusted(int64_t store_ptr);
+uint8_t c_aether_state_store_emit_host_event(int64_t store_ptr,
+                                             const uint8_t* type_ptr,
+                                             size_t type_len,
+                                             const uint8_t* payload_ptr,
+                                             size_t payload_len);
+void c_aether_state_store_refuse_host_events(int64_t store_ptr);
 
 ssize_t c_aether_state_store_write_gated(int64_t store_ptr,
                                          const uint8_t* key_ptr, size_t key_len,

@@ -798,7 +798,19 @@ final class ActionDispatcher {
 
   /// Optional isolation namespace (e.g. `dev_host` `sessionOrigin`) scoping
   /// `Aether.secureStorage` keys on this dispatcher.
-  String? secureStorageNamespace;
+  String? get secureStorageNamespace => _secureStorageNamespace;
+
+  set secureStorageNamespace(String? namespace) {
+    _secureStorageNamespace = namespace;
+    if (_isOtherOriginSession && !_disposed && !stateStore.isDisposed) {
+      stateStore.refuseHostEvents();
+    }
+  }
+
+  String? _secureStorageNamespace;
+
+  bool get _isOtherOriginSession =>
+      _secureStorageNamespace?.isNotEmpty ?? false;
 
   bool _filePickerOpen = false;
 
@@ -4857,7 +4869,39 @@ final class ActionDispatcher {
           isTrusted: isTrusted,
           context: context,
         );
+      case 35: // HostEventsSubscribe
+        if (!_disposed &&
+            !stateStore.isDisposed &&
+            call.callbackId.isNotEmpty) {
+          _hostEventsCallback = call.callbackId;
+          _wakeHostEvents();
+        }
     }
+  }
+
+  /// The script callback that takes one held host event, once a screen has
+  /// listened for any.
+  String? _hostEventsCallback;
+
+  void _wakeHostEvents() {
+    final callback = _hostEventsCallback;
+    if (callback == null || _disposed || stateStore.isDisposed) return;
+    // On a later turn of the event loop: a script asks for the next event before
+    // its handler's own calls, and those go first.
+    unawaited(
+      Future<void>(
+        () => _resolvePluginResult(ClientPluginResult.ack(callback, 0)),
+      ),
+    );
+  }
+
+  /// Sends an event to the screen's script; see
+  /// `RuntimeController.emitHostEvent`.
+  bool emitHostEvent(String type, String payloadJson) {
+    if (_disposed || stateStore.isDisposed) return false;
+    if (!stateStore.holdHostEvent(type, payloadJson)) return false;
+    _wakeHostEvents();
+    return true;
   }
 
   static const int _maxHostFunctionIdBytes = 256;

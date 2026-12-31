@@ -463,6 +463,27 @@ final class StateStore {
     _drainChangedKeys();
   }
 
+  /// Holds an event for the screen's script; see
+  /// `RuntimeController.emitHostEvent`, which also wakes it.
+  bool holdHostEvent(String type, String payloadJson) {
+    _checkAlive();
+    return withUtf8Bytes(
+          type,
+          (tp, tl) => withUtf8Bytes(
+            payloadJson,
+            (pp, pl) =>
+                c_aether_state_store_emit_host_event(_storePtr, tp, tl, pp, pl),
+          ),
+        ) !=
+        0;
+  }
+
+  /// Refuses host events for good: this store shows another origin's app.
+  void refuseHostEvents() {
+    _checkAlive();
+    c_aether_state_store_refuse_host_events(_storePtr);
+  }
+
   /// Coalesces multiple mutations between [beginBatch] and [commitBatch].
   void beginBatch() {
     _checkAlive();
