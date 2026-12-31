@@ -89,6 +89,16 @@ Scroll views that write scroll-linked state keys render through the standard
 SwiftUI path instead of the flat renderer. Behavior is identical, but rendering
 cost is higher.
 
+## Persistent storage
+
+### Strings that spell JSON after a restart
+
+On Android, iOS, and Flutter, `storage.*` values are saved as plain text. A
+string that spells JSON, such as `"0"`, `"true"`, or `"[1,2]"`, stays a string
+until the app restarts, then reads back as the number, boolean, or list. The web
+saves JSON and keeps the type. Convert the value where it is read
+(`String(value)`) if the type matters.
+
 ## Compiler coverage
 
 The following table lists animation and gesture constructs that compile without

@@ -725,6 +725,13 @@ pub(crate) fn native_read_value(
     }
 }
 
+/// The state text of the string `s` with its typed value.
+#[cfg(feature = "boa_scripting")]
+fn typed_string(s: String) -> (String, Option<Arc<serde_json::Value>>) {
+    let typed = Arc::new(serde_json::Value::String(s.clone()));
+    (s, Some(typed))
+}
+
 #[cfg(feature = "boa_scripting")]
 pub(crate) fn native_write_value(
     _this: &JsValue,
@@ -748,7 +755,9 @@ pub(crate) fn native_write_value(
     let (raw_str, parsed_arc): (String, Option<Arc<serde_json::Value>>) = if let Some(s) =
         val.as_string()
     {
-        (s.to_std_string_escaped(), None)
+        // Typed, so that text which spells JSON (`"0"`, `"true"`, `"[1,2]"`)
+        // reads back as the string it is, as on the web.
+        typed_string(s.to_std_string_escaped())
     } else if val.is_null_or_undefined() {
         ("null".to_string(), None)
     } else if let Some(b) = val.as_boolean() {
@@ -775,7 +784,7 @@ pub(crate) fn native_write_value(
             } else {
                 let jv = view.to_json_value();
                 match jv {
-                    serde_json::Value::String(s) => (s, None),
+                    serde_json::Value::String(s) => typed_string(s),
                     serde_json::Value::Null => ("null".to_string(), None),
                     serde_json::Value::Bool(b) => {
                         (if b { "true" } else { "false" }.to_string(), None)

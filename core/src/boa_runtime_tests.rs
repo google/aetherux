@@ -254,6 +254,60 @@ mod tests {
         );
     }
 
+    /// A script's own write keeps its type: a string that spells JSON reads
+    /// back as that string on every trust level, for scripts and bindings,
+    /// and rewriting the same text as another type retypes the value.
+    #[test]
+    fn script_writes_keep_their_type() {
+        let _worker = script_worker_guard();
+        let run = |store: &Arc<StateStore>, probe: &str| {
+            BoaRuntime::reset_context();
+            BoaRuntime::execute_raw(probe, store.clone(), None, "test".to_string())
+        };
+        let round_trip = r#"(function() {
+            const out = [];
+            for (const v of ['0', '123', '007', 'true', 'null', '[1,2]', '{"a":1}', '"q"', '', 'hi',
+                             0, 123, true, null, [1, 2], {a: 1}]) {
+                for (const k of ['k', 'fresh' + out.length, 'storage.k']) {
+                    Aether.write(k, v);
+                    const back = Aether.read(k);
+                    if (JSON.stringify(back) !== JSON.stringify(v)) out.push([k, v, back]);
+                }
+            }
+            return JSON.stringify(out);
+        })()"#;
+        for trusted in [true, false] {
+            let store = Arc::new(StateStore::new());
+            store.set_route_trusted(trusted);
+            assert_eq!(run(&store, round_trip).as_deref(), Ok("[]"), "trusted={trusted}");
+        }
+
+        let store = Arc::new(StateStore::new());
+        store.set_route_trusted(true);
+        let types = r#"(function() {
+            const t = [];
+            for (const v of [0, '0', 0, '0', '0']) { Aether.write('n', v); t.push(typeof Aether.read('n')); }
+            return t.join();
+        })()"#;
+        assert_eq!(run(&store, types).as_deref(), Ok("number,string,number,string,string"));
+        // A later invocation, and a binding, see the string too.
+        assert_eq!(run(&store, "typeof Aether.read('n')").as_deref(), Ok("string"));
+        assert_eq!(
+            store.get_evaluated_state("n").as_deref(),
+            Some(&crate::ast_evaluator::EvaluatedValue::String("0".to_string()))
+        );
+        // A host echoing the value back through the string API changes nothing,
+        // and rewriting plain text is still not a change.
+        store.set_state("n".to_string(), "0".to_string());
+        store.set_state("plain".to_string(), "hi".to_string());
+        let _ = store.poll_state_changes();
+        assert_eq!(
+            run(&store, "Aether.write('plain', 'hi'); typeof Aether.read('n')").as_deref(),
+            Ok("string")
+        );
+        assert!(store.poll_state_changes().is_empty());
+    }
+
     /// A `useMemo` over a helper CEL cannot express derives through the
     /// script module, and the compiler pre-evaluates it for first paint
     /// (`aether_compiler`'s `prerender`): the seeded value is exactly what
