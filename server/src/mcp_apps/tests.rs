@@ -348,6 +348,7 @@ async fn resolves_and_proxies_a_trusted_html_resource() {
     assert!(csp.contains("connect-src https://api.flights.example"), "{csp}");
     assert!(csp.contains("script-src 'unsafe-inline' https://cdn.flights.example"), "{csp}");
     assert!(csp.contains("frame-src 'none'") && csp.contains("base-uri 'none'"), "{csp}");
+    assert!(csp.contains("worker-src 'self' blob:"), "{csp}");
     assert!(csp.contains("frame-ancestors 'self'") && csp.contains("sandbox allow-scripts"));
     assert!(!csp.contains("unsafe-eval"), "{csp}");
     assert_eq!(body_text(res).await, PAGE);

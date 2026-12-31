@@ -489,8 +489,24 @@ revisited route runs its own.
     *   The page needs `worker-src 'self' blob:` (SSR's policy has it). If no
         worker can start -- no module-worker support, a policy without it, or
         no ready signal within `SANDBOX_WORKER_START_MS` -- the frame runs the
-        guest code in its own window, as before. `IframeSandbox.isolated`
-        (from `IPC_SANDBOX_READY`'s `worker` flag) says which happened.
+        guest code in its own window, as before, and logs a warning once: a
+        loop in it can then freeze the page. Desktop Chrome was seen to run
+        `sandbox="allow-scripts"` frames in their own process, which keeps the
+        page responsive even then; don't count on it in other browsers.
+        `IframeSandbox.isolated` (from `IPC_SANDBOX_READY`'s `worker` flag)
+        says which happened.
+    *   The frame has a policy of its own on top of the page's
+        (`sandboxPolicy`): it may load scripts from the page's origin and the
+        runner's, and nothing else. A guest's `fetch` is made by the page after
+        checking `allowed_rpc`, at most 32 at a time. `XMLHttpRequest`,
+        `WebSocket`, `Worker` and the like are removed from its globals.
+    *   Two gaps remain. `import()` can send a GET to those two origins without
+        an `allowed_rpc` check. And without a worker the guest has a window, so
+        it can navigate its own frame to another site, taking data along in the
+        URL, unless the page's policy sets `frame-src`.
+    *   Guest timers wait at least `SECURITY_MIN_DELAY_MS_UNTRUSTED`, and at
+        most 3 timeouts and 8 intervals run at once; clearing one frees its
+        place.
 
 --------------------------------------------------------------------------------
 

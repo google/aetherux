@@ -120,24 +120,96 @@ let currentSys = Object.freeze({
 let guestCtx = null;
 let resetSandboxLocationForRoute = null;
 
-/** Clamps guest timers: at least 50 ms, and at most 3 pending at once. */
+/** How many timeouts, and how many intervals, a guest may have running. */
+const MAX_GUEST_TIMEOUTS = 3;
+const MAX_GUEST_INTERVALS = 8;
+/** How many of a guest's fetches may be unanswered; the page enforces it too. */
+const MAX_PENDING_FETCHES = 32;
+
+/**
+ * Clamps guest timers: a delay of at least `SECURITY_MIN_DELAY_MS_UNTRUSTED`,
+ * and a bounded number at once. Past the bound a timer is refused (id 0).
+ */
 function installTimerClamp() {
-  const originalSetTimeout = G.setTimeout.bind(G);
-  let activeDelayedDepth = 0;
-  G.setTimeout = (callback, delayMs, ...args) => {
-    const clampedDelay = Math.max(50, Number(delayMs) || 0);
-    if (activeDelayedDepth >= 3) {
-      return 0;
-    }
-    activeDelayedDepth++;
-    return originalSetTimeout(() => {
-      try {
-        if (typeof callback === 'function') callback.apply(null, args);
-      } finally {
-        activeDelayedDepth = Math.max(0, activeDelayedDepth - 1);
-      }
-    }, clampedDelay);
+  const start = {
+    setTimeout: G.setTimeout.bind(G),
+    setInterval: G.setInterval?.bind(G),
   };
+  const stop = {
+    clearTimeout: G.clearTimeout?.bind(G),
+    clearInterval: G.clearInterval?.bind(G),
+  };
+  const timeouts = new Set();
+  const intervals = new Set();
+  const clamp = (delayMs) =>
+    Math.max(AE.SECURITY_MIN_DELAY_MS_UNTRUSTED, Number(delayMs) || 0);
+  const run = (callback, args) => {
+    if (typeof callback === 'function') callback.apply(null, args);
+  };
+  const refuse = (what, limit) => {
+    console.warn(
+      `[Aether Sandbox] ${what} refused: at most ${limit} may run at once.`,
+    );
+    return 0;
+  };
+  G.setTimeout = (callback, delayMs, ...args) => {
+    if (timeouts.size >= MAX_GUEST_TIMEOUTS) {
+      return refuse('setTimeout', MAX_GUEST_TIMEOUTS);
+    }
+    const id = start.setTimeout(() => {
+      // First, so that a callback can start the next one in its place.
+      timeouts.delete(id);
+      run(callback, args);
+    }, clamp(delayMs));
+    timeouts.add(id);
+    return id;
+  };
+  G.setInterval = (callback, delayMs, ...args) => {
+    if (!start.setInterval || intervals.size >= MAX_GUEST_INTERVALS) {
+      return refuse('setInterval', MAX_GUEST_INTERVALS);
+    }
+    const id = start.setInterval(() => run(callback, args), clamp(delayMs));
+    intervals.add(id);
+    return id;
+  };
+  // Either call ends either kind of timer, and an id may be a string, as in
+  // browsers.
+  const forget = (ids, id) => ids.delete(id) || ids.delete(Number(id));
+  G.clearTimeout = G.clearInterval = (id) => {
+    if (forget(timeouts, id)) stop.clearTimeout?.(id);
+    else if (forget(intervals, id)) stop.clearInterval?.(id);
+  };
+}
+
+/**
+ * Takes away the platform's own ways to reach the network or start a thread.
+ * The frame's CSP is what stops requests (`sandboxPolicy` in
+ * plugins/sandbox.ts); this lets guest code that checks for one see that it is
+ * not there, keeps the timer clamp from being escaped through a worker of its
+ * own, and covers `RTCPeerConnection`, which no CSP directive does.
+ */
+function removeGuestEgress() {
+  for (const name of [
+    'XMLHttpRequest',
+    'WebSocket',
+    'WebSocketStream',
+    'WebTransport',
+    'EventSource',
+    'RTCPeerConnection',
+    'webkitRTCPeerConnection',
+    'Worker',
+    'SharedWorker',
+    'importScripts',
+  ]) {
+    if (!(name in G)) continue;
+    try {
+      Object.defineProperty(G, name, {
+        value: undefined,
+        writable: false,
+        configurable: false,
+      });
+    } catch (_) {}
+  }
 }
 
 function computeStateDelta(original, current) {
@@ -267,6 +339,15 @@ function sandboxedFetch(url, options) {
         reject(makeSandboxAbortError(signal.reason));
       };
       signal.addEventListener('abort', onAbort, {once: true});
+    }
+    if (pendingFetches.size >= MAX_PENDING_FETCHES) {
+      cleanup();
+      reject(
+        new Error(
+          `fetch: at most ${MAX_PENDING_FETCHES} requests may be in flight`,
+        ),
+      );
+      return;
     }
     pendingFetches.set(rpcId, {resolve, reject, cleanup});
     try {
@@ -1282,6 +1363,7 @@ async function onPageMessage(data) {
 function startRunner(post, listen, inWorker) {
   postToPage = post;
   installTimerClamp();
+  removeGuestEgress();
   G[AE.SANDBOX_REGISTER_GLOBAL] = (reg) => {
     pendingRegistration = reg || {};
   };

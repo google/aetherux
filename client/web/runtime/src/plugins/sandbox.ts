@@ -44,6 +44,7 @@ const MAX_HOST_VALUE_BYTES = 256 * 1024;
 const MAX_HOST_ARG_NODES = 8192;
 const MAX_HOST_ERROR_CHARS = 4096;
 const MAX_IN_FLIGHT_HOST_CALLS = 32;
+const MAX_IN_FLIGHT_FETCHES = 32;
 const hostUtf8Encoder =
   typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
 
@@ -171,6 +172,34 @@ function absoluteSandboxRunnerUrl(): string {
     return sandboxRunnerUrl();
   }
 }
+
+/**
+ * The policy of the sandbox frame, on top of the page's own, which the frame
+ * inherits; its worker inherits both. The guest's requests go through the page
+ * (`FETCH`, checked against `allowed_rpc`), so the frame itself may load only
+ * scripts, from the two origins the runner and the route scripts come from.
+ * That leaves `import()` able to send a GET to those origins. Evaluation is
+ * left to the page's policy.
+ */
+function sandboxPolicy(runnerUrl: string): string {
+  const origins = new Set<string>();
+  for (const base of [runnerUrl, document.baseURI]) {
+    try {
+      const url = new URL(base);
+      origins.add(url.origin === 'null' ? url.protocol : url.origin);
+    } catch {}
+  }
+  return [
+    "default-src 'none'",
+    `script-src ${[...origins].join(' ')} 'unsafe-eval'`,
+    'worker-src blob:',
+    'img-src data: blob:',
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+}
+
+let warnedNotIsolated = false;
 
 function escapeHtmlAttribute(s: string): string {
   return s
@@ -561,9 +590,11 @@ export class IframeSandbox {
       const iframe = document.createElement('iframe');
       iframe.style.cssText = 'display:none;width:0;height:0;border:none';
       iframe.setAttribute('sandbox', 'allow-scripts');
-      const runnerSrc = escapeHtmlAttribute(absoluteSandboxRunnerUrl());
+      const runnerUrl = absoluteSandboxRunnerUrl();
+      const runnerSrc = escapeHtmlAttribute(runnerUrl);
+      const policy = escapeHtmlAttribute(sandboxPolicy(runnerUrl));
       iframe.srcdoc = trustedHTML(
-        `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script src="${runnerSrc}"></script></body></html>`,
+        `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"></head><body><script src="${runnerSrc}"></script></body></html>`,
       );
       if (!listening) {
         listening = true;
@@ -957,7 +988,25 @@ export class IframeSandbox {
         case 'FETCH': {
           const {rpcId} = rpc;
           const url = p.url || '';
-          if (!rpcId) break;
+          if (
+            typeof rpcId !== 'string' ||
+            !rpcId ||
+            rpcId.length > MAX_HOST_RPC_ID_LEN
+          ) {
+            break;
+          }
+          if (
+            !inFlightFetches.has(rpcId) &&
+            inFlightFetches.size >= MAX_IN_FLIGHT_FETCHES
+          ) {
+            postToGuest({
+              type: AE.IPC_FETCH_RESPONSE,
+              rpcId,
+              success: false,
+              error: `fetch: at most ${MAX_IN_FLIGHT_FETCHES} requests may be in flight`,
+            });
+            break;
+          }
           const sys = win?.[AE.ID_SYSTEM] as
             | {allowed_rpc?: string[]}
             | undefined;
@@ -1316,6 +1365,12 @@ export class IframeSandbox {
       if (data.type === AE.IPC_SANDBOX_READY) {
         isReady = true;
         this.isolated = (data as {worker?: unknown}).worker === true;
+        if (!this.isolated && !warnedNotIsolated) {
+          warnedNotIsolated = true;
+          console.warn(
+            "[Aether Sandbox] No worker could start, so untrusted scripts share this page's thread and a loop in one can freeze it. Allow `blob:` in the page's `worker-src` policy.",
+          );
+        }
         queue.forEach((fn) => fn());
         queue = [];
       } else if (data.type === AE.IPC_HOST_RPC && data.actionType) {

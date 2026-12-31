@@ -1467,3 +1467,206 @@ describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
     }
   });
 });
+
+describeDom('sandbox limits', () => {
+  let page: BootedPage | undefined;
+  afterEach(() => {
+    page?.close();
+    page = undefined;
+  });
+
+  it('gives the frame a policy that loads only its scripts', () => {
+    page = bootGoldenPage('aetherux/debug');
+    const frame = page.document.querySelector('iframe[sandbox]');
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+    const doc = new page.window.DOMParser().parseFromString(
+      frame.srcdoc,
+      'text/html',
+    );
+    const meta = doc.querySelector('meta[http-equiv="Content-Security-Policy"]');
+    const policy = Object.fromEntries(
+      meta
+        .getAttribute('content')
+        .split('; ')
+        .map((d: string) => [d.split(' ')[0], d.split(' ').slice(1).join(' ')]),
+    );
+    expect(policy['default-src']).toBe("'none'");
+    expect(policy['script-src']).toBe("https://aether.example 'unsafe-eval'");
+    expect(policy['worker-src']).toBe('blob:');
+    // Everything else that can reach a server falls back to `default-src`.
+    for (const name of ['connect-src', 'frame-src', 'media-src', 'font-src']) {
+      expect(policy[name]).withContext(name).toBeUndefined();
+    }
+    // The policy has to come before the script it governs.
+    expect(frame.srcdoc.indexOf('<meta http-equiv')).toBeLessThan(
+      frame.srcdoc.indexOf('<script'),
+    );
+  });
+
+  it('bounds the fetches of a guest and refuses a malformed id', async () => {
+    page = bootGoldenPage('aetherux/debug');
+    const {Aether, window} = page;
+    const own = page.document.querySelector('iframe[sandbox]').contentWindow;
+    Aether.sandbox.allowedRpc = ['/api/*'];
+    const replies: any[] = [];
+    spyOn(own, 'postMessage').and.callFake((msg: any) => replies.push(msg));
+    const settle: Array<(r: unknown) => void> = [];
+    window.fetch = () => new Promise((resolve) => settle.push(resolve));
+    const ask = (rpcId: unknown) =>
+      window.dispatchEvent(
+        new window.MessageEvent('message', {
+          source: own,
+          data: {
+            type: AE.IPC_HOST_RPC,
+            actionType: 'FETCH',
+            rpcId,
+            payload: {url: '/api/x'},
+          },
+        }),
+      );
+    for (const bad of [undefined, '', 7, {}, 'x'.repeat(129)]) ask(bad);
+    expect(settle.length).toBe(0);
+
+    for (let i = 0; i < 40; i++) ask(`f${i}`);
+    expect(settle.length).toBe(32);
+    const refused = replies.filter((r) => r.type === AE.IPC_FETCH_RESPONSE);
+    expect(refused.length).toBe(8);
+    expect(refused[0].error).toContain('at most 32');
+
+    // One that ends, or is given up, makes room for one more.
+    window.dispatchEvent(
+      new window.MessageEvent('message', {
+        source: own,
+        data: {
+          type: AE.IPC_HOST_RPC,
+          actionType: 'FETCH_ABORT',
+          rpcId: 'f0',
+          payload: {},
+        },
+      }),
+    );
+    ask('late');
+    expect(settle.length).toBe(33);
+  });
+
+  it('warns once when untrusted scripts share the page thread', () => {
+    page = bootGoldenPage('aetherux/debug');
+    const {window} = page;
+    const own = page.document.querySelector('iframe[sandbox]').contentWindow;
+    const warned: string[] = [];
+    window.console.warn = (m: string) => warned.push(String(m));
+    const ready = (worker: boolean) =>
+      window.dispatchEvent(
+        new window.MessageEvent('message', {
+          source: own,
+          data: {type: AE.IPC_SANDBOX_READY, worker},
+        }),
+      );
+    ready(true);
+    expect(warned.filter((m) => m.includes('No worker')).length).toBe(0);
+    ready(false);
+    ready(false);
+    expect(warned.filter((m) => m.includes('No worker')).length).toBe(1);
+  });
+
+  /** The runner's globals after it has started, over a fake clock. */
+  function startedRunner() {
+    const running = new Map<number, {fn: () => void; ms: number}>();
+    let next = 1;
+    const start = (fn: () => void, ms: number) => {
+      running.set(next, {fn, ms});
+      return next++;
+    };
+    const stop = (id: number) => running.delete(id);
+    const win: any = {
+      console: {warn() {}, log() {}, error() {}, debug() {}},
+      setTimeout: start,
+      setInterval: start,
+      clearTimeout: stop,
+      clearInterval: stop,
+      URLSearchParams,
+      TextEncoder,
+      TextDecoder,
+      XMLHttpRequest: class {},
+      WebSocket: class {},
+      Worker: class {},
+      RTCPeerConnection: class {},
+      document: {currentScript: null},
+      parent: {postMessage() {}},
+      addEventListener() {},
+    };
+    win.window = win.self = win.globalThis = win;
+    vm.runInNewContext(
+      fs
+        .readFileSync(
+          path.join(path.dirname(specEnv().runtime), 'sandbox_runner.js'),
+          'utf8',
+        )
+        .replace(/\bimport\(([^)]+)\)/, 'Promise.resolve($1)'),
+      win,
+    );
+    return {win, running};
+  }
+
+  it('bounds guest timers and frees the place of one that is cleared', () => {
+    const {win, running} = startedRunner();
+    const noop = () => {};
+    for (let i = 0; i < 10; i++) {
+      const id = win.setTimeout(noop, 0);
+      expect(id).withContext(`round ${i}`).toBeGreaterThan(0);
+      win.clearTimeout(id);
+      win.clearTimeout(id);
+    }
+    expect(running.size).toBe(0);
+
+    const ids = [1, 2, 3].map(() => win.setTimeout(noop, 1));
+    expect(win.setTimeout(noop, 1)).toBe(0);
+    // Clearing a stranger's id, or one twice, makes no room.
+    win.clearTimeout(9999);
+    win.clearTimeout(ids[0]);
+    win.clearTimeout(ids[0]);
+    expect(win.setTimeout(noop, 1)).toBeGreaterThan(0);
+    expect(win.setTimeout(noop, 1)).toBe(0);
+    expect([...running.values()].every((t) => t.ms === 50)).toBe(true);
+
+    // One that fires makes room too, already for its own callback. An id may
+    // come back as a string.
+    const last = [...running.keys()].pop();
+    win.clearTimeout(String(last));
+    let next = 0;
+    expect(
+      win.setTimeout(() => {
+        next = win.setTimeout(noop, 1);
+      }, 1),
+    ).toBeGreaterThan(0);
+    expect(win.setTimeout(noop, 1)).toBe(0);
+    const [firing, timer] = [...running.entries()].pop()!;
+    running.delete(firing);
+    timer.fn();
+    expect(next).toBeGreaterThan(0);
+    expect(win.setTimeout(noop, 1)).toBe(0);
+
+    const every = Array.from({length: 9}, () => win.setInterval(noop, 0));
+    expect(every.slice(0, 8).every((id) => id > 0)).toBe(true);
+    expect(every[8]).toBe(0);
+    win.clearInterval(every[0]);
+    expect(win.setInterval(noop, 0)).toBeGreaterThan(0);
+  });
+
+  it("takes the platform's own network and thread APIs from the guest", () => {
+    const {win} = startedRunner();
+    for (const name of [
+      'XMLHttpRequest',
+      'WebSocket',
+      'Worker',
+      'RTCPeerConnection',
+    ]) {
+      expect(win[name]).withContext(name).toBeUndefined();
+      expect(() => {
+        'use strict';
+        win[name] = class {};
+      }).withContext(name).toThrow();
+    }
+    expect('EventSource' in win).toBe(false);
+  });
+});

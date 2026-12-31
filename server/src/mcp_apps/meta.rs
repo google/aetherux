@@ -144,10 +144,11 @@ impl UiMeta {
     }
 
     /// The document `Content-Security-Policy` for the resource. Baseline
-    /// `default-src 'none'`; empty lists become `'none'`. `sandbox
-    /// allow-scripts` keeps the document in an opaque origin even when it is
-    /// opened directly rather than in the host's sandboxed frame, so
-    /// third-party HTML never runs with the app origin's privileges.
+    /// `default-src 'none'` (`worker-src 'self' blob:` for isolated sandbox
+    /// workers); empty lists become `'none'`. `sandbox allow-scripts` keeps the
+    /// document in an opaque origin even when it is opened directly rather than
+    /// in the host's sandboxed frame, so third-party HTML never runs with the
+    /// app origin's privileges.
     pub fn content_security_policy(&self) -> String {
         fn sources(prefix: &[&str], domains: &[String]) -> String {
             let mut parts: Vec<&str> = prefix.to_vec();
@@ -168,6 +169,7 @@ impl UiMeta {
             format!("media-src {}", sources(&[], res)),
             format!("connect-src {}", sources(&[], &self.connect_domains)),
             format!("frame-src {}", sources(&[], &self.frame_domains)),
+            "worker-src 'self' blob:".to_string(),
             format!("base-uri {}", sources(&[], &self.base_uri_domains)),
             "frame-ancestors 'self'".to_string(),
             "sandbox allow-scripts".to_string(),
@@ -369,7 +371,8 @@ mod tests {
             UiMeta::default().content_security_policy(),
             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; \
              img-src data:; font-src 'none'; media-src 'none'; connect-src 'none'; \
-             frame-src 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts"
+             frame-src 'none'; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'self'; \
+             sandbox allow-scripts"
         );
     }
 
