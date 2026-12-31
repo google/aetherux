@@ -967,6 +967,11 @@ impl<'a> Lowerer<'a> {
             .collect();
         let (route, names) = self.project_stripped_constants(&read_by_module, outside_words);
         helper_statements.splice(0..0, route);
+        if !self.helpers.effects.is_empty() {
+            // A constant a top-level statement reads may name another, so it
+            // goes back where it was written.
+            helper_statements.sort_by_key(|stmt| stmt.span().start);
+        }
         for name in names.into_iter().chain(self.helpers.module_values.iter().cloned()) {
             if !promoted_names.contains(&name) {
                 promoted_names.push(name);

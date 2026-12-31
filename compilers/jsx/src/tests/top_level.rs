@@ -336,15 +336,28 @@ fn reading_a_constant_in_a_statement_leaves_it_folded() {
 }
 
 #[test]
-fn a_changed_list_of_functions_is_left_as_written_and_reported() {
-    for change in ["MENU.reverse();", "MENU.push({ label: 'New', go: () => 3 });"] {
+fn changed_rows_with_functions_are_left_as_written_and_reported() {
+    let list = r#"[{ label: "Zed", go: () => 1 }, { label: "Abe", go: () => 2 }]"#;
+    let named = r#"[{ label: "Zed", go: go1 }, { label: "Abe", go: go1 }]"#;
+    let table = r#"{ z: { label: "Zed", go: go1 }, a: { label: "Abe", go: () => 2 } }"#;
+    for (init, change, rows) in [
+        (list, "MENU.reverse();", "MENU"),
+        (list, "MENU.push({ label: 'New', go: () => 3 });", "MENU"),
+        (named, "MENU.reverse();", "MENU"),
+        (list, "MENU.push(extra);", "MENU"),
+        ("[extra, extra2]", "MENU.reverse();", "MENU"),
+        (table, "MENU.n = { label: 'New', go: go1 };", "Object.values(MENU)"),
+    ] {
         let page = format!(
             r#"
-            const MENU: any[] = [{{ label: "Zed", go: () => 1 }}, {{ label: "Abe", go: () => 2 }}];
+            function go1() {{ while (false) {{}} return 1; }}
+            const extra = {{ label: "Zed", go: go1 }};
+            const extra2 = {{ label: "Abe", go: () => 2 }};
+            const MENU: any = {init};
             {change}
             export default function App() {{
                 const [v, setV] = useState(0);
-                return <VStack>{{MENU.map((m) => <Button key={{m.label}} onClick={{() => setV(m.go())}}>{{m.label}}</Button>)}}</VStack>;
+                return <VStack>{{{rows}.map((m: any) => <Button key={{m.label}} onClick={{() => setV(m.go())}}>{{m.label}}</Button>)}}</VStack>;
             }}"#
         );
         let c = compile_files(&[("/app/index.tsx", &page)]);
@@ -352,6 +365,57 @@ fn a_changed_list_of_functions_is_left_as_written_and_reported() {
         let html = html_of(&c);
         assert!(html.contains("Zed") && html.contains("Abe"), "{change}: {html}");
     }
+}
+
+#[test]
+fn a_table_a_statement_reads_goes_back_after_what_it_names() {
+    let page = format!(
+        r#"
+        const go1 = () => {{ while (false) {{}} return "went"; }};
+        const size = {{ w: 10 }};
+        const MAP: any = {{ a: go1 }};
+        const TABS = [{{ id: "a", dim: size, view: <Text>Alpha</Text> }}];
+        const seen: any = {{}};
+        console.log(MAP);
+        seen.width = TABS[0].dim.w;
+        function read() {{ return go1() + seen.width; }}
+        {TAP_PAGE_TAIL}"#
+    );
+    let c = compile_files(&[("/app/index.tsx", &page)]);
+    let mut vm = c.tap(0);
+    assert_eq!(vm.read_json("Aether.read('out')"), json!("went10"));
+}
+
+#[test]
+fn registries_and_listener_lists_still_run() {
+    let page = format!(
+        r#"
+        function named() {{ return "named"; }}
+        const registry: any = {{ log: [], own: () => "own" }};
+        const listeners: any[] = [];
+        Object.assign(registry, {{ foo: () => "foo", bar: named }});
+        registry.log.push("x");
+        listeners.push(() => "heard");
+        listeners.push(named);
+        function read() {{
+            return [registry.own(), registry.foo(), registry.bar(), registry.log.length, ...listeners.map((l) => l())].join();
+        }}
+        {TAP_PAGE_TAIL}"#
+    );
+    let c = compile_files(&[("/app/index.tsx", &page)]);
+    assert_eq!(c.codes("AE1113"), 0, "{:?}", c.diags);
+    let mut vm = c.tap(0);
+    assert_eq!(vm.read_json("Aether.read('out')"), json!("own,foo,named,1,heard,named"));
+}
+
+#[test]
+fn a_new_that_is_not_stored_leaves_data() {
+    let c = compile_files(&[(
+        "/app/index.tsx",
+        "const C: any = { n: 1 };\nC.year = new Date(0).getUTCFullYear();\nexport default function App() { const [xs] = useState([1, 2]); return <VStack>{xs.map((x) => <Text key={x}>{x + C.year}</Text>)}</VStack>; }",
+    )]);
+    assert_eq!(c.diags.len(), 0, "{:?}", c.diags);
+    assert_eq!(derived_values(&c), vec![json!({ "n": 1, "year": 1970 })]);
 }
 
 #[test]

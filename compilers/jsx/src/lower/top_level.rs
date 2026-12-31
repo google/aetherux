@@ -94,8 +94,12 @@ struct EffectScan {
     /// It builds a value state cannot hold: a `new`, a class, a function it
     /// stores (one it passes to a call is only a callback).
     code: bool,
-    /// It stores a function.
+    /// It puts a function into an object or a list, or assigns one.
     stores_function: bool,
+    /// The names it stores, any of which may be a function's.
+    stored: Vec<ReferenceId>,
+    /// The names it adds to a list as they are.
+    added: Vec<ReferenceId>,
     refused: Option<&'static str>,
     markup: bool,
     functions: u32,
@@ -108,12 +112,22 @@ impl EffectScan {
 
     /// Notes `value`, which is put into an object, a list or a name.
     fn store(&mut self, value: &Expression<'_>) {
-        if matches!(
-            value.get_inner_expression(),
-            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
-        ) {
-            self.code = true;
-            self.stores_function = true;
+        match value.get_inner_expression() {
+            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => {
+                self.code = true;
+                self.stores_function = true;
+            }
+            Expression::NewExpression(_) => self.code = true,
+            Expression::Identifier(ident) => self.stored.extend(ident.reference_id.get()),
+            Expression::ConditionalExpression(cond) => {
+                self.store(&cond.consequent);
+                self.store(&cond.alternate);
+            }
+            Expression::LogicalExpression(logical) => {
+                self.store(&logical.left);
+                self.store(&logical.right);
+            }
+            _ => {}
         }
     }
 
@@ -297,20 +311,37 @@ fn is_plain_data(init: &Expression<'_>) -> bool {
     !code.0
 }
 
-/// Whether `init` has a list that holds functions, directly or in its items.
-fn lists_functions(init: &Expression<'_>) -> bool {
+/// What the lists of `init`, and the objects inside its objects, hold: what a
+/// repeater's rows would be made of (`ITEMS`, `Object.values(MENU)`).
+fn row_values(init: &Expression<'_>) -> Vec<EffectScan> {
     #[derive(Default)]
-    struct Lists(bool);
-    impl<'v> Visit<'v> for Lists {
+    struct Rows {
+        depth: u32,
+        found: Vec<EffectScan>,
+    }
+    impl<'v> Visit<'v> for Rows {
         fn visit_array_expression(&mut self, it: &ArrayExpression<'v>) {
             let mut scan = EffectScan::default();
             scan.visit_array_expression(it);
-            self.0 |= scan.stores_function;
+            self.found.push(scan);
         }
+        fn visit_object_expression(&mut self, it: &ObjectExpression<'v>) {
+            if self.depth > 0 {
+                let mut scan = EffectScan::default();
+                scan.visit_object_expression(it);
+                self.found.push(scan);
+                return;
+            }
+            self.depth += 1;
+            walk::walk_object_expression(self, it);
+            self.depth -= 1;
+        }
+        fn visit_function(&mut self, _: &Function<'v>, _: oxc_syntax::scope::ScopeFlags) {}
+        fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'v>) {}
     }
-    let mut lists = Lists::default();
-    lists.visit_expression(init);
-    lists.0
+    let mut rows = Rows::default();
+    rows.visit_expression(init);
+    rows.found
 }
 
 /// Whether `init` builds markup, which exists only at build time.
@@ -346,10 +377,6 @@ impl<'v> Visit<'v> for EffectScan {
             self.store(element);
         }
         walk::walk_array_expression(self, it);
-    }
-    fn visit_new_expression(&mut self, it: &NewExpression<'v>) {
-        self.code = true;
-        walk::walk_new_expression(self, it);
     }
     fn visit_class(&mut self, it: &Class<'v>) {
         self.code = true;
@@ -429,6 +456,16 @@ impl<'v> Visit<'v> for EffectScan {
         if let Some(member) = callee.as_member_expression() {
             if member.static_property_name().is_some_and(|name| MUTATING_METHODS.contains(&name)) {
                 self.mutate_root(member.object());
+                // An item of its own, unlike the comparator of `sort`. A list
+                // of bare functions has no rows a binding could show.
+                if member.static_property_name() != Some("sort") {
+                    for argument in it.arguments.iter().filter_map(|a| a.as_expression()) {
+                        let (in_items, stored) = (self.stores_function, self.stored.len());
+                        self.store(argument);
+                        self.stores_function = in_items;
+                        self.added.extend(self.stored.split_off(stored));
+                    }
+                }
             }
             // `ITEMS.forEach((it) => { it.a = 1; })`: the callback's names.
             for argument in it.arguments.iter().filter_map(|a| a.as_expression()) {
@@ -704,8 +741,10 @@ impl<'a> Lowerer<'a> {
             let is_list = matches!(init.get_inner_expression(), Expression::ArrayExpression(_));
             let holds = if holds_markup(init) {
                 "JSX"
-            } else if lists_functions(init) || (is_list && scan.stores_function) {
-                "functions in a list"
+            } else if row_values(init).iter().any(|row| self.holds_functions(key.0, row, 0))
+                || (is_list && self.holds_functions(module, scan, 0))
+            {
+                "functions in its items"
             } else {
                 return None;
             };
@@ -714,6 +753,39 @@ impl<'a> Lowerer<'a> {
                 "it changes `{name}`, which holds {holds}; build the final value in its declaration"
             ))
         })
+    }
+
+    /// Whether an item of what `scan` builds holds a function, itself or
+    /// through the constants it names.
+    fn holds_functions(&self, module: ModuleId, scan: &EffectScan, depth: u32) -> bool {
+        scan.stores_function
+            || scan
+                .stored
+                .iter()
+                .any(|r| self.names_helper(module, *r) || self.names_holder(module, *r, depth))
+            || scan.added.iter().any(|r| self.names_holder(module, *r, depth))
+    }
+
+    fn names_helper(&self, module: ModuleId, r: ReferenceId) -> bool {
+        matches!(self.effect_binding(module, r), Some((_, Some(Binding::Helper))))
+    }
+
+    /// Whether `r` names a constant that holds a function.
+    fn names_holder(&self, module: ModuleId, r: ReferenceId, depth: u32) -> bool {
+        let Some((key, init)) = self.changed_constant(module, r) else { return false };
+        let mut scan = EffectScan::default();
+        scan.store(init);
+        scan.visit_expression(init);
+        depth < 8 && self.holds_functions(key.0, &scan, depth + 1)
+    }
+
+    /// Whether what `scan` builds is data, as far as the names in it say.
+    fn names_only_data(&self, module: ModuleId, scan: &EffectScan) -> bool {
+        !scan
+            .stored
+            .iter()
+            .chain(&scan.added)
+            .any(|r| self.names_helper(module, *r) || self.names_holder(module, *r, 0))
     }
 
     /// The constant `r` names and its initializer, whether or not a statement
@@ -811,8 +883,11 @@ impl<'a> Lowerer<'a> {
     /// script module finds them to be instead.
     fn unfold_changed_values(&mut self, module: ModuleId, scan: &EffectScan) {
         let scoping = &self.graph.modules[module.index()].scoping;
-        let changes: Vec<(ReferenceId, bool)> =
-            scan.changed(scoping).into_iter().map(|r| (r, scan.leaves_data(r, scoping))).collect();
+        let changes: Vec<(ReferenceId, bool)> = scan
+            .changed(scoping)
+            .into_iter()
+            .map(|r| (r, scan.leaves_data(r, scoping) && self.names_only_data(module, scan)))
+            .collect();
         for (r, leaves_data) in changes {
             let Some((key, init)) = self.changed_constant(module, r) else { continue };
             if let Some(value) = self.helpers.load_time_values.get_mut(&key) {
@@ -833,7 +908,11 @@ impl<'a> Lowerer<'a> {
             if primitive && !scan.assigned.contains(&r) {
                 continue;
             }
-            let state_key = (leaves_data && is_plain_data(init)).then(|| {
+            let mut declared = EffectScan::default();
+            declared.visit_expression(init);
+            let is_data =
+                leaves_data && is_plain_data(init) && self.names_only_data(key.0, &declared);
+            let state_key = is_data.then(|| {
                 self.helpers.derivation_count += 1;
                 let name = self.graph.modules[key.0.index()].scoping.symbol_name(key.1);
                 format!("__ae_derived_const_{name}_{}", self.helpers.derivation_count)

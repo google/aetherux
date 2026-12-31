@@ -124,6 +124,8 @@ value when the screen's scripts load, not at build time:
     properties: `style={{ fontSize: CONFIG.box.fontSize }}`.
 *   A helper that reads it, called with a list row's variable, reports `AE1058`.
     Read the constant in the row: `{x * CONFIG.scale}`.
+*   A list or table whose items hold functions stays as declared, and the
+    statement that changes it reports `AE1113`, even when only handlers read it.
 *   A change made inside a function the statement calls, or through a second
     top-level name for the same object, is not seen: bindings show the declared
     value. Build the final value in the declaration instead.
