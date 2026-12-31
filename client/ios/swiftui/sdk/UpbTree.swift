@@ -1358,7 +1358,10 @@ extension AetherHostState {
   /// reconcile pass, Android's batched `nativeApplyChangedKeys`). Otherwise, or when the C ABI
   /// reports the call as not handled, it falls back to `applyChangedKeysHandles(keys:)`.
   @discardableResult
-  public func applyChangedKeysFast(_ keys: [String]) -> [Int64] {
+  public func applyChangedKeysFast(
+    _ keys: [String],
+    notifyFlatListeners: Bool = true
+  ) -> [Int64] {
     guard !keys.isEmpty else { return [] }
     let hasTreePatches = keys.contains("_aether_tree_patches")
     if hasTreePatches {
@@ -1396,7 +1399,7 @@ extension AetherHostState {
         if hasTreePatches {
           LfhCache.shared.syncNativeAssets()
         }
-        if !handles.isEmpty {
+        if notifyFlatListeners && !handles.isEmpty {
           notifyNodesChanged(handles)
         }
         if hasTreePatches && (!handles.isEmpty || generationChanged) {
@@ -1411,7 +1414,7 @@ extension AetherHostState {
     if hasTreePatches {
       LfhCache.shared.syncNativeAssets()
     }
-    if !fallback.isEmpty {
+    if notifyFlatListeners && !fallback.isEmpty {
       notifyNodesChanged(fallback)
     }
     if hasTreePatches && (!fallback.isEmpty || generationChanged) {

@@ -83,6 +83,7 @@ public final class StateChangeDrain: @unchecked Sendable {
   private let subject = PassthroughSubject<Event, Never>()
   private let lock = NSLock()
   private var drainScheduled = false
+  private var deferredPendingChanges: [StateChange] = []
   private var sinkToken: UInt64 = 0
   /// True while `drainNow` is delivering a batch. Main thread only.
   private var isDraining = false
@@ -128,9 +129,16 @@ public final class StateChangeDrain: @unchecked Sendable {
     }
     lock.lock()
     drainScheduled = false
+    let deferred = deferredPendingChanges
+    deferredPendingChanges.removeAll()
     lock.unlock()
-    guard let store = store, store.hasPendingStateChanges() else { return [] }
-    let changes = store.pollStateChanges()
+    let polled: [StateChange]
+    if let store = store, store.hasPendingStateChanges() {
+      polled = store.pollStateChanges()
+    } else {
+      polled = []
+    }
+    let changes = deferred.isEmpty ? polled : (polled.isEmpty ? deferred : deferred + polled)
     guard !changes.isEmpty else { return [] }
     let wasDraining = isDraining
     isDraining = true
@@ -158,13 +166,14 @@ public final class StateChangeDrain: @unchecked Sendable {
     subject.send(Event(changes: changes, isDerived: true))
   }
 
-  /// Re-publishes changes that were pulled synchronously from the core queue before a render pass
-  /// so subscribers (derivation, `ObservableStateStore`, invalidation) still process them as a
-  /// normal batch on the next run-loop turn. Main thread only.
-  internal func publishPending(_ changes: [StateChange]) {
-    dispatchPrecondition(condition: .onQueue(.main))
+  /// Enqueues changes that were already polled before an active render pass so the next
+  /// `drainNow()` delivers them synchronously (preserving order ahead of later store writes).
+  internal func deferPending(_ changes: [StateChange]) {
     guard !changes.isEmpty else { return }
-    subject.send(Event(changes: changes, isDerived: false))
+    lock.lock()
+    deferredPendingChanges.append(contentsOf: changes)
+    lock.unlock()
+    scheduleDrain()
   }
 }
 

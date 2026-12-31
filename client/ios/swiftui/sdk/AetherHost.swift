@@ -517,6 +517,7 @@ public struct AetherHost: View {
   /// The host-driven history this canvas's NAVIGATE commands record into.
   private let router: Router
 
+  @State private var hasAppeared = false
   // State trigger to dynamically recompose on local changes
   @State private var redrawTrigger = UUID()
   @State private var navigationStack: [ScreenFrame] = []
@@ -916,7 +917,8 @@ public struct AetherHost: View {
     }()
 
     GeometryReader { geometry in
-      let _ = syncViewportEnvironmentBeforeFirstFrame(size: geometry.size)
+      let _ = syncViewportEnvironmentBeforeFirstFrame(
+        size: geometry.size, effectiveColorScheme: effectiveColorScheme)
       let topFrame = navigationStack.last
       let activeOverlayVpState = topFrame?.frameViewportState ?? viewportState
       let _ = ViewportOverlayRegistry.shared.register(activeOverlayVpState, for: stateStore)
@@ -1071,6 +1073,7 @@ public struct AetherHost: View {
   }
 
   private func onViewAppear(geometry: GeometryProxy) {
+    hasAppeared = true
     ensureFoundationLocaleFormatter(in: stateStore)
     let existingTheme = stateStore.getState(key: "sys.theme") ?? ""
     let initialDark: Bool =
@@ -1097,7 +1100,7 @@ public struct AetherHost: View {
     let formattedScale = Self.formatFontScale(scale)
     let deviceLocale = resolveDeviceLocaleTag()
     stateStore.beginBatch()
-    updateEnvironmentState(size: geometry.size)
+    updateEnvironmentState(size: geometry.size, schemeOverride: initialDark ? .dark : .light)
     stateStore.setState(key: "sys.platform", value: PlatformShim.currentName)
     stateStore.setState(key: "sys.theme", value: initialDark ? "dark" : "light")
     stateStore.setState(key: "sys.is_dark", value: initialDark ? "true" : "false")
@@ -1237,8 +1240,8 @@ public struct AetherHost: View {
   /// Must be called inside an open batch.
   private func writeViewportMetrics(size: CGSize, safeAreaInsets: EdgeInsets) {
     CanvasViewport.size = size
-    let width = String(format: "%.0f", size.width)
-    let height = String(format: "%.0f", size.height)
+    let width = "\(Int(size.width.rounded()))"
+    let height = "\(Int(size.height.rounded()))"
     stateStore.setState(key: "sys.viewport_width", value: width)
     stateStore.setState(key: "sys.viewport_height", value: height)
     stateStore.setState(key: "sys.viewportWidth", value: width)
@@ -1526,7 +1529,11 @@ public struct AetherHost: View {
   /// frame 1, so a tablet never draws the phone layout first or fires its `.onAppear`. Re-publishes
   /// asynchronously on the main queue so subscribers (`ObservableStateStore`, derivation) still
   /// process the batch outside SwiftUI's active `body` pass.
-  private func syncViewportEnvironmentBeforeFirstFrame(size: CGSize) {
+  private func syncViewportEnvironmentBeforeFirstFrame(
+    size: CGSize,
+    effectiveColorScheme: ColorScheme
+  ) {
+    guard !hasAppeared else { return }
     let viewportWidth = Double(size.width.rounded())
     let viewportHeight = Double(size.height.rounded())
     guard viewportWidth > 0.0, viewportHeight > 0.0,
@@ -1535,37 +1542,47 @@ public struct AetherHost: View {
 
     func storedPt(_ key: String) -> Int? {
       guard let raw = stateStore.getState(key: key), let dbl = Double(raw) else { return nil }
-      return Int(dbl)
+      return Int(dbl.rounded())
     }
     let targetW = Int(viewportWidth)
     let targetH = Int(viewportHeight)
+    let targetScheme = effectiveColorScheme == .dark ? "dark" : "light"
+    let targetScale = mapDynamicTypeSizeToScale(dynamicTypeSize)
+    let formattedScale = Self.formatFontScale(targetScale)
     guard
       storedPt("sys.viewportWidth") != targetW
         || storedPt("sys.viewportHeight") != targetH
+        || CanvasViewport.size != size
+        || stateStore.getState(key: "sys.colorScheme") != targetScheme
+        || stateStore.getState(key: "sys.fontScale") != formattedScale
     else { return }
 
+    CanvasViewport.size = size
     let drain = StateChangeDrain.drain(for: stateStore)
     stateStore.beginBatch()
-    updateEnvironmentState(size: size)
+    updateEnvironmentState(size: size, schemeOverride: effectiveColorScheme)
+    stateStore.setState(key: "sys.viewport_width", value: "\(targetW)")
+    stateStore.setState(key: "sys.viewport_height", value: "\(targetH)")
     stateStore.commitBatch()
     let changes = stateStore.pollStateChanges()
     guard !changes.isEmpty else { return }
-    let mediaAndViewportKeys = changes.map(\.key).filter {
+    let immediateKeys = changes.map(\.key).filter {
       $0.hasPrefix("sys.media.") || $0.hasPrefix("sys.viewport")
+        || $0 == "sys.colorScheme" || $0 == "sys.fontScale"
     }
-    if !mediaAndViewportKeys.isEmpty {
-      _ = viewportState.applyChangedKeysFast(mediaAndViewportKeys)
+    if !immediateKeys.isEmpty {
+      _ = viewportState.applyChangedKeysFast(immediateKeys, notifyFlatListeners: false)
       if let topFrameVp = navigationStack.last?.frameViewportState,
         topFrameVp !== viewportState
       {
-        _ = topFrameVp.applyChangedKeysFast(mediaAndViewportKeys)
+        _ = topFrameVp.applyChangedKeysFast(immediateKeys, notifyFlatListeners: false)
       }
     }
-    DispatchQueue.main.async { drain.publishPending(changes) }
+    drain.deferPending(changes)
   }
 
-  private func updateEnvironmentState(size: CGSize) {
-    let scheme = colorScheme == .dark ? "dark" : "light"
+  private func updateEnvironmentState(size: CGSize, schemeOverride: ColorScheme? = nil) {
+    let scheme = (schemeOverride ?? colorScheme) == .dark ? "dark" : "light"
     let scale = mapDynamicTypeSizeToScale(dynamicTypeSize)
     let engine = getOrCreateAotEngine(for: stateStore, layoutCache: layoutCache)
     engine.updateEnvironment(
