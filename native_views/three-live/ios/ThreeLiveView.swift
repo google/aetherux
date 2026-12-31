@@ -3514,12 +3514,12 @@ import SwiftUI
               ("lensShift", .number(lensShift)),
             ])
         },
-        arStatus: { status in scope.dispatch("onArStatus", [("status", .string(status))]) },
         layersChange: { layersJson, solo in
           scope.dispatch(
             "onLayersChange",
             [("layersJson", .string(clip(layersJson))), ("solo", .string(clip(solo)))])
         },
+        arStatus: { status in scope.dispatch("onArStatus", [("status", .string(status))]) },
         editResult: { r in
           scope.dispatch(
             "onEditResult",
