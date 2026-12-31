@@ -2436,17 +2436,21 @@ impl StateStore {
             if values.get(&key).is_some_and(|prev| *prev == value) {
                 // The same text is the same value unless one is a typed string
                 // and the other is not: `0` then `"0"`, or the reverse.
+                let evaluated = self.evaluated_values.read_recover().get(&key).cloned();
                 let was_string = matches!(
-                    self.evaluated_values.read_recover().get(&key).map(|ev| &**ev),
+                    evaluated.as_deref(),
                     Some(ast_evaluator::EvaluatedValue::String(s)) if *s == value
                 );
                 let is_string = matches!(
                     parsed.as_deref(),
                     Some(serde_json::Value::String(s)) if *s == value
                 );
-                // Text that spells nothing else reads as a string either way.
-                let plain = value.parse::<f64>().is_err()
-                    && serde_json::from_str::<serde::de::IgnoredAny>(&value).is_err();
+                // Text that spells nothing else reads as a string either way,
+                // except the empty text of a typed null.
+                let plain =
+                    !matches!(evaluated.as_deref(), Some(ast_evaluator::EvaluatedValue::Null))
+                        && value.parse::<f64>().is_err()
+                        && serde_json::from_str::<serde::de::IgnoredAny>(&value).is_err();
                 if was_string == is_string || plain {
                     return;
                 }

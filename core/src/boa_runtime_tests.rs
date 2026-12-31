@@ -306,6 +306,12 @@ mod tests {
             Ok("string")
         );
         assert!(store.poll_state_changes().is_empty());
+
+        // A typed null is stored as empty text; writing `''` still replaces it.
+        store.set_evaluated_state("name".to_string(), crate::ast_evaluator::EvaluatedValue::Null);
+        let probe = "[Aether.read('name') === null, Aether.write('name', ''), \
+                     Aether.read('name') === ''].join()";
+        assert_eq!(run(&store, probe).as_deref(), Ok("true,,true"));
     }
 
     /// A `useMemo` over a helper CEL cannot express derives through the
