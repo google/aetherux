@@ -32,6 +32,10 @@ tagging.
 
 ### Fixed
 
+*   Apps that use a first-party native view with `web.host_functions` (such as
+    `@aether/three-live`) build again where the build system links each package
+    file to its own directory.
+
 *   Generated Android AppFunctions and iOS App Intents now pass tool parameters
     named `args` through to the tool without shadowing them.
 

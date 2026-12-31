@@ -1520,6 +1520,10 @@ def load_package(root: str, source: dict[str, Any]) -> Package:
   if web_hf:
     if not os.path.isfile(web_hf):
       raise PackageError(f"{pkg.name}: web host_functions not found: {web_hf}")
+  # First-party packages ship with this tool, and a build may link each of their
+  # files to an unrelated directory (a content-addressed store), so where the
+  # links lead says nothing about them. The manifest already rejects `..`.
+  if web_hf and "first_party" not in source:
     real_root = os.path.realpath(root)
     real_whf = os.path.realpath(web_hf)
     allowed_roots = [real_root]

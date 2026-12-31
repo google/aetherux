@@ -2077,6 +2077,35 @@ class NativeViewStagingTest(unittest.TestCase):
     ):
       native_view_packages.load_package(link_pkg, {"path": "./escape_pkg"})
 
+  def test_host_functions_confinement_with_files_linked_one_by_one(self):
+    """A build tree may link every package file to its own unrelated directory."""
+    files = {
+        "aether_native_view.json": json.dumps({
+            "name": "@aether/linked",
+            "version": "1.0.0",
+            "contract": "^3",
+            "component": "Linked",
+            "web": {"entry": "web/web.html", "host_functions": "web/host.js"},
+        }),
+        "web/web.html": "<div></div>",
+        "web/host.js": "// host\n",
+    }
+    root = os.path.join(self.tmp, "linked_root", "linked")
+    for n, (rel, content) in enumerate(files.items()):
+      stored = os.path.join(self.tmp, "store", str(n), "blob")
+      _write(stored, content)
+      link = os.path.join(root, *rel.split("/"))
+      os.makedirs(os.path.dirname(link), exist_ok=True)
+      os.symlink(stored, link)
+
+    pkg = native_view_packages.load_package(root, {"first_party": "*"})
+    self.assertEqual(pkg.name, "@aether/linked")
+    for source in ({"path": "./linked"}, {"npm": "linked"}, {"git": "x"}):
+      with self.assertRaisesRegex(
+          native_view_packages.PackageError, "escapes package root"
+      ):
+        native_view_packages.load_package(root, source)
+
 
 if __name__ == "__main__":
   unittest.main()
