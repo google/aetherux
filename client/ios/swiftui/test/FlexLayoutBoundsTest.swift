@@ -805,11 +805,6 @@ final class FlexLayoutBoundsTest: XCTestCase {
 
     var mediaIdent = Google_Api_Expr_V1alpha1_Expr()
     mediaIdent.identExpr.name = mediaKey
-    var trueStr = Google_Api_Expr_V1alpha1_Expr()
-    trueStr.constExpr.stringValue = "true"
-    var mediaEqTrue = Google_Api_Expr_V1alpha1_Expr()
-    mediaEqTrue.callExpr.function = "_==_"
-    mediaEqTrue.callExpr.args = [mediaIdent, trueStr]
 
     var flexStr = Google_Api_Expr_V1alpha1_Expr()
     flexStr.constExpr.stringValue = "flex"
@@ -820,8 +815,8 @@ final class FlexLayoutBoundsTest: XCTestCase {
       var condDisplay = Google_Api_Expr_V1alpha1_Expr()
       condDisplay.callExpr.function = "_?_:_"
       condDisplay.callExpr.args = showOnTablet
-        ? [mediaEqTrue, flexStr, noneStr]
-        : [mediaEqTrue, noneStr, flexStr]
+        ? [mediaIdent, flexStr, noneStr]
+        : [mediaIdent, noneStr, flexStr]
       var display = Aetherux_Protocol_StyleOverride()
       display.field = .display
       display.value = condDisplay
@@ -855,7 +850,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
     var scope = Aetherux_Protocol_LifecycleScope()
     scope.id = "tablet_mount_scope"
     scope.depth = 0
-    scope.guard = mediaEqTrue
+    scope.guard = mediaIdent
     scope.onMount = [mountAction]
 
     var root = node(
