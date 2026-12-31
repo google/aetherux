@@ -2030,7 +2030,17 @@ class WebPathConfinementTest(_TempDirTest):
 
   def test_manifest_rejects_traversal_abs_and_backslashes_in_web_entry_and_assets(self):
     base = self._web_manifest(name="@aether/demo", web={"entry": "web/web.html"})
-    for bad in ("../evil.js", "a/../../evil.js", "/etc/passwd", "\\evil.js", "web\\a.js"):
+    for bad in (
+        "../evil.js",
+        "a/../../evil.js",
+        "/etc/passwd",
+        "\\evil.js",
+        "web\\a.js",
+        ".",
+        "./",
+        "web/.",
+        "C:evil.js",
+    ):
       self.assertIn(
           "web.entry",
           "\n".join(nvp.validate_manifest(dict(base, web={"entry": bad}))),
@@ -2041,6 +2051,18 @@ class WebPathConfinementTest(_TempDirTest):
           "\n".join(
               nvp.validate_manifest(
                   dict(base, web={"entry": "web/web.html", "assets": [bad]})
+              )
+          ),
+          bad,
+      )
+      self.assertIn(
+          "web.vendor",
+          "\n".join(
+              nvp.validate_manifest(
+                  dict(
+                      base,
+                      web={"entry": "web/web.html", "vendor": {bad: ["web/a.js"]}},
+                  )
               )
           ),
           bad,
@@ -2059,12 +2081,14 @@ class WebPathConfinementTest(_TempDirTest):
       )
 
   def test_first_party_key_rejects_traversal_before_disk_lookup(self):
-    with self.assertRaisesRegex(nvp.PackageError, "invalid package name"):
-      nvp.resolve_app_packages(
-          self.app,
-          {"native_views": {"@aether/../../outside": "^1"}},
-          self.first_party,
-      )
+    for bad_key in ("@aether/../../outside", "@aether/.", "@aether/..", "@aether/a/b"):
+      for spec in ("^1", {"version": "^1"}):
+        with self.assertRaisesRegex(nvp.PackageError, "invalid package name"):
+          nvp.resolve_app_packages(
+              self.app,
+              {"native_views": {bad_key: spec}},
+              self.first_party,
+          )
 
   def test_non_first_party_rejects_symlink_escape_in_web_entry_and_assets(self):
     secret = os.path.join(self.tmp, "secret.txt")
@@ -2083,6 +2107,50 @@ class WebPathConfinementTest(_TempDirTest):
     with self.assertRaisesRegex(nvp.PackageError, "web entry escapes package root"):
       nvp.load_package(entry_pkg, {"path": "./packages/entry_escape"})
 
+    # Escaping web.entry via symlinked parent directory.
+    outside_dir = os.path.join(self.tmp, "outside_dir")
+    _write(os.path.join(outside_dir, "web.js"), "export default 'leak';")
+    _write(os.path.join(outside_dir, "nested.txt"), "leaked")
+    parent_escape_pkg = os.path.join(self.app, "packages", "parent_escape")
+    _write(
+        os.path.join(parent_escape_pkg, "aether_native_view.json"),
+        json.dumps(
+            self._web_manifest(name="local/ParentEscape", web={"entry": "web/web.js"})
+        ),
+    )
+    os.symlink(outside_dir, os.path.join(parent_escape_pkg, "web"))
+    with self.assertRaisesRegex(nvp.PackageError, "web entry escapes package root"):
+      nvp.load_package(parent_escape_pkg, {"path": "./packages/parent_escape"})
+
+    # Symlinked manifest must not widen non-first_party reads to arbitrary sibling secrets.
+    manifest_escape_pkg = os.path.join(self.app, "packages", "manifest_escape")
+    _write(
+        os.path.join(outside_dir, "aether_native_view.json"),
+        json.dumps(
+            self._web_manifest(name="@acme/manifest-escape", web={"entry": "web/web.js"})
+        ),
+    )
+    os.makedirs(os.path.join(manifest_escape_pkg, "web"), exist_ok=True)
+    os.symlink(
+        os.path.join(outside_dir, "aether_native_view.json"),
+        os.path.join(manifest_escape_pkg, "aether_native_view.json"),
+    )
+    os.symlink(
+        os.path.join(outside_dir, "nested.txt"),
+        os.path.join(manifest_escape_pkg, "web", "web.js"),
+    )
+    with self.assertRaisesRegex(nvp.PackageError, "web entry escapes package root"):
+      nvp.load_package(manifest_escape_pkg, {"path": "./packages/manifest_escape"})
+    with self.assertRaisesRegex(nvp.PackageError, "web entry escapes package root"):
+      nvp.load_package(manifest_escape_pkg, {"npm": "1.0.0"})
+
+    # Implicit legacy package rejects escaping symlink even on path source.
+    implicit_escape = os.path.join(self.app, "packages", "ImplicitEscape")
+    os.makedirs(implicit_escape, exist_ok=True)
+    os.symlink(secret, os.path.join(implicit_escape, "web.html"))
+    with self.assertRaisesRegex(nvp.PackageError, "web entry escapes package root"):
+      nvp.load_package(implicit_escape, {"path": "./packages/ImplicitEscape"})
+
     # Escaping web.assets file symlink and symlinked directory via git/npm source.
     asset_pkg = os.path.join(self.app, "packages", "asset_escape")
     _write(
@@ -2100,12 +2168,28 @@ class WebPathConfinementTest(_TempDirTest):
     with self.assertRaisesRegex(nvp.PackageError, "web asset escapes package root"):
       nvp.load_package(asset_pkg, {"npm": "1.0.0"})
 
-    outside_dir = os.path.join(self.tmp, "outside_dir")
-    _write(os.path.join(outside_dir, "nested.txt"), "leaked")
     os.remove(os.path.join(asset_pkg, "assets", "leak.txt"))
     os.symlink(outside_dir, os.path.join(asset_pkg, "assets", "sub"))
     with self.assertRaisesRegex(nvp.PackageError, "web asset escapes package root"):
       nvp.load_package(asset_pkg, {"git": "https://example.invalid/repo.git"})
+
+    # stage_web rejects traversing vendor destination even if constructed directly.
+    vendor_pkg_dir = os.path.join(self.tmp, "vendor_escape_pkg")
+    _write(os.path.join(vendor_pkg_dir, "web.js"), "export default 1;")
+    bad_vendor_pkg = nvp.Package(
+        name="local/VendorEscape",
+        version="1.0.0",
+        component="VendorEscape",
+        root=vendor_pkg_dir,
+        manifest=self._web_manifest(
+            name="local/VendorEscape",
+            component="VendorEscape",
+            web={"entry": "web.js", "vendor": {"../../escaped.js": ["web.js"]}},
+        ),
+        source={"path": "./vendor_escape_pkg"},
+    )
+    with self.assertRaisesRegex(nvp.PackageError, "escapes dist directory"):
+      nvp.stage_web([bad_vendor_pkg], os.path.join(self.tmp, "dist", "nv"), [], client_version="v1")
 
   def test_first_party_cas_symlinks_and_runfiles_symlinks_still_stage(self):
     # First-party packages built with per-file symlinks to CAS dirs load and stage.
@@ -2179,7 +2263,27 @@ class WebPathConfinementTest(_TempDirTest):
         os.path.join(runfiles_pkg, "web", "style.css"),
     )
     loaded = nvp.load_package(runfiles_pkg, {"path": "./runfiles_view"})
-    self.assertEqual(loaded.name, "local/RunfilesPkg")
+    nvp.stage_web([loaded], dist_nv, [], client_version="v1")
+    self.assertTrue(os.path.isfile(os.path.join(dist_nv, "RunfilesPkg", "web.js")))
+
+    # Implicit legacy package (no manifest) in a Bazel sandbox/runfiles tree still stages.
+    real_implicit = os.path.join(self.tmp, "src", "native_views", "CustomCard")
+    sandbox_implicit = os.path.join(self.tmp, "sandbox", "src", "native_views", "CustomCard")
+    os.makedirs(sandbox_implicit, exist_ok=True)
+    _write(os.path.join(real_implicit, "web.html"), "<div>card</div>")
+    _write(os.path.join(real_implicit, "web.css"), ".card{}")
+    os.symlink(
+        os.path.join(real_implicit, "web.html"),
+        os.path.join(sandbox_implicit, "web.html"),
+    )
+    os.symlink(
+        os.path.join(real_implicit, "web.css"),
+        os.path.join(sandbox_implicit, "web.css"),
+    )
+    implicit_pkg = nvp.load_package(sandbox_implicit, {"path": "./src/native_views/CustomCard"})
+    nvp.stage_web([implicit_pkg], dist_nv, [], client_version="v1")
+    self.assertTrue(os.path.isfile(os.path.join(dist_nv, "CustomCard", "web.html")))
+    self.assertTrue(os.path.isfile(os.path.join(dist_nv, "CustomCard", "web.css")))
 
 
 if __name__ == "__main__":
