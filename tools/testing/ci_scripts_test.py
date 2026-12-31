@@ -111,6 +111,18 @@ class CiChangesTest(unittest.TestCase):
     res = ci_changes.classify(["CHANGELOG.md", ".github/dependabot.yml"])
     self.assertEqual(res, ci_changes.all_jobs(False))
 
+  def test_evals_code_runs_bazel_only(self):
+    res = ci_changes.classify(["evals/src/prompts.ts"])
+    self.assertTrue(res["bazel"])
+    self.assertFalse(res["apple"])
+    self.assertFalse(res["flutter"])
+    self.assertFalse(res["web"])
+    self.assertFalse(res["android"])
+
+  def test_evals_docs_skip_heavy_jobs(self):
+    res = ci_changes.classify(["evals/README.md"])
+    self.assertEqual(res, ci_changes.all_jobs(False))
+
   def test_unknown_top_level_path_fails_open(self):
     res = ci_changes.classify(["brand_new_runtime/main.rs"])
     self.assertTrue(res["bazel"])

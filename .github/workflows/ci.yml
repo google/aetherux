@@ -150,6 +150,24 @@ jobs:
           sh -n tools/testing/dist_smoke.sh
           bash -n bin/aether
 
+  # Standalone Node 22 unit tests for the eval harness and chart-live launcher
+  # (zero npm install, zero Bazel, ~1s runtime).
+  evals-tests:
+    name: Evals & launcher unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Run evals harness unit tests
+        run: node --experimental-strip-types --test evals/tests/evals_test.ts
+      - name: Run chart-live launcher unit tests
+        working-directory: chart_live/packages/chart-live
+        run: npm test
+
   # Every checked-in Dart file must be `dart format`-clean, at the SDK's
   # current language version (`tools/check_dart_format.py`). The SDK is pinned
   # so a new formatter release can't fail unchanged code.
@@ -266,6 +284,39 @@ jobs:
           else
             bazel test --config=ci -- $(grep -v '^#' .github/bazel_targets.txt | xargs)
           fi
+      - name: Run offline evals smoke suite (40 dialect x task cells)
+        run: |
+          set -euo pipefail
+          bazel build --config=ci //tools:aether_render
+          OUT_DIR="${RUNNER_TEMP}/aether-evals-smoke"
+          rm -rf "${OUT_DIR}"
+          mkdir -p "${OUT_DIR}"
+          AETHER_OUT_ROOT="${PWD}/bazel-bin" \
+            node --experimental-strip-types evals/run_evals.ts \
+            --arm=smoke --no-fix --no-fit --no-judge --out-dir="${OUT_DIR}"
+          node - "${OUT_DIR}" <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const dir = process.argv[2];
+          const expected = ['kt', 'swift', 'jsx', 'dart'];
+          let failed = 0;
+          for (const d of expected) {
+            const p = path.join(dir, `summary_${d}_smoke.json`);
+            if (!fs.existsSync(p)) {
+              console.error(`FAIL: missing ${p}`);
+              failed++;
+              continue;
+            }
+            const s = JSON.parse(fs.readFileSync(p, 'utf8'));
+            const pct = s.stages?.zeroShot?.overallPassRatePct ?? 0;
+            console.log(`${path.basename(p)}: ${s.totalTasks} tasks, zeroShot overallPassRatePct=${pct}`);
+            if (!s.totalTasks || pct < 100) {
+              console.error(`FAIL: ${d}/smoke did not pass 100% (${pct}%)`);
+              failed++;
+            }
+          }
+          if (failed > 0) process.exit(1);
+          EOF
       # Keep the disk cache within GitHub's 10 GB per-repo budget without
       # evicting foundational third-party libraries (protobuf, upb, heavy Rust
       # crates) built early in the run. See `.github/scripts/trim_bazel_disk_cache.py`.
@@ -366,7 +417,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, web, python-tools, dart-format, flutter, bazel, apple, android]
+    needs: [changes, web, python-tools, evals-tests, dart-format, flutter, bazel, apple, android]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results

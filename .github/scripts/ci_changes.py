@@ -81,7 +81,6 @@ _NON_BUILD_FILES = frozenset({
 _NON_BUILD_PREFIXES = (
     "packaging/",
     "skills/",
-    "evals/",
     "samples/",
 )
 
@@ -226,6 +225,16 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
 
     if p in _BAZEL_ONLY_ROOT_FILES or p.startswith(("bin/", "docs/")):
       _enable(result, "bazel")
+      continue
+
+    if p.startswith(("evals/src/", "evals/tests/", "evals/tools/", "evals/tasks/")) or p in (
+        "evals/run_evals.ts",
+        "evals/BUILD",
+        "evals/package.json",
+    ):
+      _enable(result, "bazel")
+      continue
+    if p.startswith("evals/"):
       continue
 
     if p in _NON_BUILD_FILES or p.startswith(_NON_BUILD_PREFIXES):
