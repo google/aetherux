@@ -185,6 +185,7 @@ read plaintext back). Only trusted, non-MCP-guest routes may call
 `Aether.secureStorage` or pass `secretHeaders` to `fetch()`.
 
 ```ts
+const apiKey = 'sk-...'; // Typed in by the user, never hard-coded.
 await Aether.secureStorage?.set('openai', apiKey, {
   allowedHosts: ['api.openai.com'],
 });

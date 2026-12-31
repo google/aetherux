@@ -195,6 +195,7 @@ flowchart TD
 `fetch()`.
 
 ```ts
+const apiKey = 'sk-...'; // Typed in by the user, never hard-coded.
 await Aether.secureStorage?.set('openai', apiKey, {
   allowedHosts: ['api.openai.com'],
 });

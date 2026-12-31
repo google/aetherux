@@ -207,7 +207,7 @@ export default {
 export default function Viewer() {
   const [path, setPath] = useState("");
   useEffect(() => {
-    return Aether.onHostEvent("file-opened", (file) => setPath(file.path));
+    return Aether.onHostEvent?.("file-opened", (file) => setPath(file.path));
   }, []);
   return <Text>{path}</Text>;
 }

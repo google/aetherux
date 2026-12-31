@@ -209,6 +209,7 @@ las rutas confiables que no sean invitados MCP pueden llamar a
 `Aether.secureStorage` o pasar `secretHeaders` a `fetch()`.
 
 ```ts
+const apiKey = 'sk-...'; // Typed in by the user, never hard-coded.
 await Aether.secureStorage?.set('openai', apiKey, {
   allowedHosts: ['api.openai.com'],
 });

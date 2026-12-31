@@ -211,7 +211,7 @@ event and the screen's script listens for its type:
 export default function Viewer() {
   const [path, setPath] = useState("");
   useEffect(() => {
-    return Aether.onHostEvent("file-opened", (file) => setPath(file.path));
+    return Aether.onHostEvent?.("file-opened", (file) => setPath(file.path));
   }, []);
   return <Text>{path}</Text>;
 }

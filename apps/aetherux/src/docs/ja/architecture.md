@@ -208,6 +208,7 @@ BYOK の API キーやトークン向けに、`Aether.secureStorage` は書き�
 `secretHeaders` を渡したりできます。
 
 ```ts
+const apiKey = 'sk-...'; // Typed in by the user, never hard-coded.
 await Aether.secureStorage?.set('openai', apiKey, {
   allowedHosts: ['api.openai.com'],
 });
