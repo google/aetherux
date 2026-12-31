@@ -1648,6 +1648,13 @@ export function initCommon(_ctx?: any): void {
   win.Aether.utils.observeViewport = observeViewport;
   win.Aether.utils.unobserveViewport = unobserveViewport;
   win.Aether.utils.navigateSafe = navigateSafe;
+  // The web half of the native `Aether.openUrl`: a new tab for http(s), the
+  // OS handler for `mailto:` / `tel:`. In-app routes go through the router.
+  win.Aether.openUrl = (url: string) => {
+    navigateSafe(String(url ?? ''), undefined, () =>
+      console.warn('[Aether] openUrl needs an http(s), mailto or tel URL.'),
+    );
+  };
   win.Aether.utils.isRpcAllowed = isRpcAllowed;
   win.Aether.isRpcAllowed = isRpcAllowed;
   win.Aether.filterActionRequestHeaders = filterActionRequestHeaders;

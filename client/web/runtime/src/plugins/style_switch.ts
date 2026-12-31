@@ -19,12 +19,13 @@
 // calls `toggle` / `setClasses` / `flag` for `class` bindings and flag
 // attribute writes; `Aether.toggleClass` serves `TOGGLE_CLASS`. The SSR
 // preloads this chunk only on pages with an `ae-sw` node
-// (`required_plugins`); a class binding applied before it arrived is replayed
-// when it registers.
+// (`required_plugins`); a class or flag binding applied before it arrived is
+// replayed when it registers.
 
 import {
   installStyleSwitchListeners,
   refreshStyleSwitch,
+  refreshWaitingStyleSwitches,
   setStyleSwitchClasses,
   STYLE_FLAG_ATTRIBUTE,
   toggleStyleClass,
@@ -37,6 +38,10 @@ const styleSwitchPlugin = {
   /** A write of attribute `attrName` on `el`: re-picks its case for a flag. */
   flag(el: Element, attrName: string): void {
     if (STYLE_FLAG_ATTRIBUTE.test(attrName)) refreshStyleSwitch(el);
+  },
+  /** Rows bound before this chunk arrived; the kernel replays the rest. */
+  hydrate(root: ParentNode): void {
+    refreshWaitingStyleSwitches(root);
   },
 };
 

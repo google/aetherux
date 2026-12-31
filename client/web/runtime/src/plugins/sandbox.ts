@@ -232,6 +232,7 @@ interface HostWindow {
     applyStateUpdateImmediate?: (delta: Record<string, unknown>) => void;
     watch?: (key: string, cb: (value: unknown, key: string) => void) => unknown;
     navigate?: (target: string, options?: {replace?: boolean}) => void;
+    openUrl?: (url: string) => void;
     haptics?: (type: string) => void;
     clipboard?: {writeText?: (text: string) => void};
     share?: (payload: Record<string, unknown>, untrustedRpc?: string[]) => void;
@@ -597,6 +598,9 @@ export class IframeSandbox {
           navigateSafe(p.target ?? '', p.options, (t, o) =>
             A?.navigate?.(String(t), o),
           );
+          break;
+        case 'OPEN_URL':
+          A?.openUrl?.(String(p.target ?? ''));
           break;
         case 'HAPTIC':
           A?.haptics?.(p.type || 'impact');

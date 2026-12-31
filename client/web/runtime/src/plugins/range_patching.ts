@@ -450,7 +450,7 @@ function applyItemBindings(
         const comparable =
           typeof val === 'object' && val !== null ? JSON.stringify(val) : val;
         if (!slot.hasLastVal || !Object.is(slot.lastVal, comparable)) {
-          applyAttrSpec(slot.targetEl, slot.targetSpec, val, attrCtx);
+          applyRowSpec(slot.targetEl, slot.targetSpec, val, attrCtx);
           slot.lastVal = comparable;
           slot.hasLastVal = true;
         }
@@ -463,6 +463,22 @@ function applyItemBindings(
       );
     }
   }
+}
+
+/**
+ * `applyAttrSpec` for a row's binding. On a node whose style cases the lazy
+ * `style_switch` chunk has yet to apply, the value also waits on the element
+ * for that chunk (`__aeSw`, read by ../style_switch.ts): the kernel replays
+ * only bindings outside rows, and a list held here would keep removed rows.
+ */
+function applyRowSpec(
+  el: HTMLElement,
+  spec: string,
+  val: unknown,
+  ctx: Parameters<typeof applyAttrSpec>[3],
+): void {
+  if (applyAttrSpec(el, spec, val, ctx) && el.hasAttribute('ae-sw'))
+    ((el as any).__aeSw ??= new Map<string, unknown>()).set(spec, val);
 }
 
 /** A row's two-way `bind` binding: the control's `checked` / `value`, or an
@@ -1345,7 +1361,7 @@ function applyPlanDirect(
             seedAppliedClasses(el, p.seedClasses);
           }
         }
-        applyAttrSpec(el, p.targetSpec, val, ctx.attrCtx);
+        applyRowSpec(el, p.targetSpec, val, ctx.attrCtx);
       }
     } else if (p.kind === 'bind') {
       const el = node as HTMLElement;

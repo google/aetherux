@@ -68,4 +68,99 @@ describeDom('bound ARIA states on a booted page', () => {
     expect(chip.classList.contains('x_sel')).toBe(false);
     expect(chip.classList.contains('x_base')).toBe(true);
   });
+
+  // The `style_switch` chunk loads lazily on clean-URL pages, so a binding can
+  // change before it arrives. `loadStyleSwitch` stands in for its arrival.
+  const CASES = JSON.stringify({
+    s: 'chip',
+    c: {'chip|': 'x_base', 'chip|disabled': 'x_off', 'chip on|': 'x_on'},
+    k: 'chip|',
+  }).replace(/"/g, '&quot;');
+
+  it('replays a flag that changed before the style chunk arrived', async () => {
+    page = boot(
+      '<!--ae-attr:late_flag:off:disabled:--><!--ae-attr:late_aria:off:aria-disabled:-->' +
+        `<button id="late_flag" class="x_base" ae-sw="${CASES}"></button>` +
+        `<div id="late_aria" class="x_base" ae-sw="${CASES}"></div>`,
+    );
+    const {Aether, document} = page;
+    Aether.state.off = true;
+    await page.settle();
+    const flag = document.getElementById('late_flag')!;
+    const aria = document.getElementById('late_aria')!;
+    expect(flag.disabled).toBe(true);
+    expect(flag.className).toBe('x_base');
+
+    page.loadPlugin('style_switch');
+    await page.settle();
+    expect(flag.className).toBe('x_off');
+    expect(aria.className).toBe('x_off');
+
+    Aether.state.off = false;
+    await page.settle();
+    expect(flag.className).toBe('x_base');
+    expect(aria.className).toBe('x_base');
+    expect(page.errors).toEqual([]);
+  });
+
+  it('replays row bindings that changed before the style chunk arrived', async () => {
+    const rows = [
+      {id: 1, off: true, cls: '', on: false},
+      {id: 2, off: false, cls: 'on', on: false},
+      {id: 3, off: false, cls: '', on: true},
+      {id: 4, off: false, cls: '', on: false},
+    ];
+    const row =
+      '<div class="row"><!--ae-attr::rows:disabled:e_off-->' +
+      `<button class="b x_base" ae-sw="${CASES}"></button>` +
+      '<!--ae-attr::rows:class:e_cls:-->' +
+      `<div class="c x_base" ae-sw="${CASES}"></div>` +
+      '<!--ae-attr::rows:class=on:e_on-->' +
+      `<div class="n x_base" ae-sw="${CASES}"></div></div>`;
+    page = bootGoldenPage('blank/index', {
+      beforeBoot(window: any) {
+        const doc = window.document;
+        const stateEl = doc.getElementById('__AE_STATE__');
+        const state = JSON.parse(stateEl.textContent || '{}');
+        state.rows = [];
+        stateEl.textContent = JSON.stringify(state);
+        window.__ae_expr_manifest = {
+          ...window.__ae_expr_manifest,
+          e_off: (_s: unknown, p: any) => p?.row?.off,
+          e_cls: (_s: unknown, p: any) => p?.row?.cls,
+          e_on: (_s: unknown, p: any) => p?.row?.on,
+        };
+        doc
+          .getElementById('ae-root')
+          .insertAdjacentHTML(
+            'beforeend',
+            '<div id="list"><template id="ae-tpl:rows" ae-as="row" ae-key="row.id">' +
+              `${row}</template><!--ae-r:rows--><!--/ae-r:rows--></div>`,
+          );
+      },
+    });
+    const {Aether, document} = page;
+    Aether.state.rows = rows;
+    await page.settle();
+    const picked = (cls: string) =>
+      Array.from(document.querySelectorAll(`#list .${cls}`)).map((el: any) =>
+        Array.from(el.classList)
+          .filter((c: any) => c.startsWith('x_'))
+          .join(' '),
+      );
+    expect(picked('b')).toEqual(['x_base', 'x_base', 'x_base', 'x_base']);
+
+    page.loadPlugin('style_switch');
+    await page.settle();
+    expect(picked('b')).toEqual(['x_off', 'x_base', 'x_base', 'x_base']);
+    expect(picked('c')).toEqual(['x_base', 'x_on', 'x_base', 'x_base']);
+    expect(picked('n')).toEqual(['x_base', 'x_base', 'x_on', 'x_base']);
+
+    Aether.state.rows = rows.map((r) => ({...r, off: !r.off, cls: '', on: false}));
+    await page.settle();
+    expect(picked('b')).toEqual(['x_base', 'x_off', 'x_off', 'x_off']);
+    expect(picked('c')).toEqual(['x_base', 'x_base', 'x_base', 'x_base']);
+    expect(picked('n')).toEqual(['x_base', 'x_base', 'x_base', 'x_base']);
+    expect(page.errors).toEqual([]);
+  });
 });

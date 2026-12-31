@@ -81,6 +81,8 @@ export interface BootedPage {
   errors: string[];
   /** Runs jsdom's pending timers/microtasks: await after state writes. */
   settle(): Promise<void>;
+  /** Evaluates the lazy chunk `plugins/<name>.js` now, as a late arrival. */
+  loadPlugin(name: string): void;
   close(): void;
 }
 
@@ -233,6 +235,9 @@ export function bootGoldenPage(
     Aether: window.Aether,
     errors,
     settle: () => new Promise<void>((resolve) => window.setTimeout(resolve, 0)),
+    loadPlugin: (name) => {
+      window.eval(fs.readFileSync(path.join(pluginsDir, `${name}.js`), 'utf8'));
+    },
     close: () => window.close(),
   };
 }

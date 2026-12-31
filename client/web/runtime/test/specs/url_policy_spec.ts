@@ -321,3 +321,53 @@ describeDom('attribute bindings on a booted page', () => {
     expect(img.hasAttribute('src')).toBe(false);
   });
 });
+
+describeDom('Aether.openUrl', () => {
+  let page: BootedPage | undefined;
+  afterEach(() => {
+    page?.close();
+    page = undefined;
+  });
+
+  it('opens http(s) in a new tab without an opener and refuses the rest', () => {
+    page = bootGoldenPage('blank/index');
+    const {window, Aether} = page;
+    const opened: unknown[][] = [];
+    window.open = (...args: unknown[]) => {
+      opened.push(args);
+      return null;
+    };
+    const warned: string[] = [];
+    window.console.warn = (m: string) => warned.push(m);
+    const href = window.location.href;
+
+    Aether.openUrl('https://example.com/a?b=c');
+    Aether.openUrl(' http://example.com/ ');
+    expect(opened).toEqual([
+      ['https://example.com/a?b=c', '_blank', 'noopener,noreferrer'],
+      ['http://example.com/', '_blank', 'noopener,noreferrer'],
+    ]);
+
+    for (const bad of [
+      'javascript:alert(1)',
+      'data:text/html,x',
+      'blob:https://example.com/1',
+      'file:///etc/passwd',
+      'intent://x#Intent;end',
+      '//evil.example/x',
+      'java\tscript:alert(1)',
+      '',
+      undefined,
+      null,
+    ]) {
+      Aether.openUrl(bad);
+    }
+    expect(warned).toEqual([]);
+    // In-app routes are the router's: refused, and said so.
+    Aether.openUrl('/settings');
+    Aether.openUrl('#top');
+    expect(warned.length).toBe(2);
+    expect(opened.length).toBe(2);
+    expect(window.location.href).toBe(href);
+  });
+});

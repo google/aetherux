@@ -320,7 +320,7 @@ export function applyAttrSpec(
     }
   }
   // A semantic flag (`disabled`, `aria-checked`, ...) picks the node's style case.
-  styleSwitch()?.flag(el, attrName);
+  return styleSwitch()?.flag(el, attrName) ?? awaitsStyleSwitch(el);
 }
 
 /**

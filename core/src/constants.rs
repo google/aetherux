@@ -23,7 +23,11 @@
 /// [`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`], not by this.
 pub const SECURITY_SCRIPT_EXECUTION_CEILING_MS: u64 = 50;
 
-/// Maximum iterations of any single JS loop, via Boa's `loop_iteration_limit`.
+/// Maximum loop iterations per call frame, via Boa's `loop_iteration_limit`.
+///
+/// Boa counts on the frame, not on the loop: every loop in one function call
+/// (sibling or nested) draws on the same budget, and calling a function
+/// starts a fresh count.
 ///
 /// Previously named `SECURITY_SCRIPT_INTERRUPT_CHECK_OPCODES` and documented as
 /// an "opcode check interval before verifying execution deadline". No such

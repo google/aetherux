@@ -2075,7 +2075,12 @@ declare module 'aether' {
     device?: DeviceAPI;
     /** Mobile only. */
     http?: HttpAPI;
-    /** Mobile only. Hands a URL to the OS. */
+    /**
+     * Hands an absolute `https:`, `http:`, `mailto:` or `tel:` URL to the OS;
+     * on web, http(s) opens in a new tab. Other schemes are refused. Use
+     * `Aether.navigate` for the app's own routes. Absent from web builds
+     * without the `common` plugin.
+     */
     openUrl?(url: string): void;
     /** Mobile only. Re-requests the current screen from the host. */
     refresh?(): void;

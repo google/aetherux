@@ -617,6 +617,7 @@ function buildSandboxAetherContext(stateSnapshot) {
     },
     fetch: sandboxedFetch,
     navigate: (target, options) => postHostRpc('NAVIGATE', {target, options}),
+    openUrl: (url) => postHostRpc('OPEN_URL', {target: String(url ?? '')}),
     router: routerShim,
     host: frozenSandboxedHost,
     secureStorage: Object.freeze({

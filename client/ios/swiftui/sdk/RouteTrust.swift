@@ -70,11 +70,11 @@ public struct RouteTrust: Equatable, Sendable {
   }
 
   /// Returns a copy pointing at a different current route. The session origin stays: a route
-  /// change never takes an app out of its session.
+  /// change never takes an app out of its session. So does the loopback policy, which is the app's.
   public func withRoute(_ route: String) -> RouteTrust {
     RouteTrust(
       isTrusted: isTrusted, allowedRpc: allowedRpc, currentRoute: route,
-      sessionOrigin: sessionOrigin)
+      sessionOrigin: sessionOrigin, allowLoopbackHttp: allowLoopbackHttp)
   }
 
   /// The URL schemes a navigation or `open_url` target may use: the same fixed list on every

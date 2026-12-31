@@ -84,7 +84,35 @@ function stateOf(el: Element): SwitchState | null {
     }
   }
   states.set(el, state);
+  const waiting = waitingOf(el);
+  if (state && waiting) {
+    delete (el as any).__aeSw;
+    for (const [spec, value] of waiting) {
+      if (spec === "class") state.dynamic = splitClasses(value);
+      else if (spec.startsWith("class=")) {
+        state.toggles.set(splitClasses(spec.slice(6))[0], isOn(value));
+      }
+    }
+  }
   return state;
+}
+
+/** Row bindings applied to `el` before this module loaded, by spec
+ * (`applyRowSpec` in plugins/range_patching.ts). */
+function waitingOf(el: Element): Map<string, unknown> | undefined {
+  return (el as any).__aeSw;
+}
+
+/** A `class=NAME` value counts as on as in attr_spec.ts (`isTruthy`). */
+function isOn(value: unknown): boolean {
+  return Boolean(value) && value !== "false" && value !== "0";
+}
+
+/** Picks the case of every row node bound before this module loaded. */
+export function refreshWaitingStyleSwitches(root: ParentNode): void {
+  root.querySelectorAll(`[${ATTR_STYLE_SWITCH}]`).forEach((el) => {
+    if (waitingOf(el)) refreshStyleSwitch(el);
+  });
 }
 
 /** The active semantic flags of `el`, in key order. */

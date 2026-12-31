@@ -664,6 +664,15 @@ class SecurityHardeningTests: XCTestCase {
     XCTAssertNil(RouteTrust.untrusted(route: "/x", allowedRpc: []).sessionOrigin)
   }
 
+  /// `sandbox.allow_loopback_http` is the app's policy, so a route change keeps it (and never
+  /// turns it on).
+  func testLoopbackHttpPolicyStaysWithTheRoute() {
+    let trust = RouteTrust(isTrusted: true, currentRoute: "/a", allowLoopbackHttp: true)
+    XCTAssertTrue(trust.withRoute("/b").allowLoopbackHttp)
+    XCTAssertEqual(trust.withRoute("/b").withRoute("/a"), trust)
+    XCTAssertFalse(RouteTrust.hostOwned.withRoute("/b").allowLoopbackHttp)
+  }
+
   /// The host's own routes use the capability at once without asking anyone.
   @MainActor
   func testCapabilityConsentIsNotAskedForHostRoutes() {
