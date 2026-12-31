@@ -505,6 +505,12 @@ impl UpbNodeTree {
                 continue;
             }
             let child_node = unsafe { node_view(child_slot.raw) };
+            // The parent draws the merged string, so nothing asks a hidden child itself.
+            if child_node.hidden()
+                || self.style_at(child_idx).is_some_and(aether_render_flags::is_display_none)
+            {
+                continue;
+            }
             if child_node.semantic_tag() == layout_proto::SemanticTag::Br
                 && child_node.text_value().is_empty()
                 && self.children_len(child_idx) == 0

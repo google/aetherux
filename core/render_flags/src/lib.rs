@@ -58,7 +58,7 @@ pub const RENDER_FLAG_NEEDS_DEPENDENCY_SCOPE: u64 = 1 << 24;
 pub const RENDER_FLAG_IS_PLAIN_STATIC_TEXT: u64 = 1 << 25;
 pub const RENDER_FLAG_HAS_SEMANTIC_TYPOGRAPHY: u64 = 1 << 26;
 pub const RENDER_FLAG_HAS_CONTAINER_LAYOUT: u64 = 1 << 27;
-/// Set for `hidden`. The name predates the removal of the iOS card-local state scope.
+/// Set for `hidden` and for `display: none`. The name predates the removal of the iOS card-local state scope.
 pub const RENDER_FLAG_HAS_LOCAL_SCOPE_OR_VISIBILITY: u64 = 1 << 28;
 /// The node may read state at render time: reactive bindings, `hidden`, an input / dialog /
 /// drawer state key, a canvas, or an SVG. The name predates the removal of the iOS card-local
@@ -710,6 +710,9 @@ fn style_flags(
     let has_direction = !direction.is_unset();
     let display = ls.display();
     let has_display = !display.is_unset();
+    if is_display_none(ls) {
+        flags |= RENDER_FLAG_HAS_LOCAL_SCOPE_OR_VISIBILITY;
+    }
     let is_display_flex =
         node_type == 0 && matches!(display, CssDisplay::Flex | CssDisplay::InlineFlex);
     if has_gap {
@@ -749,6 +752,11 @@ fn style_flags(
         flags |= RENDER_FLAG_HAS_SEMANTICS_EXTRAS;
     }
     flags
+}
+
+/// Whether style `ls` is `display: none`, which hides the node and its subtree as `hidden` does.
+pub fn is_display_none(ls: LayoutStyleView<'_>) -> bool {
+    ls.display() == CssDisplay::None
 }
 
 /// The render flags style `ls` contributes to a non-text node of type `node_type`: what
@@ -1254,6 +1262,27 @@ mod tests {
         let mut header = UINode::new();
         header.collapsing_header_mut().set_snap(true);
         assert_ne!(flags(&header) & RENDER_FLAG_HAS_SEMANTICS_EXTRAS, 0);
+    }
+
+    /// `display: none` sets the bit clients check before they ask whether a node is hidden, on
+    /// text and container nodes alike.
+    #[test]
+    fn display_none_sets_the_visibility_flag() {
+        for ty in [NodeType::Box, NodeType::Stack, NodeType::Text] {
+            let mut n = UINode::new();
+            n.set_type(ty);
+            for (display, hides) in [(CssDisplay::None, true), (CssDisplay::Flex, false)] {
+                let mut ls = LayoutStyle::new();
+                ls.set_display(display);
+                let flags =
+                    compute_node_flags_and_typography(n.as_view(), Some(ls.as_view()), false).0;
+                assert_eq!(
+                    flags & RENDER_FLAG_HAS_LOCAL_SCOPE_OR_VISIBILITY != 0,
+                    hides,
+                    "{ty:?} {display:?}"
+                );
+            }
+        }
     }
 
     /// Tags with an implicit accessibility role, and the ARIA attributes the native renderers

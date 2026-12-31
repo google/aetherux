@@ -2373,10 +2373,14 @@ mod tests {
 
     /// A screen of suspenses: `s_lazy` holds a lazy view, `s_inner` (inside `s_outer`'s content)
     /// holds one, `s_none` holds a lazy view with no url, `s_nofb` has no FALLBACK, and
-    /// `s_fbonly` holds a lazy view only in its FALLBACK.
+    /// `s_fbonly` holds a lazy view only in its FALLBACK. `s_gone` holds a hidden
+    /// one, which never mounts.
     fn seed_screen() -> Vec<u8> {
         let mut root = node("root", layout_proto::NodeType::Stack);
+        let mut gone = lazy("lv6", "/f");
+        gone.set_hidden(true);
         let kids = vec![
+            suspense("s_gone", vec![fallback(vec![]), gone]),
             suspense("s_lazy", vec![fallback(vec![]), lazy("lv1", "/a")]),
             suspense(
                 "s_outer",

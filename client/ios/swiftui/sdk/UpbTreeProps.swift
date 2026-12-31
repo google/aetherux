@@ -196,7 +196,7 @@ extension UpbNode {
     return (isValid && hasDetailsOpen(vp: vp)) ? detailsOpen(vp: vp) : nil
   }
 
-  /// HTML `hidden`: not rendered, occupies no space. This is NOT `a11y_hidden`,
+  /// HTML `hidden` or CSS `display: none`: not rendered, occupies no space. This is NOT `a11y_hidden`,
   /// which renders normally but is removed from the accessibility tree.
   public func hiddenVal(vp: Int64) -> Bool {
     return isValid && hidden(vp: vp)

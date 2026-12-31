@@ -536,9 +536,6 @@ fn nearest_suspense_id(tree: &UpbNodeTree, node: NodeHandle) -> Option<String> {
 /// Whether `node` is a suspension source of a kind in `loaders`: a `LAZY_VIEW` with a url, or an
 /// `<McpApp>`'s HTML / Aether `.pb` slot.
 fn is_seedable_source(node: UINodeView<'_>, loaders: SuspenseLoaders) -> bool {
-    if node.hidden() {
-        return false;
-    }
     match node.r#type() {
         layout_proto::NodeType::LazyView => {
             if node.has_mcp_app_slot() {
@@ -578,7 +575,7 @@ pub fn suspense_seed_ids(tree: &UpbNodeTree, loaders: SuspenseLoaders) -> Vec<St
     let mut stack = vec![root];
     while let Some(h) = stack.pop() {
         let Some(n) = tree.node(h) else { continue };
-        if is_seedable_source(n, loaders) {
+        if is_seedable_source(n, loaders) && !tree.is_hidden(h) {
             if let Some(id) = nearest_suspense_id(tree, h) {
                 if !out.contains(&id) {
                     out.push(id);

@@ -1489,7 +1489,7 @@ pub fn viewport_measure_eager_row_heights(
                     layout_rust_proto::SemanticTag::Unspecified
                         | layout_rust_proto::SemanticTag::Div
                 ));
-        if !node.hidden() && is_container_root && tree.parent(item) != INVALID_NODE_HANDLE {
+        if !tree.is_hidden(item) && is_container_root && tree.parent(item) != INVALID_NODE_HANDLE {
             let fixed_h_px = if !node.has_layout_style() && node.style() != 0 {
                 let style_id = node.style();
                 match cached_style_height {

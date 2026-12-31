@@ -35,6 +35,10 @@ tagging.
 *   Generated Android AppFunctions and iOS App Intents now pass tool parameters
     named `args` through to the tool without shadowing them.
 
+*   `display: none` hides an element on Android and iOS, including from an
+    `@media` rule, as it does on web and Flutter. Before, both shells of a screen
+    that shows one on desktop and another on phones were drawn.
+
 *   Styles that worked on mobile web but not on Android and iOS now lay out the
     same: `position: fixed` inside any container, percentage insets
     (`left: 50%`), an absolute child of a `Box` stretched between its insets

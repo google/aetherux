@@ -1694,6 +1694,13 @@ impl UpbNodeTree {
         unsafe { style_view(self.slot_style[index]) }
     }
 
+    /// Whether the node at `handle` is not rendered: `hidden`, or `display: none`. The `hidden`
+    /// accessor the clients call answers the same.
+    pub fn is_hidden(&self, handle: NodeHandle) -> bool {
+        self.node(handle).is_some_and(|n| n.hidden())
+            || self.style(handle).is_some_and(aether_render_flags::is_display_none)
+    }
+
     /// Returns the precomputed 64-bit `RENDER_FLAG_*` / `STYLE_MASK_*` bitmask
     /// for `handle`, or `0` if the handle does not resolve in this tree.
     #[inline]

@@ -641,8 +641,24 @@ def leaf_read(acc, cursor, ridx, bail, indent='        '):
   return lines, 'v%d' % ridx
 
 
+def hidden_body(acc):
+  """The body of the `hidden` getter, or None for any other accessor.
+
+  CSS `display: none` hides a node exactly as the `hidden` attribute does, and it
+  lives on the resolved style, so the one getter every client asks reads both.
+  """
+  if [f.name for f in acc.fields] != ['hidden'] or acc.kind != 'scalar':
+    return None
+  return """    let hidden = with_node(viewport_ptr, handle, |node| node.hidden()).unwrap_or(false)
+        || with_style(viewport_ptr, handle, aether_render_flags::is_display_none).unwrap_or(false);
+    if hidden { 1 } else { 0 }"""
+
+
 def rust_body(acc):
   """Emits the arena walk for one JNI primitive accessor."""
+  hidden = hidden_body(acc)
+  if hidden:
+    return hidden
   default = {
       'scalar': _SCALARS[acc.ftype][4] if acc.ftype in _SCALARS else '0',
       'enum': '0',
@@ -681,6 +697,9 @@ def rust_body(acc):
 
 def c_rust_body(acc):
   """Emits the arena walk for one C ABI primitive accessor."""
+  hidden = hidden_body(acc)
+  if hidden:
+    return hidden
   default = {
       'scalar': _SCALARS[acc.ftype][4] if acc.ftype in _SCALARS else '0',
       'enum': '0',

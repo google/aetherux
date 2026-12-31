@@ -547,6 +547,55 @@ void main() {
     );
 
     testWidgets(
+      'an open DIALOG inside a display: none container is not shown',
+      (tester) async {
+        final controller = RuntimeController();
+        addTearDown(controller.dispose);
+
+        Map<String, Object?> shell(String name, String display) =>
+            <String, Object?>{
+              'id': name,
+              'type': 'STACK',
+              'style': <String, Object?>{'display': display},
+              'children': <Object?>[
+                <String, Object?>{
+                  'id': '${name}_dialog',
+                  'type': 'DIALOG',
+                  'dialog_visible_key': 'modal_open',
+                  'children': <Object?>[
+                    <String, Object?>{
+                      'id': '${name}_text',
+                      'type': 'TEXT',
+                      'text_value': '$name dialog',
+                    },
+                  ],
+                },
+              ],
+            };
+        _loadScreenFixture(controller, <String, Object?>{
+          'screen_id': 'hidden_shell_dialog_screen',
+          'initial_state': <String, Object?>{'modal_open': 'true'},
+          'root': <String, Object?>{
+            'id': 'root_col',
+            'type': 'STACK',
+            'children': <Object?>[
+              shell('desktop', 'none'),
+              shell('mobile', 'flex'),
+            ],
+          },
+        });
+
+        await tester.pumpWidget(
+          _wrapViewport(AetherHost(controller: controller)),
+        );
+        await tester.pump();
+
+        expect(find.text('mobile dialog', findRichText: true), findsOneWidget);
+        expect(find.text('desktop dialog', findRichText: true), findsNothing);
+      },
+    );
+
+    testWidgets(
       'a dismissed value-driven DIALOG stays closed until its value turns false then true',
       (tester) async {
         final controller = RuntimeController();

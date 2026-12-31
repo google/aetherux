@@ -469,7 +469,8 @@ final class _ModalOverlayLayerState extends State<_ModalOverlayLayer> {
     if (!tree.isValid(node)) {
       return;
     }
-    if (node.hasHidden(vp) && node.hidden(vp)) {
+    // `hidden` or `display: none`: no overlay inside it opens.
+    if (node.hidden(vp)) {
       return;
     }
     final popMode = aetherPopoverModeOf(node.popoverMode(vp));

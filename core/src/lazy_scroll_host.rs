@@ -105,7 +105,7 @@ impl LazyScrollHost for UpbLazyScrollHost<'_> {
     }
 
     fn is_hidden(&self, node: NodeHandle) -> bool {
-        self.tree.node(node).is_some_and(|n| n.hidden())
+        self.tree.is_hidden(node)
     }
 
     fn justify_content(&self, node: NodeHandle) -> Cow<'_, str> {

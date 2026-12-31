@@ -377,6 +377,76 @@ fn test_a_media_rule_selects_its_switch_case() {
     assert_eq!(narrow.layout_style().padding().left().dp(), 8.0);
 }
 
+/// `display: none` in an `@media` rule hides the node to every client while the query matches: the
+/// visibility flag they check first and `is_hidden` both follow it, both ways.
+#[test]
+fn test_a_media_rule_with_display_none_hides_the_node() {
+    use protobuf::Serialize as _;
+
+    let class = |display: layout_rust_proto::CssDisplay, media: &str| {
+        let mut cls = layout_rust_proto::StyleClass::new();
+        cls.set_class_name("desktop");
+        cls.set_media(media);
+        let mut ls = layout_rust_proto::LayoutStyle::new();
+        ls.set_display(display);
+        cls.set_base_style(ls);
+        cls
+    };
+    let mut sheet = layout_rust_proto::StyleSheet::new();
+    sheet.classes_mut().push(class(layout_rust_proto::CssDisplay::Flex, ""));
+    sheet.classes_mut().push(class(layout_rust_proto::CssDisplay::None, "(max-width: 767px)"));
+    let mut index = aether_styles::RuleIndex::new();
+    index.add_sheet(sheet.as_view(), "test");
+
+    let mut desktop = layout_rust_proto::UINode::new();
+    desktop.set_id("desktop");
+    desktop.set_type(layout_rust_proto::NodeType::Stack);
+    desktop.class_selectors_mut().push("desktop");
+    let mut root = layout_rust_proto::UINode::new();
+    root.set_id("root");
+    root.set_type(layout_rust_proto::NodeType::Stack);
+    root.children_mut().push(desktop);
+    let mut screen = layout_rust_proto::UIScreen::new();
+    screen.set_root(root);
+    let _styles = link_and_load_styles(&sheet, &mut screen, "media_display_none_test");
+    aether_styles::register_media_queries(&mut screen, &index);
+    screen.set_style_table_hash("media_display_none_test");
+    aether_styles::strip_for_native(&mut screen);
+    let key = screen.media_queries().get(0).unwrap().key().to_str().unwrap().to_string();
+
+    let state_store = std::sync::Arc::new(StateStore::new());
+    state_store.set_state("sys.viewportWidth".to_string(), "390".to_string());
+    let viewport = AetherHostState::new();
+    *viewport.state_store.lock().unwrap() = Some(state_store.clone());
+    crate::upb_parser::apply_serialized_layout(
+        &screen.serialize().unwrap(),
+        &viewport,
+        state_store,
+        None,
+    )
+    .unwrap();
+
+    let assert_hidden = |hidden: bool| {
+        let tree = viewport.render_tree.load_full().unwrap();
+        let handle = tree.find_by_id("desktop");
+        assert_eq!(tree.is_hidden(handle), hidden);
+        assert_eq!(
+            tree.render_flags(handle)
+                & aether_render_flags::RENDER_FLAG_HAS_LOCAL_SCOPE_OR_VISIBILITY
+                != 0,
+            hidden
+        );
+        assert!(!tree.is_hidden(tree.find_by_id("root")));
+    };
+    assert_hidden(true);
+    viewport
+        .apply_data_update_outcome(HashMap::from([(key.clone(), "false".to_string())]))
+        .unwrap();
+    assert_hidden(false);
+    viewport.apply_data_update_outcome(HashMap::from([(key, "true".to_string())])).unwrap();
+    assert_hidden(true);
+}
+
 /// A `<picture>` image's sources become bindings over their media keys in the native
 /// strip; the core picks the image from the published query state, with nothing new.
 #[test]

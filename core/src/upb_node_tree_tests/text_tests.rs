@@ -512,3 +512,44 @@ fn nested_coalesced_inline_text_edit_refreshes_outer_ancestors() {
     assert_eq!(tree3.coalesced_text(outer_h), Some("Count: 200"));
     assert_ne!(tree3.coalesced_text_rev(outer_h), rev2);
 }
+
+/// A `hidden` or `display: none` span is left out of the string its parent draws, and joins it
+/// again once it shows.
+#[test]
+fn hidden_inline_text_is_left_out_of_the_coalesced_text() {
+    let hidden = |id: &str, by_style: bool| {
+        let mut n = leaf(id, " desktop only");
+        if by_style {
+            n.layout_style_mut().set_display(layout_proto::CssDisplay::None);
+        } else {
+            n.set_hidden(true);
+        }
+        n
+    };
+    for by_style in [false, true] {
+        let mut outer = UINode::new();
+        outer.set_id("outer");
+        outer.set_type(NodeType::Text);
+        outer.set_semantic_tag(layout_proto::SemanticTag::P);
+        outer.children_mut().push(leaf("prefix", "Hello"));
+        outer.children_mut().push(hidden("span", by_style));
+        let mut root = UINode::new();
+        root.set_id("root");
+        root.set_type(NodeType::Stack);
+        root.children_mut().push(outer);
+
+        let mut screen = UIScreen::new();
+        screen.set_root(root);
+        let tree = UpbNodeTree::from_screen(screen);
+        let (outer_h, span_h) = (tree.find_by_id("outer"), tree.find_by_id("span"));
+        assert_eq!(tree.coalesced_text(outer_h), Some("Hello"), "by_style={by_style}");
+
+        let edit = |t: &UpbNodeTree, node| {
+            t.with_edits(vec![TreeEdit::ReplaceNode { handle: span_h, node }]).0
+        };
+        let shown = edit(&tree, leaf("span", " desktop only"));
+        assert_eq!(shown.coalesced_text(outer_h), Some("Hello desktop only"));
+        let again = edit(&shown, hidden("span", by_style));
+        assert_eq!(again.coalesced_text(outer_h), Some("Hello"));
+    }
+}

@@ -715,7 +715,7 @@ struct NodeRenderer {
   private func renderInternal(mayBeHidden: Bool) -> some View {
     // Typed `hidden` (HTML `hidden`: not rendered at all). Distinct from
     // `a11y_hidden`, which renders but leaves the a11y tree. `RENDER_FLAG_HAS_LOCAL_SCOPE_OR_VISIBILITY`
-    // is set whenever `node.hidden()` is present.
+    // is set for `hidden` and for `display: none`, and `hidden(vp:)` answers both.
     if isNodeHidden(mayBeHidden: mayBeHidden) {
       EmptyView()
     } else if let popover = targetablePopoverMode {

@@ -401,7 +401,7 @@ fun UpbNode.detailsOpenVal(vp: Long): Boolean? =
   if (isValid && hasDetailsOpen(vp)) detailsOpen(vp) else null
 
 /**
- * HTML `hidden`: the element is not rendered at all and occupies no space.
+ * HTML `hidden` or CSS `display: none`: the element is not rendered at all and occupies no space.
  *
  * This is NOT [a11yHiddenVal] (`aria-hidden`), which renders the element normally and only removes
  * it from the accessibility tree. Keep the two apart.

@@ -686,6 +686,88 @@ final class FlexLayoutBoundsTest: XCTestCase {
     XCTAssertEqual(Double(bRect.x), 250, accuracy: 1)
   }
 
+  /// `display: none` removes a node as `hidden` does, and lets it back in when the style changes:
+  /// the desktop and mobile shells of one screen, of which `@media` rules show one at a time.
+  func testDisplayNoneIsNotRenderedAndFollowsStyleChanges() throws {
+    let prevCapture = PerfFlags.captureLayoutBounds
+    PerfFlags.captureLayoutBounds = true
+    LayoutBoundsRegistry.clear()
+    defer {
+      PerfFlags.captureLayoutBounds = prevCapture
+      LayoutBoundsRegistry.clear()
+    }
+
+    func shell(_ name: String) -> Aetherux_Protocol_UINode {
+      var value = Google_Api_Expr_V1alpha1_Expr()
+      value.identExpr.name = "\(name)_display"
+      var display = Aetherux_Protocol_StyleOverride()
+      display.field = .display
+      display.value = value
+      var shell = node(
+        name, .stack, width: 300, height: 200,
+        children: [node("\(name)_child", .box, width: 100, height: 50)])
+      shell.styleOverrides = [display]
+      return shell
+    }
+    var always = node("static_none", .box, width: 100, height: 50)
+    always.layoutStyle.display = .none
+    var root = node(
+      "screen", .stack, width: 300, height: 600,
+      children: [always, shell("desktop"), shell("mobile")])
+    root.layoutStyle.direction = .vertical
+    var screen = Aetherux_Protocol_UIScreen()
+    screen.root = root
+
+    let stateStore = StateStore()
+    stateStore.setState(key: "desktop_display", value: "none")
+    stateStore.setState(key: "mobile_display", value: "flex")
+    let viewport = AetherHostState()
+    defer { withExtendedLifetime(viewport) {} }
+    try applySerializedLayout(
+      bytes: TestLinker.link(screen), viewportState: viewport, stateStore: stateStore)
+    registerViewportGeneration(vp: viewport.getRawPointerOrZero())
+
+    let window = UIWindow(frame: Self.viewportBounds)
+    let hosting = UIHostingController(
+      rootView: AnyView(
+        AetherHost(viewportState: viewport, stateStore: stateStore, trust: .hostOwned)
+          .environment(\.aetherReduceMotion, true)
+          .frame(width: Self.viewportBounds.width, height: Self.viewportBounds.height)
+          .coordinateSpace(name: "aether_viewport_root")
+          .ignoresSafeArea()
+      )
+    )
+    hosting.sizingOptions = []
+    hosting.view.frame = Self.viewportBounds
+    window.rootViewController = hosting
+    window.makeKeyAndVisible()
+
+    func assertOnlyShell(_ shown: String, gone: String) throws {
+      for _ in 0..<4 {
+        hosting.view.setNeedsLayout()
+        hosting.view.layoutIfNeeded()
+        GoldenRoutes.settle(0.02)
+      }
+      let bounds = LayoutBoundsRegistry.snapshot()
+      XCTAssertNil(bounds["static_none"])
+      XCTAssertNil(bounds[gone])
+      XCTAssertNil(bounds["\(gone)_child"])
+      XCTAssertNotNil(bounds["\(shown)_child"])
+      // The hidden shell takes no room, so the other one starts at the top.
+      XCTAssertEqual(Double(try XCTUnwrap(bounds[shown]).y), 0, accuracy: 1)
+    }
+    try assertOnlyShell("mobile", gone: "desktop")
+
+    for (shown, gone) in [("desktop", "mobile"), ("mobile", "desktop")] {
+      // Bounds outlive the views that recorded them.
+      LayoutBoundsRegistry.clear()
+      stateStore.setState(key: "\(shown)_display", value: "flex")
+      stateStore.setState(key: "\(gone)_display", value: "none")
+      StateChangeDrain.drainAfterUserInteraction(on: stateStore)
+      try assertOnlyShell(shown, gone: gone)
+    }
+  }
+
   /// Renders every corpus case and golden route in `mode`, prints the report, and returns the
   /// totals (`tolerance` points per edge for Tier A and Tier B's 1pt counts), or nil when the
   /// corpus is missing. Restores the perf flags afterwards.

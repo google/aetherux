@@ -1228,6 +1228,78 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
     }
   }
 
+  /**
+   * `display: none` removes a node as `hidden` does, and lets it back in when the style changes: the
+   * desktop and mobile shells of one screen, of which `@media` rules show one at a time.
+   */
+  @Test
+  fun testDisplayNoneIsNotRenderedAndFollowsStyleChanges() {
+    val stateStore = StateStore()
+    stateStore.setState("desktop_display", "none")
+    stateStore.setState("mobile_display", "flex")
+    val viewportState = trustedViewportState()
+    fun shell(name: String) =
+      uiNode(name, com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) { n ->
+        n.setTestId("${name}_tag")
+        n.setLayoutStyle(layoutStyle().setHeight(dpDim(200f)))
+        n.addStyleOverrides(
+          com.google.aetherux.protocol.StyleOverride.newBuilder()
+            .setField(com.google.aetherux.protocol.StyleField.STYLE_FIELD_DISPLAY)
+            .setValue(identExpr("${name}_display"))
+        )
+        n.addChildren(
+          uiNode("${name}_label", com.google.aetherux.protocol.NodeType.NODE_TYPE_TEXT) {
+            it.setTextValue("$name shell")
+          }
+        )
+      }
+    val always =
+      uiNode("static_none", com.google.aetherux.protocol.NodeType.NODE_TYPE_TEXT) {
+        it.setTextValue("never shown")
+        it.setLayoutStyle(
+          layoutStyle().setDisplay(com.google.aetherux.protocol.CssDisplay.CSS_DISPLAY_NONE)
+        )
+      }
+    val root =
+      uiNode("screen", com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) { s ->
+        s.setLayoutStyle(
+          layoutStyle()
+            .setDirection(com.google.aetherux.protocol.StackDirection.STACK_DIRECTION_VERTICAL)
+        )
+        s.addChildren(always)
+        s.addChildren(shell("desktop"))
+        s.addChildren(shell("mobile"))
+      }
+    applyTestScreen(viewportState, stateStore, root)
+
+    fun assertOnlyShell(shown: String, gone: String) {
+      composeTestRule.waitForIdle()
+      composeTestRule.onNode(hasText("never shown"), useUnmergedTree = true).assertDoesNotExist()
+      composeTestRule.onNode(hasText("$gone shell"), useUnmergedTree = true).assertDoesNotExist()
+      composeTestRule.onNodeWithTag("${gone}_tag", useUnmergedTree = true).assertDoesNotExist()
+      composeTestRule.onNode(hasText("$shown shell"), useUnmergedTree = true).assertExists()
+      // The hidden shell takes no room, so the other one starts at the top.
+      assertThat(boundsOf("${shown}_tag").top).isWithin(1f).of(0f)
+    }
+
+    try {
+      composeTestRule.setContent {
+        AetherHost(viewportState = viewportState, stateStore = stateStore)
+      }
+      assertOnlyShell(shown = "mobile", gone = "desktop")
+
+      stateStore.setState("desktop_display", "flex")
+      stateStore.setState("mobile_display", "none")
+      assertOnlyShell(shown = "desktop", gone = "mobile")
+
+      stateStore.setState("desktop_display", "none")
+      stateStore.setState("mobile_display", "flex")
+      assertOnlyShell(shown = "mobile", gone = "desktop")
+    } finally {
+      viewportState.close()
+    }
+  }
+
   @Test
   fun testAnimatedPropertyTypeDecodesFromProtoEnum() {
     // B7: 7 is SCALE_Y and 8 is ROTATION_DEG (the old switch had them shifted by one).

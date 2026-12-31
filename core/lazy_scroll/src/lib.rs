@@ -143,7 +143,8 @@ pub trait LazyScrollHost {
     fn child_count(&self, node: Self::Node) -> usize;
     fn child(&self, node: Self::Node, index: usize) -> Self::Node;
 
-    /// `UINode.hidden`. Only read for nodes with
+    /// `UINode.hidden`, or `display: none` on native. The web host answers `hidden` alone: which
+    /// `@media` rules match is the browser's to say. Only read for nodes with
     /// [`RENDER_FLAG_HAS_LOCAL_SCOPE_OR_VISIBILITY`].
     fn is_hidden(&self, node: Self::Node) -> bool;
     /// `LayoutStyle.justify_content` (empty when unset).
