@@ -488,6 +488,8 @@ enum Binding<'m> {
     State(&'m str),
     /// A component (1.14): no value, so a reference or a call is refused.
     Component,
+    /// A constant only the script module knows the value of: refused.
+    LoadTimeValue,
     /// A namespace import (`import * as ns from './mod'` or `export * as ns`).
     ModuleNamespace(u32),
     /// `useTranslation()`'s `i18n` handle (or whole return), or `import i18n`.
@@ -696,6 +698,10 @@ pub enum Named<'r> {
     /// binds `state` itself is read before the `state.` framework prefix is
     /// considered -- the author's binding wins, as in every other language.
     ModuleValue { init: &'r Expression<'r>, view: View },
+    /// A module constant a top-level statement changes when the module loads:
+    /// only the script module knows its value, so a binding that reads it is
+    /// refused here and derived there.
+    LoadTimeValue,
     /// A namespace import (`import * as ns from './mod'` or `export * as ns`).
     ModuleNamespace(u32),
     /// A component (1.14), which has no value: a reference to one, or a call
@@ -923,6 +929,7 @@ impl<'m, 'a> LowerCtx<'m, 'a> {
             Named::ModuleValue { init, .. } if names_itself(init, name) => Binding::Unbound,
             Named::ModuleValue { init, view } => Binding::Mapped(init, self.with_view(view)),
             Named::ModuleNamespace(mod_idx) => Binding::ModuleNamespace(mod_idx),
+            Named::LoadTimeValue => Binding::LoadTimeValue,
             Named::Component => Binding::Component,
             Named::I18n => Binding::I18n,
             Named::I18nReady => Binding::I18nReady,
@@ -1072,6 +1079,15 @@ fn unsupported(what: impl Into<String>, span: Span) -> LowerError {
 /// [`unsupported`], with the rewrite the diagnostic suggests.
 fn refused(what: impl Into<String>, span: Span, fix: impl Into<String>) -> LowerError {
     LowerError::Unsupported { what: what.into(), span, fix: Some(fix.into()) }
+}
+
+/// The refusal for the constant `name`, which a top-level statement changes.
+fn load_time_value(name: &str, span: Span) -> LowerError {
+    refused(
+        format!("the constant `{name}`, which a top-level statement changes,"),
+        span,
+        format!("The value of `{name}` is known only once the screen's scripts have run. Read it in the component body into a `const`, or build the final value in the declaration."),
+    )
 }
 
 /// The refusal for `what` -- a namespace import, or a member of one that is
@@ -1528,6 +1544,7 @@ fn oxc_expr_to_proto_cel_unscoped<'a>(expr: &Expression<'a>, ctx: LowerCtx<'_, '
                 Binding::State(key) => Ok(ident_expr(key)),
                 // A component has no value (1.14): it is inlined where its
                 // tag is written. Any binding above shadows the name.
+                Binding::LoadTimeValue => Err(load_time_value(name, id.span)),
                 Binding::Component => Err(refused(
                     format!("a reference to the component `{name}`"),
                     id.span,

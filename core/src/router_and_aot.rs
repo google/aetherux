@@ -1117,6 +1117,7 @@ impl AotEngine {
 
         #[cfg(feature = "boa_scripting")]
         {
+            use std::sync::atomic::{AtomicU64, Ordering};
             // The `input` proxy is part of the runtime bootstrap, so a trusted host
             // screen's module runs in the trusted realm while an MCP App guest or an
             // untrusted route runs in its isolated untrusted realm.
@@ -1137,14 +1138,49 @@ impl AotEngine {
                         .unwrap_or_else(|| "default_static".to_string());
                     (ns, false)
                 };
-            match BoaRuntime::execute_sandboxed_collect_with_state_access(
-                &script,
-                self.state_store.clone(),
-                self.layout_cache.clone(),
-                namespace_id,
-                is_trusted,
-                &[],
-            ) {
+            let run = |text: &str| {
+                BoaRuntime::execute_sandboxed_collect_with_state_access(
+                    text,
+                    self.state_store.clone(),
+                    self.layout_cache.clone(),
+                    namespace_id.clone(),
+                    is_trusted,
+                    &[],
+                )
+            };
+            // A compiled module is evaluated once per screen, as on the web:
+            // after that, a state change recomputes only its derived values
+            // (`__ae_derive`). Evaluating it again would repeat its top-level
+            // statements and reset its module-level variables. The realm says
+            // whether it still holds this screen's module: another screen's
+            // may have replaced it, or the realm may have been rebuilt.
+            let once = script.starts_with("(function(){");
+            let evaluated = viewport_state.evaluated_module.load(Ordering::Relaxed);
+            let derived = (once && evaluated != 0)
+                .then(|| {
+                    let derive = if script.contains("__ae_derive") {
+                        "Aether.helpers.__ae_derive();"
+                    } else {
+                        ""
+                    };
+                    run(&format!(
+                        "(function(){{if(globalThis.__ae_module!=={evaluated})return 'stale';\
+                         {derive}return 'derived'}})()"
+                    ))
+                })
+                .filter(|outcome| !matches!(outcome, Ok((result, _, _)) if result == "stale"));
+            let outcome = derived.unwrap_or_else(|| {
+                let outcome = run(&script);
+                if once && outcome.is_ok() {
+                    static NEXT: AtomicU64 = AtomicU64::new(1);
+                    let mark = NEXT.fetch_add(1, Ordering::Relaxed);
+                    if run(&format!("globalThis.__ae_module={mark};")).is_ok() {
+                        viewport_state.evaluated_module.store(mark, Ordering::Relaxed);
+                    }
+                }
+                outcome
+            });
+            match outcome {
                 Ok((_, calls, touched_state)) => {
                     let has_derivation = touched_state || !calls.is_empty();
                     viewport_state

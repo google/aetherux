@@ -26,7 +26,12 @@
 //! Each one runs in a `try` of its own that reports to the console. In a
 //! browser a statement that throws takes its module down; here it would take
 //! down every handler of the screen, for one that needs a browser global the
-//! native clients do not have.
+//! native clients do not have. The declarations of such a screen that can
+//! throw are guarded the same way.
+//!
+//! A constant one of them changes has no build-time value, so a binding that
+//! reads it is derived in the script module. Only changes the statement makes
+//! itself are seen: one made inside a function it calls is not.
 //!
 //! What cannot run in the script module is left out with a warning (AE1113),
 //! never silently: markup, a component (inlined at its tags, it has no value
@@ -35,6 +40,7 @@
 
 use super::*;
 use oxc_ast_visit::{walk, Visit};
+use oxc_syntax::reference::ReferenceId;
 
 const NOT_RUN_EXPLANATION: &str = "Statements at the top of a module run once, when the screen's scripts load. This one uses something that does not exist there, so it is left out and nothing it would have set up is available.";
 const NOT_RUN_FIX: &str =
@@ -64,9 +70,18 @@ pub(super) fn is_effect_statement(stmt: &Statement<'_>) -> bool {
 /// the names whose value it changes.
 #[derive(Default)]
 struct EffectScan {
-    refs: Vec<oxc_syntax::reference::ReferenceId>,
-    mutated: Vec<oxc_syntax::reference::ReferenceId>,
+    refs: Vec<ReferenceId>,
+    /// The names it assigns to.
+    assigned: Vec<ReferenceId>,
+    /// The names whose value it changes from within (`X.a = ..`, `X.push(..)`).
+    mutated: Vec<ReferenceId>,
+    /// Its own names that hold part of another's value: `it` in
+    /// `for (const it of ITEMS)`, `first` in `const first = ITEMS[0]`.
+    aliases: Vec<(SymbolId, ReferenceId)>,
+    /// The names it declares with `var`, which are the module's.
+    vars: Vec<SymbolId>,
     refused: Option<&'static str>,
+    markup: bool,
     functions: u32,
 }
 
@@ -76,22 +91,134 @@ impl EffectScan {
     }
 
     fn mutate_root(&mut self, expr: &Expression<'_>) {
-        let mut cur = expr.get_inner_expression();
-        while let Some(member) = cur.as_member_expression() {
-            cur = member.object().get_inner_expression();
-        }
-        if let Expression::Identifier(ident) = cur {
-            self.mutated.extend(ident.reference_id.get());
-        }
+        self.mutated.extend(root_reference(expr));
     }
 
     fn mutate_target(&mut self, target: &SimpleAssignmentTarget<'_>) {
         if let SimpleAssignmentTarget::AssignmentTargetIdentifier(ident) = target {
-            self.mutated.extend(ident.reference_id.get());
+            self.assigned.extend(ident.reference_id.get());
         } else if let Some(member) = target.as_member_expression() {
             self.mutate_root(member.object());
         }
     }
+
+    fn alias(&mut self, pattern: &BindingPattern<'_>, value: &Expression<'_>) {
+        let Some(root) = root_reference(value) else { return };
+        for ident in pattern.get_binding_identifiers() {
+            self.aliases.extend(ident.symbol_id.get().map(|symbol| (symbol, root)));
+        }
+    }
+
+    /// Every name whose value the statement changes, seen through aliases.
+    fn changed(&self, scoping: &oxc_semantic::Scoping) -> Vec<ReferenceId> {
+        let mut found = self.mutated.clone();
+        let mut next = 0;
+        while let Some(&r) = found.get(next) {
+            next += 1;
+            let symbol = scoping.get_reference(r).symbol_id();
+            for (alias, root) in &self.aliases {
+                if Some(*alias) == symbol && !found.contains(root) {
+                    found.push(*root);
+                }
+            }
+        }
+        found.extend(&self.assigned);
+        found
+    }
+}
+
+/// The name at the root of `expr`: `X` of `X`, `X.a` and `X[0].b`.
+fn root_reference(expr: &Expression<'_>) -> Option<ReferenceId> {
+    let mut cur = expr.get_inner_expression();
+    while let Some(member) = cur.as_member_expression() {
+        cur = member.object().get_inner_expression();
+    }
+    match cur {
+        Expression::Identifier(ident) => ident.reference_id.get(),
+        _ => None,
+    }
+}
+
+/// Built-in methods that change the list, map or set they are called on.
+const MUTATING_METHODS: &[&str] = &[
+    "push",
+    "pop",
+    "shift",
+    "unshift",
+    "splice",
+    "sort",
+    "reverse",
+    "fill",
+    "copyWithin",
+    "set",
+    "add",
+    "delete",
+    "clear",
+];
+
+/// `Object.assign(X, ..)` and the like, which change their first argument.
+fn mutates_first_argument(callee: &Expression<'_>) -> bool {
+    let Some(member) = callee.as_member_expression() else { return false };
+    let Expression::Identifier(object) = member.object().get_inner_expression() else {
+        return false;
+    };
+    matches!(
+        (object.name.as_str(), member.static_property_name()),
+        ("Object", Some("assign" | "defineProperty" | "defineProperties" | "setPrototypeOf"))
+            | ("Reflect", Some("set" | "defineProperty" | "deleteProperty" | "setPrototypeOf"))
+    )
+}
+
+/// Whether evaluating `stmt`, a declaration, can throw: it calls something or
+/// reads a member or an undeclared name outside a function.
+pub(super) fn declaration_can_throw(stmt: &Statement<'_>, scoping: &oxc_semantic::Scoping) -> bool {
+    struct Risk<'s> {
+        scoping: &'s oxc_semantic::Scoping,
+        found: bool,
+    }
+    impl<'v> Visit<'v> for Risk<'_> {
+        fn visit_identifier_reference(&mut self, it: &IdentifierReference<'v>) {
+            self.found |= it.name != "undefined"
+                && it
+                    .reference_id
+                    .get()
+                    .is_none_or(|r| self.scoping.get_reference(r).symbol_id().is_none());
+        }
+        fn visit_call_expression(&mut self, _: &CallExpression<'v>) {
+            self.found = true;
+        }
+        fn visit_new_expression(&mut self, _: &NewExpression<'v>) {
+            self.found = true;
+        }
+        fn visit_tagged_template_expression(&mut self, _: &TaggedTemplateExpression<'v>) {
+            self.found = true;
+        }
+        fn visit_member_expression(&mut self, _: &MemberExpression<'v>) {
+            self.found = true;
+        }
+        fn visit_function(&mut self, _: &Function<'v>, _: oxc_syntax::scope::ScopeFlags) {}
+        fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'v>) {}
+        fn visit_ts_type(&mut self, _: &TSType<'v>) {}
+        fn visit_ts_type_annotation(&mut self, _: &TSTypeAnnotation<'v>) {}
+    }
+    let declaration = match stmt {
+        Statement::VariableDeclaration(decl) => decl,
+        Statement::ExportDeclaration(export) => match &export.declaration {
+            Declaration::VariableDeclaration(decl) => decl,
+            _ => return false,
+        },
+        _ => return false,
+    };
+    let mut risk = Risk { scoping, found: false };
+    risk.visit_variable_declaration(declaration);
+    risk.found
+}
+
+/// Whether `init` builds markup, which exists only at build time.
+fn holds_markup(init: &Expression<'_>) -> bool {
+    let mut scan = EffectScan::default();
+    scan.visit_expression(init);
+    scan.markup
 }
 
 impl<'v> Visit<'v> for EffectScan {
@@ -99,9 +226,11 @@ impl<'v> Visit<'v> for EffectScan {
         self.refs.extend(it.reference_id.get());
     }
     fn visit_jsx_element(&mut self, _: &JSXElement<'v>) {
+        self.markup = true;
         self.refuse("it contains JSX, which exists only at build time");
     }
     fn visit_jsx_fragment(&mut self, _: &JSXFragment<'v>) {
+        self.markup = true;
         self.refuse("it contains JSX, which exists only at build time");
     }
     fn visit_import_meta(&mut self, _: &ImportMeta) {
@@ -116,6 +245,11 @@ impl<'v> Visit<'v> for EffectScan {
     fn visit_for_of_statement(&mut self, it: &ForOfStatement<'v>) {
         if it.r#await && self.functions == 0 {
             self.refuse("top-level `await` is not supported");
+        }
+        if let ForStatementLeft::VariableDeclaration(decl) = &it.left {
+            for decl in &decl.declarations {
+                self.alias(&decl.id, &it.right);
+            }
         }
         walk::walk_for_of_statement(self, it);
     }
@@ -145,16 +279,53 @@ impl<'v> Visit<'v> for EffectScan {
         }
         walk::walk_unary_expression(self, it);
     }
-    /// Any object handed to a call, or whose method is called, may be changed
-    /// by it (`Object.assign(registry, ..)`, `ITEMS.push(..)`, `fill(ITEMS)`).
+    /// Targets inside a destructuring assignment: `[X.a, X.b] = ..`.
+    fn visit_simple_assignment_target(&mut self, it: &SimpleAssignmentTarget<'v>) {
+        self.mutate_target(it);
+        walk::walk_simple_assignment_target(self, it);
+    }
+    /// A built-in that changes its receiver or first argument. What another
+    /// function does with an object it is handed is not followed: assuming
+    /// the worst would take `console.log(X)` for a change of `X`.
     fn visit_call_expression(&mut self, it: &CallExpression<'v>) {
-        if let Some(member) = it.callee.get_inner_expression().as_member_expression() {
-            self.mutate_root(member.object());
+        let callee = it.callee.get_inner_expression();
+        if let Some(member) = callee.as_member_expression() {
+            if member.static_property_name().is_some_and(|name| MUTATING_METHODS.contains(&name)) {
+                self.mutate_root(member.object());
+            }
+            // `ITEMS.forEach((it) => { it.a = 1; })`: the callback's names.
+            for argument in it.arguments.iter().filter_map(|a| a.as_expression()) {
+                let params = match argument.get_inner_expression() {
+                    Expression::ArrowFunctionExpression(f) => &f.params,
+                    Expression::FunctionExpression(f) => &f.params,
+                    _ => continue,
+                };
+                for param in &params.items {
+                    self.alias(&param.pattern, member.object());
+                }
+            }
         }
-        for argument in it.arguments.iter().filter_map(|a| a.as_expression()) {
-            self.mutate_root(argument);
+        if mutates_first_argument(callee) {
+            if let Some(first) = it.arguments.first().and_then(|a| a.as_expression()) {
+                self.mutate_root(first);
+            }
         }
         walk::walk_call_expression(self, it);
+    }
+    fn visit_variable_declaration(&mut self, it: &VariableDeclaration<'v>) {
+        if it.kind == VariableDeclarationKind::Var && self.functions == 0 {
+            for decl in &it.declarations {
+                let names = decl.id.get_binding_identifiers();
+                self.vars.extend(names.iter().filter_map(|id| id.symbol_id.get()));
+            }
+        }
+        walk::walk_variable_declaration(self, it);
+    }
+    fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'v>) {
+        if let Some(init) = &it.init {
+            self.alias(&it.id, init);
+        }
+        walk::walk_variable_declarator(self, it);
     }
     fn visit_ts_type(&mut self, _: &TSType<'v>) {}
     fn visit_ts_type_annotation(&mut self, _: &TSTypeAnnotation<'v>) {}
@@ -209,7 +380,7 @@ impl<'a> Lowerer<'a> {
     fn effect_binding(
         &self,
         module: ModuleId,
-        r: oxc_syntax::reference::ReferenceId,
+        r: ReferenceId,
     ) -> Option<((ModuleId, SymbolId), Option<&Binding<'a>>)> {
         let symbol = self.graph.modules[module.index()].scoping.get_reference(r).symbol_id()?;
         let key = self.canonical_symbol((module, symbol));
@@ -226,7 +397,16 @@ impl<'a> Lowerer<'a> {
         helper_statements: &mut Vec<&'a Statement<'a>>,
     ) {
         for module in self.module_evaluation_order() {
-            if !self.is_library_only(module) {
+            if self.is_library_only(module) {
+                // Whether they run is known only once the route is lowered;
+                // what they would change must not have been folded by then.
+                let program = self.graph.modules[module.index()].program;
+                for (_, scan, why) in self.module_effects(module, program) {
+                    if why.is_none() {
+                        self.unfold_changed_values(module, &scan);
+                    }
+                }
+            } else {
                 self.take_module_effects(module);
             }
         }
@@ -242,10 +422,24 @@ impl<'a> Lowerer<'a> {
     /// The effect statements of the component libraries the route turned out
     /// to use. Called once everything is lowered.
     pub(super) fn take_used_library_effects(&mut self) {
-        for module in self.module_evaluation_order() {
-            let used = self.walk.inlined.iter().any(|(m, _)| *m == module)
-                || self.helpers.module_statements.iter().any(|(m, _)| *m == module);
-            if used && self.is_library_only(module) {
+        let order = self.module_evaluation_order();
+        let mut used: HashSet<ModuleId> = HashSet::new();
+        let mut stack: Vec<ModuleId> = order
+            .iter()
+            .copied()
+            .filter(|&module| {
+                self.walk.inlined.iter().any(|(m, _)| *m == module)
+                    || self.helpers.module_statements.iter().any(|(m, _)| *m == module)
+            })
+            .collect();
+        // Using a module evaluates everything it imports.
+        while let Some(module) = stack.pop() {
+            if used.insert(module) {
+                stack.extend(&self.graph.modules[module.index()].imported_modules);
+            }
+        }
+        for module in order {
+            if used.contains(&module) && self.is_library_only(module) {
                 self.take_module_effects(module);
             }
         }
@@ -294,27 +488,51 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// The effect statements of `module` that can run in the script module,
-    /// in file order; the rest are reported.
+    /// The effect statements of `module` that have something to do, in file
+    /// order, each with why it cannot run, if it cannot.
+    fn module_effects(
+        &self,
+        module: ModuleId,
+        program: &'a Program<'a>,
+    ) -> Vec<(&'a Statement<'a>, EffectScan, Option<String>)> {
+        let mut effects: Vec<_> = program
+            .body
+            .iter()
+            .filter(|stmt| is_effect_statement(stmt))
+            .filter_map(|stmt| {
+                let mut scan = EffectScan::default();
+                scan.visit_statement(stmt);
+                (!self.is_inert_effect(module, stmt, &scan)).then_some((stmt, scan, None))
+            })
+            .collect();
+        let whys: Vec<Option<String>> = effects
+            .iter()
+            .map(|(_, scan, _)| {
+                if !self.opts.scripting {
+                    return Some(Self::NO_SCRIPT_REASON.to_owned());
+                }
+                scan.refused
+                    .map(str::to_owned)
+                    .or_else(|| scan.refs.iter().find_map(|r| self.effect_refusal(module, *r)))
+                    .or_else(|| self.changes_markup(module, scan))
+                    .or_else(|| self.leaks_var(module, scan, &effects))
+            })
+            .collect();
+        for (effect, why) in effects.iter_mut().zip(whys) {
+            effect.2 = why;
+        }
+        effects
+    }
+
+    /// Takes the effect statements of `module` that can run in the script
+    /// module, in file order; reports the rest.
     fn runnable_effects(
         &mut self,
         module: ModuleId,
         program: &'a Program<'a>,
     ) -> Vec<&'a Statement<'a>> {
         let mut taken = Vec::new();
-        for stmt in program.body.iter().filter(|stmt| is_effect_statement(stmt)) {
-            let mut scan = EffectScan::default();
-            scan.visit_statement(stmt);
-            if self.is_inert_effect(module, stmt, &scan) {
-                continue;
-            }
-            let why = if !self.opts.scripting {
-                Some(Self::NO_SCRIPT_REASON.to_owned())
-            } else {
-                scan.refused
-                    .map(str::to_owned)
-                    .or_else(|| scan.refs.iter().find_map(|r| self.effect_refusal(module, *r)))
-            };
+        for (stmt, scan, why) in self.module_effects(module, program) {
             if let Some(why) = why {
                 let previous = self.enter_module(module);
                 self.warning_at(
@@ -327,13 +545,54 @@ impl<'a> Lowerer<'a> {
                 self.enter_module(previous);
                 continue;
             }
-            for r in &scan.mutated {
-                self.unfold_mutated_value(module, *r);
+            self.unfold_changed_values(module, &scan);
+            let key = (module, stmt.span().start);
+            if !scan.vars.is_empty() {
+                self.helpers.var_effects.insert(key);
             }
-            self.helpers.effects.insert((module, stmt.span().start));
+            self.helpers.effects.insert(key);
             taken.push(stmt);
         }
         taken
+    }
+
+    /// A constant that holds markup is resolved at build time as written.
+    fn changes_markup(&self, module: ModuleId, scan: &EffectScan) -> Option<String> {
+        let scoping = &self.graph.modules[module.index()].scoping;
+        scan.changed(scoping).into_iter().find_map(|r| {
+            let (_, binding) = self.effect_binding(module, r)?;
+            let Some(Binding::ModuleValue { init: Some(init) }) = binding else { return None };
+            holds_markup(init).then(|| {
+                let name = scoping.get_reference(r).symbol_id().map(|s| scoping.symbol_name(s));
+                format!(
+                    "it changes `{}`, which holds JSX and is resolved at build time",
+                    name.unwrap_or_default()
+                )
+            })
+        })
+    }
+
+    /// A `var` in a statement stays inside it (see `var_effects`), so other
+    /// code must not read it. Statements that each declare it again may
+    /// share the name, as two `for (var i ..)` loops do.
+    fn leaks_var(
+        &self,
+        module: ModuleId,
+        scan: &EffectScan,
+        effects: &[(&'a Statement<'a>, EffectScan, Option<String>)],
+    ) -> Option<String> {
+        let scoping = &self.graph.modules[module.index()].scoping;
+        scan.vars.iter().find_map(|var| {
+            let kept_inside = |r: &ReferenceId| {
+                effects.iter().any(|(_, s, _)| s.vars.contains(var) && s.refs.contains(r))
+            };
+            (!scoping.get_resolved_reference_ids(*var).iter().all(kept_inside)).then(|| {
+                format!(
+                    "it declares `{}` with `var` for code outside it; declare that name on its own",
+                    scoping.symbol_name(*var)
+                )
+            })
+        })
     }
 
     /// Statements that have nothing to do at run time.
@@ -365,11 +624,7 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Why a statement that names `r` cannot run, if that is why.
-    fn effect_refusal(
-        &self,
-        module: ModuleId,
-        r: oxc_syntax::reference::ReferenceId,
-    ) -> Option<String> {
+    fn effect_refusal(&self, module: ModuleId, r: ReferenceId) -> Option<String> {
         let scoping = &self.graph.modules[module.index()].scoping;
         let name = scoping.symbol_name(scoping.get_reference(r).symbol_id()?);
         let ((home, symbol), binding) = self.effect_binding(module, r)?;
@@ -390,13 +645,38 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// Stops the constant `r` names from being read at build time: an effect
-    /// statement changes it, so its initializer is not its value.
-    fn unfold_mutated_value(&mut self, module: ModuleId, r: oxc_syntax::reference::ReferenceId) {
-        let Some((key, binding)) = self.effect_binding(module, r) else { return };
-        if matches!(binding, Some(Binding::ModuleValue { init: Some(_) })) {
+    /// Stops the constants a statement changes from being read at build time:
+    /// their initializers are not their values. Bindings that read them are
+    /// derived in the script module instead.
+    fn unfold_changed_values(&mut self, module: ModuleId, scan: &EffectScan) {
+        for r in scan.changed(&self.graph.modules[module.index()].scoping) {
+            let Some((key, binding)) = self.effect_binding(module, r) else { continue };
+            // A string or a number has nothing inside it to change.
+            let Some(Binding::ModuleValue { init: Some(init) }) = binding else { continue };
+            if matches!(
+                init.get_inner_expression(),
+                Expression::StringLiteral(_)
+                    | Expression::NumericLiteral(_)
+                    | Expression::BooleanLiteral(_)
+                    | Expression::NullLiteral(_)
+                    | Expression::TemplateLiteral(_)
+            ) {
+                continue;
+            }
             self.classify_in(key.0, Some(key.1), Binding::ModuleValue { init: None });
+            self.helpers.load_time_values.insert(key);
         }
+    }
+
+    /// Whether `binding`, an entry of a module's symbol table, is a constant
+    /// a top-level statement changes.
+    pub(super) fn is_load_time_value(&self, binding: &Binding<'a>) -> bool {
+        self.helpers.load_time_values.iter().any(|(module, symbol)| {
+            self.graph.modules[module.index()]
+                .symbols
+                .get(*symbol)
+                .is_some_and(|entry| std::ptr::eq(entry, binding))
+        })
     }
 
     /// Warns (AE1114) about an import nothing uses because a hook of a

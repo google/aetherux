@@ -804,6 +804,11 @@ impl Resolve for Lowerer<'_> {
             Some((body, Binding::ModuleValue { init: Some(init) })) => {
                 Named::ModuleValue { init: *init, view: View { frame: None, body: Some(body) } }
             }
+            Some((_, binding @ Binding::ModuleValue { init: None }))
+                if self.is_load_time_value(binding) =>
+            {
+                Named::LoadTimeValue
+            }
             Some((_, Binding::ModuleNamespace { module, .. })) => Named::ModuleNamespace(module.0),
             Some((_, Binding::Component { .. } | Binding::ComponentExpr)) => Named::Component,
             Some((_, Binding::I18n)) => Named::I18n,

@@ -146,6 +146,10 @@ pub(super) struct Helpers<'a> {
     /// The top-level statements that run when the script module loads
     /// (`lower/top_level.rs`), by (module, span start).
     pub(super) effects: HashSet<(ModuleId, u32)>,
+    /// Those of [`Self::effects`] that declare a `var` of their own.
+    pub(super) var_effects: HashSet<(ModuleId, u32)>,
+    /// The constants such statements change: no build-time value.
+    pub(super) load_time_values: HashSet<(ModuleId, SymbolId)>,
     /// The imported modules whose such statements were taken.
     pub(super) effect_modules: HashSet<ModuleId>,
     /// Claimed identifier names for imported modules referenced as whole

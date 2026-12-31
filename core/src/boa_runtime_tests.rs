@@ -357,6 +357,72 @@ export default function House() {
         assert_eq!(store.get_state(key.clone()).as_deref(), Some("14:30 - summer"), "{key}");
     }
 
+    /// A state change recomputes a screen's derived values without evaluating
+    /// its module again, so top-level statements run once and module-level
+    /// variables keep their values, as on the web. A realm that no longer
+    /// holds the module evaluates it again.
+    #[test]
+    fn a_state_change_does_not_evaluate_the_module_again() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let tsx = r#"
+let taps = 0;
+Aether.write("loads", Number(Aether.read("loads") || 0) + 1);
+function label(n) { if (n <= 0) { return "n"; } return label(n - 1) + "!"; }
+function tap() { taps += 1; Aether.write("taps", taps); }
+export default function App() {
+  const [n, setN] = useState(1);
+  return <Box id="root"><Text id="t">{label(n)}</Text><Box id="b" onClick={() => { while (false) {} tap(); }} /></Box>;
+}
+"#;
+        let screen = || {
+            let bytes = aether_compiler::compile_str(tsx).expect("the screen compiles");
+            let store = Arc::new(StateStore::new());
+            store.set_route_trusted(true);
+            let viewport = Arc::new(crate::AetherHostState::new());
+            crate::upb_parser::apply_serialized_layout(&bytes, &viewport, store.clone(), None)
+                .expect("the layout applies");
+            (crate::AotEngine::new(store.clone(), None), store, viewport)
+        };
+        let get = |store: &Arc<StateStore>, key: &str| store.get_state(key.to_string());
+        let derived = |store: &Arc<StateStore>| {
+            let values = store.values.read_recover();
+            values
+                .iter()
+                .find(|(k, _)| k.starts_with("__ae_derived_") && !k.contains("_cel_"))
+                .map(|(_, v)| v.clone())
+        };
+        let tap = |engine: &crate::AotEngine| {
+            engine.evaluate_script("Aether.helpers.tap();".to_string(), "route".to_string());
+        };
+
+        let (engine, store, viewport) = screen();
+        engine.run_state_derivation(viewport.clone());
+        assert_eq!(derived(&store).as_deref(), Some("n!"));
+        tap(&engine);
+        for n in ["2", "3"] {
+            store.set_state("n".to_string(), n.to_string());
+            engine.run_state_derivation(viewport.clone());
+        }
+        assert_eq!(derived(&store).as_deref(), Some("n!!!"), "derived values follow the state");
+        tap(&engine);
+        assert_eq!(get(&store, "loads").as_deref(), Some("1"), "the statement ran once");
+        assert_eq!(get(&store, "taps").as_deref(), Some("2"), "the variable kept its value");
+
+        // Another screen's module takes the realm over; each is then loaded
+        // again when its turn comes.
+        let (other_engine, other_store, other_viewport) = screen();
+        other_engine.run_state_derivation(other_viewport);
+        assert_eq!(get(&other_store, "loads").as_deref(), Some("1"));
+        engine.run_state_derivation(viewport.clone());
+        assert_eq!(get(&store, "loads").as_deref(), Some("2"));
+        BoaRuntime::reset_context();
+        engine.run_state_derivation(viewport.clone());
+        assert_eq!(get(&store, "loads").as_deref(), Some("3"));
+        assert_eq!(derived(&store).as_deref(), Some("n!!!"));
+        assert_eq!(get(&store, "_error.sandbox").as_deref(), Some(""));
+    }
+
     /// Plan item 4.4's exit criterion: what the compiler emits runs on the
     /// names this bootstrap defines. A screen with `useState` values, a
     /// `useRef`, a helper and handlers that read, write and focus is

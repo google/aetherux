@@ -230,9 +230,8 @@ impl<'a> Lowerer<'a> {
                         self.helpers.projected.contains(&(module, stmt.span().start));
                     let mut one = sh.vec_from([copy]);
                     fold.visit_statements(&mut one);
-                    let is_effect = self.helpers.effects.contains(&(module, stmt.span().start));
                     for folded in one {
-                        block.push(if is_effect { sh.try_report(folded) } else { folded });
+                        block.push(self.guarded_statement(sh, module, stmt, folded));
                     }
                 }
             }
@@ -248,9 +247,8 @@ impl<'a> Lowerer<'a> {
             fold.project_markup = self.helpers.projected.contains(&(module, stmt.span().start));
             let mut one = sh.vec_from([copy]);
             fold.visit_statements(&mut one);
-            let is_effect = self.helpers.effects.contains(&(module, stmt.span().start));
             for folded in one {
-                comp_block.push(if is_effect { sh.try_report(folded) } else { folded });
+                comp_block.push(self.guarded_statement(sh, module, stmt, folded));
             }
         }
         let newly_hoisted = std::mem::take(&mut fold.hoisted_hook_fns);
@@ -282,7 +280,7 @@ impl<'a> Lowerer<'a> {
                 let mut one = sh.vec_from([copy]);
                 extra_fold.visit_statements(&mut one);
                 for folded in one {
-                    block.push(folded);
+                    block.push(self.guarded_statement(sh, module, stmt, folded));
                 }
             }
             for item in newly_hoisted {
@@ -410,6 +408,45 @@ impl<'a> Lowerer<'a> {
             crate::prerender::seed_derived_state(&text, &mut self.state.initial);
         }
         text
+    }
+
+    /// `folded`, the emitted form of the module statement `stmt`, in the `try`
+    /// a screen with top-level statements puts around it when it is one or is
+    /// a declaration that can throw.
+    fn guarded_statement(
+        &self,
+        sh: Shapes<'a>,
+        module: ModuleId,
+        stmt: &'a Statement<'a>,
+        folded: Statement<'a>,
+    ) -> Statement<'a> {
+        if self.helpers.effects.is_empty() {
+            return folded;
+        }
+        let key = (module, stmt.span().start);
+        if self.helpers.var_effects.contains(&key) {
+            // A function of its own keeps its `var` from meeting a `const` of
+            // the same name in a block around it, which is a syntax error.
+            let call = sh.call(sh.arrow_block(false, [], sh.vec_from([folded])), [], false);
+            return sh.try_report(sh.expr_stmt(call));
+        }
+        if self.helpers.effects.contains(&key) {
+            return sh.try_report(folded);
+        }
+        match folded {
+            // `var`, because the name must outlive the `try`. Module names
+            // are unique, so it meets no other binding.
+            Statement::VariableDeclaration(mut decl)
+                if top_level::declaration_can_throw(
+                    stmt,
+                    &self.graph.modules[module.index()].scoping,
+                ) =>
+            {
+                decl.kind = VariableDeclarationKind::Var;
+                sh.try_report(Statement::VariableDeclaration(decl))
+            }
+            other => other,
+        }
     }
 
     /// `const __ae_ns_N = { get a() { return a; }, get sub() { return __ae_ns_M; } }`:

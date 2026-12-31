@@ -165,8 +165,27 @@ fn a_statement_that_throws_does_not_take_the_screen_down() {
     assert_eq!(vm.read_json("Aether.read('out')"), json!("yes"));
 }
 
+/// The value the script module derives for each binding of a changed
+/// constant, by the binding's key.
+fn derived_values(c: &Compiled) -> Vec<serde_json::Value> {
+    let screen = c.screen();
+    let mut keys: Vec<String> = screen
+        .initial_state()
+        .iter()
+        .map(|(k, _)| k.to_string())
+        .filter(|k| k.starts_with("__ae_derived_"))
+        .collect();
+    keys.sort();
+    let mut vm = StrictScriptVm::from_screen(&screen);
+    keys.iter().map(|k| vm.read_json(&format!("Aether.read('{k}')"))).collect()
+}
+
+fn html_of(c: &Compiled) -> String {
+    ssr_artifacts(&c.pb, "/x").shell_root_html
+}
+
 #[test]
-fn a_constant_changed_by_a_statement_is_not_folded_at_build_time() {
+fn a_constant_changed_by_a_statement_shows_its_changed_value() {
     let c = compile_files(&[(
         "/app/index.tsx",
         r#"
@@ -177,9 +196,118 @@ fn a_constant_changed_by_a_statement_is_not_folded_at_build_time() {
             return (<VStack><Text>{LABELS.title}</Text><Text>{FIXED.title}</Text></VStack>);
         }"#,
     )]);
-    let html = ssr_artifacts(&c.pb, "/x").shell_root_html;
+    let html = html_of(&c);
     assert!(!html.contains("before"), "{html}");
     assert!(html.contains("fixed"), "{html}");
+    assert_eq!(derived_values(&c), vec![json!("after")]);
+    assert_eq!(c.diags.len(), 0, "{:?}", c.diags);
+}
+
+#[test]
+fn every_way_a_statement_changes_a_constant_is_seen() {
+    for change in [
+        "ITEMS[0].label = 'after';",
+        "ITEMS.splice(0, 1, { label: 'after' });",
+        "Object.assign(ITEMS[0], { label: 'after' });",
+        "for (const it of ITEMS) { it.label = 'after'; }",
+        "ITEMS.forEach((it) => { it.label = 'after'; });",
+        "{ const first = ITEMS[0]; first.label = 'after'; }",
+        "[ITEMS[0].label] = ['after'];",
+        "for (var i = 0; i < ITEMS.length; i++) { ITEMS[i].label = 'after'; }",
+    ] {
+        let page = format!(
+            "import {{ ITEMS }} from './items';\n{change}\nexport default function App() {{ return <Text>{{ITEMS[0].label}}</Text>; }}"
+        );
+        let c = compile_files(&[
+            ("/app/index.tsx", &page),
+            ("/app/items.ts", "export const ITEMS: any[] = [{ label: 'before' }];"),
+        ]);
+        assert!(!html_of(&c).contains("before"), "{change}");
+        assert_eq!(derived_values(&c), vec![json!("after")], "{change}: {:?}", c.diags);
+    }
+}
+
+#[test]
+fn reading_a_constant_in_a_statement_leaves_it_folded() {
+    let c = compile_files(&[(
+        "/app/index.tsx",
+        r#"
+        const TITLE = "Hello title";
+        const TABS = [{ id: "a", view: <Text>Alpha</Text> }, { id: "b", view: <Text>Beta</Text> }];
+        const SIZES = { big: 24 };
+        console.log(TITLE, TABS.length, SIZES);
+        export default function App() {
+            return (<VStack><Text style={{ fontSize: SIZES.big }}>{TITLE}</Text>{TABS.map((t) => <Box key={t.id}>{t.view}</Box>)}</VStack>);
+        }"#,
+    )]);
+    let html = html_of(&c);
+    for text in ["Hello title", "Alpha", "Beta", "24px"] {
+        assert!(html.contains(text), "{text}: {html}");
+    }
+    assert_eq!(derived_values(&c).len(), 0);
+}
+
+#[test]
+fn a_changed_constant_that_holds_markup_is_reported() {
+    let c = compile_files(&[(
+        "/app/index.tsx",
+        r#"
+        const TABS: any[] = [{ id: "a", view: <Text>Alpha</Text> }];
+        TABS.reverse();
+        export default function App() { return <VStack>{TABS.map((t) => <Box key={t.id}>{t.view}</Box>)}</VStack>; }"#,
+    )]);
+    assert_eq!(c.codes("AE1113"), 1, "{:?}", c.diags);
+    assert!(html_of(&c).contains("Alpha"));
+}
+
+#[test]
+fn a_declaration_a_statement_reads_may_throw_too() {
+    let page = format!(
+        r#"
+        import "./channel";
+        const missing = notDefinedOnThisClient.value;
+        const ready = "yes";
+        console.log(missing);
+        function read() {{ return ready; }}
+        {TAP_PAGE_TAIL}"#
+    );
+    let c = compile_files(&[
+        ("/app/index.tsx", &page),
+        ("/app/channel.ts", "const bc = new NotOnThisClient('x');\nbc.onmessage = () => {};"),
+    ]);
+    let mut vm = c.tap(0);
+    assert_eq!(vm.read_json("Aether.read('out')"), json!("yes"));
+}
+
+#[test]
+fn a_var_in_a_statement_stays_inside_it() {
+    let page = format!(
+        r#"
+        import {{ total }} from "./sum";
+        const i = "route";
+        function read() {{ return i + total.n; }}
+        {TAP_PAGE_TAIL}"#
+    );
+    let c = compile_files(&[
+        ("/app/index.tsx", &page),
+        (
+            "/app/sum.ts",
+            r#"export const total = { n: 0 };
+               for (var i = 0; i < 3; i++) { total.n += i; }
+               for (var i = 0; i < 2; i++) { total.n += 10; }"#,
+        ),
+    ]);
+    assert_eq!(c.codes("AE1113"), 0, "{:?}", c.diags);
+    let mut vm = c.tap(0);
+    assert_eq!(vm.read_json("Aether.read('out')"), json!("route23"));
+
+    let mut sink = DiagnosticSink::new();
+    let _ = compile_tsx_with_sink(
+        "if (Date.now() > 0) { var mode = 'a'; }\nexport default function App() { return <Button onClick={() => { while (false) {} console.log(mode); }}>x</Button>; }",
+        Path::new("x.tsx"),
+        &mut sink,
+    );
+    assert!(sink.to_text().contains("AE1113"), "{}", sink.to_text());
 }
 
 #[test]
@@ -259,6 +387,26 @@ fn a_component_library_runs_its_statements_only_when_used() {
     assert!(!compiled(&unused).contains("LIB_LOADED"));
     let imported = format!("import {{ Fancy }} from './ui';\n{used}");
     assert!(compiled(&imported).contains("LIB_LOADED"));
+}
+
+#[test]
+fn a_used_component_library_runs_what_it_imports() {
+    let c = compile_with(
+        &[
+            ("/app/index.tsx", "export default function App() { return <Fancy />; }"),
+            (
+                "/app/ui.tsx",
+                "import './setup';\nimport { THEME } from './theme';\nTHEME.name = 'dark';\nexport function Fancy() { return <Text>{THEME.name}</Text>; }",
+            ),
+            ("/app/theme.ts", "export const THEME = { name: 'light' };"),
+            ("/app/setup.ts", "console.log('SETUP');"),
+        ],
+        &["./ui"],
+        true,
+    );
+    assert!(c.module().contains("SETUP"), "{}", c.module());
+    assert!(!html_of(&c).contains("light"));
+    assert_eq!(derived_values(&c), vec![json!("dark")]);
 }
 
 #[test]

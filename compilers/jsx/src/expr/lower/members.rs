@@ -197,7 +197,10 @@ fn is_resolvable_static_root<'a>(expr: &Expression<'a>, ctx: LowerCtx<'_, 'a>) -
     }
 }
 
-pub(super) fn lower_computed_member<'a>(mem: &ComputedMemberExpression<'a>, ctx: LowerCtx<'_, 'a>) -> Lowered {
+pub(super) fn lower_computed_member<'a>(
+    mem: &ComputedMemberExpression<'a>,
+    ctx: LowerCtx<'_, 'a>,
+) -> Lowered {
     let prop = oxc_expr_to_proto_cel(&mem.expression, ctx.deeper())?;
     if let Some(viewport) = window_dimensions_index(mem, &prop, ctx) {
         return Ok(viewport);
@@ -226,8 +229,16 @@ pub(super) fn lower_computed_member<'a>(mem: &ComputedMemberExpression<'a>, ctx:
 /// Lowers `object.prop` (also `object?.prop`): `.length` becomes
 /// `size(object)`, `Math.PI` folds, a mapped root is substituted in its own
 /// context, and a static root becomes a dotted identifier path.
-pub(super) fn lower_static_member<'a>(mem: &StaticMemberExpression<'a>, ctx: LowerCtx<'_, 'a>) -> Lowered {
+pub(super) fn lower_static_member<'a>(
+    mem: &StaticMemberExpression<'a>,
+    ctx: LowerCtx<'_, 'a>,
+) -> Lowered {
     let prop_name = mem.property.name.as_str();
+    if let Expression::Identifier(root) = mem.object.get_inner_expression() {
+        if matches!(ctx.binding(root.name.as_str()), Binding::LoadTimeValue) {
+            return Err(load_time_value(root.name.as_str(), root.span));
+        }
+    }
     // A namespace member is a constant the module exports or nothing a
     // binding can read: never a dotted state path.
     if let Some(ns_mod) = ctx.resolve_module_namespace(&mem.object) {
@@ -371,6 +382,7 @@ fn resolve_ident_path<'a>(name: &str, ctx: LowerCtx<'_, 'a>) -> String {
         | Binding::Local(_)
         | Binding::LocalCel(_)
         | Binding::Component
+        | Binding::LoadTimeValue
         | Binding::ModuleNamespace(_)
         | Binding::I18nReady
         | Binding::I18nT(_)
@@ -415,6 +427,7 @@ fn resolve_static_member_path<'a>(
                 | Binding::Value(_)
                 | Binding::LocalCel(_)
                 | Binding::Component
+                | Binding::LoadTimeValue
                 | Binding::ModuleNamespace(_)
                 | Binding::I18nReady
                 | Binding::I18nT(_)
