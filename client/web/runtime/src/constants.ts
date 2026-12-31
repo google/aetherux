@@ -92,6 +92,7 @@ export const enum StateWriteSource {
 const RESERVED_KEY_RX = /^(?:sys(?:\.|$)|_aether)/;
 const AUTH_KEY_RX = /^sys\.auth(?:\.|$)/;
 const NOTIF_KEY_RX = /^sys\.notifications(?:\.|$)/;
+const SCOPED_STORAGE_RX = /^(?:storage|session)\./;
 
 export function stripStatePrefix(rawKey: string): string {
   return rawKey.startsWith('state.') ? rawKey.slice(6) : rawKey;
@@ -111,8 +112,9 @@ export function isReadOnlyNotificationsStateKey(rawKey: string): boolean {
 
 /**
  * Copies own entries into `target`, dropping forbidden keys and (when `initial`
- * is true) auth/notification keys plus untrusted reserved keys other than
- * `sys.experiments.*`.
+ * is true) auth/notification keys plus all untrusted reserved keys (including
+ * `sys.experiments.*`), while redirecting untrusted `storage.*` / `session.*`
+ * entries into `sandbox.*`.
  */
 export function assignState(
   target: Record<string, any>,
@@ -120,20 +122,17 @@ export function assignState(
   initial?: boolean,
   routeTrusted?: boolean,
 ): void {
-  const untrusted = initial && !routeTrusted;
+  if (target === source) return;
   for (const [key, value] of Object.entries(source)) {
-    const k = stripStatePrefix(key);
-    if (isForbiddenStateKey(key) || isForbiddenStateKey(k)) continue;
-    if (
-      initial &&
-      RESERVED_KEY_RX.test(k) &&
-      (AUTH_KEY_RX.test(k) ||
-        NOTIF_KEY_RX.test(k) ||
-        (untrusted && !k.startsWith('sys.experiments.')))
+    if (initial) {
+      const dest = gateStateKey(key, !!routeTrusted);
+      if (dest) target[dest] = value;
+    } else if (
+      !isForbiddenStateKey(key) &&
+      !isForbiddenStateKey(stripStatePrefix(key))
     ) {
-      continue;
+      target[key] = value;
     }
-    target[key] = value;
   }
 }
 
@@ -160,7 +159,9 @@ export function gateStateKey(
     }
     const priv =
       (options?.allowSys === true && src !== StateWriteSource.ServerResponse) ||
-      (options?.allowExperiments === true && k.startsWith('sys.experiments.'));
+      (trusted &&
+        options?.allowExperiments === true &&
+        k.startsWith('sys.experiments.'));
     return priv || (trusted && src === StateWriteSource.LayoutCommand)
       ? k
       : null;
@@ -169,8 +170,8 @@ export function gateStateKey(
     if (src === StateWriteSource.ServerResponse) {
       return k.startsWith(AE.SECURITY_SANDBOX_PREFIX) ? k : null;
     }
-    if (k.startsWith('storage.') || k.startsWith('session.')) {
-      return AE.SECURITY_SANDBOX_PREFIX + k;
+    if (SCOPED_STORAGE_RX.test(k)) {
+      return options?._sh ? null : AE.SECURITY_SANDBOX_PREFIX + k;
     }
   }
   return k;

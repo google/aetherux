@@ -1043,6 +1043,7 @@ function isSandboxMarker(v: any): v is SandboxMarker {
     if (win.__ae_initializing || isApplyingUpdates) {
       return;
     }
+    if (!(typeof ALL_ROUTES_TRUSTED !== 'undefined' && ALL_ROUTES_TRUSTED) && stateDelta === liveState) options = {...options, _sh: true};
     const statePlugin = win.AetherPlugins?.state;
     if (typeof statePlugin?.applyStateUpdateImmediate === 'function') {
       isApplyingUpdates = true;

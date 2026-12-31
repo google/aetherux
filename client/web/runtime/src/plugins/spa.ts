@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {AE, isForbiddenStateKey} from '../constants';
+import {AE, isForbiddenStateKey, stripStatePrefix} from '../constants';
 import {installAetherFetch} from '../fetch';
 import {mountSuspenseContent} from '../suspense';
 import {
@@ -61,12 +61,11 @@ function sandboxUntrustedDynamicState(raw: unknown): unknown {
     }
     const out: Record<string, unknown> = Object.create(null);
     for (const [k, v] of Object.entries(parsed)) {
-      const bare = k.startsWith('state.') ? k.slice(6) : k;
+      const bare = stripStatePrefix(k);
       if (isForbiddenStateKey(k) || isForbiddenStateKey(bare)) continue;
-      const dest =
-        bare.startsWith('storage.') || bare.startsWith('session.')
-          ? AE.SECURITY_SANDBOX_PREFIX + bare
-          : k;
+      const dest = /^(?:storage|session)\./.test(bare)
+        ? AE.SECURITY_SANDBOX_PREFIX + bare
+        : k;
       out[dest] = v;
     }
     return out;

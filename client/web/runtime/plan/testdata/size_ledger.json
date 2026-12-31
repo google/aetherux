@@ -90,7 +90,7 @@
           }
         }
       },
-      "min_gz_bytes": 46592,
+      "min_gz_bytes": 46641,
       "modules": [
         "aether.ts",
         "app_base.ts",

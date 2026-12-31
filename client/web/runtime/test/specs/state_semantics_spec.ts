@@ -2800,7 +2800,7 @@ describeDom('StateWriteSource trust-gate enforcement (STATE_SEMANTICS.md §5)', 
     }
   });
 
-  it('allows internal runtime sys.* updates (allowSys, languagechange, invalidateResources, experiments) on untrusted routes', async () => {
+  it('allows internal runtime sys.* updates (allowSys, languagechange, invalidateResources) while blocking untrusted experiments', async () => {
     const p = bootPage(false);
     try {
       const win = p.window as any;
@@ -2826,7 +2826,7 @@ describeDom('StateWriteSource trust-gate enforcement (STATE_SEMANTICS.md §5)', 
         });
       }
 
-      // replaceRouteState updates & clears sys.experiments.* while blocking arbitrary sys.*
+      // Untrusted replaceRouteState blocks sys.experiments.* mutations as well as arbitrary sys.* / _aether*
       p.Aether._liveState['sys.experiments.old'] = 'on';
       p.Aether.replaceRouteState({
         'sys.experiments.next': 'on',
@@ -2834,8 +2834,8 @@ describeDom('StateWriteSource trust-gate enforcement (STATE_SEMANTICS.md §5)', 
         '_aether_evil': true,
       });
       await p.settle();
-      expect('sys.experiments.old' in p.Aether._liveState).toBeFalse();
-      expect(p.Aether._liveState['sys.experiments.next']).toBe('on');
+      expect(p.Aether._liveState['sys.experiments.old']).toBe('on');
+      expect('sys.experiments.next' in p.Aether._liveState).toBeFalse();
       expect(p.Aether._liveState['sys.theme']).toBe('dark');
       expect('_aether_evil' in p.Aether._liveState).toBeFalse();
 
@@ -2878,13 +2878,15 @@ describeDom('StateWriteSource trust-gate enforcement (STATE_SEMANTICS.md §5)', 
         if (idx >= 0) p.Aether.stateChangeListeners.splice(idx, 1);
       }
 
-      // SPA init() (!isColdBoot) drops untrusted sys.*/_aether* from initialDataState while keeping sys.experiments.*
+      // SPA init() (!isColdBoot) drops untrusted sys.*/sys.experiments.*/_aether* from initialDataState
+      // while redirecting untrusted storage.*/session.* into sandbox.*
       win.Aether.init(
         p.document.getElementById('ae-root'),
         {
           'sys.theme': 'poisoned',
           '_aether_poison': true,
           'sys.experiments.spa_flag': 'on',
+          'storage.draft': 'untrusted-default',
           pageOk: 'yes',
         },
         0,
@@ -2893,8 +2895,23 @@ describeDom('StateWriteSource trust-gate enforcement (STATE_SEMANTICS.md §5)', 
       await p.settle();
       expect(p.Aether._liveState['sys.theme']).toBe(prevTheme);
       expect('_aether_poison' in p.Aether._liveState).toBeFalse();
-      expect(p.Aether._liveState['sys.experiments.spa_flag']).toBe('on');
+      expect('sys.experiments.spa_flag' in p.Aether._liveState).toBeFalse();
+      expect('storage.draft' in p.Aether._liveState).toBeFalse();
+      expect(p.Aether._liveState['sandbox.storage.draft']).toBe(
+        'untrusted-default',
+      );
       expect(p.Aether._liveState.pageOk).toBe('yes');
+      // Subtree re-init passing _liveState as source must not copy host storage into sandbox.*
+      p.Aether._liveState['storage.host_only'] = 'secret';
+      win.Aether.init(
+        p.document.getElementById('ae-root'),
+        p.Aether._liveState,
+        0,
+        false,
+      );
+      await p.settle();
+      expect(p.Aether._liveState['storage.host_only']).toBe('secret');
+      expect('sandbox.storage.host_only' in p.Aether._liveState).toBeFalse();
     } finally {
       p.close();
     }

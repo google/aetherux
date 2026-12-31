@@ -889,22 +889,28 @@ fn trusted_route_remount_after_reset_route_state_reads_storage_without_archetype
     let bytes = screen.serialize().unwrap();
 
     let store = std::sync::Arc::new(crate::StateStore::new());
+    store.set_state("storage.saved".to_string(), "host-todo".to_string());
     let vp = crate::AetherHostState::new();
     vp.set_state_store(store.clone());
 
     // First mount while untrusted populates the untrusted archetype in the archetype cache and
-    // seeds `storage.saved` into `store`.
+    // isolates `storage.saved` under `sandbox.storage.saved` without overwriting host storage.
     store.set_route_trusted(false);
     crate::upb_parser::apply_serialized_layout(&bytes, &vp, store.clone(), None).unwrap();
     {
         let tree_guard = vp.render_tree.load();
         let tree = tree_guard.as_ref().unwrap();
         let h = tree.find_by_id("lbl");
-        assert_eq!(tree.node(h).unwrap().text_value().to_str().unwrap(), "");
+        assert_eq!(tree.node(h).unwrap().text_value().to_str().unwrap(), "persisted-todo");
     }
+    assert_eq!(store.get_state("storage.saved".to_string()).as_deref(), Some("host-todo"));
+    assert_eq!(
+        store.get_state("sandbox.storage.saved".to_string()).as_deref(),
+        Some("persisted-todo")
+    );
 
-    // Remounting after `reset_route_state()` with `set_route_trusted(true)` must not collide with
-    // the untrusted archetype and must read `storage.saved` on initial mount.
+    // Remounting after `reset_route_state()` with `set_route_trusted(true)` must not collide
+    // with the untrusted archetype and must read host `storage.saved`.
     store.reset_route_state();
     store.set_route_trusted(true);
     crate::upb_parser::apply_serialized_layout(&bytes, &vp, store.clone(), None).unwrap();
@@ -912,7 +918,7 @@ fn trusted_route_remount_after_reset_route_state_reads_storage_without_archetype
         let tree_guard = vp.render_tree.load();
         let tree = tree_guard.as_ref().unwrap();
         let h = tree.find_by_id("lbl");
-        assert_eq!(tree.node(h).unwrap().text_value().to_str().unwrap(), "persisted-todo");
+        assert_eq!(tree.node(h).unwrap().text_value().to_str().unwrap(), "host-todo");
     }
 }
 

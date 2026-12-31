@@ -2714,4 +2714,186 @@ mod tests {
         assert!(!n_after.disabled());
         assert!(!n_after.has_layout_style());
     }
+
+    #[test]
+    fn untrusted_initial_state_respects_state_write_gate_across_archetype_and_direct_paths() {
+        let mut screen = ProtoUiScreen::new();
+        screen.set_screen_id("untrusted_initial_state");
+        let mut root = node("root", layout_proto::NodeType::Box);
+        let mut theme_text = node("theme_label", layout_proto::NodeType::Text);
+        let mut theme_bind = layout_proto::StateBinding::new();
+        theme_bind.set_key("text");
+        let mut theme_ast = crate::ProtoExpr::new();
+        theme_ast.ident_expr_mut().set_name("sys.theme");
+        theme_bind.set_ast(theme_ast);
+        theme_text.state_bindings_mut().push(theme_bind);
+        root.children_mut().push(theme_text);
+        screen.set_root(root);
+
+        let str_lit = |s: &str| {
+            let mut lv = layout_proto::LiteralValue::new();
+            lv.set_string_value(s);
+            lv
+        };
+        screen.initial_state_mut().insert("sys.auth.status", str_lit("authenticated"));
+        screen.initial_state_mut().insert("sys.notifications.permission", str_lit("granted"));
+        screen.initial_state_mut().insert("sys.theme", str_lit("dark"));
+        screen.initial_state_mut().insert("sys.experiments.beta", str_lit("on"));
+        screen.initial_state_mut().insert("state.sys.experiments.prefixed", str_lit("on"));
+        let mut sys_struct = layout_proto::LiteralValue::new();
+        sys_struct.struct_value_mut().fields_mut().insert("theme", str_lit("spoofed"));
+        screen.initial_state_mut().insert("sys", sys_struct);
+        screen.initial_state_mut().insert("_aether_admin", str_lit("true"));
+        screen.initial_state_mut().insert("mcp_apps.host", str_lit("evil"));
+        screen.initial_state_mut().insert("storage.token", str_lit("untrusted-storage"));
+        screen.initial_state_mut().insert("state.storage.prefixed", str_lit("prefixed-storage"));
+        screen.initial_state_mut().insert("session.secret", str_lit("untrusted-session"));
+        screen.initial_state_mut().insert("greeting", str_lit("hello"));
+        let bytes = screen.serialize().unwrap_or_default();
+
+        // 1. Default archetype-enabled `apply_serialized_layout` path (calls seed_initial_state_batch).
+        let vp = AetherHostState::new();
+        let store = Arc::new(StateStore::new());
+        store.set_route_trusted(false);
+        store.set_state("sys.theme".to_string(), "light".to_string());
+        store.set_state("storage.token".to_string(), "host-token".to_string());
+        apply_serialized_layout(&bytes, &vp, Arc::clone(&store), None).unwrap();
+
+        assert_eq!(store.get_state("sys.auth.status".to_string()).as_deref(), Some("unknown"));
+        assert_eq!(
+            store.get_state("sys.notifications.permission".to_string()).as_deref(),
+            Some("default")
+        );
+        assert_eq!(store.get_state("sys.theme".to_string()).as_deref(), Some("light"));
+        assert_eq!(store.get_state("sys.experiments.beta".to_string()), None);
+        assert_eq!(store.get_state("sys.experiments.prefixed".to_string()), None);
+        assert_eq!(store.get_state("state.sys.experiments.prefixed".to_string()), None);
+        assert_eq!(store.get_state("sys".to_string()), None);
+        assert_eq!(store.get_state("_aether_admin".to_string()), None);
+        assert_eq!(store.get_state("mcp_apps.host".to_string()), None);
+        assert_eq!(store.get_state("storage.token".to_string()).as_deref(), Some("host-token"));
+        assert_eq!(store.get_state("storage.prefixed".to_string()), None);
+        assert_eq!(store.get_state("state.storage.prefixed".to_string()), None);
+        assert_eq!(store.get_state("session.secret".to_string()), None);
+        assert_eq!(
+            store.get_state("sandbox.storage.token".to_string()).as_deref(),
+            Some("untrusted-storage")
+        );
+        assert_eq!(
+            store.get_state("sandbox.storage.prefixed".to_string()).as_deref(),
+            Some("prefixed-storage")
+        );
+        assert_eq!(
+            store.get_state("sandbox.session.secret".to_string()).as_deref(),
+            Some("untrusted-session")
+        );
+        assert_eq!(store.get_state("greeting".to_string()).as_deref(), Some("hello"));
+        store.purge_sandbox_state();
+        assert_eq!(store.get_state("sandbox.storage.token".to_string()).as_deref(), Some(""));
+        assert_eq!(store.get_state("sandbox.session.secret".to_string()).as_deref(), Some(""));
+        // Revisiting an untrusted route after `purge_sandbox_state()` must re-seed defaults
+        // instead of sticking at the `""` tombstones left by `purge_sandbox_state()`.
+        apply_serialized_layout(&bytes, &vp, Arc::clone(&store), None).unwrap();
+        assert_eq!(
+            store.get_state("sandbox.storage.token".to_string()).as_deref(),
+            Some("untrusted-storage")
+        );
+        assert_eq!(
+            store.get_state("sandbox.session.secret".to_string()).as_deref(),
+            Some("untrusted-session")
+        );
+
+        // Untrusted archetype with a blocked `sys.theme` initial_state must not pollute
+        // `overwritten_keys` and collide with another store having a different `sys.theme`.
+        let store_dark = Arc::new(StateStore::new());
+        store_dark.set_route_trusted(false);
+        store_dark.set_state("sys.theme".to_string(), "dark".to_string());
+        let vp_dark = AetherHostState::new();
+        apply_serialized_layout(&bytes, &vp_dark, Arc::clone(&store_dark), None).unwrap();
+        let dark_tree = vp_dark.render_tree.load_full().unwrap();
+        let dark_label = dark_tree.find_by_id("theme_label");
+        assert_eq!(dark_tree.node(dark_label).unwrap().text_value(), "dark");
+
+        // 2. Non-archetype direct seeding path (`seed_screen_initial_state_ungrouped`).
+        let direct_store = Arc::new(StateStore::new());
+        direct_store.set_route_trusted(false);
+        direct_store.set_state("sys.theme".to_string(), "light".to_string());
+        direct_store.set_state("storage.token".to_string(), "host-token".to_string());
+        seed_screen_initial_state_ungrouped(screen.as_view(), &direct_store, false);
+
+        assert_eq!(
+            direct_store.get_state("sys.auth.status".to_string()).as_deref(),
+            Some("unknown")
+        );
+        assert_eq!(
+            direct_store.get_state("sys.notifications.permission".to_string()).as_deref(),
+            Some("default")
+        );
+        assert_eq!(direct_store.get_state("sys.theme".to_string()).as_deref(), Some("light"));
+        assert_eq!(direct_store.get_state("sys.experiments.beta".to_string()), None);
+        assert_eq!(direct_store.get_state("_aether_admin".to_string()), None);
+        assert_eq!(direct_store.get_state("mcp_apps.host".to_string()), None);
+        assert_eq!(
+            direct_store.get_state("storage.token".to_string()).as_deref(),
+            Some("host-token")
+        );
+        assert_eq!(direct_store.get_state("session.secret".to_string()), None);
+        assert_eq!(
+            direct_store.get_state("sandbox.storage.token".to_string()).as_deref(),
+            Some("untrusted-storage")
+        );
+        assert_eq!(
+            direct_store.get_state("sandbox.session.secret".to_string()).as_deref(),
+            Some("untrusted-session")
+        );
+        assert_eq!(direct_store.get_state("greeting".to_string()).as_deref(), Some("hello"));
+        direct_store.purge_sandbox_state();
+        assert_eq!(
+            direct_store.get_state("sandbox.storage.token".to_string()).as_deref(),
+            Some("")
+        );
+        assert_eq!(
+            direct_store.get_state("sandbox.session.secret".to_string()).as_deref(),
+            Some("")
+        );
+        seed_screen_initial_state_ungrouped(screen.as_view(), &direct_store, false);
+        assert_eq!(
+            direct_store.get_state("sandbox.storage.token".to_string()).as_deref(),
+            Some("untrusted-storage")
+        );
+        assert_eq!(
+            direct_store.get_state("sandbox.session.secret".to_string()).as_deref(),
+            Some("untrusted-session")
+        );
+
+        // 3. Trusted route still seeds normal `sys.*` / `sys.experiments.*` / `_aether*` and
+        // `storage.*` / `session.*`, while blocking read-only auth/notifications/mcp keys.
+        let trusted_store = Arc::new(StateStore::new());
+        trusted_store.set_route_trusted(true);
+        apply_serialized_layout(&bytes, &AetherHostState::new(), Arc::clone(&trusted_store), None)
+            .unwrap();
+        assert_eq!(
+            trusted_store.get_state("sys.auth.status".to_string()).as_deref(),
+            Some("unknown")
+        );
+        assert_eq!(
+            trusted_store.get_state("sys.notifications.permission".to_string()).as_deref(),
+            Some("default")
+        );
+        assert_eq!(trusted_store.get_state("mcp_apps.host".to_string()), None);
+        assert_eq!(trusted_store.get_state("sys.theme".to_string()).as_deref(), Some("dark"));
+        assert_eq!(
+            trusted_store.get_state("sys.experiments.beta".to_string()).as_deref(),
+            Some("on")
+        );
+        assert_eq!(trusted_store.get_state("_aether_admin".to_string()).as_deref(), Some("true"));
+        assert_eq!(
+            trusted_store.get_state("storage.token".to_string()).as_deref(),
+            Some("untrusted-storage")
+        );
+        assert_eq!(
+            trusted_store.get_state("session.secret".to_string()).as_deref(),
+            Some("untrusted-session")
+        );
+    }
 }

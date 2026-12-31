@@ -587,23 +587,24 @@ pub fn gated_state_key_str(
     is_trusted: bool,
     source: StateWriteSource,
 ) -> Option<String> {
-    if raw_key.is_empty() {
+    let key = raw_key.strip_prefix("state.").unwrap_or(raw_key);
+    if key.is_empty() {
         return None;
     }
-    if auth_state::is_read_only_auth_state_key(raw_key)
-        || notifications_state::is_read_only_notifications_state_key(raw_key)
-        || mcp_apps::is_read_only_mcp_state_key(raw_key)
-        || raw_key == "_aether_loc_route"
-        || raw_key == "_aether_loc_epoch"
+    if auth_state::is_read_only_auth_state_key(key)
+        || notifications_state::is_read_only_notifications_state_key(key)
+        || mcp_apps::is_read_only_mcp_state_key(key)
+        || key == "_aether_loc_route"
+        || key == "_aether_loc_epoch"
     {
         return None;
     }
-    let is_reserved = raw_key.starts_with("sys.") || raw_key.starts_with("_aether");
+    let is_reserved = key == "sys" || key.starts_with("sys.") || key.starts_with("_aether");
     if is_trusted {
         return if is_reserved && source != StateWriteSource::LayoutCommand {
             None
         } else {
-            Some(raw_key.to_string())
+            Some(key.to_string())
         };
     }
     if is_reserved {
@@ -611,17 +612,17 @@ pub fn gated_state_key_str(
     }
     match source {
         StateWriteSource::ServerResponse => {
-            if raw_key.starts_with(aether_common::constants::SECURITY_SANDBOX_PREFIX) {
-                Some(raw_key.to_string())
+            if key.starts_with(aether_common::constants::SECURITY_SANDBOX_PREFIX) {
+                Some(key.to_string())
             } else {
                 None
             }
         }
         StateWriteSource::LayoutCommand | StateWriteSource::ServerAction => {
-            if raw_key.starts_with("storage.") || raw_key.starts_with("session.") {
-                Some(format!("{}{}", aether_common::constants::SECURITY_SANDBOX_PREFIX, raw_key))
+            if key.starts_with("storage.") || key.starts_with("session.") {
+                Some(format!("{}{}", aether_common::constants::SECURITY_SANDBOX_PREFIX, key))
             } else {
-                Some(raw_key.to_string())
+                Some(key.to_string())
             }
         }
     }

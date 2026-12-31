@@ -1019,6 +1019,10 @@ impl StateStore {
         }
     }
 
+    pub(crate) fn is_active_sandbox_key(&self, key: &str) -> bool {
+        self.sandbox_keys.lock_recover().contains(key)
+    }
+
     /// Returns the `sandbox.*` keys currently recorded on this store.
     pub fn get_sandbox_keys(&self) -> Vec<String> {
         self.sandbox_keys.lock_recover().iter().cloned().collect()

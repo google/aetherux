@@ -1874,33 +1874,74 @@ impl StateStore {
         if entries.is_empty() {
             return;
         }
+        let is_trusted = self.is_route_trusted();
+        let gated_entries: Vec<(
+            String,
+            &str,
+            &std::sync::Arc<ast_evaluator::EvaluatedValue>,
+            bool,
+        )> = entries
+            .iter()
+            .filter_map(|(raw_key, str_val, ev, is_structured)| {
+                let key = crate::gated_state_key_str(
+                    raw_key,
+                    is_trusted,
+                    crate::StateWriteSource::LayoutCommand,
+                )?;
+                Some((key, str_val.as_str(), ev, *is_structured))
+            })
+            .collect();
+        if gated_entries.is_empty() {
+            return;
+        }
         if self.persistent_storage().is_some() {
-            for (key, _, _, _) in entries {
+            for (key, _, _, _) in &gated_entries {
                 if key.starts_with("storage.") {
                     let _ = self.load_persistent_storage_if_missing(key);
                 }
             }
         }
-        let mut published: Vec<(String, String)> = Vec::with_capacity(entries.len());
+        let active_sandbox_keys: std::collections::HashSet<String> = if is_trusted {
+            std::collections::HashSet::new()
+        } else {
+            self.sandbox_keys.lock_recover().clone()
+        };
+        let mut published: Vec<(String, String)> = Vec::with_capacity(gated_entries.len());
+        let mut sandbox_written: Vec<String> = Vec::new();
         {
             let device_exps = self.device_experiments.read_recover();
             let mut values = self.values.write_recover();
             let mut eval_map = self.evaluated_values.write_recover();
             let mut deltas = self.pending_list_deltas.lock_recover();
             let mut json_cache = self.parsed_json_cache.write_recover();
-            values.reserve(entries.len());
-            eval_map.reserve(entries.len());
-            for (key, str_val, ev, is_structured) in entries {
-                if ((key.starts_with("session.") || key.starts_with("storage."))
-                    && (values.contains_key(key) || eval_map.contains_key(key)))
+            values.reserve(gated_entries.len());
+            eval_map.reserve(gated_entries.len());
+            for (key, str_val, ev, is_structured) in gated_entries {
+                let already_seeded_storage = if key.starts_with("session.")
+                    || key.starts_with("storage.")
+                {
+                    values.contains_key(&key) || eval_map.contains_key(&key)
+                } else if key.starts_with("sandbox.session.") || key.starts_with("sandbox.storage.")
+                {
+                    // `purge_sandbox_state()` clears sandbox keys to `""` tombstones and drains
+                    // `sandbox_keys`; check active membership so a revisited untrusted route
+                    // re-seeds its defaults instead of sticking at `""`.
+                    active_sandbox_keys.contains(&key)
+                } else {
+                    false
+                };
+                if already_seeded_storage
                     || (key.starts_with(aether_literal_json::EXPERIMENT_FLAG_PREFIX)
-                        && device_exps.contains_key(key))
-                    || crate::mcp_apps::is_read_only_mcp_state_key(key)
+                        && device_exps.contains_key(&key))
                 {
                     continue;
                 }
-                if *is_structured {
-                    if eval_map.get(key).is_some_and(|prev| **prev == **ev) {
+                if !is_trusted && key.starts_with(aether_common::constants::SECURITY_SANDBOX_PREFIX)
+                {
+                    sandbox_written.push(key.clone());
+                }
+                if is_structured {
+                    if eval_map.get(&key).is_some_and(|prev| **prev == **ev) {
                         continue;
                     }
                     let seq =
@@ -1908,22 +1949,25 @@ impl StateStore {
                     let tok = format!("{EVAL_VERSION_TOKEN_PREFIX}{seq}");
                     values.insert(key.clone(), tok.clone());
                     eval_map.insert(key.clone(), std::sync::Arc::clone(ev));
-                    deltas.remove(key);
-                    json_cache.remove(key);
-                    published.push((key.clone(), tok));
+                    deltas.remove(&key);
+                    json_cache.remove(&key);
+                    published.push((key, tok));
                 } else {
-                    if values.get(key).is_some_and(|prev| prev == str_val)
-                        && eval_map.get(key).is_some_and(|prev| **prev == **ev)
+                    if values.get(&key).is_some_and(|prev| prev == str_val)
+                        && eval_map.get(&key).is_some_and(|prev| **prev == **ev)
                     {
                         continue;
                     }
-                    values.insert(key.clone(), str_val.clone());
+                    values.insert(key.clone(), str_val.to_string());
                     eval_map.insert(key.clone(), std::sync::Arc::clone(ev));
-                    deltas.remove(key);
-                    json_cache.remove(key);
-                    published.push((key.clone(), str_val.clone()));
+                    deltas.remove(&key);
+                    json_cache.remove(&key);
+                    published.push((key, str_val.to_string()));
                 }
             }
+        }
+        for key in sandbox_written {
+            self.record_sandbox_key(key);
         }
         for (key, val) in &published {
             if key.starts_with("class.") {

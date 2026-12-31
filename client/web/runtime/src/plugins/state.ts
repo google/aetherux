@@ -555,6 +555,12 @@ export function applyStateUpdateImmediate(
   stateDelta: Record<string, unknown>,
   options?: any,
 ): void {
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const liveStateRef =
+    options?.liveState ?? win?.Aether?._liveState ?? win?.Aether?.state;
+  if (stateDelta === liveStateRef) {
+    options = {...options, _sh: true};
+  }
   // Unwrap any state proxies before batching, storing into `liveState`, or
   // forwarding to bindings/listeners, so proxies can never accumulate inside
   // state values.
@@ -578,11 +584,9 @@ export function applyStateUpdateImmediate(
     }
     return;
   }
-  const win = typeof window !== 'undefined' ? (window as any) : null;
   if (!win) return;
 
-  const liveState =
-    options?.liveState ?? win.Aether?._liveState ?? win.Aether?.state ?? {};
+  const liveState = liveStateRef ?? {};
   const slotRegistry = options?.slotRegistry ?? win.Aether?._slotRegistry;
 
   // An `undefined` value deletes the key (a `remove` op, or `delete

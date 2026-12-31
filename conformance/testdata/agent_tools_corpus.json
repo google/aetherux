@@ -454,8 +454,8 @@
           "op": "assert_state",
           "expected": {
             "deleted": "no",
-            "sandbox.storage.memo": "__ABSENT__",
-            "sandbox.storage.payee": "__ABSENT__",
+            "sandbox.storage.memo": "",
+            "sandbox.storage.payee": "",
             "storage.memo": "HostSecretMemo",
             "storage.payee": "HostPayee"
           }
@@ -473,7 +473,7 @@
         {
           "op": "assert_state",
           "expected": {
-            "sandbox.storage.memo": "__ABSENT__",
+            "sandbox.storage.memo": "",
             "sandbox.storage.payee": "Acme",
             "storage.memo": "HostSecretMemo",
             "storage.payee": "HostPayee"
@@ -487,7 +487,7 @@
         {
           "op": "await_call_ok",
           "call_id": "pay1",
-          "expected_result": "The user submitted the form with {\"payee\":\"Acme\"}."
+          "expected_result": "The user submitted the form with {\"memo\":\"\",\"payee\":\"Acme\"}."
         }
       ]
     },

@@ -968,8 +968,8 @@ fn build_canonical_corpus() -> AgentToolsCorpusFile {
                         ("deleted", "no"),
                         ("storage.payee", "HostPayee"),
                         ("storage.memo", "HostSecretMemo"),
-                        ("sandbox.storage.payee", "__ABSENT__"),
-                        ("sandbox.storage.memo", "__ABSENT__"),
+                        ("sandbox.storage.payee", ""),
+                        ("sandbox.storage.memo", ""),
                     ]),
                 },
                 AgentToolStep::StartPendingInvoke {
@@ -983,7 +983,7 @@ fn build_canonical_corpus() -> AgentToolsCorpusFile {
                         ("storage.payee", "HostPayee"),
                         ("storage.memo", "HostSecretMemo"),
                         ("sandbox.storage.payee", "Acme"),
-                        ("sandbox.storage.memo", "__ABSENT__"),
+                        ("sandbox.storage.memo", ""),
                     ]),
                 },
                 AgentToolStep::SubmitForm {
@@ -992,7 +992,7 @@ fn build_canonical_corpus() -> AgentToolsCorpusFile {
                 },
                 AgentToolStep::AwaitCallOk {
                     call_id: "pay1".to_string(),
-                    expected_result: r#"The user submitted the form with {"payee":"Acme"}."#.to_string(),
+                    expected_result: r#"The user submitted the form with {"memo":"","payee":"Acme"}."#.to_string(),
                 },
             ],
         });

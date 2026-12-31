@@ -89,6 +89,44 @@ pub(crate) struct TemplateArchetype {
     pub(crate) env_fingerprint: u64,
 }
 
+/// Seeds `UIScreen.initial_state` when template archetypes are disabled, enforcing
+/// `StateWriteGate` (`LayoutCommand`).
+pub(crate) fn seed_screen_initial_state_ungrouped(
+    screen: layout_proto::UIScreenView<'_>,
+    state_store: &StateStore,
+    trusted: bool,
+) {
+    for (key_str, lit_val) in screen.initial_state() {
+        let raw_key = key_str.to_str().unwrap_or_default();
+        let Some(key) =
+            crate::gated_state_key_str(raw_key, trusted, crate::StateWriteSource::LayoutCommand)
+        else {
+            continue;
+        };
+        let already_seeded_storage = if key.starts_with("session.") || key.starts_with("storage.") {
+            state_store.get_state(key.clone()).is_some()
+        } else if key.starts_with("sandbox.session.") || key.starts_with("sandbox.storage.") {
+            state_store.is_active_sandbox_key(&key)
+        } else {
+            false
+        };
+        if already_seeded_storage
+            || (key.starts_with(aether_literal_json::EXPERIMENT_FLAG_PREFIX)
+                && state_store.has_device_experiment(&key))
+        {
+            continue;
+        }
+        // `LiteralValue` carries scalars, `list_value`, and `struct_value`.
+        // Ingest directly into `StateStore` as a pre-decoded `EvaluatedValue`.
+        let ev = crate::entity_arena::literal_value_to_evaluated(&lit_val);
+        aether_debug!("[UPB Initial State] {} -> {:?}", key, ev);
+        if !trusted && key.starts_with(aether_common::constants::SECURITY_SANDBOX_PREFIX) {
+            state_store.record_sandbox_key(key.clone());
+        }
+        state_store.set_evaluated_state(key, ev);
+    }
+}
+
 /// Copies a layout's `base_path` / `url_style` into `sys.base_path` /
 /// `sys.url_style` (`None`: the layout carried neither, and the store keeps
 /// what it has).
@@ -1058,22 +1096,7 @@ fn apply_serialized_layout_unseeded(
         }
         state_store.seed_initial_state_batch(&initial_state_entries);
     } else {
-        for (key_str, lit_val) in screen.initial_state() {
-            let key = key_str.to_str().unwrap_or_default().to_string();
-            if ((key.starts_with("session.") || key.starts_with("storage."))
-                && state_store.get_state(key.clone()).is_some())
-                || (key.starts_with(aether_literal_json::EXPERIMENT_FLAG_PREFIX)
-                    && state_store.has_device_experiment(&key))
-                || crate::mcp_apps::is_read_only_mcp_state_key(&key)
-            {
-                continue;
-            }
-            // `LiteralValue` carries scalars, `list_value`, and `struct_value`.
-            // Ingest directly into `StateStore` as a pre-decoded `EvaluatedValue`.
-            let ev = crate::entity_arena::literal_value_to_evaluated(&lit_val);
-            aether_debug!("[UPB Initial State] {} -> {:?}", key, ev);
-            state_store.set_evaluated_state(key, ev);
-        }
+        seed_screen_initial_state_ungrouped(screen.as_view(), &state_store, trusted);
     }
     // The screen's command table (`Action.commands_ref` targets), set before
     // the route state delta below so its `command_key` ops amend this table
@@ -1314,15 +1337,37 @@ fn apply_serialized_layout_unseeded(
     if let Some(key) = payload_key.filter(|_| initial_entities_parse_ok) {
         let mut overwritten_keys = HashSet::with_capacity(initial_state_entries.len() + 8);
         for (k, _, _, _) in &initial_state_entries {
-            if !k.starts_with("session.") && !k.starts_with("storage.") {
-                overwritten_keys.insert(k.clone());
+            if k.starts_with("session.")
+                || k.starts_with("storage.")
+                || k.starts_with("sandbox.session.")
+                || k.starts_with("sandbox.storage.")
+            {
+                continue;
+            }
+            if let Some(gated) =
+                crate::gated_state_key_str(k, trusted, crate::StateWriteSource::LayoutCommand)
+            {
+                if !gated.starts_with("session.")
+                    && !gated.starts_with("storage.")
+                    && !gated.starts_with("sandbox.session.")
+                    && !gated.starts_with("sandbox.storage.")
+                    && !gated.starts_with(aether_literal_json::EXPERIMENT_FLAG_PREFIX)
+                {
+                    overwritten_keys.insert(gated);
+                }
             }
         }
         if let Some(ref delta) = deferred_state_delta {
             for op in delta.operations() {
                 let k = crate::patch_op_state_key(&op);
                 if !k.is_empty() {
-                    overwritten_keys.insert(k);
+                    if let Some(gated) = crate::gated_state_key_str(
+                        &k,
+                        trusted,
+                        crate::StateWriteSource::LayoutCommand,
+                    ) {
+                        overwritten_keys.insert(gated);
+                    }
                 }
             }
         }
@@ -1360,7 +1405,13 @@ fn apply_serialized_layout_unseeded(
                 } else if op.entity_id().is_empty() && op.entity_type().is_empty() {
                     let k = crate::patch_op_state_key(&op);
                     if !k.is_empty() {
-                        overwritten_keys.insert(k);
+                        if let Some(gated) = crate::gated_state_key_str(
+                            &k,
+                            trusted,
+                            crate::StateWriteSource::LayoutCommand,
+                        ) {
+                            overwritten_keys.insert(gated);
+                        }
                     }
                 }
             }

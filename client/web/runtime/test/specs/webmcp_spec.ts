@@ -1061,16 +1061,6 @@ describeDom('webmcp: cross-client conformance corpus', () => {
           const baseState: Record<string, unknown> = JSON.parse(
             c.ssr_state_json || '{}',
           );
-          if (!c.is_trusted) {
-            for (const k of Object.keys(baseState)) {
-              if (k.startsWith('storage.') || k.startsWith('session.')) {
-                delete baseState[k];
-              }
-            }
-          }
-          for (const [k, v] of Object.entries(c.initial_state ?? {})) {
-            baseState[k] = parseStateLiteral(v);
-          }
           const stateEl = window.document.getElementById('__AE_STATE__');
           if (stateEl) {
             stateEl.textContent = JSON.stringify(baseState);
@@ -1079,6 +1069,16 @@ describeDom('webmcp: cross-client conformance corpus', () => {
         afterRuntime(window) {
           if (c.ssr_page_js.trim()) {
             window.eval(c.ssr_page_js);
+          }
+          // Pre-existing host state (`c.initial_state`) sits outside the screen's
+          // own `__AE_STATE__`, mirroring native `StateStore.setState` before mount.
+          const live = window.Aether?._liveState as
+            | Record<string, unknown>
+            | undefined;
+          if (live) {
+            for (const [k, v] of Object.entries(c.initial_state ?? {})) {
+              live[k] = parseStateLiteral(v);
+            }
           }
         },
       });
@@ -1107,20 +1107,22 @@ describeDom('webmcp: cross-client conformance corpus', () => {
           );
           const live = page.Aether._liveState as Record<string, unknown>;
           for (const [k, v] of Object.entries(subState)) {
-            if (
+            const dest =
               !c.is_trusted &&
               (k.startsWith('storage.') || k.startsWith('session.'))
-            ) {
-              continue;
-            }
+                ? `sandbox.${k}`
+                : k;
             if (
-              (k.startsWith('storage.') || k.startsWith('session.')) &&
-              k in live
+              (dest.startsWith('storage.') ||
+                dest.startsWith('session.') ||
+                dest.startsWith('sandbox.storage.') ||
+                dest.startsWith('sandbox.session.')) &&
+              dest in live
             ) {
               continue;
             }
-            if (!(k in live)) {
-              live[k] = v;
+            if (!(dest in live)) {
+              live[dest] = v;
             }
           }
           if (sub.ssr_page_js.trim()) {

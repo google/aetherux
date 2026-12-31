@@ -666,7 +666,8 @@ impl AetherHostState {
         let agent_event: serde_json::Value =
             serde_json::from_str(&agent_event_json).unwrap_or_else(|_| serde_json::json!({}));
         let agent_args = agent_event.get("args").cloned().unwrap_or_else(|| serde_json::json!({}));
-        let mut args = serde_json::Map::new();
+        let mut args_sorted: std::collections::BTreeMap<String, serde_json::Value> =
+            std::collections::BTreeMap::new();
         let trusted = store.is_route_trusted();
         let read = |key: &str| {
             store.get_evaluated_state(key).map(|v| v.to_json_value()).filter(|v| !v.is_null())
@@ -717,9 +718,10 @@ impl AetherHostState {
                 .map(|v| coerce_submitted_value(p.ty, &v))
                 .or_else(|| agent_args.get(&p.name).cloned())
             {
-                args.insert(p.name.clone(), v);
+                args_sorted.insert(p.name.clone(), v);
             }
         }
+        let args: serde_json::Map<String, serde_json::Value> = args_sorted.into_iter().collect();
         let event = execute_event(args.clone(), false);
         let result = match &spec.result_expr {
             Some(expr) => evaluate_with_event(&store, expr, &event)
