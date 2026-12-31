@@ -1561,7 +1561,7 @@ impl StateStore {
     /// evaluation tool, not a client API.
     pub fn fork_detached(&self) -> Self {
         Self {
-            evaluated_module: Mutex::new(None),
+            module_epoch: std::sync::atomic::AtomicU64::new(0),
             values: std::sync::RwLock::new(self.values.read_recover().clone()),
             evaluated_values: std::sync::RwLock::new(self.evaluated_values.read_recover().clone()),
             pending_list_deltas: Mutex::new(HashMap::new()),
@@ -2400,9 +2400,9 @@ impl StateStore {
     }
 
     /// Has the next request evaluate this store's `script_module` anew: a
-    /// layout was applied.
+    /// layout was applied or route state was reset.
     pub(crate) fn forget_evaluated_module(&self) {
-        *self.evaluated_module.lock_recover() = None;
+        self.module_epoch.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Writes `value` under `key` while pre-seeding `parsed_json_cache` with an

@@ -27,6 +27,62 @@ use super::*;
 pub(crate) type RunOutcome = Result<(String, Vec<PluginCall>, bool), String>;
 
 #[cfg(feature = "boa_scripting")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScriptExecutionKind {
+    /// Standard event handler or inline script (normal handler ceiling).
+    Normal,
+    /// Shared JS bundle (`load_js_bundle`, canvas fallback `execute_module`):
+    /// evaluates top-level with the module-load ceiling without modifying the
+    /// realm's cached screen `script_module`.
+    Bundle,
+    /// Ensures a screen's companion `script_module` is evaluated once per
+    /// `(store_id, module_epoch, fingerprint)` in the target realm.
+    EnsureScreenModule,
+    /// Evaluates a screen's `script_module` on first sight (module-load
+    /// ceiling), then invokes only `Aether.helpers.__ae_derive()` (normal
+    /// handler ceiling) on subsequent derivations.
+    DeriveScreenModule,
+}
+
+/// Strong 128-bit content fingerprint (length + FNV-1a 64 + SipHash 64) used
+/// to identify a screen's `script_module` without storing a copy of the source.
+#[cfg(feature = "boa_scripting")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScriptFingerprint {
+    len: usize,
+    fnv: u64,
+    sip: u64,
+}
+
+#[cfg(feature = "boa_scripting")]
+impl ScriptFingerprint {
+    pub(crate) fn of(script: &str) -> Self {
+        use std::hash::{Hash, Hasher};
+        let bytes = script.as_bytes();
+        let fnv = aether_common::fnv1a_64(bytes);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        Self { len: bytes.len(), fnv, sip: hasher.finish() }
+    }
+}
+
+/// Metadata for the screen `script_module` currently loaded in a [`RealmSlot`].
+#[cfg(feature = "boa_scripting")]
+pub(crate) struct LoadedScreenModule {
+    pub(crate) store_id: u64,
+    /// Snapshot of `StateStore::module_epoch` when the module loaded, so
+    /// re-applying a layout or calling `reset_route_state` cleanly
+    /// re-initializes module closure state.
+    pub(crate) module_epoch: u64,
+    /// Weak handle to the owning `StateStore` so sweeps only preserve this
+    /// realm while the mounted screen's store is still alive.
+    pub(crate) store: std::sync::Weak<StateStore>,
+    pub(crate) fingerprint: ScriptFingerprint,
+    pub(crate) has_derive_helper: bool,
+    pub(crate) touched_state_on_load: bool,
+}
+
+#[cfg(feature = "boa_scripting")]
 pub(crate) struct RunRequest {
     pub(crate) script: String,
     pub(crate) state_store: Arc<StateStore>,
@@ -38,6 +94,7 @@ pub(crate) struct RunRequest {
     /// JavaScript declarations run inside the wrapper before `script` (the dispatching action's
     /// row variables, `const track = {...};`). Empty for most runs.
     pub(crate) prelude: String,
+    pub(crate) kind: ScriptExecutionKind,
 }
 
 #[cfg(feature = "boa_scripting")]
@@ -81,6 +138,9 @@ pub(crate) enum Reply {
     /// script. The watchdog clock starts here, so realm construction and
     /// queueing behind other jobs are not charged to this script.
     Started,
+    /// Like `Started`, with an explicit execution ceiling in milliseconds
+    /// (used for one-time screen module / JS bundle loads).
+    StartedWithCeiling(u64),
     Done(RunOutcome),
     CanvasDone(Result<Vec<u8>, String>),
 }
@@ -455,6 +515,8 @@ pub(crate) struct RealmSlot {
     /// later into this realm is mediated the same way the script that
     /// registered it was.
     pub(crate) allowed_rpc: Vec<String>,
+    /// Cached companion screen `script_module` state for this realm.
+    pub(crate) loaded_script_module: Option<LoadedScreenModule>,
 }
 
 /// How hard the OS is asked to favor the script thread (gap #21). Read by the
@@ -821,16 +883,25 @@ impl ScriptWorker {
     }
 
     /// Frees the memory scripts have left behind, by dropping the engine unless
-    /// a script waits for the host: a subscription, a pending `fetch`, a timer.
-    /// Its callback lives in its realm and nothing registers it again, so those
-    /// realms stay and only the others go.
+    /// a realm holds a live mounted screen module or a script waits for the
+    /// host: a subscription, a pending `fetch`, a timer. Their helpers, module
+    /// closures, and callbacks live in those realms, so those realms stay and
+    /// only the others go.
     ///
-    /// A callback the host never answers keeps its realm. Past
-    /// `BOA_MAX_WAITING_REALMS` of them the engine is dropped after all.
+    /// Past `BOA_MAX_WAITING_REALMS` retained realms the engine is dropped
+    /// after all so memory stays bounded.
     fn sweep(&mut self) {
         let mut waiting = std::collections::HashSet::new();
         if let Some(context) = self.context.as_mut().map(|c| &mut c.0) {
             for (key, slot) in &self.realms {
+                let has_live_module = slot
+                    .loaded_script_module
+                    .as_ref()
+                    .is_some_and(|m| m.store.strong_count() > 0);
+                if has_live_module {
+                    waiting.insert(key.clone());
+                    continue;
+                }
                 let previous = context.enter_realm(slot.realm.clone());
                 let has_callbacks = context
                     .global_object()
@@ -901,14 +972,45 @@ impl ScriptWorker {
                 namespace: namespace.to_string(),
                 is_trusted,
                 allowed_rpc: allowed_rpc.to_vec(),
+                loaded_script_module: None,
             },
         );
         Ok(realm)
     }
 
+    pub(crate) fn realm_lookup_key(namespace: &str, is_trusted: bool) -> String {
+        if namespace == "web_boot" {
+            "web_boot".to_string()
+        } else {
+            realm_key(namespace, is_trusted)
+        }
+    }
+
+    fn cached_screen_module(
+        &self,
+        lookup_key: &str,
+        store_id: u64,
+        module_epoch: u64,
+        fingerprint: ScriptFingerprint,
+    ) -> Option<(bool, bool)> {
+        self.realms.get(lookup_key).and_then(|slot| {
+            slot.loaded_script_module.as_ref().and_then(|m| {
+                if m.store_id == store_id
+                    && m.module_epoch == module_epoch
+                    && m.fingerprint == fingerprint
+                {
+                    Some((m.has_derive_helper, m.touched_state_on_load))
+                } else {
+                    None
+                }
+            })
+        })
+    }
+
     pub(crate) fn install_state(
         req: &RunRequest,
         deadline: std::time::Instant,
+        ceiling_ms: u64,
         mode: InvocationMode,
     ) {
         CURRENT_STATE.with(|cell| {
@@ -920,6 +1022,7 @@ impl ScriptWorker {
                 allowed_rpc: req.allowed_rpc.clone(),
                 plugin_calls: Vec::new(),
                 deadline,
+                ceiling_ms,
                 native_work_units: 0,
                 touched_state: false,
                 mode,
@@ -964,28 +1067,132 @@ impl ScriptWorker {
         req: RunRequest,
         reply: &std::sync::mpsc::Sender<Reply>,
     ) -> RunOutcome {
+        let lookup_key = Self::realm_lookup_key(&req.namespace, req.is_trusted);
+        let module_epoch = req.state_store.module_epoch.load(Ordering::Relaxed);
+        let fp = matches!(
+            req.kind,
+            ScriptExecutionKind::EnsureScreenModule | ScriptExecutionKind::DeriveScreenModule
+        )
+        .then(|| ScriptFingerprint::of(&req.script));
+
+        if let Some(fingerprint) = fp {
+            let pre_cached = self.cached_screen_module(
+                &lookup_key,
+                req.state_store.store_id,
+                module_epoch,
+                fingerprint,
+            );
+            match (req.kind, pre_cached) {
+                (ScriptExecutionKind::EnsureScreenModule, Some(_))
+                | (ScriptExecutionKind::DeriveScreenModule, Some((false, false))) => {
+                    return Ok((String::new(), Vec::new(), false));
+                }
+                _ => {}
+            }
+        }
+
         BOA_INVOCATIONS_TOTAL.fetch_add(1, Ordering::Relaxed);
         self.invocations_since_sweep += 1;
         if self.invocations_since_sweep >= BOA_GC_SWEEP_INTERVAL && !canvas_defers_sweep() {
             self.sweep();
         }
 
+        enum Action {
+            /// Normal event handler / bundle / legacy re-derivation.
+            EvalNormal { wrap: bool, ceiling_ms: u64, send_ceiling: bool },
+            /// Cold-load a screen `script_module` (`wrap = false`, module-load ceiling),
+            /// clearing any stale `Aether.helpers.__ae_derive` first and caching the outcome.
+            LoadScreenModule { fingerprint: ScriptFingerprint, ceiling_ms: u64 },
+            /// Warm-invoke `Aether.helpers.__ae_derive()` directly (no JS parse, handler ceiling).
+            InvokeDeriveHelper { ceiling_ms: u64 },
+        }
+
+        let cached = fp.and_then(|fingerprint| {
+            self.cached_screen_module(
+                &lookup_key,
+                req.state_store.store_id,
+                module_epoch,
+                fingerprint,
+            )
+        });
+        let action = match (req.kind, cached) {
+            (ScriptExecutionKind::EnsureScreenModule, Some(_))
+            | (ScriptExecutionKind::DeriveScreenModule, Some((false, false))) => {
+                return Ok((String::new(), Vec::new(), false));
+            }
+            (ScriptExecutionKind::DeriveScreenModule, Some((true, _))) => {
+                Action::InvokeDeriveHelper { ceiling_ms: script_ceiling_ms() }
+            }
+            (ScriptExecutionKind::DeriveScreenModule, Some((false, true))) => {
+                // Legacy top-level state-reading script without `__ae_derive`:
+                // re-run wrapped so top-level `const`/`let` bindings do not collide.
+                Action::EvalNormal {
+                    wrap: true,
+                    ceiling_ms: script_ceiling_ms(),
+                    send_ceiling: false,
+                }
+            }
+            (
+                ScriptExecutionKind::EnsureScreenModule | ScriptExecutionKind::DeriveScreenModule,
+                None,
+            ) => Action::LoadScreenModule {
+                fingerprint: fp.expect("screen module kind always computes fingerprint"),
+                ceiling_ms: script_module_load_ceiling_ms(req.is_trusted),
+            },
+            (ScriptExecutionKind::Bundle, _) => Action::EvalNormal {
+                wrap: false,
+                ceiling_ms: script_module_load_ceiling_ms(req.is_trusted),
+                send_ceiling: true,
+            },
+            (ScriptExecutionKind::Normal, _) => Action::EvalNormal {
+                wrap: req.wrap,
+                ceiling_ms: script_ceiling_ms(),
+                send_ceiling: false,
+            },
+        };
+
         let realm = self.realm_for(&req.namespace, req.is_trusted, &req.allowed_rpc)?;
-        let ceiling_ms = script_ceiling_ms();
+        let (ceiling_ms, send_ceiling) = match action {
+            Action::EvalNormal { ceiling_ms, send_ceiling, .. } => (ceiling_ms, send_ceiling),
+            Action::LoadScreenModule { ceiling_ms, .. } => (ceiling_ms, true),
+            Action::InvokeDeriveHelper { ceiling_ms } => (ceiling_ms, false),
+        };
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ceiling_ms);
-        Self::install_state(&req, deadline, InvocationMode::EventOrModule);
-        let _ = reply.send(Reply::Started);
+        Self::install_state(&req, deadline, ceiling_ms, InvocationMode::EventOrModule);
+        let _ = reply.send(if send_ceiling {
+            Reply::StartedWithCeiling(ceiling_ms)
+        } else {
+            Reply::Started
+        });
 
         let namespace = req.namespace.clone();
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let context = self.context()?;
             let previous = context.enter_realm(realm);
-            let outcome =
+            let outcome: Result<(String, Option<bool>), String> =
                 ScriptLimits::for_script(&namespace, req.is_trusted).run(context, |context| {
-                    let outcome =
-                        evaluate_in_current_realm(context, &req.script, req.wrap, &req.prelude);
-                    let _ = context.run_jobs();
-                    outcome
+                    match action {
+                        Action::EvalNormal { wrap, .. } => {
+                            let outcome =
+                                evaluate_in_current_realm(context, &req.script, wrap, &req.prelude);
+                            let _ = context.run_jobs();
+                            outcome.map(|v| (v, None))
+                        }
+                        Action::LoadScreenModule { .. } => {
+                            clear_derive_helper(context);
+                            let eval_res =
+                                evaluate_in_current_realm(context, &req.script, false, "");
+                            let _ = context.run_jobs();
+                            let has_derive =
+                                eval_res.is_ok() && get_derive_helper(context).is_some();
+                            eval_res.map(|v| (v, Some(has_derive)))
+                        }
+                        Action::InvokeDeriveHelper { .. } => {
+                            let outcome = invoke_derive_helper(context);
+                            let _ = context.run_jobs();
+                            outcome.map(|called| (String::new(), Some(called)))
+                        }
+                    }
                 });
             context.enter_realm(previous);
 
@@ -1011,10 +1218,45 @@ impl ScriptWorker {
         let (calls, touched_state, budget_exceeded) = Self::take_state_outcome();
         match res {
             Ok(Ok(_)) if budget_exceeded.is_some() => {
+                if matches!(action, Action::LoadScreenModule { .. }) {
+                    if let Some(slot) = self.realms.get_mut(&lookup_key) {
+                        slot.loaded_script_module = None;
+                    }
+                }
                 Err(format!("Boa Exception: {}", budget_exceeded.unwrap_or_default()))
             }
-            Ok(Ok(value)) => Ok((value, calls, touched_state)),
+            Ok(Ok((value, helper_flag))) => match action {
+                Action::LoadScreenModule { fingerprint, .. } => {
+                    let has_derive_helper = helper_flag.unwrap_or(false);
+                    if let Some(slot) = self.realms.get_mut(&lookup_key) {
+                        slot.loaded_script_module = Some(LoadedScreenModule {
+                            store_id: req.state_store.store_id,
+                            module_epoch,
+                            store: Arc::downgrade(&req.state_store),
+                            fingerprint,
+                            has_derive_helper,
+                            touched_state_on_load: touched_state,
+                        });
+                    }
+                    Ok((value, calls, touched_state || has_derive_helper))
+                }
+                Action::InvokeDeriveHelper { .. } => {
+                    let called = helper_flag.unwrap_or(false);
+                    if !called {
+                        if let Some(slot) = self.realms.get_mut(&lookup_key) {
+                            slot.loaded_script_module = None;
+                        }
+                    }
+                    Ok((value, calls, touched_state || called))
+                }
+                Action::EvalNormal { .. } => Ok((value, calls, touched_state)),
+            },
             Ok(Err(e)) => {
+                if matches!(action, Action::LoadScreenModule { .. }) {
+                    if let Some(slot) = self.realms.get_mut(&lookup_key) {
+                        slot.loaded_script_module = None;
+                    }
+                }
                 self.note_abort(&e, false);
                 Err(e)
             }
@@ -1060,8 +1302,9 @@ impl ScriptWorker {
             is_trusted: req.is_trusted,
             allowed_rpc: Vec::new(),
             prelude: String::new(),
+            kind: ScriptExecutionKind::Normal,
         };
-        Self::install_state(&run_req, deadline, InvocationMode::CanvasDraw);
+        Self::install_state(&run_req, deadline, canvas_ceiling_ms(), InvocationMode::CanvasDraw);
         CURRENT_STATE.with(|cell| {
             if let Some(state) = cell.borrow_mut().as_mut() {
                 state.cpu_budget = cpu_budget;
@@ -1192,10 +1435,12 @@ impl ScriptWorker {
                 is_trusted,
                 allowed_rpc,
                 prelude: String::new(),
+                kind: ScriptExecutionKind::Normal,
             };
+            let cb_ceiling_ms = script_ceiling_ms();
             let deadline =
-                std::time::Instant::now() + std::time::Duration::from_millis(script_ceiling_ms());
-            Self::install_state(&run_req, deadline, InvocationMode::EventOrModule);
+                std::time::Instant::now() + std::time::Duration::from_millis(cb_ceiling_ms);
+            Self::install_state(&run_req, deadline, cb_ceiling_ms, InvocationMode::EventOrModule);
             *RUNNING_CALLBACK_NAMESPACE.lock_recover() = Some(blame_ns);
             let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let context = self.context()?;
@@ -1493,6 +1738,46 @@ pub(crate) fn parses_as_expression(context: &mut Context, src: &str) -> bool {
 }
 
 #[cfg(feature = "boa_scripting")]
+pub(crate) fn clear_derive_helper(context: &mut Context) {
+    let Ok(aether_val) = context.global_object().get(JsString::from("Aether"), context) else {
+        return;
+    };
+    let Some(aether_obj) = aether_val.as_object() else {
+        return;
+    };
+    let Ok(helpers_val) = aether_obj.get(JsString::from("helpers"), context) else {
+        return;
+    };
+    let Some(helpers_obj) = helpers_val.as_object() else {
+        return;
+    };
+    let _ = helpers_obj
+        .delete_property_or_throw(PropertyKey::from(JsString::from("__ae_derive")), context);
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn get_derive_helper(context: &mut Context) -> Option<JsObject> {
+    let aether_val = context.global_object().get(JsString::from("Aether"), context).ok()?;
+    let aether_obj = aether_val.as_object()?;
+    let helpers_val = aether_obj.get(JsString::from("helpers"), context).ok()?;
+    let helpers_obj = helpers_val.as_object()?;
+    let derive_val = helpers_obj.get(JsString::from("__ae_derive"), context).ok()?;
+    let derive_obj = derive_val.as_object()?;
+    derive_obj.is_callable().then_some(derive_obj)
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn invoke_derive_helper(context: &mut Context) -> Result<bool, String> {
+    let Some(derive_fn) = get_derive_helper(context) else {
+        return Ok(false);
+    };
+    match derive_fn.call(&JsValue::undefined(), &[], context) {
+        Ok(_) => Ok(true),
+        Err(e) => Err(format!("Boa Exception: {}", e)),
+    }
+}
+
+#[cfg(feature = "boa_scripting")]
 pub(crate) fn evaluate_in_current_realm(
     context: &mut Context,
     script: &str,
@@ -1634,8 +1919,8 @@ pub(crate) fn wait(rx: std::sync::mpsc::Receiver<Reply>, target: WaitTarget<'_>)
 pub(crate) fn wait_with_watchdog(
     rx: std::sync::mpsc::Receiver<Reply>,
     target: WaitTarget<'_>,
-    watchdog: std::time::Duration,
-    ceiling_ms: u64,
+    mut watchdog: std::time::Duration,
+    mut ceiling_ms: u64,
 ) -> RunOutcome {
     use std::sync::mpsc::RecvTimeoutError;
     let start_budget = script_start_budget();
@@ -1644,6 +1929,12 @@ pub(crate) fn wait_with_watchdog(
     loop {
         match rx.recv_timeout(start_budget) {
             Ok(Reply::Started) => break,
+            Ok(Reply::StartedWithCeiling(job_ceiling_ms)) => {
+                ceiling_ms = job_ceiling_ms;
+                watchdog = std::time::Duration::from_millis(job_ceiling_ms)
+                    * SECURITY_SCRIPT_WATCHDOG_MULTIPLIER;
+                break;
+            }
             Ok(Reply::Done(outcome)) => return outcome,
             Ok(Reply::CanvasDone(_)) => {
                 return Err("Script thread replied with unexpected CanvasDone".to_string());
@@ -1664,7 +1955,7 @@ pub(crate) fn wait_with_watchdog(
     }
     let outcome = match rx.recv_timeout(watchdog) {
         Ok(Reply::Done(outcome)) => outcome,
-        Ok(Reply::Started | Reply::CanvasDone(_)) => {
+        Ok(Reply::Started | Reply::StartedWithCeiling(_) | Reply::CanvasDone(_)) => {
             Err("Script thread replied out of order".to_string())
         }
         Err(RecvTimeoutError::Timeout) => {
@@ -1703,7 +1994,11 @@ pub(crate) fn wait_with_watchdog(
 /// worker reports `Started`. A comfortable multiple of the script watchdog.
 #[cfg(feature = "boa_scripting")]
 pub(crate) fn script_start_budget() -> std::time::Duration {
-    std::time::Duration::from_millis(script_ceiling_ms()) * SECURITY_SCRIPT_WATCHDOG_MULTIPLIER * 8
+    let normal =
+        std::time::Duration::from_millis(script_ceiling_ms()) * SECURITY_SCRIPT_WATCHDOG_MULTIPLIER * 8;
+    let module_load = std::time::Duration::from_millis(script_module_load_ceiling_ms(true))
+        * SECURITY_SCRIPT_WATCHDOG_MULTIPLIER;
+    normal.max(module_load)
 }
 
 /// Waits for a `Job::CanvasTick` reply with the tighter canvas budget.
@@ -1741,7 +2036,7 @@ pub(crate) fn wait_canvas(
     let start_budget = if cached.is_some() { ceiling * 2 } else { script_start_budget() };
 
     match rx.recv_timeout(start_budget) {
-        Ok(Reply::Started) => {}
+        Ok(Reply::Started | Reply::StartedWithCeiling(_)) => {}
         Ok(Reply::CanvasDone(outcome)) => return outcome,
         Ok(Reply::Done(_)) => return Err("Script thread replied out of order".to_string()),
         Err(RecvTimeoutError::Timeout) => {
@@ -1755,7 +2050,7 @@ pub(crate) fn wait_canvas(
     *RUNNING_NAMESPACE.lock_recover() = Some(namespace.to_string());
     let outcome = match rx.recv_timeout(watchdog) {
         Ok(Reply::CanvasDone(outcome)) => outcome,
-        Ok(Reply::Started | Reply::Done(_)) => {
+        Ok(Reply::Started | Reply::StartedWithCeiling(_) | Reply::Done(_)) => {
             Err("Script thread replied out of order".to_string())
         }
         Err(RecvTimeoutError::Timeout) => {

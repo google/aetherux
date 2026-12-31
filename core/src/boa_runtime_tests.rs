@@ -3690,4 +3690,266 @@ export default function TableBench() {
             store.get_state("hdr_bytes".to_string()).unwrap_or_default().contains("Response headers exceed")
         );
     }
+
+    #[test]
+    fn screen_module_loads_once_preserves_closure_state_and_reuses_derive_helper() {
+        use crate::layout_rust_proto::ScriptExecutionResponse;
+        use protobuf::Parse as _;
+
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+
+        let module_js = r#"
+            (function() {
+                globalThis.__initCount = (globalThis.__initCount || 0) + 1;
+                const sctx = { booted: false, tag: 'fresh' };
+                Aether.helpers.boot = function() {
+                    sctx.booted = true;
+                    sctx.tag = 'booted';
+                    Aether.write('booted', 'yes');
+                };
+                Aether.helpers.readCtx = function() {
+                    return JSON.stringify(sctx) + '#' + globalThis.__initCount;
+                };
+                const __ae_derive = function() {
+                    const n = Number(Aether.read('count') || 0);
+                    Aether.write('__ae_derived_double', String(n * 2));
+                };
+                Aether.helpers.__ae_derive = __ae_derive;
+                __ae_derive();
+            })();
+        "#;
+
+        // 1. Android startup order: run_state_derivation -> evaluate_script_module -> boot -> state change -> run_state_derivation.
+        let store1 = Arc::new(StateStore::new());
+        store1.set_state("count".to_string(), "3".to_string());
+        let vp1 = Arc::new(crate::AetherHostState::new());
+        vp1.set_state_store(store1.clone());
+        vp1.set_script_module(module_js.to_string());
+        let engine1 = crate::AotEngine::new(store1.clone(), None);
+
+        engine1.run_state_derivation(vp1.clone());
+        assert_eq!(store1.get_state("__ae_derived_double".to_string()).as_deref(), Some("6"));
+        assert!(vp1.has_state_derivation.load(std::sync::atomic::Ordering::Relaxed));
+
+        // Redundant evaluate_script_module with same script must be a no-op.
+        let mod_bytes = engine1.evaluate_script_module(module_js.to_string(), "/index".to_string(), true);
+        let mod_resp = ScriptExecutionResponse::parse(&mod_bytes).unwrap();
+        assert!(!mod_resp.result().to_str().unwrap_or("").starts_with("Boa Exception"));
+
+        // Mutate closure state via helper, then change state and re-derive.
+        let _ = engine1.evaluate_script("Aether.helpers.boot();".to_string(), "route".to_string());
+        store1.set_state("count".to_string(), "11".to_string());
+        engine1.run_state_derivation(vp1.clone());
+        assert_eq!(store1.get_state("__ae_derived_double".to_string()).as_deref(), Some("22"));
+
+        let probe1 = ScriptExecutionResponse::parse(
+            &engine1.evaluate_script("return Aether.helpers.readCtx();".to_string(), "route".to_string()),
+        )
+        .unwrap();
+        assert_eq!(
+            probe1.result().to_str().unwrap(),
+            r#"{"booted":true,"tag":"booted"}#1"#,
+            "module IIFE must evaluate once and preserve closure state across evaluate_script_module and derivations"
+        );
+
+        // 2. Navigating to a helper-only screen clears stale `__ae_derive` and `has_state_derivation`.
+        vp1.set_script_module("function otherHelper(x) { return x + 1; }".to_string());
+        engine1.run_state_derivation(vp1.clone());
+        assert!(
+            !vp1.has_state_derivation.load(std::sync::atomic::Ordering::Relaxed),
+            "helper-only screen must not inherit stale __ae_derive from previous screen"
+        );
+        let stale_probe = ScriptExecutionResponse::parse(
+            &engine1.evaluate_script(
+                "return typeof Aether.helpers.__ae_derive;".to_string(),
+                "route".to_string(),
+            ),
+        )
+        .unwrap();
+        assert_eq!(stale_probe.result().to_str().unwrap(), "undefined");
+
+        // 3. iOS startup order on a fresh StateStore: evaluate_script_module -> run_state_derivation -> boot -> re-derive.
+        let store2 = Arc::new(StateStore::new());
+        store2.set_state("count".to_string(), "5".to_string());
+        let vp2 = Arc::new(crate::AetherHostState::new());
+        vp2.set_state_store(store2.clone());
+        vp2.set_script_module(module_js.to_string());
+        let engine2 = crate::AotEngine::new(store2.clone(), None);
+
+        let _ = engine2.evaluate_script_module(module_js.to_string(), "/index".to_string(), true);
+        engine2.run_state_derivation(vp2.clone());
+        assert_eq!(store2.get_state("__ae_derived_double".to_string()).as_deref(), Some("10"));
+        assert!(vp2.has_state_derivation.load(std::sync::atomic::Ordering::Relaxed));
+
+        let _ = engine2.evaluate_script("Aether.helpers.boot();".to_string(), "route".to_string());
+        store2.set_state("count".to_string(), "9".to_string());
+        engine2.run_state_derivation(vp2.clone());
+        assert_eq!(store2.get_state("__ae_derived_double".to_string()).as_deref(), Some("18"));
+
+        let probe2 = ScriptExecutionResponse::parse(
+            &engine2.evaluate_script("return Aether.helpers.readCtx();".to_string(), "route".to_string()),
+        )
+        .unwrap();
+        assert_eq!(
+            probe2.result().to_str().unwrap(),
+            r#"{"booted":true,"tag":"booted"}#2"#,
+            "new StateStore session gets a single fresh module init and preserves closure state thereafter"
+        );
+
+        // 4. Reloading the same screen after `reset_route_state()` re-initializes fresh closure state.
+        let _ = store2.reset_route_state();
+        store2.set_state("count".to_string(), "4".to_string());
+        engine2.run_state_derivation(vp2.clone());
+        assert_eq!(store2.get_state("__ae_derived_double".to_string()).as_deref(), Some("8"));
+        let probe3 = ScriptExecutionResponse::parse(
+            &engine2.evaluate_script("return Aether.helpers.readCtx();".to_string(), "route".to_string()),
+        )
+        .unwrap();
+        assert_eq!(
+            probe3.result().to_str().unwrap(),
+            r#"{"booted":false,"tag":"fresh"}#3"#,
+            "reset_route_state must invalidate cached screen module so re-entering the screen starts fresh"
+        );
+    }
+
+    #[test]
+    fn legacy_top_level_derivation_without_derive_helper_still_reruns() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+
+        let store = Arc::new(StateStore::new());
+        store.set_state("count".to_string(), "3".to_string());
+        let vp = Arc::new(crate::AetherHostState::new());
+        vp.set_state_store(store.clone());
+        vp.set_script_module(
+            "const c = Number(Aether.read('count')); Aether.write('doubled', String(c * 2));"
+                .to_string(),
+        );
+        let engine = crate::AotEngine::new(store.clone(), None);
+
+        engine.run_state_derivation(vp.clone());
+        assert_eq!(store.get_state("doubled".to_string()).as_deref(), Some("6"));
+        assert!(vp.has_state_derivation.load(std::sync::atomic::Ordering::Relaxed));
+
+        store.set_state("count".to_string(), "7".to_string());
+        engine.run_state_derivation(vp.clone());
+        assert_eq!(store.get_state("doubled".to_string()).as_deref(), Some("14"));
+        assert_eq!(store.get_state("_error.sandbox".to_string()).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn resident_screen_module_survives_gc_sweep_interval() {
+        use crate::layout_rust_proto::ScriptExecutionResponse;
+        use protobuf::Parse as _;
+
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+
+        let created_before;
+        {
+            let store = Arc::new(StateStore::new());
+            store.set_state("step".to_string(), "0".to_string());
+            let vp = Arc::new(crate::AetherHostState::new());
+            vp.set_state_store(store.clone());
+            vp.set_script_module(
+                r#"
+                (function() {
+                    const state = { clicks: 0 };
+                    Aether.helpers.click = function() {
+                        state.clicks += 1;
+                        return String(state.clicks);
+                    };
+                    Aether.helpers.__ae_derive = function() {
+                        Aether.write('__ae_derived_step', 's:' + Aether.read('step'));
+                    };
+                    Aether.helpers.__ae_derive();
+                })();
+                "#
+                .to_string(),
+            );
+            let engine = crate::AotEngine::new(store.clone(), None);
+            engine.run_state_derivation(vp.clone());
+            created_before = BoaRuntime::contexts_created();
+
+            let total_clicks = (BOA_GC_SWEEP_INTERVAL as usize) + 30;
+            for i in 1..=total_clicks {
+                store.set_state("step".to_string(), i.to_string());
+                let resp = ScriptExecutionResponse::parse(
+                    &engine.evaluate_script(
+                        "return Aether.helpers.click();".to_string(),
+                        "route".to_string(),
+                    ),
+                )
+                .unwrap();
+                assert_eq!(resp.result().to_str().unwrap(), i.to_string());
+                engine.run_state_derivation(vp.clone());
+            }
+            assert_eq!(
+                BoaRuntime::contexts_created(),
+                created_before,
+                "periodic GC sweep must collect in place rather than wiping a live screen realm"
+            );
+            assert_eq!(
+                store.get_state("__ae_derived_step".to_string()).as_deref(),
+                Some(format!("s:{total_clicks}").as_str())
+            );
+        }
+
+        // Once the screen's StateStore is dropped, normal sweep recycling resumes.
+        let tmp_store = Arc::new(StateStore::new());
+        for _ in 0..=BOA_GC_SWEEP_INTERVAL {
+            let _ = BoaRuntime::execute_raw("1 + 1", tmp_store.clone(), None, "route".to_string());
+        }
+        assert!(
+            BoaRuntime::contexts_created() > created_before,
+            "engine sweep should recycle again once no live screen module holds a realm"
+        );
+    }
+
+    #[test]
+    fn large_screen_module_loads_under_module_load_budget_without_poisoning() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+
+        assert!(SECURITY_SCRIPT_MODULE_LOAD_CEILING_MS > SECURITY_SCRIPT_EXECUTION_CEILING_MS);
+        assert!(
+            SECURITY_SCRIPT_MODULE_LOAD_CEILING_UNTRUSTED_MS > SECURITY_SCRIPT_EXECUTION_CEILING_MS
+        );
+
+        // Construct a ~380 KiB bundled screen module matching real app bundles.
+        let mut src = String::with_capacity(400_000);
+        src.push_str("(function(){\nconst sctx={ready:true};\n");
+        for i in 0..4_500 {
+            src.push_str(&format!(
+                "function helper_{i}(x){{return (x||{i})+1;}} // padding payload for module size\n"
+            ));
+        }
+        src.push_str(
+            "Aether.helpers.checkReady=function(){return sctx.ready?'ok':'no';};\n\
+             const __ae_derive=function(){Aether.write('__ae_derived_big', 'v:'+Aether.read('k'));};\n\
+             Aether.helpers.__ae_derive=__ae_derive;\n\
+             __ae_derive();\n\
+             })();",
+        );
+        assert!(src.len() > 350_000 && src.len() < SECURITY_SCRIPT_MAX_SOURCE_BYTES);
+
+        let store = Arc::new(StateStore::new());
+        store.set_state("k".to_string(), "1".to_string());
+        let vp = Arc::new(crate::AetherHostState::new());
+        vp.set_state_store(store.clone());
+        vp.set_script_module(src.clone());
+        let engine = crate::AotEngine::new(store.clone(), None);
+
+        engine.run_state_derivation(vp.clone());
+        assert_eq!(store.get_state("_error.sandbox".to_string()).as_deref(), Some(""));
+        assert_eq!(store.get_state("__ae_derived_big".to_string()).as_deref(), Some("v:1"));
+        assert!(!BoaRuntime::is_namespace_poisoned("system"));
+
+        // Cached evaluate_script_module + warm derivation are fast and preserve sctx.
+        let _ = engine.evaluate_script_module(src, "/index".to_string(), true);
+        store.set_state("k".to_string(), "2".to_string());
+        engine.run_state_derivation(vp);
+        assert_eq!(store.get_state("__ae_derived_big".to_string()).as_deref(), Some("v:2"));
+    }
 }

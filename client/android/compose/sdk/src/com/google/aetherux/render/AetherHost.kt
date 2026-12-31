@@ -257,6 +257,9 @@ fun AetherHost(
       } catch (e: Exception) {
         Log.e("Initial state derivation failed", e)
       }
+      // Rust-side writes (`__ae_derived_*`, `_error.sandbox`) do not invoke the Kotlin
+      // `StateChangeListener`; wake the reactive state loop so they are applied immediately.
+      lifecycle.onStateChanged?.invoke()
     }
     // A layout the host applied before this canvas composed mounts its scopes now; the background
     // state loop applies what their actions wrote.
@@ -266,6 +269,7 @@ fun AetherHost(
       } catch (e: Exception) {
         Log.e("Initial lifecycle scope pass failed", e)
       }
+      lifecycle.onStateChanged?.invoke()
     }
   }
 

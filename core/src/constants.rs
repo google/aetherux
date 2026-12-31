@@ -24,6 +24,17 @@
 /// this.
 pub const SECURITY_SCRIPT_EXECUTION_CEILING_MS: u64 = 50;
 
+/// Wall-clock ceiling for one-time loading of a trusted screen `script_module`
+/// or JS bundle (2 seconds). Parsing and initializing a bundled screen module
+/// up to [`SECURITY_SCRIPT_MAX_SOURCE_BYTES`] (1 MiB) happens once per realm
+/// and can take several hundred milliseconds in Boa on mobile CPUs, well above
+/// the per-event handler ceiling ([`SECURITY_SCRIPT_EXECUTION_CEILING_MS`]).
+pub const SECURITY_SCRIPT_MODULE_LOAD_CEILING_MS: u64 = 2_000;
+
+/// Wall-clock ceiling for one-time loading of an untrusted screen
+/// `script_module` (500 milliseconds).
+pub const SECURITY_SCRIPT_MODULE_LOAD_CEILING_UNTRUSTED_MS: u64 = 500;
+
 /// Maximum loop iterations per call frame, via Boa's `loop_iteration_limit`.
 ///
 /// Boa counts on the frame, not on the loop: every loop in one function call
@@ -104,12 +115,13 @@ pub const MAX_WATCHED_STATE_PATHS: usize = 8192;
 pub const ENTITY_ROLLBACK_TTL_MS: u64 = 30_000;
 
 /// Script invocations between sweeps of the engine's memory. A sweep drops the
-/// engine and builds a new one, or, while a script waits for a callback, only
-/// collects its garbage.
+/// engine and builds a new one, or, while a script waits for a callback or
+/// holds a mounted screen module, keeps those realms and collects garbage.
 pub const BOA_GC_SWEEP_INTERVAL: u64 = 100;
 
-/// Most realms a sweep keeps because a script in them waits for a callback.
-/// Trusted routes share one; each untrusted route and MCP App has its own.
+/// Most realms a sweep keeps because a script in them waits for a callback or
+/// holds a mounted screen module. Trusted routes share one; each untrusted
+/// route and MCP App has its own.
 pub const BOA_MAX_WAITING_REALMS: usize = 8;
 
 /// Invocations ending in an uncatchable error (Boa's loop, recursion, or

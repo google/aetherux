@@ -46,10 +46,10 @@ pub(crate) static NEXT_STATE_STORE_ID: std::sync::atomic::AtomicU64 =
     derive(uniffi::Object)
 )]
 pub struct StateStore {
-    /// The script module last evaluated for this store (a hash of its text)
-    /// and the number its realm was marked with then
-    /// (`AotEngine::evaluate_module_once`).
-    pub(crate) evaluated_module: Mutex<Option<(u64, u64)>>,
+    /// Monotonic epoch bumped whenever a new layout is applied or route state
+    /// resets (`forget_evaluated_module`), so cached screen `script_module`s
+    /// in a realm re-initialize cleanly on reload or re-entry.
+    pub(crate) module_epoch: std::sync::atomic::AtomicU64,
     pub(crate) values: std::sync::RwLock<HashMap<String, String>>,
     /// Pre-decoded structured `EvaluatedValue` entries populated directly from
     /// UPB `LiteralValueView` (`list_value`, `struct_value`, scalars) or lazily
@@ -351,7 +351,7 @@ impl StateStore {
     )]
     pub fn new() -> Self {
         let store = Self {
-            evaluated_module: Mutex::new(None),
+            module_epoch: std::sync::atomic::AtomicU64::new(0),
             values: std::sync::RwLock::new(HashMap::new()),
             evaluated_values: std::sync::RwLock::new(HashMap::new()),
             pending_list_deltas: Mutex::new(HashMap::new()),
@@ -1044,6 +1044,7 @@ impl StateStore {
     /// Returns the removed keys, so a host mirroring values can clear them.
     pub fn reset_route_state(&self) -> Vec<String> {
         self.location_epoch.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.forget_evaluated_module();
         self.clear_untrusted_arena();
         self.entity_bindings.lock_recover().clear();
         self.projected_entity_fields.lock_recover().clear();

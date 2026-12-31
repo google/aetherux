@@ -122,6 +122,8 @@ struct ActiveState {
     /// Wall-clock cutoff for this invocation. Checked at every JS→Rust
     /// boundary crossing by `check_script_budget`.
     deadline: std::time::Instant,
+    /// Ceiling in milliseconds that produced `deadline`, for diagnostics.
+    ceiling_ms: u64,
     /// Cumulative cost of native work done on this invocation's behalf,
     /// against `SECURITY_SCRIPT_MAX_NATIVE_WORK_UNITS` (or
     /// `SECURITY_CANVAS_MAX_NATIVE_WORK_UNITS` in `CanvasDraw` mode).
@@ -274,6 +276,24 @@ const fn script_ceiling_ms() -> u64 {
     }
 }
 
+/// The one-time module-load ceiling for screen `script_module`s and shared JS
+/// bundles. Unoptimized test/debug builds parse JS several times slower than
+/// release builds, so they get a proportionally wider ceiling.
+#[cfg(feature = "boa_scripting")]
+pub(crate) const fn script_module_load_ceiling_ms(is_trusted: bool) -> u64 {
+    if cfg!(any(test, debug_assertions)) {
+        if is_trusted {
+            10_000
+        } else {
+            2_500
+        }
+    } else if is_trusted {
+        SECURITY_SCRIPT_MODULE_LOAD_CEILING_MS
+    } else {
+        SECURITY_SCRIPT_MODULE_LOAD_CEILING_UNTRUSTED_MS
+    }
+}
+
 /// The canvas draw ceiling. Unoptimized test builds on shared machines
 /// cannot hold 4ms reliably, so tests run with a wider budget; nothing in the
 /// suite depends on the ceiling itself tripping.
@@ -310,7 +330,7 @@ fn check_script_budget(fn_name: &str, cost: u64) -> JsResult<()> {
 
         let (ceiling_ms, max_units) = match state.mode {
             InvocationMode::EventOrModule => {
-                (script_ceiling_ms(), SECURITY_SCRIPT_MAX_NATIVE_WORK_UNITS)
+                (state.ceiling_ms, SECURITY_SCRIPT_MAX_NATIVE_WORK_UNITS)
             }
             InvocationMode::CanvasDraw => {
                 (canvas_ceiling_ms(), SECURITY_CANVAS_MAX_NATIVE_WORK_UNITS)
@@ -923,9 +943,9 @@ impl BoaRuntime {
 
     /// Evaluates `script` as a classic script (no function wrapper) in the
     /// realm for `(namespace, is_trusted)`, so its top-level `function`
-    /// declarations become realm globals. Used to load a screen module into a
-    /// canvas realm; wrapped mode would treat a lone declaration as an
-    /// expression and call it.
+    /// declarations become realm globals. Runs under the one-time module-load
+    /// budget without disturbing a cached screen `script_module`. Used for
+    /// shared JS bundles (`load_js_bundle`) and canvas draw-function fallbacks.
     #[cfg(feature = "boa_scripting")]
     pub fn execute_module(
         script: &str,
@@ -934,14 +954,75 @@ impl BoaRuntime {
         namespace: String,
         is_trusted: bool,
     ) -> Result<String, String> {
-        Self::execute_and_queue(
+        let (value, calls, _) = Self::execute_internal_with_kind(
             script,
+            "",
             state_store,
             layout_cache,
             namespace,
             false,
             is_trusted,
             &[],
+            ScriptExecutionKind::Bundle,
+        )?;
+        if !calls.is_empty() {
+            PENDING_PLUGIN_CALLS.with(|queue| queue.borrow_mut().extend(calls));
+        }
+        Ok(value)
+    }
+
+    /// Ensures a screen's companion `script_module` is loaded once for
+    /// `(state_store, module_epoch, script)` in the realm for
+    /// `(namespace, is_trusted)`. Subsequent calls for the same screen session
+    /// are a no-op so module closure state and `Aether.helpers` are preserved.
+    #[cfg(feature = "boa_scripting")]
+    pub fn ensure_screen_module(
+        script: &str,
+        state_store: Arc<StateStore>,
+        layout_cache: Option<Arc<LayoutCache>>,
+        namespace: String,
+        is_trusted: bool,
+    ) -> RunOutcome {
+        Self::execute_internal_with_kind(
+            script,
+            "",
+            state_store,
+            layout_cache,
+            namespace,
+            false,
+            is_trusted,
+            &[],
+            ScriptExecutionKind::EnsureScreenModule,
+        )
+    }
+
+    /// Runs state derivation for a screen's `script_module`:
+    /// - Cold miss for `(state_store, module_epoch, script)`: evaluates the
+    ///   module once at top level under the module-load ceiling and caches
+    ///   whether it published `Aether.helpers.__ae_derive`.
+    /// - Warm hit with `Aether.helpers.__ae_derive`: invokes only
+    ///   `__ae_derive()` directly under the normal handler ceiling without
+    ///   re-parsing the module or resetting module closure state.
+    /// - Warm hit without `__ae_derive`: skips helper-only modules and re-runs
+    ///   legacy top-level state-reading scripts.
+    #[cfg(feature = "boa_scripting")]
+    pub fn derive_screen_module(
+        script: &str,
+        state_store: Arc<StateStore>,
+        layout_cache: Option<Arc<LayoutCache>>,
+        namespace: String,
+        is_trusted: bool,
+    ) -> RunOutcome {
+        Self::execute_internal_with_kind(
+            script,
+            "",
+            state_store,
+            layout_cache,
+            namespace,
+            false,
+            is_trusted,
+            &[],
+            ScriptExecutionKind::DeriveScreenModule,
         )
     }
 
@@ -963,6 +1044,28 @@ impl BoaRuntime {
         _namespace: String,
         _is_trusted: bool,
     ) -> Result<String, String> {
+        Err("Scripting disabled in lean build".to_string())
+    }
+
+    #[cfg(not(feature = "boa_scripting"))]
+    pub fn ensure_screen_module(
+        _script: &str,
+        _state_store: Arc<StateStore>,
+        _layout_cache: Option<Arc<LayoutCache>>,
+        _namespace: String,
+        _is_trusted: bool,
+    ) -> Result<(String, Vec<PluginCall>, bool), String> {
+        Err("Scripting disabled in lean build".to_string())
+    }
+
+    #[cfg(not(feature = "boa_scripting"))]
+    pub fn derive_screen_module(
+        _script: &str,
+        _state_store: Arc<StateStore>,
+        _layout_cache: Option<Arc<LayoutCache>>,
+        _namespace: String,
+        _is_trusted: bool,
+    ) -> Result<(String, Vec<PluginCall>, bool), String> {
         Err("Scripting disabled in lean build".to_string())
     }
 
@@ -1241,6 +1344,32 @@ impl BoaRuntime {
         is_trusted: bool,
         allowed_rpc: &[String],
     ) -> RunOutcome {
+        Self::execute_internal_with_kind(
+            script,
+            prelude,
+            state_store,
+            layout_cache,
+            namespace,
+            wrap,
+            is_trusted,
+            allowed_rpc,
+            ScriptExecutionKind::Normal,
+        )
+    }
+
+    #[cfg(feature = "boa_scripting")]
+    #[allow(clippy::too_many_arguments)]
+    fn execute_internal_with_kind(
+        script: &str,
+        prelude: &str,
+        state_store: Arc<StateStore>,
+        layout_cache: Option<Arc<LayoutCache>>,
+        namespace: String,
+        wrap: bool,
+        is_trusted: bool,
+        allowed_rpc: &[String],
+        kind: ScriptExecutionKind,
+    ) -> RunOutcome {
         if !Self::is_scripting_enabled() {
             return Err("Scripting disabled by runtime policy".to_string());
         }
@@ -1271,6 +1400,7 @@ impl BoaRuntime {
             is_trusted,
             allowed_rpc: allowed_rpc.to_vec(),
             prelude: prelude.to_string(),
+            kind,
         };
         let rx = post(move |tx| Job::Run(req, tx))?;
         wait(rx, WaitTarget::Namespace(&namespace))

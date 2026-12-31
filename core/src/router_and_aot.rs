@@ -625,27 +625,21 @@ impl AotEngine {
                         .unwrap_or_else(|| "default_static".to_string());
                     (route, false)
                 };
-            let res = self.evaluate_module_once(
+            let (script_res, module_calls) = match BoaRuntime::ensure_screen_module(
                 &script,
-                |text| {
-                    BoaRuntime::execute_module(
-                        text,
-                        self.state_store.clone(),
-                        self.layout_cache.clone(),
-                        realm.clone(),
-                        realm_trusted,
-                    )
-                },
-                String::as_str,
-            );
-            let script_res = match res {
-                Ok(val) => val,
-                Err(e) => format!("Boa Exception: {}", e),
+                self.state_store.clone(),
+                self.layout_cache.clone(),
+                realm,
+                realm_trusted,
+            ) {
+                Ok((val, calls, _)) => (val, calls),
+                Err(e) => (format!("Boa Exception: {}", e), Vec::new()),
             };
             let flushed = BoaRuntime::flush_plugin_queue();
             let mut resp = ScriptExecutionResponse::new();
             resp.set_result(script_res);
             resp.plugin_calls_mut().extend(self.drain_pending_plugin_calls());
+            resp.plugin_calls_mut().extend(module_calls);
             resp.plugin_calls_mut().extend(flushed);
             resp.serialize().unwrap_or_default()
         }
@@ -1104,52 +1098,6 @@ impl AotEngine {
         resp.serialize().unwrap_or_default()
     }
 
-    /// Evaluates a compiled `script_module` with `run`, once per screen as on
-    /// the web: after that a state change, or a second request from the host,
-    /// recomputes only its derived values (`__ae_derive`). Evaluating it again
-    /// would repeat its top-level statements and reset its module-level
-    /// variables. The realm says whether it still holds this module: another
-    /// screen's may have replaced it, or the realm may have been rebuilt. A
-    /// newly applied layout starts over
-    /// (`StateStore::forget_evaluated_module`), and any other script is
-    /// evaluated every time.
-    #[cfg(feature = "boa_scripting")]
-    fn evaluate_module_once<T>(
-        &self,
-        script: &str,
-        run: impl Fn(&str) -> Result<T, String>,
-        text_of: impl Fn(&T) -> &str,
-    ) -> Result<T, String> {
-        use std::hash::{Hash, Hasher};
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-
-        if !script.starts_with("(function(){") {
-            return run(script);
-        }
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        script.hash(&mut hasher);
-        let hash = hasher.finish();
-        let evaluated = *self.state_store.evaluated_module.lock_recover();
-        if let Some((_, mark)) = evaluated.filter(|(text, _)| *text == hash) {
-            let derive =
-                if script.contains("__ae_derive") { "Aether.helpers.__ae_derive();" } else { "" };
-            let outcome = run(&format!(
-                "(function(){{if(globalThis.__ae_module!=={mark})return 'stale';\
-                 {derive}return 'derived'}})()"
-            ));
-            if !matches!(&outcome, Ok(value) if text_of(value) == "stale") {
-                return outcome;
-            }
-        }
-        let outcome = run(script)?;
-        let mark = NEXT.fetch_add(1, Ordering::Relaxed);
-        if run(&format!("globalThis.__ae_module={mark};")).is_ok() {
-            *self.state_store.evaluated_module.lock_recover() = Some((hash, mark));
-        }
-        Ok(outcome)
-    }
-
     fn run_state_derivation_internal(
         &self,
         viewport_state: &AetherHostState,
@@ -1183,17 +1131,13 @@ impl AotEngine {
                         .unwrap_or_else(|| "default_static".to_string());
                     (ns, false)
                 };
-            let run = |text: &str| {
-                BoaRuntime::execute_sandboxed_collect_with_state_access(
-                    text,
-                    self.state_store.clone(),
-                    self.layout_cache.clone(),
-                    namespace_id.clone(),
-                    is_trusted,
-                    &[],
-                )
-            };
-            let outcome = self.evaluate_module_once(&script, run, |(result, _, _)| result.as_str());
+            let outcome = BoaRuntime::derive_screen_module(
+                &script,
+                self.state_store.clone(),
+                self.layout_cache.clone(),
+                namespace_id,
+                is_trusted,
+            );
             match outcome {
                 Ok((_, calls, touched_state)) => {
                     let has_derivation = touched_state || !calls.is_empty();
@@ -1333,13 +1277,17 @@ impl AotEngine {
                     }),
                 };
             }
-            match BoaRuntime::execute_raw(
+            match BoaRuntime::execute_module(
                 &bundle_js,
                 self.state_store.clone(),
                 self.layout_cache.clone(),
                 "system".to_string(),
+                true,
             ) {
-                Ok(_) => Ok(()),
+                Ok(_) => {
+                    self.queue_plugin_calls(BoaRuntime::flush_plugin_queue());
+                    Ok(())
+                }
                 Err(e) => Err(AetherError::ScriptError {
                     details: format!("Failed to evaluate JS bundle: {}", e),
                 }),
