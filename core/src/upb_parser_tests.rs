@@ -2496,4 +2496,137 @@ mod tests {
             Some("s_pb s_auto")
         );
     }
+
+    #[test]
+    fn reconcile_changed_keys_preserves_repeater_item_edits_when_items_and_outer_state_change() {
+        let mut screen = layout_proto::UIScreen::new();
+        screen.set_screen_id("repeater_outer_and_items_same_batch");
+        let mut root = node("root", layout_proto::NodeType::Box);
+
+        let mut each = node("rows_each", layout_proto::NodeType::Each);
+        each.repeater_mut().set_items_state_key("rows");
+        each.repeater_mut().set_item_variable_name("row");
+
+        let mut txt = node("row_label", layout_proto::NodeType::Text);
+        let mut sb = layout_proto::StateBinding::new();
+        sb.set_key("text");
+        let mut cond = crate::ProtoExpr::new();
+        cond.call_expr_mut().set_function("_==_");
+        let mut arg0 = crate::ProtoExpr::new();
+        arg0.ident_expr_mut().set_name("row.id");
+        let mut arg1 = crate::ProtoExpr::new();
+        arg1.ident_expr_mut().set_name("selected_id");
+        cond.call_expr_mut().args_mut().push(arg0);
+        cond.call_expr_mut().args_mut().push(arg1);
+        let mut t_branch = crate::ProtoExpr::new();
+        t_branch.const_expr_mut().set_string_value("YES");
+        let mut f_branch = crate::ProtoExpr::new();
+        f_branch.const_expr_mut().set_string_value("NO");
+        let mut tern = crate::ProtoExpr::new();
+        tern.call_expr_mut().set_function("_?_:_");
+        tern.call_expr_mut().args_mut().push(cond);
+        tern.call_expr_mut().args_mut().push(t_branch);
+        tern.call_expr_mut().args_mut().push(f_branch);
+        sb.set_ast(tern);
+        txt.state_bindings_mut().push(sb);
+
+        each.children_mut().push(txt);
+        root.children_mut().push(each);
+        screen.set_root(root);
+
+        let store = Arc::new(StateStore::new());
+        store.set_state("rows".to_string(), r#"[{"id":1}]"#.to_string());
+        store.set_evaluated_state(
+            "selected_id".to_string(),
+            crate::ast_evaluator::EvaluatedValue::Number(3.0),
+        );
+        let vp = AetherHostState::new();
+        apply_serialized_layout(&screen.serialize().unwrap_or_default(), &vp, store.clone(), None)
+            .unwrap();
+        let _ = store.poll_state_changes();
+
+        let tree_before = vp.render_tree.load_full().unwrap();
+        let h = tree_before.find_by_id("rows_each:0:row_label");
+        assert_eq!(tree_before.node(h).unwrap().text_value(), "NO");
+
+        // Update both `rows` (id 1 -> 2) and `selected_id` (3 -> 2) in the same batch:
+        // Step 1 evaluates old row (1 == 2 -> "NO"); Step 2 evaluates new row (2 == 2 -> "YES").
+        store.set_state("rows".to_string(), r#"[{"id":2}]"#.to_string());
+        store.set_evaluated_state(
+            "selected_id".to_string(),
+            crate::ast_evaluator::EvaluatedValue::Number(2.0),
+        );
+        vp.apply_changed_keys_outcome(vec!["rows".to_string(), "selected_id".to_string()]).unwrap();
+
+        let tree_after = vp.render_tree.load_full().unwrap();
+        assert_eq!(tree_after.find_by_id("rows_each:0:row_label"), h);
+        assert_eq!(tree_after.node(h).unwrap().text_value(), "YES");
+
+        // Second same-batch transition where old-row Step 1 and new-row Step 2 agree ("NO"):
+        // (`YES` currently -> old row `2 == 3` -> "NO", new row `4 == 3` -> "NO") AND clearing
+        // a dynamic class override `class.rows_each:0:row_label.hot` in the same batch.
+        store.set_state("class.rows_each:0:row_label.hot".to_string(), "true".to_string());
+        vp.apply_changed_keys_outcome(vec!["class.rows_each:0:row_label.hot".to_string()])
+            .unwrap();
+        assert!(vp
+            .render_tree
+            .load_full()
+            .unwrap()
+            .node(h)
+            .unwrap()
+            .class_selectors()
+            .iter()
+            .any(|c| c == "hot"));
+
+        store.set_state("rows".to_string(), r#"[{"id":4}]"#.to_string());
+        store.set_evaluated_state(
+            "selected_id".to_string(),
+            crate::ast_evaluator::EvaluatedValue::Number(3.0),
+        );
+        store.set_state("class.rows_each:0:row_label.hot".to_string(), "".to_string());
+        vp.apply_changed_keys_outcome(vec![
+            "rows".to_string(),
+            "selected_id".to_string(),
+            "class.rows_each:0:row_label.hot".to_string(),
+        ])
+        .unwrap();
+
+        let tree_final = vp.render_tree.load_full().unwrap();
+        assert_eq!(tree_final.find_by_id("rows_each:0:row_label"), h);
+        let final_view = tree_final.node(h).unwrap();
+        assert_eq!(final_view.text_value(), "NO");
+        assert!(!final_view.class_selectors().iter().any(|c| c == "hot"));
+
+        // Reverse order: add `class.rows_each:0:row_label.hot` in the same batch as `rows`,
+        // then clear it in a subsequent non-repeater batch; `node_template_styles` must be populated.
+        store.set_state("rows".to_string(), r#"[{"id":5}]"#.to_string());
+        store.set_state("class.rows_each:0:row_label.hot".to_string(), "true".to_string());
+        vp.apply_changed_keys_outcome(vec![
+            "rows".to_string(),
+            "class.rows_each:0:row_label.hot".to_string(),
+        ])
+        .unwrap();
+        assert!(vp
+            .render_tree
+            .load_full()
+            .unwrap()
+            .node(h)
+            .unwrap()
+            .class_selectors()
+            .iter()
+            .any(|c| c == "hot"));
+
+        store.set_state("class.rows_each:0:row_label.hot".to_string(), "".to_string());
+        vp.apply_changed_keys_outcome(vec!["class.rows_each:0:row_label.hot".to_string()])
+            .unwrap();
+        assert!(!vp
+            .render_tree
+            .load_full()
+            .unwrap()
+            .node(h)
+            .unwrap()
+            .class_selectors()
+            .iter()
+            .any(|c| c == "hot"));
+    }
 }

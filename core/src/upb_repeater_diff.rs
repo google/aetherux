@@ -61,7 +61,9 @@ pub(crate) struct RepeaterInPlaceUpdateCtx<'a, 'b> {
     pub(crate) viewport_state: &'a AetherHostState,
     pub(crate) state_store: &'a Arc<StateStore>,
     pub(crate) evaluator: &'b mut ast_evaluator::AstEvaluator,
+    pub(crate) class_changed_ids: &'a std::collections::HashSet<String>,
     pub(crate) last_eval_updates: &'b mut Vec<(String, HashMap<String, String>)>,
+    pub(crate) template_style_updates: &'b mut Vec<(String, crate::NodeTemplateStyle)>,
     pub(crate) scope_updates:
         &'b mut Vec<(Vec<String>, String, Arc<HashMap<String, ast_evaluator::EvaluatedValue>>)>,
 }
@@ -73,6 +75,7 @@ pub(crate) struct RepeaterRowUpdateState<'a> {
     pub(crate) evaluator_has_row_scope: bool,
     pub(crate) item_edits: Vec<(NodeHandle, crate::ProtoUiNode, u8)>,
     pub(crate) local_eval_updates: Vec<(String, HashMap<String, String>)>,
+    pub(crate) local_template_styles: Vec<(String, crate::NodeTemplateStyle)>,
     pub(crate) local_scope_updates:
         Vec<(Vec<String>, String, Arc<HashMap<String, ast_evaluator::EvaluatedValue>>)>,
 }
@@ -105,7 +108,15 @@ pub(crate) fn try_update_repeater_node_in_place(
     let needs_action_scope_restamp =
         compiled.any_action_wants_row_scope && !(is_keyed && compiled.actions_only_read_key_field);
 
-    if compiled.single_local_text_binding {
+    let resolved_id = if prefix.is_empty() || compiled.raw_id.is_empty() {
+        compiled.raw_id.clone()
+    } else {
+        format!("{prefix}:{}", compiled.raw_id)
+    };
+    let class_changed = !resolved_id.is_empty() && ctx.class_changed_ids.contains(&resolved_id);
+    let has_class_override =
+        class_changed || (!resolved_id.is_empty() && state_store.has_class_overrides_for(&resolved_id));
+    if compiled.single_local_text_binding && !has_class_override {
         let sb = &compiled.state_bindings[0];
         let Ok(val) = eval_compiled_binding_expr(
             &sb.expr,
@@ -129,15 +140,10 @@ pub(crate) fn try_update_repeater_node_in_place(
         if text_changed || needs_action_scope_restamp {
             let mut node = crate::upb_node_tree::copy_node_shallow(existing_view);
             if text_changed {
-                let resolved_id = if prefix.is_empty() || compiled.raw_id.is_empty() {
-                    compiled.raw_id.clone()
-                } else {
-                    format!("{prefix}:{}", compiled.raw_id)
-                };
                 if !resolved_id.is_empty() {
                     let mut attrs = HashMap::with_capacity(1);
                     attrs.insert(sb.attr_name.clone(), val_str.clone());
-                    row.local_eval_updates.push((resolved_id, attrs));
+                    row.local_eval_updates.push((resolved_id.clone(), attrs));
                 }
                 node.as_mut().set_text_value(val_str.as_str());
             }
@@ -167,12 +173,7 @@ pub(crate) fn try_update_repeater_node_in_place(
     let num_style_overrides = compiled.style_overrides.len();
     let has_class_expr = compiled.class_expr.is_some();
 
-    if num_state_bindings > 0 || num_style_overrides > 0 || has_class_expr {
-        let resolved_id = if prefix.is_empty() || compiled.raw_id.is_empty() {
-            compiled.raw_id.clone()
-        } else {
-            format!("{prefix}:{}", compiled.raw_id)
-        };
+    if num_state_bindings > 0 || num_style_overrides > 0 || has_class_expr || class_changed {
         if resolved_id.is_empty() {
             return false;
         }
@@ -296,20 +297,27 @@ pub(crate) fn try_update_repeater_node_in_place(
             }
         };
 
+        let changed = changed || class_changed;
         if changed || needs_action_scope_restamp {
             let mut node = crate::upb_node_tree::copy_node_shallow(existing_view);
             if changed {
                 let has_class_channel = compiled.has_static_class_channel
+                    || class_changed
                     || state_store.has_class_overrides_for(&resolved_id);
                 let tpl = if has_class_channel
                     || compiled.has_styled_run_classes
                     || !template_archetypes_enabled()
                 {
-                    compiled
-                        .template_style
-                        .as_ref()
-                        .cloned()
-                        .or_else(|| Some(crate::NodeTemplateStyle::from_node(tpl_node)))
+                    let existing_tpl = viewport_state
+                        .node_template_styles
+                        .lock_recover()
+                        .get(&resolved_id)
+                        .cloned();
+                    compiled.template_style.as_ref().cloned().or(existing_tpl).or_else(|| {
+                        let built = crate::NodeTemplateStyle::from_node(tpl_node);
+                        row.local_template_styles.push((resolved_id.clone(), built.clone()));
+                        Some(built)
+                    })
                 } else {
                     None
                 };
@@ -321,7 +329,9 @@ pub(crate) fn try_update_repeater_node_in_place(
                     None,
                     false,
                 );
-                row.local_eval_updates.push((resolved_id, new_attrs));
+                if num_state_bindings > 0 || num_style_overrides > 0 || has_class_expr {
+                    row.local_eval_updates.push((resolved_id, new_attrs));
+                }
             }
             if needs_action_scope_restamp {
                 stamp_action_row_scopes_compiled(&mut node.as_mut(), compiled, &mut row.row_scope);
@@ -372,6 +382,7 @@ pub(crate) fn try_update_repeater_item_in_place(
         evaluator_has_row_scope: false,
         item_edits: Vec::new(),
         local_eval_updates: Vec::new(),
+        local_template_styles: Vec::new(),
         local_scope_updates: Vec::new(),
     };
     for ((child_idx, compiled_child), &child_handle) in
@@ -389,6 +400,7 @@ pub(crate) fn try_update_repeater_item_in_place(
         }
     }
     ctx.last_eval_updates.extend(row.local_eval_updates);
+    ctx.template_style_updates.extend(row.local_template_styles);
     ctx.scope_updates.extend(row.local_scope_updates);
     Some(row.item_edits)
 }
@@ -412,6 +424,8 @@ pub(crate) fn plan_repeater_update(
     tree: &UpbNodeTree,
     handle: NodeHandle,
     list_delta: Option<&crate::ListDelta>,
+    class_changed_ids: &std::collections::HashSet<String>,
+    handled_node_ids: &mut std::collections::HashSet<String>,
 ) -> RepeaterUpdate {
     let Some(old) = viewport_state.repeater_snapshots.lock_recover().get(&binding.node_id).cloned()
     else {
@@ -623,6 +637,7 @@ pub(crate) fn plan_repeater_update(
     let mut item_plans: Vec<ItemPlan> = Vec::with_capacity(items.len());
     let mut matched = vec![false; old_len];
     let mut last_eval_updates: Vec<(String, HashMap<String, String>)> = Vec::new();
+    let mut template_style_updates: Vec<(String, crate::NodeTemplateStyle)> = Vec::new();
     let mut scope_updates: Vec<(
         Vec<String>,
         String,
@@ -637,7 +652,9 @@ pub(crate) fn plan_repeater_update(
             viewport_state,
             state_store,
             evaluator: &mut evaluator,
+            class_changed_ids,
             last_eval_updates: &mut last_eval_updates,
+            template_style_updates: &mut template_style_updates,
             scope_updates: &mut scope_updates,
         };
         for index in 0..items.len() {
@@ -678,12 +695,19 @@ pub(crate) fn plan_repeater_update(
                 }
             }
         }
+        handled_node_ids.extend(dropped.iter().cloned());
         viewport_state.forget_nodes(&dropped);
     }
     if !last_eval_updates.is_empty() {
         let mut guard = viewport_state.last_evaluated_values.lock_recover();
         for (node_id, attrs) in last_eval_updates {
             guard.insert(node_id, attrs);
+        }
+    }
+    if !template_style_updates.is_empty() {
+        let mut guard = viewport_state.node_template_styles.lock_recover();
+        for (node_id, tpl) in template_style_updates {
+            guard.entry(node_id).or_insert(tpl);
         }
     }
     if !scope_updates.is_empty() {
@@ -735,6 +759,19 @@ pub(crate) fn plan_repeater_update(
                     instances_per_item.push(old.instances_per_item[pos]);
                 }
                 ItemPlan::KeepUpdated(pos, edits) => {
+                    let mut updated_ids: Vec<String> = Vec::new();
+                    let mut pending: Vec<NodeHandle> = Vec::new();
+                    let mut saw_empty = false;
+                    for &h in groups[pos] {
+                        collect_subtree_ids_into(
+                            tree,
+                            h,
+                            &mut updated_ids,
+                            &mut pending,
+                            &mut saw_empty,
+                        );
+                    }
+                    handled_node_ids.extend(updated_ids);
                     specs.extend(groups[pos].iter().map(|&h| ChildSpec::Keep(h)));
                     instances_per_item.push(old.instances_per_item[pos]);
                     item_edits.extend(edits);
