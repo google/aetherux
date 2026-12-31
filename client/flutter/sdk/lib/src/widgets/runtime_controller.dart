@@ -1831,6 +1831,7 @@ final class RuntimeController extends ChangeNotifier {
           );
         });
       });
+      _applyMediaQueryChanges(defer: defer);
       core.c_aether_layout_mark_dirty(_viewportPtr, aetherScreenWrapperHandle);
     }
 
@@ -1887,24 +1888,54 @@ final class RuntimeController extends ChangeNotifier {
     }
     if (defer) {
       _setNativeStateQuiet(key, value);
-      final changed = tree.applyChangedKey(key);
-      if ((changed == null || changed.isNotEmpty) &&
-          !_deferredEnvPulseScheduled) {
-        _deferredEnvPulseScheduled = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _deferredEnvPulseScheduled = false;
-          if (!_disposed && _viewportPtr != 0) {
-            core.c_aether_layout_mark_dirty(
-              _viewportPtr,
-              aetherScreenWrapperHandle,
-            );
-            _pulseAllMountedHandles();
-            notifyListeners();
-          }
-        });
-      }
+      _applyEnvKeyInBuild(key);
     } else {
       stateStore.setString(key, value);
+    }
+  }
+
+  /// Shows the answers the core just gave this screen's `@media` queries. A
+  /// layout loaded before the viewport's size was known answered them for no
+  /// size at all, so the first frame would show the wrong ones.
+  void _applyMediaQueryChanges({required bool defer}) {
+    if (!defer) {
+      stateStore.drainNativeChanges();
+      return;
+    }
+    final keys = stateStore.peekNativeChanges();
+    if (keys.isEmpty) {
+      return;
+    }
+    for (final key in keys) {
+      if (key.startsWith('sys.media.')) {
+        _applyEnvKeyInBuild(key);
+      }
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_disposed) {
+        stateStore.drainNativeChanges();
+      }
+    });
+  }
+
+  /// Applies [key] to the tree inside a build, redrawing any widget already
+  /// mounted after this frame.
+  void _applyEnvKeyInBuild(String key) {
+    final changed = tree.applyChangedKey(key);
+    if ((changed == null || changed.isNotEmpty) &&
+        !_deferredEnvPulseScheduled) {
+      _deferredEnvPulseScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _deferredEnvPulseScheduled = false;
+        if (!_disposed && _viewportPtr != 0) {
+          core.c_aether_layout_mark_dirty(
+            _viewportPtr,
+            aetherScreenWrapperHandle,
+          );
+          _pulseAllMountedHandles();
+          notifyListeners();
+        }
+      });
     }
   }
 

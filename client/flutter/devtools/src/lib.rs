@@ -2099,6 +2099,17 @@ pub unsafe extern "C" fn c_aether_dev_build_layout_response_json(
         if let Some(sm) = spec.get("script_module").and_then(Value::as_str) {
             screen.set_script_module(sm);
         }
+        for query in spec.get("media_queries").and_then(Value::as_array).into_iter().flatten() {
+            let Some(query) = query.as_str() else { continue };
+            let Some(compiled) = aether_style_kv::media::compile_media_query(query) else {
+                continue;
+            };
+            let mut mq = lp::MediaQuery::new();
+            mq.set_key(aether_style_kv::media::media_query_state_key(query));
+            mq.set_query(query);
+            mq.set_fallback(compiled.fallback_cel());
+            screen.media_queries_mut().push(mq);
+        }
         if let Some(init) = spec.get("initial_state").and_then(Value::as_object) {
             for (k, v) in init {
                 screen

@@ -1189,6 +1189,43 @@ final class StateStore {
   /// to listeners now.
   void drainNativeChanges() => _drainChangedKeys();
 
+  /// The keys the core has changed since the last drain, without telling any
+  /// listener, for a caller inside a build. The next drain delivers them.
+  List<String> peekNativeChanges() {
+    if (_disposed || _storePtr == 0) {
+      return const <String>[];
+    }
+    final held = _peekedChanges;
+    final fresh = _pollChangedKeys();
+    if (held != null && fresh != null) {
+      _peekedChanges = (
+        keys: <String>{...held.keys, ...fresh.keys}.toList(),
+        structured: held.structured.union(fresh.structured),
+      );
+    } else {
+      _peekedChanges = held ?? fresh;
+    }
+    return _peekedChanges?.keys ?? const <String>[];
+  }
+
+  ({List<String> keys, Set<String> structured})? _peekedChanges;
+
+  ({List<String> keys, Set<String> structured})? _pollChangedKeys() {
+    final cursorBytes = cBridgeReadBytes(
+      (ob, bc) => c_aether_state_store_poll_changed_keys(_storePtr, ob, bc),
+      c_aether_read_result_bytes,
+    );
+    if (cursorBytes.isEmpty) {
+      return null;
+    }
+    final cursor = UpbBinaryCursor(cursorBytes);
+    final keys = cursor.readStringList();
+    // Entity sets and other structured values are republished under a
+    // fresh version token whose string form may equal the last delivered
+    // one, so the core's word that they changed is taken as is.
+    return (keys: keys, structured: cursor.readStringList().toSet());
+  }
+
   bool _draining = false;
 
   /// Drains the core's committed change queue and delivers every changed key,
@@ -1203,21 +1240,13 @@ final class StateStore {
     try {
       // Listeners may write more state; pick those changes up too.
       for (var pass = 0; pass < 8; pass++) {
-        final cursorBytes = cBridgeReadBytes(
-          (ob, bc) => c_aether_state_store_poll_changed_keys(_storePtr, ob, bc),
-          c_aether_read_result_bytes,
-        );
-        if (cursorBytes.isEmpty) {
+        final changes = _peekedChanges ?? _pollChangedKeys();
+        _peekedChanges = null;
+        if (changes == null) {
           break;
         }
-        final cursor = UpbBinaryCursor(cursorBytes);
-        final keys = cursor.readStringList();
-        // Entity sets and other structured values are republished under a
-        // fresh version token whose string form may equal the last delivered
-        // one, so the core's word that they changed is taken as is.
-        final structured = cursor.readStringList().toSet();
-        for (final key in keys) {
-          if (structured.contains(key)) {
+        for (final key in changes.keys) {
+          if (changes.structured.contains(key)) {
             _forceNotifyKey(key);
           } else {
             _deliverAuthoritativeKey(key);

@@ -547,6 +547,54 @@ void main() {
     );
 
     testWidgets(
+      'an @media query follows the viewport from the first frame and on resize',
+      (tester) async {
+        final controller = RuntimeController();
+        addTearDown(controller.dispose);
+
+        _loadScreenFixture(controller, <String, Object?>{
+          'screen_id': 'media_query_screen',
+          'media_queries': <Object?>['(max-width: 300px)'],
+          'root': <String, Object?>{
+            'id': 'media_label',
+            'type': 'TEXT',
+            'bindings': <Object?>[
+              <String, Object?>{
+                'key': 'text',
+                'ast': <String, Object?>{'ident': 'sys.media.306a552b'},
+              },
+            ],
+          },
+        });
+        Widget sized(double width) => WidgetsApp(
+          color: const Color(0xFFFFFFFF),
+          pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+            settings: settings,
+            pageBuilder: (context, _, _) => builder(context),
+          ),
+          home: Center(
+            child: SizedBox(
+              width: width,
+              height: 600,
+              child: AetherHost(controller: controller),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(sized(400));
+        expect(find.text('false', findRichText: true), findsOneWidget);
+
+        await tester.pumpWidget(sized(250));
+        await tester.pump();
+        expect(find.text('true', findRichText: true), findsOneWidget);
+
+        await tester.pumpWidget(sized(400));
+        await tester.pump();
+        expect(find.text('false', findRichText: true), findsOneWidget);
+      },
+    );
+
+    testWidgets(
       'an open DIALOG inside a display: none container is not shown',
       (tester) async {
         final controller = RuntimeController();

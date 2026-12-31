@@ -943,6 +943,33 @@ fun AetherHost(
   val latestDrain = androidx.compose.runtime.rememberUpdatedState(::drainStateChangesOnMain)
   val latestViewportState = androidx.compose.runtime.rememberUpdatedState(viewportState)
 
+  // A layout applied before this host mounted answered its `@media` queries for an unknown window
+  // size, or for the one a previous host had. Answer them again before the first frame, or a tablet
+  // draws the phone layout first. The background loop still handles every key.
+  remember(stateStore, viewportState) {
+    fun storedDp(key: String) = stateStore.getState(key)?.toDoubleOrNull()?.toInt()
+    if (
+      viewportWidth > 0.0 &&
+        viewportHeight > 0.0 &&
+        viewportState.getRawHandleOrZero() != 0L &&
+        (storedDp("sys.viewportWidth") != viewportWidth.toInt() ||
+          storedDp("sys.viewportHeight") != viewportHeight.toInt())
+    ) {
+      engine.updateEnvironment(colorScheme, fontScale, viewportWidth, viewportHeight, "android")
+      val changes = stateStore.pollChangedKeys()
+      deferredChangedKeys.addAll(changes)
+      stateChangeChannel.trySend(Unit)
+      try {
+        viewportState.applyChangedKeys(
+          changes.filter { it.startsWith("sys.media.") || it.startsWith("sys.viewport") }
+        )
+      } catch (e: Exception) {
+        Log.e("Failed to apply the window size before the first frame", e)
+      }
+    }
+    true
+  }
+
   // Remembered: it is provided through the *static* `LocalOnStateStoreChanged`, so a new
   // instance per recomposition would invalidate the entire rendered tree.
   val onStateStoreChanged: () -> Unit =

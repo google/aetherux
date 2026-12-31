@@ -35,6 +35,9 @@ tagging.
 *   Generated Android AppFunctions and iOS App Intents now pass tool parameters
     named `args` through to the tool without shadowing them.
 
+*   `@media` rules on Android and Flutter use the window's real size from the
+    first frame. A tablet used to draw the phone layout first, then switch.
+
 *   `display: none` hides an element on Android and iOS, including from an
     `@media` rule, as it does on web and Flutter. Before, both shells of a screen
     that shows one on desktop and another on phones were drawn.

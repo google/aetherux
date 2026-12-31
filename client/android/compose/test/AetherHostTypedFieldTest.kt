@@ -1300,6 +1300,83 @@ class AetherHostTypedFieldTest : AetherHostTestBase() {
     }
   }
 
+  /**
+   * A layout applied before the host mounts answers its `@media` queries for an unknown window
+   * size. The first composition already shows the answer for the real one, so a tablet never draws
+   * the phone layout first. The same holds when the store kept the size of an earlier window, as
+   * one that outlives a rotated activity does.
+   */
+  @Test
+  fun testMediaQueriesUseTheWindowSizeInTheFirstFrame() {
+    assertFirstFrameUsesTheWindowSize(storedSize = null)
+  }
+
+  @Test
+  fun testMediaQueriesUseTheWindowSizeInTheFirstFrameOverAStaleOne() {
+    assertFirstFrameUsesTheWindowSize(storedSize = "200")
+  }
+
+  private fun assertFirstFrameUsesTheWindowSize(storedSize: String?) {
+    val key = "sys.media.first_frame"
+    fun expr() = com.google.api.expr.v1alpha1.Expr.newBuilder()
+    val atLeast300 =
+      expr()
+        .setCallExpr(
+          com.google.api.expr.v1alpha1.Expr.Call.newBuilder()
+            .setFunction("_>=_")
+            .addArgs(identExpr("sys.viewportWidth"))
+            .addArgs(
+              expr()
+                .setConstExpr(
+                  com.google.api.expr.v1alpha1.Constant.newBuilder().setDoubleValue(300.0)
+                )
+            )
+        )
+        .build()
+    val label =
+      uiNode("wide_label", com.google.aetherux.protocol.NodeType.NODE_TYPE_TEXT) {
+        it.addStateBindings(
+          com.google.aetherux.protocol.StateBinding.newBuilder()
+            .setKey("text")
+            .setAst(identExpr(key))
+        )
+      }
+    val screen =
+      com.google.aetherux.protocol.UIScreen.newBuilder()
+        .setScreenId("first_frame")
+        .setRoot(label)
+        .addMediaQueries(
+          com.google.aetherux.protocol.MediaQuery.newBuilder()
+            .setKey(key)
+            .setQuery("(min-width: 300px)")
+            .setFallback(atLeast300)
+        )
+        .build()
+    val stateStore = StateStore()
+    if (storedSize != null) {
+      stateStore.setState("sys.viewportWidth", storedSize)
+      stateStore.setState("sys.viewportHeight", storedSize)
+    }
+    val viewportState = trustedViewportState()
+    applySerializedLayout(TestLinker.linked(screen), viewportState, stateStore)
+    val vp = viewportState.getRawHandle()
+    fun labelText() = com.google.aetherux.render.upbFindById(vp, "wide_label").textValue(vp)
+    assertThat(labelText()).isEqualTo("false")
+
+    try {
+      var firstFrame: String? = null
+      composeTestRule.setContent {
+        AetherHost(viewportState = viewportState, stateStore = stateStore)
+        androidx.compose.runtime.SideEffect { if (firstFrame == null) firstFrame = labelText() }
+      }
+      assertThat(firstFrame).isEqualTo("true")
+      composeTestRule.waitForIdle()
+      composeTestRule.onNode(hasText("true"), useUnmergedTree = true).assertExists()
+    } finally {
+      viewportState.close()
+    }
+  }
+
   @Test
   fun testAnimatedPropertyTypeDecodesFromProtoEnum() {
     // B7: 7 is SCALE_Y and 8 is ROTATION_DEG (the old switch had them shifted by one).
