@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -589,7 +590,18 @@ def handle_run(args):
         ios_candidates[1],
     )
     if os.path.exists(ios_harness_dir):
-      xcodeproj = os.path.join(ios_harness_dir, "AetherApp.xcodeproj")
+      xcodeproj_candidates = sorted(
+          os.path.join(ios_harness_dir, entry)
+          for entry in os.listdir(ios_harness_dir)
+          if entry.endswith(".xcodeproj")
+          and os.path.isdir(os.path.join(ios_harness_dir, entry))
+      )
+      xcodeproj = (
+          xcodeproj_candidates[0]
+          if xcodeproj_candidates
+          else os.path.join(ios_harness_dir, "AetherApp.xcodeproj")
+      )
+      scheme_name = os.path.basename(xcodeproj).removesuffix(".xcodeproj")
       if os.path.isdir(xcodeproj) and shutil.which("xcodebuild"):
         derived_data = os.path.join(ios_harness_dir, ".derivedData")
         print(f"⚙️  Building iOS app in {ios_harness_dir} via xcodebuild...")
@@ -599,7 +611,7 @@ def handle_run(args):
                 "-project",
                 xcodeproj,
                 "-scheme",
-                "AetherApp",
+                scheme_name,
                 "-configuration",
                 "Debug",
                 "-sdk",
@@ -614,7 +626,7 @@ def handle_run(args):
         )
         sim_app = os.path.join(
             derived_data,
-            "Build/Products/Debug-iphonesimulator/AetherApp.app",
+            f"Build/Products/Debug-iphonesimulator/{scheme_name}.app",
         )
         if os.path.isdir(sim_app):
           bundle_id = str(ios_cfg.get("bundle_id", "dev.aetherux.app"))
@@ -625,7 +637,7 @@ def handle_run(args):
                 stderr=subprocess.DEVNULL,
                 check=False,
             )
-          print("💾 Installing AetherApp.app onto booted iOS Simulator...")
+          print(f"💾 Installing {scheme_name}.app onto booted iOS Simulator...")
           subprocess.run(
               ["xcrun", "simctl", "install", "booted", sim_app], check=True
           )
@@ -670,7 +682,17 @@ def handle_run(args):
     print(f"⚙️  Building macOS SwiftUI harness in {macos_harness_dir}...")
     subprocess.run(["swift", "build"], cwd=macos_harness_dir, check=True)
 
-    app_bundle = os.path.join(macos_harness_dir, ".build", "AetherApp.app")
+    macos_exec_name = "AetherApp"
+    pkg_swift = os.path.join(macos_harness_dir, "Package.swift")
+    if os.path.isfile(pkg_swift):
+      with open(pkg_swift, "r", encoding="utf-8") as f:
+        m = re.search(r'\.executable\(\s*name:\s*"([^"]+)"', f.read())
+        if m:
+          macos_exec_name = m.group(1)
+
+    app_bundle = os.path.join(
+        macos_harness_dir, ".build", f"{macos_exec_name}.app"
+    )
     contents_dir = os.path.join(app_bundle, "Contents")
     macos_bin_dir = os.path.join(contents_dir, "MacOS")
     res_dir = os.path.join(contents_dir, "Resources")
@@ -684,9 +706,9 @@ def handle_run(args):
         text=True,
         check=True,
     )
-    built_exec = os.path.join(bin_path_res.stdout.strip(), "AetherApp")
+    built_exec = os.path.join(bin_path_res.stdout.strip(), macos_exec_name)
     if os.path.isfile(built_exec):
-      shutil.copy2(built_exec, os.path.join(macos_bin_dir, "AetherApp"))
+      shutil.copy2(built_exec, os.path.join(macos_bin_dir, macos_exec_name))
     plist_src = os.path.join(macos_harness_dir, "Info.plist")
     if os.path.isfile(plist_src):
       shutil.copy2(plist_src, os.path.join(contents_dir, "Info.plist"))

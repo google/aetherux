@@ -1556,12 +1556,101 @@ class NativeViewStagingTest(unittest.TestCase):
     self.assertIn('path = "Resources/aether_network_config.json";', pbx_text)
     scheme_path = os.path.join(
         dest_ios,
-        "AetherApp.xcodeproj",
+        "Aether.xcodeproj",
         "xcshareddata",
         "xcschemes",
-        "AetherApp.xcscheme",
+        "Aether.xcscheme",
     )
     self.assertTrue(os.path.isfile(scheme_path))
+    self.assertIn('BlueprintName = "Aether"', self._read(scheme_path))
+    self.assertIn("name = Aether;", pbx_text)
+    self.assertIn("productName = Aether;", pbx_text)
+    self.assertIn("path = Aether.app;", pbx_text)
+
+    # Custom multi-word app name (e.g. "Three-Live Studio") derives clean PascalCase names
+    # across iOS Xcode project, scheme, SwiftUI @main entry, Package.swift, and Android Gradle.
+    self.assertEqual(
+        scaffolder.app_product_name({"name": "Three-Live Studio"}),
+        "ThreeLiveStudio",
+    )
+    self.assertEqual(
+        scaffolder.app_product_name(
+            {"name": "Three-Live Studio", "ios": {"product_name": "Studio"}},
+            platform="ios",
+        ),
+        "Studio",
+    )
+    self.assertEqual(scaffolder.app_product_name({}), "AetherApp")
+    self.assertEqual(scaffolder.app_product_name({"name": "2048 Game"}), "App2048Game")
+
+    studio_ios = os.path.join(self.tmp, "studio_ios")
+    _write(
+        os.path.join(studio_ios, "Sources", "AetherApp.swift"),
+        "import SwiftUI\n@main\nstruct AetherApp: App {\n  var body: some Scene {}\n}\n",
+    )
+    scaffolder.stage_apple_app_entry(studio_ios, "ThreeLiveStudio")
+    self.assertFalse(
+        os.path.exists(os.path.join(studio_ios, "Sources", "AetherApp.swift"))
+    )
+    studio_entry = os.path.join(
+        studio_ios, "Sources", "ThreeLiveStudioApp.swift"
+    )
+    self.assertTrue(os.path.isfile(studio_entry))
+    self.assertIn("struct ThreeLiveStudioApp: App", self._read(studio_entry))
+
+    studio_pbx = scaffolder.stage_ios_xcodeproj(
+        studio_ios,
+        {
+            "name": "Three-Live Studio",
+            "version": "0.1.0",
+            "ios": {"bundle_id": "com.google.threelive.studio"},
+        },
+        "studio",
+        packages=[],
+        scripting_enabled=True,
+    )
+    self.assertTrue(
+        studio_pbx.endswith(
+            os.path.join("ThreeLiveStudio.xcodeproj", "project.pbxproj")
+        )
+    )
+    self.assertTrue(
+        os.path.isfile(
+            os.path.join(
+                studio_ios,
+                "ThreeLiveStudio.xcodeproj",
+                "xcshareddata",
+                "xcschemes",
+                "ThreeLiveStudio.xcscheme",
+            )
+        )
+    )
+    studio_pkg = native_view_packages.swift_package_manifest(
+        [], platform="ios", app_name="ThreeLiveStudio"
+    )
+    self.assertIn('name: "ThreeLiveStudio"', studio_pkg)
+    self.assertIn('targets: ["ThreeLiveStudio"]', studio_pkg)
+
+    studio_android = os.path.join(self.tmp, "studio_android")
+    _write(
+        os.path.join(studio_android, "settings.gradle.kts"),
+        'rootProject.name = "aether_app"\ninclude(":app")\n',
+    )
+    scaffolder.stage_app_strings(
+        studio_android, {"name": "Three-Live Studio"}, "studio"
+    )
+    self.assertIn(
+        'rootProject.name = "ThreeLiveStudio"',
+        self._read(os.path.join(studio_android, "settings.gradle.kts")),
+    )
+    self.assertIn(
+        '<string name="app_name">Three-Live Studio</string>',
+        self._read(
+            os.path.join(
+                studio_android, "app", "src", "main", "res", "values", "strings.xml"
+            )
+        ),
+    )
 
     ios_pkg = native_view_packages.swift_package_manifest([], platform="ios")
     self.assertIn('name: "AetherUXSdk"', ios_pkg)
@@ -1699,7 +1788,7 @@ class NativeViewStagingTest(unittest.TestCase):
     # Byte 25 in standard PNG IHDR is color_type: 2 == RGB24 (no alpha channel).
     self.assertEqual(png_hdr[25], 2)
     pbxproj = self._read(
-        os.path.join(ios_root, "AetherApp.xcodeproj", "project.pbxproj")
+        os.path.join(ios_root, "StarterApp.xcodeproj", "project.pbxproj")
     )
     self.assertIn("Assets.xcassets", pbxproj)
     self.assertIn("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;", pbxproj)

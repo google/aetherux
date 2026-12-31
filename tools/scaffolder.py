@@ -960,8 +960,9 @@ def stage_network_config(abs_app_dir: str, project_root: str, dest_android: str,
 
 
 def stage_app_strings(dest_android: str, config: dict, app_name: str):
-  """Generates res/values/strings.xml with the configured app name and syncs versionName."""
+  """Generates res/values/strings.xml, syncs versionName, and names the Gradle root project."""
   app_title = config.get("name", app_name)
+  product_name = app_product_name(config, app_name, platform="android")
   app_version = str(config.get("version") or "1.0").strip() or "1.0"
   android_cfg = (
       config.get("android") if isinstance(config.get("android"), dict) else {}
@@ -987,6 +988,23 @@ def stage_app_strings(dest_android: str, config: dict, app_name: str):
 """
   with open(os.path.join(values_dir, "strings.xml"), "w", encoding="utf-8") as f:
     f.write(strings_xml)
+
+  settings_path = os.path.join(dest_android, "settings.gradle.kts")
+  if os.path.isfile(settings_path):
+    try:
+      with open(settings_path, "r", encoding="utf-8") as f:
+        settings_text = f.read()
+      updated_settings = re.sub(
+          r'rootProject\.name\s*=\s*"[^"]*"',
+          f'rootProject.name = "{product_name}"',
+          settings_text,
+          count=1,
+      )
+      if updated_settings != settings_text:
+        with open(settings_path, "w", encoding="utf-8") as f:
+          f.write(updated_settings)
+    except OSError:
+      pass
 
   gradle_path = os.path.join(dest_android, "app", "build.gradle.kts")
   if os.path.isfile(gradle_path):
@@ -1447,6 +1465,78 @@ def _pbx_id(key: str) -> str:
   return hashlib.sha1(key.encode("utf-8")).hexdigest()[:24].upper()
 
 
+_RESERVED_APPLE_MODULE_NAMES = frozenset({
+    "AetherUXSdk",
+    "aether_client_core_shared",
+    "aether_client_core_sharedFFI",
+    "Swift",
+    "SwiftUI",
+    "Foundation",
+    "UIKit",
+    "AppKit",
+})
+
+
+def app_product_name(
+    config: dict[str, Any] | None,
+    fallback: str = "",
+    platform: str = "",
+) -> str:
+  """Derives a clean PascalCase identifier (e.g. `ThreeLiveStudio`) for native projects."""
+  cfg = config if isinstance(config, dict) else {}
+  raw = ""
+  if platform:
+    plat_cfg = cfg.get(platform)
+    if isinstance(plat_cfg, dict):
+      raw = str(plat_cfg.get("product_name") or "").strip()
+  if not raw:
+    raw = str(
+        cfg.get("product_name") or cfg.get("name") or fallback or ""
+    ).strip()
+  tokens = [t for t in re.split(r"[^A-Za-z0-9]+", raw) if t]
+  if not tokens:
+    return "AetherApp"
+  name = "".join(t[0].upper() + t[1:] for t in tokens)
+  if name[0].isdigit():
+    name = "App" + name
+  if name in _RESERVED_APPLE_MODULE_NAMES:
+    name += "App"
+  return name
+
+
+def ios_entitlements_file(
+    config: dict[str, Any] | None, app_name: str = ""
+) -> str:
+  """Returns the iOS entitlements filename for the app (e.g. `ThreeLiveStudio.entitlements`)."""
+  return f"{app_product_name(config, app_name, platform='ios')}.entitlements"
+
+
+def stage_apple_app_entry(dest_apple: str, product_name: str) -> None:
+  """Renames the template `Sources/AetherApp.swift` `@main` entrypoint to `<ProductName>App.swift`."""
+  if not product_name or product_name == "AetherApp":
+    return
+  sources_dir = os.path.join(dest_apple, "Sources")
+  template_entry = os.path.join(sources_dir, "AetherApp.swift")
+  if not os.path.isfile(template_entry):
+    return
+  struct_name = (
+      product_name if product_name.endswith("App") else f"{product_name}App"
+  )
+  target_entry = os.path.join(sources_dir, f"{struct_name}.swift")
+  try:
+    with open(template_entry, "r", encoding="utf-8") as f:
+      content = f.read()
+    updated = re.sub(
+        r"\bstruct\s+AetherApp\b", f"struct {struct_name}", content, count=1
+    )
+    with open(target_entry, "w", encoding="utf-8") as f:
+      f.write(updated)
+    if os.path.normpath(target_entry) != os.path.normpath(template_entry):
+      os.remove(template_entry)
+  except OSError as e:
+    print(f"⚠️ Warning: Failed to rename Apple app entry: {e}")
+
+
 def stage_ios_xcodeproj(
     dest_ios: str,
     config: dict[str, Any],
@@ -1454,13 +1544,13 @@ def stage_ios_xcodeproj(
     packages: list[Any] | None = None,
     scripting_enabled: bool = True,
 ) -> str:
-  """Generates `AetherApp.xcodeproj/project.pbxproj` and shared `AetherApp.xcscheme`.
+  """Generates `<ProductName>.xcodeproj/project.pbxproj` and `<ProductName>.xcscheme`.
 
-  Produces a self-contained Xcode project with an `AetherApp` iOS Application
+  Produces a self-contained Xcode project with a `<ProductName>` iOS Application
   target (`com.apple.product-type.application`) plus static module targets for
   `AetherUXSdk` and `aether_client_core_shared`, so opening
-  `AetherApp.xcodeproj` in Xcode supports Simulator runs, device debugging, and
-  `Product -> Archive` for App Store Connect.
+  `<ProductName>.xcodeproj` in Xcode supports Simulator runs, device debugging,
+  and `Product -> Archive` for App Store Connect.
 
   Args:
     dest_ios: Staged iOS harness directory.
@@ -1472,7 +1562,7 @@ def stage_ios_xcodeproj(
   Returns:
     Path to the generated `project.pbxproj` file.
   """
-  del app_name
+  product_name = app_product_name(config, app_name, platform="ios")
   ios_cfg = config.get("ios") if isinstance(config.get("ios"), dict) else {}
   bundle_id = str(
       ios_cfg.get("bundle_id") or config.get("bundle_id") or ""
@@ -1550,7 +1640,7 @@ def stage_ios_xcodeproj(
       b_ids.append(f"{bid} /* {name} in Sources */")
     return f_ids, b_ids
 
-  app_f_ids, app_b_ids = _add_source_files("AetherApp", app_sources)
+  app_f_ids, app_b_ids = _add_source_files(product_name, app_sources)
   sdk_f_ids, sdk_b_ids = _add_source_files("AetherUXSdk", sdk_sources)
   core_f_ids, core_b_ids = _add_source_files(
       "aether_client_core_shared", core_sources
@@ -1563,7 +1653,7 @@ def stage_ios_xcodeproj(
   ]:
     if os.path.exists(os.path.join(dest_ios, res_rel)):
       fid = _pbx_id(f"fileref:{res_rel}")
-      bid = _pbx_id(f"buildfile:AetherApp:{res_rel}")
+      bid = _pbx_id(f"buildfile:{product_name}:{res_rel}")
       file_refs.append(
           f"\t\t{fid} /* {res_rel} */ = {{isa = PBXFileReference; "
           f'lastKnownFileType = {res_type}; path = "{res_rel}"; '
@@ -1578,7 +1668,7 @@ def stage_ios_xcodeproj(
 
   # Add each top-level entry inside `Resources/` individually to Copy Bundle
   # Resources rather than adding `Resources` itself as a folder reference.
-  # A top-level `AetherApp.app/Resources/` folder in a shallow iOS bundle causes
+  # A top-level `<ProductName>.app/Resources/` folder in a shallow iOS bundle causes
   # CoreFoundation (`_CFBundleGetBundleVersionForURL`) to classify the bundle as
   # `_CFBundleVersionOldStyleResources` (version 0) instead of flat (version 3),
   # which makes `/usr/bin/codesign` apply the `^Resources/` + `^[^/]+$ {nested}`
@@ -1601,7 +1691,7 @@ def stage_ios_xcodeproj(
       else:
         res_type = "file"
       fid = _pbx_id(f"fileref:{rel}")
-      bid = _pbx_id(f"buildfile:AetherApp:{rel}")
+      bid = _pbx_id(f"buildfile:{product_name}:{rel}")
       file_refs.append(
           f"\t\t{fid} /* {entry} */ = {{isa = PBXFileReference; "
           f'lastKnownFileType = {res_type}; name = "{entry}"; '
@@ -1614,7 +1704,13 @@ def stage_ios_xcodeproj(
       res_f_ids.append(f"{fid} /* {entry} */")
       resource_b_ids.append(f"{bid} /* {entry} in Resources */")
 
-  for meta_rel in ["Info.plist", IOS_ENTITLEMENTS_FILE]:
+  entitlements_file = ios_entitlements_file(config, app_name)
+  if not os.path.exists(
+      os.path.join(dest_ios, entitlements_file)
+  ) and os.path.exists(os.path.join(dest_ios, IOS_ENTITLEMENTS_FILE)):
+    entitlements_file = IOS_ENTITLEMENTS_FILE
+
+  for meta_rel in ["Info.plist", entitlements_file]:
     if os.path.exists(os.path.join(dest_ios, meta_rel)):
       fid = _pbx_id(f"fileref:{meta_rel}")
       file_refs.append(
@@ -1625,14 +1721,15 @@ def stage_ios_xcodeproj(
       root_children.append(f"{fid} /* {meta_rel} */")
 
   # Product references and static library framework links
-  app_prod_id = _pbx_id("product:AetherApp.app")
+  app_prod_id = _pbx_id(f"product:{product_name}.app")
   sdk_prod_id = _pbx_id("product:libAetherUXSdk.a")
   core_prod_id = _pbx_id("product:libaether_client_core_shared_swift.a")
   file_refs.extend([
       (
-          f"\t\t{app_prod_id} /* AetherApp.app */ = {{isa = PBXFileReference; "
-          "explicitFileType = wrapper.application; includeInIndex = 0; "
-          "path = AetherApp.app; sourceTree = BUILT_PRODUCTS_DIR; };"
+          f"\t\t{app_prod_id} /* {product_name}.app */ = {{isa ="
+          " PBXFileReference; explicitFileType = wrapper.application;"
+          f" includeInIndex = 0; path = {product_name}.app; sourceTree ="
+          " BUILT_PRODUCTS_DIR; };"
       ),
       (
           f"\t\t{sdk_prod_id} /* libAetherUXSdk.a */ = {{isa ="
@@ -1647,9 +1744,9 @@ def stage_ios_xcodeproj(
       ),
   ])
 
-  sdk_fw_bid = _pbx_id("buildfile:AetherApp:libAetherUXSdk.a")
+  sdk_fw_bid = _pbx_id(f"buildfile:{product_name}:libAetherUXSdk.a")
   core_fw_bid = _pbx_id(
-      "buildfile:AetherApp:libaether_client_core_shared_swift.a"
+      f"buildfile:{product_name}:libaether_client_core_shared_swift.a"
   )
   build_files.extend([
       (
@@ -1725,7 +1822,7 @@ def stage_ios_xcodeproj(
               f'{ref_id} /* XCRemoteSwiftPackageReference "{product}" */'
           )
       prod_dep_id = _pbx_id(f"spm_prod:{product}")
-      fw_bid = _pbx_id(f"buildfile:AetherApp:spm:{product}")
+      fw_bid = _pbx_id(f"buildfile:{product_name}:spm:{product}")
       pkg_prod_entries.append(
           f"\t\t{prod_dep_id} /* {product} */ = {{\n"
           "\t\t\tisa = XCSwiftPackageProductDependency;\n"
@@ -1746,31 +1843,31 @@ def stage_ios_xcodeproj(
   resources_group_id = _pbx_id("group:Resources")
   products_group_id = _pbx_id("group:Products")
 
-  app_target_id = _pbx_id("target:AetherApp")
+  app_target_id = _pbx_id(f"target:{product_name}")
   sdk_target_id = _pbx_id("target:AetherUXSdk")
   core_target_id = _pbx_id("target:aether_client_core_shared")
 
-  app_sources_phase = _pbx_id("phase:AetherApp:Sources")
-  app_fw_phase = _pbx_id("phase:AetherApp:Frameworks")
-  app_res_phase = _pbx_id("phase:AetherApp:Resources")
+  app_sources_phase = _pbx_id(f"phase:{product_name}:Sources")
+  app_fw_phase = _pbx_id(f"phase:{product_name}:Frameworks")
+  app_res_phase = _pbx_id(f"phase:{product_name}:Resources")
   sdk_sources_phase = _pbx_id("phase:AetherUXSdk:Sources")
   core_sources_phase = _pbx_id("phase:aether_client_core_shared:Sources")
 
-  dep_app_to_sdk = _pbx_id("dep:AetherApp->AetherUXSdk")
-  proxy_app_to_sdk = _pbx_id("proxy:AetherApp->AetherUXSdk")
-  dep_app_to_core = _pbx_id("dep:AetherApp->aether_client_core_shared")
-  proxy_app_to_core = _pbx_id("proxy:AetherApp->aether_client_core_shared")
+  dep_app_to_sdk = _pbx_id(f"dep:{product_name}->AetherUXSdk")
+  proxy_app_to_sdk = _pbx_id(f"proxy:{product_name}->AetherUXSdk")
+  dep_app_to_core = _pbx_id(f"dep:{product_name}->aether_client_core_shared")
+  proxy_app_to_core = _pbx_id(f"proxy:{product_name}->aether_client_core_shared")
   dep_sdk_to_core = _pbx_id("dep:AetherUXSdk->aether_client_core_shared")
   proxy_sdk_to_core = _pbx_id("proxy:AetherUXSdk->aether_client_core_shared")
 
-  proj_id = _pbx_id("project:AetherApp")
+  proj_id = _pbx_id(f"project:{product_name}")
   proj_cfg_list = _pbx_id("cfglist:project")
   proj_debug_cfg = _pbx_id("cfg:project:Debug")
   proj_release_cfg = _pbx_id("cfg:project:Release")
 
-  app_cfg_list = _pbx_id("cfglist:AetherApp")
-  app_debug_cfg = _pbx_id("cfg:AetherApp:Debug")
-  app_release_cfg = _pbx_id("cfg:AetherApp:Release")
+  app_cfg_list = _pbx_id(f"cfglist:{product_name}")
+  app_debug_cfg = _pbx_id(f"cfg:{product_name}:Debug")
+  app_release_cfg = _pbx_id(f"cfg:{product_name}:Release")
 
   sdk_cfg_list = _pbx_id("cfglist:AetherUXSdk")
   sdk_debug_cfg = _pbx_id("cfg:AetherUXSdk:Debug")
@@ -1781,9 +1878,9 @@ def stage_ios_xcodeproj(
   core_release_cfg = _pbx_id("cfg:aether_client_core_shared:Release")
 
   entitlements_line = ""
-  if os.path.exists(os.path.join(dest_ios, IOS_ENTITLEMENTS_FILE)):
+  if os.path.exists(os.path.join(dest_ios, entitlements_file)):
     entitlements_line = (
-        f"\t\t\t\tCODE_SIGN_ENTITLEMENTS = {IOS_ENTITLEMENTS_FILE};\n"
+        f"\t\t\t\tCODE_SIGN_ENTITLEMENTS = {entitlements_file};\n"
     )
   team_line = f'\t\t\t\tDEVELOPMENT_TEAM = "{team_id}";\n' if team_id else ""
 
@@ -1882,7 +1979,7 @@ def stage_ios_xcodeproj(
 \t\t{products_group_id} /* Products */ = {{
 \t\t\tisa = PBXGroup;
 \t\t\tchildren = (
-\t\t\t\t{app_prod_id} /* AetherApp.app */,
+\t\t\t\t{app_prod_id} /* {product_name}.app */,
 \t\t\t\t{sdk_prod_id} /* libAetherUXSdk.a */,
 \t\t\t\t{core_prod_id} /* libaether_client_core_shared_swift.a */,
 \t\t\t);
@@ -1892,9 +1989,9 @@ def stage_ios_xcodeproj(
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-\t\t{app_target_id} /* AetherApp */ = {{
+\t\t{app_target_id} /* {product_name} */ = {{
 \t\t\tisa = PBXNativeTarget;
-\t\t\tbuildConfigurationList = {app_cfg_list} /* Build configuration list for PBXNativeTarget "AetherApp" */;
+\t\t\tbuildConfigurationList = {app_cfg_list} /* Build configuration list for PBXNativeTarget "{product_name}" */;
 \t\t\tbuildPhases = (
 \t\t\t\t{app_sources_phase} /* Sources */,
 \t\t\t\t{app_fw_phase} /* Frameworks */,
@@ -1906,12 +2003,12 @@ def stage_ios_xcodeproj(
 \t\t\t\t{dep_app_to_sdk} /* PBXTargetDependency */,
 \t\t\t\t{dep_app_to_core} /* PBXTargetDependency */,
 \t\t\t);
-\t\t\tname = AetherApp;
+\t\t\tname = {product_name};
 \t\t\tpackageProductDependencies = (
 {_fmt_list(pkg_prod_ids)}
 \t\t\t);
-\t\t\tproductName = AetherApp;
-\t\t\tproductReference = {app_prod_id} /* AetherApp.app */;
+\t\t\tproductName = {product_name};
+\t\t\tproductReference = {app_prod_id} /* {product_name}.app */;
 \t\t\tproductType = "com.apple.product-type.application";
 \t\t}};
 \t\t{sdk_target_id} /* AetherUXSdk */ = {{
@@ -1955,7 +2052,7 @@ def stage_ios_xcodeproj(
 \t\t\t\tLastSwiftUpdateCheck = 1500;
 \t\t\t\tLastUpgradeCheck = 1500;
 \t\t\t}};
-\t\t\tbuildConfigurationList = {proj_cfg_list} /* Build configuration list for PBXProject "AetherApp" */;
+\t\t\tbuildConfigurationList = {proj_cfg_list} /* Build configuration list for PBXProject "{product_name}" */;
 \t\t\tcompatibilityVersion = "Xcode 14.0";
 \t\t\tdevelopmentRegion = en;
 \t\t\thasScannedForEncodings = 0;
@@ -1971,7 +2068,7 @@ def stage_ios_xcodeproj(
 \t\t\tprojectDirPath = "";
 \t\t\tprojectRoot = "";
 \t\t\ttargets = (
-\t\t\t\t{app_target_id} /* AetherApp */,
+\t\t\t\t{app_target_id} /* {product_name} */,
 \t\t\t\t{sdk_target_id} /* AetherUXSdk */,
 \t\t\t\t{core_target_id} /* aether_client_core_shared */,
 \t\t\t);
@@ -2184,7 +2281,7 @@ def stage_ios_xcodeproj(
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-\t\t{proj_cfg_list} /* Build configuration list for PBXProject "AetherApp" */ = {{
+\t\t{proj_cfg_list} /* Build configuration list for PBXProject "{product_name}" */ = {{
 \t\t\tisa = XCConfigurationList;
 \t\t\tbuildConfigurations = (
 \t\t\t\t{proj_debug_cfg} /* Debug */,
@@ -2193,7 +2290,7 @@ def stage_ios_xcodeproj(
 \t\t\tdefaultConfigurationIsVisible = 0;
 \t\t\tdefaultConfigurationName = Release;
 \t\t}};
-\t\t{app_cfg_list} /* Build configuration list for PBXNativeTarget "AetherApp" */ = {{
+\t\t{app_cfg_list} /* Build configuration list for PBXNativeTarget "{product_name}" */ = {{
 \t\t\tisa = XCConfigurationList;
 \t\t\tbuildConfigurations = (
 \t\t\t\t{app_debug_cfg} /* Debug */,
@@ -2241,7 +2338,13 @@ def stage_ios_xcodeproj(
 }}
 """
 
-  xcodeproj_dir = os.path.join(dest_ios, "AetherApp.xcodeproj")
+  if product_name != "AetherApp":
+    stale_xcodeproj = os.path.join(dest_ios, "AetherApp.xcodeproj")
+    if os.path.isdir(stale_xcodeproj):
+      _make_tree_writable(stale_xcodeproj)
+      shutil.rmtree(stale_xcodeproj, ignore_errors=True)
+
+  xcodeproj_dir = os.path.join(dest_ios, f"{product_name}.xcodeproj")
   os.makedirs(xcodeproj_dir, exist_ok=True)
   pbxproj_path = os.path.join(xcodeproj_dir, "project.pbxproj")
   with open(pbxproj_path, "w", encoding="utf-8") as f:
@@ -2266,9 +2369,9 @@ def stage_ios_xcodeproj(
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "{app_target_id}"
-               BuildableName = "AetherApp.app"
-               BlueprintName = "AetherApp"
-               ReferencedContainer = "container:AetherApp.xcodeproj">
+               BuildableName = "{product_name}.app"
+               BlueprintName = "{product_name}"
+               ReferencedContainer = "container:{product_name}.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -2288,9 +2391,9 @@ def stage_ios_xcodeproj(
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "{app_target_id}"
-            BuildableName = "AetherApp.app"
-            BlueprintName = "AetherApp"
-            ReferencedContainer = "container:AetherApp.xcodeproj">
+            BuildableName = "{product_name}.app"
+            BlueprintName = "{product_name}"
+            ReferencedContainer = "container:{product_name}.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -2305,9 +2408,9 @@ def stage_ios_xcodeproj(
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "{app_target_id}"
-            BuildableName = "AetherApp.app"
-            BlueprintName = "AetherApp"
-            ReferencedContainer = "container:AetherApp.xcodeproj">
+            BuildableName = "{product_name}.app"
+            BlueprintName = "{product_name}"
+            ReferencedContainer = "container:{product_name}.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>
@@ -2321,14 +2424,20 @@ def stage_ios_xcodeproj(
 </Scheme>
 """
   with open(
-      os.path.join(schemes_dir, "AetherApp.xcscheme"), "w", encoding="utf-8"
+      os.path.join(schemes_dir, f"{product_name}.xcscheme"),
+      "w",
+      encoding="utf-8",
   ) as f:
     f.write(xcscheme)
   return pbxproj_path
 
 
 def stage_ios_native_views_and_registry(
-    abs_app_dir: str, dest_ios: str, packages: list, config: dict
+    abs_app_dir: str,
+    dest_ios: str,
+    packages: list,
+    config: dict,
+    app_name: str = "",
 ):
   """Stages each package's iOS sources and emits NativeViewsRegistry.swift."""
   ios_native_pkg_dir = os.path.join(dest_ios, "Sources", "Native")
@@ -2375,7 +2484,10 @@ def stage_ios_native_views_and_registry(
   ) as f:
     f.write(
         native_view_packages.swift_package_manifest(
-            packages, platform="ios", core_lib_name=core_lib_name
+            packages,
+            platform="ios",
+            core_lib_name=core_lib_name,
+            app_name=app_product_name(config, app_name, platform="ios"),
         )
     )
 
@@ -2385,6 +2497,7 @@ def stage_macos_native_views_and_registry(
     dest_macos: str,
     packages: list[Any],
     config: dict[str, Any],
+    app_name: str = "",
 ):
   """Stages each package's macOS (or shared iOS) sources and emits NativeViewsRegistry.swift."""
   del abs_app_dir
@@ -2428,7 +2541,10 @@ def stage_macos_native_views_and_registry(
   ) as f:
     f.write(
         native_view_packages.swift_package_manifest(
-            packages, platform="macos", core_lib_name=core_lib_name
+            packages,
+            platform="macos",
+            core_lib_name=core_lib_name,
+            app_name=app_product_name(config, app_name, platform="macos"),
         )
     )
 
@@ -2961,17 +3077,20 @@ def ios_open_link_entitlements() -> str:
 """
 
 
-def stage_ios_open_links(dest_ios: str, config: dict) -> None:
+def stage_ios_open_links(
+    dest_ios: str, config: dict, app_name: str = ""
+) -> None:
   """Adds (developer host) or removes (any other app) the iOS open-link claims.
 
   The URL scheme goes in Info.plist. Universal Links need the Associated Domains
-  entitlement,
-  staged as `AetherApp.entitlements` for the app target's
-  `CODE_SIGN_ENTITLEMENTS` (the
-  provisioning profile must carry the capability too).
+  entitlement, staged as `<ProductName>.entitlements` for the app target's
+  `CODE_SIGN_ENTITLEMENTS` (the provisioning profile must carry the capability
+  too).
   """
   plist = os.path.join(dest_ios, "Info.plist")
-  entitlements = os.path.join(dest_ios, IOS_ENTITLEMENTS_FILE)
+  entitlements_name = ios_entitlements_file(config, app_name)
+  entitlements = os.path.join(dest_ios, entitlements_name)
+  legacy_entitlements = os.path.join(dest_ios, IOS_ENTITLEMENTS_FILE)
   if os.path.exists(plist):
     with open(plist, "r", encoding="utf-8") as f:
       content = _strip_open_links(f.read())
@@ -2984,12 +3103,20 @@ def stage_ios_open_links(dest_ios: str, config: dict) -> None:
   if is_dev_host(config):
     with open(entitlements, "w", encoding="utf-8") as f:
       f.write(ios_open_link_entitlements())
+    if (
+        entitlements_name != IOS_ENTITLEMENTS_FILE
+        and os.path.exists(legacy_entitlements)
+    ):
+      os.remove(legacy_entitlements)
     print(
         f"  ✓ Claimed open links ({OPEN_LINK_SCHEME}://open;"
-        f" applinks:{OPEN_LINK_HOST} in {IOS_ENTITLEMENTS_FILE})"
+        f" applinks:{OPEN_LINK_HOST} in {entitlements_name})"
     )
-  elif os.path.exists(entitlements):
-    os.remove(entitlements)
+  else:
+    if os.path.exists(entitlements):
+      os.remove(entitlements)
+    if os.path.exists(legacy_entitlements):
+      os.remove(legacy_entitlements)
 
 
 def _strip_block(content: str, begin: str, end: str) -> str:
@@ -3581,11 +3708,15 @@ def ios_push_entitlements(aps_env: str = "development") -> str:
 """
 
 
-def stage_ios_notifications(dest_ios: str, config: dict[str, object]) -> None:
+def stage_ios_notifications(
+    dest_ios: str, config: dict[str, object], app_name: str = ""
+) -> None:
   """Stages iOS `aps-environment` push entitlement when `notifications` is enabled (§C.4 & §C.6)."""
   if is_dev_host(config):
     return
-  entitlements = os.path.join(dest_ios, IOS_ENTITLEMENTS_FILE)
+  entitlements_name = ios_entitlements_file(config, app_name)
+  entitlements = os.path.join(dest_ios, entitlements_name)
+  legacy_entitlements = os.path.join(dest_ios, IOS_ENTITLEMENTS_FILE)
   if _notifications_enabled(config):
     os.makedirs(dest_ios, exist_ok=True)
     aps_env = os.environ.get("AETHER_IOS_APS_ENV", "").strip().lower() or (
@@ -3593,8 +3724,16 @@ def stage_ios_notifications(dest_ios: str, config: dict[str, object]) -> None:
     )
     with open(entitlements, "w", encoding="utf-8") as f:
       f.write(ios_push_entitlements(aps_env))
-  elif os.path.exists(entitlements):
-    os.remove(entitlements)
+    if (
+        entitlements_name != IOS_ENTITLEMENTS_FILE
+        and os.path.exists(legacy_entitlements)
+    ):
+      os.remove(legacy_entitlements)
+  else:
+    if os.path.exists(entitlements):
+      os.remove(entitlements)
+    if os.path.exists(legacy_entitlements):
+      os.remove(legacy_entitlements)
 
 
 def stage_ios_mobile_assets(abs_app_dir: str, dest_ios: str, dist_dir: str = ""):
@@ -4063,18 +4202,21 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
           _copy_writable(sf, df)
 
     if os.path.exists(dest_ios):
+      ios_product_name = app_product_name(config, app_name, platform="ios")
+      stage_apple_app_entry(dest_ios, ios_product_name)
+
       # Stage app branding plist
       stage_ios_app_plist(dest_ios, config, app_name)
 
       # A developer host claims open links; any other app claims none
-      stage_ios_open_links(dest_ios, config)
+      stage_ios_open_links(dest_ios, config, app_name)
 
       # Stage dynamic network configuration
       stage_ios_network_config(abs_app_dir, project_root, dest_ios, config)
 
       # Stage native view packages (resolved above)
       stage_ios_native_views_and_registry(
-          abs_app_dir, dest_ios, staged_packages, config
+          abs_app_dir, dest_ios, staged_packages, config, app_name
       )
 
       # Stage app host functions (src/host_functions/ios.swift) or default
@@ -4104,7 +4246,7 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
               abs_app_dir, out_app_dir
           ),
       )
-      stage_ios_notifications(dest_ios, config)
+      stage_ios_notifications(dest_ios, config, app_name)
       stage_ios_app_intents(
           dest_ios, resolve_mobile_dist_dir(abs_app_dir, out_app_dir)
       )
@@ -4148,11 +4290,13 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
           _copy_writable(sf, df)
 
     if os.path.exists(dest_macos):
+      macos_product_name = app_product_name(config, app_name, platform="macos")
+      stage_apple_app_entry(dest_macos, macos_product_name)
       stage_macos_app_plist(dest_macos, config, app_name)
-      stage_ios_open_links(dest_macos, config)
+      stage_ios_open_links(dest_macos, config, app_name)
       stage_macos_network_config(abs_app_dir, project_root, dest_macos, config)
       stage_macos_native_views_and_registry(
-          abs_app_dir, dest_macos, staged_packages, config
+          abs_app_dir, dest_macos, staged_packages, config, app_name
       )
       stage_host_functions(abs_app_dir, dest_macos, "macos")
       scripting = os.environ.get("AETHER_SCRIPTING") or config.get(
@@ -4174,7 +4318,7 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
           dest_macos,
           resolve_mobile_dist_dir(abs_app_dir, out_app_dir),
       )
-      stage_ios_notifications(dest_macos, config)
+      stage_ios_notifications(dest_macos, config, app_name)
       print(
           "  ✓ Hydrated macOS SwiftUI Harness:"
           f" {os.path.relpath(dest_macos, os.getcwd())}"

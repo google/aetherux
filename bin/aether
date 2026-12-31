@@ -1016,8 +1016,11 @@ EOF
       echo "🍎 [Build] Assembling iOS application harness..."
       export AETHER_IOS_APP_DIR="$AETHER_OUT_ROOT/$app_dir/ios"
       if [ "$(uname -s)" = "Darwin" ]; then
-        if command -v xcodebuild >/dev/null 2>&1 && [ -d "$AETHER_OUT_ROOT/$app_dir/ios/AetherApp.xcodeproj" ]; then
-          (cd "$AETHER_OUT_ROOT/$app_dir/ios" && xcodebuild -project AetherApp.xcodeproj -scheme AetherApp -configuration Debug -sdk iphonesimulator -derivedDataPath .derivedData CODE_SIGNING_ALLOWED=NO build)
+        ios_xcodeproj=$(find "$AETHER_OUT_ROOT/$app_dir/ios" -maxdepth 1 -type d -name '*.xcodeproj' | head -n 1)
+        if command -v xcodebuild >/dev/null 2>&1 && [ -n "$ios_xcodeproj" ]; then
+          ios_proj_base=$(basename "$ios_xcodeproj")
+          ios_scheme="${ios_proj_base%.xcodeproj}"
+          (cd "$AETHER_OUT_ROOT/$app_dir/ios" && xcodebuild -project "$ios_proj_base" -scheme "$ios_scheme" -configuration Debug -sdk iphonesimulator -derivedDataPath .derivedData CODE_SIGNING_ALLOWED=NO build)
         elif command -v swift >/dev/null 2>&1 && [ -f "$AETHER_OUT_ROOT/$app_dir/ios/Package.swift" ]; then
           (cd "$AETHER_OUT_ROOT/$app_dir/ios" && swift build)
         fi
@@ -1031,10 +1034,12 @@ EOF
       if [ "$(uname -s)" = "Darwin" ] && command -v swift >/dev/null 2>&1 && [ -f "$AETHER_OUT_ROOT/$app_dir/macos/Package.swift" ]; then
         (cd "$AETHER_OUT_ROOT/$app_dir/macos" && swift build)
         macos_bin_path=$(cd "$AETHER_OUT_ROOT/$app_dir/macos" && swift build --show-bin-path 2>/dev/null || echo "")
-        if [ -n "$macos_bin_path" ] && [ -f "$macos_bin_path/AetherApp" ]; then
-          macos_app_bundle="$AETHER_OUT_ROOT/$app_dir/macos/.build/AetherApp.app"
+        macos_exec_name=$(sed -n 's/.*\.executable(name:[[:space:]]*"\([^"]*\)".*/\1/p' "$AETHER_OUT_ROOT/$app_dir/macos/Package.swift" | head -n 1)
+        macos_exec_name="${macos_exec_name:-AetherApp}"
+        if [ -n "$macos_bin_path" ] && [ -f "$macos_bin_path/$macos_exec_name" ]; then
+          macos_app_bundle="$AETHER_OUT_ROOT/$app_dir/macos/.build/${macos_exec_name}.app"
           mkdir -p "$macos_app_bundle/Contents/MacOS" "$macos_app_bundle/Contents/Resources"
-          cp "$macos_bin_path/AetherApp" "$macos_app_bundle/Contents/MacOS/AetherApp"
+          cp "$macos_bin_path/$macos_exec_name" "$macos_app_bundle/Contents/MacOS/$macos_exec_name"
           if [ -f "$AETHER_OUT_ROOT/$app_dir/macos/Info.plist" ]; then
             cp "$AETHER_OUT_ROOT/$app_dir/macos/Info.plist" "$macos_app_bundle/Contents/Info.plist"
           fi

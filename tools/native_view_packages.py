@@ -2680,8 +2680,10 @@ def swift_package_manifest(
     platform: str = "ios",
     include_sdk_targets: bool = True,
     core_lib_name: str = "aether_client_core_shared",
+    app_name: str = "AetherApp",
 ) -> str:
   """The iOS / macOS harness `Package.swift`, with SDK and SPM dependencies."""
+  target_name = (app_name or "AetherApp").strip() or "AetherApp"
   deps: list[str] = []
   products: list[str] = []
   if include_sdk_targets:
@@ -2765,17 +2767,17 @@ def swift_package_manifest(
 import PackageDescription
 
 let package = Package(
-    name: "AetherApp",
+    name: "{target_name}",
     platforms: [.iOS("18.0"), .macOS("15.0")],
     products: [
-        .{app_product_kind}(name: "AetherApp", targets: ["AetherApp"]){sdk_products}
+        .{app_product_kind}(name: "{target_name}", targets: ["{target_name}"]){sdk_products}
     ],
     dependencies: [
 {dep_block}
     ],
     targets: [
 {sdk_targets}        .{app_target_kind}(
-            name: "AetherApp",
+            name: "{target_name}",
             dependencies: [
 {product_block}
             ],
