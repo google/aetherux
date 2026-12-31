@@ -20,7 +20,8 @@
 /// `boa_runtime::check_script_budget`) and re-checked once evaluation returns.
 /// It is **not** preemptive: Boa 0.21 exposes no opcode-level interrupt, so a
 /// pure-JS loop that never calls into the host is bounded by
-/// [`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`], not by this.
+/// [`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`] (or its `_TRUSTED` variant), not by
+/// this.
 pub const SECURITY_SCRIPT_EXECUTION_CEILING_MS: u64 = 50;
 
 /// Maximum loop iterations per call frame, via Boa's `loop_iteration_limit`.
@@ -34,6 +35,16 @@ pub const SECURITY_SCRIPT_EXECUTION_CEILING_MS: u64 = 50;
 /// deadline check existed, and the value was always passed to
 /// `RuntimeLimits::set_loop_iteration_limit`. The name now matches the effect.
 pub const SECURITY_SCRIPT_MAX_LOOP_ITERATIONS: u64 = 10_000;
+
+/// [`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`] for the app's own scripts.
+///
+/// A runaway loop should reach this before the 250 ms watchdog fires
+/// ([`SECURITY_SCRIPT_WATCHDOG_MULTIPLIER`]): the limit ends the script with an
+/// error, the watchdog shuts its namespace down for good. An optimized desktop
+/// build takes 0.2 to 1.5 microseconds per iteration of ordinary code, so 38 ms
+/// here, and a phone several times that. A loop with heavy calls in it
+/// (`JSON.stringify` takes about 7 microseconds) can still lose the race.
+pub const SECURITY_SCRIPT_MAX_LOOP_ITERATIONS_TRUSTED: u64 = 25_000;
 
 /// Maximum recursion depth allowed in ECMAScript execution (64 frames).
 pub const SECURITY_SCRIPT_MAX_RECURSION_DEPTH: usize = 64;
@@ -49,6 +60,9 @@ pub const SECURITY_SCRIPT_MAX_RECURSION_DEPTH: usize = 64;
 /// work-unit limits. Previously named `SECURITY_SCRIPT_MAX_HEAP_BYTES`, which
 /// promised an enforcement the engine cannot provide -- and which nothing read.
 pub const SECURITY_SCRIPT_MAX_BUFFER_BYTES: usize = 16 * 1024 * 1024;
+
+/// [`SECURITY_SCRIPT_MAX_BUFFER_BYTES`] for an untrusted script (4 MiB).
+pub const SECURITY_SCRIPT_MAX_BUFFER_BYTES_UNTRUSTED: usize = 4 * 1024 * 1024;
 
 /// Maximum script payload length (1 MB).
 pub const SECURITY_SCRIPT_MAX_SOURCE_BYTES: usize = 1024 * 1024;

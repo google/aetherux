@@ -941,8 +941,13 @@ impl ScriptWorker {
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let context = self.context()?;
             let previous = context.enter_realm(realm);
-            let outcome = evaluate_in_current_realm(context, &req.script, req.wrap, &req.prelude);
-            let _ = context.run_jobs();
+            let outcome =
+                ScriptLimits::for_script(&namespace, req.is_trusted).run(context, |context| {
+                    let outcome =
+                        evaluate_in_current_realm(context, &req.script, req.wrap, &req.prelude);
+                    let _ = context.run_jobs();
+                    outcome
+                });
             context.enter_realm(previous);
 
             // Report, don't reject. `check_script_budget` stops a script
@@ -1031,50 +1036,43 @@ impl ScriptWorker {
             let context = self.context()?;
             let previous = context.enter_realm(realm);
 
-            {
-                let limits = context.runtime_limits_mut();
-                limits.set_recursion_limit(SECURITY_CANVAS_MAX_RECURSION_DEPTH);
-                limits.set_loop_iteration_limit(SECURITY_CANVAS_MAX_LOOP_ITERATIONS);
-                limits.set_stack_size_limit(SECURITY_CANVAS_MAX_STACK_SLOTS);
-            }
-
-            let invoke_res = context
-                .global_object()
-                .get(JsString::from("__aether_invoke_canvas_draw__"), context)
-                .and_then(|val| {
-                    let fn_obj = val.as_object().ok_or_else(|| {
-                        boa_engine::JsError::from_native(
-                            JsNativeError::typ()
-                                .with_message("__aether_invoke_canvas_draw__ is not a function"),
+            let invoke_res = ScriptLimits::CANVAS.run(context, |context| {
+                let drawn = context
+                    .global_object()
+                    .get(JsString::from("__aether_invoke_canvas_draw__"), context)
+                    .and_then(|val| {
+                        let fn_obj =
+                            val.as_object().ok_or_else(|| {
+                                boa_engine::JsError::from_native(JsNativeError::typ().with_message(
+                                    "__aether_invoke_canvas_draw__ is not a function",
+                                ))
+                            })?;
+                        fn_obj.call(
+                            &JsValue::undefined(),
+                            &[
+                                JsValue::from(JsString::from(req.canvas_id.as_str())),
+                                JsValue::from(JsString::from(req.draw_fn.as_str())),
+                                JsValue::from(scratch_floats),
+                                JsValue::from(req.t),
+                                JsValue::from(req.dt),
+                                JsValue::from(req.width),
+                                JsValue::from(req.height),
+                                JsValue::from(req.dpr),
+                                JsValue::from(req.pointer_x),
+                                JsValue::from(req.pointer_y),
+                                JsValue::from(req.pointer_down),
+                                JsValue::from(req.pointer_vx),
+                                JsValue::from(req.pointer_vy),
+                            ],
+                            context,
                         )
-                    })?;
-                    fn_obj.call(
-                        &JsValue::undefined(),
-                        &[
-                            JsValue::from(JsString::from(req.canvas_id.as_str())),
-                            JsValue::from(JsString::from(req.draw_fn.as_str())),
-                            JsValue::from(scratch_floats),
-                            JsValue::from(req.t),
-                            JsValue::from(req.dt),
-                            JsValue::from(req.width),
-                            JsValue::from(req.height),
-                            JsValue::from(req.dpr),
-                            JsValue::from(req.pointer_x),
-                            JsValue::from(req.pointer_y),
-                            JsValue::from(req.pointer_down),
-                            JsValue::from(req.pointer_vx),
-                            JsValue::from(req.pointer_vy),
-                        ],
-                        context,
-                    )
-                });
-
-            {
-                let limits = context.runtime_limits_mut();
-                limits.set_recursion_limit(SECURITY_SCRIPT_MAX_RECURSION_DEPTH);
-                limits.set_loop_iteration_limit(SECURITY_SCRIPT_MAX_LOOP_ITERATIONS);
-                limits.set_stack_size_limit(SECURITY_SCRIPT_MAX_STACK_SLOTS);
-            }
+                    });
+                // A promise callback the draw left behind belongs to this
+                // tick: the job queue is the engine's, so the next script to
+                // drain it would run the callback with its own trust.
+                let _ = context.run_jobs();
+                drawn
+            });
             context.enter_realm(previous);
 
             match invoke_res {
@@ -1145,6 +1143,7 @@ impl ScriptWorker {
             if is_poisoned(&blame_ns) {
                 continue;
             }
+            let limits = ScriptLimits::for_script(&namespace, is_trusted);
             let run_req = RunRequest {
                 script: String::new(),
                 state_store: req.state_store.clone(),
@@ -1163,30 +1162,33 @@ impl ScriptWorker {
                 let context = self.context()?;
                 let previous = context.enter_realm(realm);
                 let (success, js_payload) = plugin_result_to_js(&req.result, context);
-                let outcome = match context
-                    .global_object()
-                    .get(JsString::from("_aether_resolve_callback"), context)
-                    .and_then(|val| {
-                        let fn_obj = val.as_object().ok_or_else(|| {
-                            boa_engine::JsError::from_native(
-                                JsNativeError::typ()
-                                    .with_message("_aether_resolve_callback is not an object"),
+                let outcome = limits.run(context, |context| {
+                    let outcome = match context
+                        .global_object()
+                        .get(JsString::from("_aether_resolve_callback"), context)
+                        .and_then(|val| {
+                            let fn_obj = val.as_object().ok_or_else(|| {
+                                boa_engine::JsError::from_native(
+                                    JsNativeError::typ()
+                                        .with_message("_aether_resolve_callback is not an object"),
+                                )
+                            })?;
+                            fn_obj.call(
+                                &JsValue::undefined(),
+                                &[
+                                    JsValue::from(JsString::from(callback_id.as_str())),
+                                    JsValue::from(success),
+                                    js_payload,
+                                ],
+                                context,
                             )
-                        })?;
-                        fn_obj.call(
-                            &JsValue::undefined(),
-                            &[
-                                JsValue::from(JsString::from(callback_id.as_str())),
-                                JsValue::from(success),
-                                js_payload,
-                            ],
-                            context,
-                        )
-                    }) {
-                    Ok(v) => Ok(v.to_boolean()),
-                    Err(e) => Err(format!("Boa Exception: {}", e)),
-                };
-                let _ = context.run_jobs();
+                        }) {
+                        Ok(v) => Ok(v.to_boolean()),
+                        Err(e) => Err(format!("Boa Exception: {}", e)),
+                    };
+                    let _ = context.run_jobs();
+                    outcome
+                });
                 context.enter_realm(previous);
                 outcome
             }));
@@ -1260,9 +1262,8 @@ pub(crate) fn plugin_result_to_js(result: &PluginResult, context: &mut Context) 
                 SECURITY_SCRIPT_MAX_VALUE_BYTES
             };
             if !cb_id.starts_with("sse_") && raw.len() > max_body_bytes {
-                let msg = format!(
-                    "Response exceeds maxBytes ({SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes)"
-                );
+                let msg =
+                    format!("Response exceeds maxBytes ({SECURITY_SCRIPT_MAX_VALUE_BYTES} bytes)");
                 let obj = ObjectInitializer::new(context)
                     .property(JsString::from("status"), JsString::from("error"), attr)
                     .property(JsString::from("error"), JsString::from(msg), attr)

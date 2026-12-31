@@ -230,7 +230,18 @@ impl HostHooks for AetherHostHooks {
     /// bounds buffers only. Strings, objects, and arrays are not covered --
     /// Boa 0.21 has no total-heap accounting to hook into.
     fn max_buffer_size(&self, _context: &mut Context) -> u64 {
-        SECURITY_SCRIPT_MAX_BUFFER_BYTES as u64
+        // No script running, or a native callback holding the state: the
+        // tighter cap.
+        let trusted = CURRENT_STATE.with(|cell| {
+            cell.try_borrow().ok().and_then(|state| {
+                state.as_ref().map(|s| has_trusted_limits(&s.namespace, s.is_trusted))
+            })
+        });
+        if trusted.unwrap_or(false) {
+            SECURITY_SCRIPT_MAX_BUFFER_BYTES as u64
+        } else {
+            SECURITY_SCRIPT_MAX_BUFFER_BYTES_UNTRUSTED as u64
+        }
     }
 }
 
@@ -492,12 +503,66 @@ fn create_boa_context() -> Result<Context, String> {
     // ceiling and the native work budget are enforced separately, at the
     // JS→Rust boundary, by `check_script_budget`; Boa 0.21 has no opcode
     // interrupt to hang a preemptive deadline on.
-    let limits = context.runtime_limits_mut();
-    limits.set_recursion_limit(SECURITY_SCRIPT_MAX_RECURSION_DEPTH);
-    limits.set_loop_iteration_limit(SECURITY_SCRIPT_MAX_LOOP_ITERATIONS);
-    limits.set_stack_size_limit(SECURITY_SCRIPT_MAX_STACK_SLOTS);
+    ScriptLimits::UNTRUSTED.apply(&mut context);
 
     Ok(context)
+}
+
+/// Whether a script gets the app's own limits. An MCP app never does, even
+/// one the host trusts: its code comes from another server.
+#[cfg(feature = "boa_scripting")]
+fn has_trusted_limits(namespace: &str, is_trusted: bool) -> bool {
+    is_trusted && !namespace.starts_with("mcp_app:")
+}
+
+/// The engine limits a script runs under.
+#[cfg(feature = "boa_scripting")]
+#[derive(Clone, Copy)]
+pub(crate) struct ScriptLimits {
+    loop_iterations: u64,
+    recursion: usize,
+    stack_slots: usize,
+}
+
+#[cfg(feature = "boa_scripting")]
+impl ScriptLimits {
+    const UNTRUSTED: Self = Self {
+        loop_iterations: SECURITY_SCRIPT_MAX_LOOP_ITERATIONS,
+        recursion: SECURITY_SCRIPT_MAX_RECURSION_DEPTH,
+        stack_slots: SECURITY_SCRIPT_MAX_STACK_SLOTS,
+    };
+    const TRUSTED: Self =
+        Self { loop_iterations: SECURITY_SCRIPT_MAX_LOOP_ITERATIONS_TRUSTED, ..Self::UNTRUSTED };
+    pub(crate) const CANVAS: Self = Self {
+        loop_iterations: SECURITY_CANVAS_MAX_LOOP_ITERATIONS,
+        recursion: SECURITY_CANVAS_MAX_RECURSION_DEPTH,
+        stack_slots: SECURITY_CANVAS_MAX_STACK_SLOTS,
+    };
+
+    pub(crate) fn for_script(namespace: &str, is_trusted: bool) -> Self {
+        if has_trusted_limits(namespace, is_trusted) {
+            Self::TRUSTED
+        } else {
+            Self::UNTRUSTED
+        }
+    }
+
+    fn apply(self, context: &mut Context) {
+        let limits = context.runtime_limits_mut();
+        limits.set_recursion_limit(self.recursion);
+        limits.set_loop_iteration_limit(self.loop_iterations);
+        limits.set_stack_size_limit(self.stack_slots);
+    }
+
+    /// Runs `body` under these limits, then puts the untrusted ones back.
+    /// The context is shared by every realm, so nothing else may inherit
+    /// them. A panic skips the reset, but the worker then drops the context.
+    pub(crate) fn run<T>(self, context: &mut Context, body: impl FnOnce(&mut Context) -> T) -> T {
+        self.apply(context);
+        let result = body(context);
+        Self::UNTRUSTED.apply(context);
+        result
+    }
 }
 
 /// Installs the host bindings and the bootstrap into the context's *current*

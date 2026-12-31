@@ -637,12 +637,14 @@ scripts (`evaluate_script`):
         bindings are `Object.freeze`-locked after bootstrap
         ([`src/shared_bundle.js`](src/shared_bundle.js)).
 *   **Resource Limits & Watchdog Poisoning:**
-    *   `RuntimeLimits`: loop iteration cap
-        (`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS = 10_000`), recursion cap
+    *   `RuntimeLimits`: loop iterations per function call
+        (`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS = 10_000`, or `25_000` for the
+        app's own scripts, `..._TRUSTED`), recursion cap
         (`SECURITY_SCRIPT_MAX_RECURSION_DEPTH = 64`), and VM stack cap
         (`SECURITY_SCRIPT_MAX_STACK_SLOTS = 65_536`).
     *   `AetherHostHooks`: caps `ArrayBuffer` / `TypedArray` allocations at
-        `SECURITY_SCRIPT_MAX_BUFFER_BYTES` (16 MiB).
+        `SECURITY_SCRIPT_MAX_BUFFER_BYTES` (16 MiB; 4 MiB for untrusted scripts
+        and MCP apps, `..._UNTRUSTED`).
     *   `check_script_budget`: charged at every JS-to-Rust host callback against
         `SECURITY_SCRIPT_EXECUTION_CEILING_MS` (50 ms) and
         `SECURITY_SCRIPT_MAX_NATIVE_WORK_UNITS` (1,000,000 units).

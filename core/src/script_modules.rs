@@ -613,7 +613,8 @@ mod worker {
         }
     }
 
-    /// Caps a single `ArrayBuffer` like the script worker does.
+    /// Caps a single `ArrayBuffer`, as the script worker does for the app's own
+    /// scripts.
     #[derive(Debug, Clone, Copy)]
     struct PackageHostHooks;
 

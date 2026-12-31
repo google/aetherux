@@ -308,8 +308,9 @@ so a single handler cannot stall rendering or exhaust memory:
 *   **Execution ceiling**: `50 ms` per invocation
     (`SECURITY_SCRIPT_EXECUTION_CEILING_MS`, enforced at JS→Rust boundary
     crossings; a `5×` watchdog poisons a wedged namespace after `250 ms`).
-*   **Loop iterations**: `10,000` iterations per JS loop
-    (`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`).
+*   **Loop iterations**: `25,000` per function call in a trusted route's
+    script, `10,000` in an untrusted one or an MCP app
+    (`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`). All loops in one call share it.
 *   **Recursion depth**: `64` call frames
     (`SECURITY_SCRIPT_MAX_RECURSION_DEPTH`).
 *   **Regex limits (CEL `matches`)**: `64 KiB` haystack
@@ -318,8 +319,8 @@ so a single handler cannot stall rendering or exhaust memory:
     (`SECURITY_REGEX_MAX_PATTERN_CHARS`).
 *   **Single value / `fetch` body**: `256 KiB` (`SECURITY_SCRIPT_MAX_VALUE_BYTES`).
 *   **Script source payload**: `1 MiB` (`SECURITY_SCRIPT_MAX_SOURCE_BYTES`).
-*   **Single `ArrayBuffer` / `TypedArray`**: `16 MiB`
-    (`SECURITY_SCRIPT_MAX_BUFFER_BYTES`).
+*   **Single `ArrayBuffer` / `TypedArray`**: `16 MiB`, or `4 MiB` in an
+    untrusted route or an MCP app (`SECURITY_SCRIPT_MAX_BUFFER_BYTES`).
 *   **Plugin calls per batch**: `64` (`SECURITY_MAX_PLUGIN_CALLS_PER_BATCH`).
 
 Move CPU-heavy or large-payload work (compression, QR encoding, large-text

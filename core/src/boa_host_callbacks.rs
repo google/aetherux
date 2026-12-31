@@ -2092,7 +2092,7 @@ fn write_canonical_json_value(
 /// `router_location.ts` and `sandbox_runner.ts`), so both `{ toJSON() { return x; } }` and
 /// `{ toJSON() { return { self: x }; } }` throw `TypeError: Converting circular structure to JSON`
 /// instead of overflowing the worker stack inside Boa's `JSON.stringify`. Running in Rust also
-/// avoids Boa's 10,000-iteration loop cap on valid `< 256 KiB` objects with `> 10,000` keys.
+/// avoids the engine's loop cap on valid `< 256 KiB` objects with `> 10,000` keys.
 // Stay comfortably below `SECURITY_SCRIPT_MAX_NATIVE_WORK_UNITS` (1_000_000) so pathological
 // key blocks reject with a catchable `RangeError` before tripping the script-wide work budget.
 #[cfg(feature = "boa_scripting")]

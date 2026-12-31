@@ -125,7 +125,7 @@ pub struct Limits {
     pub stack_slots: usize,
 }
 
-/// The core's per-event script limits today (`core/src/constants.rs`:
+/// The core's per-event limits for an untrusted script (`core/src/constants.rs`:
 /// `SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`, `SECURITY_SCRIPT_MAX_RECURSION_DEPTH`,
 /// `SECURITY_SCRIPT_MAX_STACK_SLOTS`).
 pub const AETHER_EVENT_LIMITS: Limits =

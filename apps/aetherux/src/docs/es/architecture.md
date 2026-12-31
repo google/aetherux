@@ -340,8 +340,10 @@ agote la memoria:
 *   **Límite de ejecución**: `50 ms` por invocación
     (`SECURITY_SCRIPT_EXECUTION_CEILING_MS`, verificado en los cruces JS→Rust;
     un watchdog de `5×` invalida un espacio de nombres bloqueado tras `250 ms`).
-*   **Iteraciones de bucle**: `10,000` iteraciones por bucle JS
-    (`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`).
+*   **Iteraciones de bucle**: `25,000` por llamada a función en el script de
+    una ruta confiable, `10,000` en una no confiable o en una app MCP
+    (`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`). Todos los bucles de una misma
+    llamada comparten el límite.
 *   **Profundidad de recursión**: `64` marcos de llamada
     (`SECURITY_SCRIPT_MAX_RECURSION_DEPTH`).
 *   **Límites de expresiones regulares (CEL `matches`)**: `64 KiB` de texto
@@ -352,8 +354,8 @@ agote la memoria:
     (`SECURITY_SCRIPT_MAX_VALUE_BYTES`).
 *   **Tamaño de código fuente de script**: `1 MiB`
     (`SECURITY_SCRIPT_MAX_SOURCE_BYTES`).
-*   **`ArrayBuffer` / `TypedArray` individual**: `16 MiB`
-    (`SECURITY_SCRIPT_MAX_BUFFER_BYTES`).
+*   **`ArrayBuffer` / `TypedArray` individual**: `16 MiB`, o `4 MiB` en una
+    ruta no confiable o una app MCP (`SECURITY_SCRIPT_MAX_BUFFER_BYTES`).
 *   **Llamadas a plugins por lote**: `64` (`SECURITY_MAX_PLUGIN_CALLS_PER_BATCH`).
 
 Mueve el trabajo intensivo en CPU o con grandes cargas útiles (compresión,

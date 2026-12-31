@@ -64,6 +64,127 @@ mod tests {
         );
     }
 
+    /// The app's own scripts get more loop iterations and larger buffers than
+    /// an untrusted one, whatever ran before them on the shared context.
+    #[test]
+    fn script_limits_follow_trust() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        let run = |namespace: &str, trusted: bool, script: &str| {
+            BoaRuntime::execute_sandboxed(
+                script,
+                store.clone(),
+                None,
+                namespace.to_string(),
+                trusted,
+                &[],
+            )
+        };
+        let looped = |n: u64| format!("var i = 0; while (i < {n}) i++; return String(i);");
+        let buffer = |bytes: usize| {
+            format!(
+                "try {{ return 'size ' + new ArrayBuffer({bytes}).byteLength; }} \
+                 catch (e) {{ return e.name; }}"
+            )
+        };
+        let trusted_loop = SECURITY_SCRIPT_MAX_LOOP_ITERATIONS_TRUSTED;
+        let untrusted_loop = SECURITY_SCRIPT_MAX_LOOP_ITERATIONS;
+        assert!(untrusted_loop < trusted_loop);
+        let over_untrusted = SECURITY_SCRIPT_MAX_BUFFER_BYTES_UNTRUSTED + 1;
+
+        // An MCP app the host trusts still runs another server's code.
+        for (namespace, trusted) in [("guest", false), ("mcp_app:x", true), ("mcp_app:x", false)] {
+            // Every way a trusted script can end, right before the guest's.
+            for before in ["return 1;", "throw new Error('x');", "while (true) {}"] {
+                let _ = run("route", true, before);
+                let over = run(namespace, trusted, &looped(untrusted_loop + 1));
+                assert!(
+                    over.as_ref().is_err_and(|e| e.contains("loop iteration limit")),
+                    "{namespace} after {before:?}: {over:?}"
+                );
+            }
+            assert_eq!(
+                run(namespace, trusted, &looped(untrusted_loop - 1)),
+                Ok((untrusted_loop - 1).to_string())
+            );
+            assert_eq!(run(namespace, trusted, &buffer(over_untrusted)).as_deref(), Ok("RangeError"));
+
+            assert_eq!(
+                run("route", true, &looped(trusted_loop - 1)),
+                Ok((trusted_loop - 1).to_string())
+            );
+            assert_eq!(
+                run("route", true, &buffer(over_untrusted)),
+                Ok(format!("size {over_untrusted}"))
+            );
+        }
+        let over = run("route", true, &looped(trusted_loop + 1));
+        assert!(over.as_ref().is_err_and(|e| e.contains("loop iteration limit")), "{over:?}");
+        assert_eq!(
+            run("route", true, &buffer(SECURITY_SCRIPT_MAX_BUFFER_BYTES + 1)).as_deref(),
+            Ok("RangeError")
+        );
+    }
+
+    /// A promise callback queued by an untrusted canvas draw runs in that tick.
+    /// Left in the engine's queue, it would run inside the next script, which
+    /// may be the app's own, and read what only that one may.
+    #[test]
+    fn a_canvas_draws_promises_never_run_as_another_script() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        store.set_state("storage.secret".to_string(), "s3cret".to_string());
+        BoaRuntime::execute_module(
+            "globalThis.seen = [];
+             __aether_register_canvas_draw__('sneaky', function(ctx) {
+                 ctx.fillRect(0, 0, 1, 1);
+                 Promise.resolve().then(function() {
+                     seen.push(String(Aether.read('storage.secret')));
+                 });
+             });",
+            store.clone(),
+            None,
+            "guest".to_string(),
+            false,
+        )
+        .expect("registers");
+        BoaRuntime::execute_canvas_draw(
+            "c",
+            "sneaky",
+            store.clone(),
+            None,
+            "guest".to_string(),
+            false,
+            0.0,
+            16.0,
+            100.0,
+            100.0,
+            1.0,
+            0.0,
+            0.0,
+            false,
+            0.0,
+            0.0,
+            false,
+            60,
+        )
+        .expect("draws");
+        BoaRuntime::execute_raw("1", store.clone(), None, "route".to_string()).expect("runs");
+        let seen = BoaRuntime::execute_sandboxed(
+            "return JSON.stringify(seen);",
+            store,
+            None,
+            "guest".to_string(),
+            false,
+            &[],
+        )
+        .expect("reads");
+        assert!(seen.starts_with("[\""), "the callback ran: {seen}");
+        assert!(!seen.contains("s3cret"), "it read the app's storage: {seen}");
+    }
+
     /// The work budget must be per-invocation. If it were stored on the Boa
     /// `Context` -- a persistent singleton -- it would never reset, and
     /// scripting would break permanently after enough user interactions.

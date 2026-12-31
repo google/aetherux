@@ -104,13 +104,15 @@ pure-CEL builds). Design workflows around these compile-time limits
 
 - **Wall-clock ceiling**: `50 ms` per invocation (checked at JS→Rust boundary
   crossings; a `5×` watchdog poisons a wedged namespace after `250 ms`).
-- **Loop iterations**: `10,000` iterations **per call frame** (sibling and
-  nested loops inside one function share the budget; calling a helper function
-  starts a fresh frame count).
+- **Loop iterations**: `25,000` iterations **per call frame** on a trusted
+  route, `10,000` on an untrusted one or in an MCP app (sibling and nested loops
+  inside one function share the budget; calling a helper function starts a fresh
+  frame count).
 - **Recursion depth**: `64` call frames.
 - **Single value / `fetch` text body**: `256 KiB` UTF-8.
 - **Script source payload**: `1 MiB`.
-- **Single `ArrayBuffer` / `TypedArray`**: `16 MiB` (per buffer).
+- **Single `ArrayBuffer` / `TypedArray`**: `16 MiB` (per buffer); `4 MiB` on an
+  untrusted route or in an MCP app.
 - **Plugin calls per batch**: `64`.
 - **Native work units per invocation**: `1,000,000`.
 - **CEL `matches` regex**: `64 KiB` haystack, `64 KiB` compiled NFA, `256`

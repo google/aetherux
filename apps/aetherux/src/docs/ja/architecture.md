@@ -331,8 +331,10 @@ await Aether.secureStorage?.remove('openai');
 *   **実行時間上限**: 1 回の呼び出しあたり `50 ms`
     （`SECURITY_SCRIPT_EXECUTION_CEILING_MS`、JS→Rust 境界で検証。`5×` の
     ウォッチドッグが `250 ms` 後に停止した名前空間を無効化）。
-*   **ループ反復回数**: 1 つの JS ループあたり `10,000` 回
-    （`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`）。
+*   **ループ反復回数**: 関数呼び出し 1 回あたり、信頼されたルートの
+    スクリプトでは `25,000` 回、信頼されていないルートと MCP アプリでは
+    `10,000` 回（`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`）。同じ呼び出し内の
+    ループはすべてこの上限を共有します。
 *   **再帰深度**: `64` フレーム（`SECURITY_SCRIPT_MAX_RECURSION_DEPTH`）。
 *   **正規表現上限（CEL `matches`）**: 対象文字列 `64 KiB`
     （`SECURITY_REGEX_MAX_HAYSTACK_BYTES`）、コンパイル済み NFA `64 KiB`
@@ -342,8 +344,8 @@ await Aether.secureStorage?.remove('openai');
     （`SECURITY_SCRIPT_MAX_VALUE_BYTES`）。
 *   **スクリプト ソース サイズ**: `1 MiB`
     （`SECURITY_SCRIPT_MAX_SOURCE_BYTES`）。
-*   **単一の `ArrayBuffer` / `TypedArray`**: `16 MiB`
-    （`SECURITY_SCRIPT_MAX_BUFFER_BYTES`）。
+*   **単一の `ArrayBuffer` / `TypedArray`**: `16 MiB`。信頼されていない
+    ルートと MCP アプリでは `4 MiB`（`SECURITY_SCRIPT_MAX_BUFFER_BYTES`）。
 *   **1 バッチあたりのプラグイン呼び出し数**: `64`
     （`SECURITY_MAX_PLUGIN_CALLS_PER_BATCH`）。
 

@@ -316,8 +316,10 @@ Boa مضمّنة محمية بحدود في `core/src/constants.rs` حتى لا 
 *   **حد وقت التنفيذ**: `50 ms` لكل استدعاء
     (`SECURITY_SCRIPT_EXECUTION_CEILING_MS`، يُفحص عند عبور حدود JS→Rust؛ ويعطّل
     مراقب `5×` مساحة الاسم المعلّقة بعد `250 ms`).
-*   **تكرارات الحلقات**: `10,000` تكرار لكل حلقة JS
-    (`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`).
+*   **تكرارات الحلقات**: `25,000` لكل استدعاء دالة في نص مسار موثوق،
+    و`10,000` في مسار غير موثوق أو تطبيق MCP
+    (`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`). تتشارك كل الحلقات في الاستدعاء
+    الواحد هذا الحد.
 *   **عمق الاستدعاء الذاتي**: `64` إطار استدعاء
     (`SECURITY_SCRIPT_MAX_RECURSION_DEPTH`).
 *   **حدود التعبيرات النمطية (CEL `matches`)**: نص بحث `64 KiB`
@@ -327,8 +329,8 @@ Boa مضمّنة محمية بحدود في `core/src/constants.rs` حتى لا 
 *   **قيمة واحدة / متن `fetch`**: `256 KiB`
     (`SECURITY_SCRIPT_MAX_VALUE_BYTES`).
 *   **حجم مصدر النص البرمجي**: `1 MiB` (`SECURITY_SCRIPT_MAX_SOURCE_BYTES`).
-*   **`ArrayBuffer` / `TypedArray` واحد**: `16 MiB`
-    (`SECURITY_SCRIPT_MAX_BUFFER_BYTES`).
+*   **`ArrayBuffer` / `TypedArray` واحد**: `16 MiB`، أو `4 MiB` في مسار غير
+    موثوق أو تطبيق MCP (`SECURITY_SCRIPT_MAX_BUFFER_BYTES`).
 *   **استدعاءات الإضافات لكل دفعة**: `64` (`SECURITY_MAX_PLUGIN_CALLS_PER_BATCH`).
 
 انقل العمليات الكثيفة للمعالج أو ذات الحمولات الكبيرة (الضغط، ترميز QR،
