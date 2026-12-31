@@ -237,6 +237,15 @@ await Aether.secureStorage?.remove('openai');
     parity across restarts; browsers have no hardware-backed secret store
     without a backend or passphrase, so Web relies on same-origin isolation,
     CSP, strict `allowedHosts`, `redirect: 'error'`, and omitting `get()`.
+*   **Host-side helpers**: native host code can move a secret it kept elsewhere
+    into this store with `migrateIfAbsent`, change where a stored secret may be
+    sent with `rebindAllowedHosts`, and check a hostname with `normalizeHost`.
+    They are on `SecureStorageRegistry` (Android),
+    `SecureStorageRegistry.shared` (iOS; `normalizeHost` is static) and
+    `SecureStorageHost` (Flutter), apply the rules of `set`, and never
+    interleave with it. Scripts have no equivalent, because a script that could
+    change a secret's hosts could send the secret to a server of its choosing.
+    To change the hosts from a script, call `set` with the value again.
 
 ### Session-scoped opaque blob handles (`Aether.blobs`)
 

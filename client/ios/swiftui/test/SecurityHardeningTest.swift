@@ -847,6 +847,77 @@ class SecurityHardeningTests: XCTestCase {
     waitUntil("secureStorage remove") { store.getState(key: "h2") == "false" }
   }
 
+  func testSecureStorageHostHelpersMigrateAndRebind() throws {
+    /// Widens the window between the check and the write of a migration.
+    final class SlowHasBackend: SecureStorageBackend, @unchecked Sendable {
+      let memory = InMemorySecureStorageBackend()
+      func set(namespace: String, key: String, entry: SecureStorageEntry) throws {
+        try memory.set(namespace: namespace, key: key, entry: entry)
+      }
+      func get(namespace: String, key: String) throws -> SecureStorageEntry? {
+        try memory.get(namespace: namespace, key: key)
+      }
+      func has(namespace: String, key: String) throws -> Bool {
+        let present = try memory.has(namespace: namespace, key: key)
+        Thread.sleep(forTimeInterval: 0.002)
+        return present
+      }
+      func remove(namespace: String, key: String) throws {
+        try memory.remove(namespace: namespace, key: key)
+      }
+    }
+    let registry = SecureStorageRegistry.shared
+    let prevBackend = registry.backend
+    let backend = SlowHasBackend()
+    registry.backend = backend
+    defer { registry.backend = prevBackend }
+    let ns = SecureStorageRegistry.namespace(sessionOrigin: nil)
+
+    XCTAssertTrue(
+      try registry.migrateIfAbsent(
+        key: "api", value: "old", allowedHosts: ["API.example.com", "api.example.com"]))
+    XCTAssertEqual(
+      try backend.get(namespace: ns, key: "api"),
+      SecureStorageEntry(value: "old", allowedHosts: ["api.example.com"]))
+    // A stored secret wins over a second migration, hosts included.
+    XCTAssertFalse(
+      try registry.migrateIfAbsent(key: "api", value: "new", allowedHosts: ["evil.example.com"]))
+    XCTAssertEqual(try backend.get(namespace: ns, key: "api")?.value, "old")
+
+    let rebound = SecureStorageEntry(value: "old", allowedHosts: ["::1", "b.example.com"])
+    XCTAssertTrue(
+      try registry.rebindAllowedHosts(key: "api", allowedHosts: ["[::1]", "b.example.com"]))
+    XCTAssertEqual(try backend.get(namespace: ns, key: "api"), rebound)
+    XCTAssertFalse(
+      try registry.rebindAllowedHosts(key: "missing", allowedHosts: ["b.example.com"]))
+    XCTAssertFalse(try backend.has(namespace: ns, key: "missing"))
+
+    for hosts in [[], ["*.example.com"], ["b.example.com:443"], ["\u{212a}.com"]] {
+      XCTAssertThrowsError(try registry.rebindAllowedHosts(key: "api", allowedHosts: hosts))
+      XCTAssertThrowsError(
+        try registry.migrateIfAbsent(key: "other", value: "v", allowedHosts: hosts))
+    }
+    let tooLong = String(repeating: "x", count: 16 * 1024 + 1)
+    for (key, value) in [("bad key", "v"), ("k", ""), ("k", "caf\u{e9}"), ("k", tooLong)] {
+      XCTAssertThrowsError(
+        try registry.migrateIfAbsent(key: key, value: value, allowedHosts: ["b.example.com"]))
+    }
+    XCTAssertEqual(try backend.get(namespace: ns, key: "api"), rebound)
+    XCTAssertFalse(try backend.has(namespace: ns, key: "other"))
+
+    // The check and the write are one step: of many racing migrations one wins.
+    let wins = NSLock()
+    var stored = 0
+    DispatchQueue.concurrentPerform(iterations: 8) { n in
+      let won = try? registry.migrateIfAbsent(
+        key: "race", value: "v\(n)", allowedHosts: ["b.example.com"])
+      wins.lock()
+      if won == true { stored += 1 }
+      wins.unlock()
+    }
+    XCTAssertEqual(stored, 1)
+  }
+
   func testSecureStorageAndSecretHeadersHardeningMatrix() throws {
     let prevBackend = SecureStorageRegistry.shared.backend
     let prevDevMode = RuntimeEnv.shared.isDevMode

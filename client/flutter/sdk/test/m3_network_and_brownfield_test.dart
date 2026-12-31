@@ -2010,6 +2010,78 @@ void main() {
     );
   });
 
+  test('SecureStorageHost migrates and rebinds secrets atomically', () async {
+    final adapter = InMemorySecureStorageAdapter();
+    Future<bool> migrate(
+      String value, {
+      String key = 'api',
+      List<String> hosts = const ['API.example.com', 'api.example.com'],
+      String? namespace,
+    }) => SecureStorageHost.migrateIfAbsent(
+      adapter,
+      key: key,
+      value: value,
+      allowedHosts: hosts,
+      namespace: namespace,
+    );
+    Future<bool> rebind(List<String> hosts, {String key = 'api'}) =>
+        SecureStorageHost.rebindAllowedHosts(
+          adapter,
+          key: key,
+          allowedHosts: hosts,
+        );
+
+    expect(await migrate('old'), isTrue);
+    expect(
+      await adapter.read('h:', 'api'),
+      '{"v":"old","h":["api.example.com"]}',
+    );
+    // A stored secret wins over a second migration, hosts included.
+    expect(await migrate('new', hosts: ['evil.example.com']), isFalse);
+    expect(await rebind(['[::1]', 'b.example.com']), isTrue);
+    const rebound = '{"v":"old","h":["::1","b.example.com"]}';
+    expect(await adapter.read('h:', 'api'), rebound);
+    expect(await rebind(['b.example.com'], key: 'missing'), isFalse);
+    expect(await adapter.read('h:', 'missing'), isNull);
+
+    for (final hosts in [
+      <String>[],
+      ['*.example.com'],
+      ['b.example.com:443'],
+      ['\u212a.com'],
+    ]) {
+      await expectLater(rebind(hosts), throwsArgumentError);
+      await expectLater(
+        migrate('v', key: 'other', hosts: hosts),
+        throwsArgumentError,
+      );
+    }
+    for (final (key, value) in [
+      ('bad key', 'v'),
+      ('k', ''),
+      ('k', 'caf\u00e9'),
+      ('k', 'x' * (16 * 1024 + 1)),
+    ]) {
+      await expectLater(migrate(value, key: key), throwsArgumentError);
+    }
+    expect(await adapter.read('h:', 'api'), rebound);
+    expect(await adapter.read('h:', 'other'), isNull);
+
+    // Another app's namespace is another slot.
+    expect(await migrate('scoped', namespace: 'app'), isTrue);
+    expect(await adapter.read('s:3:app', 'api'), contains('scoped'));
+
+    // The check and the write are one step: of racing migrations one wins, and
+    // a failed operation does not hold up the next.
+    await adapter.write('h:', 'corrupt', '{}');
+    final failed = rebind(['b.example.com'], key: 'corrupt');
+    final wins = await Future.wait([
+      for (var n = 0; n < 8; n++) migrate('v$n', key: 'race'),
+    ]);
+    await expectLater(failed, throwsFormatException);
+    expect(wins.where((won) => won), hasLength(1));
+  });
+
   test('Aether.secureStorage and secretHeaders enforce trust, host, and redirect stripping', () async {
     final previousHttpOverrides = HttpOverrides.current;
     HttpOverrides.global = null;

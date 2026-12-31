@@ -122,6 +122,142 @@ final class InMemorySecureStorageAdapter implements SecureStorageAdapter {
   }
 }
 
+/// Host-side operations on `Aether.secureStorage` entries. Scripts cannot reach
+/// them: one that could change a secret's hosts could send the stored secret to
+/// a server of its choosing.
+///
+/// Operations on one adapter never interleave with each other or with the
+/// writes of `Aether.secureStorage`, so each is atomic. [namespace] is the
+/// `RuntimeController.secureStorageNamespace` of the app that owns the secret.
+/// Arguments that break the rules of `Aether.secureStorage.set` throw an
+/// [ArgumentError].
+abstract final class SecureStorageHost {
+  static final Expando<Future<void>> _tails = Expando<Future<void>>();
+
+  /// The form `Aether.secureStorage` compares hosts in: lowercase, with `[::1]`
+  /// as `::1`. Null for anything but an exact ASCII hostname (a wildcard,
+  /// scheme, port, path, or non-ASCII character).
+  static String? normalizeHost(String raw) =>
+      ActionDispatcher._normalizeSecureStorageHost(raw);
+
+  /// Stores [value] as the secret [key] unless one exists, for a host moving a
+  /// secret out of storage of its own. Completes with true when it was stored
+  /// and false when the key was already set (its value and hosts are kept), so
+  /// in both cases the caller can delete the old copy.
+  static Future<bool> migrateIfAbsent(
+    SecureStorageAdapter adapter, {
+    required String key,
+    required String value,
+    required List<String> allowedHosts,
+    String? namespace,
+  }) async {
+    final entry = _checkedEntry(key, value, allowedHosts);
+    final ns = _slotNamespace(namespace);
+    return _serialized(adapter, () async {
+      if (await adapter.read(ns, key) != null) {
+        return false;
+      }
+      await adapter.write(ns, key, entry);
+      return true;
+    });
+  }
+
+  /// Replaces the hosts the secret [key] may be sent to and keeps its value,
+  /// for a host whose user changed an API endpoint. Completes with false when
+  /// there is no such secret, and throws a [FormatException] when its entry is
+  /// corrupt.
+  ///
+  /// Confirm [allowedHosts] with the user or take them from trusted
+  /// configuration, never from script.
+  static Future<bool> rebindAllowedHosts(
+    SecureStorageAdapter adapter, {
+    required String key,
+    required List<String> allowedHosts,
+    String? namespace,
+  }) async {
+    _checkKey(key);
+    final hosts = _checkedHosts(allowedHosts);
+    final ns = _slotNamespace(namespace);
+    return _serialized(adapter, () async {
+      final raw = await adapter.read(ns, key);
+      if (raw == null) {
+        return false;
+      }
+      final entry = ActionDispatcher._decodeSecureStorageEntry(raw);
+      if (entry == null) {
+        throw const FormatException('Corrupt secure storage entry');
+      }
+      await adapter.write(ns, key, _encode(entry.$1, hosts));
+      return true;
+    });
+  }
+
+  /// Runs [op] after every earlier operation on [adapter] has settled.
+  static Future<T> _serialized<T>(
+    SecureStorageAdapter adapter,
+    Future<T> Function() op,
+  ) {
+    final tail = _tails[adapter];
+    final result = tail == null ? op() : tail.then((_) => op());
+    _tails[adapter] = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  static String _slotNamespace(String? namespace) =>
+      namespace == null || namespace.isEmpty
+      ? 'h:'
+      : 's:${utf8.encode(namespace).length}:$namespace';
+
+  static String _encode(String value, List<String> hosts) =>
+      jsonEncode(<String, Object>{'v': value, 'h': hosts});
+
+  static void _checkKey(String key) {
+    if (!ActionDispatcher._isValidSecureStorageKey(key)) {
+      throw ArgumentError(r'key must match ^[A-Za-z0-9._-]{1,64}$');
+    }
+  }
+
+  /// The serialized entry for `set(key, value, { allowedHosts })`.
+  static String _checkedEntry(
+    String key,
+    String value,
+    List<String> allowedHosts,
+  ) {
+    _checkKey(key);
+    const maxBytes = ActionDispatcher._maxSecureStorageValueBytes;
+    final valueBytes = utf8.encode(value).length;
+    if (valueBytes == 0 || valueBytes > maxBytes) {
+      throw ArgumentError('value must be 1 to $maxBytes bytes');
+    }
+    if (!ActionDispatcher._isPrintableAscii(value)) {
+      throw ArgumentError(
+        'value must contain only printable ASCII characters (0x20-0x7E)',
+      );
+    }
+    return _encode(value, _checkedHosts(allowedHosts));
+  }
+
+  static List<String> _checkedHosts(List<String> rawHosts) {
+    const maxHosts = ActionDispatcher._maxSecureStorageAllowedHosts;
+    if (rawHosts.isEmpty || rawHosts.length > maxHosts) {
+      throw ArgumentError(
+        'allowedHosts must contain 1 to $maxHosts exact hostnames',
+      );
+    }
+    final hosts = <String>{};
+    for (final raw in rawHosts) {
+      final host = normalizeHost(raw);
+      if (host == null) {
+        throw ArgumentError(
+          'allowedHosts entry must be an exact hostname without wildcards, schemes, paths, or ports',
+        );
+      }
+      hosts.add(host);
+    }
+    return hosts.toList(growable: false);
+  }
+}
+
 /// Host adapter invoked for `<input type="file">` and
 /// `Aether.device.showFilePicker()` on trusted routes.
 ///
@@ -5820,13 +5956,8 @@ final class ActionDispatcher {
     'expect',
   };
 
-  String _effectiveSecureStorageNamespace() {
-    final ns = secureStorageNamespace;
-    if (ns == null || ns.isEmpty) {
-      return 'h:';
-    }
-    return 's:${utf8.encode(ns).length}:$ns';
-  }
+  String _effectiveSecureStorageNamespace() =>
+      SecureStorageHost._slotNamespace(secureStorageNamespace);
 
   static bool _isValidSecureStorageKey(String key) =>
       key.isNotEmpty &&
@@ -5965,51 +6096,23 @@ final class ActionDispatcher {
       return;
     }
     final key = call.secureStorageKey ?? '';
-    final value = call.secureStorageValue ?? '';
-    final rawHosts = call.secureStorageAllowedHosts ?? const <String>[];
-    if (!_isValidSecureStorageKey(key)) {
-      await reject(
-        r'Aether.secureStorage.set: key must match ^[A-Za-z0-9._-]{1,64}$',
+    final String encoded;
+    try {
+      encoded = SecureStorageHost._checkedEntry(
+        key,
+        call.secureStorageValue ?? '',
+        call.secureStorageAllowedHosts ?? const <String>[],
       );
+    } on ArgumentError catch (e) {
+      await reject('Aether.secureStorage.set: ${e.message}');
       return;
-    }
-    final valueBytes = utf8.encode(value).length;
-    if (valueBytes == 0 || valueBytes > _maxSecureStorageValueBytes) {
-      await reject(
-        'Aether.secureStorage.set: value must be 1 to $_maxSecureStorageValueBytes bytes',
-      );
-      return;
-    }
-    if (!_isPrintableAscii(value)) {
-      await reject(
-        'Aether.secureStorage.set: value must contain only printable ASCII characters (0x20-0x7E)',
-      );
-      return;
-    }
-    if (rawHosts.isEmpty || rawHosts.length > _maxSecureStorageAllowedHosts) {
-      await reject(
-        'Aether.secureStorage.set: allowedHosts must contain 1 to $_maxSecureStorageAllowedHosts exact hostnames',
-      );
-      return;
-    }
-    final hosts = <String>{};
-    for (final h in rawHosts) {
-      final norm = _normalizeSecureStorageHost(h);
-      if (norm == null) {
-        await reject(
-          'Aether.secureStorage.set: allowedHosts entry must be an exact hostname without wildcards, schemes, paths, or ports',
-        );
-        return;
-      }
-      hosts.add(norm);
     }
     final ns = _effectiveSecureStorageNamespace();
-    final encoded = jsonEncode(<String, Object>{
-      'v': value,
-      'h': hosts.toList(growable: false),
-    });
     try {
-      await adapter.write(ns, key, encoded);
+      await SecureStorageHost._serialized(
+        adapter,
+        () => adapter.write(ns, key, encoded),
+      );
       if (!_disposed && cb.isNotEmpty) {
         await _resolvePluginResult(
           ClientPluginResult.http(cb, 200, ''),
@@ -6106,7 +6209,11 @@ final class ActionDispatcher {
       return;
     }
     try {
-      await adapter.delete(_effectiveSecureStorageNamespace(), key);
+      final ns = _effectiveSecureStorageNamespace();
+      await SecureStorageHost._serialized(
+        adapter,
+        () => adapter.delete(ns, key),
+      );
       if (!_disposed && cb.isNotEmpty) {
         await _resolvePluginResult(
           ClientPluginResult.http(cb, 200, ''),

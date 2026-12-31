@@ -2960,6 +2960,66 @@ class AetherHostActionPolicyTest : AetherHostTestBase() {
   }
 
   @Test
+  fun secureStorageHostHelpersMigrateAndRebind() {
+    val registry = com.google.aetherux.render.SecureStorageRegistry
+    val context = org.robolectric.RuntimeEnvironment.getApplication()
+    val prevBackend = registry.backend
+    val memory = com.google.aetherux.render.InMemorySecureStorageBackend()
+    registry.backend = memory
+    val ns = registry.namespace(context, null)
+    try {
+      assertThat(registry.migrateIfAbsent(context, "api", "old", listOf("API.example.com", "api.example.com")))
+        .isTrue()
+      assertThat(memory.get(ns, "api"))
+        .isEqualTo(com.google.aetherux.render.SecureStorageEntry("old", listOf("api.example.com")))
+      // A stored secret wins over a second migration, hosts included.
+      assertThat(registry.migrateIfAbsent(context, "api", "new", listOf("evil.example.com"))).isFalse()
+      assertThat(memory.get(ns, "api")!!.value).isEqualTo("old")
+
+      assertThat(registry.rebindAllowedHosts(context, "api", listOf("[::1]", "b.example.com"))).isTrue()
+      assertThat(memory.get(ns, "api"))
+        .isEqualTo(com.google.aetherux.render.SecureStorageEntry("old", listOf("::1", "b.example.com")))
+      assertThat(registry.rebindAllowedHosts(context, "missing", listOf("b.example.com"))).isFalse()
+      assertThat(memory.has(ns, "missing")).isFalse()
+
+      val before = memory.get(ns, "api")
+      for (hosts in listOf(emptyList(), listOf("*.example.com"), listOf("b.example.com:443"), listOf("\u212a.com"))) {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+          registry.rebindAllowedHosts(context, "api", hosts)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+          registry.migrateIfAbsent(context, "other", "v", hosts)
+        }
+      }
+      for ((key, value) in listOf("bad key" to "v", "k" to "", "k" to "caf\u00e9", "k" to "x".repeat(16 * 1024 + 1))) {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+          registry.migrateIfAbsent(context, key, value, listOf("b.example.com"))
+        }
+      }
+      assertThat(memory.get(ns, "api")).isEqualTo(before)
+      assertThat(memory.has(ns, "other")).isFalse()
+
+      // The check and the write are one step: of many racing migrations one wins.
+      val racing = object : com.google.aetherux.render.SecureStorageBackend by memory {
+        override fun has(namespace: String, key: String): Boolean =
+          memory.has(namespace, key).also { Thread.sleep(2) }
+      }
+      registry.backend = racing
+      val wins = java.util.concurrent.atomic.AtomicInteger()
+      (1..8)
+        .map { n ->
+          kotlin.concurrent.thread {
+            if (registry.migrateIfAbsent(context, "race", "v$n", listOf("b.example.com"))) wins.incrementAndGet()
+          }
+        }
+        .forEach { it.join() }
+      assertThat(wins.get()).isEqualTo(1)
+    } finally {
+      registry.backend = prevBackend
+    }
+  }
+
+  @Test
   fun secureStorageAndSecretHeadersHardeningMatrix() {
     val store = StateStore().apply { setRouteTrusted(true) }
     val engine = AotEngine(store)

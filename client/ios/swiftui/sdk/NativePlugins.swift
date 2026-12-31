@@ -1493,38 +1493,15 @@ public func dispatchNativePluginCall(
       return
     }
     let key = req.key
-    let value = req.value
-    guard SecureStorageRegistry.isValidKey(key) else {
-      reject("Aether.secureStorage.set: key must match ^[A-Za-z0-9._-]{1,64}$")
+    let entry: SecureStorageEntry
+    do {
+      entry = try SecureStorageRegistry.checkedEntry(
+        key: key, value: req.value, allowedHosts: req.allowedHosts)
+    } catch {
+      reject("Aether.secureStorage.set: \(error.localizedDescription)")
       return
-    }
-    let valueBytes = value.utf8.count
-    guard valueBytes > 0 && valueBytes <= SecureStorageRegistry.maxValueBytes else {
-      reject("Aether.secureStorage.set: value must be 1 to \(SecureStorageRegistry.maxValueBytes) bytes")
-      return
-    }
-    guard SecureStorageRegistry.isPrintableAscii(value) else {
-      reject(
-        "Aether.secureStorage.set: value must contain only printable ASCII characters (0x20-0x7E)")
-      return
-    }
-    guard !req.allowedHosts.isEmpty && req.allowedHosts.count <= SecureStorageRegistry.maxAllowedHosts else {
-      reject("Aether.secureStorage.set: allowedHosts must contain 1 to \(SecureStorageRegistry.maxAllowedHosts) exact hostnames")
-      return
-    }
-    var seenHosts: Set<String> = []
-    var normHosts: [String] = []
-    for rawHost in req.allowedHosts {
-      guard let norm = SecureStorageRegistry.normalizeHost(rawHost) else {
-        reject("Aether.secureStorage.set: allowedHosts entry must be an exact hostname without wildcards, schemes, paths, or ports")
-        return
-      }
-      if seenHosts.insert(norm).inserted {
-        normHosts.append(norm)
-      }
     }
     let ns = SecureStorageRegistry.namespace(sessionOrigin: trust.sessionOrigin)
-    let entry = SecureStorageEntry(value: value, allowedHosts: normHosts)
     let cb = callbackId
     let ctx = context
     SecureStorageRegistry.queue.async {

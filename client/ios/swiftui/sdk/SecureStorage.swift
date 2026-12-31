@@ -41,12 +41,15 @@ public enum SecureStorageError: LocalizedError, Sendable {
   case unavailable(String)
   case keychainFailed(Int32)
   case invalidEntry
+  /// An argument breaks the rules of `Aether.secureStorage.set`.
+  case invalidArgument(String)
 
   public var errorDescription: String? {
     switch self {
     case .unavailable(let reason): return reason
     case .keychainFailed(let status): return "Keychain operation failed (status \(status))"
     case .invalidEntry: return "Corrupt secure storage entry"
+    case .invalidArgument(let reason): return reason
     }
   }
 }
@@ -267,6 +270,80 @@ public final class SecureStorageRegistry: @unchecked Sendable {
 
   private init() {}
 
+  /// Stores `value` as the app's `Aether.secureStorage` secret `key` unless one exists, for a host
+  /// moving a secret out of storage of its own. Returns true when it was stored and false when the
+  /// key was already set (its value and hosts are kept), so in both cases the caller can delete the
+  /// old copy.
+  ///
+  /// Writes to the namespace of the host's own routes, never a `dev_host` session's. Runs on the
+  /// queue `Aether.secureStorage` uses and blocks until it is done: call it off the main thread,
+  /// and not from a `SecureStorageBackend`. Throws `SecureStorageError.invalidArgument` if an
+  /// argument breaks the rules of `Aether.secureStorage.set`.
+  public func migrateIfAbsent(key: String, value: String, allowedHosts: [String]) throws -> Bool {
+    let entry = try Self.checkedEntry(key: key, value: value, allowedHosts: allowedHosts)
+    let ns = Self.namespace(sessionOrigin: nil)
+    return try Self.queue.sync {
+      let storage = backend
+      if try storage.has(namespace: ns, key: key) { return false }
+      try storage.set(namespace: ns, key: key, entry: entry)
+      return true
+    }
+  }
+
+  /// Replaces the hosts the app's secret `key` may be sent to and keeps its value, for a host whose
+  /// user changed an API endpoint. Returns false when there is no such secret.
+  ///
+  /// Host code only, on purpose: a script that could do this could send a stored secret to a server
+  /// of its choosing. Confirm `allowedHosts` with the user or take them from trusted configuration,
+  /// never from script. Blocks like `migrateIfAbsent` and throws the same errors.
+  public func rebindAllowedHosts(key: String, allowedHosts: [String]) throws -> Bool {
+    guard Self.isValidKey(key) else { throw SecureStorageError.invalidArgument(Self.invalidKey) }
+    let hosts = try Self.checkedHosts(allowedHosts)
+    let ns = Self.namespace(sessionOrigin: nil)
+    return try Self.queue.sync {
+      let storage = backend
+      guard let entry = try storage.get(namespace: ns, key: key) else { return false }
+      try storage.set(
+        namespace: ns, key: key,
+        entry: SecureStorageEntry(value: entry.value, allowedHosts: hosts))
+      return true
+    }
+  }
+
+  private static let invalidKey = "key must match ^[A-Za-z0-9._-]{1,64}$"
+
+  /// The entry for `set(key, value, { allowedHosts })`; throws `invalidArgument`.
+  internal static func checkedEntry(key: String, value: String, allowedHosts: [String]) throws
+    -> SecureStorageEntry
+  {
+    guard isValidKey(key) else { throw SecureStorageError.invalidArgument(invalidKey) }
+    guard (1...maxValueBytes).contains(value.utf8.count) else {
+      throw SecureStorageError.invalidArgument("value must be 1 to \(maxValueBytes) bytes")
+    }
+    guard isPrintableAscii(value) else {
+      throw SecureStorageError.invalidArgument(
+        "value must contain only printable ASCII characters (0x20-0x7E)")
+    }
+    return SecureStorageEntry(value: value, allowedHosts: try checkedHosts(allowedHosts))
+  }
+
+  private static func checkedHosts(_ rawHosts: [String]) throws -> [String] {
+    guard (1...maxAllowedHosts).contains(rawHosts.count) else {
+      throw SecureStorageError.invalidArgument(
+        "allowedHosts must contain 1 to \(maxAllowedHosts) exact hostnames")
+    }
+    var hosts: [String] = []
+    for raw in rawHosts {
+      guard let host = normalizeHost(raw) else {
+        throw SecureStorageError.invalidArgument(
+          "allowedHosts entry must be an exact hostname without wildcards, schemes, paths, or ports"
+        )
+      }
+      if !hosts.contains(host) { hosts.append(host) }
+    }
+    return hosts
+  }
+
   internal static func namespace(sessionOrigin: String?) -> String {
     let bid = Bundle.main.bundleIdentifier ?? "com.google.aetherux"
     let originTag: String
@@ -307,7 +384,9 @@ public final class SecureStorageRegistry: @unchecked Sendable {
     return out
   }
 
-  internal static func normalizeHost(_ raw: String) -> String? {
+  /// The form `Aether.secureStorage` compares hosts in: lowercase, with `[::1]` as `::1`. Nil for
+  /// anything but an exact ASCII hostname (a wildcard, scheme, port, path, or non-ASCII character).
+  public static func normalizeHost(_ raw: String) -> String? {
     let bytes = Array(raw.utf8)
     guard !bytes.isEmpty, bytes.count <= maxHostBytes else { return nil }
     for b in bytes {

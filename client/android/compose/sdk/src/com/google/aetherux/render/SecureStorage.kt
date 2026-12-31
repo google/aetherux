@@ -213,7 +213,10 @@ object SecureStorageRegistry {
       "expect",
     )
 
+  internal const val INVALID_KEY = "key must match ^[A-Za-z0-9._-]{1,64}\$"
+
   private val lock = Any()
+  private val operationLock = Any()
   private var customBackend: SecureStorageBackend? = null
   private var defaultBackend: AndroidKeystoreSecureStorageBackend? = null
 
@@ -235,6 +238,93 @@ object SecureStorageRegistry {
           )
       return AndroidKeystoreSecureStorageBackend(ctx).also { defaultBackend = it }
     }
+  }
+
+  /**
+   * Runs one operation on the active backend. Operations never interleave, so a read followed by a
+   * write in [block] is atomic with respect to `Aether.secureStorage`.
+   */
+  internal fun <T> serialized(context: Context?, block: (SecureStorageBackend) -> T): T {
+    val active = resolve(context)
+    return synchronized(operationLock) { block(active) }
+  }
+
+  /**
+   * Stores [value] as the app's `Aether.secureStorage` secret [key] unless one exists, for a host
+   * moving a secret out of storage of its own. Returns true when it was stored and false when the
+   * key was already set (its value and hosts are kept), so in both cases the caller can delete the
+   * old copy.
+   *
+   * Writes to the namespace of the host's own routes, never a `dev_host` session's. Blocks on the
+   * Keystore and disk: call it off the main thread.
+   *
+   * @throws IllegalArgumentException if an argument breaks the rules of `Aether.secureStorage.set`.
+   */
+  fun migrateIfAbsent(
+    context: Context,
+    key: String,
+    value: String,
+    allowedHosts: List<String>,
+  ): Boolean {
+    val entry = checkedEntry(key, value, allowedHosts)
+    val ns = namespace(context, null)
+    return serialized(context) { storage ->
+      if (storage.has(ns, key)) {
+        false
+      } else {
+        storage.set(ns, key, entry)
+        true
+      }
+    }
+  }
+
+  /**
+   * Replaces the hosts the app's secret [key] may be sent to and keeps its value, for a host whose
+   * user changed an API endpoint. Returns false when there is no such secret.
+   *
+   * Host code only, on purpose: a script that could do this could send a stored secret to a server
+   * of its choosing. Confirm [allowedHosts] with the user or take them from trusted configuration,
+   * never from script. Blocks on the Keystore and disk: call it off the main thread.
+   *
+   * @throws IllegalArgumentException if an argument breaks the rules of `Aether.secureStorage.set`.
+   */
+  fun rebindAllowedHosts(context: Context, key: String, allowedHosts: List<String>): Boolean {
+    require(isValidKey(key)) { INVALID_KEY }
+    val hosts = checkedHosts(allowedHosts)
+    val ns = namespace(context, null)
+    return serialized(context) { storage ->
+      val entry = storage.get(ns, key)
+      if (entry != null) storage.set(ns, key, entry.copy(allowedHosts = hosts))
+      entry != null
+    }
+  }
+
+  /** The entry for `set(key, value, { allowedHosts })`; throws [IllegalArgumentException]. */
+  internal fun checkedEntry(
+    key: String,
+    value: String,
+    allowedHosts: List<String>,
+  ): SecureStorageEntry {
+    require(isValidKey(key)) { INVALID_KEY }
+    val valueBytes = value.toByteArray(Charsets.UTF_8).size
+    require(valueBytes in 1..MAX_VALUE_BYTES) { "value must be 1 to $MAX_VALUE_BYTES bytes" }
+    require(isPrintableAscii(value)) {
+      "value must contain only printable ASCII characters (0x20-0x7E)"
+    }
+    return SecureStorageEntry(value = value, allowedHosts = checkedHosts(allowedHosts))
+  }
+
+  private fun checkedHosts(rawHosts: List<String>): List<String> {
+    require(rawHosts.size in 1..MAX_ALLOWED_HOSTS) {
+      "allowedHosts must contain 1 to $MAX_ALLOWED_HOSTS exact hostnames"
+    }
+    return rawHosts
+      .map { raw ->
+        requireNotNull(normalizeHost(raw)) {
+          "allowedHosts entry must be an exact hostname without wildcards, schemes, paths, or ports"
+        }
+      }
+      .distinct()
   }
 
   internal fun namespace(context: Context?, sessionOrigin: String?): String {
@@ -268,7 +358,11 @@ object SecureStorageRegistry {
     return out
   }
 
-  internal fun normalizeHost(raw: String): String? {
+  /**
+   * The form `Aether.secureStorage` compares hosts in: lowercase, with `[::1]` as `::1`. Null for
+   * anything but an exact ASCII hostname (a wildcard, scheme, port, path, or non-ASCII character).
+   */
+  fun normalizeHost(raw: String): String? {
     if (raw.isEmpty() || raw.length > MAX_HOST_BYTES) return null
     for (ch in raw) {
       if (

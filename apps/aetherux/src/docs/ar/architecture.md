@@ -246,6 +246,14 @@ await Aether.secureStorage?.remove('openai');
     أسرار مدعوماً بالعتاد دون خادم خلفي أو عبارة مرور، لذا يعتمد الويب على عزل
     الأصل نفسه وCSP و`allowedHosts` الصارمة و`redirect: 'error'` وعدم وجود
     `get()`.
+*   **أدوات المضيف**: يمكن لشيفرة المضيف الأصلية نقل سر كانت تحفظه في مكان آخر
+    إلى هذا المخزن عبر `migrateIfAbsent`، وتغيير الوجهات المسموح إرسال سر محفوظ
+    إليها عبر `rebindAllowedHosts`، والتحقق من اسم مضيف عبر `normalizeHost`.
+    توجد في `SecureStorageRegistry` (Android) و`SecureStorageRegistry.shared`
+    (iOS؛ و`normalizeHost` ثابتة) و`SecureStorageHost` (Flutter)، وتطبق قواعد
+    `set` ولا تتداخل معه أبداً. لا يوجد مكافئ للسكربتات، لأن السكربت القادر على
+    تغيير مضيفي السر يستطيع إرساله إلى خادم من اختياره. لتغيير المضيفين من
+    سكربت، استدعِ `set` مع القيمة من جديد.
 
 ### مقابض البيانات الثنائية المبهمة على نطاق الجلسة (`Aether.blobs`)
 

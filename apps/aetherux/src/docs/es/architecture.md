@@ -265,6 +265,16 @@ await Aether.secureStorage?.remove('openai');
     ofrecen un almacén secreto respaldado por hardware sin un backend o frase de
     paso, por lo que Web confía en el aislamiento del mismo origen, CSP,
     `allowedHosts` estricto, `redirect: 'error'` y la ausencia de `get()`.
+*   **Utilidades del host**: el código nativo del host puede mover a este almacén
+    un secreto que guardaba en otro lugar con `migrateIfAbsent`, cambiar adónde
+    puede enviarse un secreto guardado con `rebindAllowedHosts` y comprobar un
+    nombre de host con `normalizeHost`. Están en `SecureStorageRegistry`
+    (Android), `SecureStorageRegistry.shared` (iOS; `normalizeHost` es estático)
+    y `SecureStorageHost` (Flutter), aplican las reglas de `set` y nunca se
+    intercalan con él. Los scripts no tienen un equivalente, porque un script
+    capaz de cambiar los hosts de un secreto podría enviarlo a un servidor de su
+    elección. Para cambiar los hosts desde un script, llama de nuevo a `set` con
+    el valor.
 
 ### Identificadores opacos de blobs por sesión (`Aether.blobs`)
 

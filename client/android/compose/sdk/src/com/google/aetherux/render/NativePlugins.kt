@@ -1620,71 +1620,21 @@ private fun dispatchNativePluginCallWithDepth(
           return
         }
         val key = req.key
-        val value = req.value
-        val rawHosts = req.allowedHostsList
-        if (!SecureStorageRegistry.isValidKey(key)) {
-          resolvePluginOnJsThread(
-            engine,
-            pluginError(callbackId, "Aether.secureStorage.set: key must match ^[A-Za-z0-9._-]{1,64}\$"),
-            scope,
-          )
-          return
-        }
-        val valueBytes = value.toByteArray(Charsets.UTF_8).size
-        if (valueBytes == 0 || valueBytes > SecureStorageRegistry.MAX_VALUE_BYTES) {
-          resolvePluginOnJsThread(
-            engine,
-            pluginError(
-              callbackId,
-              "Aether.secureStorage.set: value must be 1 to ${SecureStorageRegistry.MAX_VALUE_BYTES} bytes",
-            ),
-            scope,
-          )
-          return
-        }
-        if (!SecureStorageRegistry.isPrintableAscii(value)) {
-          resolvePluginOnJsThread(
-            engine,
-            pluginError(
-              callbackId,
-              "Aether.secureStorage.set: value must contain only printable ASCII characters (0x20-0x7E)",
-            ),
-            scope,
-          )
-          return
-        }
-        if (rawHosts.isEmpty() || rawHosts.size > SecureStorageRegistry.MAX_ALLOWED_HOSTS) {
-          resolvePluginOnJsThread(
-            engine,
-            pluginError(
-              callbackId,
-              "Aether.secureStorage.set: allowedHosts must contain 1 to ${SecureStorageRegistry.MAX_ALLOWED_HOSTS} exact hostnames",
-            ),
-            scope,
-          )
-          return
-        }
-        val hosts = LinkedHashSet<String>(rawHosts.size)
-        for (h in rawHosts) {
-          val norm = SecureStorageRegistry.normalizeHost(h)
-          if (norm == null) {
+        val entry =
+          try {
+            SecureStorageRegistry.checkedEntry(key, req.value, req.allowedHostsList)
+          } catch (e: IllegalArgumentException) {
             resolvePluginOnJsThread(
               engine,
-              pluginError(
-                callbackId,
-                "Aether.secureStorage.set: allowedHosts entry must be an exact hostname without wildcards, schemes, paths, or ports",
-              ),
+              pluginError(callbackId, "Aether.secureStorage.set: ${e.message}"),
               scope,
             )
             return
           }
-          hosts.add(norm)
-        }
         val ns = SecureStorageRegistry.namespace(context, viewportState?.sessionOrigin)
-        val entry = SecureStorageEntry(value = value, allowedHosts = hosts.toList())
         scope.launch(Dispatchers.IO) {
           try {
-            SecureStorageRegistry.resolve(context).set(ns, key, entry)
+            SecureStorageRegistry.serialized(context) { it.set(ns, key, entry) }
             resolvePluginOnJsThread(engine, ClientPluginResult.http(callbackId, 200, ""), scope)
           } catch (_: Exception) {
             resolvePluginOnJsThread(
@@ -1758,7 +1708,7 @@ private fun dispatchNativePluginCallWithDepth(
         val ns = SecureStorageRegistry.namespace(context, viewportState?.sessionOrigin)
         scope.launch(Dispatchers.IO) {
           try {
-            SecureStorageRegistry.resolve(context).remove(ns, key)
+            SecureStorageRegistry.serialized(context) { it.remove(ns, key) }
             resolvePluginOnJsThread(engine, ClientPluginResult.http(callbackId, 200, ""), scope)
           } catch (_: Exception) {
             resolvePluginOnJsThread(

@@ -262,6 +262,16 @@ await Aether.secureStorage?.remove('openai');
     のハードウェア保護シークレットストアがないため、Web は同一オリジンポリシー、
     CSP、厳密な `allowedHosts`、`redirect: 'error'`、および `get()` の非提供に
     依存します。
+*   **ホスト側ヘルパー**: ネイティブのホストコードは、別の場所に保存していた
+    シークレットを `migrateIfAbsent` でこのストアへ移し、保存済みシークレットの
+    送信先を `rebindAllowedHosts` で変更し、ホスト名を `normalizeHost` で検証
+    できます。Android は `SecureStorageRegistry`、iOS は
+    `SecureStorageRegistry.shared`（`normalizeHost` は static）、Flutter は
+    `SecureStorageHost` にあり、`set` と同じ規則を適用し、`set` と処理が
+    交錯することはありません。スクリプト用の同等機能はありません。シークレット
+    のホストを変更できるスクリプトは、それを任意のサーバーへ送信できてしまう
+    ためです。スクリプトからホストを変更するには、値を指定して `set` を
+    呼び直してください。
 
 ### セッション単位の不透明な Blob ハンドル（`Aether.blobs`）
 
