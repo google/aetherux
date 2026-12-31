@@ -2019,5 +2019,168 @@ class FirstPartyPackagesTest(unittest.TestCase):
     self.assertFalse(stamp["host_functions"]["threeLive.readCamera"]["allowUntrusted"])
 
 
+class WebPathConfinementTest(_TempDirTest):
+
+  @staticmethod
+  def _web_manifest(**overrides):
+    m = _manifest(**overrides)
+    m.pop("android", None)
+    m.pop("ios", None)
+    return m
+
+  def test_manifest_rejects_traversal_abs_and_backslashes_in_web_entry_and_assets(self):
+    base = self._web_manifest(name="@aether/demo", web={"entry": "web/web.html"})
+    for bad in ("../evil.js", "a/../../evil.js", "/etc/passwd", "\\evil.js", "web\\a.js"):
+      self.assertIn(
+          "web.entry",
+          "\n".join(nvp.validate_manifest(dict(base, web={"entry": bad}))),
+          bad,
+      )
+      self.assertIn(
+          "web.assets",
+          "\n".join(
+              nvp.validate_manifest(
+                  dict(base, web={"entry": "web/web.html", "assets": [bad]})
+              )
+          ),
+          bad,
+      )
+    for bad_assets in ("web/*", ["web/*", ""], [123]):
+      self.assertIn(
+          "web.assets",
+          "\n".join(
+              nvp.validate_manifest(
+                  dict(
+                      base,
+                      web={"entry": "web/web.html", "assets": bad_assets},
+                  )
+              )
+          ),
+      )
+
+  def test_first_party_key_rejects_traversal_before_disk_lookup(self):
+    with self.assertRaisesRegex(nvp.PackageError, "invalid package name"):
+      nvp.resolve_app_packages(
+          self.app,
+          {"native_views": {"@aether/../../outside": "^1"}},
+          self.first_party,
+      )
+
+  def test_non_first_party_rejects_symlink_escape_in_web_entry_and_assets(self):
+    secret = os.path.join(self.tmp, "secret.txt")
+    _write(secret, "top-secret")
+
+    # Escaping web.entry symlink via path source.
+    entry_pkg = os.path.join(self.app, "packages", "entry_escape")
+    _write(
+        os.path.join(entry_pkg, "aether_native_view.json"),
+        json.dumps(
+            self._web_manifest(name="local/EntryEscape", web={"entry": "web/web.js"})
+        ),
+    )
+    os.makedirs(os.path.join(entry_pkg, "web"), exist_ok=True)
+    os.symlink(secret, os.path.join(entry_pkg, "web", "web.js"))
+    with self.assertRaisesRegex(nvp.PackageError, "web entry escapes package root"):
+      nvp.load_package(entry_pkg, {"path": "./packages/entry_escape"})
+
+    # Escaping web.assets file symlink and symlinked directory via git/npm source.
+    asset_pkg = os.path.join(self.app, "packages", "asset_escape")
+    _write(
+        os.path.join(asset_pkg, "aether_native_view.json"),
+        json.dumps(
+            self._web_manifest(
+                name="@acme/asset-escape",
+                web={"entry": "web/web.js", "assets": ["assets/**"]},
+            )
+        ),
+    )
+    _write(os.path.join(asset_pkg, "web", "web.js"), "export default {};")
+    os.makedirs(os.path.join(asset_pkg, "assets"), exist_ok=True)
+    os.symlink(secret, os.path.join(asset_pkg, "assets", "leak.txt"))
+    with self.assertRaisesRegex(nvp.PackageError, "web asset escapes package root"):
+      nvp.load_package(asset_pkg, {"npm": "1.0.0"})
+
+    outside_dir = os.path.join(self.tmp, "outside_dir")
+    _write(os.path.join(outside_dir, "nested.txt"), "leaked")
+    os.remove(os.path.join(asset_pkg, "assets", "leak.txt"))
+    os.symlink(outside_dir, os.path.join(asset_pkg, "assets", "sub"))
+    with self.assertRaisesRegex(nvp.PackageError, "web asset escapes package root"):
+      nvp.load_package(asset_pkg, {"git": "https://example.invalid/repo.git"})
+
+  def test_first_party_cas_symlinks_and_runfiles_symlinks_still_stage(self):
+    # First-party packages built with per-file symlinks to CAS dirs load and stage.
+    cas = os.path.join(self.tmp, "cas")
+    pkg_dir = os.path.join(self.first_party, "cas-demo")
+    os.makedirs(os.path.join(pkg_dir, "web", "extra"), exist_ok=True)
+    real_manifest = os.path.join(cas, "blob_m")
+    real_entry = os.path.join(cas, "blob_e")
+    real_hf = os.path.join(cas, "blob_h")
+    real_asset = os.path.join(cas, "blob_a")
+    _write(
+        real_manifest,
+        json.dumps(
+            self._web_manifest(
+                name="@aether/cas-demo",
+                component="CasDemo",
+                web={
+                    "entry": "web/web.js",
+                    "host_functions": "web/hf.js",
+                    "assets": ["web/extra/*"],
+                },
+            )
+        ),
+    )
+    _write(real_entry, "export default 1;")
+    _write(real_hf, "export const hf = 1;")
+    _write(real_asset, "asset-bytes")
+    os.symlink(real_manifest, os.path.join(pkg_dir, "aether_native_view.json"))
+    os.symlink(real_entry, os.path.join(pkg_dir, "web", "web.js"))
+    os.symlink(real_hf, os.path.join(pkg_dir, "web", "hf.js"))
+    os.symlink(real_asset, os.path.join(pkg_dir, "web", "extra", "data.bin"))
+
+    pkgs = nvp.resolve_app_packages(
+        self.app, {"native_views": {"@aether/cas-demo": "^1"}}, self.first_party
+    )
+    self.assertEqual([p.name for p in pkgs], ["@aether/cas-demo"])
+    dist_nv = os.path.join(self.tmp, "dist", "native_views")
+    nvp.stage_web(pkgs, dist_nv, [], client_version="v1")
+    self.assertTrue(os.path.isfile(os.path.join(dist_nv, "CasDemo", "web.js")))
+    self.assertTrue(os.path.isfile(os.path.join(dist_nv, "CasDemo", "web", "hf.js")))
+    self.assertTrue(
+        os.path.isfile(os.path.join(dist_nv, "CasDemo", "web", "extra", "data.bin"))
+    )
+
+    # Path package with Bazel runfiles-style symlinks pointing to same real pkg dir.
+    real_pkg = os.path.join(self.tmp, "real_runfiles_pkg")
+    runfiles_pkg = os.path.join(self.tmp, "runfiles_view")
+    os.makedirs(os.path.join(runfiles_pkg, "web"), exist_ok=True)
+    _write(
+        os.path.join(real_pkg, "aether_native_view.json"),
+        json.dumps(
+            self._web_manifest(
+                name="local/RunfilesPkg",
+                component="RunfilesPkg",
+                web={"entry": "web/web.js", "assets": ["web/style.css"]},
+            )
+        ),
+    )
+    _write(os.path.join(real_pkg, "web", "web.js"), "export default 2;")
+    _write(os.path.join(real_pkg, "web", "style.css"), "body{}")
+    os.symlink(
+        os.path.join(real_pkg, "aether_native_view.json"),
+        os.path.join(runfiles_pkg, "aether_native_view.json"),
+    )
+    os.symlink(
+        os.path.join(real_pkg, "web", "web.js"),
+        os.path.join(runfiles_pkg, "web", "web.js"),
+    )
+    os.symlink(
+        os.path.join(real_pkg, "web", "style.css"),
+        os.path.join(runfiles_pkg, "web", "style.css"),
+    )
+    loaded = nvp.load_package(runfiles_pkg, {"path": "./runfiles_view"})
+    self.assertEqual(loaded.name, "local/RunfilesPkg")
+
+
 if __name__ == "__main__":
   unittest.main()

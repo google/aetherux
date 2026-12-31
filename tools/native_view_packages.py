@@ -674,21 +674,28 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
       if key not in _PLATFORM_KEYS[platform]:
         errors.append(f"{where}: unknown field '{platform}.{key}'")
     if platform == "web":
-      if not isinstance(block.get("entry"), str) or not block.get("entry"):
+      entry = block.get("entry")
+      if not isinstance(entry, str) or not entry:
         errors.append(f"{where}: 'web.entry' is required")
+      elif not _is_valid_relative_subpath(entry):
+        errors.append(
+            f"{where}: 'web.entry' must be a relative path inside the package"
+        )
       if "host_functions" in block:
         whf = block["host_functions"]
-        if (
-            not isinstance(whf, str)
-            or not whf
-            or os.path.isabs(whf)
-            or whf.startswith(("/", "\\"))
-            or "\\" in whf
-            or ".." in whf.split("/")
-        ):
+        if not _is_valid_relative_subpath(whf):
           errors.append(
               f"{where}: 'web.host_functions' must be a relative path inside"
               " the package"
+          )
+      if "assets" in block:
+        assets = block["assets"]
+        if not isinstance(assets, list) or not all(
+            _is_valid_relative_subpath(a) for a in assets
+        ):
+          errors.append(
+              f"{where}: 'web.assets' must be a list of relative paths or"
+              " globs inside the package"
           )
       vendor = block.get("vendor", {})
       if not isinstance(vendor, dict) or not all(
@@ -1520,33 +1527,25 @@ def load_package(root: str, source: dict[str, Any]) -> Package:
   if web_hf:
     if not os.path.isfile(web_hf):
       raise PackageError(f"{pkg.name}: web host_functions not found: {web_hf}")
+  assets = pkg.web_assets()
   # First-party packages ship with this tool, and a build may link each of their
   # files to an unrelated directory (a content-addressed store), so where the
   # links lead says nothing about them. The manifest already rejects `..`.
-  if web_hf and "first_party" not in source:
-    real_root = os.path.realpath(root)
-    real_whf = os.path.realpath(web_hf)
-    allowed_roots = [real_root]
-    manifest_file = os.path.join(root, MANIFEST_NAME)
-    if os.path.islink(manifest_file):
-      # Bazel runfiles/sandbox trees create real directories with per-file
-      # symlinks pointing into the real package directory.
-      allowed_roots.append(os.path.dirname(os.path.realpath(manifest_file)))
-    confined = False
-    for cand_root in allowed_roots:
-      try:
-        if (
-            os.path.commonpath([cand_root, real_whf]) == cand_root
-            and real_whf != cand_root
-        ):
-          confined = True
-          break
-      except ValueError:
-        continue
-    if not confined:
-      raise PackageError(
-          f"{pkg.name}: web host_functions escapes package root: {web_hf}"
-      )
+  if "first_party" not in source:
+    allowed_roots: list[str] | None = None
+
+    def ensure_confined(path: str, label: str) -> None:
+      nonlocal allowed_roots
+      if allowed_roots is None:
+        allowed_roots = _allowed_package_real_roots(root)
+      _check_real_confinement(pkg.name, allowed_roots, path, label)
+
+    if entry:
+      ensure_confined(entry, "web entry")
+    if web_hf:
+      ensure_confined(web_hf, "web host_functions")
+    for asset in assets:
+      ensure_confined(asset, "web asset")
   if entry and entry.endswith((".html", ".htm")):
     with open(entry, encoding="utf-8", errors="replace") as f:
       if "${children" in f.read():
@@ -1885,6 +1884,48 @@ def filter_client_runtime_packages(
   return kept
 
 
+def _is_valid_relative_subpath(value: Any) -> bool:
+  """Returns whether `value` is a non-empty, slash-separated subpath inside a package."""
+  return (
+      isinstance(value, str)
+      and bool(value)
+      and not os.path.isabs(value)
+      and not value.startswith(("/", "\\"))
+      and "\\" not in value
+      and ".." not in value.split("/")
+  )
+
+
+def _allowed_package_real_roots(root: str) -> list[str]:
+  real_root = os.path.realpath(root)
+  allowed_roots = [real_root]
+  manifest_file = os.path.join(root, MANIFEST_NAME)
+  if os.path.islink(manifest_file):
+    # Bazel runfiles/sandbox trees create real directories with per-file
+    # symlinks pointing into the real package directory.
+    allowed_roots.append(os.path.dirname(os.path.realpath(manifest_file)))
+  return allowed_roots
+
+
+def _check_real_confinement(
+    pkg_name: str,
+    allowed_roots: list[str],
+    path: str,
+    label: str,
+) -> None:
+  real_path = os.path.realpath(path)
+  for cand_root in allowed_roots:
+    try:
+      if (
+          os.path.commonpath([cand_root, real_path]) == cand_root
+          and real_path != cand_root
+      ):
+        return
+    except ValueError:
+      continue
+  raise PackageError(f"{pkg_name}: {label} escapes package root: {path}")
+
+
 def _check_entry_keys(
     key: str, value: dict[str, Any], allowed: set[str]
 ) -> None:
@@ -1967,6 +2008,8 @@ def _resolve_entry(
         f"native_views['{key}']: only {FIRST_PARTY_SCOPE}* packages resolve"
         " from a bare version range; give a path, git or npm source"
     )
+  if not _NAME_RE.match(key):
+    raise PackageError(f"native_views['{key}']: invalid package name")
   folder = os.path.join(first_party_root, key[len(FIRST_PARTY_SCOPE) :])
   if not os.path.isfile(os.path.join(folder, MANIFEST_NAME)):
     raise PackageError(f"unknown first-party native view package '{key}'")
@@ -2147,11 +2190,22 @@ def _check_unique(packages: list[Package]) -> None:
 
 
 def _expand_globs(root: str, patterns: list[str]) -> list[str]:
+  abs_root = os.path.abspath(root)
   out: set[str] = set()
   for pattern in patterns:
-    for match in glob.glob(os.path.join(root, pattern), recursive=True):
-      if os.path.isfile(match):
-        out.add(os.path.abspath(match))
+    if not _is_valid_relative_subpath(pattern):
+      continue
+    for match in glob.glob(os.path.join(abs_root, pattern), recursive=True):
+      abs_match = os.path.abspath(match)
+      try:
+        confined = (
+            os.path.commonpath([abs_root, abs_match]) == abs_root
+            and abs_match != abs_root
+        )
+      except ValueError:
+        confined = False
+      if confined and os.path.isfile(abs_match):
+        out.add(abs_match)
   return sorted(out)
 
 

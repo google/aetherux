@@ -32,6 +32,9 @@ tagging.
 
 ### Fixed
 
+*   Third-party native view packages reject `web.entry` and `web.assets` paths
+    or symlinks that escape the package directory.
+
 *   Apps that use a first-party native view with `web.host_functions` (such as
     `@aether/three-live`) build again where the build system links each package
     file to its own directory.
