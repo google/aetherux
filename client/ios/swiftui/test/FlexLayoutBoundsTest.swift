@@ -922,7 +922,6 @@ final class FlexLayoutBoundsTest: XCTestCase {
     XCTAssertEqual(observableStore.getState(key: mediaKey), "true")
     XCTAssertEqual(stateStore.getState(key: "scope_mounted"), "yes")
     XCTAssertEqual(viewport.findNodeById("scope_label")?.textValueStr(vp: vpAfter), "yes")
-    LayoutBoundsRegistry.clear()
     let phoneBounds = CGRect(x: 0, y: 0, width: 375, height: 812)
     window.frame = phoneBounds
     hosting.rootView = AnyView(
@@ -936,7 +935,12 @@ final class FlexLayoutBoundsTest: XCTestCase {
     hosting.view.setNeedsLayout()
     hosting.view.layoutIfNeeded()
     GoldenRoutes.settle(0.05)
+    // Clear pre-resize bounds (Bounds outlive the views that recorded them) after `onGeometryChange`
+    // has flipped the `@media` state, then re-measure the settled phone layout.
+    LayoutBoundsRegistry.clear()
+    hosting.view.setNeedsLayout()
     hosting.view.layoutIfNeeded()
+    CATransaction.flush()
 
     let phoneSnapshot = LayoutBoundsRegistry.snapshot()
     XCTAssertEqual(stateStore.getState(key: mediaKey), "false")
