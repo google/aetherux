@@ -157,6 +157,33 @@ pub(super) fn resolve_collection_root_oxc_expr<'e>(expr: &'e Expression<'e>) -> 
     }
 }
 
+fn is_empty_collection_fallback(expr: &Expression<'_>) -> bool {
+    match expr.without_parentheses() {
+        Expression::NullLiteral(_) => true,
+        Expression::Identifier(id) if id.name == "undefined" => true,
+        Expression::ArrayExpression(arr) => arr.elements.is_empty(),
+        Expression::BooleanLiteral(b) => !b.value,
+        _ => false,
+    }
+}
+
+fn is_query_filter_max_results_slice(call: &CallExpression<'_>) -> bool {
+    if call.arguments.len() != 2 {
+        return false;
+    }
+    let Some(arg0) = call.arguments.get(0).and_then(|a| a.as_expression()) else {
+        return false;
+    };
+    let Some(arg1) = call.arguments.get(1).and_then(|a| a.as_expression()) else {
+        return false;
+    };
+    matches!(
+        (arg0.without_parentheses(), arg1.without_parentheses()),
+        (Expression::NumericLiteral(n0), Expression::NumericLiteral(n1))
+            if (n0.value as i64) == 0 && (n1.value as i64) > 0
+    )
+}
+
 impl<'a> Lowerer<'a> {
     /// The store path a repeater's collection expression reads -- `items`,
     /// `data.rows` -- through the props and constants that name it.
@@ -167,39 +194,71 @@ impl<'a> Lowerer<'a> {
     /// [`Self::resolve_collection_root_expr`] for an expression written at
     /// `view`: a name followed out of a prop is read on at the call site.
     fn resolve_collection_root_expr_in(&self, expr: &'a Expression<'a>, view: View) -> String {
+        self.resolve_collection_root_with_view(expr, view).0
+    }
+
+    fn is_known_runtime_collection_root(&self, name: &str) -> bool {
+        !name.is_empty()
+            && (self.state.initial.contains_key(name)
+                || self.state.mount_defaults.contains_key(name)
+                || self.state.repeater_scoped.contains_key(name)
+                || self.state.derived_bindings.iter().any(|d| d.key == name)
+                || self.walk.repeater_items.iter().any(|r| r.item_var == name)
+                || self.screen.resources().iter().any(|r| r.id().to_str() == Ok(name)))
+    }
+
+    /// Resolves a repeater collection expression to `(store_path, defining_view)`.
+    /// Returns `("", None)` when the expression computes a derived collection
+    /// (e.g. `.find(...)`, `undefined`, or a computed `BodyConst`) that must be
+    /// materialized instead of bound as a literal path.
+    fn resolve_collection_root_with_view(
+        &self,
+        expr: &'a Expression<'a>,
+        view: View,
+    ) -> (String, Option<View>) {
         let unwrapped = expr.without_parentheses();
         if let Some(inner) = single_spread_copy(unwrapped) {
-            return self.resolve_collection_root_expr_in(inner, view);
+            return self.resolve_collection_root_with_view(inner, view);
         }
         match unwrapped {
             Expression::Identifier(ident) => {
-                if let Some(Bound { value: BoundValue::Expression(bound_expr), view }) =
+                if ident.name == "undefined" {
+                    return (String::new(), None);
+                }
+                if let Some(Bound { value: BoundValue::Expression(bound_expr), view: bound_view }) =
                     self.bound_in(ident.name.as_str(), view)
                 {
-                    let resolved = self.resolve_collection_root_expr_in(bound_expr, view);
-                    if !resolved.is_empty() {
-                        return resolved;
+                    if !(std::ptr::eq(bound_expr, expr) && bound_view == view) {
+                        let resolved =
+                            self.resolve_collection_root_with_view(bound_expr, bound_view);
+                        if !resolved.0.is_empty() {
+                            return resolved;
+                        }
+                        if !self.is_known_runtime_collection_root(ident.name.as_str()) {
+                            return (String::new(), None);
+                        }
                     }
                 }
                 if let Some((_, Binding::StateValue { key })) =
                     self.binding_named_within(ident.name.as_str(), view.body)
                 {
-                    return key.clone();
+                    return (key.clone(), Some(view));
                 }
-                ident.name.to_string()
+                (ident.name.to_string(), Some(view))
             }
             Expression::StaticMemberExpression(mem) => {
                 let prop = mem.property.name.as_str();
                 match mem.object.without_parentheses() {
                     Expression::Identifier(id) if id.name == "props" || id.name == "state" => {
-                        prop.to_string()
+                        (prop.to_string(), Some(view))
                     }
                     obj_expr => {
-                        let parent = self.resolve_collection_root_expr_in(obj_expr, view);
+                        let (parent, parent_view) =
+                            self.resolve_collection_root_with_view(obj_expr, view);
                         if parent.is_empty() {
-                            prop.to_string()
+                            (String::new(), None)
                         } else {
-                            format!("{}.{}", parent, prop)
+                            (format!("{}.{}", parent, prop), parent_view)
                         }
                     }
                 }
@@ -208,25 +267,32 @@ impl<'a> Lowerer<'a> {
                 if let Some(mem) = call.callee.as_member_expression() {
                     let method = mem.static_property_name().unwrap_or("");
                     if matches!(method, "filter" | "slice" | "sort" | "concat" | "reverse") {
-                        return self.resolve_collection_root_expr_in(mem.object(), view);
+                        return self.resolve_collection_root_with_view(mem.object(), view);
                     }
                 }
-                String::new()
+                (String::new(), None)
             }
             Expression::LogicalExpression(logical) => {
-                let left = self.resolve_collection_root_expr_in(&logical.left, view);
-                if !left.is_empty() {
+                if logical.operator == LogicalOperator::And {
+                    return (String::new(), None);
+                }
+                let left = self.resolve_collection_root_with_view(&logical.left, view);
+                if !left.0.is_empty() {
                     left
+                } else if is_empty_collection_fallback(&logical.left) {
+                    self.resolve_collection_root_with_view(&logical.right, view)
                 } else {
-                    self.resolve_collection_root_expr_in(&logical.right, view)
+                    (String::new(), None)
                 }
             }
             Expression::ConditionalExpression(cond) => {
-                let cons = self.resolve_collection_root_expr_in(&cond.consequent, view);
-                if !cons.is_empty() {
+                let cons = self.resolve_collection_root_with_view(&cond.consequent, view);
+                if !cons.0.is_empty() {
                     cons
+                } else if is_empty_collection_fallback(&cond.consequent) {
+                    self.resolve_collection_root_with_view(&cond.alternate, view)
                 } else {
-                    self.resolve_collection_root_expr_in(&cond.alternate, view)
+                    (String::new(), None)
                 }
             }
             Expression::ChainExpression(chain) => match &chain.expression {
@@ -234,56 +300,98 @@ impl<'a> Lowerer<'a> {
                     if let Some(mem) = call.callee.as_member_expression() {
                         let method = mem.static_property_name().unwrap_or("");
                         if matches!(method, "filter" | "slice" | "sort" | "concat" | "reverse") {
-                            return self.resolve_collection_root_expr_in(mem.object(), view);
+                            return self.resolve_collection_root_with_view(mem.object(), view);
                         }
                     }
-                    String::new()
+                    (String::new(), None)
                 }
                 ChainElement::StaticMemberExpression(mem) => {
                     let prop = mem.property.name.as_str();
                     match mem.object.without_parentheses() {
                         Expression::Identifier(id) if id.name == "props" || id.name == "state" => {
-                            prop.to_string()
+                            (prop.to_string(), Some(view))
                         }
                         obj_expr => {
-                            let parent = self.resolve_collection_root_expr_in(obj_expr, view);
+                            let (parent, parent_view) =
+                                self.resolve_collection_root_with_view(obj_expr, view);
                             if parent.is_empty() {
-                                prop.to_string()
+                                (String::new(), None)
                             } else {
-                                format!("{}.{}", parent, prop)
+                                (format!("{}.{}", parent, prop), parent_view)
                             }
                         }
                     }
                 }
-                _ => String::new(),
+                _ => (String::new(), None),
             },
-            _ => String::new(),
+            _ => (String::new(), None),
         }
     }
 
     /// Whether the method chain of `expr` (through `.filter` / `.slice` / `.map`, parentheses,
-    /// `[...xs]` copies and the local names it is built from) reorders or extends its collection:
-    /// `.sort`, `.toSorted`, `.reverse`, `.toReversed`, `.concat`.
-    fn chain_reorders_collection(
+    /// `[...xs]` copies and the local names it is built from) reorders, extends, or slices its
+    /// collection in a way not carried by `FilterInfo.max_results`:
+    /// `.sort`, `.toSorted`, `.reverse`, `.toReversed`, `.concat`, or any `.slice(...)` with
+    /// arguments other than `.slice(0, positive_literal)` paired with a query filter.
+    pub(super) fn chain_reorders_collection(
         &self,
         expr: &'a Expression<'a>,
         view: View,
         depth: usize,
+        allow_query_max_results_slice: bool,
     ) -> bool {
         if depth > 16 {
             return false;
         }
         let unwrapped = expr.without_parentheses();
         if let Some(inner) = single_spread_copy(unwrapped) {
-            return self.chain_reorders_collection(inner, view, depth + 1);
+            return self.chain_reorders_collection(
+                inner,
+                view,
+                depth + 1,
+                allow_query_max_results_slice,
+            );
         }
         if let Expression::Identifier(ident) = unwrapped {
             return match self.bound_in(ident.name.as_str(), view) {
-                Some(Bound { value: BoundValue::Expression(bound), view: bound_view }) => {
-                    self.chain_reorders_collection(bound, bound_view, depth + 1)
-                }
+                Some(Bound { value: BoundValue::Expression(bound), view: bound_view }) => self
+                    .chain_reorders_collection(
+                        bound,
+                        bound_view,
+                        depth + 1,
+                        allow_query_max_results_slice,
+                    ),
                 _ => false,
             };
+        }
+        match unwrapped {
+            Expression::LogicalExpression(log) => {
+                return self.chain_reorders_collection(
+                    &log.left,
+                    view,
+                    depth + 1,
+                    allow_query_max_results_slice,
+                ) || self.chain_reorders_collection(
+                    &log.right,
+                    view,
+                    depth + 1,
+                    allow_query_max_results_slice,
+                );
+            }
+            Expression::ConditionalExpression(cond) => {
+                return self.chain_reorders_collection(
+                    &cond.consequent,
+                    view,
+                    depth + 1,
+                    allow_query_max_results_slice,
+                ) || self.chain_reorders_collection(
+                    &cond.alternate,
+                    view,
+                    depth + 1,
+                    allow_query_max_results_slice,
+                );
+            }
+            _ => {}
         }
         let call_opt = match unwrapped {
             Expression::CallExpression(call) => Some(&**call),
@@ -297,9 +405,25 @@ impl<'a> Lowerer<'a> {
         let Some(mem) = call.callee.as_member_expression() else { return false };
         match mem.static_property_name().unwrap_or("") {
             "sort" | "toSorted" | "reverse" | "toReversed" | "concat" => true,
-            "filter" | "slice" | "map" => {
-                self.chain_reorders_collection(mem.object(), view, depth + 1)
+            "slice" => {
+                if !call.arguments.is_empty()
+                    && !(allow_query_max_results_slice && is_query_filter_max_results_slice(call))
+                {
+                    return true;
+                }
+                self.chain_reorders_collection(
+                    mem.object(),
+                    view,
+                    depth + 1,
+                    allow_query_max_results_slice,
+                )
             }
+            "filter" | "map" => self.chain_reorders_collection(
+                mem.object(),
+                view,
+                depth + 1,
+                allow_query_max_results_slice,
+            ),
             _ => false,
         }
     }
@@ -328,10 +452,11 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    fn collection_path_needs_cel_derivation(
+    pub(super) fn collection_path_needs_cel_derivation(
         &self,
         array_expr: &'a Expression<'a>,
         array_path: &str,
+        root_view: Option<View>,
     ) -> bool {
         if array_path.is_empty() {
             return true;
@@ -345,23 +470,51 @@ impl<'a> Lowerer<'a> {
             }
         }
         let root_seg = array_path.split('.').next().unwrap_or("");
+        let lookup_body = root_view.unwrap_or(self.scope.view).body;
         if !root_seg.is_empty()
             && !root_seg.starts_with("__ae_")
             && matches!(
-                self.binding_named_within(root_seg, self.scope.view.body),
+                self.binding_named_within(root_seg, lookup_body),
                 Some((_, Binding::BodyConst | Binding::ModuleValue { .. }))
             )
-            && !self.state.initial.contains_key(root_seg)
-            && !self.state.mount_defaults.contains_key(root_seg)
-            && !self.state.repeater_scoped.contains_key(root_seg)
+            && !self.is_known_runtime_collection_root(root_seg)
             && !self.state.entity_bindings.contains_key(array_path)
-            && !self.state.derived_bindings.iter().any(|d| d.key == root_seg)
-            && !self.walk.repeater_items.iter().any(|r| r.item_var == root_seg)
-            && !self.screen.resources().iter().any(|r| r.id().to_str() == Ok(root_seg))
         {
             return true;
         }
         false
+    }
+
+    pub(super) fn resolve_repeater_collection(
+        &mut self,
+        array_expr: &'a Expression<'a>,
+        static_root: bool,
+    ) -> (Option<String>, String) {
+        let allow_query_slice = self.is_query_filter_for_slice(array_expr);
+        let whole_key = if static_root
+            || self.chain_reorders_collection(array_expr, self.scope.view, 0, allow_query_slice)
+        {
+            self.try_materialize_repeater_cel_collection(array_expr)
+                .or_else(|| self.derive_state_expression(None, array_expr, self.scope.view, true))
+        } else {
+            None
+        };
+        let (mut array_path, root_view) = match &whole_key {
+            Some(key) => (key.clone(), None),
+            None => self.resolve_collection_root_with_view(array_expr, self.scope.view),
+        };
+        if whole_key.is_none()
+            && self.collection_path_needs_cel_derivation(array_expr, &array_path, root_view)
+        {
+            let base_coll = Self::strip_repeater_filter_chain(array_expr);
+            if let Some(derived_key) = self
+                .try_materialize_repeater_cel_collection(base_coll)
+                .or_else(|| self.derive_state_expression(None, base_coll, self.scope.view, true))
+            {
+                array_path = derived_key;
+            }
+        }
+        (whole_key, array_path)
     }
 
     /// Lowers a call in render position under `parent`: `.map` over a
@@ -402,31 +555,10 @@ impl<'a> Lowerer<'a> {
                     });
                 let static_root =
                     inline_callback && self.static_map_source_root(array_expr).is_some();
-                let whole_key = if static_root
-                    || self.chain_reorders_collection(array_expr, self.scope.view, 0)
-                {
-                    self.try_materialize_repeater_cel_collection(array_expr).or_else(|| {
-                        self.derive_state_expression(None, array_expr, self.scope.view, true)
-                    })
-                } else {
-                    None
-                };
+                let (whole_key, array_path) =
+                    self.resolve_repeater_collection(array_expr, static_root);
                 if whole_key.is_none() {
                     self.refuse_static_map_left_to_repeater(array_expr, call);
-                }
-                let mut array_path = match &whole_key {
-                    Some(key) => key.clone(),
-                    None => self.resolve_collection_root_expr(array_expr),
-                };
-                if whole_key.is_none()
-                    && self.collection_path_needs_cel_derivation(array_expr, &array_path)
-                {
-                    let base_coll = Self::strip_repeater_filter_chain(array_expr);
-                    if let Some(derived_key) =
-                        self.try_materialize_repeater_cel_collection(base_coll)
-                    {
-                        array_path = derived_key;
-                    }
                 }
 
                 let mut iter_var = "item".to_string();

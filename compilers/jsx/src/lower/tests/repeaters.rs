@@ -605,3 +605,285 @@ fn test_repeater_callback_destructuring_and_const_preamble() {
     assert!(atoms.iter().any(|a| a == "id:_item.profile.name"), "{atoms:?}");
     assert!(atoms.iter().any(|a| a == "id:_item.role"), "{atoms:?}");
 }
+
+fn strip_html_comments(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = rest.find("<!--") {
+        out.push_str(&rest[..start]);
+        if let Some(end) = rest[start + 4..].find("-->") {
+            rest = &rest[start + 4 + end + 3..];
+        } else {
+            break;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn ssr_render_for_repeater_test(
+    pb: &[u8],
+    state_json: &str,
+) -> aether_web_ssr::CanonicalLayoutArtifacts {
+    let registry =
+        aether_web_ssr::AtomicStyleRegistry::new(aether_web_ssr::CompilationMode::Production)
+            .freeze();
+    aether_web_ssr::transcode_protobuf_direct_single_pass(
+        pb,
+        "/repeater_test",
+        "/_aether/styles/aether.css",
+        "testhash",
+        state_json,
+        false,
+        &registry,
+    )
+    .expect("SSR transcode failed")
+}
+
+#[test]
+fn test_repeater_over_derived_prop_in_child_components_updates_with_state() {
+    let tsx = r#"
+        function Inner({ files }) {
+            return (
+                <VStack id="inner">
+                    {files.map((f, i) => (
+                        <Text key={i}>{`V ${f.n}`}</Text>
+                    ))}
+                </VStack>
+            );
+        }
+        function Outer({ active }) {
+            return <Inner files={active.files || []} />;
+        }
+        const THREADS = [
+            { id: 'a', files: [{ n: 'f1' }, { n: 'f2' }] },
+            { id: 'b', files: [{ n: 'g1' }] },
+        ];
+        export default function Page() {
+            const [threads] = useState(THREADS);
+            const [sel] = useState('a');
+            const active = threads.find((t) => t.id === sel) || threads[0];
+            return (
+                <VStack id="root">
+                    <Inner files={active.files} />
+                    <Outer active={active} />
+                </VStack>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).expect("compiles");
+    let screen = UIScreen::parse(&pb).expect("parse pb");
+    assert_eq!(screen.derived_bindings().len(), 2, "expected 2 derived repeater bindings");
+    for db in screen.derived_bindings().iter() {
+        let dbg = format!("{:?}", db.expr());
+        assert!(
+            dbg.contains("threads") && dbg.contains("sel"),
+            "derived binding {:?} missing reactive deps: {dbg}",
+            db.key()
+        );
+    }
+
+    let artifacts_a = ssr_render_for_repeater_test(&pb, "{}");
+    let html_a = strip_html_comments(&artifacts_a.shell_root_html);
+    assert_eq!(
+        html_a.matches("<span>V f1</span>").count(),
+        2,
+        "expected f1 in both children:\n{html_a}"
+    );
+    assert_eq!(
+        html_a.matches("<span>V f2</span>").count(),
+        2,
+        "expected f2 in both children:\n{html_a}"
+    );
+    assert!(!html_a.contains("V g1"), "{html_a}");
+
+    let artifacts_b = ssr_render_for_repeater_test(&pb, r#"{"sel":"b"}"#);
+    let html_b = strip_html_comments(&artifacts_b.shell_root_html);
+    assert_eq!(
+        html_b.matches("<span>V g1</span>").count(),
+        2,
+        "expected g1 after sel=b:\n{html_b}"
+    );
+    assert!(!html_b.contains("<span>V f1</span>"), "{html_b}");
+}
+
+#[test]
+fn test_repeater_over_undefined_ternary_derived_const_in_page_and_child() {
+    let tsx = r#"
+        function ChildFiles({ active }) {
+            return (
+                <VStack id="child">
+                    {(active.files || []).map((f, i) => (
+                        <Text key={i}>{`C ${f.n}`}</Text>
+                    ))}
+                </VStack>
+            );
+        }
+        const THREADS = [{ id: 'a', files: [{ n: 'f1' }, { n: 'f2' }] }];
+        export default function Page() {
+            const [threads] = useState(THREADS);
+            const [sel] = useState('a');
+            const active = sel ? threads.find((t) => t.id === sel) : undefined;
+            return (
+                <VStack id="root">
+                    {active ? (
+                        <VStack>
+                            {(active.files || []).map((f, i) => (
+                                <Text key={i}>{`P ${f.n}`}</Text>
+                            ))}
+                            <ChildFiles active={active} />
+                        </VStack>
+                    ) : null}
+                </VStack>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).expect("compiles");
+    let screen = UIScreen::parse(&pb).expect("parse pb");
+    assert!(
+        !format!("{screen:?}").contains("undefined.files"),
+        "repeater must never bind to literal undefined.files"
+    );
+    let artifacts_a = ssr_render_for_repeater_test(&pb, "{}");
+    let html_a = strip_html_comments(&artifacts_a.shell_root_html);
+    assert!(
+        html_a.contains("<span>P f1</span>") && html_a.contains("<span>P f2</span>"),
+        "{html_a}"
+    );
+    assert!(
+        html_a.contains("<span>C f1</span>") && html_a.contains("<span>C f2</span>"),
+        "{html_a}"
+    );
+
+    let artifacts_empty = ssr_render_for_repeater_test(&pb, r#"{"sel":""}"#);
+    let html_empty = strip_html_comments(&artifacts_empty.shell_root_html);
+    assert!(
+        !html_empty.contains("<span>P f1</span>") && !html_empty.contains("<span>C f1</span>"),
+        "{html_empty}"
+    );
+}
+
+#[test]
+fn test_nested_repeater_through_child_component_preserves_item_path() {
+    let tsx = r#"
+        function Blocks({ blocks }) {
+            return (
+                <VStack>
+                    {blocks.map((block, bi) => (
+                        <VStack key={bi}>
+                            <Text>{`B:${block.kind}`}</Text>
+                            {(block.items || []).map((it, ii) => (
+                                <Text key={ii}>{`I:${it}`}</Text>
+                            ))}
+                        </VStack>
+                    ))}
+                </VStack>
+            );
+        }
+        const THREADS = [{
+            id: 'a',
+            messages: [
+                { id: 'm1', richBlocks: [{ kind: 'list', items: ['x1', 'x2'] }] },
+                { id: 'm2', richBlocks: [{ kind: 'quote', items: ['y1'] }] },
+            ],
+        }];
+        export default function Page() {
+            const [threads] = useState(THREADS);
+            const [sel] = useState('a');
+            const active = threads.find((t) => t.id === sel) || threads[0];
+            return (
+                <VStack id="root">
+                    {(active.messages || []).map((msg, i) => (
+                        <VStack key={i}>
+                            <Text>{`M:${msg.id}`}</Text>
+                            <Blocks blocks={msg.richBlocks || []} />
+                        </VStack>
+                    ))}
+                </VStack>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).expect("compiles");
+    let screen = UIScreen::parse(&pb).expect("parse pb");
+    let outer_each = screen.root().children().get(0).unwrap();
+    assert_eq!(outer_each.r#type(), layout_rust_proto::NodeType::Each);
+    assert!(
+        outer_each.repeater().items_state_key().to_str().unwrap().starts_with("__ae_derived_cel_"),
+        "outer derived collection should materialize: {:?}",
+        outer_each.repeater().items_state_key()
+    );
+    let outer_row = outer_each.children().get(0).unwrap();
+    let blocks_wrap = outer_row.children().get(1).unwrap();
+    let mid_each = blocks_wrap.children().get(0).unwrap();
+    assert_eq!(mid_each.repeater().items_state_key().to_str().unwrap(), "msg.richBlocks");
+    let inner_each = mid_each.children().get(0).unwrap().children().get(1).unwrap();
+    assert_eq!(inner_each.repeater().items_state_key().to_str().unwrap(), "block.items");
+
+    let artifacts = ssr_render_for_repeater_test(&pb, "{}");
+    let html = strip_html_comments(&artifacts.shell_root_html);
+    assert!(html.contains("<span>M:m1</span>") && html.contains("<span>M:m2</span>"), "{html}");
+    assert!(html.contains("ae-tpl:msg.richBlocks:"), "{html}");
+    assert!(html.contains("ae-tpl:block.items:"), "{html}");
+}
+
+#[test]
+fn test_repeater_slice_variants_without_filter_in_page_and_child() {
+    let tsx = r#"
+        function EarlierMessages({ messages }) {
+            return (
+                <VStack id="earlier">
+                    {(messages || []).slice(0, -1).map((m, i) => (
+                        <Text key={i}>{`E:${m.id}`}</Text>
+                    ))}
+                </VStack>
+            );
+        }
+        const MSGS = [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }];
+        const THREADS = [{ id: 'a', messages: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }] }];
+        export default function Page() {
+            const [msgs] = useState(MSGS);
+            const [threads] = useState(THREADS);
+            const [sel] = useState('a');
+            const active = threads.find((t) => t.id === sel) || threads[0];
+            return (
+                <VStack id="root">
+                    {msgs.slice(0, -1).map((m, i) => (<Text key={i}>{`P0:${m.id}`}</Text>))}
+                    {msgs.slice(1).map((m, i) => (<Text key={i}>{`P1:${m.id}`}</Text>))}
+                    {msgs.slice(0, 2).map((m, i) => (<Text key={i}>{`P2:${m.id}`}</Text>))}
+                    <EarlierMessages messages={active.messages} />
+                </VStack>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).expect("compiles");
+    let artifacts = ssr_render_for_repeater_test(&pb, "{}");
+    let html = strip_html_comments(&artifacts.shell_root_html);
+    // slice(0, -1) -> m1, m2 (not m3)
+    assert!(
+        html.contains("<span>P0:m1</span>")
+            && html.contains("<span>P0:m2</span>")
+            && !html.contains("<span>P0:m3</span>"),
+        "{html}"
+    );
+    // slice(1) -> m2, m3 (not m1)
+    assert!(
+        !html.contains("<span>P1:m1</span>")
+            && html.contains("<span>P1:m2</span>")
+            && html.contains("<span>P1:m3</span>"),
+        "{html}"
+    );
+    // slice(0, 2) -> m1, m2 (not m3)
+    assert!(
+        html.contains("<span>P2:m1</span>")
+            && html.contains("<span>P2:m2</span>")
+            && !html.contains("<span>P2:m3</span>"),
+        "{html}"
+    );
+    // child component over derived prop + slice(0, -1) -> m1, m2 (not m3)
+    assert!(
+        html.contains("<span>E:m1</span>")
+            && html.contains("<span>E:m2</span>")
+            && !html.contains("<span>E:m3</span>"),
+        "{html}"
+    );
+}

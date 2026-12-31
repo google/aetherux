@@ -506,6 +506,19 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// Whether `collection_expr` lowers to a `RepeaterFilterSpec::Query`
+    /// whose `FilterInfo.max_results` carries `.slice(0, positive_literal)`.
+    pub(in crate::lower) fn is_query_filter_for_slice(
+        &self,
+        collection_expr: &'a Expression<'a>,
+    ) -> bool {
+        self.has_any_filter_in(collection_expr, self.scope.view)
+            && !self.has_mismatched_conditional_roots_in(collection_expr, self.scope.view)
+            && self
+                .find_filter_predicate_scoped(collection_expr)
+                .is_some_and(|(pred, _)| parse_filter_predicate(pred).is_some())
+    }
+
     pub(in crate::lower) fn find_filter_max_results_scoped(
         &self,
         expr: &'a Expression<'a>,
