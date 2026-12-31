@@ -696,8 +696,8 @@ private struct D3LiveNativeView: View {
       }
     }
     .onAppear { model.update(scope: scope, isDark: isDark) }
-    .onChange(of: scope.props.raw) { _ in model.update(scope: scope, isDark: isDark) }
-    .onChange(of: colorScheme) { next in model.update(scope: scope, isDark: resolveDark(next)) }
+    .onChange(of: scope.props.raw) { _, _ in model.update(scope: scope, isDark: isDark) }
+    .onChange(of: colorScheme) { _, next in model.update(scope: scope, isDark: resolveDark(next)) }
     .onDisappear { D3LiveHostedEngine.shared.drop(model.sceneId) }
   }
 

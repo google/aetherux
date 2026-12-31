@@ -185,7 +185,7 @@ private struct LottiePlayerView: View {
       }
     }
     .onAppear { model.load(scope) }
-    .onChange(of: props.raw) { _ in model.load(scope) }
+    .onChange(of: props.raw) { _, _ in model.load(scope) }
   }
 
   /// `valueOverrides` ([{keyPath, property, value}]) as Lottie value providers. Colors are

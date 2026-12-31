@@ -1168,7 +1168,9 @@ internal struct DialogView: View {
                 .background(
                   GeometryReader { g in
                     Color.clear.onAppear { measuredContentHeight = g.size.height }
-                      .onChange(of: g.size.height) { measuredContentHeight = $0 }
+                      .onChange(of: g.size.height) { _, newHeight in
+                        measuredContentHeight = newHeight
+                      }
                   }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -1319,11 +1321,11 @@ internal struct DialogView: View {
           OpenDialogStack.shared.onClose(nodeId: nodeId)
         }
       }
-      .onChange(of: visibility.valueOpen ?? false) { valueOpen in
+      .onChange(of: visibility.valueOpen ?? false) { _, valueOpen in
         valueOpenBox.value = valueOpen
         if !valueOpen { dismissedValueOpen = false }
       }
-      .onChange(of: isOpen) { nextOpen in
+      .onChange(of: isOpen) { _, nextOpen in
         valueOpenBox.value = (visibility.valueOpen == true)
         if nextOpen {
           expanded = false
@@ -1554,10 +1556,10 @@ internal struct DrawerView: View {
     .animation(reduceMotion ? nil : .easeOut(duration: DrawerView.animationDuration), value: isOpen)
     // Keep the overlay full-size until the panel has slid out; collapsing it the moment `isOpen`
     // turns false would cut the exit transition short.
-    .onChange(of: visibility.valueOpen ?? false) { valueOpen in
+    .onChange(of: visibility.valueOpen ?? false) { _, valueOpen in
       if !valueOpen { dismissedValueOpen = false }
     }
-    .onChange(of: isOpen) { open in
+    .onChange(of: isOpen) { _, open in
       if open || reduceMotion {
         isAnimatingOut = false
       } else {

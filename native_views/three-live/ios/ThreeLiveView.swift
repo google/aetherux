@@ -3778,7 +3778,7 @@ import SwiftUI
           .padding(16)
         }
       }
-      .onChange(of: config.arKey) { _ in
+      .onChange(of: config.arKey) { _, _ in
         if config.ar { handleARLaunch() }
       }
     }

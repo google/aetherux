@@ -365,7 +365,7 @@ struct DragProviderModifier: ViewModifier {
                       )
                     }
                   }
-                  .onChange(of: frame) { newFrame in
+                  .onChange(of: frame) { _, newFrame in
                     if !isDragging && displacementOffset == .zero {
                       SwiftUIDragDropRegistry.shared.updateFrame(
                         vp: vp,
@@ -970,7 +970,7 @@ struct DragStateKeysModifier: ViewModifier {
           GeometryReader { geo in
             Color.clear
               .onAppear { nodeSize = geo.size }
-              .onChange(of: geo.size) { size in nodeSize = size }
+              .onChange(of: geo.size) { _, size in nodeSize = size }
           }
         }
       }

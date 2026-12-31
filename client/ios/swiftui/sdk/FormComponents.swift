@@ -1395,7 +1395,7 @@ private struct DatePickerView: View {
         base: node.textColorVal(vp: vp, viewportState: context.viewportState))
     )
     .disabled(isDisabled)
-    .onChange(of: staticDate) { _ in localDateStr = nil }
+    .onChange(of: staticDate) { _, _ in localDateStr = nil }
   }
 }
 
@@ -1406,7 +1406,6 @@ private struct PickerView: View {
 
   var body: some View {
     let vp = context.vp
-    let nodeId = node.id(vp: vp)
     let stateKey = node.inputStateKeyStr(vp: vp) ?? ""
     let effectiveKey = !stateKey.isEmpty ? stateKey : (node.formFieldNameStr(vp: vp) ?? "")
     let isDisabled = node.disabledVal(vp: vp)
@@ -1553,7 +1552,7 @@ private struct PickerView: View {
     )
     .disabled(isDisabled)
     // A new layout-sent `text_value` wins over the remembered local choice (as on Android).
-    .onChange(of: staticSelected) { _ in localSelected = nil }
+    .onChange(of: staticSelected) { _, _ in localSelected = nil }
   }
 }
 

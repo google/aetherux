@@ -443,7 +443,7 @@ private struct AdvancedMediaPlayerView: View {
           }
         }
       }
-      .onChange(of: srcUrl) { newUrl in
+      .onChange(of: srcUrl) { _, newUrl in
         guard let p = player, let newUrl = newUrl, newUrl.absoluteString != loadedUrl else {
           return
         }
@@ -457,28 +457,28 @@ private struct AdvancedMediaPlayerView: View {
           p.playImmediately(atRate: p.defaultRate > 0 ? p.defaultRate : 1.0)
         }
       }
-      .onChange(of: isMuted) { newMuted in
+      .onChange(of: isMuted) { _, newMuted in
         player?.isMuted = newMuted
         if !scope.nodeId.isEmpty {
           scope.writeState("media.\(scope.nodeId).muted", newMuted ? "true" : "false")
           MediaSessions.shared.onMuted(scope.nodeId, muted: newMuted)
         }
       }
-      .onChange(of: sessionCaps) { caps in
+      .onChange(of: sessionCaps) { _, caps in
         if let sessionPlayer = participant {
           MediaSessions.shared.mount(
             nodeId: scope.nodeId, caps: caps, info: sessionInfo, sharedTag: sharedTag,
             player: sessionPlayer)
         }
       }
-      .onChange(of: sessionInfo) { info in
+      .onChange(of: sessionInfo) { _, info in
         if let sessionPlayer = participant {
           MediaSessions.shared.mount(
             nodeId: scope.nodeId, caps: sessionCaps, info: info, sharedTag: sharedTag,
             player: sessionPlayer)
         }
       }
-      .onChange(of: playbackRate) { newRate in
+      .onChange(of: playbackRate) { _, newRate in
         let clamped = max(0.25, min(4.0, newRate))
         player?.defaultRate = clamped
         if let p = player, p.rate > 0 || p.timeControlStatus == .playing {
@@ -490,7 +490,7 @@ private struct AdvancedMediaPlayerView: View {
         }
         scope.dispatch("onRateChange", [("playbackRate", .number(Double(clamped)))])
       }
-      .onChange(of: selectedSubtitleLang) { newSub in
+      .onChange(of: selectedSubtitleLang) { _, newSub in
         if let item = player?.currentItem {
           applyTrackAndBitrateSettings(to: item)
           scope.dispatch(
@@ -502,7 +502,7 @@ private struct AdvancedMediaPlayerView: View {
           )
         }
       }
-      .onChange(of: selectedAudioLang) { newAudio in
+      .onChange(of: selectedAudioLang) { _, newAudio in
         if let item = player?.currentItem {
           applyTrackAndBitrateSettings(to: item)
           scope.dispatch(
@@ -514,7 +514,7 @@ private struct AdvancedMediaPlayerView: View {
           )
         }
       }
-      .onChange(of: maxBitrateBps) { _ in
+      .onChange(of: maxBitrateBps) { _, _ in
         if let item = player?.currentItem {
           applyTrackAndBitrateSettings(to: item)
         }

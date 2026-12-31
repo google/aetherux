@@ -660,7 +660,7 @@ struct LogicalScrollRow: View {
           let len = horizontal ? g.size.width : g.size.height
           Color.clear
             .onAppear { viewport = len }
-            .onChange(of: len) { viewport = $0 }
+            .onChange(of: len) { _, newLen in viewport = newLen }
         }
       )
       .onPreferenceChange(ScrollItemFramesKey.self) { value in

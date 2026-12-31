@@ -154,7 +154,7 @@ struct ScrollLinkModifier: ViewModifier {
                 viewport = Double(horizontal ? g.size.width : g.size.height)
                 flushProbe()
               }
-              .onChange(of: horizontal ? g.size.width : g.size.height) { v in
+              .onChange(of: horizontal ? g.size.width : g.size.height) { _, v in
                 viewport = Double(v)
                 flushProbe()
               }
@@ -164,7 +164,7 @@ struct ScrollLinkModifier: ViewModifier {
           probed = sample
           flushProbe()
         }
-        .onChange(of: physicalRtl) { _ in flushProbe() }
+        .onChange(of: physicalRtl) { _, _ in flushProbe() }
     }
   }
 }

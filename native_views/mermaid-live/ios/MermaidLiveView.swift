@@ -348,7 +348,7 @@ private struct MermaidLiveNativeView: View {
       model.update(
         scope: scope, source: activeSource, isDark: isDark, streaming: streaming, rtl: rtl)
     }
-    .onChange(of: props.raw) { newRaw in
+    .onChange(of: props.raw) { _, newRaw in
       let nextCode = newRaw["code"] ?? ""
       if !editable {
         editorText = nextCode
@@ -362,7 +362,7 @@ private struct MermaidLiveNativeView: View {
       model.update(
         scope: scope, source: nextSource, isDark: nextDark, streaming: nextStreaming, rtl: nextRtl)
     }
-    .onChange(of: colorScheme) { newScheme in
+    .onChange(of: colorScheme) { _, newScheme in
       let nextDark =
         themeProp == "dark" ? true : (themeProp == "light" ? false : newScheme == .dark)
       model.update(

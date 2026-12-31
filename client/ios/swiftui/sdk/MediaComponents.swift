@@ -1228,18 +1228,18 @@ public struct SwiftUIAudioPlayer: View {
         isPlaying = true
       }
     }
-    .onChange(of: isMuted) { newMuted in
+    .onChange(of: isMuted) { _, newMuted in
       player?.isMuted = newMuted
       MediaSessions.shared.onMuted(nodeId, muted: newMuted)
     }
-    .onChange(of: sessionCaps) { caps in
+    .onChange(of: sessionCaps) { _, caps in
       if let sessionPlayer = participant {
         MediaSessions.shared.mount(
           nodeId: nodeId, caps: caps, info: sessionInfo, sharedTag: sharedTag,
           player: sessionPlayer)
       }
     }
-    .onChange(of: sessionInfo) { info in
+    .onChange(of: sessionInfo) { _, info in
       if let sessionPlayer = participant {
         MediaSessions.shared.mount(
           nodeId: nodeId, caps: sessionCaps, info: info, sharedTag: sharedTag,
@@ -1805,32 +1805,32 @@ public struct SwiftUIVideoPlayer: View {
               }
             }
           }
-          .onChange(of: isMuted) { newMuted in
+          .onChange(of: isMuted) { _, newMuted in
             player?.isMuted = newMuted
             MediaSessions.shared.onMuted(nodeId, muted: newMuted)
           }
-          .onChange(of: sessionCaps) { caps in
+          .onChange(of: sessionCaps) { _, caps in
             if let sessionPlayer = participant {
               MediaSessions.shared.mount(
                 nodeId: nodeId, caps: caps, info: sessionInfo, sharedTag: sharedTag,
                 player: sessionPlayer)
             }
           }
-          .onChange(of: sessionInfo) { info in
+          .onChange(of: sessionInfo) { _, info in
             if let sessionPlayer = participant {
               MediaSessions.shared.mount(
                 nodeId: nodeId, caps: sessionCaps, info: info, sharedTag: sharedTag,
                 player: sessionPlayer)
             }
           }
-          .onChange(of: playbackRate) { newRate in
+          .onChange(of: playbackRate) { _, newRate in
             let clamped = max(0.25, min(4.0, newRate))
             player?.defaultRate = clamped
             if let p = player, p.rate > 0 || p.timeControlStatus == .playing {
               p.rate = clamped
             }
           }
-          .onChange(of: urlString) { newUrlStr in
+          .onChange(of: urlString) { _, newUrlStr in
             guard let p = player, let newUrl = URL(string: newUrlStr) else { return }
             let wasPlaying = p.rate > 0 || p.timeControlStatus == .playing
             p.replaceCurrentItem(with: AVPlayerItem(url: newUrl))
@@ -2300,10 +2300,11 @@ extension ComponentRegistry {
       let hasImageLongPress = node.hasAction(forTriggers: ["onImageLongPress"], vp: vp)
       var onImageLongPress: (@MainActor @Sendable (String, String) -> Void)? = nil
       if hasImageLongPress {
-        onImageLongPress = { @MainActor (imgSrc: String, imgAlt: String) in
+        let handler: @MainActor @Sendable (String, String) -> Void = { imgSrc, imgAlt in
           dispatchHtmlImageLongPress(
             node: node, nodeId: nodeId, context: context, src: imgSrc, alt: imgAlt)
         }
+        onImageLongPress = handler
       }
       // Mounted a frame later: creating a `WKWebView` is main-thread work that would otherwise
       // land in the frame that first shows the screen.
