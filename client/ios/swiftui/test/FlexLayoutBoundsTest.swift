@@ -935,15 +935,28 @@ final class FlexLayoutBoundsTest: XCTestCase {
     hosting.view.setNeedsLayout()
     hosting.view.layoutIfNeeded()
     GoldenRoutes.settle(0.05)
-    // Clear pre-resize bounds (Bounds outlive the views that recorded them) after `onGeometryChange`
-    // has flipped the `@media` state, then re-measure the settled phone layout.
+
+    // Verify `onGeometryChange` updated both the store and live viewport tree to phone layout.
+    XCTAssertEqual(stateStore.getState(key: mediaKey), "false")
+    XCTAssertEqual(viewport.findNodeById("status_label")?.textValueStr(vp: vpAfter), "false")
+
+    // Re-measure the settled 375x812 tree cleanly (`BoundsCaptureModifier` only records visible
+    // views; forcing a fresh pass via `.id` after clearing guarantees pre-resize `desktop` bounds
+    // do not leak into `phoneSnapshot`).
     LayoutBoundsRegistry.clear()
+    hosting.rootView = AnyView(
+      AetherHost(viewportState: viewport, stateStore: stateStore, trust: .hostOwned)
+        .environment(\.aetherReduceMotion, true)
+        .id("phone_settled")
+        .frame(width: phoneBounds.width, height: phoneBounds.height)
+        .coordinateSpace(name: "aether_viewport_root")
+        .ignoresSafeArea()
+    )
     hosting.view.setNeedsLayout()
     hosting.view.layoutIfNeeded()
     CATransaction.flush()
 
     let phoneSnapshot = LayoutBoundsRegistry.snapshot()
-    XCTAssertEqual(stateStore.getState(key: mediaKey), "false")
     XCTAssertNotNil(phoneSnapshot["mobile_child"], "Resize to 375x812 must render mobile_child")
     XCTAssertNil(phoneSnapshot["desktop"], "Resize to 375x812 must hide desktop shell")
   }
