@@ -114,6 +114,20 @@ compiler emits an `AE2002` warning where it can detect the unsupported form.
 | Compose | Drag bounds on fraction-of-size anchors | Explicit dp anchors |
 | SwiftUI | `withAnimation` reaching a child view through `let` or `@Binding`, or nested `withAnimation` blocks | Apply `.animation(_:value:)` directly on the child view |
 
+### Constants changed by a top-level statement
+
+A constant that a top-level statement changes (`CONFIG.size = 24;`) gets its
+value when the screen's scripts load, not at build time:
+
+*   Server-rendered HTML leaves it empty until then.
+*   `style={CONFIG.box}` and `{...CONFIG.box}` report `AE1058`. Name the
+    properties: `style={{ fontSize: CONFIG.box.fontSize }}`.
+*   A helper that reads it, called with a list row's variable, reports `AE1058`.
+    Read the constant in the row: `{x * CONFIG.scale}`.
+*   A change made inside a function the statement calls, or through a second
+    top-level name for the same object, is not seen: bindings show the declared
+    value. Build the final value in the declaration instead.
+
 ## See also
 
 *   [Dialect differences and lean mode](../apps/aetherux/src/docs/compatibility.md)

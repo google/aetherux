@@ -473,7 +473,8 @@ impl<'a> Lowerer<'a> {
     pub(super) fn record_derived_name(&mut self, key: &str, name: &str) {
         self.state.initial.entry(key.to_owned()).or_insert(serde_json::Value::Null);
         let sh = Shapes::new(self.allocator);
-        let stmt = sh.expr_stmt(sh.write(key, sh.ident(name)));
+        // A value state cannot hold must not take the others with it.
+        let stmt = sh.try_report(sh.expr_stmt(sh.write(key, sh.ident(name))));
         self.helpers.derivation_statements.insert(0, stmt);
     }
 

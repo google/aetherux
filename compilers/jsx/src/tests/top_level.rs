@@ -336,6 +336,50 @@ fn reading_a_constant_in_a_statement_leaves_it_folded() {
 }
 
 #[test]
+fn a_changed_list_of_functions_is_left_as_written_and_reported() {
+    for change in ["MENU.reverse();", "MENU.push({ label: 'New', go: () => 3 });"] {
+        let page = format!(
+            r#"
+            const MENU: any[] = [{{ label: "Zed", go: () => 1 }}, {{ label: "Abe", go: () => 2 }}];
+            {change}
+            export default function App() {{
+                const [v, setV] = useState(0);
+                return <VStack>{{MENU.map((m) => <Button key={{m.label}} onClick={{() => setV(m.go())}}>{{m.label}}</Button>)}}</VStack>;
+            }}"#
+        );
+        let c = compile_files(&[("/app/index.tsx", &page)]);
+        assert_eq!(c.codes("AE1113"), 1, "{change}: {:?}", c.diags);
+        let html = html_of(&c);
+        assert!(html.contains("Zed") && html.contains("Abe"), "{change}: {html}");
+    }
+}
+
+#[test]
+fn a_changed_constant_state_cannot_hold_is_read_in_the_module() {
+    for change in [
+        "C.self = C;",
+        "C.when = new Date(0);",
+        "C.on = () => 1;",
+        "C.child = { parent: C };",
+        "Object.assign(C, { fmt: (x) => x });",
+        "C.other = 5; C.self = C;",
+    ] {
+        let page = format!(
+            "const C: any = {{ n: 1 }};\nC.n = 2;\n{change}\nexport default function App() {{ return <Text>{{C.n}}</Text>; }}"
+        );
+        let c = compile_files(&[("/app/index.tsx", &page)]);
+        assert_eq!(c.diags.len(), 0, "{change}: {:?}", c.diags);
+        assert_eq!(derived_values(&c), vec![json!(2)], "{change}: {}", c.module());
+    }
+    // A callback is not stored, so the list stays data.
+    let c = compile_files(&[(
+        "/app/index.tsx",
+        "const L = [3, 1, 2];\nL.sort((a, b) => a - b);\nexport default function App() { return <Text>{L.length}</Text>; }",
+    )]);
+    assert_eq!(derived_values(&c), vec![json!([1, 2, 3])]);
+}
+
+#[test]
 fn a_changed_constant_that_holds_markup_is_reported() {
     let c = compile_files(&[(
         "/app/index.tsx",

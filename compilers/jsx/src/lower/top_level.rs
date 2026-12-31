@@ -66,6 +66,15 @@ pub(super) fn is_effect_statement(stmt: &Statement<'_>) -> bool {
     )
 }
 
+/// A constant a top-level statement changes when the script module loads.
+pub(super) struct LoadTimeValue<'a> {
+    /// What it was declared as, which is not its value.
+    init: &'a Expression<'a>,
+    /// The state key its loaded value is written to, when it is plain data;
+    /// any other value is read by the script module alone.
+    state_key: Option<String>,
+}
+
 /// What an effect statement contains that decides whether it can run, and
 /// the names whose value it changes.
 #[derive(Default)]
@@ -80,6 +89,13 @@ struct EffectScan {
     aliases: Vec<(SymbolId, ReferenceId)>,
     /// The names it declares with `var`, which are the module's.
     vars: Vec<SymbolId>,
+    /// The names it uses whole, as a value.
+    values: Vec<ReferenceId>,
+    /// It builds a value state cannot hold: a `new`, a class, a function it
+    /// stores (one it passes to a call is only a callback).
+    code: bool,
+    /// It stores a function.
+    stores_function: bool,
     refused: Option<&'static str>,
     markup: bool,
     functions: u32,
@@ -88,6 +104,30 @@ struct EffectScan {
 impl EffectScan {
     fn refuse(&mut self, why: &'static str) {
         self.refused.get_or_insert(why);
+    }
+
+    /// Notes `value`, which is put into an object, a list or a name.
+    fn store(&mut self, value: &Expression<'_>) {
+        if matches!(
+            value.get_inner_expression(),
+            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+        ) {
+            self.code = true;
+            self.stores_function = true;
+        }
+    }
+
+    /// Whether the value it leaves in the constant that `changed` names can
+    /// be written to state.
+    fn leaves_data(&self, changed: ReferenceId, scoping: &oxc_semantic::Scoping) -> bool {
+        let symbol = |r: ReferenceId| scoping.get_reference(r).symbol_id();
+        // Stored inside itself, it would have no JSON.
+        let contains_itself = self.values.iter().any(|r| {
+            symbol(*r) == symbol(changed)
+                && !self.mutated.contains(r)
+                && !self.aliases.iter().any(|(_, root)| root == r)
+        });
+        !self.code && !contains_itself
     }
 
     fn mutate_root(&mut self, expr: &Expression<'_>) {
@@ -257,6 +297,22 @@ fn is_plain_data(init: &Expression<'_>) -> bool {
     !code.0
 }
 
+/// Whether `init` has a list that holds functions, directly or in its items.
+fn lists_functions(init: &Expression<'_>) -> bool {
+    #[derive(Default)]
+    struct Lists(bool);
+    impl<'v> Visit<'v> for Lists {
+        fn visit_array_expression(&mut self, it: &ArrayExpression<'v>) {
+            let mut scan = EffectScan::default();
+            scan.visit_array_expression(it);
+            self.0 |= scan.stores_function;
+        }
+    }
+    let mut lists = Lists::default();
+    lists.visit_expression(init);
+    lists.0
+}
+
 /// Whether `init` builds markup, which exists only at build time.
 fn holds_markup(init: &Expression<'_>) -> bool {
     let mut scan = EffectScan::default();
@@ -267,6 +323,43 @@ fn holds_markup(init: &Expression<'_>) -> bool {
 impl<'v> Visit<'v> for EffectScan {
     fn visit_identifier_reference(&mut self, it: &IdentifierReference<'v>) {
         self.refs.extend(it.reference_id.get());
+        self.values.extend(it.reference_id.get());
+    }
+    fn visit_member_expression(&mut self, it: &MemberExpression<'v>) {
+        if let Expression::Identifier(root) = it.object().get_inner_expression() {
+            // Read into, not used whole.
+            self.refs.extend(root.reference_id.get());
+            if let MemberExpression::ComputedMemberExpression(member) = it {
+                self.visit_expression(&member.expression);
+            }
+        } else {
+            walk::walk_member_expression(self, it);
+        }
+    }
+    fn visit_object_property(&mut self, it: &ObjectProperty<'v>) {
+        self.store(&it.value);
+        self.code |= it.method || it.kind != PropertyKind::Init;
+        walk::walk_object_property(self, it);
+    }
+    fn visit_array_expression(&mut self, it: &ArrayExpression<'v>) {
+        for element in it.elements.iter().filter_map(|e| e.as_expression()) {
+            self.store(element);
+        }
+        walk::walk_array_expression(self, it);
+    }
+    fn visit_new_expression(&mut self, it: &NewExpression<'v>) {
+        self.code = true;
+        walk::walk_new_expression(self, it);
+    }
+    fn visit_class(&mut self, it: &Class<'v>) {
+        self.code = true;
+        walk::walk_class(self, it);
+    }
+    fn visit_reg_exp_literal(&mut self, _: &RegExpLiteral<'v>) {
+        self.code = true;
+    }
+    fn visit_big_int_literal(&mut self, _: &BigIntLiteral<'v>) {
+        self.code = true;
     }
     fn visit_jsx_element(&mut self, _: &JSXElement<'v>) {
         self.markup = true;
@@ -310,6 +403,7 @@ impl<'v> Visit<'v> for EffectScan {
         if let Some(target) = it.left.as_simple_assignment_target() {
             self.mutate_target(target);
         }
+        self.store(&it.right);
         walk::walk_assignment_expression(self, it);
     }
     fn visit_update_expression(&mut self, it: &UpdateExpression<'v>) {
@@ -557,7 +651,7 @@ impl<'a> Lowerer<'a> {
                 scan.refused
                     .map(str::to_owned)
                     .or_else(|| scan.refs.iter().find_map(|r| self.effect_refusal(module, *r)))
-                    .or_else(|| self.changes_markup(module, scan))
+                    .or_else(|| self.unshowable_change(module, scan))
                     .or_else(|| self.leaks_var(module, scan, &effects))
             })
             .collect();
@@ -599,20 +693,44 @@ impl<'a> Lowerer<'a> {
         taken
     }
 
-    /// A constant that holds markup is resolved at build time as written.
-    fn changes_markup(&self, module: ModuleId, scan: &EffectScan) -> Option<String> {
+    /// A change this statement makes that no binding could show: to a
+    /// constant that holds markup, which is resolved at build time as
+    /// written, or to a list of functions, whose rows are state on the
+    /// native clients and so could not call them.
+    fn unshowable_change(&self, module: ModuleId, scan: &EffectScan) -> Option<String> {
         let scoping = &self.graph.modules[module.index()].scoping;
         scan.changed(scoping).into_iter().find_map(|r| {
-            let (_, binding) = self.effect_binding(module, r)?;
-            let Some(Binding::ModuleValue { init: Some(init) }) = binding else { return None };
-            holds_markup(init).then(|| {
-                let name = scoping.get_reference(r).symbol_id().map(|s| scoping.symbol_name(s));
-                format!(
-                    "it changes `{}`, which holds JSX and is resolved at build time",
-                    name.unwrap_or_default()
-                )
-            })
+            let (key, init) = self.changed_constant(module, r)?;
+            let is_list = matches!(init.get_inner_expression(), Expression::ArrayExpression(_));
+            let holds = if holds_markup(init) {
+                "JSX"
+            } else if lists_functions(init) || (is_list && scan.stores_function) {
+                "functions in a list"
+            } else {
+                return None;
+            };
+            let name = self.graph.modules[key.0.index()].scoping.symbol_name(key.1);
+            Some(format!(
+                "it changes `{name}`, which holds {holds}; build the final value in its declaration"
+            ))
         })
+    }
+
+    /// The constant `r` names and its initializer, whether or not a statement
+    /// already changes it.
+    fn changed_constant(
+        &self,
+        module: ModuleId,
+        r: ReferenceId,
+    ) -> Option<((ModuleId, SymbolId), &'a Expression<'a>)> {
+        let (key, binding) = self.effect_binding(module, r)?;
+        if let Some(value) = self.helpers.load_time_values.get(&key) {
+            return Some((key, value.init));
+        }
+        match binding {
+            Some(Binding::ModuleValue { init: Some(init) }) => Some((key, *init)),
+            _ => None,
+        }
     }
 
     /// A `var` in a statement stays inside it (see `var_effects`), so other
@@ -692,9 +810,17 @@ impl<'a> Lowerer<'a> {
     /// their initializers are not their values. Bindings read what the
     /// script module finds them to be instead.
     fn unfold_changed_values(&mut self, module: ModuleId, scan: &EffectScan) {
-        for r in scan.changed(&self.graph.modules[module.index()].scoping) {
-            let Some((key, binding)) = self.effect_binding(module, r) else { continue };
-            let Some(Binding::ModuleValue { init: Some(init) }) = binding else { continue };
+        let scoping = &self.graph.modules[module.index()].scoping;
+        let changes: Vec<(ReferenceId, bool)> =
+            scan.changed(scoping).into_iter().map(|r| (r, scan.leaves_data(r, scoping))).collect();
+        for (r, leaves_data) in changes {
+            let Some((key, init)) = self.changed_constant(module, r) else { continue };
+            if let Some(value) = self.helpers.load_time_values.get_mut(&key) {
+                if !leaves_data {
+                    value.state_key = None;
+                }
+                continue;
+            }
             // A string or a number has nothing inside it to change.
             let primitive = matches!(
                 init.get_inner_expression(),
@@ -707,28 +833,27 @@ impl<'a> Lowerer<'a> {
             if primitive && !scan.assigned.contains(&r) {
                 continue;
             }
-            let state_key = is_plain_data(init).then(|| {
+            let state_key = (leaves_data && is_plain_data(init)).then(|| {
                 self.helpers.derivation_count += 1;
                 let name = self.graph.modules[key.0.index()].scoping.symbol_name(key.1);
-                format!("__ae_derived_{name}_{}", self.helpers.derivation_count)
+                format!("__ae_derived_const_{name}_{}", self.helpers.derivation_count)
             });
             self.classify_in(key.0, Some(key.1), Binding::ModuleValue { init: None });
-            self.helpers.load_time_values.insert(key, state_key);
+            self.helpers.load_time_values.insert(key, LoadTimeValue { init, state_key });
         }
     }
 
     /// What a binding reads for `binding`, an entry of a module's symbol
     /// table, when it is a constant a top-level statement changes.
     pub(super) fn load_time_value(&self, binding: &Binding<'a>) -> Option<Named<'_>> {
-        let (_, state_key) =
-            self.helpers.load_time_values.iter().find(|((module, symbol), _)| {
-                self.graph.modules[module.index()]
-                    .symbols
-                    .get(*symbol)
-                    .is_some_and(|entry| std::ptr::eq(entry, binding))
-            })?;
+        let (_, value) = self.helpers.load_time_values.iter().find(|((module, symbol), _)| {
+            self.graph.modules[module.index()]
+                .symbols
+                .get(*symbol)
+                .is_some_and(|entry| std::ptr::eq(entry, binding))
+        })?;
         self.helpers.load_time_read_count.set(self.helpers.load_time_read_count.get() + 1);
-        Some(match state_key {
+        Some(match &value.state_key {
             Some(key) => {
                 self.helpers.load_time_reads.borrow_mut().insert(key.clone());
                 Named::State(key)
@@ -745,7 +870,7 @@ impl<'a> Lowerer<'a> {
             .helpers
             .load_time_values
             .iter()
-            .filter_map(|(symbol, key)| Some((*symbol, key.clone()?)))
+            .filter_map(|(symbol, value)| Some((*symbol, value.state_key.clone()?)))
             .filter(|(_, key)| reads.contains(key))
             .collect();
         values.sort_by(|a, b| a.1.cmp(&b.1));
