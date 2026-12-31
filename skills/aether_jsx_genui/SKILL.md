@@ -72,6 +72,10 @@ functional prompt.
         `session.<key>`) without instance prefixes and accept an optional
         explicit flat key (`useStorage("key", init)`, `useSession("key", init)`,
         validated by `AE1111`).
+    -   Top-level statements of the route and its imported modules run once when
+        the screen's scripts load. One that uses JSX, a component, a package
+        import, or a top-level `await` is left out with `AE1113`. Don't give a
+        hook setter the name of an import (`AE1114`).
 3.  **JSX Placement & Subcomponents (`AE1047` / `AE1058`)**:
     -   Local `const` JSX bindings (`const header = <div>...</div>;`), static
         JSX lookup maps/arrays (`const VIEWS = { a: <PaneA />, b: <PaneB /> };`

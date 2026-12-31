@@ -651,8 +651,23 @@ impl<'a> Shapes<'a> {
         Statement::new_return_statement(SPAN, Some(expr), self)
     }
 
+    /// `try { stmt } catch (e) { console.error(e); }`
+    pub(super) fn try_report(&self, stmt: Statement<'a>) -> Statement<'a> {
+        let report =
+            self.call(self.member(self.ident("console"), "error", false), [self.ident("e")], false);
+        self.try_catch(self.vec_from([stmt]), self.vec_from([self.expr_stmt(report)]))
+    }
+
     /// `try { stmts } catch (e) {}`
     pub(super) fn try_swallow(&self, stmts: ArenaVec<'a, Statement<'a>>) -> Statement<'a> {
+        self.try_catch(stmts, self.vec())
+    }
+
+    fn try_catch(
+        &self,
+        stmts: ArenaVec<'a, Statement<'a>>,
+        recover: ArenaVec<'a, Statement<'a>>,
+    ) -> Statement<'a> {
         let block = BlockStatement::boxed(SPAN, stmts, self);
         let param = CatchParameter::new(
             SPAN,
@@ -660,12 +675,8 @@ impl<'a> Shapes<'a> {
             None,
             self,
         );
-        let handler = CatchClause::boxed(
-            SPAN,
-            Some(param),
-            BlockStatement::boxed(SPAN, self.vec::<Statement<'a>>(), self),
-            self,
-        );
+        let handler =
+            CatchClause::boxed(SPAN, Some(param), BlockStatement::boxed(SPAN, recover, self), self);
         Statement::new_try_statement(SPAN, block, Some(handler), None, self)
     }
 

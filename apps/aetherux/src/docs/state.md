@@ -77,6 +77,15 @@ Compiler constraints on state declarations:
     handlers inside custom hooks hoist once per hook instance into the route's
     script module rather than duplicating at every call site, while pure typed
     handlers stay zero-JS.
+*   **Top-level statements (`AE1113`, `AE1114`)**: Statements at the top of the
+    route or of a module it imports (`Object.assign(registry, {...})`,
+    `init()`, a loop) run once when the screen's scripts load, in the order
+    JavaScript evaluates modules. A statement that throws is reported to the
+    console and the screen keeps working. One that needs something with no value
+    at run time (JSX, a component, a package import, `import.meta`, a top-level
+    `await`) is left out with `AE1113`. `AE1114` warns when a hook binding hides
+    an import of the same name that nothing else uses, as in
+    `import { setMode } from './api'` beside `const [mode, setMode] = useState()`.
 *   **Typed bindings (`AE1042`–`AE1044`, `AE1058`)**: Multi-select choice lists
     must bind to array state rather than scalar strings (`AE1042`, `AE1043`).
     Unsupported binding expressions or list filters emit `AE1058` or `AE1044`.

@@ -114,6 +114,7 @@ rust_library(
         "src/lower/styles.rs",
         "src/lower/symbols.rs",
         "src/lower/tabs.rs",
+        "src/lower/top_level.rs",
         "src/lower/test_support.rs",
         "src/lower/tests.rs",
         "src/lower/tests/agents.rs",
@@ -170,6 +171,7 @@ rust_library(
         "src/tests/hooks.rs",
         "src/tests/libraries.rs",
         "src/tests/prerender.rs",
+        "src/tests/top_level.rs",
     ],
     compile_data = [
         "src/prelude.js",
@@ -279,6 +281,7 @@ rust_test(
         "src/lower/styles.rs",
         "src/lower/symbols.rs",
         "src/lower/tabs.rs",
+        "src/lower/top_level.rs",
         "src/lower/test_support.rs",
         "src/lower/tests.rs",
         "src/lower/tests/agents.rs",
@@ -335,6 +338,7 @@ rust_test(
         "src/tests/hooks.rs",
         "src/tests/libraries.rs",
         "src/tests/prerender.rs",
+        "src/tests/top_level.rs",
     ],
     compile_data = [
         "src/prelude.js",

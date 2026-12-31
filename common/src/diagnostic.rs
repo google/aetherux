@@ -396,6 +396,15 @@ diagnostic_codes! {
     // literal key `"x"` that does not exist at screen scope, while one or more
     // instance-scoped state keys (`<HookOrComponent>_N__x`) exist. A warning.
     UnscopedInstanceStateKey => "AE1112", "Unscoped Instance State Key", "state";
+    // A statement at the top level of a module that is not a declaration and
+    // uses something the script module does not have: JSX, a component, a
+    // package import, `import.meta`, top-level `await`, or scripting itself.
+    // It is left out. A warning.
+    TopLevelStatementNotRun => "AE1113", "Top-Level Statement Not Run", "architecture";
+    // An import nothing uses because a component binds the same name from a
+    // hook (`setMode` imported, and `const [mode, setMode] = useState()`). A
+    // warning.
+    ImportShadowedByHook => "AE1114", "Import Shadowed by Hook", "state";
 
     // 2xxx: scripting, actions, helpers and the Kotlin FIR compiler.
     KotlinCompilerError => "AE2001", "Kotlin Compiler Error", "android";

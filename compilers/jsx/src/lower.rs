@@ -1472,6 +1472,7 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+        self.take_effect_statements(program, &mut helper_statements);
         // What the route reads of its imported modules goes into the script
         // module with it: everything its hoisted statements read, and every
         // helper its components call.
@@ -1514,6 +1515,9 @@ impl<'a> Lowerer<'a> {
         // prop bindings in the symbol table, so an audit run any earlier
         // would report every `useState` binding in the file.
         self.audit_jsx_expression_identifiers(program);
+        // Both read the list of inlined components, which the audit consumes.
+        self.audit_shadowed_imports();
+        self.take_used_library_effects();
         self.audit_inlined_components();
         self.mark_phase(Phase::Lower);
 
@@ -1537,6 +1541,7 @@ impl<'a> Lowerer<'a> {
                 || !self.helpers.state_init_statements.is_empty()
                 || !self.helpers.derivation_statements.is_empty()
                 || !self.helpers.namespace_names.is_empty()
+                || !self.helpers.effects.is_empty()
             {
                 // Everything the module binds at top level that an expression
                 // might name. Helper functions, component-local helpers and
@@ -2573,6 +2578,8 @@ use hooks::*;
 /// Custom hook inlining (`try_inline_custom_hook`), in
 /// `lower/custom_hooks.rs`; split out of `lower/hooks.rs`.
 mod custom_hooks;
+
+mod top_level;
 
 /// Mount effects (`useEffect(fn, [])` to the component's lifecycle scope, or
 /// inside a repeater row to the row node's `onAppear` / `onDisappear`

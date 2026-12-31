@@ -143,6 +143,11 @@ pub(super) struct Helpers<'a> {
     /// entries on `Aether.helpers` must use live getter/setter accessors and
     /// whose assignments in handler payloads rewrite to `Aether.helpers.<name>`.
     pub(super) mutable_symbols: HashSet<(ModuleId, SymbolId)>,
+    /// The top-level statements that run when the script module loads
+    /// (`lower/top_level.rs`), by (module, span start).
+    pub(super) effects: HashSet<(ModuleId, u32)>,
+    /// The imported modules whose such statements were taken.
+    pub(super) effect_modules: HashSet<ModuleId>,
     /// Claimed identifier names for imported modules referenced as whole
     /// namespace objects (`import * as ns` passed as a value or inspected via
     /// `Object.keys(ns)`).

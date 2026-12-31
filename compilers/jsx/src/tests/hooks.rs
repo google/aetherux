@@ -896,12 +896,12 @@ fn pure_typed_custom_hook_handlers_keep_script_module_empty() {
 /// Minimal strict-mode Boa runtime harness for executing compiled
 /// `UIScreen.script_module` and handler `script_payload`s against an in-memory
 /// Aether store, fake timer queue, and fake `fetch`.
-struct StrictScriptVm {
+pub(super) struct StrictScriptVm {
     ctx: boa_engine::Context,
 }
 
 impl StrictScriptVm {
-    fn from_screen(screen: &aether_web_ssr::UIScreen) -> Self {
+    pub(super) fn from_screen(screen: &aether_web_ssr::UIScreen) -> Self {
         let mut init_map = serde_json::Map::new();
         for (k, v) in screen.initial_state().iter() {
             init_map.insert(
@@ -947,6 +947,7 @@ impl StrictScriptVm {
                 g.__ae_fetches++;
                 return Promise.resolve({{ ok: true, json: () => Promise.resolve({{}}) }});
               }};
+              g.console = {{ log() {{}}, warn() {{}}, error() {{}} }};
               g.Aether = {{
                 helpers: {{}},
                 read(k) {{ return store[k]; }},
@@ -973,7 +974,7 @@ impl StrictScriptVm {
         Self { ctx }
     }
 
-    fn run_handler(&mut self, payload: &str) {
+    pub(super) fn run_handler(&mut self, payload: &str) {
         let code = format!(
             "(function(){{ \"use strict\"; const fn = new Function('event', '\"use strict\";\\n' + {}); fn({{}}); }})();",
             serde_json::to_string(payload).unwrap()
@@ -984,7 +985,7 @@ impl StrictScriptVm {
         self.ctx.run_jobs().expect("handler jobs");
     }
 
-    fn flush_next_timer(&mut self) -> bool {
+    pub(super) fn flush_next_timer(&mut self) -> bool {
         let ran = self
             .ctx
             .eval(boa_engine::Source::from_bytes("globalThis.__ae_flush_next_timer()"))
@@ -994,7 +995,7 @@ impl StrictScriptVm {
         ran
     }
 
-    fn read_json(&mut self, expr: &str) -> serde_json::Value {
+    pub(super) fn read_json(&mut self, expr: &str) -> serde_json::Value {
         let raw = self
             .ctx
             .eval(boa_engine::Source::from_bytes(&format!("JSON.stringify({expr})")))

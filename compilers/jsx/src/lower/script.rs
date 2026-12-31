@@ -230,8 +230,9 @@ impl<'a> Lowerer<'a> {
                         self.helpers.projected.contains(&(module, stmt.span().start));
                     let mut one = sh.vec_from([copy]);
                     fold.visit_statements(&mut one);
+                    let is_effect = self.helpers.effects.contains(&(module, stmt.span().start));
                     for folded in one {
-                        block.push(folded);
+                        block.push(if is_effect { sh.try_report(folded) } else { folded });
                     }
                 }
             }
@@ -247,8 +248,9 @@ impl<'a> Lowerer<'a> {
             fold.project_markup = self.helpers.projected.contains(&(module, stmt.span().start));
             let mut one = sh.vec_from([copy]);
             fold.visit_statements(&mut one);
+            let is_effect = self.helpers.effects.contains(&(module, stmt.span().start));
             for folded in one {
-                comp_block.push(folded);
+                comp_block.push(if is_effect { sh.try_report(folded) } else { folded });
             }
         }
         let newly_hoisted = std::mem::take(&mut fold.hoisted_hook_fns);
@@ -399,7 +401,9 @@ impl<'a> Lowerer<'a> {
         text.push_str("})();");
 
         self.record_script_findings(fallbacks, overflow, nodes);
-        if derives && self.opts.trusted {
+        // A top-level statement that needs a host fails here and not on the
+        // client, so nothing derived after one is certain at build time.
+        if derives && self.opts.trusted && self.helpers.effects.is_empty() {
             // First paint: the derived keys this module computes for certain
             // from the compiled state are seeded with their values. Only a
             // trusted route's code is ever run by the compiler.

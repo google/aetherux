@@ -82,6 +82,15 @@ Restricciones del compilador sobre las declaraciones de estado:
     validada por `AE1111`) para compartir o parametrizar claves persistentes.
     Los manejadores JS de hooks personalizados se elevan una sola vez por
     instancia al módulo de script de la ruta.
+*   **Sentencias de nivel superior (`AE1113`, `AE1114`)**: las sentencias al
+    inicio de la ruta o de un módulo que importa (`Object.assign(registry,
+    {...})`, `init()`, un bucle) se ejecutan una vez al cargar los scripts de la
+    pantalla, en el orden en que JavaScript evalúa los módulos. Si una lanza un
+    error, se informa en la consola y la pantalla sigue funcionando. La que
+    necesita algo sin valor en ejecución (JSX, un componente, la importación de
+    un paquete, `import.meta`, un `await` de nivel superior) se omite con
+    `AE1113`. `AE1114` avisa cuando un hook oculta una importación del mismo
+    nombre que nada más usa.
 *   **Vinculaciones tipadas (`AE1042`–`AE1044`, `AE1058`)**: Las listas de
     opciones de selección múltiple deben vincularse a un estado de arreglo
     en lugar de cadenas escalares (`AE1042`, `AE1043`). Las expresiones de
