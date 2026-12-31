@@ -916,6 +916,7 @@ public struct AetherHost: View {
     }()
 
     GeometryReader { geometry in
+      let _ = syncViewportEnvironmentBeforeFirstFrame(size: geometry.size)
       let topFrame = navigationStack.last
       let activeOverlayVpState = topFrame?.frameViewportState ?? viewportState
       let _ = ViewportOverlayRegistry.shared.register(activeOverlayVpState, for: stateStore)
@@ -984,18 +985,14 @@ public struct AetherHost: View {
         registerViewportGeneration(vp: viewportState.getRawPointerOrZero())
         ViewportRegistry.shared.register(viewportState, for: stateStore)
         ViewportOverlayRegistry.shared.register(activeOverlayVpState, for: stateStore)
-        let scopesMoved = settleLifecycleScopes()
-        if scopesMoved {
-          let derived = stateStore.pollStateChanges()
-          if !derived.isEmpty {
-            _ = try? viewportState.applyChangedKeysHandles(keys: derived.map { $0.key })
-          }
-        }
         let activeToken = ScreenTransitionRegistry.shared.activeTransitionToken(for: stateStore)
         if !hasActiveScreenTransition && (activeToken == nil || activeToken == "none") {
           redrawTrigger = UUID()
         }
         handleStateStorePatchTrigger()
+        if settleLifecycleScopes() {
+          handleStateStorePatchTrigger()
+        }
         let mountResourceIds = stateStore.registeredResourceIdsToFetchOnMount()
         if !mountResourceIds.isEmpty {
           fetchDeclarativeResources(
@@ -1115,16 +1112,13 @@ public struct AetherHost: View {
     writeViewportMetrics(size: geometry.size, safeAreaInsets: geometry.safeAreaInsets)
     stateStore.commitBatch()
 
-    // Anything queued before this canvas mounted (router commands from a bootstrap script, state
-    // written by the host) is applied now rather than on the next unrelated wake-up.
-    let scopesMoved = settleLifecycleScopes()
-    if scopesMoved {
-      let derived = stateStore.pollStateChanges()
-      if !derived.isEmpty {
-        _ = try? viewportState.applyChangedKeysHandles(keys: derived.map { $0.key })
-      }
-    }
+    // Drain the environment batch before settling lifecycle scopes so `handleDrainedChanges`
+    // sees `sys.*` / `sys.media.*` updates and runs initial scope settlement without discarding
+    // invalidated handles; then settle any remaining unconditional scopes and drain what they wrote.
     handleStateStorePatchTrigger()
+    if settleLifecycleScopes() {
+      handleStateStorePatchTrigger()
+    }
 
     let mountResourceIds = stateStore.registeredResourceIdsToFetchOnMount()
     if !mountResourceIds.isEmpty {
@@ -1524,6 +1518,50 @@ public struct AetherHost: View {
     case .accessibility5: return 2.4
     @unknown default: return 1.0
     }
+  }
+
+  /// A layout applied before `AetherHost` mounts answered its `@media` queries for an unknown
+  /// window size (`0`), or for an earlier host's size. Sync the real geometry size and apply the
+  /// resulting `sys.media.*` / `sys.viewport*` keys to the tree before `makeContentView()` builds
+  /// frame 1, so a tablet never draws the phone layout first or fires its `.onAppear`. Re-publishes
+  /// asynchronously on the main queue so subscribers (`ObservableStateStore`, derivation) still
+  /// process the batch outside SwiftUI's active `body` pass.
+  private func syncViewportEnvironmentBeforeFirstFrame(size: CGSize) {
+    let viewportWidth = Double(size.width.rounded())
+    let viewportHeight = Double(size.height.rounded())
+    guard viewportWidth > 0.0, viewportHeight > 0.0,
+      viewportState.getRawPointerOrZero() != 0
+    else { return }
+
+    func storedPt(_ key: String) -> Int? {
+      guard let raw = stateStore.getState(key: key), let dbl = Double(raw) else { return nil }
+      return Int(dbl)
+    }
+    let targetW = Int(viewportWidth)
+    let targetH = Int(viewportHeight)
+    guard
+      storedPt("sys.viewportWidth") != targetW
+        || storedPt("sys.viewportHeight") != targetH
+    else { return }
+
+    let drain = StateChangeDrain.drain(for: stateStore)
+    stateStore.beginBatch()
+    updateEnvironmentState(size: size)
+    stateStore.commitBatch()
+    let changes = stateStore.pollStateChanges()
+    guard !changes.isEmpty else { return }
+    let mediaAndViewportKeys = changes.map(\.key).filter {
+      $0.hasPrefix("sys.media.") || $0.hasPrefix("sys.viewport")
+    }
+    if !mediaAndViewportKeys.isEmpty {
+      _ = viewportState.applyChangedKeysFast(mediaAndViewportKeys)
+      if let topFrameVp = navigationStack.last?.frameViewportState,
+        topFrameVp !== viewportState
+      {
+        _ = topFrameVp.applyChangedKeysFast(mediaAndViewportKeys)
+      }
+    }
+    DispatchQueue.main.async { drain.publishPending(changes) }
   }
 
   private func updateEnvironmentState(size: CGSize) {

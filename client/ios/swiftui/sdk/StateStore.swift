@@ -157,6 +157,15 @@ public final class StateChangeDrain: @unchecked Sendable {
     guard !changes.isEmpty else { return }
     subject.send(Event(changes: changes, isDerived: true))
   }
+
+  /// Re-publishes changes that were pulled synchronously from the core queue before a render pass
+  /// so subscribers (derivation, `ObservableStateStore`, invalidation) still process them as a
+  /// normal batch on the next run-loop turn. Main thread only.
+  internal func publishPending(_ changes: [StateChange]) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    guard !changes.isEmpty else { return }
+    subject.send(Event(changes: changes, isDerived: false))
+  }
 }
 
 /// High-Performance, Combine-Native Reactive State Store Wrapper for SwiftUI.

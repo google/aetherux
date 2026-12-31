@@ -768,6 +768,187 @@ final class FlexLayoutBoundsTest: XCTestCase {
     }
   }
 
+  /// A layout applied before `AetherHost` mounts answers its `@media` queries for an unknown window
+  /// size (`0`). Mounting into an iPad `1024x800` `UIHostingController` and calling
+  /// `layoutIfNeeded()` with zero `RunLoop` delay must render ONLY the desktop shell on frame 1 —
+  /// never mounting the phone shell even transiently.
+  func testMediaQueriesUseIPadWindowSizeInUnmaskedFirstFrame() throws {
+    try assertIPadFirstFrameMediaQueries(storedWidth: nil, storedHeight: nil)
+  }
+
+  /// The same unmasked frame-1 guarantee holds when the store still carries an earlier phone size
+  /// (e.g. reused store or stale pre-mount dimensions).
+  func testMediaQueriesUseIPadWindowSizeInUnmaskedFirstFrameOverStalePhoneSize() throws {
+    try assertIPadFirstFrameMediaQueries(storedWidth: "375", storedHeight: "812")
+  }
+
+  private func assertIPadFirstFrameMediaQueries(
+    storedWidth: String?,
+    storedHeight: String?
+  ) throws {
+    let prevCapture = PerfFlags.captureLayoutBounds
+    PerfFlags.captureLayoutBounds = true
+    LayoutBoundsRegistry.clear()
+    defer {
+      PerfFlags.captureLayoutBounds = prevCapture
+      LayoutBoundsRegistry.clear()
+    }
+
+    let mediaKey = "sys.media.ipad_first_frame"
+    var widthIdent = Google_Api_Expr_V1alpha1_Expr()
+    widthIdent.identExpr.name = "sys.viewportWidth"
+    var threshold = Google_Api_Expr_V1alpha1_Expr()
+    threshold.constExpr.doubleValue = 768.0
+    var atLeast768 = Google_Api_Expr_V1alpha1_Expr()
+    atLeast768.callExpr.function = "_>=_"
+    atLeast768.callExpr.args = [widthIdent, threshold]
+
+    var mediaIdent = Google_Api_Expr_V1alpha1_Expr()
+    mediaIdent.identExpr.name = mediaKey
+    var trueStr = Google_Api_Expr_V1alpha1_Expr()
+    trueStr.constExpr.stringValue = "true"
+    var mediaEqTrue = Google_Api_Expr_V1alpha1_Expr()
+    mediaEqTrue.callExpr.function = "_==_"
+    mediaEqTrue.callExpr.args = [mediaIdent, trueStr]
+
+    var flexStr = Google_Api_Expr_V1alpha1_Expr()
+    flexStr.constExpr.stringValue = "flex"
+    var noneStr = Google_Api_Expr_V1alpha1_Expr()
+    noneStr.constExpr.stringValue = "none"
+
+    func shell(_ name: String, showOnTablet: Bool) -> Aetherux_Protocol_UINode {
+      var condDisplay = Google_Api_Expr_V1alpha1_Expr()
+      condDisplay.callExpr.function = "_?_:_"
+      condDisplay.callExpr.args = showOnTablet
+        ? [mediaEqTrue, flexStr, noneStr]
+        : [mediaEqTrue, noneStr, flexStr]
+      var display = Aetherux_Protocol_StyleOverride()
+      display.field = .display
+      display.value = condDisplay
+      var shell = node(
+        name, .stack, width: 300, height: 200,
+        children: [node("\(name)_child", .box, width: 100, height: 50)])
+      shell.styleOverrides = [display]
+      return shell
+    }
+
+    var labelBinding = Aetherux_Protocol_StateBinding()
+    labelBinding.key = "text"
+    labelBinding.ast = mediaIdent
+    var statusLabel = node("status_label", .text, width: 100, height: 24)
+    statusLabel.stateBindings = [labelBinding]
+
+    var scopeIdent = Google_Api_Expr_V1alpha1_Expr()
+    scopeIdent.identExpr.name = "scope_mounted"
+    var scopeBinding = Aetherux_Protocol_StateBinding()
+    scopeBinding.key = "text"
+    scopeBinding.ast = scopeIdent
+    var scopeLabel = node("scope_label", .text, width: 100, height: 24)
+    scopeLabel.stateBindings = [scopeBinding]
+
+    var mountCmd = Aetherux_Protocol_Command()
+    mountCmd.type = .setState
+    mountCmd.setStateParams.key = "scope_mounted"
+    mountCmd.setStateParams.value.stringValue = "yes"
+    var mountAction = Aetherux_Protocol_Action()
+    mountAction.commands = [mountCmd]
+    var scope = Aetherux_Protocol_LifecycleScope()
+    scope.id = "tablet_mount_scope"
+    scope.depth = 0
+    scope.guard = mediaEqTrue
+    scope.onMount = [mountAction]
+
+    var root = node(
+      "screen", .stack, width: 1024, height: 800,
+      children: [
+        shell("desktop", showOnTablet: true),
+        shell("mobile", showOnTablet: false),
+        statusLabel,
+        scopeLabel,
+      ])
+    root.layoutStyle.direction = .vertical
+
+    var mq = Aetherux_Protocol_MediaQuery()
+    mq.key = mediaKey
+    mq.query = "(min-width: 768px)"
+    mq.fallback = atLeast768
+
+    var screen = Aetherux_Protocol_UIScreen()
+    screen.screenID = "ipad_first_frame"
+    screen.root = root
+    screen.mediaQueries = [mq]
+    screen.lifecycleScopes = [scope]
+
+    let stateStore = StateStore()
+    let observableStore = ObservableStateStore(coreStore: stateStore)
+    if let storedWidth { stateStore.setState(key: "sys.viewportWidth", value: storedWidth) }
+    if let storedHeight { stateStore.setState(key: "sys.viewportHeight", value: storedHeight) }
+
+    let viewport = AetherHostState()
+    defer { withExtendedLifetime(viewport) {} }
+    try applySerializedLayout(
+      bytes: TestLinker.link(screen), viewportState: viewport, stateStore: stateStore)
+    registerViewportGeneration(vp: viewport.getRawPointerOrZero())
+
+    let vpBefore = viewport.getRawPointerOrZero()
+    XCTAssertEqual(viewport.findNodeById("status_label")?.textValueStr(vp: vpBefore), "false")
+
+    let iPadBounds = CGRect(x: 0, y: 0, width: 1024, height: 800)
+    let window = UIWindow(frame: iPadBounds)
+    let hosting = UIHostingController(
+      rootView: AnyView(
+        AetherHost(viewportState: viewport, stateStore: stateStore, trust: .hostOwned)
+          .environment(\.aetherReduceMotion, true)
+          .frame(width: iPadBounds.width, height: iPadBounds.height)
+          .coordinateSpace(name: "aether_viewport_root")
+          .ignoresSafeArea()
+      )
+    )
+    hosting.sizingOptions = []
+    hosting.view.frame = iPadBounds
+    window.rootViewController = hosting
+    window.makeKeyAndVisible()
+    hosting.view.setNeedsLayout()
+    // Explicitly NO RunLoop.current.run(...) here: assert frame 1 itself without masking it.
+    hosting.view.layoutIfNeeded()
+    CATransaction.flush()
+
+    let vpAfter = viewport.getRawPointerOrZero()
+    XCTAssertEqual(stateStore.getState(key: mediaKey), "true")
+    XCTAssertEqual(viewport.findNodeById("status_label")?.textValueStr(vp: vpAfter), "true")
+    let frame1Bounds = LayoutBoundsRegistry.snapshot()
+    XCTAssertNotNil(frame1Bounds["desktop_child"], "Frame 1 on 1024x800 must render desktop_child")
+    XCTAssertNil(frame1Bounds["mobile"], "Frame 1 on 1024x800 must never render mobile shell")
+    XCTAssertNil(frame1Bounds["mobile_child"], "Frame 1 on 1024x800 must never render mobile_child")
+
+    // Verify dynamic resize to phone size switches to mobile cleanly, and that lifecycle scope
+    // writes + ObservableStateStore updates were delivered rather than swallowed on appear.
+    GoldenRoutes.settle(0.05)
+    XCTAssertEqual(observableStore.getState(key: mediaKey), "true")
+    XCTAssertEqual(stateStore.getState(key: "scope_mounted"), "yes")
+    XCTAssertEqual(viewport.findNodeById("scope_label")?.textValueStr(vp: vpAfter), "yes")
+    LayoutBoundsRegistry.clear()
+    let phoneBounds = CGRect(x: 0, y: 0, width: 375, height: 812)
+    window.frame = phoneBounds
+    hosting.rootView = AnyView(
+      AetherHost(viewportState: viewport, stateStore: stateStore, trust: .hostOwned)
+        .environment(\.aetherReduceMotion, true)
+        .frame(width: phoneBounds.width, height: phoneBounds.height)
+        .coordinateSpace(name: "aether_viewport_root")
+        .ignoresSafeArea()
+    )
+    hosting.view.frame = phoneBounds
+    hosting.view.setNeedsLayout()
+    hosting.view.layoutIfNeeded()
+    GoldenRoutes.settle(0.05)
+    hosting.view.layoutIfNeeded()
+
+    let phoneSnapshot = LayoutBoundsRegistry.snapshot()
+    XCTAssertEqual(stateStore.getState(key: mediaKey), "false")
+    XCTAssertNotNil(phoneSnapshot["mobile_child"], "Resize to 375x812 must render mobile_child")
+    XCTAssertNil(phoneSnapshot["desktop"], "Resize to 375x812 must hide desktop shell")
+  }
+
   /// Renders every corpus case and golden route in `mode`, prints the report, and returns the
   /// totals (`tolerance` points per edge for Tier A and Tier B's 1pt counts), or nil when the
   /// corpus is missing. Restores the perf flags afterwards.
