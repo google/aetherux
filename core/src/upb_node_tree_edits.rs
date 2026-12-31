@@ -172,10 +172,7 @@ impl UpbNodeTree {
                         };
                         reinherit.push((handle, had_inherited || has_inherited));
                         next.refresh_slot_text_extras(index);
-                        let parent = next.slots[index].parent;
-                        if parent >= 0 && next.refresh_slot_text_extras(parent as usize) {
-                            flipped.push(parent as usize);
-                        }
+                        next.refresh_coalesced_text_ancestors(index, &mut flipped);
                         next.refresh_after_restyle(index, was_flattenable, &mut flipped);
                         changed.push((handle, phases));
                     }
@@ -187,6 +184,7 @@ impl UpbNodeTree {
                         next.replace_children(index, children);
                         reinherit.push((handle, true));
                         next.refresh_slot_text_extras(index);
+                        next.refresh_coalesced_text_ancestors(index, &mut flipped);
                         next.refresh_after_restyle(index, was_flattenable, &mut flipped);
                         changed.push((handle, STYLE_PHASE_ALL));
                     }
@@ -198,6 +196,7 @@ impl UpbNodeTree {
                         next.reconcile_children(index, children);
                         reinherit.push((handle, true));
                         next.refresh_slot_text_extras(index);
+                        next.refresh_coalesced_text_ancestors(index, &mut flipped);
                         next.refresh_after_restyle(index, was_flattenable, &mut flipped);
                         changed.push((handle, STYLE_PHASE_ALL));
                     }
@@ -214,6 +213,34 @@ impl UpbNodeTree {
             restyled.into_iter().map(|index| (next.handle_for(index as u32), STYLE_PHASE_ALL)),
         );
         next.finish_derived(changed, flipped)
+    }
+
+    /// Refreshes `slot_text_extras` on coalesced inline `TEXT` / `<li>` ancestors of `index`
+    /// after an edit to `index` or its children, recording affected ancestors in `flipped`.
+    pub(crate) fn refresh_coalesced_text_ancestors(
+        &mut self,
+        index: usize,
+        flipped: &mut Vec<usize>,
+    ) {
+        let mut p = self.slots[index].parent;
+        while p >= 0 {
+            let p_idx = p as usize;
+            let raw = self.slots[p_idx].raw;
+            let is_inline_host = !raw.is_null() && {
+                // SAFETY: `raw` is live and backed by an arena held by `self`.
+                let node = unsafe { node_view(raw) };
+                node.r#type() == layout_proto::NodeType::Text
+                    || (node.r#type() == layout_proto::NodeType::Box
+                        && node.semantic_tag() == layout_proto::SemanticTag::Li)
+            };
+            if self.refresh_slot_text_extras(p_idx) {
+                flipped.push(p_idx);
+            }
+            if !is_inline_host {
+                break;
+            }
+            p = self.slots[p_idx].parent;
+        }
     }
 
     /// The `STYLE_PHASE_*` bits rebinding live slot `index`'s node to `new` invalidates

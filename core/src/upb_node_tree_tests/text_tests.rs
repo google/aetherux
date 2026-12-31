@@ -454,3 +454,61 @@ fn styled_runs_resolve_their_precompiled_style() {
     assert_ne!(spans[0].style_flags & PACKED_TEXT_SPAN_FLAG_BOLD, 0);
     assert_ne!(spans[0].style_flags & PACKED_TEXT_SPAN_FLAG_ITALIC, 0);
 }
+
+#[test]
+fn nested_coalesced_inline_text_edit_refreshes_outer_ancestors() {
+    use layout_proto::SemanticTag;
+
+    let mut inner = leaf("inner", "42");
+    inner.set_semantic_tag(SemanticTag::Strong);
+
+    let mut link = UINode::new();
+    link.set_id("link");
+    link.set_type(NodeType::Text);
+    link.set_semantic_tag(SemanticTag::A);
+    link.children_mut().push(inner);
+
+    let mut outer = UINode::new();
+    outer.set_id("outer");
+    outer.set_type(NodeType::Text);
+    outer.set_semantic_tag(SemanticTag::P);
+    outer.children_mut().push(leaf("prefix", "Count: "));
+    outer.children_mut().push(link);
+
+    let mut root = UINode::new();
+    root.set_id("root");
+    root.set_type(NodeType::Stack);
+    root.children_mut().push(outer);
+
+    let mut screen = UIScreen::new();
+    screen.set_screen_id("nested_coalesced_text");
+    screen.set_root(root);
+    let tree = UpbNodeTree::parse(&screen.serialize().expect("serialize")).expect("parse");
+
+    let outer_h = tree.find_by_id("outer");
+    let link_h = tree.find_by_id("link");
+    let inner_h = tree.find_by_id("inner");
+    assert_eq!(tree.coalesced_text(outer_h), Some("Count: 42"));
+    let rev1 = tree.coalesced_text_rev(outer_h);
+
+    // 1. ReplaceNode on nested grandchild `inner` refreshes `outer` and reports it in delta.
+    let mut updated_inner = copy_node_shallow(tree.node(inner_h).unwrap());
+    updated_inner.set_text_value("100");
+    let (tree2, delta2) =
+        tree.with_edits(vec![TreeEdit::ReplaceNode { handle: inner_h, node: updated_inner }]);
+    assert!(delta2.changed_handles.contains(&outer_h));
+    assert_eq!(tree2.coalesced_text(outer_h), Some("Count: 100"));
+    let rev2 = tree2.coalesced_text_rev(outer_h);
+    assert_ne!(rev2, rev1);
+
+    // 2. ReplaceChildren on intermediate `link` also refreshes `outer`.
+    let mut replacement = leaf("inner2", "200");
+    replacement.set_semantic_tag(SemanticTag::Strong);
+    let (tree3, delta3) = tree2.with_edits(vec![TreeEdit::ReplaceChildren {
+        handle: link_h,
+        children: vec![replacement],
+    }]);
+    assert!(delta3.changed_handles.contains(&outer_h));
+    assert_eq!(tree3.coalesced_text(outer_h), Some("Count: 200"));
+    assert_ne!(tree3.coalesced_text_rev(outer_h), rev2);
+}
