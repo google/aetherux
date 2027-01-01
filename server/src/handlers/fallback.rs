@@ -377,25 +377,9 @@ async fn handle_fallback_unprefixed(
                         .await
                         .into_response();
                 } else if let Ok(bytes) = std::fs::read(&path) {
-                    let mime = match path.extension().and_then(|s| s.to_str()) {
-                        Some("html") | Some("htm") => "text/html; charset=utf-8",
-                        Some("webmanifest") => "application/manifest+json",
-                        Some("png") => "image/png",
-                        Some("jpg") | Some("jpeg") => "image/jpeg",
-                        Some("svg") => "image/svg+xml",
-                        Some("webp") => "image/webp",
-                        Some("avif") => "image/avif",
-                        Some("gif") => "image/gif",
-                        Some("ico") => "image/x-icon",
-                        Some("css") => "text/css; charset=utf-8",
-                        Some("js") | Some("mjs") => "application/javascript; charset=utf-8",
-                        Some("json") | Some("map") => "application/json",
-                        Some("xml") => "application/xml",
-                        Some("txt") => "text/plain; charset=utf-8",
-                        Some("wasm") => "application/wasm",
-                        Some("pb") => "application/octet-stream",
-                        _ => "application/octet-stream",
-                    };
+                    let mime = crate::static_cache::get_mime_type_for_extension(
+                        path.extension().and_then(|s| s.to_str()),
+                    );
                     return (axum::http::StatusCode::OK, [("Content-Type", mime)], bytes)
                         .into_response();
                 }

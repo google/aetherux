@@ -515,6 +515,9 @@ def resolve_native_view_packages(
     native_view_packages.reconcile_client_versions(
         abs_app_dir, config, packages
     )
+    packages = native_view_packages.run_asset_compilers(
+        packages, config, abs_app_dir, meta_dir
+    )
   except native_view_packages.PackageError as e:
     print(f"❌ [Native Views] {e}")
     return None
@@ -540,6 +543,17 @@ def _stage_script_modules(
     sys.exit(1)
   if index:
     print(f"  ✓ Staged package script modules ({platform})")
+
+
+def _stage_app_assets(packages: list, platform: str, dest_dir: str) -> None:
+  """Stages what the packages' `asset_compilers` wrote for `platform`."""
+  try:
+    count = native_view_packages.stage_app_assets(packages, platform, dest_dir)
+  except native_view_packages.PackageError as e:
+    print(f"❌ [Native Views] {e}")
+    sys.exit(1)
+  if count:
+    print(f"  ✓ Staged {count} compiled app assets ({platform})")
 
 
 def _write_stamp(path: str, packages: list, platform: str, config: dict):
@@ -638,6 +652,11 @@ def stage_native_views_and_registry(
       "android",
       os.path.join(dest_android, "app", "src", "main", "assets"),
       abs_app_dir,
+  )
+  _stage_app_assets(
+      packages,
+      "android",
+      os.path.join(dest_android, "app", "src", "main", "assets"),
   )
   # The packages' Maven dependencies, applied by the harness's build.gradle.kts, so an app
   # without a package carries none of its libraries.
@@ -2470,6 +2489,7 @@ def stage_ios_native_views_and_registry(
   _stage_script_modules(
       packages, "ios", os.path.join(dest_ios, "Resources"), abs_app_dir
   )
+  _stage_app_assets(packages, "ios", os.path.join(dest_ios, "Resources"))
   # The packages' SPM dependencies, so an app without a package links none of its libraries.
   scripting = os.environ.get("AETHER_SCRIPTING") or config.get(
       "scripting", True
@@ -2528,6 +2548,7 @@ def stage_macos_native_views_and_registry(
       "macos",
       config,
   )
+  _stage_app_assets(packages, "macos", os.path.join(dest_macos, "Resources"))
   scripting = os.environ.get("AETHER_SCRIPTING") or config.get(
       "scripting", True
   )

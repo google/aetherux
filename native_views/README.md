@@ -114,6 +114,9 @@ sources, limits?, | : : : kernel_extensions?, :
 `module` and `module_types` (§8.5) export TypeScript from the package name next
 to the component.
 
+`asset_compilers` (§8.6) turns the app's source files into files staged with the
+view.
+
 A package implements a platform when it has that platform's block. A client for
 a platform it doesn't implement renders the per-instance fallback (§6.3).
 
@@ -507,6 +510,49 @@ what it uses of package modules into one plain script that sets
 `globalThis.<name>` to the module's default export and nothing else. Use it from
 a package's own build command to run an app's code in a worker or in Boa. It
 refuses `enum`, `namespace`, decorators, JSX and circular imports.
+
+### 8.6 Asset compilers
+
+A package can compile files of the app (a scene, a level, a game's rules) into
+what its view loads, and have the result staged with the view on every platform:
+
+```json
+"asset_compilers": [{
+  "match": ["src/scenes/**/*.ts", "src/scenes/**/*.glb"],
+  "command": ["node", "build/compile_scenes.mjs"],
+  "inputs": ["build/**"],
+  "exclude": {"web": ["**/*.usdz"], "android": ["**/*.usdz"], "ios": ["**/*.glb"]}
+}]
+```
+
+-   `match` names the app's files, relative to the app. When nothing matches,
+    nothing runs and nothing is staged. `node_modules`, `dist` and `build`
+    folders are never matched.
+-   A matched `.ts` or `.js` file is not also built into an app script in `dist/`.
+-   `command` runs in the package root without a shell, as `build` does and with
+    the same permission: a git or npm package needs `"allow_build": true`. It
+    gets `--app <app dir> --out <empty dir>` appended and writes everything to
+    `--out`. `AETHER_COMPILER` is the path of `aether_compiler_cli` (§8.5), when
+    there is one.
+-   A non-zero exit fails the build. The command writes to the build's own
+    stderr, so print problems there as `file:line: message`.
+-   The output is cached in `<app>/.aether/assets/<package>/<hash>/`. The hash
+    covers the matched files, `inputs`, the command, the package version and the
+    Aether compiler, and nothing else: `match` must name **every** app file the
+    command reads, also those a matched file imports.
+-   Everything written is staged, except what `exclude` names for the platform
+    (macOS uses the `ios` list unless it has its own):
+
+    | Platform   | Where                                            |
+    | :--------- | :----------------------------------------------- |
+    | Web        | `dist/native_views/<Component>/app/...`          |
+    | Android    | the app's assets, `aether_native_views/<Component>/...` |
+    | iOS, macOS | the bundle's resources, `aether_native_views/<Component>/...` |
+
+    Files an earlier build staged there are removed. Flutter stages none.
+-   `bin/aether build` and the prebuild run it. The hermetic Bazel bundle never
+    does, as with `build`, and then stages no app assets. The dev server runs it
+    when it starts, not on every change.
 
 ## 9. Writing a package
 

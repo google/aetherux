@@ -150,11 +150,15 @@ def build_app(
     )
     sync_app_companion_scripts(project_root, app_root, dist_dir_rel)
   else:
+    view_packages = _view_packages(app_root, config)
     # A shared .ts module may import from a native view package. Only screens
     # can use it then, and esbuild has no file for the package's name.
-    view_package_flags = [
-        f"--external:{pkg.name}" for pkg in _view_packages(app_root, config)
-    ]
+    view_package_flags = [f"--external:{pkg.name}" for pkg in view_packages]
+    # What a package compiles itself (native_views/README.md §8.6) isn't an app
+    # script too.
+    package_sources = native_view_packages.asset_compiler_sources(
+        view_packages, app_root
+    )
     companion_tasks = []
     if os.path.exists(app_src_dir):
       for root_dir, _, files in os.walk(app_src_dir):
@@ -163,6 +167,8 @@ def build_app(
               f.endswith(".d.ts") or f.endswith(".tsx") or f.endswith(".jsx")
           ):
             src_f = os.path.join(root_dir, f)
+            if os.path.abspath(src_f) in package_sources:
+              continue
             rel_f = os.path.relpath(src_f, app_src_dir)
             out_name = os.path.splitext(rel_f)[0] + ".js"
             target_f = os.path.join(app_dist_dir, out_name)
@@ -376,6 +382,9 @@ def sync_native_views(
     native_view_packages.write_kotlin_declarations(meta_dir, packages)
     native_view_packages.reconcile_client_versions(
         app_root, config or {}, packages
+    )
+    packages = native_view_packages.run_asset_compilers(
+        packages, config or {}, app_root, meta_dir
     )
     native_view_packages.stage_web(
         packages,
