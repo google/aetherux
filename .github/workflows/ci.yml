@@ -61,6 +61,7 @@ jobs:
       apple_shards: ${{ steps.apple_matrix.outputs.shards }}
       android: ${{ steps.filter.outputs.android }}
       evals_smoke: ${{ steps.filter.outputs.evals_smoke }}
+      game: ${{ steps.filter.outputs.game }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -452,11 +453,54 @@ jobs:
       - name: Assemble the Compose SDK and run unit tests
         run: ./gradlew --no-daemon --stacktrace :client_android_sdk:assembleRelease :client_android_sdk:testReleaseUnitTest
 
+  # Compares Boa (native sim-core) against Node/V8 (WASM sim-core) for @aether/game.
+  # Required via `ci-ok`. Builds the simulation from the three-live release that @aether/game
+  # uses, because releases don't include a library for Linux.
+  game:
+    name: Game engine parity (Boa vs Node)
+    needs: [changes]
+    if: needs.changes.outputs.game == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: google/three-live
+          ref: v2.3.1
+          path: _three_live
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}-game
+          cache-save: ${{ github.event_name == 'push' }}
+      - name: Build three-live simulation (host + web)
+        working-directory: _three_live
+        run: |
+          npm install --no-audit --no-fund
+          ./simulation/build.sh host web
+      - name: Build Aether script host and compiler
+        run: bazel build --config=ci //tools:aether_render //compilers/jsx:aether_compiler_cli
+      - name: Verify Boa vs Node/V8 determinism
+        env:
+          AETHER_TOOL: ${{ github.workspace }}/bazel-bin/tools/aether_render
+          AETHER_COMPILER: ${{ github.workspace }}/bazel-bin/compilers/jsx/aether_compiler_cli
+          THREE_LIVE_SIMULATION_DIST: ${{ github.workspace }}/_three_live/simulation/dist
+        run: python3 native_views/game/test/engines_test.py
+
   # Single required check for branch protection: fails if any job above failed.
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, web, python-tools, evals-tests, dart-format, flutter, bazel, apple, android]
+    needs: [changes, web, python-tools, evals-tests, dart-format, flutter, bazel, apple, android, game]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results

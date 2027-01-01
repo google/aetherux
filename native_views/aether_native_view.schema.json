@@ -295,6 +295,16 @@
         }
       }
     },
+    "gym": {
+      "description": "The package's program for testing what an app wrote, run by `aether gym` (README.md §8.7). Git and npm packages need allow_build.",
+      "type": "object",
+      "required": ["command"],
+      "additionalProperties": false,
+      "properties": {
+        "command": {"$ref": "#/$defs/strings"},
+        "description": {"type": "string"}
+      }
+    },
     "asset_compilers": {
       "description": "Commands that turn the app's source files into files staged with the view on every platform (README.md \u00a78.6). Run as `build` is, with `--app <app dir> --out <empty dir>` appended; git and npm packages need allow_build.",
       "type": "array",

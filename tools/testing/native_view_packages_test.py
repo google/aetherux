@@ -926,6 +926,52 @@ class PackageModuleTest(_TempDirTest):
       self.resolve()
 
 
+class GymTest(_TempDirTest):
+  """`gym` (README §8.7)."""
+
+  def setUp(self):
+    super().setUp()
+    self.root = self.make_first_party(
+        gym={"command": [sys.executable, "tools/gym.py"]}
+    )
+    _write(os.path.join(self.root, "tools", "gym.py"), "")
+    self.calls = []
+
+  def run_gym(self, *args):
+    def run(command, env, check):
+      del env, check
+      self.calls.append(command)
+      return mock.Mock(returncode=7)
+
+    with mock.patch.object(
+        nvp, "default_first_party_root", return_value=os.path.dirname(self.root)
+    ):
+      return nvp.run_gym(list(args), run=run)
+
+  def test_passes_arguments_app_and_exit_code(self):
+    _write(
+        os.path.join(self.app, "aether_app_config.json"),
+        json.dumps({"native_views": {nvp.load_package(self.root, {}).name: "*"}}),
+    )
+    self.assertEqual(self.run_gym("check", "--app", self.app, "--level", "a"), 7)
+    program = os.path.join(self.root, "tools", "gym.py")
+    expected = [sys.executable, program, "check", "--level", "a", "--app", self.app]
+    self.assertEqual(self.calls, [expected])
+
+  def test_an_app_without_a_gym_or_config_is_an_error(self):
+    self.assertEqual(self.run_gym("check", "--app", self.app), 1)
+    _write(os.path.join(self.app, "aether_app_config.json"), '{"native_views": {}}')
+    self.assertEqual(self.run_gym("check", "--app", self.app), 1)
+    self.assertEqual(self.calls, [])
+
+  def test_the_block_is_checked(self):
+    for gym in ({}, {"command": []}, {"command": "x"}, {"command": ["x"], "y": 1}):
+      errors = nvp.validate_manifest(
+          {"name": "@a/b", "version": "1.0.0", "contract": "^3", "component": "B", "gym": gym}
+      )
+      self.assertTrue(any("'gym' must be" in e for e in errors), gym)
+
+
 class AssetCompilersTest(_TempDirTest):
   """`asset_compilers` (README §8.6)."""
 

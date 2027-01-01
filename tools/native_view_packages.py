@@ -104,6 +104,7 @@ _TOP_LEVEL_KEYS = frozenset([
     "script_modules",
     "build",
     "asset_compilers",
+    "gym",
     "module",
     "module_types",
 ])
@@ -844,11 +845,30 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
   errors.extend(_validate_script_modules(manifest, where))
   errors.extend(_validate_build(manifest.get("build"), where))
   errors.extend(_validate_asset_compilers(manifest, where))
+  errors.extend(_validate_gym(manifest, where))
   errors.extend(_validate_module(manifest, where))
   errors.extend(_validate_capabilities_and_security(manifest, where))
   errors.extend(_validate_host_functions(manifest, where))
 
   return errors
+
+
+def _validate_gym(manifest: dict[str, Any], where: str) -> list[str]:
+  """Problems in a manifest's `gym` (README.md §8.7)."""
+  if "gym" not in manifest:
+    return []
+  gym = manifest["gym"]
+  if (
+      not isinstance(gym, dict)
+      or not _is_string_list(gym.get("command"))
+      or not gym["command"]
+      or not set(gym) <= {"command", "description"}
+      or not isinstance(gym.get("description", ""), str)
+  ):
+    return [
+        f"{where}: 'gym' must be {{\"command\": [argv...], \"description\"?: text}}"
+    ]
+  return []
 
 
 def _validate_asset_compilers(
@@ -4726,6 +4746,59 @@ def stage_web(
     remove_stale_a2ui_catalog(dist_dir)
 
 
+def run_gym(argv: list[str], run: Any = subprocess.run) -> int:
+  """`gym [--app APP] ARGS...`: a package's tool for testing what an app wrote.
+
+  Runs the `gym` command of the app's package that has one, in the current
+  directory, with ARGS and `--app APP` (README.md §8.7). Returns its exit code.
+  """
+  args = list(argv)
+  app = os.getcwd()
+  if "--app" in args[:-1]:
+    at = args.index("--app")
+    app = args[at + 1]
+    del args[at : at + 2]
+  app = os.path.abspath(app)
+  try:
+    config_path = os.path.join(app, "aether_app_config.json")
+    if not os.path.exists(config_path):
+      raise PackageError(
+          f"{app} has no aether_app_config.json; run this in an app or pass"
+          " --app <dir>"
+      )
+    with open(config_path, "r", encoding="utf-8") as f:
+      config = json.load(f)
+    found = [
+        p for p in resolve_app_packages(app, config) if "gym" in p.manifest
+    ]
+    if not found:
+      raise PackageError(
+          "none of this app's native_views has a gym (the 'gym' field of a"
+          " package's aether_native_view.json)"
+      )
+    pkg = found[0]
+    command = list(pkg.manifest["gym"]["command"])
+    if not _build_allowed(pkg, config):
+      raise PackageError(
+          f"{pkg.name} runs its own program ({' '.join(command)}). Third-party"
+          ' programs run only when the app opts in: set "allow_build": true on'
+          f' native_views["{pkg.name}"].'
+      )
+    # The user's own paths are relative to where they are, not to the package.
+    for i, part in enumerate(command):
+      path = os.path.join(pkg.root, part)
+      if os.path.isfile(path):
+        command[i] = path
+    env = dict(os.environ)
+    compiler = find_compiler_cli(app)
+    if compiler:
+      env["AETHER_COMPILER"] = compiler
+    return run(command + args + ["--app", app], env=env, check=False).returncode
+  except (PackageError, OSError, ValueError) as e:
+    print(f"❌ [Native Views] {e}", file=sys.stderr)
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
   """`stage-web --app APP --dist DIST`: the hermetic web staging step.
 
@@ -4735,10 +4808,16 @@ def main(argv: list[str] | None = None) -> int:
   --out FILE` does the same for the `AppHostFunctions` of an app with no
   `src/host_functions/` file.
 
+  `gym [--app APP] ARGS...` runs a package's own test tool (`run_gym`).
+
   Resolves the app's packages, checks `client_versions.json` without writing
   it (and without writing `aether.lock.json`: the app is read-only here), and
   stages their web files into `DIST/native_views/`.
   """
+  given = sys.argv[1:] if argv is None else argv
+  if given[:1] == ["gym"]:
+    return run_gym(given[1:])
+
   import argparse  # pylint: disable=g-import-not-at-top
 
   parser = argparse.ArgumentParser(description=main.__doc__)

@@ -35,6 +35,7 @@ mod i18n_cli;
 mod inspect_cli;
 mod install_cli;
 mod mcp;
+mod script_host_cli;
 
 use aether_compiler::span_table::CompactSpanTable;
 use aether_compiler::{
@@ -80,6 +81,8 @@ Options:
                               catalog/render-tier findings (AE1093, AE6001-AE6003), and draw
                               unbundled native icons as placeholders
   --assets-dir <dir>          Asset directory for relative image src resolution
+  --native-view-image <Component>=<image.png>
+                              Draws a picture in place of a native view
   --resolve-dir <dir>         Source root directory when compiling .kt/.swift/.tsx/.jsx/.dart inputs
   --profile <p>               Compiler profile: parity|strict|permissive (default: parity)
   --state <json|file.json>    Initial state JSON object or path to a JSON file
@@ -1083,9 +1086,41 @@ fn write_quad_contact_sheet(
         .map_err(|e| format!("Failed to save contact sheet '{}': {e}", out_path.display()))
 }
 
+/// Replaces native views, which a headless render leaves blank, with pictures of them, so that a
+/// package's own tool can show its view with the screen around it.
+fn with_native_view_images(
+    pb_bytes: &[u8],
+    images: &[(String, String)],
+) -> Result<Vec<u8>, String> {
+    use layout_rust_proto::{NodeType, UINodeMut, UIScreen};
+    use protobuf::{AsMut as _, Parse as _, Serialize as _};
+    fn visit(mut node: UINodeMut<'_>, images: &[(String, String)]) {
+        if node.r#type() == NodeType::NativeView {
+            let component = node.custom_type().to_str().unwrap_or("").to_string();
+            if let Some((_, image)) = images.iter().find(|(name, _)| *name == component) {
+                node.set_type(NodeType::Image);
+                node.set_custom_type("");
+                node.set_url(image.as_str());
+                node.children_mut().clear();
+            }
+        }
+        for i in 0..node.children().len() {
+            if let Some(child) = node.children_mut().get_mut(i) {
+                visit(child, images);
+            }
+        }
+    }
+    let mut screen = UIScreen::parse(pb_bytes).map_err(|e| format!("screen: {e:?}"))?;
+    visit(screen.as_mut().root_mut(), images);
+    screen.serialize().map_err(|e| format!("screen: {e:?}"))
+}
+
 fn run_cli(args: &[String]) -> Result<(), String> {
     if args.get(1).map(String::as_str) == Some("mcp") {
         return mcp::run_mcp_cli(&args[2..]);
+    }
+    if args.get(1).map(String::as_str) == Some("script-host") {
+        return script_host_cli::run(&args[2..]);
     }
     let mut input_path: Option<PathBuf> = None;
     let mut output_path: Option<PathBuf> = None;
@@ -1096,6 +1131,7 @@ fn run_cli(args: &[String]) -> Result<(), String> {
     let mut diff_out: Option<PathBuf> = None;
     let mut steps_path: Option<PathBuf> = None;
     let mut resolve_dir: Option<PathBuf> = None;
+    let mut native_view_images: Vec<(String, String)> = Vec::new();
     let mut css_paths: Vec<PathBuf> = Vec::new();
     let mut tokens_path: Option<PathBuf> = None;
     let mut profile = CompilerProfile::Parity;
@@ -1197,6 +1233,13 @@ fn run_cli(args: &[String]) -> Result<(), String> {
             }
             "--assets-dir" => {
                 opts.assets_dir = Some(PathBuf::from(value_of(args, i)?));
+                i += 2;
+            }
+            "--native-view-image" => {
+                let (component, image) = value_of(args, i)?
+                    .split_once('=')
+                    .ok_or("--native-view-image needs <Component>=<image.png>")?;
+                native_view_images.push((component.to_string(), image.to_string()));
                 i += 2;
             }
             "--resolve-dir" => {
@@ -1396,7 +1439,11 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         }
     };
 
-    let pb_bytes = compiled.pb_bytes;
+    let pb_bytes = if native_view_images.is_empty() {
+        compiled.pb_bytes
+    } else {
+        with_native_view_images(&compiled.pb_bytes, &native_view_images)?
+    };
     let span_table_opt = compiled.span_table;
     let generated_spans_authored_path = compiled.generated_spans_authored_path;
     let compile_us = compiled.compile_us;
