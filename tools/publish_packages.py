@@ -52,6 +52,7 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHART_LIVE = os.path.join(ROOT, "chart_live")
 NPM_PACKAGES = os.path.join(CHART_LIVE, "packages")
+EXTRA_NPM_PACKAGES = [os.path.join(ROOT, "client", "web", "host")]
 
 # crates.io's answer when an account publishes new crates faster than it allows
 # (a burst of five, then one every ten minutes).
@@ -71,11 +72,14 @@ def _package_json(package: str) -> dict:
 
 
 def _npm_packages() -> list[str]:
-  """The directories of chart_live's publishable npm packages, sorted."""
+  """The directories of publishable npm packages (chart_live + client/web/host)."""
+  candidates = glob.glob(os.path.join(NPM_PACKAGES, "*", "package.json")) + [
+      os.path.join(p, "package.json") for p in EXTRA_NPM_PACKAGES
+  ]
   return sorted(
       os.path.dirname(p)
-      for p in glob.glob(os.path.join(NPM_PACKAGES, "*", "package.json"))
-      if not _package_json(os.path.dirname(p)).get("private")
+      for p in candidates
+      if os.path.isfile(p) and not _package_json(os.path.dirname(p)).get("private")
   )
 
 

@@ -110,6 +110,13 @@ jobs:
         env:
           AETHER_RUNTIME_BUILDER: bazel-bin/client/web/runtime/plan/aether_runtime_builder
         run: python3 tools/testing/run_web_specs.py
+      - name: Build and test @aetherux/web (<aether-host>)
+        working-directory: client/web/host
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          npm run typecheck
+          npm test
 
   # Release, scaffolding, and packaging tooling (pure Python, no build needed).
   python-tools:

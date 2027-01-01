@@ -2796,22 +2796,6 @@ declare module '@aetherux/client' {
   export default Aether;
 }
 
-/** Props for `<AetherHost>` when embedding Aether screens in a React host app. */
-declare module '@aetherux/react' {
-  import type {CSSProperties, FC} from 'react';
-  export interface AetherHostProps {
-    readonly route: string;
-    readonly serverUrl?: string;
-    readonly data?: Record<string, unknown>;
-    readonly onComplete?: (result: unknown) => void;
-    readonly onError?: (error: Error) => void;
-    readonly id?: string;
-    readonly className?: string;
-    readonly style?: CSSProperties;
-  }
-  export const AetherHost: FC<AetherHostProps>;
-}
-
 /** React bridge hooks for custom React native-view components (`react_bridge.ts`). */
 declare module '@aetherux/react-bridge' {
   export const AetherContext: unknown;
@@ -3395,7 +3379,12 @@ declare namespace JSX {
     'aether-host': {
       readonly route?: string;
       readonly 'server-url'?: string;
+      readonly trust?: 'untrusted' | 'trusted';
       readonly data?: string;
+      readonly 'auto-resize'?: boolean | 'true' | 'false' | '';
+      readonly loading?: 'eager' | 'lazy';
+      readonly label?: string;
+      readonly timeout?: number | string;
       readonly id?: string;
       readonly className?: string;
     };

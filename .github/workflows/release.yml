@@ -29,7 +29,7 @@
 #    the release with the notes from CHANGELOG.md, and only then publishes
 #    the container image.
 # 3. With "Publish to npm and crates.io" checked, it also publishes the npm
-#    packages (@aetherux/mcp, @aetherux/d3-live, mermaid-live, chart-live) and
+#    packages (@aetherux/mcp, @aetherux/web, @aetherux/d3-live, mermaid-live, chart-live) and
 #    the chart-live crates via GitHub OIDC Trusted Publishing (no registry
 #    secrets needed), then the MCP Registry entry. Unchecked, a maintainer
 #    publishes them by hand, from a checkout of the tag:
@@ -320,7 +320,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          for pkg in @aetherux/mcp @aetherux/d3-live mermaid-live chart-live; do
+          for pkg in @aetherux/mcp @aetherux/web @aetherux/d3-live mermaid-live chart-live; do
             for attempt in $(seq 1 12); do
               if npm view "${pkg}@${VERSION}" version >/dev/null 2>&1; then
                 break

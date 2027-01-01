@@ -31,12 +31,16 @@ import * as path from 'node:path';
 
 const PACKAGES = [
   '@aetherux/mcp',
+  '@aetherux/web',
   '@aetherux/d3-live',
   'mermaid-live',
   'chart-live',
 ];
 
 const SUBPATHS = [
+  '@aetherux/web',
+  '@aetherux/web/define',
+  '@aetherux/web/guest',
   '@aetherux/d3-live',
   '@aetherux/d3-live/element',
   'mermaid-live',

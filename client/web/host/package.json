@@ -1,0 +1,54 @@
+{
+  "name": "@aetherux/web",
+  "version": "0.2.0",
+  "description": "Standalone <aether-host> Web Component for embedding Aether surfaces in any web app with sandbox isolation.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/google/aetherux.git",
+    "directory": "client/web/host"
+  },
+  "homepage": "https://aetherux.dev/docs/web",
+  "bugs": {
+    "url": "https://github.com/google/aetherux/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./define": {
+      "types": "./dist/define.d.ts",
+      "default": "./dist/define.js"
+    },
+    "./guest": {
+      "types": "./dist/guest.d.ts",
+      "default": "./dist/guest.js"
+    },
+    "./guest.min.js": "./dist/guest.min.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/*",
+    "README.md"
+  ],
+  "sideEffects": [
+    "./dist/define.js",
+    "./dist/guest.min.js"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "~5.9.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
