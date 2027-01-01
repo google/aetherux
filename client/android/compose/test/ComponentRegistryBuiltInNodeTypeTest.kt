@@ -2456,8 +2456,27 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
     }
   }
 
+  private fun buildContract4PanelScreen(component: String) =
+    uiNode("c4_root", NodeType.NODE_TYPE_STACK) { stack ->
+      stack.addChildren(
+        uiNode("c4_panel", NodeType.NODE_TYPE_NATIVE_VIEW, props = mapOf("title" to "HUD")) { nv ->
+          nv.setCustomType(component)
+          nv.addChildren(
+            uiNode("c4_child", NodeType.NODE_TYPE_TEXT) { it.setTextValue("PanelChildBody") }
+          )
+          nv.addChildren(
+            uiNode("c4_fb", NodeType.NODE_TYPE_FALLBACK) { fb ->
+              fb.addChildren(
+                uiNode("c4_fb_txt", NodeType.NODE_TYPE_TEXT) { it.setTextValue("PanelFallback") }
+              )
+            }
+          )
+        }
+      )
+    }
+
   @Test
-  fun nativeViewContract4RendersChildrenSeparatelyFromFallbackAndRespectsUntrustedBlock() {
+  fun nativeViewContract4RendersChildrenSeparatelyFromFallback() {
     val trustedComponent = "Contract4TestContainerTrusted"
     var capturedHasChildren = false
     com.google.aetherux.render.NativeViews.register(
@@ -2471,33 +2490,15 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       }
     }
 
-    val buildScreen = { component: String ->
-      uiNode("c4_root", NodeType.NODE_TYPE_STACK) { stack ->
-        stack.addChildren(
-          uiNode("c4_panel", NodeType.NODE_TYPE_NATIVE_VIEW, props = mapOf("title" to "HUD")) { nv ->
-            nv.setCustomType(component)
-            nv.addChildren(
-              uiNode("c4_child", NodeType.NODE_TYPE_TEXT) { it.setTextValue("PanelChildBody") }
-            )
-            nv.addChildren(
-              uiNode("c4_fb", NodeType.NODE_TYPE_FALLBACK) { fb ->
-                fb.addChildren(
-                  uiNode("c4_fb_txt", NodeType.NODE_TYPE_TEXT) { it.setTextValue("PanelFallback") }
-                )
-              }
-            )
-          }
-        )
-      }
-    }
-
-    render(buildScreen(trustedComponent), trusted = true)
+    render(buildContract4PanelScreen(trustedComponent), trusted = true)
     assertThat(capturedHasChildren).isTrue()
     composeTestRule.onNodeWithText("HostHeader:HUD").assertIsDisplayed()
     composeTestRule.onNodeWithText("PanelChildBody").assertIsDisplayed()
     composeTestRule.onNodeWithText("PanelFallback").assertDoesNotExist()
+  }
 
-    // Untrusted block renders ONLY fallback and never children.
+  @Test
+  fun nativeViewContract4UntrustedBlockRendersOnlyFallback() {
     val blockedComponent = "Contract4TestContainerBlocked"
     com.google.aetherux.render.NativeViews.register(
       component = blockedComponent,
@@ -2505,7 +2506,8 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
     ) { modifier ->
       Children(modifier)
     }
-    render(buildScreen(blockedComponent), trusted = false)
+
+    render(buildContract4PanelScreen(blockedComponent), trusted = false)
     composeTestRule.onNodeWithText("PanelFallback").assertIsDisplayed()
     composeTestRule.onNodeWithText("PanelChildBody").assertDoesNotExist()
   }

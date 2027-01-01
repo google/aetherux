@@ -503,6 +503,12 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// Whether a `NATIVE_VIEW` node belongs to a Contract 4 container package (`"children": true`).
+    pub(super) fn native_view_accepts_children(node: &UINodeMut<'_>) -> bool {
+        let component = node.custom_type().to_str().unwrap_or("");
+        aether_web_ssr::native_views::native_view_schema(component).is_some_and(|s| s.children)
+    }
+
     /// A native view's children (native view contract 3): `error[AE1104]` at
     /// the first one, and none are lowered. A native view's content comes
     /// from its props and its per-instance fallback from `fallback={…}`; its

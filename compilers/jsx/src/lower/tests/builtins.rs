@@ -433,6 +433,13 @@ fn contract_4_container_native_view_lowers_children_and_fallback() {
         .expect("panel node");
     assert_eq!(panel.r#type(), NodeType::NativeView);
     assert_eq!(panel.custom_type().to_str().unwrap(), "Contract4PanelTest");
+    // Static `title` declared in the native view schema lowers to `component_props["title"]`,
+    // not `node_title` / `a11y_hint`.
+    assert_eq!(
+        panel.component_props().get("title").unwrap().string_value().to_str().unwrap(),
+        "Controls"
+    );
+    assert!(panel.node_title().is_empty());
     assert_eq!(panel.children().len(), 3, "two content children + one FALLBACK child");
     assert_eq!(panel.children().get(0).unwrap().id().to_str().unwrap(), "child_1");
     assert_eq!(panel.children().get(1).unwrap().id().to_str().unwrap(), "child_2");

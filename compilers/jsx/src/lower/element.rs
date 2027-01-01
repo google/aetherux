@@ -1807,23 +1807,11 @@ impl<'a> Lowerer<'a> {
                         && matches!(child, JSXChild::Element(e)
                             if get_element_tag_name(&e.opening_element.name) == "source"))
                 });
-                if node.r#type() == NodeType::NativeView {
-                    // Contract 3: leaf native views take no children (`error[AE1104]`).
-                    // Contract 4: container native views (`"children": true` in manifest)
-                    // lower authored JSX children alongside their optional `fallback` prop.
-                    let component = node.custom_type().to_str().unwrap_or("");
-                    let accepts_children =
-                        aether_web_ssr::native_views::native_view_schema(component)
-                            .is_some_and(|s| s.children);
-                    if accepts_children {
-                        self.lower_jsx_children(
-                            &mut Parent::Node(node),
-                            children,
-                            overlay_guard.as_ref(),
-                        )?;
-                    } else {
-                        self.refuse_native_view_children(tag_name, elem);
-                    }
+                if node.r#type() == NodeType::NativeView
+                    && !Self::native_view_accepts_children(&node)
+                {
+                    // Contract 3 leaf native views refuse children; Contract 4 containers fall through.
+                    self.refuse_native_view_children(tag_name, elem);
                 } else if mapped_type != NodeType::Picker {
                     self.lower_jsx_children(
                         &mut Parent::Node(node),

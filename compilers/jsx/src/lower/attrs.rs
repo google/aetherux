@@ -1070,7 +1070,12 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        if canonical_name == "title" {
+        let native_view_declares_title = node.r#type() == NodeType::NativeView
+            && aether_web_ssr::native_views::native_view_schema(
+                node.custom_type().to_str().unwrap_or(""),
+            )
+            .is_some_and(|s| s.props.contains_key("title"));
+        if canonical_name == "title" && !native_view_declares_title {
             if let Some(s) = match val_opt {
                 Some(JSXAttributeValue::StringLiteral(s)) => Some(s.value.as_str()),
                 Some(JSXAttributeValue::ExpressionContainer(c)) => match &c.expression {
