@@ -291,6 +291,33 @@
         }
       }
     },
+    "asset_compilers": {
+      "description": "Commands that turn the app's source files into files staged with the view on every platform (README.md \u00a78.6). Run as `build` is, with `--app <app dir> --out <empty dir>` appended; git and npm packages need allow_build.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["match", "command"],
+        "additionalProperties": false,
+        "properties": {
+          "match": {"$ref": "#/$defs/globs", "description": "The app's files it compiles, relative to the app. Nothing runs when none matches."},
+          "command": {"$ref": "#/$defs/strings"},
+          "inputs": {"$ref": "#/$defs/globs", "description": "The package's files the output depends on."},
+          "exclude": {
+            "type": "object",
+            "description": "Output files a platform doesn't get.",
+            "additionalProperties": false,
+            "properties": {
+              "web": {"$ref": "#/$defs/globs"},
+              "android": {"$ref": "#/$defs/globs"},
+              "ios": {"$ref": "#/$defs/globs"},
+              "macos": {"$ref": "#/$defs/globs"},
+              "flutter": {"$ref": "#/$defs/globs"}
+            }
+          }
+        }
+      }
+    },
     "module": {
       "type": "string",
       "pattern": "\\.tsx?$",

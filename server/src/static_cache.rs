@@ -195,6 +195,9 @@ pub fn get_mime_type_for_extension(ext: Option<&str>) -> &'static str {
         Some("xml") => "application/xml",
         Some("txt") => "text/plain; charset=utf-8",
         Some("wasm") => "application/wasm",
+        Some("glb") => "model/gltf-binary",
+        Some("gltf") => "model/gltf+json",
+        Some("usdz") => "model/vnd.usdz+zip",
         Some("pb") => "application/octet-stream",
         _ => "application/octet-stream",
     }
@@ -389,6 +392,21 @@ pub fn clear_static_cache() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packages_app_assets_have_their_own_content_types() {
+        for (ext, mime, compressed) in [
+            ("glb", "model/gltf-binary", false),
+            ("gltf", "model/gltf+json", true),
+            ("usdz", "model/vnd.usdz+zip", false),
+            ("wasm", "application/wasm", true),
+            ("json", "application/json", true),
+            ("js", "application/javascript; charset=utf-8", true),
+        ] {
+            assert_eq!(get_mime_type_for_extension(Some(ext)), mime);
+            assert_eq!(is_compressible_mime_type(mime), compressed, "{ext}");
+        }
+    }
 
     #[test]
     fn test_static_cache_variants_and_reload() {

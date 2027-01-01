@@ -131,6 +131,60 @@ class NativeViewStagingTest(unittest.TestCase):
     with open(os.path.join(dist, "shared.js"), encoding="utf-8") as f:
       self.assertIn("--external:@acme/kit", f.read().splitlines())
 
+  def test_compiled_app_assets_are_staged_and_removed(self):
+    kit = os.path.join(self.tmp, "kit")
+    _write(
+        os.path.join(kit, "aether_native_view.json"),
+        json.dumps({
+            "name": "@acme/kit",
+            "version": "1.0.0",
+            "contract": "^3",
+            "component": "Kit",
+            "web": {"entry": "web.mjs"},
+            "android": {"sources": ["*.kt"], "register": "x.registerKit"},
+            "ios": {"sources": ["*.swift"], "register": "registerKit"},
+            "asset_compilers": [{
+                "match": ["src/scenes/*.ts"],
+                "command": [
+                    sys.executable,
+                    "-c",
+                    "import os, sys; d = sys.argv[4] + '/models';"
+                    " os.mkdir(d); open(d + '/a.glb', 'w').close()",
+                ],
+            }],
+        }),
+    )
+    for name, text in (("web.mjs", ""), ("K.kt", "package x"), ("K.swift", "")):
+      _write(os.path.join(kit, name), text)
+    scene = os.path.join(self.app, "src", "scenes", "a.ts")
+    _write(scene, "export default 1;")
+    config = {"native_views": {"../kit": {}}}
+    staged = {
+        scaffolder.stage_native_views_and_registry: (
+            "android",
+            "app/src/main/assets/aether_native_views/Kit/models/a.glb",
+        ),
+        scaffolder.stage_ios_native_views_and_registry: (
+            "ios",
+            "Resources/aether_native_views/Kit/models/a.glb",
+        ),
+        scaffolder.stage_macos_native_views_and_registry: (
+            "macos",
+            "Resources/aether_native_views/Kit/models/a.glb",
+        ),
+    }
+    for present in (True, False):
+      packages, _ = self.quietly(
+          scaffolder.resolve_native_view_packages, self.app, config
+      )
+      for stage, (folder, rel) in staged.items():
+        dest = os.path.join(self.tmp, folder)
+        os.makedirs(dest, exist_ok=True)
+        self.quietly(stage, self.app, dest, packages, config)
+        self.assertEqual(os.path.isfile(os.path.join(dest, rel)), present, rel)
+      if present:
+        os.remove(scene)
+
   def test_android_and_ios_staging(self):
     packages, _ = self.quietly(
         scaffolder.resolve_native_view_packages, self.app, self.config

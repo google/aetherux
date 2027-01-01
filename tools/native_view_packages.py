@@ -31,6 +31,8 @@ import posixpath
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 from typing import Any
 
 MANIFEST_NAME = "aether_native_view.json"
@@ -97,6 +99,7 @@ _TOP_LEVEL_KEYS = frozenset([
     "security",
     "script_modules",
     "build",
+    "asset_compilers",
     "module",
     "module_types",
 ])
@@ -159,6 +162,12 @@ SCRIPT_MODULE_PLATFORMS = ("android", "ios", "macos", "flutter")
 _SCRIPT_MODULE_KEYS = frozenset(
     ["name", "sources", "chunks", "limits", "kernel_extensions", "platforms"]
 )
+# `asset_compilers` (README.md §8.6): where a compiler's output is cached in the
+# app, and the folder it is staged under in an app's assets or resources.
+ASSET_CACHE_DIR = os.path.join(".aether", "assets")
+APP_ASSETS_DIR = "aether_native_views"
+WEB_APP_ASSETS_DIR = "app"
+_ASSET_COMPILER_KEYS = frozenset(["match", "command", "inputs", "exclude"])
 _MODULE_NAME_RE = re.compile(r"^[A-Za-z0-9@/._:-]{1,128}$")
 _CHUNK_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 SCRIPT_MODULES_INDEX = "aether_script_modules.json"
@@ -276,6 +285,26 @@ def configured_platforms(config: dict[str, Any] | None) -> tuple[str, ...]:
 
 
 @dataclasses.dataclass(frozen=True)
+class AppAssets:
+  """The cached output of one asset compiler (README.md §8.6)."""
+
+  root: str
+  exclude: dict[str, list[str]]
+
+  def files(self, platform: str) -> list[tuple[str, str]]:
+    """`(path, path relative to the output)` of each file `platform` gets."""
+    patterns = self.exclude.get(platform)
+    if patterns is None and platform == "macos":
+      patterns = self.exclude.get("ios")
+    dropped = set(_expand_globs(self.root, patterns or []))
+    return [
+        (path, os.path.relpath(path, self.root).replace(os.sep, "/"))
+        for path in _walk_files(self.root)
+        if path not in dropped
+    ]
+
+
+@dataclasses.dataclass(frozen=True)
 class Package:
   """A resolved native view package."""
 
@@ -291,6 +320,9 @@ class Package:
   untrusted_blocked: bool = True
   has_policy_override: bool = False
   client_runtime: str = "enabled"
+  # What the package's `asset_compilers` wrote for the app
+  # (`run_asset_compilers`), one entry per compiler that ran.
+  app_assets: tuple["AppAssets", ...] = ()
 
   @property
   def major(self) -> int:
@@ -784,10 +816,66 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
 
   errors.extend(_validate_script_modules(manifest, where))
   errors.extend(_validate_build(manifest.get("build"), where))
+  errors.extend(_validate_asset_compilers(manifest, where))
   errors.extend(_validate_module(manifest, where))
   errors.extend(_validate_capabilities_and_security(manifest, where))
   errors.extend(_validate_host_functions(manifest, where))
 
+  return errors
+
+
+def _validate_asset_compilers(
+    manifest: dict[str, Any], where: str
+) -> list[str]:
+  """Problems in a manifest's `asset_compilers` (README.md §8.6)."""
+  if "asset_compilers" not in manifest:
+    return []
+  compilers = manifest["asset_compilers"]
+  if not isinstance(compilers, list) or not compilers:
+    return [f"{where}: 'asset_compilers' must be a non-empty list"]
+
+  def bad_globs(value: Any) -> bool:
+    return not isinstance(value, list) or not all(
+        _is_valid_relative_subpath(v) for v in value
+    )
+
+  errors: list[str] = []
+  for i, compiler in enumerate(compilers):
+    at = f"{where}: asset_compilers[{i}]"
+    if not isinstance(compiler, dict):
+      errors.append(f"{at} must be an object")
+      continue
+    for key in compiler:
+      if key not in _ASSET_COMPILER_KEYS:
+        errors.append(f"{at}: unknown field '{key}'")
+    if bad_globs(compiler.get("match")) or not compiler.get("match"):
+      errors.append(
+          f"{at}: 'match' must be a non-empty list of globs inside the app,"
+          ' e.g. ["src/game/**/*.ts"]'
+      )
+    command = compiler.get("command")
+    if not _is_string_list(command) or not command or not all(command):
+      errors.append(
+          f"{at}: 'command' must be a non-empty list of strings (an argv, no"
+          " shell)"
+      )
+    if bad_globs(compiler.get("inputs", [])):
+      errors.append(f"{at}: 'inputs' must be a list of globs in the package")
+    exclude = compiler.get("exclude", {})
+    if not isinstance(exclude, dict):
+      errors.append(f"{at}: 'exclude' must map platforms to lists of globs")
+      continue
+    for platform, globs in exclude.items():
+      if platform not in ALL_PLATFORMS:
+        errors.append(
+            f"{at}: unknown platform 'exclude.{platform}' (expected one of"
+            f" {', '.join(ALL_PLATFORMS)})"
+        )
+      elif bad_globs(globs):
+        errors.append(
+            f"{at}: 'exclude.{platform}' must be a list of globs in the"
+            " command's output"
+        )
   return errors
 
 
@@ -4141,6 +4229,281 @@ def run_package_builds(
   return built
 
 
+def find_compiler_cli(app_dir: str) -> str | None:
+  """The JSX compiler binary, looked up as `bin/aether compile` does.
+
+  `$AETHER_COMPILER`, the standalone distribution's `bin/` (`$AETHER_HOME`, or
+  beside the `tools/` this file is in), `$AETHER_TOOLS_DIR`, then the build
+  output tree (`$AETHER_OUT_ROOT`, or `bazel-bin` of the checkout).
+  """
+  name = "aether_compiler_cli"
+  tools_dir = os.path.dirname(os.path.abspath(__file__))
+  checkout = os.path.dirname(tools_dir)
+  env = os.environ
+  out_root = env.get("AETHER_OUT_ROOT") or os.path.join(checkout, "bazel-bin")
+  candidates = [env.get("AETHER_COMPILER", "")]
+  if sys.platform == "darwin":
+    candidates.append(
+        os.path.join(out_root, "compilers", "jsx", f"{name}.darwin_arm64")
+    )
+  if env.get("AETHER_HOME"):
+    candidates.append(os.path.join(env["AETHER_HOME"], "bin", name))
+  candidates += [
+      os.path.join(checkout, "bin", name),
+      os.path.join(os.path.dirname(checkout), "bin", name),
+      os.path.join(env.get("AETHER_TOOLS_DIR") or tools_dir, name),
+      os.path.join(out_root, "compilers", "jsx", name),
+      os.path.join(app_dir, "bin", name),
+  ]
+  for path in candidates:
+    if path and os.path.isfile(path) and os.access(path, os.X_OK):
+      return os.path.abspath(path)
+  return shutil.which(name)
+
+
+def _walk_files(root: str) -> list[str]:
+  out = []
+  for dirpath, dirnames, filenames in os.walk(root):
+    dirnames.sort()
+    out += [os.path.join(dirpath, name) for name in sorted(filenames)]
+  return out
+
+
+def _matched_app_files(
+    pkg: Package, app_dir: str, patterns: list[str]
+) -> list[str]:
+  """The app's files an asset compiler's `match` names."""
+  real_app = os.path.realpath(app_dir)
+  out = []
+  for path in _expand_globs(app_dir, patterns):
+    rel = os.path.relpath(path, app_dir).replace(os.sep, "/")
+    if any(part in _IGNORED_DIRS for part in rel.split("/")[:-1]):
+      continue
+    real = os.path.realpath(path)
+    if os.path.commonpath([real_app, real]) != real_app:
+      raise PackageError(
+          f"{pkg.name}: asset compiler input {rel} links outside the app"
+      )
+    out.append(path)
+  return out
+
+
+def asset_compiler_sources(packages: list[Package], app_dir: str) -> set[str]:
+  """Every app file some package's `asset_compilers` compiles.
+
+  A file linked from outside the app is left to `run_asset_compilers`, which
+  refuses it.
+  """
+  app_dir = os.path.abspath(app_dir)
+  out: set[str] = set()
+  for pkg in packages:
+    for compiler in pkg.manifest.get("asset_compilers") or []:
+      try:
+        out.update(_matched_app_files(pkg, app_dir, compiler["match"]))
+      except PackageError:
+        continue
+  return out
+
+
+def _asset_inputs_hash(
+    pkg: Package,
+    compiler: dict[str, Any],
+    app_dir: str,
+    matched: list[str],
+    compiler_cli: str | None,
+) -> str:
+  """A hash of everything that decides what the command writes.
+
+  The Aether compiler is part of it: a command that uses `$AETHER_COMPILER`
+  writes what that version emits.
+  """
+  h = hashlib.sha256()
+
+  def add(*parts: str) -> None:
+    for part in parts:
+      h.update(part.encode("utf-8") + b"\0")
+    h.update(b"\n")
+
+  add("asset-compiler-1", pkg.name, pkg.version, *compiler["command"])
+  add("aether", _sha256_file(compiler_cli) if compiler_cli else "")
+  for path in matched:
+    add("app", os.path.relpath(path, app_dir), _sha256_file(path))
+  inputs = _expand_globs(pkg.root, compiler.get("inputs") or [])
+  for path in inputs:
+    add("package", os.path.relpath(path, pkg.root), _sha256_file(path))
+  return h.hexdigest()[:32]
+
+
+def _run_asset_command(
+    pkg: Package,
+    command: list[str],
+    app_dir: str,
+    dest: str,
+    compiler_cli: str | None,
+    lock_dir: str | None,
+    run: Any,
+) -> None:
+  """Runs `command` into a new folder and moves that to `dest`.
+
+  Whatever fails, `dest` is either complete or absent.
+  """
+  parent = os.path.dirname(dest)
+  os.makedirs(parent, exist_ok=True)
+  tmp = tempfile.mkdtemp(prefix=".tmp-", dir=parent)
+  env = dict(os.environ, AETHER_PROJECT_ROOT=app_dir)
+  if compiler_cli:
+    env["AETHER_COMPILER"] = compiler_cli
+  if lock_dir:
+    # Where the compiler finds aether.lock.json when it isn't in the app.
+    env["AETHER_DIST_DIR"] = os.path.abspath(lock_dir)
+  try:
+    # The command writes to this process's stdout and stderr itself, so its
+    # diagnostics arrive as it wrote them. What was printed before it must not
+    # come after.
+    sys.stdout.flush()
+    try:
+      result = run(
+          [*command, "--app", app_dir, "--out", tmp],
+          cwd=pkg.root,
+          env=env,
+          check=False,
+      )
+    except OSError as e:
+      raise PackageError(
+          f"{pkg.name}: asset compiler failed to start: {e}"
+      ) from e
+    code = getattr(result, "returncode", 1)
+    if code != 0:
+      raise PackageError(f"{pkg.name}: asset compiler exited with {code}")
+    for dirpath, dirnames, filenames in os.walk(tmp):
+      for name in dirnames + filenames:
+        path = os.path.join(dirpath, name)
+        is_dir = os.path.isdir(path)
+        if os.path.islink(path) or not (is_dir or os.path.isfile(path)):
+          raise PackageError(
+              f"{pkg.name}: asset compiler wrote"
+              f" {os.path.relpath(path, tmp)}, which is not a regular file"
+          )
+        os.chmod(path, 0o755 if is_dir else 0o644)
+    os.chmod(tmp, 0o755)
+    try:
+      os.rename(tmp, dest)
+    except OSError:
+      # Another build finished the same work first.
+      if not os.path.isdir(dest):
+        raise
+  finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run_asset_compilers(
+    packages: list[Package],
+    config: dict[str, Any],
+    app_dir: str,
+    lock_dir: str | None = None,
+    run: Any = subprocess.run,
+    log: Any = print,
+) -> list[Package]:
+  """Runs each package's `asset_compilers` over the app's files (README §8.6).
+
+  A compiler whose `match` names no file does nothing. Output is cached by
+  content in `<app>/.aether/assets/<package>/<hash>/`, and the two newest are
+  kept for each compiler. Returns the packages with `app_assets` set, for the
+  staging functions; raises PackageError when a compiler isn't allowed or
+  fails.
+  """
+  app_dir = os.path.abspath(app_dir)
+  compiler_cli: str | None = None
+  looked_up = False
+  out = []
+  for pkg in packages:
+    compilers = pkg.manifest.get("asset_compilers") or []
+    cache = os.path.join(app_dir, ASSET_CACHE_DIR, _safe_dir_name(pkg.name))
+    assets: list[AppAssets] = []
+    for compiler in compilers:
+      matched = _matched_app_files(pkg, app_dir, compiler["match"])
+      if not matched:
+        continue
+      if not _build_allowed(pkg, config):
+        raise PackageError(
+            f"{pkg.name} compiles the app's files"
+            f" ({' '.join(compiler['command'])}). Third-party commands run only"
+            ' when the app opts in: set "allow_build": true on'
+            f' native_views["{pkg.name}"].'
+        )
+      if not looked_up:
+        compiler_cli, looked_up = find_compiler_cli(app_dir), True
+      digest = _asset_inputs_hash(pkg, compiler, app_dir, matched, compiler_cli)
+      dest = os.path.join(cache, digest)
+      count = f"{len(matched)} file{'' if len(matched) == 1 else 's'}"
+      if os.path.isdir(dest):
+        log(f"  ♻️  {pkg.name}: app assets are up to date ({count})")
+        os.utime(dest)
+      else:
+        log(f"  🔨 {pkg.name}: compiling app assets ({count})")
+        _run_asset_command(
+            pkg,
+            compiler["command"],
+            app_dir,
+            dest,
+            compiler_cli,
+            lock_dir,
+            run,
+        )
+      assets.append(AppAssets(dest, compiler.get("exclude") or {}))
+    if assets:
+      _prune_asset_cache(cache, {a.root for a in assets}, 2 * len(compilers))
+    out.append(dataclasses.replace(pkg, app_assets=tuple(assets)))
+  return out
+
+
+def _prune_asset_cache(cache: str, in_use: set[str], keep: int) -> None:
+  entries = [
+      os.path.join(cache, name)
+      for name in os.listdir(cache)
+      if not name.startswith(".")
+  ]
+  entries.sort(key=lambda p: (p in in_use, os.path.getmtime(p)), reverse=True)
+  for path in entries[keep:]:
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def _stage_app_assets(pkg: Package, platform: str, dest: str) -> int:
+  """Replaces `dest` with the package's app assets for `platform`."""
+  if os.path.isdir(dest):
+    shutil.rmtree(dest)
+  seen: set[str] = set()
+  for assets in pkg.app_assets:
+    for path, rel in assets.files(platform):
+      if rel in seen:
+        raise PackageError(f"{pkg.name}: two asset compilers wrote {rel}")
+      seen.add(rel)
+      target = os.path.join(dest, rel)
+      os.makedirs(os.path.dirname(target), exist_ok=True)
+      shutil.copyfile(path, target)
+      os.chmod(target, 0o644)
+  return len(seen)
+
+
+def stage_app_assets(
+    packages: list[Package], platform: str, dest_dir: str
+) -> int:
+  """Stages what the packages' asset compilers wrote for `platform`.
+
+  Each package's files go under `<dest_dir>/aether_native_views/<Component>/`
+  with their folders; what an earlier build left there is removed. `dest_dir` is
+  the app's Android assets or Apple resources. Returns the number of files.
+  """
+  root = os.path.join(dest_dir, APP_ASSETS_DIR)
+  if os.path.isdir(root):
+    shutil.rmtree(root)
+  return sum(
+      _stage_app_assets(pkg, platform, os.path.join(root, pkg.component))
+      for pkg in packages
+      if pkg.implements(platform)
+  )
+
+
 def stage_script_modules(
     packages: list[Package],
     platform: str,
@@ -4228,7 +4591,8 @@ def stage_web(
   The entry is staged as `web.html` (a template) or `web.js` (a module), with
   its `assets` and resolved `vendor` files, plus the `native_views.json`
   stamp and `dist/a2ui/catalog.json`. Shared by `bin/aether build`
-  (build_app.py) and the hermetic Bazel bundle (`aether_app_dist`).
+  (build_app.py) and the hermetic Bazel bundle (`aether_app_dist`). What the
+  package's asset compilers wrote goes in `app/`.
   """
   dist_dir = os.path.dirname(os.path.abspath(dist_native_views))
   staged_packages = filter_client_runtime_packages(packages, [dist_dir])
@@ -4260,6 +4624,9 @@ def stage_web(
           f" '{rel}'; the web view will render its fallback"
       )
     real_view_dist = os.path.abspath(view_dist_dir)
+    _stage_app_assets(
+        pkg, "web", os.path.join(view_dist_dir, WEB_APP_ASSETS_DIR)
+    )
     for fsrc, rel in staged:
       norm_rel = rel.replace(os.sep, "/")
       if not _is_valid_relative_subpath(norm_rel):
