@@ -219,6 +219,7 @@ aether_native_view_aot_registry(
 )
 
 exports_files([
+    "game/js/game_runtime.js",
     "README.md",
     "aether_native_view.schema.json",
     "d3-live/engine.bzl",
