@@ -19,7 +19,7 @@ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 def _optimized_impl(ctx):
     env = analysistest.begin(ctx)
     action = analysistest.target_actions(env)[0]
-    library = action.inputs.to_list()[0]
+    library = [f for f in action.inputs.to_list() if "aether_client_core_shared" in f.basename][0]
 
     # Other settings mean another output directory.
     asserts.equals(
@@ -48,7 +48,8 @@ def core_library_tests(name, library):
 
     Args:
       name: The test suite's name.
-      library: A `rust_core_shared_library` target.
+      library: A `rust_core_shared_library`, or an archive of a
+        `rust_core_static_library`.
     """
     _opt_test(name = name + "_opt", optimized = True, target_under_test = library)
     _fastbuild_test(name = name + "_fastbuild", optimized = False, target_under_test = library)

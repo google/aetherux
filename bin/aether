@@ -39,6 +39,20 @@ aether_bazel() {
   fi
 }
 
+# Builds the native core library `$1` (a path under client/core) for `$2`, speed or size. The
+# remaining arguments go to Bazel. Records the choice, so that changing it builds the library again.
+build_core_library() {
+  local record="$AETHER_OUT_ROOT/client/core/$1.optimize_for" optimize_for="$2"
+  shift 2
+  aether_bazel build "--//build_defs:optimize_for=$optimize_for" "$@"
+  echo "$optimize_for" > "$record"
+}
+
+# Whether the core library `$1` was built for `$2`. Without a record, it was built for speed.
+core_library_is_for() {
+  [ "$(cat "$AETHER_OUT_ROOT/client/core/$1.optimize_for" 2>/dev/null || echo speed)" = "$2" ]
+}
+
 if [ -f "$AETHER_ROOT/tools/local_aether_env.sh" ]; then
   # shellcheck disable=SC1091
   . "$AETHER_ROOT/tools/local_aether_env.sh"
@@ -584,6 +598,7 @@ case "$COMMAND" in
     explicit_platform=""
     explicit_mode=""
     is_release=false
+    optimize_for="speed"
     clean_args=()
     build_args=("$@")
     i=0
@@ -608,6 +623,17 @@ case "$COMMAND" in
             i=$((i + 1))
             explicit_mode="${build_args[$i]}"
           fi
+          i=$((i + 1))
+          continue
+          ;;
+        --optimize-for=*)
+          optimize_for="${arg#*=}"
+          i=$((i + 1))
+          continue
+          ;;
+        --optimize-for)
+          i=$((i + 1))
+          optimize_for="${build_args[$i]:-}"
           i=$((i + 1))
           continue
           ;;
@@ -648,6 +674,10 @@ case "$COMMAND" in
       fi
       i=$((i + 1))
     done
+    if [ "$optimize_for" != "speed" ] && [ "$optimize_for" != "size" ]; then
+      echo "❌ [Build] --optimize-for must be 'speed' (the default) or 'size'."
+      exit 1
+    fi
 
     app_dir=""
     if [ -f "$PWD/aether_app_config.json" ] && [ -z "$app_target" ]; then
@@ -893,9 +923,9 @@ EOF
         mkdir -p "$AETHER_OUT_ROOT/client/core/android"
         cp "$PROJECT_ROOT/client/core/android/$core_lib" "$AETHER_OUT_ROOT/client/core/android/$core_lib"
       fi
-      if [ ! -f "$AETHER_OUT_ROOT/client/core/android/$core_lib" ]; then
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/android/$core_lib" ] || ! core_library_is_for "android/$core_lib" "$optimize_for"; then
         echo "🦀 [Build] Compiling Aether core library ($core_target)..."
-        aether_bazel build --config=android_arm64 "$core_target"
+        build_core_library "android/$core_lib" "$optimize_for" --config=android_arm64 "$core_target"
       fi
     fi
 
@@ -919,9 +949,9 @@ EOF
         mkdir -p "$AETHER_OUT_ROOT/client/core/ios"
         cp "$PROJECT_ROOT/client/core/ios/$core_lib" "$AETHER_OUT_ROOT/client/core/ios/$core_lib"
       fi
-      if [ ! -f "$AETHER_OUT_ROOT/client/core/ios/$core_lib" ] || ( [ ! -f "$AETHER_OUT_ROOT/client/core/ios/aether_client_core_shared.swift" ] && [ ! -f "$AETHER_OUT_ROOT/client/core/ios/aether_client_swift_bindings/aether_client_core_shared.swift" ] ); then
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/ios/$core_lib" ] || ( [ ! -f "$AETHER_OUT_ROOT/client/core/ios/aether_client_core_shared.swift" ] && [ ! -f "$AETHER_OUT_ROOT/client/core/ios/aether_client_swift_bindings/aether_client_core_shared.swift" ] ) || ! core_library_is_for "ios/$core_lib" "$optimize_for"; then
         echo "🦀 [Build] Compiling Aether iOS core library ($core_target)..."
-        aether_bazel build "$core_target" "$bindings_target"
+        build_core_library "ios/$core_lib" "$optimize_for" "$core_target" "$bindings_target"
       fi
     fi
 
@@ -943,9 +973,9 @@ EOF
         mkdir -p "$AETHER_OUT_ROOT/client/core/macos"
         cp "$PROJECT_ROOT/client/core/macos/$core_lib" "$AETHER_OUT_ROOT/client/core/macos/$core_lib"
       fi
-      if [ ! -f "$AETHER_OUT_ROOT/client/core/macos/$core_lib" ] || ( [ ! -f "$AETHER_OUT_ROOT/client/core/macos/aether_client_core_shared.swift" ] && [ ! -f "$AETHER_OUT_ROOT/client/core/macos/aether_client_swift_bindings/aether_client_core_shared.swift" ] ); then
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/macos/$core_lib" ] || ( [ ! -f "$AETHER_OUT_ROOT/client/core/macos/aether_client_core_shared.swift" ] && [ ! -f "$AETHER_OUT_ROOT/client/core/macos/aether_client_swift_bindings/aether_client_core_shared.swift" ] ) || ! core_library_is_for "macos/$core_lib" "$optimize_for"; then
         echo "🦀 [Build] Compiling Aether macOS core library ($core_target)..."
-        aether_bazel build "$core_target" "$bindings_target"
+        build_core_library "macos/$core_lib" "$optimize_for" "$core_target" "$bindings_target"
       fi
     fi
 
@@ -971,9 +1001,9 @@ EOF
         mkdir -p "$AETHER_OUT_ROOT/client/core/flutter"
         cp "$PROJECT_ROOT/client/core/flutter/$core_lib" "$AETHER_OUT_ROOT/client/core/flutter/$core_lib"
       fi
-      if [ ! -f "$AETHER_OUT_ROOT/client/core/flutter/$core_lib" ]; then
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/flutter/$core_lib" ] || ! core_library_is_for "flutter/$core_lib" "$optimize_for"; then
         echo "🦀 [Build] Compiling Aether Flutter core library ($core_target)..."
-        aether_bazel build "$core_target"
+        build_core_library "flutter/$core_lib" "$optimize_for" "$core_target"
       fi
     fi
 

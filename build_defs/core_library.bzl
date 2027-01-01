@@ -12,13 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The rule for Aether's shared core libraries, which builds them for speed or size.
+"""The rules for Aether's core libraries, which build them for speed or size.
 
 The open-source implementation of the project's build rules (the monorepo
 has its own, with the same symbols).
 """
 
 load("@rules_rust//rust:defs.bzl", "rust_shared_library")
+load("//build_defs:cc.bzl", "CcInfo")
 load("//build_defs:config.bzl", "FUNCTION_TRANSITION_ALLOWLIST")
 
 _OPTIMIZE_FOR = "//build_defs:optimize_for"
@@ -40,6 +41,17 @@ def _optimize_impl(settings, _attr):
         _EXTRA_RUSTC_FLAG: flags + ["-Copt-level=" + level, "-Cdebug-assertions=off"],
         _LTO: "fat",
     }
+
+def _optimize_static_impl(settings, attr):
+    # No link-time optimization: with it, static libraries hold bitcode, which
+    # Xcode's linker may be too old to read.
+    return {_EXTRA_RUSTC_FLAG: _optimize_impl(settings, attr)[_EXTRA_RUSTC_FLAG]}
+
+_optimize_static = transition(
+    implementation = _optimize_static_impl,
+    inputs = [_OPTIMIZE_FOR, _COMPILATION_MODE, _EXTRA_RUSTC_FLAG, _LTO],
+    outputs = [_EXTRA_RUSTC_FLAG],
+)
 
 _optimize = transition(
     implementation = _optimize_impl,
@@ -95,3 +107,25 @@ def rust_core_shared_library(name, tags = [], visibility = None, **kwargs):
         tags = tags,
         visibility = visibility,
     )
+
+def _rust_core_static_library_impl(ctx):
+    return [ctx.attr.library[0][CcInfo], ctx.attr.library[0][DefaultInfo]]
+
+rust_core_static_library = rule(
+    implementation = _rust_core_static_library_impl,
+    doc = """A `rust_library` and its dependencies, optimized for speed or size.
+
+    For self-contained archives. `-c opt` builds it for
+    `//build_defs:optimize_for` (`speed`, the default, or `size`) without debug
+    assertions; other compilation modes build it as usual. Don't link it next to
+    `library` itself, or anything else that shares its dependencies: they're
+    built twice, so their symbols would clash.""",
+    attrs = {
+        "library": attr.label(
+            cfg = _optimize_static,
+            mandatory = True,
+            providers = [CcInfo],
+        ),
+        "_allowlist_function_transition": attr.label(default = FUNCTION_TRANSITION_ALLOWLIST),
+    },
+)

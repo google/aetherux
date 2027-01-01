@@ -38,8 +38,9 @@ tagging.
 *   `aether_compiler_cli --emit-script` compiles a TypeScript module and its
     imports into one plain script.
 
-*   `--//build_defs:optimize_for=size` builds smaller Android and Flutter
-    libraries whose scripts run slower. The default is `speed`.
+*   `aether build --optimize-for size` builds smaller Android, iOS, macOS and
+    Flutter apps whose scripts run slower. The default is `speed`. With Bazel,
+    it's `--//build_defs:optimize_for=size`.
 
 ### Changed
 
@@ -48,7 +49,7 @@ tagging.
 
 *   Release builds of the Android and Flutter libraries with scripting are
     optimized for speed, without debug assertions and with link-time
-    optimization.
+    optimization. On iOS and macOS, debug assertions are off too.
 
 ### Fixed
 

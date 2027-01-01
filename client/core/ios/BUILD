@@ -17,6 +17,7 @@
 load("//:defs.bzl", "aether_combined_static_lib")
 load("//build_defs:apple.bzl", "swift_library")
 load("//build_defs:config.bzl", "project_path")
+load("//build_defs:core_library.bzl", "rust_core_static_library")
 load("//build_defs:rust.bzl", "rust_library")
 load("//build_defs:uniffi.bzl", "uniffi_swift_bindings")
 
@@ -144,10 +145,16 @@ rust_library(
     deps = _IOS_CORE_DEPS,
 )
 
+rust_core_static_library(
+    name = "aether_client_core_optimized",
+    library = ":aether_client_core_shared",
+    visibility = ["//visibility:private"],
+)
+
 aether_combined_static_lib(
     name = "aether_client_core_archive",
     out = "libaether_client_core_shared.a",
-    dep = ":aether_client_core_shared",
+    dep = ":aether_client_core_optimized",
 )
 
 aether_combined_static_lib(

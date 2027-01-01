@@ -87,6 +87,9 @@ aether build --profile strict
 # Omit the embedded JavaScript engine on declarative mobile apps
 aether build --scripting disabled
 
+# スクリプトの実行が遅くなる代わりに、小さい Android、iOS、macOS、Flutter アプリをビルドする
+aether build --platform ios --optimize-for size
+
 # Host static output under a sub-path
 aether build --mode production --base-path=/apps/demo --url-style=html
 

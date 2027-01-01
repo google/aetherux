@@ -223,6 +223,14 @@ py_test(
 )
 
 py_test(
+    name = "bin_aether_optimize_for_test",
+    srcs = ["testing/bin_aether_optimize_for_test.py"],
+    data = ["//:oss_root_files"],
+    main = "testing/bin_aether_optimize_for_test.py",
+    type_checking = True,
+)
+
+py_test(
     name = "bin_aether_quoting_test",
     srcs = ["testing/bin_aether_quoting_test.py"],
     data = ["//:oss_root_files"],

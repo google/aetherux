@@ -57,7 +57,7 @@ config_setting(
     constraint_values = ["@platforms//os:emscripten"],
 )
 
-# What `-c opt` builds of the full (scripting) core libraries optimize for:
+# What `-c opt` builds of the full (scripting) core libraries and archives optimize for:
 # `speed`, or `size` for a smaller library whose scripts run slower.
 string_flag(
     name = "optimize_for",
@@ -71,6 +71,11 @@ string_flag(
 core_library_tests(
     name = "core_library_test",
     library = "//client/core/android:aether_client_core_shared",
+)
+
+core_library_tests(
+    name = "core_static_library_test",
+    library = "//client/core/ios:aether_client_core_archive",
 )
 
 bzl_library(
