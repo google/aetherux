@@ -1512,6 +1512,10 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     const installMockController = (node: any) => {
       if (node.__mockInstalled) return;
       node.__mockInstalled = true;
+      // Simulate older three-live-robotics firing `robotics-ready` synchronously
+      // inside `new RoboticsController(el)` before `el.roboticsController` and
+      // `el.getRobotJoints` are attached.
+      node.dispatchEvent(new win.CustomEvent('robotics-ready', {detail: {}}));
       node.roboticsController = {
         hasLoadedGltf: () => true,
         refresh: () => {},

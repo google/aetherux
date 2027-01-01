@@ -1977,7 +1977,7 @@ function emitRoboticsState(node, selectedLinkOverride) {
   }
   const snap = readRoboticsSnapshot(node);
   const curToken = roboticsLoadTokenByNode.get(node);
-  if (curToken) roboticsEmittedTokenByNode.set(node, curToken);
+  if (curToken && snap.ready) roboticsEmittedTokenByNode.set(node, curToken);
   dispatch(node, 'robotics-state', {
     ready: snap.ready,
     robotIdsJson: safeStructJson(snap.robotIds, '[]'),
@@ -2024,10 +2024,26 @@ function emitRoboticsReplayTick(node, force) {
 function wireRoboticsEvents(node) {
   if (roboticsWiredNodes.has(node)) return;
   roboticsWiredNodes.add(node);
+  const emitWhenAttached = (clearSelection) => {
+    // Older `three-live-robotics` builds may fire `robotics-ready` /
+    // `robotics-pose-change` synchronously inside `new RoboticsController(el)`
+    // before `onElementConnected` defines `el.roboticsController` and
+    // `el.getRobotJoints`. Defer by one microtask so the snapshot sees the
+    // attached controller rather than `ready: false`.
+    if (!node.roboticsController || typeof node.getRobotJoints !== 'function') {
+      Promise.resolve().then(() => {
+        if (node.roboticsController && typeof node.getRobotJoints === 'function') {
+          emitRoboticsState(node, clearSelection ? null : undefined);
+        }
+      });
+      return;
+    }
+    emitRoboticsState(node, clearSelection ? null : undefined);
+  };
   node.addEventListener('robotics-ready', () => {
     roboticsSelectedLinkByNode.delete(node);
     roboticsLastTickKeyByNode.delete(node);
-    emitRoboticsState(node, null);
+    emitWhenAttached(true);
   });
   node.addEventListener('robotics-pose-change', () => {
     const raw = typeof node.getRobotReplayState === 'function' ?
@@ -2036,7 +2052,7 @@ function wireRoboticsEvents(node) {
     if (raw && raw.playing) {
       emitRoboticsReplayTick(node, false);
     } else {
-      emitRoboticsState(node, undefined);
+      emitWhenAttached(false);
     }
   });
   node.addEventListener('robotics-replay-state', () => {
