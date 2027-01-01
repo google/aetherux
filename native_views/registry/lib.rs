@@ -82,6 +82,12 @@ impl BuiltinPackage {
         self.manifest.get("media").and_then(Value::as_bool).unwrap_or(false)
     }
 
+    /// Whether the view is a container native view (manifest `children`,
+    /// Contract 4): accepts authored child Aether nodes alongside `fallback`.
+    pub fn accepts_children(&self) -> bool {
+        self.manifest.get("children").and_then(Value::as_bool).unwrap_or(false)
+    }
+
     /// The manifest's `module` (native_views/README.md §8.5) as `(file, source)`:
     /// the TypeScript file whose exports apps import from the package name.
     pub fn module(&self) -> Option<(&str, &'static str)> {

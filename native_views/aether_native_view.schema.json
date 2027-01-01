@@ -47,6 +47,10 @@
       "additionalProperties": {"$ref": "#/$defs/host_function"}
     },
     "playback": {"type": "boolean"},
+    "children": {
+      "type": "boolean",
+      "description": "Container native view (Contract 4): accepts authored JSX children lowered alongside an optional fallback (README.md §6.6). Requires contract ^4."
+    },
     "aot": {
       "type": "object",
       "description": "The package's ahead-of-time compiler (README.md \u00a78.3): its aot/ crate draws the view at build time.",

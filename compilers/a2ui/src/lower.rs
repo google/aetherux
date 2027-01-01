@@ -574,23 +574,32 @@ impl<'a, 'd> Emitter<'a, 'd> {
             }
         }
 
-        // A native view takes no children; its only child is its `FALLBACK`.
-        // A2UI's `child` / `children` on a custom component are the content a
-        // renderer shows when it doesn't implement the component, which is
-        // exactly a native view's fallback, so they lower into one.
+        // Contract 4 container native views (`"children": true`) lower authored
+        // `child` / `children` directly as child nodes. Leaf native views
+        // (Contract 3) treat A2UI `child` / `children` as the `FALLBACK` shown
+        // when a renderer doesn't implement the component.
         let child = comp.get("child").and_then(|c| c.as_str());
         let children = comp.get("children");
         if child.is_some() || children.is_some() {
-            let fallback_id = format!("{}__fallback", self.node_id(id));
-            let mut kids = node.children_mut();
-            let mut fallback = kids.push_default();
-            fallback.set_type(NodeType::Fallback);
-            fallback.set_id(&fallback_id);
-            if let Some(child) = child {
-                self.emit_child(&mut fallback, child);
-            }
-            if children.is_some() {
-                self.child_list(&mut fallback, id, children);
+            if spec.is_some_and(|s| s.accepts_children) {
+                if let Some(child) = child {
+                    self.emit_child(node, child);
+                }
+                if children.is_some() {
+                    self.child_list(node, id, children);
+                }
+            } else {
+                let fallback_id = format!("{}__fallback", self.node_id(id));
+                let mut kids = node.children_mut();
+                let mut fallback = kids.push_default();
+                fallback.set_type(NodeType::Fallback);
+                fallback.set_id(&fallback_id);
+                if let Some(child) = child {
+                    self.emit_child(&mut fallback, child);
+                }
+                if children.is_some() {
+                    self.child_list(&mut fallback, id, children);
+                }
             }
         }
         self.validation(node, id, comp);

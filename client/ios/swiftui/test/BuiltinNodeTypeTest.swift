@@ -1058,6 +1058,77 @@ final class BuiltinNodeTypeTests: XCTestCase {
     XCTAssertEqual(trustedScope.props.string("ar"), "true")
     XCTAssertTrue(trustedScope.isNetworkUrlAllowed("https://other.example/scene.glb"))
   }
+
+  @MainActor
+  func testNativeViewContract4ChildrenAndFallbackIsolation() throws {
+    let componentName = "Contract4TestContainer"
+    let childProbe = NativeViewFallbackProbeBox()
+    let fallbackProbe = NativeViewFallbackProbeBox()
+    LegacyComponentRegistry.register(type: "c4_child_probe") { _, _, _ in
+      AnyView(NativeViewFallbackProbeView(box: childProbe))
+    }
+    LegacyComponentRegistry.register(type: "c4_fallback_probe") { _, _, _ in
+      AnyView(NativeViewFallbackProbeView(box: fallbackProbe))
+    }
+
+    var capturedHasChildren = false
+    NativeViews.register(componentName, policy: .blockUntrusted) { scope in
+      capturedHasChildren = scope.hasChildren
+      return scope.children()
+    }
+
+    var childNode = node("c4_child", .custom, customType: "c4_child_probe")
+    var fbProbeNode = node("c4_fb_probe", .custom, customType: "c4_fallback_probe")
+    var fbNode = node("c4_fb", .fallback)
+    fbNode.children = [fbProbeNode]
+    var container = node("c4_panel", .nativeView, customType: componentName)
+    container.children = [childNode, fbNode]
+
+    func mount(trust: RouteTrust) throws {
+      childProbe.rendered = false
+      fallbackProbe.rendered = false
+      let (viewport, vp) = try apply(container)
+      defer { withExtendedLifetime(viewport) {} }
+      let stateStore = StateStore()
+      RouteTrustRegistry.shared.register(trust, for: stateStore)
+      defer { RouteTrustRegistry.shared.unregister(stateStore) }
+      let size = CGSize(width: 320, height: 200)
+      let rootView = AnyView(
+        ZStack(alignment: .topLeading) {
+          Color.white
+          RenderSwiftUINode(node: upbRoot(vp: vp), viewportState: viewport, stateStore: stateStore)
+        }
+        .environment(\.routeTrust, trust)
+        .frame(width: size.width, height: size.height, alignment: .topLeading))
+      #if canImport(UIKit)
+        let controller = UIHostingController(rootView: rootView)
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        controller.view.frame = window.bounds
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        window.isHidden = true
+      #elseif canImport(AppKit)
+        let host = TestWindowHost(frame: CGRect(origin: .zero, size: size), rootView: rootView)
+        defer { host.teardown() }
+        host.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+      #endif
+    }
+
+    // Trusted route: renders authored children (`hasChildren == true`), never fallback.
+    try mount(trust: .hostOwned)
+    XCTAssertTrue(capturedHasChildren)
+    XCTAssertTrue(childProbe.rendered, "Expected Contract 4 container to render authored children")
+    XCTAssertFalse(fallbackProbe.rendered, "Expected fallback not to render on trusted route")
+
+    // Untrusted blocked route: renders ONLY fallback, never authored children.
+    try mount(trust: .untrusted(route: "/guest", allowedRpc: []))
+    XCTAssertFalse(childProbe.rendered, "Blocked untrusted container must not render children")
+    XCTAssertTrue(fallbackProbe.rendered, "Blocked untrusted container must render fallback")
+  }
 }
 
 /// Renderer parity helpers with one mapping on both platforms (Android twins in

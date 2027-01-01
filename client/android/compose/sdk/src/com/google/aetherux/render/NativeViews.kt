@@ -17,6 +17,7 @@
 package com.google.aetherux.render
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -299,11 +300,14 @@ internal constructor(
   val stateStore: StateStore? = null,
   /** Whether the owning surface is an untrusted/sandboxed MCP App guest. */
   val isMcpGuest: Boolean = false,
+  /** Whether this native view carries authored children (excluding `FALLBACK`; Contract 4). */
+  val hasChildren: Boolean = false,
   internal val policy: NativeViewPolicy =
     if (isTrusted) NativeViewPolicy.ALLOW_UNTRUSTED else NativeViewPolicy.BLOCK_UNTRUSTED,
   private val stateWriter: (key: String, value: String) -> Unit = { _, _ -> },
   private val dispatcher: (trigger: String, event: InteractionEvent) -> Unit,
   private val fallback: @Composable (Modifier) -> Unit,
+  private val childrenContent: @Composable (Modifier) -> Unit = { Box(it) },
 ) {
   /** Capabilities granted to this view instance on the active route. */
   val capabilities: Set<String>
@@ -393,6 +397,12 @@ internal constructor(
   fun writeState(key: String, value: String) = stateWriter(key, value)
 
   @Composable fun Fallback(modifier: Modifier = Modifier) = fallback(modifier)
+
+  /**
+   * Renders authored child Aether nodes (excluding `FALLBACK`) for container native views
+   * declaring `"children": true` (Contract 4).
+   */
+  @Composable fun Children(modifier: Modifier = Modifier) = childrenContent(modifier)
 }
 
 /** Registration for native view packages (native_views/README.md §6). */
@@ -484,6 +494,33 @@ internal fun RenderNativeViewFallback(
 }
 
 @Composable
+internal fun RenderNativeViewChildren(
+  node: UpbNode,
+  modifier: Modifier,
+  context: ComposeComponentContext,
+) {
+  val vp = LocalViewportHandle.current
+  val contentChildren = node.children.filter { it.nodeTypeVal(vp) != ClientNodeType.FALLBACK }
+  if (contentChildren.isEmpty()) {
+    Box(modifier)
+    return
+  }
+  Column(modifier) {
+    for (child in contentChildren) {
+      RenderComposeNodeSingle(
+        node = child,
+        viewportState = context.viewportState,
+        stateStore = context.stateStore,
+        modifier = Modifier,
+        parent = node,
+        layoutCache = context.layoutCache,
+        navigationListener = context.navigationListener,
+      )
+    }
+  }
+}
+
+@Composable
 private fun NativeViewHost(
   node: UpbNode,
   layoutModifier: Modifier,
@@ -534,6 +571,7 @@ private fun NativeViewHost(
       viewportState = context.viewportState,
       stateStore = context.stateStore,
       isMcpGuest = McpAppGuestRegistry.isGuest(context.stateStore),
+      hasChildren = node.children.any { it.nodeTypeVal(vp) != ClientNodeType.FALLBACK },
       policy = effectivePolicy,
       stateWriter = { key, value ->
         context.stateStore.setState(key, value)
@@ -571,6 +609,7 @@ private fun NativeViewHost(
         }
       },
       fallback = { m -> RenderNativeViewFallback(node, m, context) },
+      childrenContent = { m -> RenderNativeViewChildren(node, m, context) },
     )
   nodeScope.content(
     layoutModifier.aetherEmbeddedView(context.viewportState.backdropBlurScope)

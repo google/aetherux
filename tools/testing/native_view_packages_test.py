@@ -399,10 +399,64 @@ class ResolveTest(_TempDirTest):
   def test_contract_mismatch(self):
     self.make_first_party(contract="^2")
     with self.assertRaisesRegex(
-        nvp.PackageError, "contract '\\^2'.*contract 3"
+        nvp.PackageError, r"contract '\^2'.*contract 4 \(supports 3\.\.4\)"
     ):
       nvp.resolve_app_packages(
           self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
+      )
+
+  def test_contract_4_children_manifest_validation_and_web_template(self):
+    # Contract 4 container native view (`children: true` + `contract: "^4"`).
+    root = self.make_first_party(
+        folder="card-shell",
+        name="@aether/card-shell",
+        component="CardShell",
+        contract="^4",
+        children=True,
+        web={"entry": "web/web.html"},
+    )
+    _write(
+        os.path.join(root, "web", "web.html"),
+        "<ae-card-shell>${children||}${fallback||}</ae-card-shell>",
+    )
+    (pkg,) = nvp.resolve_app_packages(
+        self.app,
+        {"native_views": {"@aether/card-shell": "^1"}},
+        self.first_party,
+    )
+    self.assertTrue(pkg.manifest.get("children"))
+    dts = nvp.typescript_declarations([pkg])
+    self.assertIn("    children?: unknown;", dts)
+    self.assertNotIn("    children?: never;", dts)
+
+    # `children: true` requires Contract 4 (cannot claim `^3`).
+    self.make_first_party(
+        folder="bad-c3-children",
+        name="@aether/bad-c3-children",
+        component="BadC3Children",
+        contract="^3",
+        children=True,
+    )
+    with self.assertRaisesRegex(nvp.PackageError, "requires native view contract 4"):
+      nvp.resolve_app_packages(
+          self.app,
+          {"native_views": {"@aether/bad-c3-children": "^1"}},
+          self.first_party,
+      )
+
+    # `children` is a reserved prop name (just like `fallback`).
+    self.make_first_party(
+        folder="bad-prop",
+        name="@aether/bad-prop",
+        component="BadProp",
+        contract="^4",
+        props={"children": {"type": "string"}},
+    )
+    with self.assertRaisesRegex(nvp.PackageError, "children"):
+      nvp.resolve_app_packages(
+          self.app,
+          {"native_views": {"@aether/bad-prop": "^1"}},
+          self.first_party,
       )
 
   def test_fallback_is_a_reserved_prop_name(self):
@@ -629,7 +683,7 @@ class RegistryTest(_TempDirTest):
         nvp.stamp_data(pkgs, "android", "v3"),
         {
             "client_version": "v3",
-            "contract": 3,
+            "contract": 4,
             "packages": {"@aether/lottie": "1.2.3"},
             # No `security` block: untrusted routes are blocked by default.
             "untrusted_blocked": ["Lottie"],

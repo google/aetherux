@@ -252,6 +252,8 @@ pub struct ComponentSpec {
     pub allow_additional_properties: bool,
     pub allowed_parents: Option<Vec<String>>,
     pub allowed_children: Option<Vec<String>>,
+    /// Whether the manifest declares `"children": true` (Contract 4 container native view).
+    pub accepts_children: bool,
 }
 
 impl ComponentSpec {
@@ -265,6 +267,7 @@ impl ComponentSpec {
             allow_additional_properties: true,
             allowed_parents: None,
             allowed_children: None,
+            accepts_children: false,
         }
     }
 
@@ -314,6 +317,7 @@ impl ComponentSpec {
         }
         let allowed_parents = parse_string_list_opt(manifest, "allowedParents").ok().flatten();
         let allowed_children = parse_string_list_opt(manifest, "allowedChildren").ok().flatten();
+        let accepts_children = manifest.get("children").and_then(|v| v.as_bool()).unwrap_or(false);
         Self {
             name: name.to_string(),
             description,
@@ -322,6 +326,7 @@ impl ComponentSpec {
             allow_additional_properties: false,
             allowed_parents,
             allowed_children,
+            accepts_children,
         }
     }
 
@@ -418,6 +423,7 @@ impl ComponentSpec {
             Some(b) => b,
             None => !has_props_schema,
         };
+        let accepts_children = entry.get("children").and_then(|v| v.as_bool()).unwrap_or(false);
         Ok(Self {
             name: name.to_string(),
             description,
@@ -426,6 +432,7 @@ impl ComponentSpec {
             allow_additional_properties,
             allowed_parents,
             allowed_children,
+            accepts_children,
         })
     }
 }

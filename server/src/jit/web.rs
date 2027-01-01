@@ -530,6 +530,23 @@ pub fn prune_unlinked_native_views_with(
             if !component.is_empty() && should_prune(&component) {
                 node.component_props_mut().clear();
                 node.html_passthrough_mut().clear();
+                // Contract 4: drop non-FALLBACK children of an unlinked container native
+                // view while keeping its FALLBACK child intact for the older client.
+                let mut kept_fallbacks: Vec<layout_rust_proto::UINode> = Vec::new();
+                let mut dropped_non_fallback = false;
+                for child in node.children().iter() {
+                    if child.r#type() == layout_rust_proto::NodeType::Fallback {
+                        kept_fallbacks.push(child.to_owned());
+                    } else {
+                        dropped_non_fallback = true;
+                    }
+                }
+                if dropped_non_fallback {
+                    node.children_mut().clear();
+                    for fb in kept_fallbacks {
+                        node.children_mut().push(fb);
+                    }
+                }
                 subtree_pruned.insert(component);
             }
         }
@@ -632,6 +649,15 @@ fn prune_native_view_node_capabilities(
     diagnostics: &mut Vec<PrunedNativeViewDiagnostic>,
 ) {
     if policy.untrusted_blocked {
+        let mut kept_fallbacks: Vec<layout_rust_proto::UINode> = Vec::new();
+        let mut dropped_non_fallback = false;
+        for child in node.children().iter() {
+            if child.r#type() == layout_rust_proto::NodeType::Fallback {
+                kept_fallbacks.push(child.to_owned());
+            } else {
+                dropped_non_fallback = true;
+            }
+        }
         let had_content = !node.component_props().is_empty()
             || !node.html_passthrough().is_empty()
             || !node.data_attributes().is_empty()
@@ -639,6 +665,7 @@ fn prune_native_view_node_capabilities(
             || node.media_remote_playback()
             || !node.url().is_empty()
             || !node.media_poster().is_empty()
+            || dropped_non_fallback
             || node
                 .state_bindings()
                 .iter()
@@ -650,6 +677,12 @@ fn prune_native_view_node_capabilities(
         node.set_media_remote_playback(false);
         node.set_url("");
         node.set_media_poster("");
+        if dropped_non_fallback {
+            node.children_mut().clear();
+            for fb in kept_fallbacks {
+                node.children_mut().push(fb);
+            }
+        }
         let kept_bindings: Vec<layout_rust_proto::StateBinding> = node
             .state_bindings()
             .iter()
@@ -1735,5 +1768,79 @@ mod native_view_prune_tests {
         assert!(patched_node.component_props().get("code").is_some());
         assert!(patched_node.component_props().get("geminiLiveUrl").is_none());
         assert_eq!(patched_node.actions().len(), 0);
+    }
+
+    #[test]
+    fn contract_4_pruning_strips_non_fallback_children_for_unlinked_and_untrusted_blocked_views() {
+        let build_screen = || {
+            let mut root = UINode::new();
+            root.set_id("root");
+            root.set_type(NodeType::Box);
+            root.set_lfh("lfh_root");
+
+            let mut panel = UINode::new();
+            panel.set_id("panel");
+            panel.set_type(NodeType::NativeView);
+            panel.set_custom_type("Contract4Panel");
+            panel.set_lfh("lfh_panel");
+            panel.component_props_mut().insert("title", str_lit("HUD"));
+
+            let mut content = UINode::new();
+            content.set_id("panel_body");
+            content.set_type(NodeType::Text);
+            content.set_text_value("Private child");
+            panel.children_mut().push(content);
+
+            let mut fb = UINode::new();
+            fb.set_id("panel_fb");
+            fb.set_type(NodeType::Fallback);
+            let mut fb_text = UINode::new();
+            fb_text.set_id("panel_fb_text");
+            fb_text.set_type(NodeType::Text);
+            fb_text.set_text_value("Fallback");
+            fb.children_mut().push(fb_text);
+            panel.children_mut().push(fb);
+
+            root.children_mut().push(panel);
+            let mut screen = UIScreen::new();
+            screen.set_root(root);
+            screen.serialize().unwrap().to_vec()
+        };
+
+        // 1. Unlinked client pruning drops non-FALLBACK children while preserving FALLBACK and salting LFH.
+        let (pruned_bytes, pruned_names) =
+            prune_unlinked_native_views_with(&build_screen(), &|c| c == "Contract4Panel")
+                .expect("unlinked Contract4Panel pruned");
+        assert_eq!(pruned_names, vec!["Contract4Panel".to_string()]);
+        let pruned_screen = aether_web_ssr::parse_upb_screen_from_bytes(&pruned_bytes).unwrap();
+        assert_ne!(pruned_screen.root().lfh().to_str().unwrap(), "lfh_root");
+        let pruned_panel = pruned_screen.root().children().get(0).unwrap();
+        assert_eq!(pruned_panel.component_props().len(), 0);
+        assert_eq!(pruned_panel.children().len(), 1);
+        assert_eq!(pruned_panel.children().get(0).unwrap().r#type(), NodeType::Fallback);
+
+        // 2. Untrusted-blocked capability pruning also drops non-FALLBACK children while preserving FALLBACK.
+        let block_policy = aether_web_ssr::native_views::NativeViewCapabilityPolicy {
+            package: "@test/c4-panel".to_string(),
+            component: "Contract4Panel".to_string(),
+            untrusted_blocked: true,
+            ..Default::default()
+        };
+        let (cap_bytes, _salts, diags) =
+            prune_untrusted_native_view_capabilities_with(&build_screen(), &|c| {
+                if c == "Contract4Panel" {
+                    Some(block_policy.clone())
+                } else {
+                    None
+                }
+            })
+            .expect("blocked Contract4Panel pruned");
+        assert!(!diags.is_empty());
+        let cap_screen = aether_web_ssr::parse_upb_screen_from_bytes(&cap_bytes).unwrap();
+        assert_ne!(cap_screen.root().lfh().to_str().unwrap(), "lfh_root");
+        let cap_panel = cap_screen.root().children().get(0).unwrap();
+        assert_eq!(cap_panel.component_props().len(), 0);
+        assert_eq!(cap_panel.children().len(), 1);
+        assert_eq!(cap_panel.children().get(0).unwrap().r#type(), NodeType::Fallback);
     }
 }

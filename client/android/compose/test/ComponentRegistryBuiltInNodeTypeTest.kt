@@ -2455,4 +2455,65 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       assertThat(trustedScope.isNetworkUrlAllowed("https://other.example/scene.glb")).isTrue()
     }
   }
+
+  @Test
+  fun nativeViewContract4RendersChildrenSeparatelyFromFallbackAndRespectsUntrustedBlock() {
+    val componentName = "Contract4TestContainer"
+    var capturedHasChildren = false
+    com.google.aetherux.render.NativeViews.register(
+      component = componentName,
+      policy = com.google.aetherux.render.NativeViewPolicy.BLOCK_UNTRUSTED,
+    ) { modifier ->
+      capturedHasChildren = hasChildren
+      androidx.compose.foundation.layout.Column(modifier) {
+        androidx.compose.material3.Text("HostHeader:${props.string("title")}")
+        Children()
+      }
+    }
+
+    val buildScreen = {
+      uiNode("c4_root", NodeType.NODE_TYPE_STACK) { stack ->
+        stack.addChildren(
+          uiNode("c4_panel", NodeType.NODE_TYPE_NATIVE_VIEW, props = mapOf("title" to "HUD")) { nv ->
+            nv.setCustomType(componentName)
+            nv.addChildren(
+              uiNode("c4_child", NodeType.NODE_TYPE_TEXT) { it.setTextValue("PanelChildBody") }
+            )
+            nv.addChildren(
+              uiNode("c4_fb", NodeType.NODE_TYPE_FALLBACK) { fb ->
+                fb.addChildren(
+                  uiNode("c4_fb_txt", NodeType.NODE_TYPE_TEXT) { it.setTextValue("PanelFallback") }
+                )
+              }
+            )
+          }
+        )
+      }
+    }
+
+    try {
+      render(buildScreen(), trusted = true)
+      assertThat(capturedHasChildren).isTrue()
+      composeTestRule.onNodeWithText("HostHeader:HUD").assertIsDisplayed()
+      composeTestRule.onNodeWithText("PanelChildBody").assertIsDisplayed()
+      composeTestRule.onNodeWithText("PanelFallback").assertDoesNotExist()
+    } finally {
+      com.google.aetherux.render.CustomComponentRegistry.unregister(componentName)
+    }
+
+    // Re-register to verify untrusted block shows ONLY fallback and never children.
+    com.google.aetherux.render.NativeViews.register(
+      component = componentName,
+      policy = com.google.aetherux.render.NativeViewPolicy.BLOCK_UNTRUSTED,
+    ) { modifier ->
+      Children(modifier)
+    }
+    try {
+      render(buildScreen(), trusted = false)
+      composeTestRule.onNodeWithText("PanelFallback").assertIsDisplayed()
+      composeTestRule.onNodeWithText("PanelChildBody").assertDoesNotExist()
+    } finally {
+      com.google.aetherux.render.CustomComponentRegistry.unregister(componentName)
+    }
+  }
 }

@@ -78,6 +78,10 @@ anywhere.
 | `media`        | no       | `true` if the view is a media element: it takes  |
 :                :          : media commands and joins media sessions like     :
 :                :          : `<Video>` and `<Audio>`.                         :
+| `children`     | no       | `true` if the view is a container native view    |
+:                :          : (contract 4, §6.6): accepts authored JSX         :
+:                :          : children rendered via `Children()` /             :
+:                :          : `children()` / `${children}`. Requires `^4`.     :
 | `aot`          | no       | The package's ahead-of-time compiler (§8.3).     |
 | `dialects`     | no       | How Compose, SwiftUI and Flutter authors write   |
 :                :          : the view beyond `props` and `events` (§8.4).     :
@@ -130,10 +134,10 @@ Every package, first- or third-party, versions independently.
 :                             :             : new optional props or events.    :
 :                             :             : **Patch\:** fixes.               :
 | `contract`                  | Aether      | The native view runtime contract |
-:                             :             : (§6 is contract **3**). The      :
+:                             :             : (§6 is contract **4**, backwards :
+:                             :             : compatible with `^3`). The       :
 :                             :             : resolver rejects a package whose :
-:                             :             : range excludes the SDK's         :
-:                             :             : contract.                        :
+:                             :             : range excludes contracts 3..4.   :
 | Client version (`v1`, `v2`, | The app     | One app build;                   |
 : ...)                        :             : `client_versions.json` records   :
 :                             :             : the package majors it linked     :
@@ -238,7 +242,7 @@ package majors that build linked:
     never writes it: a missing entry fails with a message to run `bin/aether
     build` and commit the file.
 
-## 6. Runtime contract 3
+## 6. Runtime contract 4 (compatible with 3)
 
 1.  **Typed, reactive props.** A `NATIVE_VIEW` node carries its props as typed
     `component_props` (`LiteralValue`, including lists and structs) or bound
@@ -272,6 +276,18 @@ package majors that build linked:
     corpus, `conformance/testdata/playback_corpus.json`.
 5.  **Lifecycle.** Views mount natively over the flat canvas, pause offscreen,
     and honour reduced motion.
+6.  **Container native views (`"children": true`, contract 4).** A package
+    declaring `"contract": "^4"` and `"children": true` accepts authored JSX
+    children lowered alongside its optional `fallback={…}` (`NODE_TYPE_FALLBACK`)
+    child. Leaf views (`children` omitted or `false`) continue to reject JSX
+    children with `error[AE1104]`. Android receives `scope.Children(modifier)`
+    and `scope.hasChildren`, iOS/visionOS receives `scope.children()` and
+    `scope.hasChildren`, Flutter receives `props.contentChildren`, and web
+    templates receive `${children}` (with `data-ae-nv-children="true"` on
+    template-less JS modules). On unlinked clients, server pruning strips
+    non-`FALLBACK` children along with `component_props` while retaining the
+    `FALLBACK` subtree. Untrusted routes that block the view render only its
+    fallback.
 
 ## 7. Distribution
 

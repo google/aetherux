@@ -30,6 +30,7 @@ final class NativeViewProps {
     required this.stateStore,
     required this.isTrustedRoute,
     required this.children,
+    this.contentChildren = const <Widget>[],
   });
 
   /// Live native `AetherHostState` pointer for reading typed `UpbNode` fields.
@@ -54,8 +55,12 @@ final class NativeViewProps {
   final bool isTrustedRoute;
 
   /// The node's per-instance fallback: its `FALLBACK` child, authored as
-  /// `fallback` (native view contract 3). Empty when it has none.
+  /// `fallback` (native view contract 3/4). Empty when it has none.
   final List<Widget> children;
+
+  /// Authored non-`FALLBACK` child Aether nodes for container native views
+  /// declaring `"children": true` (native view contract 4). Empty for leaf views.
+  final List<Widget> contentChildren;
 
   /// Writes [value] to [key] gated under [StateWriteSource.layoutCommand].
   String? writeState(String key, String value) => stateStore.writeGated(

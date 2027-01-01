@@ -171,6 +171,10 @@ pub struct NativeViewSchema {
     /// Whether the view is a media element (manifest `media`, native_views/README.md
     /// §6.5): it takes media commands and joins media sessions like `<Video>`.
     pub media: bool,
+    /// Whether the view is a container native view (manifest `children`, Contract 4,
+    /// native_views/README.md §6.6): accepts authored JSX children alongside an
+    /// optional `fallback` prop.
+    pub children: bool,
     /// Whether `web.csp.script-src` declares `'wasm-unsafe-eval'` (e.g. an
     /// embedded WebAssembly decoder). Only this exact token is honored; JS
     /// `'unsafe-eval'`, `'unsafe-inline'`, and `'strict-dynamic'` are ignored.
@@ -209,13 +213,14 @@ impl NativeViewSchema {
         events.sort();
         let playback = manifest.get("playback").and_then(|p| p.as_bool()).unwrap_or(false);
         let media = manifest.get("media").and_then(|p| p.as_bool()).unwrap_or(false);
+        let children = manifest.get("children").and_then(|p| p.as_bool()).unwrap_or(false);
         let wasm_unsafe_eval = manifest
             .get("web")
             .and_then(|w| w.get("csp"))
             .and_then(|c| c.get("script-src"))
             .and_then(|s| s.as_array())
             .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("'wasm-unsafe-eval'")));
-        Some(Self { package, props, events, playback, media, wasm_unsafe_eval })
+        Some(Self { package, props, events, playback, media, children, wasm_unsafe_eval })
     }
 }
 
@@ -1052,6 +1057,11 @@ pub fn is_registered_native_view(name: &str) -> bool {
             if map.contains_key(name) {
                 return true;
             }
+        }
+    }
+    if let Ok(guard) = SCHEMA_CACHE.read() {
+        if guard.as_ref().and_then(|m| m.get(name)).is_some_and(Option::is_some) {
+            return true;
         }
     }
     if let Ok(neg) = NEGATIVE_NATIVE_VIEW_CACHE.read() {

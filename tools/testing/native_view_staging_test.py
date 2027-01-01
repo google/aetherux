@@ -177,7 +177,7 @@ class NativeViewStagingTest(unittest.TestCase):
           json.load(f),
           {
               "client_version": "v4",
-              "contract": 3,
+              "contract": 4,
               "packages": {"local/MapView": "1.0.0"},
               "untrusted_blocked": [],
           },

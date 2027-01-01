@@ -106,8 +106,15 @@ pub fn lower_native_view_call(
         }
 
         // The trailing closure is the last parameter, `fallback`, except on the
-        // built-in `CameraView` (its `content`): a native view takes no children.
-        if fallback_body.is_none() && tag_name != "CameraView" && !other_stmts.is_empty() {
+        // built-in `CameraView` (its `content`) and Contract 4 container native
+        // views (`"children": true`): leaf native views take no children.
+        let accepts_children = aether_native_view_registry::by_dialect_name(DIALECT, fn_name)
+            .is_some_and(|p| p.accepts_children());
+        if fallback_body.is_none()
+            && tag_name != "CameraView"
+            && !accepts_children
+            && !other_stmts.is_empty()
+        {
             let fb_stmts = std::mem::take(&mut other_stmts);
             view_mods
                 .inner

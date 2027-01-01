@@ -402,3 +402,162 @@ fn native_view_schema_only_honors_exact_wasm_unsafe_eval_token() {
     let three_live = crate::native_views::native_view_schema("ThreeLive").expect("ThreeLive");
     assert!(three_live.wasm_unsafe_eval);
 }
+
+/// Contract 4 (`"children": true`): container native views render non-`FALLBACK`
+/// authored children into `${children}`, reject `children`/`fallback` injection
+/// from props/passthrough/bindings/actions, render only `FALLBACK` when blocked
+/// on an untrusted route, and wrap children in `data-ae-nv-children="true"` when
+/// template-less.
+#[test]
+fn contract_4_container_native_view_ssr_children_and_isolation() {
+    use expr_rust_proto::expr::Ident;
+    use expr_rust_proto::Expr;
+    use layout_rust_proto::{Action, LiteralValue, NodeType, StateBinding, UINode, UIScreen};
+
+    crate::native_views::register_native_view_schema(
+        "SsrContract4Panel",
+        &serde_json::json!({
+            "name": "@test/ssr-c4-panel",
+            "version": "1.0.0",
+            "contract": "^4",
+            "component": "SsrContract4Panel",
+            "children": true,
+            "props": {"title": {"type": "string"}}
+        }),
+    );
+    crate::native_views::register_native_view_template(
+        "SsrContract4Panel",
+        r#"<ae-c4-panel id="${id}" title="${title||}"><div class="body">${children||}</div><div class="fb">${fallback||}</div></ae-c4-panel>"#,
+        None,
+        None,
+    );
+    let block_policy = crate::native_views::NativeViewCapabilityPolicy::from_manifest(
+        &serde_json::json!({
+            "name": "@test/ssr-c4-panel",
+            "component": "SsrContract4Panel",
+            "security": {"untrusted_routes": "blocked"}
+        }),
+    )
+    .unwrap();
+    crate::native_views::register_native_view_capability_policy("SsrContract4Panel", block_policy);
+
+    let str_lit = |s: &str| {
+        let mut v = LiteralValue::new();
+        v.set_string_value(s);
+        v
+    };
+    let text = |id: &str, value: &str| {
+        let mut t = UINode::new();
+        t.set_id(id);
+        t.set_type(NodeType::Text);
+        t.set_text_value(value);
+        t
+    };
+
+    let build_panel = || {
+        let mut panel = UINode::new();
+        panel.set_id("p1");
+        panel.set_type(NodeType::NativeView);
+        panel.set_custom_type("SsrContract4Panel");
+        panel.component_props_mut().insert("title", str_lit("HUD"));
+        // Attempted raw-HTML injection into `${children}` / `${fallback}` via props,
+        // passthrough, bindings, or action triggers must be ignored.
+        panel.component_props_mut().insert("children", str_lit("<script>evil()</script>"));
+        panel.html_passthrough_mut().insert("fallback", str_lit("<script>fbEvil()</script>"));
+        let mut bad_bind = StateBinding::new();
+        bad_bind.set_key("fallback");
+        let mut e = Expr::new();
+        let mut id = Ident::new();
+        id.set_name("injected");
+        e.set_ident_expr(id);
+        bad_bind.set_ast(e);
+        panel.state_bindings_mut().push(bad_bind);
+        let mut bad_act = Action::new();
+        bad_act.set_trigger("children");
+        panel.actions_mut().push(bad_act);
+
+        panel.children_mut().push(text("hud_body", "Reactor 98%"));
+        let mut fb = UINode::new();
+        fb.set_type(NodeType::Fallback);
+        fb.children_mut().push(text("hud_fb", "2D Fallback"));
+        panel.children_mut().push(fb);
+        panel
+    };
+
+    let render = |node: UINode, trusted: bool| {
+        let mut root = UINode::new();
+        root.set_id("root");
+        root.set_type(NodeType::Box);
+        root.children_mut().push(node);
+        let mut screen = UIScreen::new();
+        screen.set_screen_id("c4_panel_ssr");
+        screen.set_root(root);
+        let frozen =
+            crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development).freeze();
+        transcode_upb_screen_direct_with_trust(
+            &screen,
+            "/c4_panel_ssr",
+            "/_aether/styles/aether.css",
+            "hash",
+            r#"{"injected":"<script>bindEvil()</script>"}"#,
+            true,
+            &frozen,
+            trusted,
+        )
+        .unwrap()
+        .shell_root_html
+    };
+
+    let trusted_html = render(build_panel(), true);
+    assert!(trusted_html.contains("<ae-c4-panel id=\"p1\" title=\"HUD\">"), "{trusted_html}");
+    assert!(trusted_html.contains("Reactor 98%"), "{trusted_html}");
+    assert!(trusted_html.contains("2D Fallback"), "{trusted_html}");
+    assert!(!trusted_html.contains("evil()"), "{trusted_html}");
+    assert!(!trusted_html.contains("fbEvil()"), "{trusted_html}");
+    assert!(!trusted_html.contains("bindEvil()"), "{trusted_html}");
+
+    // Untrusted blocked route renders ONLY fallback, never container children.
+    let untrusted_html = render(build_panel(), false);
+    assert!(!untrusted_html.contains("<ae-c4-panel"), "{untrusted_html}");
+    assert!(!untrusted_html.contains("Reactor 98%"), "{untrusted_html}");
+    assert!(untrusted_html.contains("2D Fallback"), "{untrusted_html}");
+
+    // Leaf view (no `"children": true`) must ignore prop injection into `${children}` too.
+    crate::native_views::register_native_view_template(
+        "SsrContract3Leaf",
+        r#"<ae-c3-leaf id="${id}">${children||}${fallback||}</ae-c3-leaf>"#,
+        None,
+        None,
+    );
+    let mut leaf = UINode::new();
+    leaf.set_id("leaf1");
+    leaf.set_type(NodeType::NativeView);
+    leaf.set_custom_type("SsrContract3Leaf");
+    leaf.component_props_mut().insert("children", str_lit("<script>leafEvil()</script>"));
+    leaf.children_mut().push(text("stray", "ShouldNotAppear"));
+    let leaf_html = render(leaf, true);
+    assert!(!leaf_html.contains("leafEvil()"), "{leaf_html}");
+    assert!(!leaf_html.contains("ShouldNotAppear"), "{leaf_html}");
+
+    // Template-less JS-module Contract 4 container emits `data-ae-nv-children="true"`.
+    crate::native_views::register_native_view_schema(
+        "SsrContract4JsModule",
+        &serde_json::json!({
+            "name": "@test/ssr-c4-js",
+            "version": "1.0.0",
+            "contract": "^4",
+            "component": "SsrContract4JsModule",
+            "children": true
+        }),
+    );
+    let mut js_panel = UINode::new();
+    js_panel.set_id("js1");
+    js_panel.set_type(NodeType::NativeView);
+    js_panel.set_custom_type("SsrContract4JsModule");
+    js_panel.children_mut().push(text("js_child", "JS Module Child"));
+    let js_html = render(js_panel, true);
+    assert!(js_html.contains(r#"data-ae-nv-children="true""#), "{js_html}");
+    assert!(js_html.contains("JS Module Child"), "{js_html}");
+
+    crate::native_views::unregister_native_view_capability_policy("SsrContract4Panel");
+}

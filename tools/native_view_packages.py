@@ -37,11 +37,14 @@ MANIFEST_NAME = "aether_native_view.json"
 LOCKFILE_NAME = "aether.lock.json"
 CLIENT_VERSIONS_NAME = "client_versions.json"
 # The native view runtime contract this SDK implements (README.md §6).
-SDK_CONTRACT = 3
+# Contract 4 is backwards-compatible with Contract 3 leaf packages (`^3`).
+SDK_CONTRACT = 4
+SUPPORTED_SDK_CONTRACTS = (3, 4)
 
 # Props every native view takes from Aether itself, which a manifest can't
-# declare: the per-instance fallback (README.md §6.3).
-RESERVED_PROP_NAMES = frozenset({"fallback"})
+# declare: the per-instance fallback (README.md §6.3) and authored children
+# (Contract 4, README.md §6.6).
+RESERVED_PROP_NAMES = frozenset({"fallback", "children"})
 PLATFORMS = ("android", "ios", "web")
 ALL_PLATFORMS = (
     "android",
@@ -85,6 +88,7 @@ _TOP_LEVEL_KEYS = frozenset([
     "host_functions",
     "playback",
     "media",
+    "children",
     "aot",
     "dialects",
     "android",
@@ -580,6 +584,11 @@ def _satisfies_one(v: tuple[int, int, int], comp: str) -> bool:
   return v[: len(base)] == base
 
 
+def contract_supported(spec: str) -> bool:
+  """Whether this SDK supports a manifest's `contract` range."""
+  return any(satisfies(c, spec) for c in SUPPORTED_SDK_CONTRACTS)
+
+
 # ---------------------------------------------------------------------------
 # Manifests
 # ---------------------------------------------------------------------------
@@ -660,6 +669,17 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
     errors.append(f"{where}: 'playback' must be a boolean")
   if "media" in manifest and not isinstance(manifest["media"], bool):
     errors.append(f"{where}: 'media' must be a boolean")
+  if "children" in manifest and not isinstance(manifest["children"], bool):
+    errors.append(f"{where}: 'children' must be a boolean")
+  elif manifest.get("children") is True and isinstance(contract, str):
+    try:
+      if satisfies(3, contract) or not satisfies(4, contract):
+        errors.append(
+            f"{where}: 'children: true' requires native view contract 4"
+            " (set \"contract\": \"^4\")"
+        )
+    except PackageError:
+      pass
   if "aot" in manifest:
     errors.extend(_validate_aot(manifest["aot"], where))
   if "dialects" in manifest:
@@ -1439,7 +1459,7 @@ def infer_implicit_manifest(folder: str) -> dict[str, Any]:
   manifest: dict[str, Any] = {
       "name": f"{LOCAL_PREFIX}{view}",
       "version": "1.0.0",
-      "contract": f"^{SDK_CONTRACT}",
+      "contract": "^3",
       "component": view,
       # Local views were never route-gated; keep that behaviour.
       "security": {"untrusted_routes": "allowed"},
@@ -1582,11 +1602,13 @@ def load_package(
       untrusted_blocked=default_blocked,
       has_policy_override=False,
   )
-  if not satisfies(SDK_CONTRACT, manifest["contract"]):
+  if not contract_supported(manifest["contract"]):
+    supported = "..".join((str(SUPPORTED_SDK_CONTRACTS[0]), str(SDK_CONTRACT)))
     raise PackageError(
         f"{pkg.name}@{pkg.version} implements native view contract"
         f" '{manifest['contract']}', but this SDK implements contract"
-        f" {SDK_CONTRACT}. Upgrade the package or the SDK."
+        f" {SDK_CONTRACT} (supports {supported}). Upgrade the package or the"
+        " SDK."
     )
   for platform in ("android", "ios", "macos", "flutter"):
     if isinstance(manifest.get(platform), dict) and not pkg.sources(platform):
@@ -1628,16 +1650,20 @@ def load_package(
       )
     for path, key in module_files:
       _check_real_confinement(
-          pkg.name, root, real_root, source, implicit, path, key
+          pkg.name, root, real_root, source, path, key
       )
-  if entry and entry.endswith((".html", ".htm")):
+  if (
+      entry
+      and entry.endswith((".html", ".htm"))
+      and not bool(manifest.get("children"))
+  ):
     with open(entry, encoding="utf-8", errors="replace") as f:
       if "${children" in f.read():
         raise PackageError(
             f"{pkg.name}: {os.path.relpath(entry, root)} uses ${{children}}."
-            " Native views take no children (contract"
-            f" {SDK_CONTRACT}); write ${{fallback||}} for the per-instance"
-            " fallback."
+            " Native views take no children unless manifest sets"
+            ' "children": true (contract 4); write ${fallback||} for the'
+            " per-instance fallback."
         )
   _verify_binaries(pkg)
   return pkg
@@ -3089,10 +3115,18 @@ def _package_ts_body_lines(
       " available. */"
   )
   lines.append(f"{inner}fallback?: unknown;")
-  lines.append(
-      f"{inner}/** Native views take no children; pass `fallback` instead. */"
-  )
-  lines.append(f"{inner}children?: never;")
+  if bool(p.manifest.get("children")):
+    lines.append(
+        f"{inner}/** Authored child Aether nodes rendered by this container"
+        " native view (contract 4). */"
+    )
+    lines.append(f"{inner}children?: unknown;")
+  else:
+    lines.append(
+        f"{inner}/** Native views take no children; pass `fallback` instead."
+        " */"
+    )
+    lines.append(f"{inner}children?: never;")
   if "props" not in p.manifest:
     lines.append(f"{inner}[prop: string]: unknown;")
   lines.append(f"{indent}}}")
