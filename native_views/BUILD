@@ -255,7 +255,6 @@ aether_native_view(
     android_deps = [
         "//deps/java:androidx_compose_foundation",
         "//deps/java:androidx_compose_foundation_layout",
-        "//deps/java:androidx_compose_material",
         "//deps/java:androidx_compose_runtime",
         "//deps/java:androidx_compose_ui",
         "//deps/java:androidx_compose_ui_graphics",
@@ -264,6 +263,7 @@ aether_native_view(
     ],
     android_srcs = ["spatial-panel/android/SpatialPanelView.kt"],
     ios_deps = [
+        "//client/core/ios:aether_client_core_swift_lib",
         "//deps/apple:Combine",
         "//deps/apple:Foundation",
         "//deps/apple:SwiftUI",

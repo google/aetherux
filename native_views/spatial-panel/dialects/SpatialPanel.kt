@@ -19,6 +19,22 @@ package com.google.aetherux
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
+/** Payload delivered to [SpatialPanel]'s `onMount` callback. */
+data class SpatialPanelMountEvent(val mode: String = "", val panelId: String = "")
+
+/** Payload delivered to [SpatialPanel]'s `onUnmount` callback. */
+data class SpatialPanelUnmountEvent(val panelId: String = "")
+
+/** Payload delivered to [SpatialPanel]'s `onDismiss` callback. */
+data class SpatialPanelDismissEvent(val panelId: String = "")
+
+/** Payload delivered to [SpatialPanel]'s `onMove` callback. */
+data class SpatialPanelMoveEvent(
+  val x: Double = 0.0,
+  val y: Double = 0.0,
+  val z: Double = 0.0,
+)
+
 /**
  * Container native view (Contract 4) projecting Aether UI children into 3D space
  * with automatic 2D progressive fallback (`native_views/spatial-panel`).
@@ -26,6 +42,7 @@ import androidx.compose.ui.Modifier
 @Composable
 @AetherNativeView("SpatialPanel")
 fun SpatialPanel(
+  id: String? = null,
   target: String = "",
   anchor: String = "head",
   distance: Double = 1.2,
@@ -42,10 +59,11 @@ fun SpatialPanel(
   fallbackMode: String = "bottom-sheet",
   open: Boolean = true,
   title: String = "",
-  onMount: (() -> Unit)? = null,
-  onUnmount: (() -> Unit)? = null,
-  onDismiss: (() -> Unit)? = null,
-  onMove: (() -> Unit)? = null,
+  onMount: ((SpatialPanelMountEvent) -> Unit)? = null,
+  onUnmount: ((SpatialPanelUnmountEvent) -> Unit)? = null,
+  onDismiss: ((SpatialPanelDismissEvent) -> Unit)? = null,
+  onMove: ((SpatialPanelMoveEvent) -> Unit)? = null,
   modifier: Modifier = Modifier,
+  fallback: (@Composable () -> Unit)? = null,
   content: @Composable () -> Unit = {},
 ) {}

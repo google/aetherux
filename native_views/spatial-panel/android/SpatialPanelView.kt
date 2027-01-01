@@ -16,6 +16,8 @@
 
 package com.google.aetherux.views.spatialpanel
 
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -32,23 +35,31 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.Text
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.aetherux.render.LocalActiveNamespace
+import com.google.aetherux.render.LocalOnStateStoreChanged
+import com.google.aetherux.render.LocalViewportHandle
+import com.google.aetherux.render.LocalViewportState
 import com.google.aetherux.render.NativeViewPolicy
 import com.google.aetherux.render.NativeViewProps
 import com.google.aetherux.render.NativeViewScope
@@ -56,6 +67,7 @@ import com.google.aetherux.render.NativeViews
 import com.google.aetherux.render.StateStore
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 private const val MIN_DIM_METERS = 0.05f
@@ -63,6 +75,8 @@ private const val MAX_DIM_METERS = 4.0f
 private const val DEFAULT_WIDTH_METERS = 0.48f
 private const val DEFAULT_MAX_HEIGHT_METERS = 0.60f
 private const val DEFAULT_DPI = 1000
+
+private val autoPanelIdCounter = AtomicInteger(0)
 
 private val SPATIAL_PANEL_POLICY =
   NativeViewPolicy(
@@ -191,17 +205,28 @@ interface SpatialPanelHost {
 }
 
 /**
- * Weak, per-[StateStore] registry connecting sibling `<SpatialPanel target="...">` nodes to a 3D
- * [SpatialPanelHost] on the same screen.
+ * Weak, thread-safe, per-[StateStore] registry connecting sibling `<SpatialPanel target="...">`
+ * nodes to a 3D [SpatialPanelHost] on the same screen.
  */
 object SpatialPanelHostRegistry {
   private val lock = Any()
+  private val revCounter = AtomicInteger(0)
   private val stores =
     WeakHashMap<StateStore, MutableMap<String, WeakReference<SpatialPanelHost>>>()
 
   /** Snapshot-observed revision bumped whenever hosts register, unregister, or toggle XR state. */
   var version by mutableIntStateOf(0)
     private set
+
+  private fun bumpVersion() {
+    val next = revCounter.incrementAndGet()
+    val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull()
+    if (mainLooper != null && Looper.myLooper() != mainLooper) {
+      Handler(mainLooper).post { version = next }
+    } else {
+      version = next
+    }
+  }
 
   fun register(store: StateStore, targetId: String, host: SpatialPanelHost) {
     val key = targetId.trim()
@@ -210,7 +235,7 @@ object SpatialPanelHostRegistry {
       pruneLocked(map)
       map[key] = WeakReference(host)
     }
-    version++
+    bumpVersion()
   }
 
   fun unregister(store: StateStore, targetId: String, host: SpatialPanelHost? = null) {
@@ -224,12 +249,12 @@ object SpatialPanelHostRegistry {
       pruneLocked(map)
       if (map.isEmpty()) stores.remove(store)
     }
-    version++
+    bumpVersion()
   }
 
   /** Notifies mounted `<SpatialPanel>` views that a host entered or exited an XR session. */
   fun notifySessionStateChanged() {
-    version++
+    bumpVersion()
   }
 
   fun resolve(store: StateStore?, targetId: String?): SpatialPanelHost? {
@@ -307,7 +332,8 @@ internal fun parseSpatialPanelSpec(panelId: String, props: NativeViewProps): Spa
     (props.number("maxHeightMeters")?.toFloat()?.takeIf { it.isFinite() }
         ?: DEFAULT_MAX_HEIGHT_METERS)
       .coerceIn(MIN_DIM_METERS, MAX_DIM_METERS)
-  val dpi = (props.int("dpi") ?: DEFAULT_DPI).coerceIn(100, 4096)
+  val dpi =
+    (props.number("dpi")?.takeIf { it.isFinite() }?.roundToInt() ?: DEFAULT_DPI).coerceIn(100, 4096)
   return SpatialPanelSpec(
     id = cleanId,
     anchor = anchor,
@@ -319,6 +345,13 @@ internal fun parseSpatialPanelSpec(panelId: String, props: NativeViewProps): Spa
   )
 }
 
+/** Tracks mounted lifecycle state across 2D <-> 3D transitions without spurious unmount events. */
+private class SpatialPanelMountState {
+  var mountedMode: String? = null
+  var mountedHost: SpatialPanelHost? = null
+  var lastSpec: SpatialPanelSpec? = null
+}
+
 /** Registers `@aether/spatial-panel` (`component: "SpatialPanel"`). Called by generated registry. */
 fun registerSpatialPanel() {
   NativeViews.register("SpatialPanel", policy = SPATIAL_PANEL_POLICY) { modifier ->
@@ -328,60 +361,105 @@ fun registerSpatialPanel() {
 
 @Composable
 private fun NativeViewScope.SpatialPanelView(modifier: Modifier) {
-  val panelId = remember(nodeId) { nodeId.trim().ifEmpty { "spatial-panel" } }
+  val panelId =
+    remember(nodeId) {
+      nodeId.trim().ifEmpty { "spatial-panel-${autoPanelIdCounter.incrementAndGet()}" }
+    }
   val targetId = props.string("target")?.trim().orEmpty()
   val open = props.boolean("open") ?: true
   val fallbackMode = SpatialPanelFallbackMode.parse(props.string("fallbackMode"))
   val title = props.string("title")?.trim().orEmpty()
   val spec = remember(panelId, props.raw) { parseSpatialPanelSpec(panelId, props) }
 
+  // Capture Aether CompositionLocals so 3D hosts mounting in separate ComposeViews preserve context.
+  val vpHandle by rememberUpdatedState(LocalViewportHandle.current)
+  val vpState by rememberUpdatedState(LocalViewportState.current)
+  val activeNamespace by rememberUpdatedState(LocalActiveNamespace.current)
+  val onStateStoreChanged by rememberUpdatedState(LocalOnStateStoreChanged.current)
+
   // Subscribe to host registry mutations so XR entry/exit recomposes automatically.
   val registryVersion = SpatialPanelHostRegistry.version
-  val host = remember(stateStore, targetId, registryVersion) {
-    SpatialPanelHostRegistry.resolve(stateStore, targetId)
-  }
+  val host =
+    remember(stateStore, targetId, registryVersion) {
+      SpatialPanelHostRegistry.resolve(stateStore, targetId)
+    }
   val useSpatial = open && host != null && host.isSpatialSessionActive
   val scopeRef by rememberUpdatedState(this)
-  val latestSpec by rememberUpdatedState(spec)
+  val mountState = remember(panelId) { SpatialPanelMountState() }
 
-  DisposableEffect(host, panelId, useSpatial) {
-    val activeHost = if (useSpatial) host else null
-    if (activeHost != null) {
-      activeHost.mountPanel(latestSpec) {
-        if (scopeRef.hasChildren) {
-          scopeRef.Children(Modifier)
-        } else {
-          scopeRef.Fallback(Modifier)
-        }
+  // Unified mount/update/transition effect aligned with Web & iOS lifecycle semantics.
+  LaunchedEffect(host, spec, open, useSpatial, fallbackMode) {
+    if (!open) {
+      mountState.mountedHost?.unmountPanel(panelId)
+      mountState.mountedHost = null
+      mountState.lastSpec = null
+      if (mountState.mountedMode != null) {
+        mountState.mountedMode = null
+        scopeRef.dispatch("onUnmount", "panelId" to panelId)
       }
-      scopeRef.dispatch("onMount", "mode" to "spatial", "panelId" to panelId)
+      return@LaunchedEffect
     }
+
+    if (useSpatial && host != null) {
+      if (mountState.mountedHost !== host || mountState.mountedMode != "spatial") {
+        mountState.mountedHost?.unmountPanel(panelId)
+        mountState.mountedHost = host
+        mountState.lastSpec = spec
+        host.mountPanel(spec) {
+          CompositionLocalProvider(
+            LocalViewportHandle provides vpHandle,
+            LocalViewportState provides vpState,
+            LocalActiveNamespace provides activeNamespace,
+            LocalOnStateStoreChanged provides onStateStoreChanged,
+          ) {
+            if (scopeRef.hasChildren) {
+              scopeRef.Children(Modifier)
+            } else {
+              scopeRef.Fallback(Modifier)
+            }
+          }
+        }
+        mountState.mountedMode = "spatial"
+        scopeRef.dispatch("onMount", "mode" to "spatial", "panelId" to panelId)
+      } else if (mountState.lastSpec != spec) {
+        mountState.lastSpec = spec
+        host.updatePanel(spec)
+      }
+      return@LaunchedEffect
+    }
+
+    if (mountState.mountedHost != null) {
+      mountState.mountedHost?.unmountPanel(panelId)
+      mountState.mountedHost = null
+      mountState.lastSpec = null
+    }
+    if (fallbackMode == SpatialPanelFallbackMode.HIDDEN) {
+      if (mountState.mountedMode != null) {
+        mountState.mountedMode = null
+        scopeRef.dispatch("onUnmount", "panelId" to panelId)
+      }
+      return@LaunchedEffect
+    }
+    if (mountState.mountedMode != "2d-fallback") {
+      mountState.mountedMode = "2d-fallback"
+      scopeRef.dispatch("onMount", "mode" to "2d-fallback", "panelId" to panelId)
+    }
+  }
+
+  DisposableEffect(panelId) {
     onDispose {
-      if (activeHost != null) {
-        activeHost.unmountPanel(panelId)
+      mountState.mountedHost?.unmountPanel(panelId)
+      mountState.mountedHost = null
+      mountState.lastSpec = null
+      if (mountState.mountedMode != null) {
+        mountState.mountedMode = null
         scopeRef.dispatch("onUnmount", "panelId" to panelId)
       }
     }
   }
 
-  LaunchedEffect(host, spec, useSpatial) {
-    val activeHost = if (useSpatial) host else null
-    if (activeHost != null) {
-      activeHost.updatePanel(spec)
-    }
-  }
-
-  if (!open || useSpatial) {
+  if (!open || useSpatial || fallbackMode == SpatialPanelFallbackMode.HIDDEN) {
     return
-  }
-
-  if (fallbackMode == SpatialPanelFallbackMode.HIDDEN) {
-    return
-  }
-
-  DisposableEffect(panelId, fallbackMode) {
-    scopeRef.dispatch("onMount", "mode" to "2d-fallback", "panelId" to panelId)
-    onDispose { scopeRef.dispatch("onUnmount", "panelId" to panelId) }
   }
 
   if (fallbackMode == SpatialPanelFallbackMode.INLINE) {
@@ -389,17 +467,30 @@ private fun NativeViewScope.SpatialPanelView(modifier: Modifier) {
     return
   }
 
-  val projectedPoint =
-    if (fallbackMode == SpatialPanelFallbackMode.PROJECTED && host != null) {
-      val nodeName = props.string("node")?.trim().orEmpty()
-      val offset = parseSpatialVec3(props.string("offset"), floatArrayOf(0f, 0f, 0f))
-      if (nodeName.isNotEmpty()) host.projectNodeToScreen(nodeName, offset[0], offset[1], offset[2])
-      else null
-    } else {
-      null
-    }
+  val nodeName = props.string("node")?.trim().orEmpty()
+  val offsetRaw = props.string("offset").orEmpty()
+  var projectedPoint by remember(host, nodeName, offsetRaw, fallbackMode) {
+    mutableStateOf<SpatialProjectedPoint?>(null)
+  }
 
-  if (fallbackMode == SpatialPanelFallbackMode.PROJECTED && projectedPoint != null && !projectedPoint.visible) {
+  // Continuously track node screen projection while in `projected` mode.
+  LaunchedEffect(host, nodeName, offsetRaw, fallbackMode) {
+    if (fallbackMode != SpatialPanelFallbackMode.PROJECTED || host == null || nodeName.isEmpty()) {
+      projectedPoint = null
+      return@LaunchedEffect
+    }
+    val offset = parseSpatialVec3(offsetRaw, floatArrayOf(0f, 0f, 0f))
+    while (true) {
+      withFrameNanos {
+        projectedPoint = host.projectNodeToScreen(nodeName, offset[0], offset[1], offset[2])
+      }
+    }
+  }
+
+  val validProjection =
+    projectedPoint?.takeIf { it.xPx.isFinite() && it.yPx.isFinite() }
+
+  if (fallbackMode == SpatialPanelFallbackMode.PROJECTED && validProjection != null && !validProjection.visible) {
     return
   }
 
@@ -408,13 +499,15 @@ private fun NativeViewScope.SpatialPanelView(modifier: Modifier) {
       SpatialPanelFallbackMode.TOP_BAR -> Alignment.TopCenter
       SpatialPanelFallbackMode.FLOATING -> Alignment.BottomEnd
       SpatialPanelFallbackMode.PROJECTED ->
-        if (projectedPoint != null) Alignment.TopStart else Alignment.BottomEnd
+        if (validProjection != null) Alignment.TopStart else Alignment.BottomEnd
       else -> Alignment.BottomCenter
     }
 
   val cardModifier =
-    if (fallbackMode == SpatialPanelFallbackMode.PROJECTED && projectedPoint != null) {
-      Modifier.offset { IntOffset(projectedPoint.xPx.roundToInt(), projectedPoint.yPx.roundToInt()) }
+    if (fallbackMode == SpatialPanelFallbackMode.PROJECTED && validProjection != null) {
+      Modifier.offset {
+          IntOffset(validProjection.xPx.roundToInt(), validProjection.yPx.roundToInt())
+        }
         .widthIn(min = 180.dp, max = 320.dp)
     } else {
       Modifier.padding(12.dp).widthIn(max = 440.dp).fillMaxWidth()
@@ -423,7 +516,7 @@ private fun NativeViewScope.SpatialPanelView(modifier: Modifier) {
   val shape = RoundedCornerShape(16.dp)
   val canDismiss = hasAction("onDismiss")
 
-  Box(modifier = modifier, contentAlignment = alignment) {
+  Box(modifier = modifier.fillMaxSize(), contentAlignment = alignment) {
     Column(
       modifier =
         cardModifier
@@ -449,11 +542,14 @@ private fun NativeViewScope.SpatialPanelView(modifier: Modifier) {
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(
+          BasicText(
             text = title,
-            color = Color(0xFFF8FAFC),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
+            style =
+              TextStyle(
+                color = Color(0xFFF8FAFC),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+              ),
           )
           if (canDismiss) {
             Box(
@@ -464,7 +560,10 @@ private fun NativeViewScope.SpatialPanelView(modifier: Modifier) {
                   .clickable { dispatch("onDismiss", "panelId" to panelId) },
               contentAlignment = Alignment.Center,
             ) {
-              Text(text = "\u00D7", color = Color(0xFFF8FAFC), fontSize = 14.sp)
+              BasicText(
+                text = "\u00D7",
+                style = TextStyle(color = Color(0xFFF8FAFC), fontSize = 14.sp),
+              )
             }
           }
         }

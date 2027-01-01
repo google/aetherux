@@ -13,7 +13,6 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 -->
-<script type="module" src="/native_views/SpatialPanel/web/spatial_panel.mjs"></script>
 <aether-spatial-panel
   id="${id}"
   class="${class||}"
@@ -25,12 +24,12 @@
   rotation="${rotation||0 0 0}"
   node="${node||}"
   slot-name="${slot||}"
-  width-meters="${widthMeters||0.48}"
-  max-height-meters="${maxHeightMeters||0.6}"
+  widthmeters="${widthMeters||0.48}"
+  maxheightmeters="${maxHeightMeters||0.6}"
   billboard="${billboard||y}"
   movable="${movable||false}"
   dpi="${dpi||1000}"
-  fallback-mode="${fallbackMode||bottom-sheet}"
+  fallbackmode="${fallbackMode||bottom-sheet}"
   open="${open||true}"
   panel-title="${title||}"
   ae-on-mount="${onMount||}"
@@ -41,3 +40,4 @@
   <div data-ae-nv-children="true" class="ae-sp-children">${children||}</div>
   <div data-ae-nv-fallback="true" class="ae-sp-fallback" hidden>${fallback||}</div>
 </aether-spatial-panel>
+<script type="module" src="/native_views/SpatialPanel/web/spatial_panel.mjs"></script>
