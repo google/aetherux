@@ -450,10 +450,25 @@ pub(crate) fn resolve_auto_layout_direction_on_node(mut node: layout_rust_proto:
     node.component_props_mut().insert("dir", lit);
 }
 
+pub(crate) enum PendingAutoDirChildren<'a> {
+    Replace(&'a [layout_rust_proto::UINode]),
+    Reconcile(&'a [crate::upb_node_tree::ChildSpec]),
+}
+
+fn should_skip_auto_dir_child(view: layout_rust_proto::UINodeView<'_>) -> bool {
+    crate::token_resolver::resolved_style(view).get().is_some_and(|child_ls| {
+        matches!(
+            child_ls.layout_direction(),
+            layout_rust_proto::LayoutDirection::Ltr | layout_rust_proto::LayoutDirection::Rtl
+        ) && !is_node_auto_dir_view(view)
+    })
+}
+
 pub(crate) fn first_strong_direction_in_tree_handle(
     tree: &crate::upb_node_tree::UpbNodeTree,
     handle: i64,
     pending_replacements: &HashMap<i64, layout_rust_proto::UINode>,
+    pending_children_edits: &HashMap<i64, PendingAutoDirChildren<'_>>,
 ) -> Option<aether_common::locale_direction::Direction> {
     let view = if let Some(rep) = pending_replacements.get(&handle) {
         rep.as_view()
@@ -467,6 +482,57 @@ pub(crate) fn first_strong_direction_in_tree_handle(
             }
         }
     }
+    if let Some(pending) = pending_children_edits.get(&handle) {
+        match pending {
+            PendingAutoDirChildren::Replace(children) => {
+                for child in *children {
+                    let child_view = child.as_view();
+                    if should_skip_auto_dir_child(child_view) {
+                        continue;
+                    }
+                    if let Some(dir) = first_strong_direction_in_node_view(child_view) {
+                        return Some(dir);
+                    }
+                }
+            }
+            PendingAutoDirChildren::Reconcile(specs) => {
+                for spec in *specs {
+                    match spec {
+                        crate::upb_node_tree::ChildSpec::Keep(child_handle) => {
+                            let Some(child_view) = pending_replacements
+                                .get(child_handle)
+                                .map(|n| n.as_view())
+                                .or_else(|| tree.node(*child_handle))
+                            else {
+                                continue;
+                            };
+                            if should_skip_auto_dir_child(child_view) {
+                                continue;
+                            }
+                            if let Some(dir) = first_strong_direction_in_tree_handle(
+                                tree,
+                                *child_handle,
+                                pending_replacements,
+                                pending_children_edits,
+                            ) {
+                                return Some(dir);
+                            }
+                        }
+                        crate::upb_node_tree::ChildSpec::Insert(child) => {
+                            let child_view = child.as_view();
+                            if should_skip_auto_dir_child(child_view) {
+                                continue;
+                            }
+                            if let Some(dir) = first_strong_direction_in_node_view(child_view) {
+                                return Some(dir);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return None;
+    }
     let child_count = tree.child_count(handle);
     for idx in 0..child_count {
         let child_handle = tree.child(handle, idx);
@@ -477,19 +543,15 @@ pub(crate) fn first_strong_direction_in_tree_handle(
         else {
             continue;
         };
-        if let Some(child_ls) = crate::token_resolver::resolved_style(child_view).get() {
-            let child_dir = child_ls.layout_direction();
-            if matches!(
-                child_dir,
-                layout_rust_proto::LayoutDirection::Ltr | layout_rust_proto::LayoutDirection::Rtl
-            ) && !is_node_auto_dir_view(child_view)
-            {
-                continue;
-            }
+        if should_skip_auto_dir_child(child_view) {
+            continue;
         }
-        if let Some(dir) =
-            first_strong_direction_in_tree_handle(tree, child_handle, pending_replacements)
-        {
+        if let Some(dir) = first_strong_direction_in_tree_handle(
+            tree,
+            child_handle,
+            pending_replacements,
+            pending_children_edits,
+        ) {
             return Some(dir);
         }
     }

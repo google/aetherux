@@ -2545,8 +2545,9 @@ mod tests {
             crate::ast_evaluator::EvaluatedValue::Number(3.0),
         );
         let vp = AetherHostState::new();
-        apply_serialized_layout(&screen.serialize().unwrap_or_default(), &vp, store.clone(), None)
-            .unwrap();
+        let linked_guard = crate::test_link::lock();
+        let linked = linked_guard.bytes(&screen.serialize().unwrap_or_default());
+        apply_serialized_layout(&linked, &vp, store.clone(), None).unwrap();
         let _ = store.poll_state_changes();
 
         let tree_before = vp.render_tree.load_full().unwrap();
@@ -2991,5 +2992,100 @@ mod tests {
         let d = tree.node(tree.find_by_id("drawer")).unwrap();
         assert_eq!(d.drawer_visible_key().to_str().unwrap(), "true");
         assert_eq!(d.dialog_visible_key().to_str().unwrap(), "");
+    }
+
+    #[test]
+    fn dir_auto_ancestor_refreshes_on_repeater_reconcile_and_rebuild() {
+        use std::collections::HashMap;
+
+        let mut screen = layout_proto::UIScreen::new();
+        screen.set_screen_id("dir_auto_repeater_structural");
+        let dir_attrs = HashMap::from([("dir".to_string(), "auto".to_string())]);
+        let mut root = node("root", layout_proto::NodeType::Box);
+        let mut root_dir_sb = layout_proto::StateBinding::new();
+        root_dir_sb.set_key("dir");
+        let mut root_dir_expr = crate::ProtoExpr::new();
+        root_dir_expr.ident_expr_mut().set_name("rootDir");
+        root_dir_sb.set_ast(root_dir_expr);
+        root.state_bindings_mut().push(root_dir_sb);
+
+        let mut each = node("rows_each", layout_proto::NodeType::Each);
+        crate::apply_attributes_to_proto_node(
+            each.as_mut(),
+            &dir_attrs,
+            &HashMap::new(),
+            &HashMap::new(),
+            true,
+        );
+        each.repeater_mut().set_items_state_key("rows");
+        each.repeater_mut().set_item_variable_name("row");
+        let mut key_expr = crate::ProtoExpr::new();
+        let mut key_sel = crate::expr_proto::expr::Select::new();
+        let mut key_op = crate::ProtoExpr::new();
+        let mut key_ident = crate::ProtoIdent::new();
+        key_ident.set_name("row");
+        key_op.set_ident_expr(key_ident);
+        key_sel.set_operand(key_op);
+        key_sel.set_field("id");
+        key_expr.set_select_expr(key_sel);
+        each.repeater_mut().set_key(key_expr);
+
+        let mut txt = node("row_label", layout_proto::NodeType::Text);
+        let mut sb = layout_proto::StateBinding::new();
+        sb.set_key("text");
+        let mut expr = crate::ProtoExpr::new();
+        expr.ident_expr_mut().set_name("row.label");
+        sb.set_ast(expr);
+        txt.state_bindings_mut().push(sb);
+
+        each.children_mut().push(txt);
+        root.children_mut().push(each);
+        screen.set_root(root);
+
+        let store = Arc::new(StateStore::new());
+        store.set_state("rootDir".to_string(), "auto".to_string());
+        store.set_state("rows".to_string(), r#"[{"id":"a","label":"Hello"}]"#.to_string());
+        let vp = AetherHostState::new();
+        let linked_guard = crate::test_link::lock();
+        let linked = linked_guard.bytes(&screen.serialize().unwrap_or_default());
+        apply_serialized_layout(&linked, &vp, store.clone(), None).unwrap();
+        let _ = store.poll_state_changes();
+
+        let assert_dir =
+            |vp: &AetherHostState, id: &str, expected: layout_proto::LayoutDirection| {
+                let tree = vp.render_tree.load_full().unwrap();
+                let h = tree.find_by_id(id);
+                let resolved = crate::token_resolver::resolved_style(tree.node(h).unwrap());
+                let style = resolved.get().expect("node must carry resolved style");
+                assert_eq!(style.layout_direction(), expected, "unexpected dir for {id}");
+            };
+
+        assert_dir(&vp, "root", layout_proto::LayoutDirection::Ltr);
+        assert_dir(&vp, "rows_each", layout_proto::LayoutDirection::Ltr);
+
+        // Keyed Reconcile: prepend an RTL item before the kept LTR item (`!children_unchanged`).
+        store.set_state(
+            "rows".to_string(),
+            r#"[{"id":"b","label":"مرحبا"},{"id":"a","label":"Hello"}]"#.to_string(),
+        );
+        let changed: Vec<String> = store.poll_state_changes().into_iter().map(|c| c.key).collect();
+        vp.apply_changed_keys_outcome(changed).unwrap();
+        assert_dir(&vp, "root", layout_proto::LayoutDirection::Rtl);
+        assert_dir(&vp, "rows_each", layout_proto::LayoutDirection::Rtl);
+
+        // Rebuild path (`rows` without keys triggering ReplaceChildren back to LTR).
+        store.set_state("rows".to_string(), r#"[{"label":"World"},{"label":"Again"}]"#.to_string());
+        let changed: Vec<String> = store.poll_state_changes().into_iter().map(|c| c.key).collect();
+        vp.apply_changed_keys_outcome(changed).unwrap();
+        assert_dir(&vp, "root", layout_proto::LayoutDirection::Ltr);
+        assert_dir(&vp, "rows_each", layout_proto::LayoutDirection::Ltr);
+
+        // Explicit `dir` transition away from `"auto"` in the same batch must not be clobbered.
+        store.set_state("rootDir".to_string(), "rtl".to_string());
+        store.set_state("rows".to_string(), r#"[{"id":"c","label":"Plain"}]"#.to_string());
+        let changed: Vec<String> = store.poll_state_changes().into_iter().map(|c| c.key).collect();
+        vp.apply_changed_keys_outcome(changed).unwrap();
+        assert_dir(&vp, "root", layout_proto::LayoutDirection::Rtl);
+        assert_dir(&vp, "rows_each", layout_proto::LayoutDirection::Ltr);
     }
 }

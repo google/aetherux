@@ -39,6 +39,23 @@ fn collect_inserted_proto_ids(
     }
 }
 
+fn collect_auto_dir_ancestors(
+    tree: &crate::upb_node_tree::UpbNodeTree,
+    start: i64,
+    include_start: bool,
+    auto_ancestors_to_check: &mut Vec<i64>,
+) {
+    let mut cur = if include_start { start } else { tree.parent(start) };
+    while cur != crate::upb_node_tree::INVALID_NODE_HANDLE {
+        if let Some(anc_view) = tree.node(cur) {
+            if is_node_auto_dir_view(anc_view) && !auto_ancestors_to_check.contains(&cur) {
+                auto_ancestors_to_check.push(cur);
+            }
+        }
+        cur = tree.parent(cur);
+    }
+}
+
 impl AetherHostState {
     /// Applies a batch of state writes to the rendered tree.
     ///
@@ -257,431 +274,438 @@ impl AetherHostState {
         };
         let list_deltas = state_store.take_all_list_deltas();
 
-        let evaluate_bindings_and_classes =
-            |skip_node_ids: &std::collections::HashSet<String>,
-             patches: &mut Vec<PropertyPatch>,
-             affected_node_ids: &mut HashMap<String, u8>,
-             changed_attrs: &mut HashMap<String, Vec<(String, String)>>| {
-                let mut dynamic_resubscriptions: Vec<(ReactiveBinding, Vec<String>)> = Vec::new();
-                {
-                    let reactive_ast_bindings = self.reactive_ast_bindings.lock_recover();
+        let evaluate_bindings_and_classes = |skip_node_ids: &std::collections::HashSet<String>,
+                                             patches: &mut Vec<PropertyPatch>,
+                                             affected_node_ids: &mut HashMap<String, u8>,
+                                             changed_attrs: &mut HashMap<
+            String,
+            Vec<(String, String)>,
+        >| {
+            let mut dynamic_resubscriptions: Vec<(ReactiveBinding, Vec<String>)> = Vec::new();
+            {
+                let reactive_ast_bindings = self.reactive_ast_bindings.lock_recover();
 
-                    let mut affected_bindings: Vec<&ReactiveBinding> = Vec::new();
-                    if changed_keys.len() == 1 {
-                        if let Some(path) = changed_keys.first() {
-                            if let Some(bindings) = reactive_ast_bindings.get(path) {
-                                for b in bindings {
-                                    if !skip_node_ids.contains(&b.node_id) {
-                                        affected_bindings.push(b);
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        let mut seen = std::collections::HashSet::new();
-                        for path in &changed_keys {
-                            if let Some(bindings) = reactive_ast_bindings.get(path) {
-                                for b in bindings {
-                                    if !skip_node_ids.contains(&b.node_id)
-                                        && seen
-                                            .insert((b.node_id.as_str(), b.attribute_name.as_str()))
-                                    {
-                                        affected_bindings.push(b);
-                                    }
+                let mut affected_bindings: Vec<&ReactiveBinding> = Vec::new();
+                if changed_keys.len() == 1 {
+                    if let Some(path) = changed_keys.first() {
+                        if let Some(bindings) = reactive_ast_bindings.get(path) {
+                            for b in bindings {
+                                if !skip_node_ids.contains(&b.node_id) {
+                                    affected_bindings.push(b);
                                 }
                             }
                         }
                     }
-
-                    if !affected_bindings.is_empty() {
-                        let mut evaluator = ast_evaluator::AstEvaluator::new(state_store.clone());
-                        let mut last_vals = self.last_evaluated_values.lock_recover();
-
-                        for binding in affected_bindings {
-                            evaluator.set_shared_local_variables(binding.local_variables.clone());
-                            let eval_res = if let Some(ref ident) = binding.ident_name {
-                                evaluator.resolve_identifier_name(ident)
-                            } else {
-                                let expr_view = binding.expression_ast.as_view();
-                                let res = evaluator.evaluate_view(expr_view);
-                                if upb_parser::expr_contains_state_value(expr_view) {
-                                    let mut desired_keys = Vec::new();
-                                    upb_parser::extract_dependencies(expr_view, &mut desired_keys);
-                                    if let Some(ref locals) = binding.local_variables {
-                                        desired_keys.retain(|dep| {
-                                            let root = dep.split('.').next().unwrap_or(dep);
-                                            !locals.contains_key(root)
-                                        });
-                                    }
-                                    for read_key in evaluator.last_read_keys() {
-                                        if !desired_keys.contains(read_key) {
-                                            desired_keys.push(read_key.clone());
-                                        }
-                                    }
-                                    dynamic_resubscriptions.push((binding.clone(), desired_keys));
+                } else {
+                    let mut seen = std::collections::HashSet::new();
+                    for path in &changed_keys {
+                        if let Some(bindings) = reactive_ast_bindings.get(path) {
+                            for b in bindings {
+                                if !skip_node_ids.contains(&b.node_id)
+                                    && seen.insert((b.node_id.as_str(), b.attribute_name.as_str()))
+                                {
+                                    affected_bindings.push(b);
                                 }
-                                res
-                            };
-                            let new_val_str = match eval_res {
-                                Ok(ast_evaluator::EvaluatedValue::Null) => {
-                                    if let Some(ref name) = binding.ident_name {
-                                        state_store
-                                            .expression_read_key(name)
-                                            .and_then(|key| state_store.get_state(key.into_owned()))
-                                            .unwrap_or_default()
-                                    } else if let expr_rust_proto::expr::ExprKindOneof::IdentExpr(
-                                        ref id,
-                                    ) = binding.expression_ast.as_view().expr_kind()
-                                    {
-                                        let name = id.name().to_str().unwrap_or_default();
-                                        state_store
-                                            .expression_read_key(name)
-                                            .and_then(|key| state_store.get_state(key.into_owned()))
-                                            .unwrap_or_default()
-                                    } else {
-                                        "null".to_string()
+                            }
+                        }
+                    }
+                }
+
+                if !affected_bindings.is_empty() {
+                    let mut evaluator = ast_evaluator::AstEvaluator::new(state_store.clone());
+                    let mut last_vals = self.last_evaluated_values.lock_recover();
+
+                    for binding in affected_bindings {
+                        evaluator.set_shared_local_variables(binding.local_variables.clone());
+                        let eval_res = if let Some(ref ident) = binding.ident_name {
+                            evaluator.resolve_identifier_name(ident)
+                        } else {
+                            let expr_view = binding.expression_ast.as_view();
+                            let res = evaluator.evaluate_view(expr_view);
+                            if upb_parser::expr_contains_state_value(expr_view) {
+                                let mut desired_keys = Vec::new();
+                                upb_parser::extract_dependencies(expr_view, &mut desired_keys);
+                                if let Some(ref locals) = binding.local_variables {
+                                    desired_keys.retain(|dep| {
+                                        let root = dep.split('.').next().unwrap_or(dep);
+                                        !locals.contains_key(root)
+                                    });
+                                }
+                                for read_key in evaluator.last_read_keys() {
+                                    if !desired_keys.contains(read_key) {
+                                        desired_keys.push(read_key.clone());
                                     }
                                 }
-                                Ok(val) => match val {
-                                    ast_evaluator::EvaluatedValue::Array(_)
-                                    | ast_evaluator::EvaluatedValue::Object(_) => {
-                                        val.to_state_string()
-                                    }
-                                    other => other.coerce_to_string(),
-                                },
-                                Err(e) => {
-                                    aether_warn!(
+                                dynamic_resubscriptions.push((binding.clone(), desired_keys));
+                            }
+                            res
+                        };
+                        let new_val_str = match eval_res {
+                            Ok(ast_evaluator::EvaluatedValue::Null) => {
+                                if let Some(ref name) = binding.ident_name {
+                                    state_store
+                                        .expression_read_key(name)
+                                        .and_then(|key| state_store.get_state(key.into_owned()))
+                                        .unwrap_or_default()
+                                } else if let expr_rust_proto::expr::ExprKindOneof::IdentExpr(
+                                    ref id,
+                                ) = binding.expression_ast.as_view().expr_kind()
+                                {
+                                    let name = id.name().to_str().unwrap_or_default();
+                                    state_store
+                                        .expression_read_key(name)
+                                        .and_then(|key| state_store.get_state(key.into_owned()))
+                                        .unwrap_or_default()
+                                } else {
+                                    "null".to_string()
+                                }
+                            }
+                            Ok(val) => match val {
+                                ast_evaluator::EvaluatedValue::Array(_)
+                                | ast_evaluator::EvaluatedValue::Object(_) => val.to_state_string(),
+                                other => other.coerce_to_string(),
+                            },
+                            Err(e) => {
+                                aether_warn!(
                                         "[AetherHostState] AST evaluation error for node={} attr={}: {}",
                                         binding.node_id,
                                         binding.attribute_name,
                                         e
                                     );
-                                    continue;
-                                }
-                            };
+                                continue;
+                            }
+                        };
 
-                            let val_changed = last_vals
-                                .get(&binding.node_id)
-                                .and_then(|attrs| attrs.get(&binding.attribute_name))
-                                .map_or(true, |prev| *prev != new_val_str);
+                        let val_changed = last_vals
+                            .get(&binding.node_id)
+                            .and_then(|attrs| attrs.get(&binding.attribute_name))
+                            .map_or(true, |prev| *prev != new_val_str);
 
-                            if val_changed {
-                                changed_attrs
+                        if val_changed {
+                            changed_attrs
+                                .entry(binding.node_id.clone())
+                                .or_default()
+                                .push((binding.attribute_name.clone(), new_val_str.clone()));
+                            if build_patches {
+                                last_vals
                                     .entry(binding.node_id.clone())
                                     .or_default()
-                                    .push((binding.attribute_name.clone(), new_val_str.clone()));
-                                if build_patches {
-                                    last_vals
-                                        .entry(binding.node_id.clone())
-                                        .or_default()
-                                        .insert(binding.attribute_name.clone(), new_val_str.clone());
-                                    *affected_node_ids.entry(binding.node_id.clone()).or_default() |=
-                                        binding.phases;
-                                    // The internal channel is not a property any renderer
-                                    // knows. What actually changed on the node is its class
-                                    // list, which is how the `class.<id>.<cls>` override path
-                                    // below announces the same thing.
-                                    let property = if binding.attribute_name == ATTR_CLASS_EXPR
-                                        || binding.attribute_name.starts_with(CLASS_BINDING_PREFIX)
-                                    {
-                                        "class".to_string()
-                                    } else {
-                                        binding.attribute_name.clone()
-                                    };
-                                    patches.push(PropertyPatch {
-                                        node_id: binding.node_id.clone(),
-                                        property,
-                                        value: new_val_str,
-                                    });
-                                } else {
-                                    last_vals
-                                        .entry(binding.node_id.clone())
-                                        .or_default()
-                                        .insert(binding.attribute_name.clone(), new_val_str);
-                                    *affected_node_ids.entry(binding.node_id.clone()).or_default() |=
-                                        binding.phases;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if !dynamic_resubscriptions.is_empty() {
-                    let mut reactive_ast_bindings = self.reactive_ast_bindings.lock_recover();
-                    let mut node_reactive_keys = self.node_reactive_keys.lock_recover();
-                    for (binding, desired_keys) in dynamic_resubscriptions {
-                        let same_binding = |b: &ReactiveBinding| {
-                            b.node_id == binding.node_id && b.attribute_name == binding.attribute_name
-                        };
-                        // The binding lock was released while evaluating. A node
-                        // unmounted in between has no reverse-index entry any more;
-                        // re-adding its binding would leak it and patch a dead node.
-                        let Some(node_keys) = node_reactive_keys.get_mut(&binding.node_id) else {
-                            continue;
-                        };
-                        node_keys.retain(|key| {
-                            if desired_keys.contains(key) {
-                                return true;
-                            }
-                            let Some(bucket) = reactive_ast_bindings.get_mut(key) else {
-                                return false;
-                            };
-                            bucket.retain(|b| !same_binding(b));
-                            let node_still_bound =
-                                bucket.iter().any(|b| b.node_id == binding.node_id);
-                            if bucket.is_empty() {
-                                reactive_ast_bindings.remove(key);
-                            }
-                            node_still_bound
-                        });
-                        for key in desired_keys {
-                            let bucket = reactive_ast_bindings.entry(key.clone()).or_default();
-                            if !bucket.iter().any(|b| same_binding(b)) {
-                                bucket.push(binding.clone());
-                            }
-                            if !node_keys.contains(&key) {
-                                node_keys.push(key);
-                            }
-                        }
-                    }
-                }
-
-                for key in &changed_keys {
-                    if let Some(rest) = key.strip_prefix("class.") {
-                        if let Some(dot_idx) = rest.rfind('.') {
-                            let node_id = &rest[..dot_idx];
-                            let cls_name = &rest[dot_idx + 1..];
-                            if !node_id.is_empty()
-                                && !cls_name.is_empty()
-                                && !skip_node_ids.contains(node_id)
-                            {
-                                affected_node_ids.entry(node_id.to_string()).or_default();
-                                // A class toggle reselects the node's style: the full re-merge path.
-                                changed_attrs
-                                    .entry(node_id.to_string())
-                                    .or_default()
-                                    .push(("class".to_string(), String::new()));
-                                if build_patches
-                                    && !patches.iter().any(|p: &PropertyPatch| {
-                                        p.node_id == node_id
-                                            && (p.property == "class" || p.property == "className")
-                                    })
+                                    .insert(binding.attribute_name.clone(), new_val_str.clone());
+                                *affected_node_ids.entry(binding.node_id.clone()).or_default() |=
+                                    binding.phases;
+                                // The internal channel is not a property any renderer
+                                // knows. What actually changed on the node is its class
+                                // list, which is how the `class.<id>.<cls>` override path
+                                // below announces the same thing.
+                                let property = if binding.attribute_name == ATTR_CLASS_EXPR
+                                    || binding.attribute_name.starts_with(CLASS_BINDING_PREFIX)
                                 {
-                                    patches.push(PropertyPatch {
-                                        node_id: node_id.to_string(),
-                                        property: "class".to_string(),
-                                        value: "remerged".to_string(),
-                                    });
-                                }
+                                    "class".to_string()
+                                } else {
+                                    binding.attribute_name.clone()
+                                };
+                                patches.push(PropertyPatch {
+                                    node_id: binding.node_id.clone(),
+                                    property,
+                                    value: new_val_str,
+                                });
+                            } else {
+                                last_vals
+                                    .entry(binding.node_id.clone())
+                                    .or_default()
+                                    .insert(binding.attribute_name.clone(), new_val_str);
+                                *affected_node_ids.entry(binding.node_id.clone()).or_default() |=
+                                    binding.phases;
                             }
                         }
                     }
                 }
-            };
+            }
+
+            if !dynamic_resubscriptions.is_empty() {
+                let mut reactive_ast_bindings = self.reactive_ast_bindings.lock_recover();
+                let mut node_reactive_keys = self.node_reactive_keys.lock_recover();
+                for (binding, desired_keys) in dynamic_resubscriptions {
+                    let same_binding = |b: &ReactiveBinding| {
+                        b.node_id == binding.node_id && b.attribute_name == binding.attribute_name
+                    };
+                    // The binding lock was released while evaluating. A node
+                    // unmounted in between has no reverse-index entry any more;
+                    // re-adding its binding would leak it and patch a dead node.
+                    let Some(node_keys) = node_reactive_keys.get_mut(&binding.node_id) else {
+                        continue;
+                    };
+                    node_keys.retain(|key| {
+                        if desired_keys.contains(key) {
+                            return true;
+                        }
+                        let Some(bucket) = reactive_ast_bindings.get_mut(key) else {
+                            return false;
+                        };
+                        bucket.retain(|b| !same_binding(b));
+                        let node_still_bound = bucket.iter().any(|b| b.node_id == binding.node_id);
+                        if bucket.is_empty() {
+                            reactive_ast_bindings.remove(key);
+                        }
+                        node_still_bound
+                    });
+                    for key in desired_keys {
+                        let bucket = reactive_ast_bindings.entry(key.clone()).or_default();
+                        if !bucket.iter().any(|b| same_binding(b)) {
+                            bucket.push(binding.clone());
+                        }
+                        if !node_keys.contains(&key) {
+                            node_keys.push(key);
+                        }
+                    }
+                }
+            }
+
+            for key in &changed_keys {
+                if let Some(rest) = key.strip_prefix("class.") {
+                    if let Some(dot_idx) = rest.rfind('.') {
+                        let node_id = &rest[..dot_idx];
+                        let cls_name = &rest[dot_idx + 1..];
+                        if !node_id.is_empty()
+                            && !cls_name.is_empty()
+                            && !skip_node_ids.contains(node_id)
+                        {
+                            affected_node_ids.entry(node_id.to_string()).or_default();
+                            // A class toggle reselects the node's style: the full re-merge path.
+                            changed_attrs
+                                .entry(node_id.to_string())
+                                .or_default()
+                                .push(("class".to_string(), String::new()));
+                            if build_patches
+                                && !patches.iter().any(|p: &PropertyPatch| {
+                                    p.node_id == node_id
+                                        && (p.property == "class" || p.property == "className")
+                                })
+                            {
+                                patches.push(PropertyPatch {
+                                    node_id: node_id.to_string(),
+                                    property: "class".to_string(),
+                                    value: "remerged".to_string(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        };
 
         let mut delta = crate::upb_node_tree::TreeDelta::default();
-        let build_node_edits =
-            |tree: &crate::upb_node_tree::UpbNodeTree,
-             patches: &mut Vec<PropertyPatch>,
-             affected_node_ids: &mut HashMap<String, u8>,
-             changed_attrs: &mut HashMap<String, Vec<(String, String)>>,
-             run_eval: bool| {
-                use crate::upb_node_tree::{copy_node_shallow, TreeEdit, INVALID_NODE_HANDLE};
-                let mut edits =
-                    Vec::with_capacity(repeaters_to_rebuild.len() + affected_node_ids.len());
-                let mut pending_replacements: HashMap<i64, layout_rust_proto::UINode> =
-                    HashMap::with_capacity(affected_node_ids.len());
-                // The re-evaluated nodes' binding phases, by handle. An `auto`-direction ancestor
-                // re-resolved below is not among them: it is a plain replace.
-                let mut rebind_phases: HashMap<i64, u8> =
-                    HashMap::with_capacity(affected_node_ids.len());
-                let mut auto_ancestors_to_check: Vec<i64> = Vec::new();
-                let mut handled_node_ids: std::collections::HashSet<String> =
-                    std::collections::HashSet::new();
-                let cache = if repeaters_to_rebuild.is_empty() {
-                    None
-                } else {
-                    self.layout_cache.lock_recover().clone()
-                };
-                // Run repeater updates first so in-place item updates see un-overwritten
-                // `last_evaluated_values` and updated `class.*` overrides, and skip those
-                // nodes during the outer binding evaluation pass below.
-                for binding in &repeaters_to_rebuild {
-                    let handle = tree.find_by_id(&binding.node_id);
-                    if handle == INVALID_NODE_HANDLE {
+        let build_node_edits = |tree: &crate::upb_node_tree::UpbNodeTree,
+                                patches: &mut Vec<PropertyPatch>,
+                                affected_node_ids: &mut HashMap<String, u8>,
+                                changed_attrs: &mut HashMap<String, Vec<(String, String)>>,
+                                run_eval: bool| {
+            use crate::upb_node_tree::{copy_node_shallow, TreeEdit, INVALID_NODE_HANDLE};
+            let mut edits =
+                Vec::with_capacity(repeaters_to_rebuild.len() + affected_node_ids.len());
+            let mut pending_replacements: HashMap<i64, layout_rust_proto::UINode> =
+                HashMap::with_capacity(affected_node_ids.len());
+            // The re-evaluated nodes' binding phases, by handle. An `auto`-direction ancestor
+            // re-resolved below is not among them: it is a plain replace.
+            let mut rebind_phases: HashMap<i64, u8> =
+                HashMap::with_capacity(affected_node_ids.len());
+            let mut auto_ancestors_to_check: Vec<i64> = Vec::new();
+            let mut handled_node_ids: std::collections::HashSet<String> =
+                std::collections::HashSet::new();
+            let cache = if repeaters_to_rebuild.is_empty() {
+                None
+            } else {
+                self.layout_cache.lock_recover().clone()
+            };
+            // Run repeater updates first so in-place item updates see un-overwritten
+            // `last_evaluated_values` and updated `class.*` overrides, and skip those
+            // nodes during the outer binding evaluation pass below.
+            for binding in &repeaters_to_rebuild {
+                let handle = tree.find_by_id(&binding.node_id);
+                if handle == INVALID_NODE_HANDLE {
+                    continue;
+                }
+                match crate::upb_parser::plan_repeater_update(
+                    binding,
+                    self,
+                    &state_store,
+                    cache.as_deref(),
+                    tree,
+                    handle,
+                    list_deltas.get(&binding.items_state_key).or_else(|| {
+                        binding
+                            .items_state_key
+                            .strip_prefix("entity_sets.")
+                            .and_then(|k| list_deltas.get(k))
+                    }),
+                    &class_changed_ids,
+                    &mut handled_node_ids,
+                ) {
+                    crate::upb_parser::RepeaterUpdate::Unchanged => continue,
+                    crate::upb_parser::RepeaterUpdate::Reconcile { children, item_edits } => {
+                        collect_inserted_proto_ids(&children, &mut handled_node_ids);
+                        let children_unchanged = children.len()
+                            == tree.child_count(handle) as usize
+                            && children.iter().enumerate().all(|(i, spec)| {
+                                matches!(
+                                    spec,
+                                    crate::upb_node_tree::ChildSpec::Keep(h)
+                                        if *h == tree.child(handle, i as u32)
+                                )
+                            });
+                        if !children_unchanged || item_edits.is_empty() {
+                            edits.push(TreeEdit::ReconcileChildren { handle, children });
+                            if !children_unchanged {
+                                collect_auto_dir_ancestors(
+                                    tree,
+                                    handle,
+                                    true,
+                                    &mut auto_ancestors_to_check,
+                                );
+                            }
+                        }
+                        for (item_handle, item_node, item_phases) in item_edits {
+                            pending_replacements.insert(item_handle, item_node);
+                            rebind_phases.insert(item_handle, item_phases);
+                            collect_auto_dir_ancestors(
+                                tree,
+                                item_handle,
+                                false,
+                                &mut auto_ancestors_to_check,
+                            );
+                        }
                         continue;
                     }
-                    match crate::upb_parser::plan_repeater_update(
-                        binding,
-                        self,
-                        &state_store,
-                        cache.as_deref(),
-                        tree,
-                        handle,
-                        list_deltas.get(&binding.items_state_key).or_else(|| {
-                            binding
-                                .items_state_key
-                                .strip_prefix("entity_sets.")
-                                .and_then(|k| list_deltas.get(k))
-                        }),
-                        &class_changed_ids,
-                        &mut handled_node_ids,
-                    ) {
-                        crate::upb_parser::RepeaterUpdate::Unchanged => continue,
-                        crate::upb_parser::RepeaterUpdate::Reconcile { children, item_edits } => {
-                            collect_inserted_proto_ids(&children, &mut handled_node_ids);
-                            let children_unchanged = children.len()
-                                == tree.child_count(handle) as usize
-                                && children.iter().enumerate().all(|(i, spec)| {
-                                    matches!(
-                                        spec,
-                                        crate::upb_node_tree::ChildSpec::Keep(h)
-                                            if *h == tree.child(handle, i as u32)
-                                    )
-                                });
-                            if !children_unchanged || item_edits.is_empty() {
-                                edits.push(TreeEdit::ReconcileChildren { handle, children });
-                            }
-                            for (item_handle, item_node, item_phases) in item_edits {
-                                pending_replacements.insert(item_handle, item_node);
-                                rebind_phases.insert(item_handle, item_phases);
-                                let mut cur = tree.parent(item_handle);
-                                while cur != INVALID_NODE_HANDLE {
-                                    if let Some(anc_view) = tree.node(cur) {
-                                        if is_node_auto_dir_view(anc_view)
-                                            && !auto_ancestors_to_check.contains(&cur)
-                                        {
-                                            auto_ancestors_to_check.push(cur);
-                                        }
-                                    }
-                                    cur = tree.parent(cur);
-                                }
-                            }
-                            continue;
-                        }
-                        crate::upb_parser::RepeaterUpdate::Rebuild => {}
-                    }
-                    // The previous instances re-register under the same ids,
-                    // so their registrations go first or they would pile up.
-                    let previous: Vec<String> = (0..tree.child_count(handle))
-                        .flat_map(|n| crate::upb_parser::subtree_ids(tree, tree.child(handle, n)))
-                        .collect();
-                    handled_node_ids.extend(previous.iter().cloned());
-                    self.forget_nodes(&previous);
-                    let children = crate::upb_parser::expand_repeater(
-                        binding,
-                        self,
-                        &state_store,
-                        cache.as_deref(),
-                    );
-                    for node in &children {
-                        collect_proto_node_ids(node.as_view(), &mut handled_node_ids);
-                    }
-                    edits.push(TreeEdit::ReplaceChildren { handle, children });
+                    crate::upb_parser::RepeaterUpdate::Rebuild => {}
                 }
-
-                if run_eval {
-                    evaluate_bindings_and_classes(
-                        &handled_node_ids,
-                        patches,
-                        affected_node_ids,
-                        changed_attrs,
-                    );
-                }
-
-                for (node_id, &phases) in affected_node_ids.iter() {
-                    let handle = tree.find_by_id(node_id);
-                    if let Some(view) = tree.node(handle) {
-                        let mut node = copy_node_shallow(view);
-                        let outcome = match changed_attrs.get(node_id) {
-                            Some(attrs) => self.try_rebind_changed_attrs_in_place(
-                                node.as_mut(),
-                                node_id,
-                                attrs,
-                                &state_store,
-                            ),
-                            None => InPlaceRebind::Declined,
-                        };
-                        match outcome {
-                            InPlaceRebind::Applied => {}
-                            InPlaceRebind::Declined => {
-                                self.remerge_node_classes(node.as_mut(), &state_store, None);
-                            }
-                            InPlaceRebind::DeclinedAfterWrite => {
-                                node = copy_node_shallow(view);
-                                self.remerge_node_classes(node.as_mut(), &state_store, None);
-                            }
-                        }
-                        pending_replacements.insert(handle, node);
-                        *rebind_phases.entry(handle).or_insert(0) |= phases;
-                        let mut cur = tree.parent(handle);
-                        while cur != INVALID_NODE_HANDLE {
-                            if let Some(anc_view) = tree.node(cur) {
-                                if is_node_auto_dir_view(anc_view)
-                                    && !auto_ancestors_to_check.contains(&cur)
-                                {
-                                    auto_ancestors_to_check.push(cur);
-                                }
-                            }
-                            cur = tree.parent(cur);
-                        }
-                    }
-                }
-                for anc_handle in auto_ancestors_to_check {
-                    if !pending_replacements.contains_key(&anc_handle) {
-                        if let Some(anc_view) = tree.node(anc_handle) {
-                            let mut anc_node = copy_node_shallow(anc_view);
-                            crate::token_resolver::set_core_layout_direction(
-                                &mut anc_node.as_mut(),
-                                layout_rust_proto::LayoutDirection::Auto,
-                            );
-                            pending_replacements.insert(anc_handle, anc_node);
-                        }
-                    }
-                }
-                let handles_to_resolve: Vec<i64> = pending_replacements
-                    .iter()
-                    .filter_map(|(&h, n)| {
-                        crate::token_resolver::resolved_style(n.as_view())
-                            .get()
-                            .is_some_and(|ls| {
-                                ls.layout_direction() == layout_rust_proto::LayoutDirection::Auto
-                            })
-                            .then_some(h)
-                    })
+                // The previous instances re-register under the same ids,
+                // so their registrations go first or they would pile up.
+                let previous: Vec<String> = (0..tree.child_count(handle))
+                    .flat_map(|n| crate::upb_parser::subtree_ids(tree, tree.child(handle, n)))
                     .collect();
-                for h in handles_to_resolve {
-                    let resolved =
-                        match first_strong_direction_in_tree_handle(tree, h, &pending_replacements)
-                            .unwrap_or(aether_common::locale_direction::Direction::Ltr)
-                        {
-                            aether_common::locale_direction::Direction::Ltr => {
-                                layout_rust_proto::LayoutDirection::Ltr
-                            }
-                            aether_common::locale_direction::Direction::Rtl => {
-                                layout_rust_proto::LayoutDirection::Rtl
-                            }
-                        };
-                    if let Some(node) = pending_replacements.get_mut(&h) {
-                        crate::token_resolver::set_core_layout_direction(
-                            &mut node.as_mut(),
-                            resolved,
-                        );
-                        let mut lit = layout_rust_proto::LiteralValue::new();
-                        lit.set_string_value("auto");
-                        node.component_props_mut().insert("dir", lit);
-                    }
+                handled_node_ids.extend(previous.iter().cloned());
+                self.forget_nodes(&previous);
+                let children = crate::upb_parser::expand_repeater(
+                    binding,
+                    self,
+                    &state_store,
+                    cache.as_deref(),
+                );
+                for node in &children {
+                    collect_proto_node_ids(node.as_view(), &mut handled_node_ids);
                 }
-                for (handle, node) in pending_replacements {
-                    edits.push(match rebind_phases.get(&handle) {
-                        Some(&binding_phases) => {
-                            TreeEdit::RebindNode { handle, node, binding_phases }
+                edits.push(TreeEdit::ReplaceChildren { handle, children });
+                collect_auto_dir_ancestors(tree, handle, true, &mut auto_ancestors_to_check);
+            }
+
+            if run_eval {
+                evaluate_bindings_and_classes(
+                    &handled_node_ids,
+                    patches,
+                    affected_node_ids,
+                    changed_attrs,
+                );
+            }
+
+            for (node_id, &phases) in affected_node_ids.iter() {
+                let handle = tree.find_by_id(node_id);
+                if let Some(view) = tree.node(handle) {
+                    let mut node = copy_node_shallow(view);
+                    let outcome = match changed_attrs.get(node_id) {
+                        Some(attrs) => self.try_rebind_changed_attrs_in_place(
+                            node.as_mut(),
+                            node_id,
+                            attrs,
+                            &state_store,
+                        ),
+                        None => InPlaceRebind::Declined,
+                    };
+                    match outcome {
+                        InPlaceRebind::Applied => {}
+                        InPlaceRebind::Declined => {
+                            self.remerge_node_classes(node.as_mut(), &state_store, None);
                         }
-                        None => TreeEdit::ReplaceNode { handle, node },
-                    });
+                        InPlaceRebind::DeclinedAfterWrite => {
+                            node = copy_node_shallow(view);
+                            self.remerge_node_classes(node.as_mut(), &state_store, None);
+                        }
+                    }
+                    pending_replacements.insert(handle, node);
+                    *rebind_phases.entry(handle).or_insert(0) |= phases;
+                    collect_auto_dir_ancestors(tree, handle, false, &mut auto_ancestors_to_check);
                 }
-                edits
-            };
+            }
+            for anc_handle in auto_ancestors_to_check {
+                if let Some(rep) = pending_replacements.get_mut(&anc_handle) {
+                    if is_node_auto_dir_view(rep.as_view()) {
+                        crate::token_resolver::set_core_layout_direction(
+                            &mut rep.as_mut(),
+                            layout_rust_proto::LayoutDirection::Auto,
+                        );
+                    }
+                } else if let Some(anc_view) = tree.node(anc_handle) {
+                    let mut anc_node = copy_node_shallow(anc_view);
+                    crate::token_resolver::set_core_layout_direction(
+                        &mut anc_node.as_mut(),
+                        layout_rust_proto::LayoutDirection::Auto,
+                    );
+                    pending_replacements.insert(anc_handle, anc_node);
+                }
+            }
+            let pending_children_edits: HashMap<i64, PendingAutoDirChildren<'_>> = edits
+                .iter()
+                .filter_map(|edit| match edit {
+                    TreeEdit::ReplaceChildren { handle, children } => {
+                        Some((*handle, PendingAutoDirChildren::Replace(children.as_slice())))
+                    }
+                    TreeEdit::ReconcileChildren { handle, children } => {
+                        Some((*handle, PendingAutoDirChildren::Reconcile(children.as_slice())))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let handles_to_resolve: Vec<i64> = pending_replacements
+                .iter()
+                .filter_map(|(&h, n)| {
+                    crate::token_resolver::resolved_style(n.as_view())
+                        .get()
+                        .is_some_and(|ls| {
+                            ls.layout_direction() == layout_rust_proto::LayoutDirection::Auto
+                        })
+                        .then_some(h)
+                })
+                .collect();
+            for h in handles_to_resolve {
+                let resolved = match first_strong_direction_in_tree_handle(
+                    tree,
+                    h,
+                    &pending_replacements,
+                    &pending_children_edits,
+                )
+                .unwrap_or(aether_common::locale_direction::Direction::Ltr)
+                {
+                    aether_common::locale_direction::Direction::Ltr => {
+                        layout_rust_proto::LayoutDirection::Ltr
+                    }
+                    aether_common::locale_direction::Direction::Rtl => {
+                        layout_rust_proto::LayoutDirection::Rtl
+                    }
+                };
+                if let Some(node) = pending_replacements.get_mut(&h) {
+                    crate::token_resolver::set_core_layout_direction(&mut node.as_mut(), resolved);
+                    let mut lit = layout_rust_proto::LiteralValue::new();
+                    lit.set_string_value("auto");
+                    node.component_props_mut().insert("dir", lit);
+                }
+            }
+            for (handle, node) in pending_replacements {
+                edits.push(match rebind_phases.get(&handle) {
+                    Some(&binding_phases) => TreeEdit::RebindNode { handle, node, binding_phases },
+                    None => TreeEdit::ReplaceNode { handle, node },
+                });
+            }
+            edits
+        };
 
         if repeaters_to_rebuild.is_empty() {
             let empty_skip = std::collections::HashSet::new();
