@@ -133,7 +133,7 @@ tasks.named("preBuild") { dependsOn(generateNodeAccessors) }
 dependencies {
   coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
   implementation("androidx.appcompat:appcompat:1.8.0")
-  implementation("androidx.core:core-ktx:1.12.0")
+  implementation("androidx.core:core-ktx:1.20.0")
   implementation("androidx.compose.ui:ui:1.7.8")
   implementation("androidx.activity:activity-compose:1.8.2")
   implementation("androidx.compose.animation:animation:1.7.8")
