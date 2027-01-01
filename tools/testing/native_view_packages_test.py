@@ -2001,10 +2001,10 @@ class FirstPartyPackagesTest(unittest.TestCase):
     self.assertEqual(
         tl.manifest["android"]["maven"],
         [
-            "com.github.google.three-live:runtime:v2.3.0",
-            "com.github.google.three-live:arcore:v2.3.0",
-            "com.github.google.three-live:filament:v2.3.0",
-            "com.github.google.three-live:kernels:v2.3.0",
+            "com.github.google.three-live:runtime:v2.3.1",
+            "com.github.google.three-live:arcore:v2.3.1",
+            "com.github.google.three-live:filament:v2.3.1",
+            "com.github.google.three-live:kernels:v2.3.1",
         ],
     )
     self.assertEqual(

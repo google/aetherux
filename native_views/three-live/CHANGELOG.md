@@ -8,7 +8,7 @@
     `arButton={false}` hides the built-in one, and `onArStatus` reports
     `searching`, `ready`, `placed`, and `off`.
 *   Android: the `screenSpaceContactShadows*` props work.
-*   Upgraded the pinned engine to Three-Live `v2.3.0` (npm, crates.io, JitPack,
+*   Upgraded the pinned engine to Three-Live `v2.3.1` (npm, crates.io, JitPack,
     and SwiftPM). Android also uses its new `arcore` library.
 *   iOS: taps, long presses and tape-measure points pass through nodes with
     `userData.xr.pointerEvents: 'none'` to what is behind them, as on Web.

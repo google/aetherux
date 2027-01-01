@@ -97,23 +97,23 @@ ESBUILD = {
 # The Three-Live engine (github.com/google/three-live), as published to npm:
 # package -> (version, SHA-256).
 THREE_LIVE_NPM = {
-    "three-live": ("2.3.0", "01b70cb653f58a165cde94637c4ed1a55da6c092a67b81bd737c7ad664225726"),
+    "three-live": ("2.3.1", "0feec87745e916835d698f411d79ee7913ad863f44a2648ff4c48fcb7d8eecc9"),
 }
 
 # The engine's Rust compiler and Boa-free kernels, as published to crates.io:
 # (version, SHA-256 of the `.crate`).
-THREE_LIVE_CRATE = ("2.3.0", "b45781ecaed85e521d9728bd7a0b270d39ef8d685a61e07e110bc03099b1bd4c")
+THREE_LIVE_CRATE = ("2.3.1", "80bba50592a4247b04ce62b5e8ef22eea4a972a2e137d71cbc7219269efba966")
 
 # The engine's Android libraries, as published to JitPack: library ->
 # (version, SHA-256 of the AAR).
 THREE_LIVE_AARS = {
-    "kernels": ("v2.3.0", "514a32f8b9a5c7c35c2f413bc9e369f8dd287349e793716cd80f6a8944af41eb"),
-    "runtime": ("v2.3.0", "201cdbf2ac23bb6abd3663d785a07dce6d536e57844dc76aef659b094f08bed5"),
+    "kernels": ("v2.3.1", "4074e930f090c1733b14bd2818ab27f6b5d1cc1f898940672b3c12dcaa520e34"),
+    "runtime": ("v2.3.1", "a23bc3b28f7fec97bb0f39bbbd9c803843ed3d53ec87504c2e7b22cee39e73d0"),
 }
 
 # The engine's iOS Swift/C sources, from its pinned GitHub release archive:
 # (version, SHA-256 of the `.tar.gz`).
-THREE_LIVE_IOS = ("2.3.0", "ddefb5f45bf23130f8974c9609341415ccef30d02c6d6e963e2f471b11e8665d")
+THREE_LIVE_IOS = ("2.3.1", "5a5ba994352d448682791e725649330395315b62235300b278f957ad0f26b18d")
 
 # Targets native_views/three-live/engine.bzl names in the engine: package ->
 # {target: file in that npm package's dist/}. The web bundles come from npm;
