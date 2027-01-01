@@ -901,6 +901,10 @@ fn main() {
 
 /// The CLI with `args` (`args[0]` is the program name): also `aether_render fit ...`.
 pub(crate) fn main_with_args(args: Vec<String>) {
+    if args.iter().skip(1).any(|a| a == "--help" || a == "-h") {
+        println!("{USAGE}");
+        return;
+    }
     // As `aether_render`: without the bundled fonts text measures with one system face, so the
     // fit would tune numbers against the wrong text sizes.
     if !aether_render_lib::hermetic_fonts_available()
@@ -1116,6 +1120,8 @@ mod tests {
 
     #[test]
     fn requires_input_and_golden() {
+        main_with_args(args(&["--help"]));
+        main_with_args(args(&["-h"]));
         assert!(parse_args(&args(&["--input", "A.tsx"])).is_err());
         assert!(parse_args(&args(&["--golden", "m.png"])).is_err());
         assert!(parse_args(&args(&["--input", "A.tsx", "--golden", "m.png", "--bogus"])).is_err());

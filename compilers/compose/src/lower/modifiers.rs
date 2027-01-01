@@ -555,6 +555,17 @@ fn apply_modifier_step(
                 out.styles.push(("maxHeight".to_string(), lower_dimension_style_val(e, ctx)));
             }
         }
+        "defaultMinSize" => {
+            for (k_kt, pos, k_css) in [("minWidth", 0, "minWidth"), ("minHeight", 1, "minHeight")] {
+                if let Some(e) = find_arg(args, k_kt, Some(pos)) {
+                    let is_unspecified =
+                        matches!(e, Expr::Member { name, .. } if name == "Unspecified");
+                    if !is_unspecified && !out.styles.iter().any(|(k, _)| k == k_css) {
+                        out.styles.push((k_css.to_string(), lower_dimension_style_val(e, ctx)));
+                    }
+                }
+            }
+        }
         "wrapContentSize" | "wrapContentWidth" | "wrapContentHeight" => {
             if let Some(align_arg) = find_arg(args, "align", Some(0)) {
                 if let Some((ai, js)) = lower_alignment_2d_self(align_arg) {

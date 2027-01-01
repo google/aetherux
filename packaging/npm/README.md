@@ -41,7 +41,7 @@ command line—with no Aether runtime required in your app.
 It ships as one native binary (macOS Apple Silicon and Linux x64) with bundled
 fonts. You don't need Python, a JVM, or a build system. See
 [Why Aether](https://aetherux.dev/docs/why#benchmarks) for full benchmark
-results (`100%` pass rate across 50 multi-dialect eval tasks).
+results (`100%` pass rate across 55 multi-dialect eval tasks).
 
 ## Use with a coding agent
 
@@ -69,6 +69,8 @@ that don't use the Aether runtime, pass `standalone: true`. Use the
 
 ```bash
 npx @aetherux/mcp render Card.swift -o card.png --standalone
+npx @aetherux/mcp render Card.swift --audit-only --standalone   # CLI equivalent of aether_validate
+npx @aetherux/mcp render Card.swift --steps flow.steps.txt      # CLI equivalent of aether_sim
 npx @aetherux/mcp fit --input Card.kt --golden mock.png --standalone
 npx @aetherux/mcp fit --input Card.tsx --golden mock@2x.png --density 2 \
   --standalone --renderer playwright

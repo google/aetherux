@@ -4233,4 +4233,35 @@ fun ShareAttachmentScreen() {
         assert_eq!(file.mime_type().to_str().unwrap(), "image/png");
         assert!(file.has_url_expr());
     }
+
+    #[test]
+    fn default_min_size_lowers_to_min_dimensions() {
+        let kt_src = r#"
+@Composable
+fun MinSizeScreen() {
+  Column {
+    Box(modifier = Modifier.defaultMinSize(48.dp, 40.dp)) { Text("Pos") }
+    Box(modifier = Modifier.defaultMinSize(minHeight = 52.dp)) { Text("Named") }
+    Box(modifier = Modifier.defaultMinSize(minWidth = Dp.Unspecified, minHeight = 36.dp)) { Text("Unspec") }
+    Box(modifier = Modifier.widthIn(min = 100.dp).defaultMinSize(minWidth = 48.dp)) { Text("Preserved") }
+  }
+}
+"#;
+        let options = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let lowered = transpile_compose_str_to_tsx(
+            kt_src,
+            Path::new("MinSizeScreen.kt"),
+            &options,
+            &mut sink,
+        )
+        .expect("should transpile");
+        let tsx = lowered.tsx_source;
+        assert_eq!(tsx.matches("minWidth: 48").count(), 1, "expected single minWidth: 48 in:\n{tsx}");
+        assert!(tsx.contains("minWidth: 100"), "expected preserved minWidth: 100 in:\n{tsx}");
+        assert!(tsx.contains("minHeight: 40"), "missing minHeight: 40 in:\n{tsx}");
+        assert!(tsx.contains("minHeight: 52"), "missing minHeight: 52 in:\n{tsx}");
+        assert!(tsx.contains("minHeight: 36"), "missing minHeight: 36 in:\n{tsx}");
+        assert!(!tsx.contains("Unspecified"), "Dp.Unspecified leaked into:\n{tsx}");
+    }
 }
