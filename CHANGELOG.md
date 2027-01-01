@@ -27,6 +27,10 @@ tagging.
 
 ### Added
 
+*   A native view package can compile the app's own files (scenes, levels) into
+    assets staged with its view on web, Android, iOS and macOS: `asset_compilers`
+    in its manifest (`native_views/README.md` §8.6).
+
 *   A native view package can export hooks, helpers and types next to its
     component: its manifest's `module` is a TypeScript file that screens import
     from the package name (`native_views/README.md` §8.5).
