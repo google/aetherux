@@ -94,11 +94,11 @@ public struct SpatialPanelSpec: Identifiable, Equatable, Sendable {
   public init(
     id: String,
     anchor: SpatialPanelAnchor,
-    widthMeters: Double = defaultSpatialPanelWidthMeters,
-    maxHeightMeters: Double = defaultSpatialPanelMaxHeightMeters,
+    widthMeters: Double = 0.48,
+    maxHeightMeters: Double = 0.60,
     billboard: SpatialPanelBillboard = .y,
     movable: Bool = false,
-    dpi: Int = defaultSpatialPanelDpi
+    dpi: Int = 1000
   ) {
     let clean = id.trimmingCharacters(in: .whitespacesAndNewlines)
     self.id = clean.isEmpty ? "spatial-panel" : clean
@@ -353,7 +353,7 @@ private final class SpatialPanelScopeBox: ObservableObject {
 private struct SpatialSubtreeEntry: Equatable, Sendable {
   let handle: Int64
   let editStamp: UInt64
-  let nodeTypeRaw: Int32
+  let nodeTypeKey: String
   let hidden: Bool
 }
 
@@ -425,7 +425,7 @@ private struct SpatialPanelView: View {
         SpatialSubtreeEntry(
           handle: current.handle,
           editStamp: current.editStamp(vp: vp),
-          nodeTypeRaw: current.nodeType(vp: vp).rawValue,
+          nodeTypeKey: current.nodeType(vp: vp).registryKey,
           hidden: current.hiddenVal(vp: vp)
         )
       )
