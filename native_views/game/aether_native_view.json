@@ -49,8 +49,8 @@
     "register": "com.google.aetherux.views.game.registerGameView",
     "register_host_functions": "com.google.aetherux.views.game.registerGameHostFunctions",
     "maven": [
-      "com.github.google.three-live:filament:v2.2.2",
-      "com.github.google.three-live:simulation:v2.2.2"
+      "com.github.google.three-live:filament:v2.3.1",
+      "com.github.google.three-live:simulation:v2.3.1"
     ],
     "maven_repositories": ["https://jitpack.io"],
     "maven_local": {
@@ -68,8 +68,8 @@
     "register": "registerGameView",
     "register_host_functions": "registerGameHostFunctions",
     "spm": [
-      {"url": "https://github.com/google/three-live.git", "from": "2.2.2", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
-      {"url": "https://github.com/google/three-live-simulation.git", "from": "0.1.0", "product": "ThreeLiveSimulation", "local_path_env": "THREE_LIVE_SIMULATION_IOS_DIR"}
+      {"url": "https://github.com/google/three-live.git", "from": "2.3.1", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
+      {"url": "https://github.com/google/three-live.git", "from": "2.3.1", "product": "ThreeLiveSimulation", "local_path_env": "THREE_LIVE_IOS_DIR"}
     ]
   },
   "web": {
