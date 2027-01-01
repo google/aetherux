@@ -1100,13 +1100,13 @@ class AssetCompilersTest(_TempDirTest):
     self.run_compilers(packages=[package])
 
   def test_links_out_of_the_app_or_the_output_are_rejected(self):
-    secret = os.path.join(self.tmp, "secret.ts")
-    _write(secret, "secret")
-    self.write_command(f"os.symlink({secret!r}, os.path.join(out, 'a.js'))\n")
+    outside = os.path.join(self.tmp, "outside.ts")
+    _write(outside, "outside")
+    self.write_command(f"os.symlink({outside!r}, os.path.join(out, 'a.js'))\n")
     with self.assertRaisesRegex(nvp.PackageError, "not a regular file"):
       self.run_compilers()
     self.assertEqual(self.cache(), [])
-    os.symlink(secret, os.path.join(self.app, "src", "game", "link.ts"))
+    os.symlink(outside, os.path.join(self.app, "src", "game", "link.ts"))
     with self.assertRaisesRegex(nvp.PackageError, "links outside the app"):
       self.run_compilers()
 
