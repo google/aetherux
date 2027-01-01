@@ -146,10 +146,10 @@ class NativeViewStagingTest(unittest.TestCase):
             "asset_compilers": [{
                 "match": ["src/scenes/*.ts"],
                 "command": [
-                    sys.executable,
+                    "/bin/sh",
                     "-c",
-                    "import os, sys; d = sys.argv[4] + '/models';"
-                    " os.mkdir(d); open(d + '/a.glb', 'w').close()",
+                    'mkdir -p "$4/models" && : > "$4/models/a.glb"',
+                    "sh",
                 ],
             }],
         }),

@@ -20,6 +20,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -933,19 +934,19 @@ class AssetCompilersTest(_TempDirTest):
     self.root = self.make_first_party(
         asset_compilers=[{
             "match": ["src/game/**/*.ts"],
-            "command": [sys.executable, "build/compile.py"],
+            "command": ["/bin/sh", "build/compile.sh"],
             "inputs": ["build/**"],
             "exclude": {"web": ["**/*.usdz"], "ios": ["**/*.glb"]},
         }]
     )
     # Writes one file per platform, and a copy of each source in upper case.
     self.write_command(
-        "for dirpath, _, names in os.walk(os.path.join(app, 'src/game')):\n"
-        "  for name in names:\n"
-        "    text = open(os.path.join(dirpath, name)).read()\n"
-        "    put('rules/' + name + '.js', text.upper())\n"
-        "put('ship.glb', 'glb')\n"
-        "put('models/ship.usdz', 'usdz')\n"
+        'find "$app/src/game" -type f | while IFS= read -r f; do\n'
+        '  name="${f##*/}"\n'
+        '  put "rules/$name.js" "$(tr \'[:lower:]\' \'[:upper:]\' < "$f")"\n'
+        "done\n"
+        "put ship.glb glb\n"
+        "put models/ship.usdz usdz\n"
     )
     _write(os.path.join(self.app, "src", "game", "game.ts"), "rules")
     self.runs = 0
@@ -953,15 +954,18 @@ class AssetCompilersTest(_TempDirTest):
 
   def write_command(self, body):
     _write(
-        os.path.join(self.root, "build", "compile.py"),
-        "import os, sys\n"
-        "assert sys.argv[1::2] == ['--app', '--out'], sys.argv\n"
-        "app, out = sys.argv[2], sys.argv[4]\n"
-        "assert os.listdir(out) == []\n"
-        "def put(rel, text):\n"
-        "  path = os.path.join(out, rel)\n"
-        "  os.makedirs(os.path.dirname(path), exist_ok=True)\n"
-        "  open(path, 'w').write(text)\n" + body,
+        os.path.join(self.root, "build", "compile.sh"),
+        "#!/bin/sh\n"
+        "set -eu\n"
+        '[ "$#" -eq 4 ] && [ "$1" = "--app" ] && [ "$3" = "--out" ]\n'
+        'app="$2"\n'
+        'out="$4"\n'
+        '[ -z "$(ls -A "$out")" ]\n'
+        "put() {\n"
+        '  case "$1" in */*) mkdir -p "$out/${1%/*}" ;; esac\n'
+        "  printf '%s' \"$2\" > \"$out/$1\"\n"
+        "}\n"
+        + body,
     )
 
   def run_compilers(self, config=None, packages=None, **kwargs):
@@ -1083,7 +1087,7 @@ class AssetCompilersTest(_TempDirTest):
         ),
         "the version": lambda: edit_manifest(version="1.2.4"),
         "the command": lambda: edit_manifest(
-            compiler={"command": [sys.executable, "-B", "build/compile.py"]}
+            compiler={"command": ["/bin/sh", "-u", "build/compile.sh"]}
         ),
         "the compiler": lambda: os.environ.update(AETHER_COMPILER=compiler),
     }
@@ -1106,30 +1110,28 @@ class AssetCompilersTest(_TempDirTest):
 
   def test_a_failed_command_leaves_nothing_and_its_stderr_is_untouched(self):
     self.write_command(
-        "put('partial.js', 'x')\n"
-        "print('src/game/game.ts:3:1: no such ship', file=sys.stderr)\n"
-        "sys.exit(3)\n"
+        "put partial.js x\n"
+        "printf 'src/game/game.ts:3:1: no such ship\\n' >&2\n"
+        "exit 3\n"
     )
-    script = (
-        "import sys; sys.path.insert(0, sys.argv[1])\n"
-        "import native_view_packages as nvp\n"
-        "packages = nvp.resolve_app_packages(sys.argv[2],"
-        " {'native_views': {'@aether/lottie': '^1'}}, sys.argv[3])\n"
-        "try:\n"
-        "  nvp.run_asset_compilers(packages, {}, sys.argv[2])\n"
-        "except nvp.PackageError as e:\n"
-        "  print(e)\n"
+    packages = nvp.resolve_app_packages(
+        self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
     )
-    result = subprocess.run(
-        [sys.executable, "-c", script, _TOOLS_DIR, self.app, self.first_party],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    self.assertEqual(result.stderr, "src/game/game.ts:3:1: no such ship\n")
-    self.assertIn(
-        "@aether/lottie: asset compiler exited with 3", result.stdout
-    )
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as err:
+      sys.stderr.flush()
+      saved_stderr = os.dup(2)
+      try:
+        os.dup2(err.fileno(), 2)
+        with self.assertRaisesRegex(
+            nvp.PackageError, "@aether/lottie: asset compiler exited with 3"
+        ):
+          nvp.run_asset_compilers(packages, {}, self.app, log=self.logs.append)
+      finally:
+        sys.stderr.flush()
+        os.dup2(saved_stderr, 2)
+        os.close(saved_stderr)
+      err.seek(0)
+      self.assertEqual(err.read(), "src/game/game.ts:3:1: no such ship\n")
     self.assertEqual(self.cache(), [])
 
   def test_a_command_that_cannot_start_is_an_error(self):
@@ -1162,7 +1164,7 @@ class AssetCompilersTest(_TempDirTest):
   def test_links_out_of_the_app_or_the_output_are_rejected(self):
     outside = os.path.join(self.tmp, "outside.ts")
     _write(outside, "outside")
-    self.write_command(f"os.symlink({outside!r}, os.path.join(out, 'a.js'))\n")
+    self.write_command(f'ln -s {shlex.quote(outside)} "$out/a.js"\n')
     with self.assertRaisesRegex(nvp.PackageError, "not a regular file"):
       self.run_compilers()
     self.assertEqual(self.cache(), [])
@@ -1175,7 +1177,7 @@ class AssetCompilersTest(_TempDirTest):
     compiler = os.path.join(home, "bin", "aether_compiler_cli")
     _write(compiler, "#!/bin/sh\n")
     os.chmod(compiler, 0o755)
-    self.write_command("put('env.txt', os.environ['AETHER_COMPILER'])\n")
+    self.write_command('put env.txt "$AETHER_COMPILER"\n')
     with mock.patch.dict(os.environ, {"AETHER_HOME": home}):
       os.environ.pop("AETHER_COMPILER", None)
       assets = self.run_compilers()[0].app_assets[0]
