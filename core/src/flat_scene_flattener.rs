@@ -862,8 +862,11 @@ impl Flattener<'_, '_> {
         if flags & RENDER_FLAG_HAS_HOVER_OR_ACTIVE_STYLE != 0 {
             hit |= HIT_FLAG_HOVER_OR_ACTIVE;
         }
-        // An `inert` subtree takes no input (its accessibility nodes are hidden below too).
-        if hit != 0 && self.in_inert_subtree(n.handle) {
+        // `pointer-events: none` skips hit regions on this node (children that override
+        // `pointer-events: auto` keep their own); `inert` suppresses the whole subtree.
+        let pointer_events_none = (flags & RENDER_FLAG_HAS_TAP_OR_NAV != 0)
+            && tree.style(n.handle).is_some_and(|ls| i32::from(ls.pointer_events()) == 2);
+        if hit != 0 && (pointer_events_none || self.in_inert_subtree(n.handle)) {
             hit = 0;
         }
         if hit != 0 {
@@ -1129,9 +1132,13 @@ impl Flattener<'_, '_> {
             let h = laid[j].handle;
             let hidden = tree.node(h).map_or(true, |n| n.a11y_hidden());
             let clickable = tree.node(h).is_some_and(|n| {
-                tap_render_flags(n, tree.render_flags(h))
-                    & (RENDER_FLAG_HAS_TAP_OR_NAV | RENDER_FLAG_HAS_ACTIONS)
-                    != 0
+                let flags = tree.render_flags(h);
+                let pointer_events_none = (flags & RENDER_FLAG_HAS_TAP_OR_NAV != 0)
+                    && tree.style(h).is_some_and(|ls| i32::from(ls.pointer_events()) == 2);
+                !pointer_events_none
+                    && tap_render_flags(n, flags)
+                        & (RENDER_FLAG_HAS_TAP_OR_NAV | RENDER_FLAG_HAS_ACTIONS)
+                        != 0
             });
             if hidden || clickable {
                 j = laid[j].end;

@@ -669,6 +669,9 @@ impl AtomicStyleRegistry {
             if !ls.cursor().is_unset() {
                 self.register_rule("cursor", ls.cursor().css(), pseudo, is_dev);
             }
+            if !ls.pointer_events().is_unset() {
+                self.register_rule("pointer-events", ls.pointer_events().css(), pseudo, is_dev);
+            }
             if ls.has_background_color() {
                 if let Some(bg) = crate::html::values::format_color_value(&ls.background_color()) {
                     self.register_rule("background", &bg, pseudo, is_dev);

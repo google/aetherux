@@ -906,6 +906,7 @@ fn css_keyword_tables_match_proto() {
     check::<CssAlign>(proto, "CssAlign");
     check::<CssDisplay>(proto, "CssDisplay");
     check::<CssCursor>(proto, "CssCursor");
+    check::<CssPointerEvents>(proto, "CssPointerEvents");
     check::<CssTextAlign>(proto, "CssTextAlign");
     check::<CssTextOverflow>(proto, "CssTextOverflow");
     check::<CssWhiteSpace>(proto, "CssWhiteSpace");
@@ -923,6 +924,16 @@ fn keyword_fields_are_typed_and_unknown_keywords_are_rejected() {
     let (ls, out) = one("cursor", "url(hand.cur), pointer");
     assert!(matches!(out, StyleKvOutcome::Rejected { .. }), "{out:?}");
     assert!(ls.cursor().is_unset());
+
+    let (ls, out) = one("pointer-events", "none");
+    assert_eq!(out, StyleKvOutcome::Typed);
+    assert_eq!(ls.pointer_events(), CssPointerEvents::None);
+    let (ls, out) = one("pointerEvents", "auto");
+    assert_eq!(out, StyleKvOutcome::Typed);
+    assert_eq!(ls.pointer_events(), CssPointerEvents::Auto);
+    let (ls, out) = one("pointer-events", "visiblePainted");
+    assert!(matches!(out, StyleKvOutcome::Rejected { .. }), "{out:?}");
+    assert!(ls.pointer_events().is_unset());
 
     let (ls, _) = one("display", "inline-flex");
     assert_eq!(

@@ -1750,12 +1750,14 @@ internal fun rememberDecoratedNodeModifiers(
       ?: transitionStates?.bgColor
       ?: hoverAnimBgColorState
 
-  val hasGesturesOrDrag = (renderFlags and RENDER_FLAG_HAS_GESTURES_OR_DRAG) != 0L
+  val hasTapOrNav = (renderFlags and RENDER_FLAG_HAS_TAP_OR_NAV) != 0L
+  val pointerEventsNone = hasTapOrNav && node.layoutStylePointerEvents(styleVp) == 2
+  val hasGesturesOrDrag = !pointerEventsNone && (renderFlags and RENDER_FLAG_HAS_GESTURES_OR_DRAG) != 0L
   val isInert = parentInert || isExiting || (hasGesturesOrDrag && node.inertVal(styleVp))
   val dragXKey = if (hasGesturesOrDrag && !isInert) node.gestureDragXKeyStr(styleVp) else null
   val dragYKey = if (hasGesturesOrDrag && !isInert) node.gestureDragYKeyStr(styleVp) else null
   val dragAxis = if (hasGesturesOrDrag && !isInert) node.gestureDragAxis(styleVp) else 0
-  val hasDragStartAction = (actionMask and CANVAS_ACTION_ON_DRAG_START) != 0
+  val hasDragStartAction = !pointerEventsNone && (actionMask and CANVAS_ACTION_ON_DRAG_START) != 0
   // `draggable` opts a node into drag-and-drop. With drag state keys and no `onDragStart`, the
   // drag drives the keys instead (pointer drag path). A plain `onDragStart` / `onDragEnd` /
   // swipe handler without `draggable` is a pointer drag, never drag-and-drop.
@@ -1763,10 +1765,10 @@ internal fun rememberDecoratedNodeModifiers(
     hasGesturesOrDrag &&
       node.draggable(styleVp) &&
       ((dragXKey == null && dragYKey == null) || hasDragStartAction)
-  val hasDragEndAction = (actionMask and CANVAS_ACTION_ON_DRAG_END) != 0
-  val hasDropAction = (actionMask and CANVAS_ACTION_ON_DROP) != 0
+  val hasDragEndAction = !pointerEventsNone && (actionMask and CANVAS_ACTION_ON_DRAG_END) != 0
+  val hasDropAction = !pointerEventsNone && (actionMask and CANVAS_ACTION_ON_DROP) != 0
   val rawLinkNav =
-    if ((renderFlags and RENDER_FLAG_HAS_TAP_OR_NAV) != 0L) node.linkNavigationVal(styleVp)
+    if (!pointerEventsNone && hasTapOrNav) node.linkNavigationVal(styleVp)
     else null
   // Standard BUTTON nodes handle click/tap actions, typed link navigation, and press/viewport
   // route prefetching inside `RenderButtonNode`'s `Surface(onClick = onClick)`. Attaching an
@@ -1784,15 +1786,15 @@ internal fun rememberDecoratedNodeModifiers(
       ((env != null && !env.hasCustomComponentOverrides) ||
         !ComponentRegistry.hasCustomOverride("SVG"))
   val handlesOwnPrimaryTap = isStandardButton || isHitRegionSvg
-  val hasTapAction = !handlesOwnPrimaryTap && (actionMask and CANVAS_ACTION_ON_TAP) != 0
+  val hasTapAction = !pointerEventsNone && !handlesOwnPrimaryTap && (actionMask and CANVAS_ACTION_ON_TAP) != 0
   val eagerTapAction =
     if (hasTapAction && rawLinkNav == null && layoutCache != null) {
       node.findProtoAction(styleVp, "onTap", "onPress", "onClick")
     } else {
       null
     }
-  val hasDoubleTapAction = (actionMask and CANVAS_ACTION_ON_DOUBLE_TAP) != 0
-  val hasLongPressAction = (actionMask and CANVAS_ACTION_ON_LONG_PRESS) != 0
+  val hasDoubleTapAction = !pointerEventsNone && (actionMask and CANVAS_ACTION_ON_DOUBLE_TAP) != 0
+  val hasLongPressAction = !pointerEventsNone && (actionMask and CANVAS_ACTION_ON_LONG_PRESS) != 0
   val linkNav = if (!handlesOwnPrimaryTap) rawLinkNav else null
   val navTarget =
     if (!handlesOwnPrimaryTap) {
@@ -1801,7 +1803,7 @@ internal fun rememberDecoratedNodeModifiers(
       null
     }
   val hasPointerInputBetweenBoxAndPadding =
-    interactionSource != null ||
+    (!pointerEventsNone && interactionSource != null) ||
       isInert ||
       dragXKey != null ||
       dragYKey != null ||
@@ -1840,7 +1842,7 @@ internal fun rememberDecoratedNodeModifiers(
   // Focus is observed the same way: `onFocusChanged` reports the focus target after it in the
   // chain without making the node focusable.
   val interactionModifier: Modifier =
-    (if (interactionSource != null) {
+    (if (!pointerEventsNone && interactionSource != null) {
         Modifier.hoverable(interactionSource, enabled = stylesHover)
           .then(
             if (stylesPressed) Modifier.observePressInteractions(interactionSource) else Modifier
@@ -2263,7 +2265,7 @@ internal fun rememberDecoratedNodeModifiers(
       viewportState = viewportState,
     )
   // The core flags a node with a `cursor` as tap-or-nav, so only those pay for the read.
-  if ((renderFlags and RENDER_FLAG_HAS_TAP_OR_NAV) != 0L) {
+  if (hasTapOrNav && !pointerEventsNone) {
     aetherPointerIcon(node.layoutStyleCursor(styleVp))?.let {
       layoutModifier = layoutModifier.pointerHoverIcon(it)
     }

@@ -550,6 +550,32 @@ fn list_style_type_inherits_onto_list_and_items_from_css_or_marker() {
 }
 
 #[test]
+fn pointer_events_inherits_and_allows_auto_override() {
+    use layout_proto::CssPointerEvents;
+    let mut hud = node("hud", NodeType::Box);
+    hud.layout_style_mut().set_pointer_events(CssPointerEvents::None);
+
+    let label = leaf("label", "Pass through");
+    let mut btn = node("btn", NodeType::Button);
+    btn.layout_style_mut().set_pointer_events(CssPointerEvents::Auto);
+    btn.children_mut().push(leaf("btn_label", "Click me"));
+
+    hud.children_mut().push(label);
+    hud.children_mut().push(btn);
+
+    let tree = tree_of(hud);
+    let pe = |id: &str| tree.style(tree.find_by_id(id)).map(|ls| ls.pointer_events());
+    assert_eq!(pe("hud"), Some(CssPointerEvents::None));
+    assert_eq!(pe("label"), Some(CssPointerEvents::None));
+    assert_eq!(pe("btn"), Some(CssPointerEvents::Auto));
+    assert_eq!(pe("btn_label"), Some(CssPointerEvents::Auto));
+    assert_ne!(
+        tree.render_flags(tree.find_by_id("label")) & aether_render_flags::RENDER_FLAG_HAS_TAP_OR_NAV,
+        0
+    );
+}
+
+#[test]
 fn lazy_view_root_text_context_updates_after_mount_when_parent_style_changes() {
     let mut parent_box = styled_box("card", RED, 18.0, 600);
     parent_box.layout_style_mut().accent_color_mut().set_argb(RED);

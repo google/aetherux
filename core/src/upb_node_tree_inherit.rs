@@ -99,8 +99,9 @@ const BUTTON_UA_RESETS: u32 = INHERIT_LETTER_SPACING
 pub(crate) const INHERIT_TEXT_ALL: u32 = (1 << 17) - 1;
 const INHERIT_ACCENT_COLOR: u32 = 1 << 17;
 const INHERIT_LIST_STYLE_TYPE: u32 = 1 << 18;
-/// Every inherited property (`TextStyle` plus `accent_color` and `list_style_type`).
-pub(crate) const INHERIT_ALL: u32 = (1 << 19) - 1;
+const INHERIT_POINTER_EVENTS: u32 = 1 << 19;
+/// Every inherited property (`TextStyle` plus `accent_color`, `list_style_type`, and `pointer_events`).
+pub(crate) const INHERIT_ALL: u32 = (1 << 20) - 1;
 
 /// The inherited properties `node` receives into its resolved style: every text property for a
 /// `TEXT` node; `font-family`, `font-size` (unless its size picks a built-in one), `line-height`
@@ -114,7 +115,7 @@ pub(crate) const INHERIT_ALL: u32 = (1 << 19) - 1;
 /// property for a `LAZY_VIEW` so ancestor style changes invalidate it; none for anything else.
 pub(crate) fn inherit_mask(node: UINodeView<'_>) -> u32 {
     use layout_proto::{ComponentSize, NodeType};
-    match node.r#type() {
+    let text_mask = match node.r#type() {
         NodeType::Text => INHERIT_TEXT_ALL,
         NodeType::LazyView => INHERIT_ALL,
         NodeType::Input | NodeType::Picker | NodeType::DatePicker => {
@@ -140,7 +141,8 @@ pub(crate) fn inherit_mask(node: UINodeView<'_>) -> u32 {
             INHERIT_LIST_STYLE_TYPE
         }
         _ => 0,
-    }
+    };
+    text_mask | INHERIT_POINTER_EVENTS
 }
 
 /// Whether `node` is a list item (`<li>` or role `listitem`), which draws a marker.
@@ -198,6 +200,7 @@ pub(crate) fn node_or_style_sets_inherited(
         || own.is_some_and(|ls| {
             ls.has_accent_color()
                 || ls.list_style_type() != ListStyleType::Unspecified
+                || i32::from(ls.pointer_events()) != 0
                 || (ls.has_text_style() && sets_inherited(ls.text_style()))
         })
 }
@@ -452,8 +455,11 @@ pub(crate) fn fold_text_context(
     let sem_dec = semantic_text_decoration(node);
     let has_accent = own.is_some_and(|ls| ls.has_accent_color());
     let list_type = own_list_style_type(node, own);
+    let own_pointer_events = own
+        .map(|ls| ls.pointer_events())
+        .filter(|&pe| i32::from(pe) != 0);
     let nowrap = button_sets_nowrap(node, own);
-    if !has_ts && sem_dec.is_none() && !has_accent && list_type.is_none() && !nowrap {
+    if !has_ts && sem_dec.is_none() && !has_accent && list_type.is_none() && own_pointer_events.is_none() && !nowrap {
         return parent;
     }
     let mut next = parent.as_deref().cloned().unwrap_or_default();
@@ -485,6 +491,9 @@ pub(crate) fn fold_text_context(
     }
     if let Some(lt) = list_type {
         next.set_list_style_type(lt);
+    }
+    if let Some(pe) = own_pointer_events {
+        next.set_pointer_events(pe);
     }
     Some(Arc::new(next))
 }
@@ -528,7 +537,10 @@ pub(crate) fn inherit_into_text_style(
     } else {
         None
     };
-    if !text_changed && !inherit_accent && resolved_list_type.is_none() {
+    let inherit_pointer_events = (mask & INHERIT_POINTER_EVENTS) != 0
+        && i32::from(context.pointer_events()) != 0
+        && !base.is_some_and(|ls| i32::from(ls.pointer_events()) != 0);
+    if !text_changed && !inherit_accent && resolved_list_type.is_none() && !inherit_pointer_events {
         return None;
     }
     let mut ls = base.map(|v| v.to_owned()).unwrap_or_default();
@@ -540,6 +552,9 @@ pub(crate) fn inherit_into_text_style(
     }
     if let Some(lt) = resolved_list_type {
         ls.set_list_style_type(lt);
+    }
+    if inherit_pointer_events {
+        ls.set_pointer_events(context.pointer_events());
     }
     Some(ls)
 }

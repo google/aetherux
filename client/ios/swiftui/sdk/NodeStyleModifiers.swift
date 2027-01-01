@@ -940,6 +940,8 @@ extension NodeRenderer {
     // A node declares its content box as the parent space when a child measures its position in
     // it (§17.7); gated on having children so the declaration rarely changes structure.
     let hasChildren = node.childCount(vp: vp) > 0
+    let hasTapOrNav = (flags & RENDER_FLAG_HAS_TAP_OR_NAV) != 0
+    let pointerEventsNone = hasTapOrNav && node.layoutStylePointerEvents(vp: vp) == 2
     let declaresBoundsParentSpace =
       hasChildren && node.childrenHaveParentBoundsPositionTrack(vp: vp)
     let staticOpacity = txProps.contains(.opacity) ? 1.0 : renderedOpacity
@@ -1069,7 +1071,8 @@ extension NodeRenderer {
           NodeBackgroundModifier(
             background: background,
             shape: (merged && hasCornerClip && !needsCornerClip) ? shape : nil,
-            isEnabled: !hasTranslucentMaterial && (!merged || hasBackground || hasInteractionStyles)
+            isEnabled: !hasTranslucentMaterial && (!merged || hasBackground || hasInteractionStyles),
+            allowsHitTesting: !pointerEventsNone
           )
         )
         .concat(
@@ -1081,8 +1084,9 @@ extension NodeRenderer {
               return nil
             }(),
             shape: shape,
-            isInteractive: (flags & RENDER_FLAG_HAS_TAP_OR_NAV) != 0,
-            isPressedOrHovered: inState
+            isInteractive: !pointerEventsNone && hasTapOrNav,
+            isPressedOrHovered: inState,
+            allowsHitTesting: !pointerEventsNone
           )
         )
         .concat(
@@ -1157,8 +1161,8 @@ extension NodeRenderer {
       .gated(needsOuterMargin, NodePaddingModifier(insets: margin))
       .gated(hasBoundsPosition, BoundsNoImplicitMotionModifier())
 
-    let tracksHover = styledStates.contains(.hover)
-    let tracksPress = styledStates.contains(.pressed) || hasActiveTouchFeedback
+    let tracksHover = !pointerEventsNone && styledStates.contains(.hover)
+    let tracksPress = !pointerEventsNone && (styledStates.contains(.pressed) || hasActiveTouchFeedback)
     // `.input` nodes manage their own `@FocusState` inside `NativeTextField`; attaching a second
     // `.focused(_:)` modifier in `HoverPressTrackingModifier` causes SwiftUI to immediately drop
     // focus on the first tap when the outer modifier re-renders for `:focus` styles.
@@ -1248,12 +1252,11 @@ extension NodeRenderer {
         .concat(NodeLayoutPriorityModifier(priority: effectivePriority))
       )
 
-    let hasTapOrNav = (flags & RENDER_FLAG_HAS_TAP_OR_NAV) != 0
-    let hasGesturesOrDrag = (flags & RENDER_FLAG_HAS_GESTURES_OR_DRAG) != 0
+    let hasGesturesOrDrag = !pointerEventsNone && (flags & RENDER_FLAG_HAS_GESTURES_OR_DRAG) != 0
     let hasActions = (flags & RENDER_FLAG_HAS_ACTIONS) != 0
     let hasTapAction =
-      hasActions && node.hasAction(forTriggers: ["onTap", "onPress", "onClick"], vp: vp)
-    let linkNav = hasTapOrNav ? node.linkNavigationVal(vp: vp) : nil
+      !pointerEventsNone && hasActions && node.hasAction(forTriggers: ["onTap", "onPress", "onClick"], vp: vp)
+    let linkNav = !pointerEventsNone && hasTapOrNav ? node.linkNavigationVal(vp: vp) : nil
     let prefetchStrategy =
       hasTapOrNav ? node.effectivePrefetchStrategyVal(vp: vp) : .none
     // The link target only: an image's or a video's `url` is its source (`urlIsLink`), and a tap
@@ -1349,9 +1352,9 @@ extension NodeRenderer {
     let dragXKey = hasGesturesOrDrag ? node.gestureDragXKeyStr(vp: vp) : nil
     let dragYKey = hasGesturesOrDrag ? node.gestureDragYKeyStr(vp: vp) : nil
     let hasDragStartAction =
-      hasActions && node.hasAction(forTriggers: ["onDragStart"], vp: vp)
+      !pointerEventsNone && hasActions && node.hasAction(forTriggers: ["onDragStart"], vp: vp)
     let hasDragEndAction =
-      hasActions
+      !pointerEventsNone && hasActions
       && node.hasAction(
         forTriggers: [
           "onDragEnd", "onSwipe", "onSwipeLeft", "onSwipeRight", "onSwipeUp", "onSwipeDown",
@@ -1373,12 +1376,12 @@ extension NodeRenderer {
       return DragAxisGate.unspecified
     }()
     let hasDropAction =
-      hasActions
+      !pointerEventsNone && hasActions
       && node.hasAction(
         forTriggers: ["onDrop", "onDragEnter", "onDragOver", "onDragLeave"], vp: vp)
     // `onPinchEnd` / `onRotateEnd` (§31.4) and the gesture physics they settle.
     let hasTransformEndAction =
-      hasActions && node.hasAction(forTriggers: ["onPinchEnd", "onRotateEnd"], vp: vp)
+      !pointerEventsNone && hasActions && node.hasAction(forTriggers: ["onPinchEnd", "onRotateEnd"], vp: vp)
     let gesturePhysics = hasGesturesOrDrag ? node.gesturePhysicsSpec(vp: vp) : nil
     // `draggable` opts a node into drag-and-drop; with drag state keys and no `onDragStart` the
     // drag drives the keys instead. A plain `onDragStart` / `onDragEnd` / swipe handler without
@@ -1588,7 +1591,7 @@ extension NodeRenderer {
           ImpressionTrackingModifier(node: node, vp: vp, nodeId: nodeId, isEnabled: hasLogging)
         )
         // The core flags a node with a `cursor` as tap-or-nav, so only those pay for the read.
-        .concat(NodeCursorModifier(cursor: hasTapOrNav ? node.layoutStyleCursor(vp: vp) : 0))
+        .concat(NodeCursorModifier(cursor: hasTapOrNav && !pointerEventsNone ? node.layoutStyleCursor(vp: vp) : 0))
       )
 
     let hasA11yProps = (flags & RENDER_FLAG_HAS_A11Y_PROPS) != 0
@@ -1599,8 +1602,25 @@ extension NodeRenderer {
       !accessibility.isNoOp || sharedElementTag != nil || nodeLayoutDirection != nil
       || locale != nil
 
+    // SwiftUI `.allowsHitTesting(false)` disables the entire subtree (a child cannot
+    // re-enable hit-testing with `.allowsHitTesting(true)`), so on containers with children
+    // we disable only the container's own background, material, and gesture modifiers above,
+    // letting inherited `pointer-events: none` disable descendants unless they override `auto`.
+    let isLeafOrControl: Bool = {
+      if !hasChildren { return true }
+      switch nodeTypeVal {
+      case .button, .input, .slider, .checkbox, .radioButton, .switch, .picker, .datePicker,
+        .segmentedControl, .image, .svg, .video, .text, .icon, .progress, .canvas, .nativeView,
+        .html, .cameraView, .audio:
+        return true
+      default:
+        return false
+      }
+    }()
+
     return
       interactiveView
+      .allowsHitTesting(!(pointerEventsNone && isLeafOrControl))
       .gated(
         usesSemantics,
         accessibility

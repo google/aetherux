@@ -51,7 +51,8 @@
 pub use layout_rust_proto::Platform;
 use layout_rust_proto::{
     BorderCollapse, BorderSideMut, BorderStyle, BoxShadowInfo, BoxSizing, ColorValue,
-    ColorValueMut, CssAlign, CssCursor, CssDisplay, CssJustifyContent, CssTextAlign,
+    ColorValueMut, CssAlign, CssCursor, CssDisplay, CssJustifyContent, CssPointerEvents,
+    CssTextAlign,
     CssTextOverflow, CssWhiteSpace, CssWordBreak, DimensionValue, DimensionValueMut, FontStyle,
     GradientInfo, GradientInfoMut, GradientKind, GradientStop, LayoutDirection, LayoutStyleMut,
     ListStyleType, OverflowMode, PositionType, StackDirection, SurfaceMaterial,
@@ -77,7 +78,7 @@ pub use style_field::*;
 
 /// Sub-tier classification for web-only CSS properties:
 /// - `Additive`: Desktop/browser interaction ergonomics with zero impact on box geometry, layout
-///   flow, sizing, or color (`cursor`, `user-select`, `pointer-events`, `scroll-behavior`, font
+///   flow, sizing, or color (`cursor`, `user-select`, `scroll-behavior`, font
 ///   smoothing, etc.). Safe to emit on Web SSR in both `Parity` and `Permissive` modes.
 /// - `Divergent`: Web layout or visual constructs that alter geometry or visual hierarchy in ways
 ///   mobile renderers cannot reproduce (`float`, `clear`, `clipPath`, etc.). Stripped on Web SSR in
@@ -406,6 +407,7 @@ css_keyword_enum!(
         "table-caption",
     ]
 );
+css_keyword_enum!(CssPointerEvents, ["auto", "none"]);
 css_keyword_enum!(
     CssCursor,
     [
@@ -710,7 +712,6 @@ pub fn classify_web_only_style_key(name: &str) -> Option<WebOnlyKind> {
         // Tier 2A: Purely additive desktop/browser ergonomics (zero layout divergence)
         "cursor"
         | "userSelect"
-        | "pointerEvents"
         | "willChange"
         | "scrollbarWidth"
         | "scrollbarColor"

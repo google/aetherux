@@ -89,6 +89,7 @@ export const STYLE_FIELD_KEYS: ReadonlySet<string> = new Set([
   'zIndex',
   'borderWidth',
   'cursor',
+  'pointerEvents',
   'fontSize',
   'fontWeight',
   'lineHeight',

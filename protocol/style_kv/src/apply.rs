@@ -771,6 +771,9 @@ fn apply_flex_kv(ls: &mut LayoutStyleMut<'_>, name: &str, val_str: &str) -> Opti
             }
         }
         "cursor" => set_css_keyword(val_str, CURSOR, |v: CssCursor| ls.set_cursor(v)),
+        "pointerEvents" | "pointer-events" | "pointer_events" => {
+            set_css_keyword(val_str, POINTER_EVENTS, |v: CssPointerEvents| ls.set_pointer_events(v))
+        }
         "textAlign" | "align" => match CssTextAlign::from_css(val_str) {
             Some(v) => {
                 ls.text_style_mut().set_text_align(v);

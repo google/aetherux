@@ -696,7 +696,7 @@ fn style_flags(
     if ls.transition_duration_ms() > 0 {
         flags |= RENDER_FLAG_HAS_TRANSITION_OR_ANIMATION;
     }
-    if !ls.cursor().is_unset() {
+    if !ls.cursor().is_unset() || i32::from(ls.pointer_events()) == 2 {
         flags |= RENDER_FLAG_HAS_TAP_OR_NAV;
     }
     let has_gap = ls.has_gap() || ls.has_row_gap() || ls.has_column_gap();

@@ -56,6 +56,7 @@ pub(super) const JUSTIFY_CONTENT: &str =
 pub(super) const ALIGN: &str =
     "an alignment keyword (`start`, `center`, `end`, `stretch`, `baseline`, ...)";
 pub(super) const CURSOR: &str = "a `cursor` keyword (`pointer`, `default`, `text`, ...)";
+pub(super) const POINTER_EVENTS: &str = "`auto` or `none`";
 pub(super) const DISPLAY: &str = "a `display` keyword (`flex`, `block`, `none`, ...)";
 pub(super) const TEXT_OVERFLOW: &str = "`clip` or `ellipsis`";
 pub(super) const TEXT_DECORATION_STYLE: &str = "`solid`, `dotted`, `dashed`, `double`, or `wavy`";

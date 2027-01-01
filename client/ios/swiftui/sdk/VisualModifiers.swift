@@ -61,6 +61,7 @@ struct NodeBackgroundModifier: ViewModifier {
   let background: NodeBackground
   var shape: AnyShape? = nil
   var isEnabled: Bool = true
+  var allowsHitTesting: Bool = true
 
   func body(content: Content) -> some View {
     content.background {
@@ -68,6 +69,7 @@ struct NodeBackgroundModifier: ViewModifier {
         // Corners, gradient angles and image positions are physical: not mirrored again in RTL.
         NodeBackgroundView(background: background, shape: shape)
           .environment(\.layoutDirection, .leftToRight)
+          .allowsHitTesting(allowsHitTesting)
       }
     }
   }
@@ -82,6 +84,7 @@ struct SurfaceMaterialModifier: ViewModifier {
   let shape: AnyShape
   let isInteractive: Bool
   let isPressedOrHovered: Bool
+  var allowsHitTesting: Bool = true
 
   private var isActive: Bool {
     switch material {
@@ -135,6 +138,7 @@ struct SurfaceMaterialModifier: ViewModifier {
               shape.fill(Color.white.opacity(0.14))
             }
           }
+          .allowsHitTesting(allowsHitTesting)
         }
       }
       .overlay {
@@ -477,6 +481,7 @@ struct NodeOutlineView: View {
       outline.shape
         .stroke(outline.color, style: outline.strokeStyle)
         .padding(-outline.expand)
+        .allowsHitTesting(false)
         .environment(\.layoutDirection, .leftToRight)
     }
   }

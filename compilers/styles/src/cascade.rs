@@ -430,6 +430,7 @@ pub fn typed_css_properties(style: LayoutStyleView<'_>) -> Vec<String> {
     push(!style.box_shadows().is_empty(), "box-shadow");
     push(style.has_opacity(), "opacity");
     push(is_set(style.cursor()), "cursor");
+    push(is_set(style.pointer_events()), "pointer-events");
     if style.has_text_style() {
         let t = style.text_style();
         push(!t.font_family().is_empty(), "font-family");

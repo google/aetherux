@@ -879,6 +879,15 @@ enum CssDisplay {
   CSS_DISPLAY_TABLE_CAPTION = 21;
 }
 
+// CSS `pointer-events` keywords (CSS UI 4, HTML subset; SVG-only values stay
+// in `css_passthrough` on Web). Inherited: `AUTO` re-enables hit-testing on a
+// descendant inside a `NONE` ancestor.
+enum CssPointerEvents {
+  CSS_POINTER_EVENTS_UNSPECIFIED = 0;
+  CSS_POINTER_EVENTS_AUTO = 1;
+  CSS_POINTER_EVENTS_NONE = 2;
+}
+
 // CSS `cursor` keywords (CSS UI 3). A `url()` cursor is web-only.
 enum CssCursor {
   CSS_CURSOR_UNSPECIFIED = 0;
@@ -1179,6 +1188,9 @@ message LayoutStyle {
   TouchFeedbackInfo touch_feedback = 65;
   // Touch target expansion (hit-slop) insets beyond the element's layout box.
   EdgeInsets hit_slop = 66;
+  // CSS `pointer-events` (inherited; `none` disables hit-testing on the element
+  // and descendants unless a descendant overrides it with `auto`).
+  CssPointerEvents pointer_events = 67;
 }
 
 enum VerticalAlign {
@@ -3462,6 +3474,7 @@ enum StyleField {
   STYLE_FIELD_TOUCH_FEEDBACK_CLIP_TO_VIEW = 76;
   STYLE_FIELD_USER_SELECTABLE = 77;
   STYLE_FIELD_TEXT_SHADOW = 78;
+  STYLE_FIELD_POINTER_EVENTS = 79;
   // Shorthands spanning facets.
   STYLE_FIELD_BORDER = 80;
 }
@@ -4492,6 +4505,7 @@ message PaintFacet {
   DimensionValue backdrop_blur = 63;
   ColorValue image_tint = 64;
   TouchFeedbackInfo touch_feedback = 65;
+  CssPointerEvents pointer_events = 67;
 }
 
 // One resolved style: a facet id per phase. 0 means "empty facet" (the node

@@ -270,6 +270,10 @@ pub fn project(ls: LayoutStyleView<'_>, ctx: &ProjectCtx) -> Vec<Decl> {
     if !cursor.is_empty() {
         push(o, "cursor", cursor);
     }
+    let pointer_events = ls.pointer_events().css();
+    if !pointer_events.is_empty() {
+        push(o, "pointer-events", pointer_events);
+    }
     if ls.has_background_color() {
         if let Some(c) = format_color_value(&ls.background_color()) {
             push(o, "background-color", c);

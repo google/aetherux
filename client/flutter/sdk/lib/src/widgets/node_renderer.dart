@@ -1304,9 +1304,13 @@ final class _NodeWidgetState extends State<NodeWidget> {
         nodeType == NodeType.picker ||
         nodeType == NodeType.segmentedControl;
 
-    final hasPopoverTarget = node.popoverTargetId(vp).isNotEmpty;
-    var hasInteractiveTap = nodeType == NodeType.button || hasPopoverTarget;
-    if (!handlesOwnPrimaryTap &&
+    final pointerEventsNone =
+        (renderFlags & RenderFlags.hasTapOrNav) != 0 &&
+        styleNode.layoutStylePointerEvents(vp) == 2;
+    final hasPopoverTarget = !pointerEventsNone && node.popoverTargetId(vp).isNotEmpty;
+    var hasInteractiveTap = !pointerEventsNone && (nodeType == NodeType.button || hasPopoverTarget);
+    if (!pointerEventsNone &&
+        !handlesOwnPrimaryTap &&
         ((renderFlags & RenderFlags.hasActions) != 0 ||
             (renderFlags & RenderFlags.hasTapOrNav) != 0 ||
             hasPopoverTarget)) {
@@ -1354,23 +1358,26 @@ final class _NodeWidgetState extends State<NodeWidget> {
       }
     }
 
-    current = wrapWithNodeGestures(
-      tree: tree,
-      node: node,
-      slotKey: slotKey,
-      stateStore: widget.controller.stateStore,
-      dropZones: widget.controller.dropZoneRegistry,
-      onFireActions: (actions, event) {
-        if (mounted) {
-          _fireActions(actions, slotKey, context, event: event);
-        }
-      },
-      child: current,
-    );
+    if (!pointerEventsNone) {
+      current = wrapWithNodeGestures(
+        tree: tree,
+        node: node,
+        slotKey: slotKey,
+        stateStore: widget.controller.stateStore,
+        dropZones: widget.controller.dropZoneRegistry,
+        onFireActions: (actions, event) {
+          if (mounted) {
+            _fireActions(actions, slotKey, context, event: event);
+          }
+        },
+        child: current,
+      );
+    }
 
     final trackPressed =
-        (interactionStates & 8) != 0 ||
-        (touchFb != null && touchFb.enabled != false && hasInteractiveTap);
+        !pointerEventsNone &&
+        ((interactionStates & 8) != 0 ||
+            (touchFb != null && touchFb.enabled != false && hasInteractiveTap));
     if (trackPressed) {
       current = Listener(
         behavior: HitTestBehavior.translucent,
@@ -1394,9 +1401,10 @@ final class _NodeWidgetState extends State<NodeWidget> {
     }
     final hasHoverPrefetch =
         linkOpts.prefetchesOnHover && prefetchDest.isNotEmpty;
-    if ((interactionStates & 4) != 0 ||
-        boxStyle.cursor != null ||
-        hasHoverPrefetch) {
+    if (!pointerEventsNone &&
+        ((interactionStates & 4) != 0 ||
+            boxStyle.cursor != null ||
+            hasHoverPrefetch)) {
       current = MouseRegion(
         cursor: boxStyle.cursor ?? MouseCursor.defer,
         onEnter: ((interactionStates & 4) != 0 || hasHoverPrefetch)
@@ -1548,6 +1556,9 @@ final class _NodeWidgetState extends State<NodeWidget> {
 
     if (node.hasInert(vp) && node.inert(vp)) {
       current = IgnorePointer(child: ExcludeSemantics(child: current));
+    } else if (pointerEventsNone &&
+        (handlesOwnPrimaryTap || tree.childCount(node) == 0)) {
+      current = IgnorePointer(child: current);
     }
 
     if (hasAnim) {
@@ -3076,7 +3087,7 @@ final class _NodeWidgetState extends State<NodeWidget> {
       content = _ButtonScope(contentColor: contentColor, child: content);
     }
 
-    if (disabled) {
+    if (disabled || styleNode.layoutStylePointerEvents(vp) == 2) {
       return IgnorePointer(child: content);
     }
 

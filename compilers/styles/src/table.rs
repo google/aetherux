@@ -49,8 +49,8 @@ const BORDER_SIDE_COLOR: u32 = 3;
 /// `LayoutStyle` fields that live in `TextFacet` (besides `text_style`'s non-paint part).
 const TEXT_FIELDS: [u32; 1] = [48];
 /// `LayoutStyle` fields that live in `PaintFacet` (besides `text_style`'s paint part).
-const PAINT_FIELDS: [u32; 17] =
-    [19, 21, 22, 23, 24, 25, 27, 33, 34, 36, 38, 39, 40, 62, 63, 64, 65];
+const PAINT_FIELDS: [u32; 18] =
+    [19, 21, 22, 23, 24, 25, 27, 33, 34, 36, 38, 39, 40, 62, 63, 64, 65, 67];
 /// `LayoutStyle` fields that live in `LayoutFacet`.
 const LAYOUT_FIELDS: [u32; 39] = [
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 28, 29, 30, 31, 32, 35, 37,
@@ -761,6 +761,7 @@ mod tests {
             "display" => "none",
             "overflow" => "hidden",
             "cursor" => "pointer",
+            "pointerEvents" => "none",
             "fontWeight" => "700",
             "fontFamily" => "serif",
             "fontStyle" => "italic",

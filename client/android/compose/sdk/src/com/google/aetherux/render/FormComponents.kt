@@ -2755,44 +2755,59 @@ internal fun RenderButtonNode(
     } else {
       androidx.compose.material3.LocalMinimumInteractiveComponentSize.current
     }
+  val pointerEventsNone =
+    (renderFlags and RENDER_FLAG_HAS_TAP_OR_NAV) != 0L && node.layoutStylePointerEvents(vp) == 2
+  val buttonContent: @Composable () -> Unit = {
+    CompositionLocalProvider(
+      androidx.compose.material3.LocalContentColor provides effectiveContentColor,
+      androidx.compose.material3.LocalTextStyle provides
+        buttonContentTextStyle(
+          androidx.compose.material3.LocalTextStyle.current,
+          androidx.compose.material3.MaterialTheme.typography.labelLarge,
+        ),
+    ) {
+      val contentModifier = rowMinSizeModifier.padding(contentPadding)
+      if (laysOutFlex) {
+        Layout(
+          content = content,
+          modifier = contentModifier,
+          measurePolicy = rememberButtonFlexPolicy(node, vp, viewportState, isRow),
+        )
+      } else {
+        Row(
+          modifier = contentModifier,
+          horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          content()
+        }
+      }
+    }
+  }
   CompositionLocalProvider(
     androidx.compose.material3.LocalMinimumInteractiveComponentSize provides minInteractiveSize
   ) {
-    androidx.compose.material3.Surface(
-      onClick = onClick,
-      modifier = sizedModifier.semantics { role = Role.Button },
-      enabled = !isDisabled,
-      shape = shape,
-      color = effectiveContainerColor,
-      contentColor = effectiveContentColor,
-      border = effectiveBorder,
-      interactionSource = interactionSource,
-    ) {
-      CompositionLocalProvider(
-        androidx.compose.material3.LocalContentColor provides effectiveContentColor,
-        androidx.compose.material3.LocalTextStyle provides
-          buttonContentTextStyle(
-            androidx.compose.material3.LocalTextStyle.current,
-            androidx.compose.material3.MaterialTheme.typography.labelLarge,
-          ),
-      ) {
-        val contentModifier = rowMinSizeModifier.padding(contentPadding)
-        if (laysOutFlex) {
-          Layout(
-            content = content,
-            modifier = contentModifier,
-            measurePolicy = rememberButtonFlexPolicy(node, vp, viewportState, isRow),
-          )
-        } else {
-          Row(
-            modifier = contentModifier,
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            content()
-          }
-        }
-      }
+    if (pointerEventsNone) {
+      androidx.compose.material3.Surface(
+        modifier = sizedModifier.semantics { role = Role.Button },
+        shape = shape,
+        color = effectiveContainerColor,
+        contentColor = effectiveContentColor,
+        border = effectiveBorder,
+        content = buttonContent,
+      )
+    } else {
+      androidx.compose.material3.Surface(
+        onClick = onClick,
+        modifier = sizedModifier.semantics { role = Role.Button },
+        enabled = !isDisabled,
+        shape = shape,
+        color = effectiveContainerColor,
+        contentColor = effectiveContentColor,
+        border = effectiveBorder,
+        interactionSource = interactionSource,
+        content = buttonContent,
+      )
     }
   }
 }

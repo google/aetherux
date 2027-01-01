@@ -118,6 +118,7 @@ const BACKDROP_BLUR: u32 = 63;
 const IMAGE_TINT: u32 = 64;
 const TOUCH_FEEDBACK: u32 = 65;
 const HIT_SLOP: u32 = 66;
+const POINTER_EVENTS: u32 = 67;
 // `TouchFeedbackInfo` subfields.
 const TF_ENABLED: u32 = 1;
 const TF_COLOR: u32 = 2;
@@ -355,6 +356,7 @@ pub static STYLE_FIELD_SPECS: &[StyleFieldSpec] = &[
         P,
         false
     ),
+    spec!(PointerEvents, "pointerEvents", "pointer-events", [whole(POINTER_EVENTS)], P, false),
     spec!(Border, "border", "border", [whole(BORDER)], L | P, false),
 ];
 
@@ -425,6 +427,7 @@ pub fn style_field_for_key(key: &str) -> Option<StyleField> {
         "hit_slop_bottom" => "hitSlopBottom",
         "hit_slop_left" | "hitSlopStart" | "hit_slop_start" => "hitSlopLeft",
         "hit_slop_right" | "hitSlopEnd" | "hit_slop_end" => "hitSlopRight",
+        "pointer_events" => "pointerEvents",
         "user_selectable" | "enableTextSelection" | "enable_text_selection" => "userSelectable",
         "text_fade_width" | "fadeWidth" | "fade_width" | "scrimWidth" | "scrim_width" => {
             "textFadeWidth"
@@ -739,6 +742,7 @@ pub fn try_apply_style_override_in_place(
         | StyleField::ZIndex
         | StyleField::BorderRadius
         | StyleField::Cursor
+        | StyleField::PointerEvents
         | StyleField::FontSize
         | StyleField::FontWeight
         | StyleField::LineHeight
@@ -953,6 +957,7 @@ mod tests {
             "overflow" => "hidden",
             "zIndex" | "maxLines" => "3",
             "cursor" => "pointer",
+            "pointerEvents" => "none",
             "fontWeight" => "700",
             "lineHeight" => "20px",
             "textAlign" => "center",
@@ -1033,7 +1038,8 @@ mod tests {
         assert_eq!(style_field_for_key("insetInlineStart"), Some(StyleField::Left));
         assert_eq!(style_field_for_key("minWidthValue"), Some(StyleField::MinWidth));
         assert_eq!(style_field_for_key("paddingAll"), Some(StyleField::Padding));
-        assert_eq!(style_field_for_key("pointerEvents"), None);
+        assert_eq!(style_field_for_key("pointerEvents"), Some(StyleField::PointerEvents));
+        assert_eq!(style_field_for_key("willChange"), None);
         assert_eq!(style_field_for_key("--accent"), None);
     }
 
