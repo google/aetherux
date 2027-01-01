@@ -686,9 +686,11 @@ final class WindowedRepeaterTests: XCTestCase {
     let initialCreate = try XCTUnwrap(initialBounds["create_tile"], "missing initial create_tile")
     XCTAssertEqual(initialCreate.width, 80, accuracy: 2)
     XCTAssertEqual(initialCreate.height, 60, accuracy: 2)
+    XCTAssertNil(initialBounds["list:0:cell"])
 
-    // Populate `items` dynamically (as Studio's `demoScenes` does after boot).
-    LayoutBoundsRegistry.clear()
+    // Populate `items` dynamically (as Studio's `demoScenes` does after boot). Do not clear
+    // `LayoutBoundsRegistry` here: `create_tile` keeps its SwiftUI identity and only re-records
+    // its bounds if its geometry actually changes (for example, if a regression stretches it).
     stateStore.setState(key: "items", value: itemsJSON(3))
     StateChangeDrain.drainAfterUserInteraction(on: stateStore)
     let deadline = Date().addingTimeInterval(3.0)
@@ -697,6 +699,7 @@ final class WindowedRepeaterTests: XCTestCase {
       let snap = LayoutBoundsRegistry.snapshot()
       if snap["list:2:cell"] != nil { break }
     }
+    settle(0.05)
 
     let bounds = LayoutBoundsRegistry.snapshot()
     let createRect = try XCTUnwrap(bounds["create_tile"], "missing create_tile after update")
