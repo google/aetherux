@@ -117,7 +117,6 @@ export function buildSpatialPanelSpec(panelId, attrs) {
     billboard: normalizeBillboard(attrs.billboard),
     movable: parseBoolAttr(attrs.movable, false),
     dpi: Math.round(clampFinite(attrs.dpi, 1000, 100, 4096)),
-    preferQuadLayer: parseBoolAttr(attrs.preferQuadLayer, true),
   };
 }
 
@@ -130,7 +129,7 @@ export function diffSpatialPanelSpec(prev, next) {
     patch.anchor = next.anchor;
     changed = true;
   }
-  for (const key of ['widthMeters', 'maxHeightMeters', 'billboard', 'movable', 'dpi', 'preferQuadLayer']) {
+  for (const key of ['widthMeters', 'maxHeightMeters', 'billboard', 'movable', 'dpi']) {
     if (prev[key] !== next[key]) {
       patch[key] = next[key];
       changed = true;
@@ -336,8 +335,6 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       'billboard',
       'movable',
       'dpi',
-      'preferquadlayer',
-      'prefer-quad-layer',
       'fallbackmode',
       'fallback-mode',
       'open',
@@ -501,7 +498,6 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       billboard: (this.getAttribute('billboard') || 'y').trim().toLowerCase(),
       movable: this.getAttribute('movable'),
       dpi: this.getAttribute('dpi'),
-      preferQuadLayer: this._readAttr('preferquadlayer', 'prefer-quad-layer', 'true'),
       fallbackMode: String(this._readAttr('fallbackmode', 'fallback-mode', 'bottom-sheet'))
         .trim()
         .toLowerCase(),

@@ -133,12 +133,10 @@ assert.equal(headSpec.maxHeightMeters, 0.05);
 assert.equal(headSpec.billboard, 'capsule');
 assert.equal(headSpec.movable, true);
 assert.equal(headSpec.dpi, 4096);
-assert.equal(headSpec.preferQuadLayer, true);
 
-const sphericalSpec = buildSpatialPanelSpec('orb', {{billboard: 'spherical', dpi: '850.6', preferQuadLayer: 'false'}});
+const sphericalSpec = buildSpatialPanelSpec('orb', {{billboard: 'spherical', dpi: '850.6'}});
 assert.equal(sphericalSpec.billboard, 'full');
 assert.equal(sphericalSpec.dpi, 851);
-assert.equal(sphericalSpec.preferQuadLayer, false);
 
 const nodeSpec = buildSpatialPanelSpec('card', {{
   anchor: 'node',
@@ -361,7 +359,6 @@ fakeThreeLive.setAttribute('ar-status', 'session-started');
 fakeThreeLive.dispatchEvent({{type: 'ar-status', detail: {{status: 'session-started'}}}});
 assert.equal(panel.getAttribute('data-ae-sp-mode'), 'spatial');
 assert.equal(mountedSpec.id, 'hud-1');
-assert.equal(mountedSpec.preferQuadLayer, true);
 assert.equal(panel.style.width, '480px');
 assert.equal(panel.style['--ae-sp-max-height'], '600px');
 assert.equal(childrenHost.style.maxHeight, undefined);
