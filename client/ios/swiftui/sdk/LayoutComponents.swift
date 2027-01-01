@@ -821,8 +821,37 @@ private func renderAetherStackNodeCore(
     (alignSelf == nil || alignSelf!.isEmpty || alignSelf == "auto")
     ? parentAlignItems : alignSelf!
 
+  let stackLayoutDir = context.renderEnv?.layoutDirection ?? .leftToRight
+  let isPositionedOutOfFlow =
+    (outerFlags & RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT) != 0 && outerNode.isPositionAbsolute(vp: vp)
+  let insetFractions =
+    (isPositionedOutOfFlow && (outerFlags & STYLE_MASK_INSET) != 0)
+    ? outerNode.insetFractions(vp: vp, layoutDirection: stackLayoutDir) : InsetFractions()
+  let isStretchedHorizontallyByInsets: Bool = {
+    guard isPositionedOutOfFlow, (outerFlags & STYLE_MASK_INSET) != 0 else { return false }
+    let hasLeading =
+      outerNode.effectiveInsetLeadingCgFloat(
+        vp: vp, viewportState: context.viewportState, layoutDirection: stackLayoutDir) != nil
+      || insetFractions.leading != nil
+    let hasTrailing =
+      outerNode.effectiveInsetTrailingCgFloat(
+        vp: vp, viewportState: context.viewportState, layoutDirection: stackLayoutDir) != nil
+      || insetFractions.trailing != nil
+    return hasLeading && hasTrailing
+  }()
+  let isStretchedVerticallyByInsets: Bool = {
+    guard isPositionedOutOfFlow, (outerFlags & STYLE_MASK_INSET) != 0 else { return false }
+    let hasTop =
+      outerNode.insetTopCgFloat(vp: vp, viewportState: context.viewportState) != nil
+      || insetFractions.top != nil
+    let hasBottom =
+      outerNode.insetBottomCgFloat(vp: vp, viewportState: context.viewportState) != nil
+      || insetFractions.bottom != nil
+    return hasTop && hasBottom
+  }()
+
   let hasDefiniteWidth: Bool = {
-    if hasExplicitWidth { return true }
+    if hasExplicitWidth || isStretchedHorizontallyByInsets { return true }
     if isStackLayout(context.parentType) {
       if context.parentDirection == STACK_DIRECTION_HORIZONTAL {
         return !isHorizontal || flexGrow > 0.0
@@ -837,7 +866,7 @@ private func renderAetherStackNodeCore(
   }()
 
   let hasDefiniteHeight: Bool = {
-    if hasExplicitHeight { return true }
+    if hasExplicitHeight || isStretchedVerticallyByInsets { return true }
     if isStackLayout(context.parentType) {
       if context.parentDirection == STACK_DIRECTION_HORIZONTAL {
         return effectiveCrossAlign == "stretch"
@@ -852,8 +881,6 @@ private func renderAetherStackNodeCore(
     }
     return false
   }()
-
-  let stackLayoutDir = context.renderEnv?.layoutDirection ?? .leftToRight
   let memoViewportSize: CGSize? = PerfFlags.flexItemMemo ? aetherViewportBounds().size : nil
   let siblingsFromEnd = childrenCountFromEnd(node, vp: vp)
   let siblingCount = siblings.count
@@ -953,18 +980,6 @@ private func renderAetherStackNodeCore(
     )
     : EdgeInsets()
 
-  let isPositionedOutOfFlow =
-    (outerFlags & RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT) != 0 && outerNode.isPositionAbsolute(vp: vp)
-  let isStretchedVerticallyByInsets: Bool = {
-    guard isPositionedOutOfFlow, (outerFlags & STYLE_MASK_INSET) != 0 else { return false }
-    let hasTop =
-      outerNode.insetTopCgFloat(vp: vp, viewportState: context.viewportState) != nil
-      || outerNode.hasLayoutStyleInsetTopPercentage(vp: vp)
-    let hasBottom =
-      outerNode.insetBottomCgFloat(vp: vp, viewportState: context.viewportState) != nil
-      || outerNode.hasLayoutStyleInsetBottomPercentage(vp: vp)
-    return hasTop && hasBottom
-  }()
   let shouldShrinkWrapVerticalScroll =
     isPositionedOutOfFlow
     ? (!hasExplicitHeight && !isStretchedVerticallyByInsets)

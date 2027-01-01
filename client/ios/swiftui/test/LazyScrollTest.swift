@@ -1400,4 +1400,101 @@ final class LazyScrollTests: XCTestCase {
     let growRect = try XCTUnwrap(growBounds["grow_scroll"], "missing grow_scroll")
     XCTAssertEqual(growRect.height, 300, accuracy: 4, "flex-grow: 1 scroll stack should keep expanding")
   }
+
+  /// A `position: fixed` or `position: absolute` `<Box>` with `inset: 0; display: flex;
+  /// align-items: center; justify-content: center` and no explicit `height` (such as Studio's
+  /// `#studio_loading_curtain` inside a `min-height: 100vh` root) has a definite size along both
+  /// inset-stretched axes and must center its child instead of pinning it to the top edge.
+  func testInsetStretchedFixedFlexBoxCentersChild() throws {
+    let prevCapture = PerfFlags.captureLayoutBounds
+    LayoutBoundsRegistry.clear()
+    PerfFlags.captureLayoutBounds = true
+    defer {
+      PerfFlags.captureLayoutBounds = prevCapture
+      LayoutBoundsRegistry.clear()
+    }
+
+    var pill = box("loading_pill", height: 40, width: 120)
+    pill.layoutStyle.display = .flex
+
+    var curtain = Aetherux_Protocol_UINode()
+    curtain.id = "loading_curtain"
+    curtain.type = .box
+    curtain.layoutStyle.position = .fixed
+    var inset = Aetherux_Protocol_EdgeInsets()
+    inset.top = dp(0)
+    inset.bottom = dp(0)
+    inset.left = dp(0)
+    inset.right = dp(0)
+    curtain.layoutStyle.inset = inset
+    curtain.layoutStyle.display = .flex
+    curtain.layoutStyle.alignItems = .center
+    curtain.layoutStyle.justifyContent = .center
+    curtain.children = [pill]
+
+    var root = Aetherux_Protocol_UINode()
+    root.id = "root"
+    root.type = .box
+    root.layoutStyle.width = pct(100)
+    root.layoutStyle.minHeight = dp(640)
+    root.children = [curtain]
+
+    let stateStore = StateStore()
+    let viewport = try apply(root, stateStore: stateStore)
+    let hostView = AnyView(
+      AetherHost(viewportState: viewport, stateStore: stateStore, trust: .hostOwned)
+        .frame(width: 360, height: 640)
+        .coordinateSpace(name: "aether_viewport_root")
+    )
+    #if canImport(UIKit)
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 360, height: 640))
+      let controller = UIHostingController(rootView: hostView)
+      controller.view.frame = window.bounds
+      window.rootViewController = controller
+      window.makeKeyAndVisible()
+      defer {
+        window.isHidden = true
+        window.rootViewController = nil
+        withExtendedLifetime(viewport) {}
+      }
+      controller.view.setNeedsLayout()
+      controller.view.layoutIfNeeded()
+      RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+      controller.view.layoutIfNeeded()
+    #elseif canImport(AppKit)
+      let rect = NSRect(x: 0, y: 0, width: 360, height: 640)
+      let window = NSWindow(
+        contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+      let hostingView = NSHostingView(rootView: hostView)
+      hostingView.frame = rect
+      window.contentView = hostingView
+      window.makeKeyAndOrderFront(nil)
+      defer {
+        window.orderOut(nil)
+        window.contentView = nil
+        withExtendedLifetime(viewport) {}
+      }
+      hostingView.needsLayout = true
+      hostingView.layoutSubtreeIfNeeded()
+      RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+      hostingView.layoutSubtreeIfNeeded()
+    #endif
+
+    let bounds = LayoutBoundsRegistry.snapshot()
+    let curtainRect = try XCTUnwrap(bounds["loading_curtain"], "missing loading_curtain")
+    let pillRect = try XCTUnwrap(bounds["loading_pill"], "missing loading_pill")
+    XCTAssertGreaterThan(curtainRect.height, 200, "curtain should stretch vertically via inset: 0")
+    XCTAssertEqual(
+      pillRect.y + pillRect.height / 2,
+      curtainRect.y + curtainRect.height / 2,
+      accuracy: 4,
+      "pill should be vertically centered inside inset-stretched fixed flex box"
+    )
+    XCTAssertEqual(
+      pillRect.x + pillRect.width / 2,
+      curtainRect.x + curtainRect.width / 2,
+      accuracy: 4,
+      "pill should be horizontally centered inside inset-stretched fixed flex box"
+    )
+  }
 }
