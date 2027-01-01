@@ -91,6 +91,15 @@ class SpatialPanelViewTest {
     assertThat(worldAnchor.y).isWithin(1e-5f).of(2f)
     assertThat(worldAnchor.z).isWithin(1e-5f).of(-3f)
     assertThat(worldAnchor.ryDeg).isWithin(1e-5f).of(45f)
+
+    // Parity with Web/iOS: "spherical" maps to FULL and fractional dpi rounds to nearest Int.
+    val roundedSpec =
+      parseSpatialPanelSpec(
+        "orb",
+        NativeViewProps(mapOf("billboard" to "spherical", "dpi" to "850.6")),
+      )
+    assertThat(roundedSpec.billboard).isEqualTo(SpatialPanelBillboard.FULL)
+    assertThat(roundedSpec.dpi).isEqualTo(851)
   }
 
   @Test
@@ -103,6 +112,19 @@ class SpatialPanelViewTest {
     val v0 = SpatialPanelHostRegistry.version
     SpatialPanelHostRegistry.register(storeA, "scene", host1)
     assertThat(SpatialPanelHostRegistry.version).isGreaterThan(v0)
+
+    // Off-main-thread notifySessionStateChanged must not crash Snapshot state writes.
+    var bgError: Throwable? = null
+    val bg = Thread {
+      try {
+        SpatialPanelHostRegistry.notifySessionStateChanged()
+      } catch (t: Throwable) {
+        bgError = t
+      }
+    }
+    bg.start()
+    bg.join()
+    assertThat(bgError).isNull()
 
     // Explicit match and single-host implicit resolution on storeA.
     assertThat(SpatialPanelHostRegistry.resolve(storeA, "scene")).isSameInstanceAs(host1)

@@ -51,6 +51,7 @@ export default function SpatialRoom() {
   const [explode, setExplode] = useState(0);
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelMode, setPanelMode] = useState('2d-fallback');
+  const [xrSimulator, setXrSimulator] = useState('none');
 
   return (
     <Box style={{position: 'relative', width: '100%', height: '100vh', backgroundColor: '#020617'}}>
@@ -61,7 +62,7 @@ export default function SpatialRoom() {
         explode={explode}
         cameraControls={true}
         xrMode="ar"
-        xrSimulator="living-room"
+        xrSimulator={xrSimulator}
         style={{width: '100%', height: '100%'}}
       />
 
@@ -99,6 +100,12 @@ export default function SpatialRoom() {
           <HStack style={{gap: 8}}>
             <Button onClick={() => setExplode(explode > 0 ? 0 : 0.6)}>
               {explode > 0 ? 'Assemble' : 'Explode'}
+            </Button>
+            <Button
+              onClick={() =>
+                setXrSimulator(xrSimulator === 'living-room' ? 'none' : 'living-room')
+              }>
+              {xrSimulator === 'living-room' ? 'Exit XR Sim' : 'XR Sim'}
             </Button>
             <Button onClick={() => setPanelOpen(false)}>Hide</Button>
           </HStack>

@@ -21,7 +21,35 @@ library aether_spatial_panel;
 
 import 'widgets.dart';
 
+class SpatialPanelMountEvent {
+  final String mode;
+  final String panelId;
+
+  const SpatialPanelMountEvent({this.mode = '', this.panelId = ''});
+}
+
+class SpatialPanelUnmountEvent {
+  final String panelId;
+
+  const SpatialPanelUnmountEvent({this.panelId = ''});
+}
+
+class SpatialPanelDismissEvent {
+  final String panelId;
+
+  const SpatialPanelDismissEvent({this.panelId = ''});
+}
+
+class SpatialPanelMoveEvent {
+  final double x;
+  final double y;
+  final double z;
+
+  const SpatialPanelMoveEvent({this.x = 0, this.y = 0, this.z = 0});
+}
+
 class SpatialPanel extends Widget {
+  final String? id;
   final String target;
   final String anchor;
   final double distance;
@@ -38,11 +66,17 @@ class SpatialPanel extends Widget {
   final String fallbackMode;
   final bool open;
   final String title;
+  final void Function(SpatialPanelMountEvent)? onMount;
+  final void Function(SpatialPanelUnmountEvent)? onUnmount;
+  final void Function(SpatialPanelDismissEvent)? onDismiss;
+  final void Function(SpatialPanelMoveEvent)? onMove;
+  final Widget? fallback;
   final Widget? child;
   final List<Widget>? children;
 
   const SpatialPanel({
     super.key,
+    this.id,
     this.target = '',
     this.anchor = 'head',
     this.distance = 1.2,
@@ -59,6 +93,11 @@ class SpatialPanel extends Widget {
     this.fallbackMode = 'bottom-sheet',
     this.open = true,
     this.title = '',
+    this.onMount,
+    this.onUnmount,
+    this.onDismiss,
+    this.onMove,
+    this.fallback,
     this.child,
     this.children,
   });

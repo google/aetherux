@@ -17,6 +17,10 @@ import Combine
 import Foundation
 import SwiftUI
 
+#if canImport(aether_client_core_shared)
+  import aether_client_core_shared
+#endif
+
 private let minSpatialPanelMeters: Double = 0.05
 private let maxSpatialPanelMeters: Double = 4.0
 private let defaultSpatialPanelWidthMeters: Double = 0.48
@@ -167,7 +171,11 @@ public struct SpatialPanelMount: Identifiable {
 @MainActor
 public final class SpatialPanelAttachmentStore: ObservableObject, SpatialPanelHost {
   @Published public var isSpatialSessionActive: Bool {
-    didSet { SpatialPanelHostRegistry.shared.notifySessionStateChanged() }
+    didSet {
+      if oldValue != isSpatialSessionActive {
+        SpatialPanelHostRegistry.shared.notifySessionStateChanged()
+      }
+    }
   }
   @Published public private(set) var panels: [SpatialPanelMount] = []
 
@@ -191,7 +199,8 @@ public final class SpatialPanelAttachmentStore: ObservableObject, SpatialPanelHo
   }
 
   public func unmountPanel(id: String) {
-    let key = id.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+    let key = trimmed.isEmpty ? "spatial-panel" : trimmed
     panels.removeAll { $0.id == key }
   }
 }
@@ -200,7 +209,7 @@ public final class SpatialPanelAttachmentStore: ObservableObject, SpatialPanelHo
 /// `SpatialPanelHost` on the same screen.
 @MainActor
 public final class SpatialPanelHostRegistry: ObservableObject {
-  public static let shared = SpatialPanelHostRegistry()
+  public nonisolated static let shared = SpatialPanelHostRegistry()
 
   private final class WeakHost {
     weak var value: (any SpatialPanelHost)?
@@ -216,24 +225,28 @@ public final class SpatialPanelHostRegistry: ObservableObject {
   @Published public private(set) var version: Int = 0
   private var buckets: [ObjectIdentifier: StoreBucket] = [:]
 
-  public init() {}
+  public nonisolated init() {}
 
   public func register(store: StateStore, targetId: String, host: any SpatialPanelHost) {
     prune()
     let storeKey = ObjectIdentifier(store)
-    let bucket = buckets[storeKey] ?? {
-      let b = StoreBucket(store)
-      buckets[storeKey] = b
-      return b
-    }()
+    let bucket: StoreBucket
+    if let existing = buckets[storeKey], existing.store === store {
+      bucket = existing
+    } else {
+      let created = StoreBucket(store)
+      buckets[storeKey] = created
+      bucket = created
+    }
     let key = targetId.trimmingCharacters(in: .whitespacesAndNewlines)
     bucket.hosts[key] = WeakHost(host)
     version &+= 1
   }
 
   public func unregister(store: StateStore, targetId: String, host: (any SpatialPanelHost)? = nil) {
+    prune()
     let storeKey = ObjectIdentifier(store)
-    guard let bucket = buckets[storeKey] else { return }
+    guard let bucket = buckets[storeKey], bucket.store === store else { return }
     let key = targetId.trimmingCharacters(in: .whitespacesAndNewlines)
     if let existing = bucket.hosts[key]?.value {
       if host == nil || (existing as AnyObject) === (host as AnyObject) {
@@ -252,7 +265,7 @@ public final class SpatialPanelHostRegistry: ObservableObject {
 
   public func resolve(store: StateStore, targetId: String?) -> (any SpatialPanelHost)? {
     prune()
-    guard let bucket = buckets[ObjectIdentifier(store)] else { return nil }
+    guard let bucket = buckets[ObjectIdentifier(store)], bucket.store === store else { return nil }
     let key = targetId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     if !key.isEmpty {
       return bucket.hosts[key]?.value
@@ -307,6 +320,10 @@ private func parseSpatialPanelSpec(panelId: String, props: NativeViewProps) -> S
     anchor = .head(distance: dist, offsetX: offset.0, offsetY: offset.1, offsetZ: offset.2)
   }
 
+  let dpiNum = props.number("dpi")
+  let roundedDpi =
+    (dpiNum != nil && dpiNum!.isFinite) ? Int(dpiNum!.rounded()) : defaultSpatialPanelDpi
+
   return SpatialPanelSpec(
     id: panelId,
     anchor: anchor,
@@ -314,7 +331,7 @@ private func parseSpatialPanelSpec(panelId: String, props: NativeViewProps) -> S
     maxHeightMeters: props.number("maxHeightMeters") ?? defaultSpatialPanelMaxHeightMeters,
     billboard: SpatialPanelBillboard.parse(props.string("billboard")),
     movable: props.bool("movable") ?? false,
-    dpi: props.int("dpi") ?? defaultSpatialPanelDpi
+    dpi: roundedDpi
   )
 }
 
@@ -328,18 +345,36 @@ public func registerSpatialPanel() {
 @MainActor
 private final class SpatialPanelScopeBox: ObservableObject {
   var scope: NativeViewScope?
+  @Published var revision: Int = 0
+
+  nonisolated init() {}
+}
+
+private struct SpatialPanelMountedContentView: View {
+  @ObservedObject var box: SpatialPanelScopeBox
+
+  var body: some View {
+    let _ = box.revision
+    if let latest = box.scope {
+      latest.hasChildren ? latest.children() : latest.fallback()
+    } else {
+      EmptyView()
+    }
+  }
 }
 
 private struct SpatialPanelView: View {
   let scope: NativeViewScope
   @ObservedObject private var registry = SpatialPanelHostRegistry.shared
   @StateObject private var scopeBox = SpatialPanelScopeBox()
+  @State private var autoId = "spatial-panel-\(UUID().uuidString)"
   @State private var mountedMode: String?
   @State private var mountedHostRef: (any SpatialPanelHost)?
+  @State private var lastSpatialSpec: SpatialPanelSpec?
 
   private var panelId: String {
     let trimmed = scope.nodeId.trimmingCharacters(in: .whitespacesAndNewlines)
-    return trimmed.isEmpty ? "spatial-panel" : trimmed
+    return trimmed.isEmpty ? autoId : trimmed
   }
 
   private var isOpen: Bool {
@@ -368,17 +403,27 @@ private struct SpatialPanelView: View {
     let host = registry.resolve(store: scope.stateStore, targetId: targetId)
     let useSpatial = isOpen && (host?.isSpatialSessionActive ?? false)
 
-    Group {
+    // Always render a concrete anchor (`Color.clear`) inside a `ZStack` so SwiftUI lifecycle
+    // modifiers (`.onAppear`, `.onChange`, `.onDisappear`) ALWAYS execute even in spatial/closed/hidden mode.
+    ZStack {
+      Color.clear.frame(width: 0, height: 0)
       if !isOpen || useSpatial || fallbackMode == .hidden {
         EmptyView()
       } else if fallbackMode == .inline {
         panelBodyContent
+      } else if fallbackMode == .projected, let host {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { _ in
+          fallbackOverlay(host: host)
+        }
       } else {
         fallbackOverlay(host: host)
       }
     }
     .onAppear { syncMount(host: host, useSpatial: useSpatial) }
-    .onChange(of: scope.props.raw) { _, _ in syncMount(host: host, useSpatial: useSpatial) }
+    .onChange(of: scope.props.raw) { _, _ in
+      scopeBox.revision &+= 1
+      syncMount(host: host, useSpatial: useSpatial)
+    }
     .onChange(of: registry.version) { _, _ in syncMount(host: host, useSpatial: useSpatial) }
     .onDisappear { tearDown() }
   }
@@ -399,7 +444,10 @@ private struct SpatialPanelView: View {
       let nodeName = scope.props.string("node")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       guard !nodeName.isEmpty else { return nil }
       let off = parseSpatialVec3(scope.props.string("offset"), fallback: (0, 0, 0))
-      return host.projectNodeToScreen(nodeName: nodeName, offsetX: off.0, offsetY: off.1, offsetZ: off.2)
+      let pt = host.projectNodeToScreen(
+        nodeName: nodeName, offsetX: off.0, offsetY: off.1, offsetZ: off.2)
+      guard let pt, pt.x.isFinite, pt.y.isFinite else { return nil }
+      return pt
     }()
 
     if fallbackMode == .projected, let projected, !projected.visible {
@@ -459,6 +507,7 @@ private struct SpatialPanelView: View {
         .offset(x: projected?.x ?? 0, y: projected?.y ?? 0)
         .padding(projected == nil ? 12 : 0)
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
     }
   }
 
@@ -471,14 +520,15 @@ private struct SpatialPanelView: View {
       if (mountedHostRef as AnyObject?) !== (host as AnyObject) || mountedMode != "spatial" {
         mountedHostRef?.unmountPanel(id: panelId)
         mountedHostRef = host
+        lastSpatialSpec = spec
         let box = scopeBox
         host.mountPanel(spec) {
-          guard let latest = box.scope else { return AnyView(EmptyView()) }
-          return latest.hasChildren ? latest.children() : latest.fallback()
+          AnyView(SpatialPanelMountedContentView(box: box))
         }
         mountedMode = "spatial"
         scope.dispatch("onMount", [("mode", .string("spatial")), ("panelId", .string(panelId))])
-      } else {
+      } else if lastSpatialSpec != spec {
+        lastSpatialSpec = spec
         host.updatePanel(spec)
       }
       return
@@ -487,6 +537,7 @@ private struct SpatialPanelView: View {
     if let prevHost = mountedHostRef {
       prevHost.unmountPanel(id: panelId)
       mountedHostRef = nil
+      lastSpatialSpec = nil
     }
     if fallbackMode == .hidden {
       if mountedMode != nil {
@@ -506,6 +557,8 @@ private struct SpatialPanelView: View {
       prevHost.unmountPanel(id: panelId)
       mountedHostRef = nil
     }
+    lastSpatialSpec = nil
+    scopeBox.scope = nil
     if mountedMode != nil {
       mountedMode = nil
       scope.dispatch("onUnmount", [("panelId", .string(panelId))])
