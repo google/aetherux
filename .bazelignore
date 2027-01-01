@@ -22,4 +22,5 @@ chart_live/packages/d3-live/node_modules
 chart_live/packages/mermaid-live/node_modules
 client/web/runtime/node_modules
 evals/node_modules
+native_views/game/bench/phone
 tools/eslint-plugin-aether-ux/node_modules
