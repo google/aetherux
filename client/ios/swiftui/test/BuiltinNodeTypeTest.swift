@@ -1143,6 +1143,130 @@ final class BuiltinNodeTypeTests: XCTestCase {
     XCTAssertFalse(childProbe.rendered, "Unregistered container without fallback must render empty")
     XCTAssertFalse(fallbackProbe.rendered)
   }
+
+  /// Static `NODE_TYPE_SVG` (`SvgVectorView`) applies `viewBox` (including negative origins),
+  /// `preserveAspectRatio`, and viewport bounds clipping instead of drawing in raw unclipped units.
+  func testStaticSvgAppliesNegativeOriginViewBoxPreserveAspectRatioAndViewportClip() throws {
+    func strConst(_ value: String) -> Google_Api_Expr_V1alpha1_Expr {
+      var e = Google_Api_Expr_V1alpha1_Expr()
+      e.constExpr.stringValue = value
+      return e
+    }
+    func pathEl(_ d: String, fill: String) -> Aetherux_Protocol_SvgElement {
+      var p = Aetherux_Protocol_SvgElement()
+      p.type = .path
+      p.d = strConst(d)
+      p.fill = strConst(fill)
+      return p
+    }
+    func makeSvgNode(
+      _ id: String,
+      width: Float,
+      height: Float,
+      preserveAspectRatio: String = ""
+    ) -> Aetherux_Protocol_UINode {
+      var svg = node(id, .svg)
+      svg.layoutStyle.width = dp(width)
+      svg.layoutStyle.height = dp(height)
+      svg.svgElement.type = .svg
+      svg.svgElement.viewBox = "0 -960 960 960"
+      svg.svgElement.preserveAspectRatio = preserveAspectRatio
+      // Centered red square in the middle 50% of the viewBox + blue rect past maxX=960.
+      svg.svgElement.children = [
+        pathEl("M240-720h480v480H240v-480Z", fill: "#FF0000"),
+        pathEl("M1040-720h480v480H1040Z", fill: "#0000FF"),
+      ]
+      return svg
+    }
+
+    var neighbor = node("svg_neighbor", .box)
+    neighbor.layoutStyle.width = dp(24)
+    neighbor.layoutStyle.height = dp(24)
+    neighbor.layoutStyle.backgroundColor.argb = 0xFF00_FF00
+
+    var stack = node(
+      "svg_row", .stack,
+      children: [
+        makeSvgNode("svg_square", width: 24, height: 24),
+        neighbor,
+        makeSvgNode("svg_wide", width: 48, height: 24, preserveAspectRatio: "xMaxYMid meet"),
+      ])
+    stack.layoutStyle.direction = .horizontal
+    stack.layoutStyle.width = dp(120)
+    stack.layoutStyle.height = dp(48)
+
+    try onBothPaths { precomputed in
+      let raw = try raster(stack)
+      let width = 360
+      let height = 200
+      XCTAssertEqual(raw.count, width * height * 4)
+
+      func pixelAt(_ x: Int, _ y: Int) -> (r: UInt8, g: UInt8, b: UInt8) {
+        let i = (y * width + x) * 4
+        return (raw[i], raw[i + 1], raw[i + 2])
+      }
+      func isRed(_ p: (r: UInt8, g: UInt8, b: UInt8)) -> Bool {
+        p.r > 200 && p.g < 50 && p.b < 50
+      }
+      func isGreen(_ p: (r: UInt8, g: UInt8, b: UInt8)) -> Bool {
+        p.g > 200 && p.r < 50 && p.b < 50
+      }
+      func isBlue(_ p: (r: UInt8, g: UInt8, b: UInt8)) -> Bool {
+        p.b > 200 && p.r < 50 && p.g < 50
+      }
+      func isWhite(_ p: (r: UInt8, g: UInt8, b: UInt8)) -> Bool {
+        p.r > 240 && p.g > 240 && p.b > 240
+      }
+
+      // Locate the green 24x24 neighbor box separating the 24x24 square SVG (left) and 48x24
+      // right-aligned SVG (right).
+      var gMinX = Int.max
+      var gMinY = Int.max
+      var gMaxX = -1
+      var gMaxY = -1
+      var redCount = 0
+      var blueCount = 0
+      for y in 0..<height {
+        for x in 0..<width {
+          let p = pixelAt(x, y)
+          if isGreen(p) {
+            gMinX = min(gMinX, x)
+            gMinY = min(gMinY, y)
+            gMaxX = max(gMaxX, x)
+            gMaxY = max(gMaxY, y)
+          } else if isRed(p) {
+            redCount += 1
+          } else if isBlue(p) {
+            blueCount += 1
+          }
+        }
+      }
+      XCTAssertEqual(blueCount, 0, "Overflow blue rect must be clipped (precomputed: \(precomputed))")
+      XCTAssertLessThan(gMinX, gMaxX, "Expected green neighbor box to render")
+      XCTAssertGreaterThan(redCount, 150, "Expected both scaled red SVG squares to render")
+
+      let sqOriginX = gMinX - 24
+      let sqOriginY = gMinY
+      XCTAssertGreaterThanOrEqual(sqOriginX, 0)
+      // 24x24 slot center maps to (480, -480) -> red; outer margin (2, 2) stays white.
+      XCTAssertTrue(
+        isRed(pixelAt(sqOriginX + 12, sqOriginY + 12)),
+        "24x24 static SVG center should be red (precomputed: \(precomputed))")
+      XCTAssertTrue(
+        isWhite(pixelAt(sqOriginX + 2, sqOriginY + 2)),
+        "24x24 static SVG corner margin should stay white (precomputed: \(precomputed))")
+
+      // 48x24 slot with preserveAspectRatio="xMaxYMid meet" sits to the right of the 24x24 green
+      // neighbor: its left half (x+12) stays white and its right half (x+36) holds the red icon.
+      let wideOriginX = gMinX + 24
+      XCTAssertTrue(
+        isWhite(pixelAt(wideOriginX + 12, sqOriginY + 12)),
+        "48x24 xMaxYMid SVG left half should stay white (precomputed: \(precomputed))")
+      XCTAssertTrue(
+        isRed(pixelAt(wideOriginX + 36, sqOriginY + 12)),
+        "48x24 xMaxYMid SVG right half center should be red (precomputed: \(precomputed))")
+    }
+  }
 }
 
 /// Renderer parity helpers with one mapping on both platforms (Android twins in
