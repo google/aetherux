@@ -1628,7 +1628,7 @@ def load_package(
       )
     for path, key in module_files:
       _check_real_confinement(
-          pkg.name, root, real_root, source, implicit, path, key
+          pkg.name, root, real_root, source, path, key
       )
   if entry and entry.endswith((".html", ".htm")):
     with open(entry, encoding="utf-8", errors="replace") as f:
