@@ -1,0 +1,18 @@
+{
+  "name": "Spatial Room Sample",
+  "version": "0.1.0",
+  "client_version": "v1",
+  "base_path": "/_aether",
+  "default_route": "/",
+  "compiler": {
+    "profile": "parity"
+  },
+  "scripting": "enabled",
+  "sandbox": {
+    "trusted_routes": ["index.tsx"]
+  },
+  "native_views": {
+    "@aether/three-live": "^2.0",
+    "@aether/spatial-panel": "^0.1"
+  }
+}

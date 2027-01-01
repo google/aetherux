@@ -1,0 +1,514 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import AetherUXSdk
+import Combine
+import Foundation
+import SwiftUI
+
+private let minSpatialPanelMeters: Double = 0.05
+private let maxSpatialPanelMeters: Double = 4.0
+private let defaultSpatialPanelWidthMeters: Double = 0.48
+private let defaultSpatialPanelMaxHeightMeters: Double = 0.60
+private let defaultSpatialPanelDpi: Int = 1000
+
+private let spatialPanelPolicy = NativeViewPolicy(
+  declaredCapabilities: [],
+  untrustedAllow: [],
+  untrustedBlocked: false
+)
+
+/// Spatial anchor kind for `<SpatialPanel>` (cross-platform parity with Web & Android).
+public enum SpatialPanelAnchor: Equatable, Hashable, Sendable {
+  case head(distance: Double = 1.2, offsetX: Double = 0, offsetY: Double = 0, offsetZ: Double = 0)
+  case world(
+    x: Double = 0, y: Double = 1.4, z: Double = -0.8,
+    rxDeg: Double = 0, ryDeg: Double = 0, rzDeg: Double = 0)
+  case node(name: String, offsetX: Double = 0, offsetY: Double = 0, offsetZ: Double = 0)
+  case slot(name: String, offsetX: Double = 0, offsetY: Double = 0, offsetZ: Double = 0)
+}
+
+/// Facing mode in 3D/XR space.
+public enum SpatialPanelBillboard: String, Equatable, Hashable, Sendable {
+  case none
+  case y
+  case full
+  case capsule
+
+  public static func parse(_ raw: String?) -> SpatialPanelBillboard {
+    switch raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "none": return .none
+    case "full", "spherical": return .full
+    case "capsule": return .capsule
+    default: return .y
+    }
+  }
+}
+
+/// 2D layout presentation when no active 3D/XR spatial session is running.
+public enum SpatialPanelFallbackMode: String, Equatable, Hashable, Sendable {
+  case bottomSheet = "bottom-sheet"
+  case topBar = "top-bar"
+  case floating
+  case projected
+  case inline
+  case hidden
+
+  public static func parse(_ raw: String?) -> SpatialPanelFallbackMode {
+    switch raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "top-bar": return .topBar
+    case "floating": return .floating
+    case "projected": return .projected
+    case "inline": return .inline
+    case "hidden": return .hidden
+    default: return .bottomSheet
+    }
+  }
+}
+
+/// Normalized descriptor passed to a `SpatialPanelHost` (visionOS `RealityView` or custom 3D host).
+public struct SpatialPanelSpec: Identifiable, Equatable, Sendable {
+  public let id: String
+  public let anchor: SpatialPanelAnchor
+  public let widthMeters: Double
+  public let maxHeightMeters: Double
+  public let billboard: SpatialPanelBillboard
+  public let movable: Bool
+  public let dpi: Int
+
+  public init(
+    id: String,
+    anchor: SpatialPanelAnchor,
+    widthMeters: Double = defaultSpatialPanelWidthMeters,
+    maxHeightMeters: Double = defaultSpatialPanelMaxHeightMeters,
+    billboard: SpatialPanelBillboard = .y,
+    movable: Bool = false,
+    dpi: Int = defaultSpatialPanelDpi
+  ) {
+    let clean = id.trimmingCharacters(in: .whitespacesAndNewlines)
+    self.id = clean.isEmpty ? "spatial-panel" : clean
+    self.anchor = anchor
+    self.widthMeters = min(
+      maxSpatialPanelMeters,
+      max(minSpatialPanelMeters, widthMeters.isFinite ? widthMeters : defaultSpatialPanelWidthMeters)
+    )
+    self.maxHeightMeters = min(
+      maxSpatialPanelMeters,
+      max(
+        minSpatialPanelMeters,
+        maxHeightMeters.isFinite ? maxHeightMeters : defaultSpatialPanelMaxHeightMeters)
+    )
+    self.billboard = billboard
+    self.movable = movable
+    self.dpi = min(4096, max(100, dpi))
+  }
+}
+
+/// Projected 2D viewport pixel coordinate returned by a 3D host for `fallbackMode="projected"`.
+public struct SpatialProjectedPoint: Equatable, Sendable {
+  public let x: CGFloat
+  public let y: CGFloat
+  public let z: Double
+  public let visible: Bool
+
+  public init(x: CGFloat, y: CGFloat, z: Double = 0, visible: Bool = true) {
+    self.x = x
+    self.y = y
+    self.z = z
+    self.visible = visible
+  }
+}
+
+/// Host contract implemented by a 3D/XR viewport (for example a visionOS `RealityView` wrapper
+/// using `SpatialPanelAttachmentStore`) without coupling `@aether/spatial-panel` to RealityKit.
+@MainActor
+public protocol SpatialPanelHost: AnyObject {
+  var isSpatialSessionActive: Bool { get }
+  func mountPanel(_ spec: SpatialPanelSpec, content: @escaping @MainActor () -> AnyView)
+  func updatePanel(_ spec: SpatialPanelSpec)
+  func unmountPanel(id: String)
+  func projectNodeToScreen(
+    nodeName: String,
+    offsetX: Double,
+    offsetY: Double,
+    offsetZ: Double
+  ) -> SpatialProjectedPoint?
+}
+
+extension SpatialPanelHost {
+  public func projectNodeToScreen(
+    nodeName: String,
+    offsetX: Double = 0,
+    offsetY: Double = 0,
+    offsetZ: Double = 0
+  ) -> SpatialProjectedPoint? { nil }
+}
+
+/// Mounted attachment entry stored by `SpatialPanelAttachmentStore` for visionOS `RealityView`.
+public struct SpatialPanelMount: Identifiable {
+  public let id: String
+  public var spec: SpatialPanelSpec
+  public let content: @MainActor () -> AnyView
+}
+
+/// Ready-to-use `SpatialPanelHost` that publishes mounted panels as an `ObservableObject` so a
+/// visionOS `RealityView` host can render each panel inside `attachments: { ForEach(store.panels) }`.
+@MainActor
+public final class SpatialPanelAttachmentStore: ObservableObject, SpatialPanelHost {
+  @Published public var isSpatialSessionActive: Bool {
+    didSet { SpatialPanelHostRegistry.shared.notifySessionStateChanged() }
+  }
+  @Published public private(set) var panels: [SpatialPanelMount] = []
+
+  public init(isSpatialSessionActive: Bool = true) {
+    self.isSpatialSessionActive = isSpatialSessionActive
+  }
+
+  public func mountPanel(_ spec: SpatialPanelSpec, content: @escaping @MainActor () -> AnyView) {
+    let mount = SpatialPanelMount(id: spec.id, spec: spec, content: content)
+    if let idx = panels.firstIndex(where: { $0.id == spec.id }) {
+      panels[idx] = mount
+    } else {
+      panels.append(mount)
+    }
+  }
+
+  public func updatePanel(_ spec: SpatialPanelSpec) {
+    guard let idx = panels.firstIndex(where: { $0.id == spec.id }) else { return }
+    let existing = panels[idx]
+    panels[idx] = SpatialPanelMount(id: existing.id, spec: spec, content: existing.content)
+  }
+
+  public func unmountPanel(id: String) {
+    let key = id.trimmingCharacters(in: .whitespacesAndNewlines)
+    panels.removeAll { $0.id == key }
+  }
+}
+
+/// Weak, per-`StateStore` registry connecting `<SpatialPanel target="...">` views to a 3D
+/// `SpatialPanelHost` on the same screen.
+@MainActor
+public final class SpatialPanelHostRegistry: ObservableObject {
+  public static let shared = SpatialPanelHostRegistry()
+
+  private final class WeakHost {
+    weak var value: (any SpatialPanelHost)?
+    init(_ value: any SpatialPanelHost) { self.value = value }
+  }
+
+  private final class StoreBucket {
+    weak var store: StateStore?
+    var hosts: [String: WeakHost] = [:]
+    init(_ store: StateStore) { self.store = store }
+  }
+
+  @Published public private(set) var version: Int = 0
+  private var buckets: [ObjectIdentifier: StoreBucket] = [:]
+
+  public init() {}
+
+  public func register(store: StateStore, targetId: String, host: any SpatialPanelHost) {
+    prune()
+    let storeKey = ObjectIdentifier(store)
+    let bucket = buckets[storeKey] ?? {
+      let b = StoreBucket(store)
+      buckets[storeKey] = b
+      return b
+    }()
+    let key = targetId.trimmingCharacters(in: .whitespacesAndNewlines)
+    bucket.hosts[key] = WeakHost(host)
+    version &+= 1
+  }
+
+  public func unregister(store: StateStore, targetId: String, host: (any SpatialPanelHost)? = nil) {
+    let storeKey = ObjectIdentifier(store)
+    guard let bucket = buckets[storeKey] else { return }
+    let key = targetId.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let existing = bucket.hosts[key]?.value {
+      if host == nil || (existing as AnyObject) === (host as AnyObject) {
+        bucket.hosts.removeValue(forKey: key)
+      }
+    } else {
+      bucket.hosts.removeValue(forKey: key)
+    }
+    prune()
+    version &+= 1
+  }
+
+  public func notifySessionStateChanged() {
+    version &+= 1
+  }
+
+  public func resolve(store: StateStore, targetId: String?) -> (any SpatialPanelHost)? {
+    prune()
+    guard let bucket = buckets[ObjectIdentifier(store)] else { return nil }
+    let key = targetId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if !key.isEmpty {
+      return bucket.hosts[key]?.value
+    }
+    let live = bucket.hosts.values.compactMap { $0.value }
+    return live.count == 1 ? live[0] : nil
+  }
+
+  private func prune() {
+    for (storeKey, bucket) in buckets {
+      if bucket.store == nil {
+        buckets.removeValue(forKey: storeKey)
+        continue
+      }
+      bucket.hosts = bucket.hosts.filter { $0.value.value != nil }
+      if bucket.hosts.isEmpty {
+        buckets.removeValue(forKey: storeKey)
+      }
+    }
+  }
+}
+
+private func parseSpatialVec3(_ raw: String?, fallback: (Double, Double, Double)) -> (Double, Double, Double) {
+  guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+    return fallback
+  }
+  let parts = raw.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map { Double($0) }
+  func pick(_ idx: Int, _ def: Double) -> Double {
+    guard idx < parts.count, let v = parts[idx], v.isFinite else { return def }
+    return v
+  }
+  return (pick(0, fallback.0), pick(1, fallback.1), pick(2, fallback.2))
+}
+
+private func parseSpatialPanelSpec(panelId: String, props: NativeViewProps) -> SpatialPanelSpec {
+  let offset = parseSpatialVec3(props.string("offset"), fallback: (0, 0, 0))
+  let anchor: SpatialPanelAnchor
+  switch props.string("anchor")?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+  case "world":
+    let pos = parseSpatialVec3(props.string("position"), fallback: (0, 1.4, -0.8))
+    let rot = parseSpatialVec3(props.string("rotation"), fallback: (0, 0, 0))
+    anchor = .world(x: pos.0, y: pos.1, z: pos.2, rxDeg: rot.0, ryDeg: rot.1, rzDeg: rot.2)
+  case "node":
+    let name = props.string("node")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    anchor = .node(name: name, offsetX: offset.0, offsetY: offset.1, offsetZ: offset.2)
+  case "slot":
+    let name = props.string("slot")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    anchor = .slot(name: name, offsetX: offset.0, offsetY: offset.1, offsetZ: offset.2)
+  default:
+    let rawDist = props.number("distance") ?? 1.2
+    let dist = min(10.0, max(0.25, rawDist.isFinite ? rawDist : 1.2))
+    anchor = .head(distance: dist, offsetX: offset.0, offsetY: offset.1, offsetZ: offset.2)
+  }
+
+  return SpatialPanelSpec(
+    id: panelId,
+    anchor: anchor,
+    widthMeters: props.number("widthMeters") ?? defaultSpatialPanelWidthMeters,
+    maxHeightMeters: props.number("maxHeightMeters") ?? defaultSpatialPanelMaxHeightMeters,
+    billboard: SpatialPanelBillboard.parse(props.string("billboard")),
+    movable: props.bool("movable") ?? false,
+    dpi: props.int("dpi") ?? defaultSpatialPanelDpi
+  )
+}
+
+/// Registers `@aether/spatial-panel` (`component: "SpatialPanel"`). Called by generated registry.
+public func registerSpatialPanel() {
+  NativeViews.register("SpatialPanel", policy: spatialPanelPolicy) { scope in
+    AnyView(SpatialPanelView(scope: scope))
+  }
+}
+
+@MainActor
+private final class SpatialPanelScopeBox: ObservableObject {
+  var scope: NativeViewScope?
+}
+
+private struct SpatialPanelView: View {
+  let scope: NativeViewScope
+  @ObservedObject private var registry = SpatialPanelHostRegistry.shared
+  @StateObject private var scopeBox = SpatialPanelScopeBox()
+  @State private var mountedMode: String?
+  @State private var mountedHostRef: (any SpatialPanelHost)?
+
+  private var panelId: String {
+    let trimmed = scope.nodeId.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? "spatial-panel" : trimmed
+  }
+
+  private var isOpen: Bool {
+    scope.props.bool("open") ?? true
+  }
+
+  private var fallbackMode: SpatialPanelFallbackMode {
+    SpatialPanelFallbackMode.parse(scope.props.string("fallbackMode"))
+  }
+
+  private var targetId: String {
+    scope.props.string("target")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+  }
+
+  private var title: String {
+    scope.props.string("title")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+  }
+
+  private var spec: SpatialPanelSpec {
+    parseSpatialPanelSpec(panelId: panelId, props: scope.props)
+  }
+
+  var body: some View {
+    let _ = { scopeBox.scope = scope }()
+    let _ = registry.version
+    let host = registry.resolve(store: scope.stateStore, targetId: targetId)
+    let useSpatial = isOpen && (host?.isSpatialSessionActive ?? false)
+
+    Group {
+      if !isOpen || useSpatial || fallbackMode == .hidden {
+        EmptyView()
+      } else if fallbackMode == .inline {
+        panelBodyContent
+      } else {
+        fallbackOverlay(host: host)
+      }
+    }
+    .onAppear { syncMount(host: host, useSpatial: useSpatial) }
+    .onChange(of: scope.props.raw) { _, _ in syncMount(host: host, useSpatial: useSpatial) }
+    .onChange(of: registry.version) { _, _ in syncMount(host: host, useSpatial: useSpatial) }
+    .onDisappear { tearDown() }
+  }
+
+  @ViewBuilder
+  private var panelBodyContent: some View {
+    if scope.hasChildren {
+      scope.children()
+    } else {
+      scope.fallback()
+    }
+  }
+
+  @ViewBuilder
+  private func fallbackOverlay(host: (any SpatialPanelHost)?) -> some View {
+    let projected: SpatialProjectedPoint? = {
+      guard fallbackMode == .projected, let host else { return nil }
+      let nodeName = scope.props.string("node")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      guard !nodeName.isEmpty else { return nil }
+      let off = parseSpatialVec3(scope.props.string("offset"), fallback: (0, 0, 0))
+      return host.projectNodeToScreen(nodeName: nodeName, offsetX: off.0, offsetY: off.1, offsetZ: off.2)
+    }()
+
+    if fallbackMode == .projected, let projected, !projected.visible {
+      EmptyView()
+    } else {
+      let alignment: Alignment = {
+        switch fallbackMode {
+        case .topBar: return .top
+        case .floating: return .bottomTrailing
+        case .projected: return projected != nil ? .topLeading : .bottomTrailing
+        default: return .bottom
+        }
+      }()
+      let canDismiss = scope.hasAction("onDismiss")
+
+      ZStack(alignment: alignment) {
+        VStack(alignment: .leading, spacing: 8) {
+          if fallbackMode == .bottomSheet {
+            Capsule()
+              .fill(Color.white.opacity(0.35))
+              .frame(width: 36, height: 4)
+              .frame(maxWidth: .infinity)
+          }
+          if !title.isEmpty || canDismiss {
+            HStack {
+              Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.white)
+              Spacer()
+              if canDismiss {
+                Button {
+                  scope.dispatch("onDismiss", [("panelId", .string(panelId))])
+                } label: {
+                  Text("\u{00D7}")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.white)
+                    .frame(width: 26, height: 26)
+                    .background(Color.white.opacity(0.16), in: Circle())
+                }
+                .buttonStyle(.plain)
+              }
+            }
+          }
+          panelBodyContent
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: fallbackMode == .projected ? 320 : 440, alignment: .leading)
+        .background(
+          RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(Color(red: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0).opacity(0.90))
+        )
+        .overlay(
+          RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(Color.white.opacity(0.18), lineWidth: 1)
+        )
+        .offset(x: projected?.x ?? 0, y: projected?.y ?? 0)
+        .padding(projected == nil ? 12 : 0)
+      }
+    }
+  }
+
+  private func syncMount(host: (any SpatialPanelHost)?, useSpatial: Bool) {
+    if !isOpen {
+      tearDown()
+      return
+    }
+    if useSpatial, let host {
+      if (mountedHostRef as AnyObject?) !== (host as AnyObject) || mountedMode != "spatial" {
+        mountedHostRef?.unmountPanel(id: panelId)
+        mountedHostRef = host
+        let box = scopeBox
+        host.mountPanel(spec) {
+          guard let latest = box.scope else { return AnyView(EmptyView()) }
+          return latest.hasChildren ? latest.children() : latest.fallback()
+        }
+        mountedMode = "spatial"
+        scope.dispatch("onMount", [("mode", .string("spatial")), ("panelId", .string(panelId))])
+      } else {
+        host.updatePanel(spec)
+      }
+      return
+    }
+
+    if let prevHost = mountedHostRef {
+      prevHost.unmountPanel(id: panelId)
+      mountedHostRef = nil
+    }
+    if fallbackMode == .hidden {
+      if mountedMode != nil {
+        mountedMode = nil
+        scope.dispatch("onUnmount", [("panelId", .string(panelId))])
+      }
+      return
+    }
+    if mountedMode != "2d-fallback" {
+      mountedMode = "2d-fallback"
+      scope.dispatch("onMount", [("mode", .string("2d-fallback")), ("panelId", .string(panelId))])
+    }
+  }
+
+  private func tearDown() {
+    if let prevHost = mountedHostRef {
+      prevHost.unmountPanel(id: panelId)
+      mountedHostRef = nil
+    }
+    if mountedMode != nil {
+      mountedMode = nil
+      scope.dispatch("onUnmount", [("panelId", .string(panelId))])
+    }
+  }
+}

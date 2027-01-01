@@ -1,0 +1,137 @@
+{
+  "$schema": "../aether_native_view.schema.json",
+  "name": "@aether/spatial-panel",
+  "version": "0.1.0",
+  "contract": "^4",
+  "component": "SpatialPanel",
+  "children": true,
+  "description": "Projects authored Aether UI children into 3D space (WebXR, visionOS RealityView, Android XR SceneCore) with automatic 2D progressive fallback (bottom-sheet, top-bar, floating, projected, inline, or hidden).",
+  "props": {
+    "target": {
+      "type": "string",
+      "doc": "ID of the sibling <ThreeLive> (or custom SpatialPanelHost) hosting this panel. Optional when a single spatial host is mounted on the screen."
+    },
+    "anchor": {
+      "type": "enum",
+      "values": ["head", "world", "node", "slot"],
+      "default": "head",
+      "reactive": true,
+      "doc": "3D spatial anchor kind: head (follows viewer), world (fixed scene pose), node (named glTF node), or slot (glTF spatialSlot)."
+    },
+    "distance": {
+      "type": "number",
+      "default": 1.2,
+      "reactive": true,
+      "doc": "Distance in meters in front of the viewer when anchor='head' (clamped to 0.25..10.0)."
+    },
+    "offset": {
+      "type": "string",
+      "default": "0 0 0",
+      "reactive": true,
+      "doc": "Space- or comma-separated local meter offset 'x y z' relative to the anchor."
+    },
+    "position": {
+      "type": "string",
+      "default": "0 1.4 -0.8",
+      "reactive": true,
+      "doc": "World/scene position 'x y z' in meters when anchor='world'."
+    },
+    "rotation": {
+      "type": "string",
+      "default": "0 0 0",
+      "reactive": true,
+      "doc": "Euler YXZ rotation 'rx ry rz' in degrees when anchor='world'."
+    },
+    "node": {
+      "type": "string",
+      "reactive": true,
+      "doc": "Named glTF scene node to attach to when anchor='node' (or track in fallbackMode='projected')."
+    },
+    "slot": {
+      "type": "string",
+      "reactive": true,
+      "doc": "Named glTF spatialSlot to bind when anchor='slot'."
+    },
+    "widthMeters": {
+      "type": "number",
+      "default": 0.48,
+      "reactive": true,
+      "doc": "Physical panel width in meters in 3D/XR space (clamped to 0.05..4.0)."
+    },
+    "maxHeightMeters": {
+      "type": "number",
+      "default": 0.6,
+      "reactive": true,
+      "doc": "Maximum physical panel height in meters in 3D/XR space (clamped to 0.05..4.0)."
+    },
+    "billboard": {
+      "type": "enum",
+      "values": ["none", "y", "full", "capsule"],
+      "default": "y",
+      "reactive": true,
+      "doc": "Viewer-facing rotation mode in 3D/XR space."
+    },
+    "movable": {
+      "type": "boolean",
+      "default": false,
+      "reactive": true,
+      "doc": "Allow the user to grab and reposition the panel in 3D/XR space."
+    },
+    "dpi": {
+      "type": "number",
+      "default": 1000,
+      "reactive": true,
+      "doc": "Rasterization density (pixels per meter) for WebXR stereo canvas panels (clamped to 100..4096)."
+    },
+    "fallbackMode": {
+      "type": "enum",
+      "values": ["bottom-sheet", "top-bar", "floating", "projected", "inline", "hidden"],
+      "default": "bottom-sheet",
+      "reactive": true,
+      "doc": "2D layout presentation when no active 3D/XR spatial session is running."
+    },
+    "open": {
+      "type": "boolean",
+      "default": true,
+      "reactive": true,
+      "doc": "Controls visibility and mount lifecycle in both 3D spatial space and 2D fallback."
+    },
+    "title": {
+      "type": "string",
+      "reactive": true,
+      "doc": "Optional header title displayed in 2D sheet/floating chrome."
+    }
+  },
+  "events": {
+    "onMount": {"mode": "string", "panelId": "string"},
+    "onUnmount": {"panelId": "string"},
+    "onDismiss": {"panelId": "string"},
+    "onMove": {"x": "number", "y": "number", "z": "number"}
+  },
+  "dialects": {
+    "compose": {
+      "standalone_hint": "Render children inside a Jetpack XR SpatialPanel / Subspace on Android XR or a Compose overlay sheet on 2D screens."
+    },
+    "swiftui": {
+      "standalone_hint": "Attach children via RealityView Attachment(id:) on visionOS or an overlay card on iOS/macOS."
+    },
+    "flutter": {
+      "standalone_hint": "Render children in an overlay sheet or floating card on 2D screens."
+    }
+  },
+  "android": {
+    "sources": ["android/*.kt"],
+    "register": "com.google.aetherux.views.spatialpanel.registerSpatialPanel"
+  },
+  "ios": {
+    "sources": ["ios/*.swift"],
+    "register": "registerSpatialPanel"
+  },
+  "web": {
+    "entry": "web/web.html",
+    "assets": ["web/spatial_panel.mjs"]
+  },
+  "security": {
+    "untrusted_routes": "allowed"
+  }
+}
