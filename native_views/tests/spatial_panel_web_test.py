@@ -339,7 +339,7 @@ panel.appendChild(fallbackHost);
 panel.connectedCallback();
 
 // Injected stylesheet overrides inherited pointer-events:none on spatial children and uses --ae-sp-max-height.
-const injectedCss = fakeHead.childNodes.map((n) => n.textContent || '').join('\n');
+const injectedCss = fakeHead.childNodes.map((n) => n.textContent || '').join('\\n');
 assert.ok(injectedCss.includes('pointer-events:auto'));
 assert.ok(injectedCss.includes('var(--ae-sp-max-height,none)'));
 
