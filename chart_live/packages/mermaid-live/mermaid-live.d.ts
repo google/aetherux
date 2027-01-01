@@ -35,9 +35,9 @@ export interface Diagnostic {
   /** Stable code, `ML101` ... `ML402`. */
   code: string;
   severity: 'error' | 'warning' | 'info';
-  /** 1-based. */
+  /** 1-based line, or 0 when the finding is about the whole diagram (e.g. `ML101`). */
   line: number;
-  /** 1-based. */
+  /** 1-based column, or 0 when the finding is about the whole line. */
   column: number;
   message: string;
   suggestedFix: string | null;

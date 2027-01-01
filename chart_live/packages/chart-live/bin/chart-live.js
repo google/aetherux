@@ -37,7 +37,9 @@ function platformInfo(platform = process.platform, arch = process.arch) {
   const osTag = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : 'linux';
   const archTag = arch === 'arm64' ? (platform === 'darwin' ? 'arm64' : 'aarch64') : 'x86_64';
   const artifact = `chart-live-${osTag}-${archTag}${ext}`;
-  const cacheDir = path.join(os.homedir() || os.tmpdir(), '.cache', 'chart-live', `v${pkg.version}`);
+  const cacheRoot =
+    process.env.XDG_CACHE_HOME || path.join(os.homedir() || os.tmpdir(), '.cache');
+  const cacheDir = path.join(cacheRoot, 'chart-live', `v${pkg.version}`);
   const workspace = path.resolve(__dirname, '../../..');
   const candidates = [
     process.env.CHART_LIVE_BIN || '',

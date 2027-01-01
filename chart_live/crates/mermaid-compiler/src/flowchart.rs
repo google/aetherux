@@ -288,6 +288,13 @@ pub(crate) fn find_earliest_flowchart_connector(
                         k += 1;
                     }
                     if k < tail.len() && tail[k] == b'>' {
+                        if tail.get(k + 1) == Some(&b'>') {
+                            while k < tail.len() && tail[k] == b'>' {
+                                k += 1;
+                            }
+                            i += k;
+                            continue;
+                        }
                         let canon = if has_start { "<-.->" } else { "-.->" };
                         return Some((i, k + 1, canon));
                     } else if !has_start {
@@ -304,6 +311,13 @@ pub(crate) fn find_earliest_flowchart_connector(
                 }
                 let dash_count = if has_start { k - 1 } else { k };
                 if k < tail.len() && tail[k] == b'>' {
+                    if tail.get(k + 1) == Some(&b'>') {
+                        while k < tail.len() && tail[k] == b'>' {
+                            k += 1;
+                        }
+                        i += k;
+                        continue;
+                    }
                     let canon = if has_start { "<-->" } else { "-->" };
                     return Some((i, k + 1, canon));
                 } else if !has_start && dash_count >= 3 {
@@ -319,6 +333,13 @@ pub(crate) fn find_earliest_flowchart_connector(
                 }
                 let eq_count = if has_start { k - 1 } else { k };
                 if k < tail.len() && tail[k] == b'>' {
+                    if tail.get(k + 1) == Some(&b'>') {
+                        while k < tail.len() && tail[k] == b'>' {
+                            k += 1;
+                        }
+                        i += k;
+                        continue;
+                    }
                     let canon = if has_start { "<==>" } else { "==>" };
                     return Some((i, k + 1, canon));
                 } else if !has_start && eq_count >= 3 {
@@ -596,6 +617,12 @@ fn parse_flowchart_edges_in_line(
             upsert_flowchart_node(trimmed, subgraph_stack, nodes, node_map);
             return true;
         }
+        return false;
+    }
+
+    // Reject dangling/incomplete edges such as `A -->` or `--> B` so they
+    // emit `ML103` instead of synthesizing a placeholder `"Node"`.
+    if segments.iter().any(|(s, _)| s.trim().is_empty()) {
         return false;
     }
 

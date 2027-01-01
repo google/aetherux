@@ -1,4 +1,8 @@
-# chart-live (npx launcher)
+# chart-live (npx CLI/MCP launcher)
+
+> **CLI only:** `chart-live` has no browser/JS library entry point. For browser
+> or bundler apps (Vite, esbuild, Rollup), install **`@aetherux/d3-live`** or
+> **`mermaid-live`** instead.
 
 Runs the `chart-live` command line and MCP server without installing Rust:
 
@@ -10,4 +14,4 @@ npx chart-live mermaid render diagram.mmd -o out.svg
 
 The launcher uses `$CHART_LIVE_BIN`, a local Cargo build of this workspace, or
 downloads the release binary for your platform once into
-`~/.cache/chart-live/v<version>/`.
+`${XDG_CACHE_HOME:-~/.cache}/chart-live/v<version>/`.

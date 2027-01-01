@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 
 use crate::flowchart::strip_statement_semicolon;
-use crate::hit::{HitKind, HitTarget};
+use crate::hit::{CompileNote, HitKind, HitTarget};
 use crate::layout::measure_proportional_text_width;
 use crate::numfmt::{F0, F1};
 use crate::palette::MermaidPalette;
@@ -95,8 +95,9 @@ fn split_note_lines(raw: &str) -> Vec<String> {
 }
 
 fn find_sequence_message_arrow(search_head: &str) -> Option<(usize, &'static str)> {
-    const NON_X_ARROWS: &[&str] = &["<<-->>", "<<->>", "-->>", "->>", "--)", "-)", "-->", "->"];
-    const X_ARROWS: &[&str] = &["--x", "-x"];
+    const NON_X_ARROWS: &[&str] =
+        &["<<-->>", "<<->>", "-->>", "->>", "--)", "-)", "-->", "->", "--x"];
+    const X_ARROWS: &[&str] = &["-x"];
 
     let scan_outside_quotes = |arrows: &[&'static str], check_after_x: bool| {
         let bytes = search_head.as_bytes();
@@ -427,6 +428,10 @@ pub(crate) fn compile_sequence_diagram_into_svg<S: SvgSink>(
             let activate_target = raw_right.starts_with('+') || raw_right.ends_with('+');
             let deactivate_step = raw_right.starts_with('-') || raw_right.ends_with('-');
             let right = raw_right.trim_matches(['+', '-']).trim();
+            if left.is_empty() || right.is_empty() {
+                root_svg.record_note(CompileNote::UnreadStatement(t));
+                continue;
+            }
 
             let from_i =
                 ensure_participant(left, None, None, &mut participants, &mut participant_idx);
@@ -473,6 +478,8 @@ pub(crate) fn compile_sequence_diagram_into_svg<S: SvgSink>(
                     activations.push((to_i, start_s, cur_step.max(start_s), depth));
                 }
             }
+        } else {
+            root_svg.record_note(CompileNote::UnreadStatement(t));
         }
     }
 

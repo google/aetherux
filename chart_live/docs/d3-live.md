@@ -1,4 +1,9 @@
-# D3-Live (`d3-live` & `@aether/d3-live`)
+# D3-Live (`@aetherux/d3-live` & Aether `@aether/d3-live`)
+
+> **Package name note:** Install **`@aetherux/d3-live`** from npm for standalone
+> browser, Node, and Vite/bundler apps. The **`@aether/d3-live`** import
+> specifier shown in the Aether JSX/TSX snippet below is Aether's internal
+> compiler native-view identifier (not a published npm package).
 
 D3-Live brings full, deterministic D3 v7.9.0 data visualizations (566/566
 exports, 1,398/1,398 methods, including full `d3-geo`) across Web, Android,
@@ -78,7 +83,7 @@ RNG with upstream D3 v7.9.0 math/scale/shape/layout modules split into:
 
 ## Multi-Dialect Aether Usage
 
-### JSX / TSX (`@aether/d3-live`)
+### JSX / TSX (inside Aether apps: `@aether/d3-live`; standalone npm: `@aetherux/d3-live`)
 
 ```tsx
 import {useState} from 'react';

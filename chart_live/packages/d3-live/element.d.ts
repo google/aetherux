@@ -14,6 +14,8 @@
 
 /** Public TypeScript declarations for the `<d3-live>` Web Custom Element. */
 
+import type {D3Diagnostic} from './d3-live';
+
 /** A hit target: a mark, an edge (with `from` / `to`) or a group. */
 export interface D3LivePick {
   readonly id: string;
@@ -29,6 +31,37 @@ export interface D3LivePick {
   readonly from?: string;
   readonly to?: string;
   readonly datum?: unknown;
+}
+
+/** Event payloads dispatched by `<d3-live>` (`bubbles: true, composed: true`). */
+export interface D3LiveEventMap {
+  'd3-render': CustomEvent<{
+    readonly width: number;
+    readonly height: number;
+    readonly pickCount: number;
+    readonly diagnostics: readonly D3Diagnostic[];
+  }>;
+  'd3-error': CustomEvent<{
+    readonly diagnostics: readonly D3Diagnostic[];
+    readonly streaming: boolean;
+  }>;
+  'd3-emit': CustomEvent<{
+    readonly name: string;
+    readonly payload: unknown;
+  }>;
+  'd3-mark-click': CustomEvent<D3LivePick>;
+  'd3-mark-hover': CustomEvent<D3LivePick | null>;
+  'd3-edge-click': CustomEvent<D3LivePick>;
+  'd3-edge-hover': CustomEvent<D3LivePick | null>;
+  'd3-select': CustomEvent<{
+    readonly ids: string[];
+    readonly primaryId: string;
+    readonly source: 'pointer' | 'keyboard' | 'api' | 'ai' | string;
+    readonly picks: D3LivePick[];
+  }>;
+  'd3-zoom': CustomEvent<{readonly k: number; readonly x: number; readonly y: number}>;
+  'd3-brush': CustomEvent<{readonly selection: unknown}>;
+  'd3-change': CustomEvent<{readonly code: string}>;
 }
 
 /**
@@ -55,7 +88,33 @@ export declare class D3LiveElement extends HTMLElement {
   validateCode(code: string, data?: unknown): {ok: boolean; diagnostics: Array<{code: string; severity: string; message: string; hint?: string}>; pickIds: string[]; svg?: string};
   validateCodeAsync(code: string, data?: unknown): Promise<{ok: boolean; diagnostics: Array<{code: string; severity: string; message: string; hint?: string}>; pickIds: string[]; svg?: string}>;
   renderSvg(code: string, data?: unknown): string | null;
+  addEventListener<K extends keyof D3LiveEventMap>(
+    type: K,
+    listener: (this: D3LiveElement, ev: D3LiveEventMap[K]) => void,
+    options?: boolean | AddEventListenerOptions,
+  ): void;
+  addEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions,
+  ): void;
+  removeEventListener<K extends keyof D3LiveEventMap>(
+    type: K,
+    listener: (this: D3LiveElement, ev: D3LiveEventMap[K]) => void,
+    options?: boolean | EventListenerOptions,
+  ): void;
+  removeEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | EventListenerOptions,
+  ): void;
 }
 
 /** Registers `<d3-live>` (or `tagName`) in `customElements` if not already defined. */
 export declare function defineD3LiveElement(tagName?: string): void;
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'd3-live': D3LiveElement;
+  }
+}

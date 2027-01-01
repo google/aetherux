@@ -748,6 +748,33 @@ mod tests {
     }
 
     #[test]
+    fn malformed_edges_and_sequence_lines_emit_unread_diagnostic() {
+        let opts = CompileOptions::default();
+
+        let dangling = validate("flowchart LR\n  A -->\n", &opts);
+        assert!(
+            codes_of(&dangling).contains(&codes::UNREAD_STATEMENT),
+            "expected ML103 for dangling edge, got {:?}",
+            dangling.diagnostics
+        );
+        assert_eq!(dangling.node_count, 0, "must not synthesize placeholder Node");
+
+        let bad_arrow = validate("flowchart LR\n  A ===>>> B\n", &opts);
+        assert!(
+            codes_of(&bad_arrow).contains(&codes::UNREAD_STATEMENT),
+            "expected ML103 for malformed ===>>> arrow, got {:?}",
+            bad_arrow.diagnostics
+        );
+
+        let bad_seq = validate("sequenceDiagram\n  A ??? B\n", &opts);
+        assert!(
+            codes_of(&bad_seq).contains(&codes::UNREAD_STATEMENT),
+            "expected ML103 for unreadable sequence line, got {:?}",
+            bad_seq.diagnostics
+        );
+    }
+
+    #[test]
     fn input_over_the_limits_is_refused_before_layout() {
         let mut big = String::from("flowchart TD\n");
         for i in 0..20 {

@@ -58,8 +58,24 @@ const res = await compileAsync({
 
 ## Custom Element
 
+```js
+import { defineD3LiveElement } from "@aetherux/d3-live/element";
+
+defineD3LiveElement(); // registers <d3-live> once (also auto-registered on import)
+const el = document.querySelector("d3-live");
+el.data = [{ month: "Jan", total: 42 }, { month: "Feb", total: 68 }];
+el.state = { selected: "Jan" };
+el.code = `svg.selectAll("circle").data(data).join("circle")...`;
+el.renderChart();
+
+el.addEventListener("d3-render", (e) => console.log(e.detail.pickCount, e.detail.diagnostics));
+el.addEventListener("d3-error", (e) => console.error(e.detail.diagnostics));
+el.addEventListener("d3-emit", (e) => console.log(e.detail.name, e.detail.payload));
+```
+
+Or inline in HTML:
+
 ```html
-<script type="module" src="@aetherux/d3-live/element"></script>
 <d3-live width="360" height="240">
   svg.append("circle").attr("cx", 180).attr("cy", 120).attr("r", 48).attr("fill", "steelblue");
 </d3-live>

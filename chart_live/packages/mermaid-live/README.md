@@ -24,8 +24,10 @@ affiliated with the Mermaid project.
 ## The element
 
 ```html
-<!-- npm install mermaid-live; any bundler or CDN that serves the package works -->
-<script type="module" src="node_modules/mermaid-live/src/element.js"></script>
+<!-- npm install mermaid-live; in a bundler (Vite/esbuild/Rollup) import 'mermaid-live/element' -->
+<script type="module">
+  import 'mermaid-live/element';
+</script>
 
 <mermaid-live theme="auto" pan-zoom>
   <script type="text/mermaid">
@@ -59,7 +61,12 @@ affiliated with the Mermaid project.
 <!-- mdformat on -->
 
 The last drawn diagram stays on screen until new source draws (atomic swap), so
-streaming and editing never flash an error. Arrow keys move between nodes and
+streaming and editing never flash an error. Non-fatal warnings (such as `ML103`,
+`ML104`, and `ML105`) are delivered on `render` inside
+`event.detail.report.diagnostics` rather than triggering `error`; each
+`Diagnostic` has `{code, severity, line, column, message, suggestedFix}` (where
+`line` and `column` are 1-based, or `0` for whole-diagram/whole-line findings).
+Arrow keys move between nodes and
 Enter clicks one. Restyle any color from the page:
 `mermaid-live { --mermaid-node-bg: #fef7e0; }`.
 
