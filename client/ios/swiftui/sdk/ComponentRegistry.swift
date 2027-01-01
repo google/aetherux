@@ -1248,6 +1248,31 @@ struct RepeaterView: View {
   }
 }
 
+private struct MaterializingRepeaterItemsModifier: ViewModifier {
+  let armed: Bool
+  let pending: Int
+  let action: @MainActor () async -> Void
+
+  nonisolated init(
+    armed: Bool, pending: Int, action: @escaping @MainActor () async -> Void
+  ) {
+    self.armed = armed
+    self.pending = pending
+    self.action = action
+  }
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if armed {
+      content.task(id: pending) {
+        if pending > 0 { await action() }
+      }
+    } else {
+      content
+    }
+  }
+}
+
 extension View {
   /// `onAppear(perform:)` when `enabled`, else nothing at all. Keep `enabled` constant for a
   /// view's lifetime: switching it switches branches, which discards the view's state.
@@ -1262,17 +1287,10 @@ extension View {
 
   /// Runs `action` whenever `pending` turns positive or changes while positive, when `armed`; a
   /// repeater view uses it to mount the items its window left out. Unarmed, no task is attached.
-  @ViewBuilder
-  func materializingAllRepeaterItems(
+  nonisolated func materializingAllRepeaterItems(
     armed: Bool, pending: Int, _ action: @escaping @MainActor () async -> Void
   ) -> some View {
-    if armed {
-      self.task(id: pending) {
-        if pending > 0 { await action() }
-      }
-    } else {
-      self
-    }
+    modifier(MaterializingRepeaterItemsModifier(armed: armed, pending: pending, action: action))
   }
 }
 

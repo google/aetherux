@@ -636,6 +636,7 @@ final class WindowedRepeaterTests: XCTestCase {
         trust: .hostOwned
       )
       .frame(width: 360, height: 640)
+      .coordinateSpace(name: "aether_viewport_root")
     )
 
     #if canImport(UIKit)
