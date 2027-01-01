@@ -1102,6 +1102,38 @@ fn extract_route_from_url(url_str: &str) -> String {
     "/".to_string()
 }
 
+fn header_value_ignore_ascii_case<'a>(
+    headers: &'a HashMap<String, String>,
+    name: &str,
+) -> Option<&'a str> {
+    headers.get(name).map(String::as_str).or_else(|| {
+        headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+            .min_by(|(a, _), (b, _)| a.cmp(b))
+            .map(|(_, v)| v.as_str())
+    })
+}
+
+fn parse_cache_control_max_age(header: &str) -> Option<i64> {
+    for directive in header.split(',') {
+        let trimmed = directive.trim();
+        if let Some((key, val)) = trimmed.split_once('=') {
+            if key.trim().eq_ignore_ascii_case("max-age") {
+                let raw = val.trim();
+                let unquoted =
+                    raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(raw);
+                if !unquoted.is_empty() && unquoted.bytes().all(|b| b.is_ascii_digit()) {
+                    if let Ok(secs) = unquoted.parse::<i64>() {
+                        return Some(secs);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 /// The JNI/FFI-compatible entry point that orchestrates the entire Stale-While-Revalidate
 /// page loading and caching lifecycle asynchronously on a background thread.
 #[cfg_attr(
@@ -1229,21 +1261,17 @@ pub fn aetherux_viewport_load_page(
                 200 => {
                     // Fresh Content Delivered: Parse the dynamic payload and update the cache.
                     // Extract headers for TTL (or fallback to default 1 hour / 7 days)
-                    let soft_ttl = response
-                        .headers
-                        .get("Cache-Control")
-                        .and_then(|h| h.split("max-age=").nth(1))
-                        .and_then(|v| v.split(',').next())
-                        .and_then(|v| v.trim().parse::<i64>().ok())
-                        .unwrap_or(3600); // Default 1 hour
+                    let soft_ttl =
+                        header_value_ignore_ascii_case(&response.headers, "Cache-Control")
+                            .and_then(parse_cache_control_max_age)
+                            .unwrap_or(3600); // Default 1 hour
 
                     // The fallback hash is persisted alongside the payload, so it
                     // must be stable across processes and toolchain versions.
-                    let fresh_data_hash = response
-                        .headers
-                        .get("X-Aether-Data-Hash")
-                        .cloned()
-                        .unwrap_or_else(|| aether_common::lfh(&response.body));
+                    let fresh_data_hash =
+                        header_value_ignore_ascii_case(&response.headers, "X-Aether-Data-Hash")
+                            .map(str::to_string)
+                            .unwrap_or_else(|| aether_common::lfh(&response.body));
 
                     // A static layout names the styles and tokens it was built with
                     // without carrying them; fetch any this client lacks from the same
@@ -1279,10 +1307,12 @@ pub fn aetherux_viewport_load_page(
                 status => {
                     // Server or Transport Error Response
                     if !has_stale_render {
-                        let err_msg =
-                            response.headers.get("X-Aether-Error-Message").cloned().unwrap_or_else(
-                                || format!("Server or transport error: {}", status),
-                            );
+                        let err_msg = header_value_ignore_ascii_case(
+                            &response.headers,
+                            "X-Aether-Error-Message",
+                        )
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format!("Server or transport error: {}", status));
                         listener.on_load_error(status, err_msg);
                     }
                 }
@@ -1363,21 +1393,17 @@ impl LayoutCache {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs() as i64;
-        let expires_at = now + soft_ttl_secs;
-        let hard_max_age_at = now + hard_max_age_secs;
+        let expires_at = now.saturating_add(soft_ttl_secs);
+        let hard_max_age_at = now.saturating_add(hard_max_age_secs);
+        let ttl_secs = hard_max_age_secs.clamp(1, i32::MAX as i64) as i32;
 
         let packed = PackedPageData { expires_at, hard_max_age_at, data_hash, proto_payload };
 
         provider
-            .set_item(
-                "page_cache".to_string(),
-                request_url.clone(),
-                packed.pack(),
-                hard_max_age_secs as i32,
-            )
+            .set_item("page_cache".to_string(), request_url.clone(), packed.pack(), ttl_secs)
             .map_err(|e| AetherError::DatabaseError {
-                details: format!("Failed to save page data to platform storage: {}", e),
-            })?;
+            details: format!("Failed to save page data to platform storage: {}", e),
+        })?;
 
         Ok(())
     }
@@ -1436,11 +1462,12 @@ impl PackedPageData {
         let expires_at = i64::from_be_bytes(bytes[0..8].try_into().ok()?);
         let hard_max_age_at = i64::from_be_bytes(bytes[8..16].try_into().ok()?);
         let hash_len = u32::from_be_bytes(bytes[16..20].try_into().ok()?) as usize;
-        if bytes.len() < 20 + hash_len {
+        let hash_end = 20usize.checked_add(hash_len)?;
+        if bytes.len() < hash_end {
             return None;
         }
-        let data_hash = String::from_utf8(bytes[20..20 + hash_len].to_vec()).ok()?;
-        let proto_payload = bytes[20 + hash_len..].to_vec();
+        let data_hash = String::from_utf8(bytes[20..hash_end].to_vec()).ok()?;
+        let proto_payload = bytes[hash_end..].to_vec();
         Some(Self { expires_at, hard_max_age_at, data_hash, proto_payload })
     }
 }
@@ -1940,7 +1967,12 @@ pub struct ClientAppPolicy {
     #[cfg_attr(
         all(
             feature = "uniffi_bindings",
-            any(target_os = "ios", target_os = "android", target_os = "macos", target_os = "linux")
+            any(
+                target_os = "ios",
+                target_os = "android",
+                target_os = "macos",
+                target_os = "linux"
+            )
         ),
         uniffi(default = false)
     )]
@@ -2691,5 +2723,173 @@ impl AetherServingEngine {
     /// Exposes the stable FNV-1a layout fingerprinting directly to GWS C++ callers.
     pub fn compute_lfh(&self, layout_bytes: Vec<u8>) -> String {
         aether_common::lfh(&layout_bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Debug, Default)]
+    struct MockStorage {
+        items: Mutex<HashMap<(String, String), (Vec<u8>, i32)>>,
+    }
+
+    impl crate::AetherStorageProvider for MockStorage {
+        fn get_item(
+            &self,
+            namespace: String,
+            key: String,
+        ) -> Result<Option<Vec<u8>>, crate::StorageError> {
+            Ok(self.items.lock().unwrap().get(&(namespace, key)).map(|(v, _)| v.clone()))
+        }
+
+        fn set_item(
+            &self,
+            namespace: String,
+            key: String,
+            value: Vec<u8>,
+            ttl_secs: i32,
+        ) -> Result<(), crate::StorageError> {
+            self.items.lock().unwrap().insert((namespace, key), (value, ttl_secs));
+            Ok(())
+        }
+
+        fn remove_item(&self, namespace: String, key: String) -> Result<(), crate::StorageError> {
+            self.items.lock().unwrap().remove(&(namespace, key));
+            Ok(())
+        }
+
+        fn clear_namespace(&self, namespace: String) -> Result<(), crate::StorageError> {
+            self.items.lock().unwrap().retain(|(ns, _), _| ns != &namespace);
+            Ok(())
+        }
+    }
+
+    struct MockNet(NetworkResponse);
+    impl PlatformNetworkDelegate for MockNet {
+        fn fetch_url(&self, _url: String, _headers: HashMap<String, String>) -> NetworkResponse {
+            NetworkResponse {
+                status_code: self.0.status_code,
+                headers: self.0.headers.clone(),
+                body: self.0.body.clone(),
+            }
+        }
+    }
+
+    struct MockListener(std::sync::mpsc::SyncSender<Result<(), String>>);
+    impl AetherUXViewportListener for MockListener {
+        fn on_load_start(&self) {}
+        fn on_load_success(&self, _is_stale: bool) {}
+        fn on_load_error(&self, _error_code: i32, message: String) {
+            let _ = self.0.send(Err(message));
+        }
+        fn on_content_ready(&self) {
+            let _ = self.0.send(Ok(()));
+        }
+        fn on_scroll(&self, _scroll_x: i32, _scroll_y: i32, _is_dragging: bool) {}
+        fn on_action_triggered(&self, _action_id: String, _params: HashMap<String, String>) {}
+    }
+
+    #[test]
+    fn load_page_handles_lowercase_headers_and_clamps_ttl() {
+        assert_eq!(parse_cache_control_max_age("s-maxage=10, MAX-AGE=\"420\""), Some(420));
+        assert_eq!(parse_cache_control_max_age("max-age=-10"), None);
+        assert_eq!(parse_cache_control_max_age("max-age=\"\"420\"\""), None);
+
+        let storage = Arc::new(MockStorage::default());
+        let cache = Arc::new(LayoutCache::new());
+        cache.initialize_internal(storage.clone(), None, None, None).unwrap();
+
+        let vp = Arc::new(AetherHostState::new());
+        *vp.layout_cache.lock_recover() = Some(cache.clone());
+
+        let mut screen = crate::layout_proto::UIScreen::new();
+        screen.set_screen_id("swr_test");
+        screen.root_mut().set_id("root");
+        let body = screen.serialize().unwrap();
+
+        let mut headers = HashMap::new();
+        headers.insert("cache-control".to_string(), "s-maxage=10, max-age=420".to_string());
+        headers.insert("x-aether-data-hash".to_string(), "srv-hash-123".to_string());
+
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        aetherux_viewport_load_page(
+            vp.clone(),
+            "https://example.com/page".to_string(),
+            "client_1".to_string(),
+            None,
+            Box::new(MockNet(NetworkResponse { status_code: 200, headers, body })),
+            Box::new(MockListener(tx)),
+        );
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap().unwrap();
+
+        let loaded = cache.load_page_data("https://example.com/page".to_string()).unwrap();
+        assert_eq!(loaded.data_hash, "srv-hash-123");
+        assert!(!loaded.is_stale);
+
+        let raw = storage
+            .get_item("page_cache".to_string(), "https://example.com/page".to_string())
+            .unwrap()
+            .unwrap();
+        let unpacked = PackedPageData::unpack(&raw).unwrap();
+        assert!(unpacked.hard_max_age_at > unpacked.expires_at);
+
+        // Lowercased X-Aether-Error-Message header is honored on non-200 responses.
+        let mut err_headers = HashMap::new();
+        err_headers.insert("x-aether-error-message".to_string(), "Gateway timed out".to_string());
+        let (err_tx, err_rx) = std::sync::mpsc::sync_channel(1);
+        aetherux_viewport_load_page(
+            vp,
+            "https://example.com/err".to_string(),
+            "client_1".to_string(),
+            None,
+            Box::new(MockNet(NetworkResponse {
+                status_code: 504,
+                headers: err_headers,
+                body: Vec::new(),
+            })),
+            Box::new(MockListener(err_tx)),
+        );
+        let err_res = err_rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(err_res, Err("Gateway timed out".to_string()));
+
+        // Large / negative TTLs clamp cleanly rather than overflowing i64 or wrapping i32 negative.
+        cache
+            .save_page_data(
+                "https://example.com/overflow".to_string(),
+                "h".to_string(),
+                vec![1, 2, 3],
+                i64::MAX,
+                (i32::MAX as i64) + 1000,
+            )
+            .unwrap();
+        let (_, ttl_clamped) = storage
+            .items
+            .lock()
+            .unwrap()
+            .get(&("page_cache".to_string(), "https://example.com/overflow".to_string()))
+            .cloned()
+            .unwrap();
+        assert_eq!(ttl_clamped, i32::MAX);
+
+        cache
+            .save_page_data(
+                "https://example.com/neg".to_string(),
+                "h".to_string(),
+                vec![1, 2, 3],
+                -10,
+                -5,
+            )
+            .unwrap();
+        let (_, ttl_neg) = storage
+            .items
+            .lock()
+            .unwrap()
+            .get(&("page_cache".to_string(), "https://example.com/neg".to_string()))
+            .cloned()
+            .unwrap();
+        assert_eq!(ttl_neg, 1);
     }
 }
