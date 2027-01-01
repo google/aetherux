@@ -1,7 +1,7 @@
 {
   "$schema": "../aether_native_view.schema.json",
   "name": "@aether/three-live",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "contract": "^3",
   "component": "ThreeLive",
   "description": "Interactive 3D / spatial scenes (glTF / ThreeLive scripts) with AR, KHR_interactivity behaviors, spatial plugins, and simulation plugins.",
@@ -365,10 +365,10 @@
     "register": "com.google.aetherux.views.threelive.registerThreeLive",
     "register_host_functions": "com.google.aetherux.views.threelive.registerThreeLiveHostFunctions",
     "maven": [
-      "com.github.google.three-live:runtime:v2.2.2",
-      "com.github.google.three-live:arcore:v2.2.2",
-      "com.github.google.three-live:filament:v2.2.2",
-      "com.github.google.three-live:kernels:v2.2.2"
+      "com.github.google.three-live:runtime:v2.3.0",
+      "com.github.google.three-live:arcore:v2.3.0",
+      "com.github.google.three-live:filament:v2.3.0",
+      "com.github.google.three-live:kernels:v2.3.0"
     ],
     "maven_repositories": ["https://jitpack.io"],
     "maven_local": {
@@ -387,8 +387,8 @@
     "register": "registerThreeLive",
     "register_host_functions": "registerThreeLiveHostFunctions",
     "spm": [
-      {"url": "https://github.com/google/three-live.git", "from": "2.2.2", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
-      {"url": "https://github.com/google/three-live.git", "from": "2.2.2", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
+      {"url": "https://github.com/google/three-live.git", "from": "2.3.0", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
+      {"url": "https://github.com/google/three-live.git", "from": "2.3.0", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
     ]
   },
   "script_modules": [
