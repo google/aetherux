@@ -1,0 +1,35 @@
+{
+  "android": {
+    "default": "v1",
+    "versions": {
+      "v1": {
+        "native_views": {
+          "@aether/spatial-panel": 0,
+          "@aether/three-live": 2
+        }
+      }
+    }
+  },
+  "ios": {
+    "default": "v1",
+    "versions": {
+      "v1": {
+        "native_views": {
+          "@aether/spatial-panel": 0,
+          "@aether/three-live": 2
+        }
+      }
+    }
+  },
+  "web": {
+    "default": "v1",
+    "versions": {
+      "v1": {
+        "native_views": {
+          "@aether/spatial-panel": 0,
+          "@aether/three-live": 2
+        }
+      }
+    }
+  }
+}

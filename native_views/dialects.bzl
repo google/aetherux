@@ -27,5 +27,6 @@ FLUTTER_DIALECT_LIBRARIES = {
     "lottie": "lottie",
     "maps": "native_map_view",
     "mermaid-live": "mermaid_live",
+    "spatial-panel": "spatial_panel",
     "three-live": "three_live",
 }

@@ -1,0 +1,43 @@
+<!--
+  Copyright 2026 Google LLC
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<script type="module" src="/native_views/SpatialPanel/web/spatial_panel.mjs"></script>
+<aether-spatial-panel
+  id="${id}"
+  class="${class||}"
+  target="${target||}"
+  anchor="${anchor||head}"
+  distance="${distance||1.2}"
+  offset="${offset||0 0 0}"
+  position="${position||0 1.4 -0.8}"
+  rotation="${rotation||0 0 0}"
+  node="${node||}"
+  slot-name="${slot||}"
+  width-meters="${widthMeters||0.48}"
+  max-height-meters="${maxHeightMeters||0.6}"
+  billboard="${billboard||y}"
+  movable="${movable||false}"
+  dpi="${dpi||1000}"
+  fallback-mode="${fallbackMode||bottom-sheet}"
+  open="${open||true}"
+  panel-title="${title||}"
+  ae-on-mount="${onMount||}"
+  ae-on-unmount="${onUnmount||}"
+  ae-on-dismiss="${onDismiss||}"
+  ae-on-move="${onMove||}"
+  style="${style||}">
+  <div data-ae-nv-children="true" class="ae-sp-children">${children||}</div>
+  <div data-ae-nv-fallback="true" class="ae-sp-fallback" hidden>${fallback||}</div>
+</aether-spatial-panel>
