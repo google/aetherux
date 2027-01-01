@@ -28,54 +28,28 @@ layout: "default"
 استهدف المتصفحات Chrome 90 أو Safari 14 أو Firefox 88 أو Edge 90 (أو
 الأحدث).
 
-## التضمين في تطبيقات React
+## التضمين في تطبيق ويب قائم
 
-1.  ثبّت محوّل مضيف الويب:
-
-    ```bash
-    npm install @aetherux/react
-    ```
-
-2.  ركّب المكون `<AetherHost>` مع عنوان URL للخادم والمسار وخصائص
-    البيانات الأولية:
-
-    <!-- snippet: host -->
-
-    ```tsx
-    import { AetherHost } from "@aetherux/react";
-
-    export function CheckoutWidget({
-      cartId,
-      user,
-    }: {
-      cartId: string;
-      user: Record<string, unknown>;
-    }) {
-      return (
-        <AetherHost
-          route="/checkout-flow"
-          serverUrl="https://sdui.example.com"
-          data={{ cartId, user }}
-          onComplete={(result) => console.log("Order complete:", result)}
-        />
-      );
-    }
-    ```
-
-## التضمين كعنصر مخصّص
-
-لتضمين سطح في صفحات HTML العادية أو Vue أو Angular أو القوالب المصيّرة
-على الخادم، حمّل الملف `aether.js` وأعلن عن العنصر `<aether-host>`:
+> **الحالة:** يُخطَّط لنشر حزمة npm مستقلة لعنصر الويب `<aether-host>`، ولا
+> تُعد الحزمة `@aetherux/react` **منشورة**. اليوم يُنتج `aether build` صفحات
+> HTML مصيّرة على الخادم مع وقت التشغيل `aether.js` و`sandbox_runner.js` —
+> ضمّن المسار المقدّم عبر `<iframe>` من أي صفحة React أو Vue أو Angular أو
+> HTML عادية، أو انشر المسار كتطبيق MCP (`export const mcpApp = { uri: "ui://..." }`).
 
 ```html
-<script type="module" src="https://cdn.example.com/_aether/scripts/aether.js"></script>
-
-<aether-host
-  route="/pricing-cards"
-  server-url="https://sdui.example.com"
-  data='{"tier": "enterprise"}'>
-</aether-host>
+<!-- Serve your `aether build` output at https://sdui.example.com -->
+<iframe
+  src="https://sdui.example.com/pricing-cards"
+  title="Pricing"
+  style="width: 100%; border: 0; min-height: 480px"
+></iframe>
 ```
+
+إذا كان المسار **غير موثوق** (غير مدرج في `sandbox.trusted_routes`)، يحمّل
+Aether وحدة المعالج `.sandbox.js` عبر `import()` من داخل `iframe` معزول بأصل
+غامض (`null`). يجب تقديم `/_aether/scripts/routes/*.sandbox.js` مع الترويسة
+`Access-Control-Allow-Origin: *` (راجع
+[النشر على CDN والمضيفات الثابتة](production#content-security-policy-on-static-hosts)).
 
 ## تقليص وقت تشغيل الويب المعياري
 

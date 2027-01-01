@@ -157,19 +157,11 @@ struct AgentResponseSlot: View {
 
 === "الويب"
 
-ثبّت الحزمة `@aetherux/react` (أو استخدم العنصر `<aether-host>` في HTML
-العادي). يعمل أي مسار غير مدرج ضمن `sandbox.trusted_routes` في ملف
-`aether_app_config.json` بوصفه غير موثوق:
-
-<!-- snippet: host -->
-
-```tsx
-import { AetherHost } from '@aetherux/react';
-
-export function AgentResponseSlot() {
-  return <AetherHost serverUrl="https://ui.example.com" route="/agent/card" />;
-}
-```
+صرّف السطح باستخدام `aether build` (يعمل أي مسار غير مدرج ضمن
+`sandbox.trusted_routes` في ملف `aether_app_config.json` بوصفه غير موثوق)
+وضمّن صفحة المسار المقدّمة داخل التطبيق المضيف (مثلاً عبر `<iframe>` أو بوصفه
+[تطبيق MCP](web)). يُخطَّط لنشر حزمة npm مستقلة للعنصر `<aether-host>`، ولا
+تُعد الحزمة `@aetherux/react` منشورة.
 
 === "Flutter"
 

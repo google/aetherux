@@ -30,55 +30,29 @@ Aether ルートを自己完結型の MCP App（`ui://`）として公開する
 Chrome 90、Safari 14、Firefox 88、または Edge 90 以降を
 対象とします。
 
-## React アプリケーションへの埋め込み
+## 既存のウェブアプリへの埋め込み
 
-1.  ウェブホスト アダプタをインストールします。
-
-    ```bash
-    npm install @aetherux/react
-    ```
-
-2.  サーバー URL、ルート、初期データの props を指定して
-    `<AetherHost>` をマウントします。
-
-    <!-- snippet: host -->
-
-    ```tsx
-    import { AetherHost } from "@aetherux/react";
-
-    export function CheckoutWidget({
-      cartId,
-      user,
-    }: {
-      cartId: string;
-      user: Record<string, unknown>;
-    }) {
-      return (
-        <AetherHost
-          route="/checkout-flow"
-          serverUrl="https://sdui.example.com"
-          data={{ cartId, user }}
-          onComplete={(result) => console.log("Order complete:", result)}
-        />
-      );
-    }
-    ```
-
-## カスタム要素としての埋め込み
-
-プレーンな HTML、Vue、Angular、またはサーバー レンダリングの
-テンプレートにサーフェスを埋め込むには、`aether.js` を読み込み、
-`<aether-host>` を宣言します。
+> **ステータス:** スタンドアロンの `<aether-host>` Web Component npm
+> パッケージは計画中であり、`@aetherux/react` は公開されて**いません**。
+> 現在、`aether build` は自己完結型の SSR HTML ページと `aether.js` /
+> `sandbox_runner.js` を出力します。React、Vue、Angular、またはプレーン HTML
+> から配信ルートを `<iframe>` で埋め込むか、MCP アプリとして公開してください
+> （`export const mcpApp = { uri: "ui://..." }`）。
 
 ```html
-<script type="module" src="https://cdn.example.com/_aether/scripts/aether.js"></script>
-
-<aether-host
-  route="/pricing-cards"
-  server-url="https://sdui.example.com"
-  data='{"tier": "enterprise"}'>
-</aether-host>
+<!-- Serve your `aether build` output at https://sdui.example.com -->
+<iframe
+  src="https://sdui.example.com/pricing-cards"
+  title="Pricing"
+  style="width: 100%; border: 0; min-height: 480px"
+></iframe>
 ```
+
+ルートが**非信頼**（`sandbox.trusted_routes` に含まれない）場合、Aether は
+不透明（`null`）オリジンのサンドボックス `iframe` 内から `import()` で
+`.sandbox.js` を読み込みます。`/_aether/scripts/routes/*.sandbox.js` には
+`Access-Control-Allow-Origin: *` を付与してください（
+[CDN および静的ホストへのデプロイ](production#content-security-policy-on-static-hosts)を参照）。
 
 ## モジュール式ウェブランタイムの最適化
 

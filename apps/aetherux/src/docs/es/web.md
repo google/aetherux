@@ -29,54 +29,30 @@ MCP App autónoma (`ui://`).
 Usa como destino Chrome 90, Safari 14, Firefox 88 o Edge 90 (o versiones
 posteriores).
 
-## Integra en aplicaciones de React
+## Integra en una aplicación web existente
 
-1.  Instala el adaptador de host web:
-
-    ```bash
-    npm install @aetherux/react
-    ```
-
-2.  Monta `<AetherHost>` con la URL del servidor, la ruta y las propiedades
-    de datos iniciales:
-
-    <!-- snippet: host -->
-
-    ```tsx
-    import { AetherHost } from "@aetherux/react";
-
-    export function CheckoutWidget({
-      cartId,
-      user,
-    }: {
-      cartId: string;
-      user: Record<string, unknown>;
-    }) {
-      return (
-        <AetherHost
-          route="/checkout-flow"
-          serverUrl="https://sdui.example.com"
-          data={{ cartId, user }}
-          onComplete={(result) => console.log("Order complete:", result)}
-        />
-      );
-    }
-    ```
-
-## Integra como un elemento personalizado
-
-Para integrar una superficie en HTML estándar, Vue, Angular o plantillas
-renderizadas en el servidor, carga `aether.js` y declara `<aether-host>`:
+> **Estado:** Está previsto un paquete npm independiente para el Web Component
+> `<aether-host>`, y `@aetherux/react` **no** está publicado. Hoy,
+> `aether build` genera páginas HTML SSR junto con el entorno de ejecución
+> `aether.js` y `sandbox_runner.js`: integra la ruta servida en un `<iframe>`
+> desde cualquier página React, Vue, Angular o HTML estándar, o expón la ruta
+> como una app de MCP (`export const mcpApp = { uri: "ui://..." }`).
 
 ```html
-<script type="module" src="https://cdn.example.com/_aether/scripts/aether.js"></script>
-
-<aether-host
-  route="/pricing-cards"
-  server-url="https://sdui.example.com"
-  data='{"tier": "enterprise"}'>
-</aether-host>
+<!-- Serve your `aether build` output at https://sdui.example.com -->
+<iframe
+  src="https://sdui.example.com/pricing-cards"
+  title="Pricing"
+  style="width: 100%; border: 0; min-height: 480px"
+></iframe>
 ```
+
+Si una ruta es **no confiable** (omitida de `sandbox.trusted_routes`), Aether
+carga su módulo `.sandbox.js` mediante `import()` desde dentro de un `iframe`
+en sandbox de origen opaco (`null`). Tu servidor estático o proxy inverso debe
+servir `/_aether/scripts/routes/*.sandbox.js` con
+`Access-Control-Allow-Origin: *` (consulta
+[Implementa en CDN y hosts estáticos](production#content-security-policy-on-static-hosts)).
 
 ## Reduce el entorno de ejecución web modular
 

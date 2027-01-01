@@ -162,20 +162,11 @@ struct AgentResponseSlot: View {
 
 === "ウェブ"
 
-`@aetherux/react`（プレーン HTML の場合は `<aether-host>`）を
-インストールします。`aether_app_config.json` の
-`sandbox.trusted_routes` に含まれないルートはすべて非信頼として
-実行されます。
-
-<!-- snippet: host -->
-
-```tsx
-import { AetherHost } from '@aetherux/react';
-
-export function AgentResponseSlot() {
-  return <AetherHost serverUrl="https://ui.example.com" route="/agent/card" />;
-}
-```
+`aether build` でサーフェスをコンパイルし（`aether_app_config.json` の
+`sandbox.trusted_routes` に含まれないルートは非信頼として実行されます）、
+配信されるルートページをホストアプリに埋め込みます（例: `<iframe>` または
+[MCP アプリ](web) として）。スタンドアロンの `<aether-host>` カスタム要素
+npm パッケージは計画中であり、`@aetherux/react` は公開されていません。
 
 === "Flutter"
 
