@@ -42,4 +42,6 @@
 //native_views:maps_ios_build_test
 //native_views:media_player_ios_build_test
 //native_views:mermaid_live_ios_build_test
+//native_views:spatial_panel_ios_build_test
+//native_views:spatial_panel_ios_test
 //native_views:three_live_ios_build_test

@@ -350,6 +350,23 @@ private final class SpatialPanelScopeBox: ObservableObject {
   nonisolated init() {}
 }
 
+private struct SpatialSubtreeEntry: Equatable, Sendable {
+  let handle: Int64
+  let editStamp: UInt64
+  let nodeTypeRaw: Int32
+  let hidden: Bool
+}
+
+private struct SpatialPanelRenderToken: Equatable, Sendable {
+  let props: [String: String]
+  let vp: Int64
+  let nodeHandle: Int64
+  let nodeEditStamp: UInt64
+  let subtreeEpoch: UInt64
+  let totalVisitedCount: Int
+  let subtree: [SpatialSubtreeEntry]
+}
+
 private struct SpatialPanelMountedContentView: View {
   @ObservedObject var box: SpatialPanelScopeBox
 
@@ -397,11 +414,47 @@ private struct SpatialPanelView: View {
     parseSpatialPanelSpec(panelId: panelId, props: scope.props)
   }
 
+  private static func makeRenderToken(scope: NativeViewScope) -> SpatialPanelRenderToken {
+    let vp = scope.vp
+    var entries: [SpatialSubtreeEntry] = []
+    var stack: [UpbNode] = scope.node.children(vp: vp).reversed()
+    var totalCount = stack.count
+    let maxEntries = 512
+    while let current = stack.popLast() {
+      entries.append(
+        SpatialSubtreeEntry(
+          handle: current.handle,
+          editStamp: current.editStamp(vp: vp),
+          nodeTypeRaw: current.nodeType(vp: vp).rawValue,
+          hidden: current.hiddenVal(vp: vp)
+        )
+      )
+      let kids = current.children(vp: vp)
+      totalCount += kids.count
+      if entries.count >= maxEntries {
+        break
+      }
+      for child in kids.reversed() {
+        stack.append(child)
+      }
+    }
+    return SpatialPanelRenderToken(
+      props: scope.props.raw,
+      vp: vp,
+      nodeHandle: scope.node.handle,
+      nodeEditStamp: scope.node.editStamp(vp: vp),
+      subtreeEpoch: scope.subtreeEpoch,
+      totalVisitedCount: totalCount,
+      subtree: entries
+    )
+  }
+
   var body: some View {
     let _ = { scopeBox.scope = scope }()
     let _ = registry.version
     let host = registry.resolve(store: scope.stateStore, targetId: targetId)
     let useSpatial = isOpen && (host?.isSpatialSessionActive ?? false)
+    let renderToken = Self.makeRenderToken(scope: scope)
 
     // Always render a concrete anchor (`Color.clear`) inside a `ZStack` so SwiftUI lifecycle
     // modifiers (`.onAppear`, `.onChange`, `.onDisappear`) ALWAYS execute even in spatial/closed/hidden mode.
@@ -420,7 +473,7 @@ private struct SpatialPanelView: View {
       }
     }
     .onAppear { syncMount(host: host, useSpatial: useSpatial) }
-    .onChange(of: scope.props.raw) { _, _ in
+    .onChange(of: renderToken) { _, _ in
       scopeBox.revision &+= 1
       syncMount(host: host, useSpatial: useSpatial)
     }

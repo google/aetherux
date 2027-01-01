@@ -255,6 +255,10 @@ public struct NativeViewScope: @unchecked Sendable {
   /// Viewport pointer for `UpbNode` accessors.
   public var vp: Int64 { context.vp }
 
+  /// Subtree invalidation epoch inherited from `RenderEnv`, changing when an ancestor or this
+  /// node triggers a subtree redraw for lean descendants.
+  public var subtreeEpoch: UInt64 { context.renderEnv?.subtreeEpoch ?? 0 }
+
   /// Whether the node binds an action for `trigger`.
   public func hasAction(_ trigger: String) -> Bool {
     node.protoAction(forTrigger: trigger, vp: context.vp) != nil

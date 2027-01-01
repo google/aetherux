@@ -13,6 +13,7 @@
 # limitations under the License.
 
 load("//build_defs:android.bzl", "android_library", "android_local_test")
+load("//build_defs:apple.bzl", "ios_unit_test", "swift_library")
 load("//build_defs:cc.bzl", "cc_library")
 load("//build_defs:config.bzl", "project_path")
 load("//build_defs:python.bzl", "py_test")
@@ -958,4 +959,45 @@ py_test(
     },
     main = "tests/spatial_panel_web_test.py",
     type_checking = True,
+)
+
+swift_library(
+    name = "spatial_panel_ios_test_lib",
+    testonly = 1,
+    srcs = ["tests/SpatialPanelViewTest.swift"],
+    features = [
+        "-layering_check",
+        "-swift.layering_check",
+        "swift.enable_v6",
+        "swift.opt_uses_osize",
+    ],
+    tags = ["manual"],
+    deps = [
+        ":spatial_panel_ios",
+        "//client/core/ios:aether_client_core_swift_lib",
+        "//client/ios/devtools:aether_devtools_swift_lib",
+        "//client/ios/swiftui:aether_client_ios_sdk_lib",
+        "//deps/apple:Combine",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftProtobuf",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UIKit",
+        "//deps/apple:XCTest",
+        "//protocol:AetherProtocol",
+    ],
+)
+
+ios_unit_test(
+    name = "spatial_panel_ios_test",
+    env = {
+        "AETHER_BYPASS_VERSION_CHECK": "1",
+    },
+    minimum_os_version = "18.0",
+    requires_booted_simulator = True,
+    runner = "//deps/platform:ios_test_runner",
+    tags = [
+        "ios",
+        "resources:aether_ios_swiftui_suite:1",
+    ],
+    deps = [":spatial_panel_ios_test_lib"],
 )
