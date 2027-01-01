@@ -245,6 +245,7 @@ internal fun ComponentRegistry.registerFormComponents() {
     // Typed form-control attributes (html.rs:3701-3805 emits the same set as HTML attrs).
     val isReadOnly = node.readOnlyVal(vp)
     val isDisabled = node.disabledVal(vp)
+    val pointerEventsNone = node.isPointerEventsNone(vp)
     val maxLength = node.maxLengthVal(vp)
     val minLength = node.minLengthVal(vp)
     val spellCheck = node.spellCheckVal(vp)
@@ -616,7 +617,7 @@ internal fun ComponentRegistry.registerFormComponents() {
       textStyle = inputTextStyle,
       // CSS `caret-color: auto`: the caret takes the input's text color (`currentColor`).
       cursorBrush = androidx.compose.ui.graphics.SolidColor(inputTextColor),
-      enabled = !isDisabled,
+      enabled = !isDisabled && !pointerEventsNone,
       readOnly = isReadOnly,
       singleLine = !isMultiline,
       minLines = if (isMultiline && visibleLines != null) visibleLines else 1,
@@ -794,6 +795,7 @@ internal fun ComponentRegistry.registerFormComponents() {
     val vp = env?.vp ?: LocalViewportHandle.current
     val stateKey = node.inputStateKeyStr(vp)
     val isDisabled = node.disabledVal(vp)
+    val pointerEventsNone = node.isPointerEventsNone(vp)
 
     val checkedVal =
       if (stateKey != null && stateKey.isNotEmpty()) {
@@ -873,12 +875,16 @@ internal fun ComponentRegistry.registerFormComponents() {
       Row(
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         modifier =
-          layoutModifier.toggleable(
-            value = isChecked,
-            enabled = !isDisabled,
-            role = Role.Checkbox,
-            onValueChange = onToggle,
-          ),
+          if (pointerEventsNone) {
+            layoutModifier
+          } else {
+            layoutModifier.toggleable(
+              value = isChecked,
+              enabled = !isDisabled,
+              role = Role.Checkbox,
+              onValueChange = onToggle,
+            )
+          },
       ) {
         Checkbox(
           checked = isChecked,
@@ -898,7 +904,7 @@ internal fun ComponentRegistry.registerFormComponents() {
       ) {
         Checkbox(
           checked = isChecked,
-          onCheckedChange = onToggle,
+          onCheckedChange = if (pointerEventsNone) null else onToggle,
           enabled = !isDisabled,
           colors = colors,
           modifier = layoutModifier,
@@ -915,6 +921,7 @@ internal fun ComponentRegistry.registerFormComponents() {
     val stateKey = node.inputStateKeyStr(vp)
     val nodeValue = node.textValueStr(vp) ?: ""
     val isDisabled = node.disabledVal(vp)
+    val pointerEventsNone = node.isPointerEventsNone(vp)
     val isSelectedVal =
       if (stateKey != null && stateKey.isNotEmpty()) {
         val stateVal = context.observeControlState(stateKey).value
@@ -962,48 +969,53 @@ internal fun ComponentRegistry.registerFormComponents() {
       RadioButton(
         selected = isSelected,
         colors = colors,
-        onClick = {
-          if (!isSelected) {
-            localOverrideHandle = node.handle
-            localOverrideSelected = true
-            val newVal = if (nodeValue.isNotEmpty()) nodeValue else "true"
-            if (stateKey != null && stateKey.isNotEmpty()) {
-              context.writeControlState(stateKey, newVal)
-              onStateChanged?.invoke()
-            } else {
-              node
-                .formFieldNameStr(vp)
-                .takeIf { it.isNotEmpty() }
-                ?.let { fieldKey ->
-                  context.viewportState.registerFormField(node.owningFormId(vp), fieldKey, newVal)
+        onClick =
+          if (pointerEventsNone) {
+            null
+          } else {
+            {
+              if (!isSelected) {
+                localOverrideHandle = node.handle
+                localOverrideSelected = true
+                val newVal = if (nodeValue.isNotEmpty()) nodeValue else "true"
+                if (stateKey != null && stateKey.isNotEmpty()) {
+                  context.writeControlState(stateKey, newVal)
+                  onStateChanged?.invoke()
+                } else {
+                  node
+                    .formFieldNameStr(vp)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { fieldKey ->
+                      context.viewportState.registerFormField(node.owningFormId(vp), fieldKey, newVal)
+                    }
                 }
+              }
+              val protoClickAction =
+                node.findProtoAction(
+                  vp,
+                  "onClick",
+                  "onPress",
+                  "onChange",
+                  viewportState = context.viewportState,
+                )
+              if (protoClickAction != null) {
+                handleProtoAction(
+                  action = protoClickAction,
+                  stateStore = context.stateStore,
+                  scope = context.scope,
+                  navigationListener = context.navigationListener,
+                  layoutCache = context.layoutCache,
+                  namespace = activeNamespace,
+                  context = androidContext,
+                  onStateChanged = onStateChanged,
+                  engine = engine,
+                  viewportState = context.viewportState,
+                  currentPath = activePath,
+                  actionKey = "${node.id(vp)}:onClick",
+                )
+              }
             }
-          }
-          val protoClickAction =
-            node.findProtoAction(
-              vp,
-              "onClick",
-              "onPress",
-              "onChange",
-              viewportState = context.viewportState,
-            )
-          if (protoClickAction != null) {
-            handleProtoAction(
-              action = protoClickAction,
-              stateStore = context.stateStore,
-              scope = context.scope,
-              navigationListener = context.navigationListener,
-              layoutCache = context.layoutCache,
-              namespace = activeNamespace,
-              context = androidContext,
-              onStateChanged = onStateChanged,
-              engine = engine,
-              viewportState = context.viewportState,
-              currentPath = activePath,
-              actionKey = "${node.id(vp)}:onClick",
-            )
-          }
-        },
+          },
         enabled = !isDisabled,
         modifier = layoutModifier,
       )
@@ -1038,6 +1050,7 @@ internal fun ComponentRegistry.registerFormComponents() {
     val vp = env?.vp ?: LocalViewportHandle.current
     val stateKey = node.inputStateKeyStr(vp) ?: ""
     val isDisabled = node.disabledVal(vp)
+    val pointerEventsNone = node.isPointerEventsNone(vp)
     val isCheckedVal =
       if (stateKey.isNotEmpty()) {
         context.observeControlState(stateKey).value == "true"
@@ -1119,12 +1132,16 @@ internal fun ComponentRegistry.registerFormComponents() {
       Row(
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         modifier =
-          layoutModifier.toggleable(
-            value = activeChecked,
-            enabled = !isDisabled,
-            role = Role.Switch,
-            onValueChange = onToggle,
-          ),
+          if (pointerEventsNone) {
+            layoutModifier
+          } else {
+            layoutModifier.toggleable(
+              value = activeChecked,
+              enabled = !isDisabled,
+              role = Role.Switch,
+              onValueChange = onToggle,
+            )
+          },
       ) {
         Switch(
           checked = activeChecked,
@@ -1145,7 +1162,7 @@ internal fun ComponentRegistry.registerFormComponents() {
       ) {
         Switch(
           checked = activeChecked,
-          onCheckedChange = onToggle,
+          onCheckedChange = if (pointerEventsNone) null else onToggle,
           enabled = !isDisabled,
           colors = colors,
           modifier = layoutModifier,
@@ -1161,6 +1178,7 @@ internal fun ComponentRegistry.registerFormComponents() {
     val vp = env?.vp ?: LocalViewportHandle.current
     val stateKey = node.inputStateKeyStr(vp) ?: ""
     val isDisabled = node.disabledVal(vp)
+    val pointerEventsNone = node.isPointerEventsNone(vp)
     // Web parity (<input type="range">): max defaults to 100 and step to 1 when unset; an
     // explicit `value_step` of 0 means `step="any"` (continuous).
     val (minVal, maxVal) =
@@ -1200,13 +1218,28 @@ internal fun ComponentRegistry.registerFormComponents() {
     val accent = node.accentColorVal(vp, context.viewportState, sliderScheme)
     val activeColor = accent ?: sliderScheme.primary
     val colors =
-      SliderDefaults.colors(
-        thumbColor = activeColor,
-        activeTrackColor = activeColor,
-        inactiveTrackColor = sliderScheme.surfaceContainerHigh,
-        activeTickColor = sliderScheme.onPrimary,
-        inactiveTickColor = activeColor,
-      )
+      if (pointerEventsNone && !isDisabled) {
+        SliderDefaults.colors(
+          thumbColor = activeColor,
+          activeTrackColor = activeColor,
+          inactiveTrackColor = sliderScheme.surfaceContainerHigh,
+          activeTickColor = sliderScheme.onPrimary,
+          inactiveTickColor = activeColor,
+          disabledThumbColor = activeColor,
+          disabledActiveTrackColor = activeColor,
+          disabledInactiveTrackColor = sliderScheme.surfaceContainerHigh,
+          disabledActiveTickColor = sliderScheme.onPrimary,
+          disabledInactiveTickColor = activeColor,
+        )
+      } else {
+        SliderDefaults.colors(
+          thumbColor = activeColor,
+          activeTrackColor = activeColor,
+          inactiveTrackColor = sliderScheme.surfaceContainerHigh,
+          activeTickColor = sliderScheme.onPrimary,
+          inactiveTickColor = activeColor,
+        )
+      }
 
     val cssSized = isControlCssSized(node, vp, context.viewportState)
     val minInteractiveSize =
@@ -1236,7 +1269,7 @@ internal fun ComponentRegistry.registerFormComponents() {
           valueRange = minVal..maxVal,
           steps = steps,
           colors = colors,
-          enabled = !isDisabled,
+          enabled = !isDisabled && !pointerEventsNone,
           onValueChange = { range ->
             val movedStart = kotlin.math.abs(range.start - clampedStart.toFloat()) >=
               kotlin.math.abs(range.endInclusive - clampedEnd.toFloat())
@@ -1320,7 +1353,7 @@ internal fun ComponentRegistry.registerFormComponents() {
             )
           }
         },
-        enabled = !isDisabled,
+        enabled = !isDisabled && !pointerEventsNone,
         modifier = layoutModifier,
       )
       }
@@ -1379,6 +1412,7 @@ internal fun ComponentRegistry.registerFormComponents() {
     val vp = env?.vp ?: LocalViewportHandle.current
     val stateKey = node.inputStateKeyStr(vp) ?: ""
     val isDisabled = node.disabledVal(vp)
+    val pointerEventsNone = node.isPointerEventsNone(vp)
     val allowsMultiple = node.allowsMultipleSelectionVal(vp)
     // Web renders every `select_options` entry, empty label included (html.rs:4394-4419): a
     // blank first option is the conventional "nothing selected" row.
@@ -1574,18 +1608,29 @@ internal fun ComponentRegistry.registerFormComponents() {
       androidx.compose.material3.LocalMinimumInteractiveComponentSize provides minInteractiveSize
     ) {
       Box(modifier = layoutModifier, propagateMinConstraints = true) {
+        val pickerEnabled = !isDisabled && !pointerEventsNone
+        val pickerKeepColors = pointerEventsNone && !isDisabled
         when (variant) {
           ComponentVariant.COMPONENT_VARIANT_SECONDARY ->
             FilledTonalButton(
               onClick = { expanded = true },
-              enabled = !isDisabled,
+              enabled = pickerEnabled,
               modifier = buttonModifier,
               shape = shape,
               colors =
-                ButtonDefaults.filledTonalButtonColors(
-                  containerColor = resolvedContainerColor,
-                  contentColor = resolvedContentColor,
-                ),
+                if (pickerKeepColors) {
+                  ButtonDefaults.filledTonalButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                    disabledContainerColor = resolvedContainerColor,
+                    disabledContentColor = resolvedContentColor,
+                  )
+                } else {
+                  ButtonDefaults.filledTonalButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                  )
+                },
               border = border,
               contentPadding = contentPadding,
               content = buttonContent,
@@ -1593,14 +1638,23 @@ internal fun ComponentRegistry.registerFormComponents() {
           ComponentVariant.COMPONENT_VARIANT_OUTLINE ->
             OutlinedButton(
               onClick = { expanded = true },
-              enabled = !isDisabled,
+              enabled = pickerEnabled,
               modifier = buttonModifier,
               shape = shape,
               colors =
-                ButtonDefaults.outlinedButtonColors(
-                  containerColor = resolvedContainerColor,
-                  contentColor = resolvedContentColor,
-                ),
+                if (pickerKeepColors) {
+                  ButtonDefaults.outlinedButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                    disabledContainerColor = resolvedContainerColor,
+                    disabledContentColor = resolvedContentColor,
+                  )
+                } else {
+                  ButtonDefaults.outlinedButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                  )
+                },
               border = border ?: ButtonDefaults.outlinedButtonBorder(enabled = !isDisabled),
               contentPadding = contentPadding,
               content = buttonContent,
@@ -1608,14 +1662,23 @@ internal fun ComponentRegistry.registerFormComponents() {
           ComponentVariant.COMPONENT_VARIANT_GHOST ->
             TextButton(
               onClick = { expanded = true },
-              enabled = !isDisabled,
+              enabled = pickerEnabled,
               modifier = buttonModifier,
               shape = shape,
               colors =
-                ButtonDefaults.textButtonColors(
-                  containerColor = resolvedContainerColor,
-                  contentColor = resolvedContentColor,
-                ),
+                if (pickerKeepColors) {
+                  ButtonDefaults.textButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                    disabledContainerColor = resolvedContainerColor,
+                    disabledContentColor = resolvedContentColor,
+                  )
+                } else {
+                  ButtonDefaults.textButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                  )
+                },
               border = border,
               contentPadding = contentPadding,
               content = buttonContent,
@@ -1623,14 +1686,23 @@ internal fun ComponentRegistry.registerFormComponents() {
           else ->
             Button(
               onClick = { expanded = true },
-              enabled = !isDisabled,
+              enabled = pickerEnabled,
               modifier = buttonModifier,
               shape = shape,
               colors =
-                ButtonDefaults.buttonColors(
-                  containerColor = resolvedContainerColor,
-                  contentColor = resolvedContentColor,
-                ),
+                if (pickerKeepColors) {
+                  ButtonDefaults.buttonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                    disabledContainerColor = resolvedContainerColor,
+                    disabledContentColor = resolvedContentColor,
+                  )
+                } else {
+                  ButtonDefaults.buttonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                  )
+                },
               border = border,
               contentPadding = contentPadding,
               content = buttonContent,
@@ -1752,6 +1824,7 @@ internal fun ComponentRegistry.registerFormComponents() {
         }
     val stateKey = resolveCleanStateKey(rawStateKey) ?: ""
     val isDisabled = node.disabledVal(vp)
+    val pointerEventsNone = node.isPointerEventsNone(vp)
     val directOptions = node.selectOptionsList(vp)
     val options = directOptions.ifEmpty {
       val childCount = node.childCount(vp)
@@ -1815,11 +1888,19 @@ internal fun ComponentRegistry.registerFormComponents() {
         inactiveContentColor = typedFg ?: aetherColorScheme.onSurfaceVariant,
         inactiveBorderColor = aetherColorScheme.outline,
         disabledActiveContainerColor = aetherColorScheme.surface,
-        disabledActiveContentColor = aetherColorScheme.onSurface.copy(alpha = 0.38f),
-        disabledActiveBorderColor = aetherColorScheme.outline.copy(alpha = 0.12f),
+        disabledActiveContentColor =
+          if (pointerEventsNone && !isDisabled) aetherColorScheme.onSurface
+          else aetherColorScheme.onSurface.copy(alpha = 0.38f),
+        disabledActiveBorderColor =
+          if (pointerEventsNone && !isDisabled) aetherColorScheme.outline
+          else aetherColorScheme.outline.copy(alpha = 0.12f),
         disabledInactiveContainerColor = typedBg ?: aetherColorScheme.surfaceContainer,
-        disabledInactiveContentColor = aetherColorScheme.onSurface.copy(alpha = 0.38f),
-        disabledInactiveBorderColor = aetherColorScheme.outline.copy(alpha = 0.12f),
+        disabledInactiveContentColor =
+          if (pointerEventsNone && !isDisabled) (typedFg ?: aetherColorScheme.onSurfaceVariant)
+          else aetherColorScheme.onSurface.copy(alpha = 0.38f),
+        disabledInactiveBorderColor =
+          if (pointerEventsNone && !isDisabled) aetherColorScheme.outline
+          else aetherColorScheme.outline.copy(alpha = 0.12f),
       )
 
     val cssSized = isControlCssSized(node, vp, context.viewportState)
@@ -1873,7 +1954,7 @@ internal fun ComponentRegistry.registerFormComponents() {
               }
             },
             selected = isSelected,
-            enabled = !isDisabled && !choice.disabled,
+            enabled = !isDisabled && !pointerEventsNone && !choice.disabled,
             // Web's segmented control has no checkmark: the selected segment is filled.
             icon = {},
             label = {
@@ -1892,6 +1973,7 @@ internal fun ComponentRegistry.registerFormComponents() {
     val vp = env?.vp ?: LocalViewportHandle.current
     val stateKey = node.inputStateKeyStr(vp) ?: ""
     val isDisabled = node.disabledVal(vp)
+    val pointerEventsNone = node.isPointerEventsNone(vp)
     val staticDateVal = node.textValueStr(vp) ?: ""
     val observedFieldDate =
       if (stateKey.isEmpty()) {
@@ -2074,18 +2156,29 @@ internal fun ComponentRegistry.registerFormComponents() {
       androidx.compose.material3.LocalMinimumInteractiveComponentSize provides minInteractiveSize
     ) {
       Box(modifier = layoutModifier, propagateMinConstraints = true) {
+        val datePickerEnabled = !isDisabled && !pointerEventsNone
+        val datePickerKeepColors = pointerEventsNone && !isDisabled
         when (variant) {
           ComponentVariant.COMPONENT_VARIANT_SECONDARY ->
             FilledTonalButton(
               onClick = openDialog,
-              enabled = !isDisabled,
+              enabled = datePickerEnabled,
               modifier = buttonModifier,
               shape = shape,
               colors =
-                ButtonDefaults.filledTonalButtonColors(
-                  containerColor = resolvedContainerColor,
-                  contentColor = resolvedContentColor,
-                ),
+                if (datePickerKeepColors) {
+                  ButtonDefaults.filledTonalButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                    disabledContainerColor = resolvedContainerColor,
+                    disabledContentColor = resolvedContentColor,
+                  )
+                } else {
+                  ButtonDefaults.filledTonalButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                  )
+                },
               border = border,
               contentPadding = contentPadding,
               content = buttonContent,
@@ -2093,14 +2186,23 @@ internal fun ComponentRegistry.registerFormComponents() {
           ComponentVariant.COMPONENT_VARIANT_OUTLINE ->
             OutlinedButton(
               onClick = openDialog,
-              enabled = !isDisabled,
+              enabled = datePickerEnabled,
               modifier = buttonModifier,
               shape = shape,
               colors =
-                ButtonDefaults.outlinedButtonColors(
-                  containerColor = resolvedContainerColor,
-                  contentColor = resolvedContentColor,
-                ),
+                if (datePickerKeepColors) {
+                  ButtonDefaults.outlinedButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                    disabledContainerColor = resolvedContainerColor,
+                    disabledContentColor = resolvedContentColor,
+                  )
+                } else {
+                  ButtonDefaults.outlinedButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                  )
+                },
               border = border ?: ButtonDefaults.outlinedButtonBorder(enabled = !isDisabled),
               contentPadding = contentPadding,
               content = buttonContent,
@@ -2108,14 +2210,23 @@ internal fun ComponentRegistry.registerFormComponents() {
           ComponentVariant.COMPONENT_VARIANT_GHOST ->
             TextButton(
               onClick = openDialog,
-              enabled = !isDisabled,
+              enabled = datePickerEnabled,
               modifier = buttonModifier,
               shape = shape,
               colors =
-                ButtonDefaults.textButtonColors(
-                  containerColor = resolvedContainerColor,
-                  contentColor = resolvedContentColor,
-                ),
+                if (datePickerKeepColors) {
+                  ButtonDefaults.textButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                    disabledContainerColor = resolvedContainerColor,
+                    disabledContentColor = resolvedContentColor,
+                  )
+                } else {
+                  ButtonDefaults.textButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                  )
+                },
               border = border,
               contentPadding = contentPadding,
               content = buttonContent,
@@ -2123,14 +2234,23 @@ internal fun ComponentRegistry.registerFormComponents() {
           else ->
             Button(
               onClick = openDialog,
-              enabled = !isDisabled,
+              enabled = datePickerEnabled,
               modifier = buttonModifier,
               shape = shape,
               colors =
-                ButtonDefaults.buttonColors(
-                  containerColor = resolvedContainerColor,
-                  contentColor = resolvedContentColor,
-                ),
+                if (datePickerKeepColors) {
+                  ButtonDefaults.buttonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                    disabledContainerColor = resolvedContainerColor,
+                    disabledContentColor = resolvedContentColor,
+                  )
+                } else {
+                  ButtonDefaults.buttonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                  )
+                },
               border = border,
               contentPadding = contentPadding,
               content = buttonContent,
@@ -2299,6 +2419,7 @@ internal fun RenderButtonNode(
   val activePath = env?.activePath ?: LocalActivePath.current
   // Web reads only the typed `disabled` here (html.rs:4003).
   val isDisabled = node.disabledVal(vp)
+  val pointerEventsNone = node.isPointerEventsNone(vp, renderFlags)
   val buttonTypeCode = node.buttonType(vp)
   val hasClickActions = !lean || (renderFlags and RENDER_FLAG_HAS_ACTIONS) != 0L
   val nav =
@@ -2755,8 +2876,6 @@ internal fun RenderButtonNode(
     } else {
       androidx.compose.material3.LocalMinimumInteractiveComponentSize.current
     }
-  val pointerEventsNone =
-    (renderFlags and RENDER_FLAG_HAS_TAP_OR_NAV) != 0L && node.layoutStylePointerEvents(vp) == 2
   val buttonContent: @Composable () -> Unit = {
     CompositionLocalProvider(
       androidx.compose.material3.LocalContentColor provides effectiveContentColor,

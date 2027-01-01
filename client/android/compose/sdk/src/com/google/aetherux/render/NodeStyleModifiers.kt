@@ -1751,7 +1751,7 @@ internal fun rememberDecoratedNodeModifiers(
       ?: hoverAnimBgColorState
 
   val hasTapOrNav = (renderFlags and RENDER_FLAG_HAS_TAP_OR_NAV) != 0L
-  val pointerEventsNone = hasTapOrNav && node.layoutStylePointerEvents(styleVp) == 2
+  val pointerEventsNone = node.isPointerEventsNone(styleVp, renderFlags)
   val hasGesturesOrDrag = !pointerEventsNone && (renderFlags and RENDER_FLAG_HAS_GESTURES_OR_DRAG) != 0L
   val isInert = parentInert || isExiting || (hasGesturesOrDrag && node.inertVal(styleVp))
   val dragXKey = if (hasGesturesOrDrag && !isInert) node.gestureDragXKeyStr(styleVp) else null
@@ -2355,3 +2355,9 @@ internal fun aetherPointerIcon(cursor: Int): PointerIcon? {
     }
   return PointerIcon(type)
 }
+
+internal fun UpbNode.isPointerEventsNone(
+  vp: Long,
+  renderFlags: Long = renderFlags(vp),
+): Boolean =
+  (renderFlags and RENDER_FLAG_HAS_TAP_OR_NAV) != 0L && layoutStylePointerEvents(vp) == 2

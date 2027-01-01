@@ -30,6 +30,7 @@ import com.google.aetherux.adapter.DeviceHardware
 import com.google.aetherux.adapter.FilePickerAdapter
 import com.google.aetherux.adapter.FilePickerOptions
 import com.google.aetherux.adapter.PickedFile
+import com.google.aetherux.protocol.CssPointerEvents
 import com.google.aetherux.protocol.InputType
 import com.google.aetherux.protocol.NodeType
 import com.google.aetherux.protocol.SemanticTag
@@ -46,6 +47,7 @@ import com.google.aetherux.render.fileInputSelection
 import com.google.aetherux.render.fileInputStatusLabel
 import com.google.aetherux.render.initiallySelectedOptionValue
 import com.google.aetherux.render.isContentEditableValue
+import com.google.aetherux.render.isPointerEventsNone
 import com.google.aetherux.render.nextPopoverOpenState
 import com.google.aetherux.render.popoverModeOf
 import com.google.aetherux.render.popoverOpenStateKey
@@ -494,5 +496,116 @@ class FormExtrasTest : ComponentRegistryTestBase() {
     composeTestRule
       .onNode(androidx.compose.ui.test.hasContentDescription("Styled search"))
       .assertExists()
+  }
+
+  private fun pointerEventsStyle(pe: CssPointerEvents) =
+    com.google.aetherux.protocol.LayoutStyle.newBuilder().setPointerEvents(pe).build()
+
+  @Test
+  fun pointerEventsNoneInheritsAndAllowsAutoOverride() {
+    val root =
+      uiNode("root", NodeType.NODE_TYPE_BOX) { r ->
+        r.setLayoutStyle(pointerEventsStyle(CssPointerEvents.CSS_POINTER_EVENTS_NONE))
+        r.addChildren(uiNode("inherited_input", NodeType.NODE_TYPE_INPUT) {})
+        r.addChildren(uiNode("inherited_canvas", NodeType.NODE_TYPE_CANVAS) {})
+        r.addChildren(
+          uiNode("auto_btn", NodeType.NODE_TYPE_BUTTON) { b ->
+            b.setTextValue("AutoBtn")
+            b.setLayoutStyle(pointerEventsStyle(CssPointerEvents.CSS_POINTER_EVENTS_AUTO))
+          }
+        )
+      }
+    val viewportState = AetherHostState()
+    applyTestScreen(viewportState, StateStore(), root)
+    val vp = viewportState.getRawHandle()
+    assertThat(com.google.aetherux.render.upbFindById(vp, "root").isPointerEventsNone(vp)).isTrue()
+    assertThat(com.google.aetherux.render.upbFindById(vp, "inherited_input").isPointerEventsNone(vp))
+      .isTrue()
+    assertThat(
+        com.google.aetherux.render.upbFindById(vp, "inherited_canvas").isPointerEventsNone(vp)
+      )
+      .isTrue()
+    assertThat(com.google.aetherux.render.upbFindById(vp, "auto_btn").isPointerEventsNone(vp))
+      .isFalse()
+  }
+
+  @Test
+  fun pointerEventsNoneDisablesFormControlsWhileAutoChildStaysInteractive() {
+    val store =
+      render(
+        uiNode("hud", NodeType.NODE_TYPE_STACK) { hud ->
+          hud.setLayoutStyle(pointerEventsStyle(CssPointerEvents.CSS_POINTER_EVENTS_NONE))
+          hud.addChildren(
+            uiNode("blocked_btn", NodeType.NODE_TYPE_BUTTON) { b ->
+              b.setTextValue("BlockedBtn")
+              b.addActions(typedSetState("onClick", "blocked", "yes"))
+            }
+          )
+          hud.addChildren(
+            uiNode("blocked_in", NodeType.NODE_TYPE_INPUT) { i ->
+              i.setLabel("BlockedInput")
+              i.setInputStateKey("blocked_text")
+            }
+          )
+          hud.addChildren(
+            uiNode("blocked_cb", NodeType.NODE_TYPE_CHECKBOX) { c ->
+              c.setLabel("BlockedCb")
+              c.setInputStateKey("cb_val")
+            }
+          )
+          hud.addChildren(
+            uiNode("blocked_sw", NodeType.NODE_TYPE_SWITCH) { sw ->
+              sw.setLabel("BlockedSw")
+              sw.setInputStateKey("sw_val")
+            }
+          )
+          hud.addChildren(
+            uiNode("blocked_pk", NodeType.NODE_TYPE_PICKER) { p ->
+              p.setInputStateKey("pk_val")
+              p.addSelectOptions(option("BlockedOpt", "a").setIsSelected(true))
+            }
+          )
+          hud.addChildren(
+            uiNode("blocked_seg", NodeType.NODE_TYPE_SEGMENTED_CONTROL) { s ->
+              s.setInputStateKey("seg_val")
+              s.addSelectOptions(option("SegA", "a"))
+              s.addSelectOptions(option("SegB", "b"))
+            }
+          )
+          hud.addChildren(
+            uiNode("blocked_dp", NodeType.NODE_TYPE_DATE_PICKER) { d ->
+              d.setInputPlaceholder("BlockedDate")
+              d.setInputStateKey("dp_val")
+            }
+          )
+          hud.addChildren(
+            uiNode("auto_btn", NodeType.NODE_TYPE_BUTTON) { b ->
+              b.setTextValue("InteractiveBtn")
+              b.setLayoutStyle(pointerEventsStyle(CssPointerEvents.CSS_POINTER_EVENTS_AUTO))
+              b.addActions(typedSetState("onClick", "allowed", "yes"))
+            }
+          )
+        }
+      )
+
+    // Inherited `pointer-events: none` suppresses click/toggle/input handlers on form controls.
+    assertThat(
+        composeTestRule.onAllNodes(hasText("BlockedBtn").and(hasClickAction())).fetchSemanticsNodes()
+      )
+      .isEmpty()
+    composeTestRule.onNode(hasText("BlockedInput")).assertIsNotEnabled()
+    composeTestRule.onNode(hasText("BlockedOpt")).assertIsNotEnabled()
+    composeTestRule.onNode(hasText("SegA")).assertIsNotEnabled()
+    composeTestRule.onNode(hasText("BlockedDate")).assertIsNotEnabled()
+    composeTestRule.onNode(hasText("BlockedCb")).performClick()
+    composeTestRule.onNode(hasText("BlockedSw")).performClick()
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("cb_val")).isNotEqualTo("true")
+    assertThat(store.getState("sw_val")).isNotEqualTo("true")
+
+    // Child overriding `pointer-events: auto` inside the `none` container remains interactive.
+    composeTestRule.onNode(hasText("InteractiveBtn")).assertIsEnabled().performClick()
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("allowed")).isEqualTo("yes")
   }
 }

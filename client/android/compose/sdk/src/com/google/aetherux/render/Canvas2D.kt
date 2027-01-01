@@ -835,18 +835,23 @@ internal fun Canvas2D(node: UpbNode, layoutModifier: Modifier, context: ComposeC
     }
   }
 
+  val pointerEventsNone = node.isPointerEventsNone(vp)
   val pointerModifier =
-    Modifier.pointerInput(node.handle) {
-      awaitPointerEventScope {
-        while (true) {
-          val event = awaitPointerEvent(PointerEventPass.Initial)
-          val change = event.changes.firstOrNull()
-          if (change != null) {
-            pointerX = change.position.x.toDouble() / density.toDouble()
-            pointerY = change.position.y.toDouble() / density.toDouble()
-            pointerDown = change.pressed
-            if (!isAnimated) {
-              frameTick++
+    if (pointerEventsNone) {
+      Modifier
+    } else {
+      Modifier.pointerInput(node.handle) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull()
+            if (change != null) {
+              pointerX = change.position.x.toDouble() / density.toDouble()
+              pointerY = change.position.y.toDouble() / density.toDouble()
+              pointerDown = change.pressed
+              if (!isAnimated) {
+                frameTick++
+              }
             }
           }
         }
@@ -979,18 +984,23 @@ internal fun AnimatedSvgCanvas(
     }
   }
 
+  val pointerEventsNone = node.isPointerEventsNone(vp)
   val pointerModifier =
-    Modifier.pointerInput(node.handle) {
-      awaitPointerEventScope {
-        while (true) {
-          val event = awaitPointerEvent(PointerEventPass.Initial)
-          val change = event.changes.firstOrNull()
-          if (change != null) {
-            pointerX = change.position.x.toDouble() / density.toDouble()
-            pointerY = change.position.y.toDouble() / density.toDouble()
-            pointerDown = change.pressed
-            if (!isAnimated) {
-              frameTick++
+    if (pointerEventsNone) {
+      Modifier
+    } else {
+      Modifier.pointerInput(node.handle) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull()
+            if (change != null) {
+              pointerX = change.position.x.toDouble() / density.toDouble()
+              pointerY = change.position.y.toDouble() / density.toDouble()
+              pointerDown = change.pressed
+              if (!isAnimated) {
+                frameTick++
+              }
             }
           }
         }
