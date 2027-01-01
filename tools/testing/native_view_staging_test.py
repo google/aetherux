@@ -27,6 +27,7 @@ import json
 import os
 import shutil
 import stat
+import sys
 import tempfile
 import unittest
 
@@ -84,6 +85,51 @@ class NativeViewStagingTest(unittest.TestCase):
     with contextlib.redirect_stdout(io.StringIO()) as out:
       result = fn(*args)
     return result, out.getvalue()
+
+  def test_app_scripts_may_import_native_view_packages(self):
+    kit = os.path.join(self.tmp, "kit")
+    _write(
+        os.path.join(kit, "aether_native_view.json"),
+        json.dumps({
+            "name": "@acme/kit",
+            "version": "1.0.0",
+            "contract": "^3",
+            "component": "Kit",
+            "web": {"entry": "web.mjs"},
+        }),
+    )
+    _write(os.path.join(kit, "web.mjs"), "")
+    _write(
+        os.path.join(self.app, "aether_app_config.json"),
+        json.dumps({"native_views": {"../kit": {}}}),
+    )
+    _write(
+        os.path.join(self.app, "src", "shared.ts"),
+        "import {start} from '@acme/kit';\nexport const s = start();\n",
+    )
+    # Stands in for esbuild: writes its arguments where the script would go.
+    esbuild = os.path.join(self.tmp, "esbuild")
+    _write(
+        esbuild,
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "out = [a for a in sys.argv if a.startswith('--outfile=')][0]\n"
+        "open(out.split('=', 1)[1], 'w').write('\\n'.join(sys.argv))\n",
+    )
+    os.chmod(esbuild, 0o755)
+    dist = os.path.join(self.tmp, "dist")
+    self.quietly(
+        lambda: build_app.build_app(
+            os.path.dirname(os.path.dirname(_THIS_DIR)),
+            app_target=self.app,
+            dist_dir=dist,
+            esbuild_bin=esbuild,
+            allow_download=False,
+            minify=False,
+        )
+    )
+    with open(os.path.join(dist, "shared.js"), encoding="utf-8") as f:
+      self.assertIn("--external:@acme/kit", f.read().splitlines())
 
   def test_android_and_ios_staging(self):
     packages, _ = self.quietly(

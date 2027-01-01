@@ -150,6 +150,11 @@ def build_app(
     )
     sync_app_companion_scripts(project_root, app_root, dist_dir_rel)
   else:
+    # A shared .ts module may import from a native view package. Only screens
+    # can use it then, and esbuild has no file for the package's name.
+    view_package_flags = [
+        f"--external:{pkg.name}" for pkg in _view_packages(app_root, config)
+    ]
     companion_tasks = []
     if os.path.exists(app_src_dir):
       for root_dir, _, files in os.walk(app_src_dir):
@@ -183,6 +188,7 @@ def build_app(
           "--external:/_aether_sdk/*",
           "--external:/_aether/*",
           "--external:aetherux",
+          *view_package_flags,
           "--legal-comments=none",
           "--banner:js=// Copyright 2026 Google LLC. Apache-2.0 License.",
           f"--outfile={s_out}",
@@ -323,6 +329,17 @@ def build_app(
     generate_static_manifest(os.path.join(app_root, dist_dir_rel))
 
   print(f"✨ [App Builder] Application assets ready in {dist_dir_rel}")
+
+
+def _view_packages(app_root: str, config: dict | None) -> list:
+  """The app's native view packages.
+
+  Empty when they can't be resolved, which `sync_native_views` reports.
+  """
+  try:
+    return native_view_packages.resolve_app_packages(app_root, config or {})
+  except native_view_packages.PackageError:
+    return []
 
 
 def sync_native_views(
