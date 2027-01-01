@@ -1705,4 +1705,174 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     const stUnload = await callRob({viewId: 'v', op: 'unloadRecording'});
     expect(stUnload.replayState).toBeNull();
   });
+
+  it('retains pre-load roboticsRecording blobId across load and unloads + emits null replayState on clear', async () => {
+    const actions: Array<{hash: string; ev: any}> = [];
+    const blobs = new Map<string, any>([
+      [
+        'blob_init',
+        {size: 4, arrayBuffer: async () => new Uint8Array([0x54, 0x4c, 0x52, 0x01]).buffer},
+      ],
+      [
+        'blob_second',
+        {size: 4, arrayBuffer: async () => new Uint8Array([0x54, 0x4c, 0x52, 0x02]).buffer},
+      ],
+      [
+        'blob_switch',
+        {size: 4, arrayBuffer: async () => new Uint8Array([0x54, 0x4c, 0x52, 0x03]).buffer},
+      ],
+    ]);
+    let modelLoaded = false;
+    let loadedBytes: Uint8Array | null = null;
+    let unloadCalls = 0;
+
+    const installStrictController = (node: any) => {
+      if (node.__strictInstalled) return;
+      node.__strictInstalled = true;
+      node.roboticsController = {
+        hasLoadedGltf: () => modelLoaded,
+        refresh: () => {},
+        unloadRecording: () => {
+          unloadCalls++;
+          loadedBytes = null;
+        },
+      };
+      node.getRobotJoints = () =>
+        modelLoaded
+          ? [{id: 'shoulder', robotId: 'so101', linkSemanticId: 'shoulder_link', kind: 'revolute', value: 0, defaultValue: 0}]
+          : [];
+      node.getRobotFrames = () => [];
+      node.loadRobotRecording = async (src: any) => {
+        if (!modelLoaded) throw new Error('robot GLB not loaded');
+        loadedBytes = src instanceof Uint8Array ? src : new Uint8Array(src);
+      };
+      node.getRobotReplayState = () =>
+        loadedBytes
+          ? {
+              playing: false,
+              currentTimeNs: 0,
+              durationNs: 6_000_000_000,
+              speed: 1,
+              looping: false,
+              overallStatus: 'valid',
+              activeGap: null,
+              metadata: {sourceFormat: 'tlrec', metadata: {}, timelineGaps: []},
+            }
+          : null;
+    };
+
+    const {win} = await boot(
+      `<ae-three-live id="v" data-ae-capabilities="all" scene-src="/robot.glb" robotics-recording="blob_init" ` +
+        `ae-on-scene-loaded="h_load" ae-on-robotics-state="h_rob" ae-on-robotics-replay-tick="h_tick" ` +
+        `${DEFAULTS}></ae-three-live>`,
+      'https://aether.example/studio',
+      (w) => {
+        w.Aether = {
+          isCurrentRouteTrusted: () => true,
+          executeAction: (hash: string, _node: any, ev: any) => {
+            actions.push({hash, ev});
+          },
+          blobs: {
+            read: async (id: string) => blobs.get(id) || null,
+          },
+          host: {
+            register: () => {},
+            isRegistered: () => false,
+          },
+        };
+      },
+    );
+
+    const origAppend = win.document.head.appendChild.bind(win.document.head);
+    win.document.head.appendChild = (node: any) => {
+      const res = origAppend(node);
+      if (node && node.src && node.src.endsWith('three-live-robotics.min.js')) {
+        win.ThreeLiveRobotics = {
+          roboticsPlugin: {onElementConnected: (n: any) => installStrictController(n)},
+        };
+      }
+      return res;
+    };
+
+    const el = win.document.getElementById('v');
+    // 1. Pre-load SSR blobId must NOT stay on `robotics-recording` (would 404 fetch) and must not fail before load.
+    expect(el.hasAttribute('robotics-recording')).toBe(false);
+    expect(loadedBytes).toBeNull();
+
+    const robotGltf = {
+      scene: 0,
+      scenes: [{nodes: [0]}],
+      nodes: [
+        {name: 'so101', children: [1], extras: {semanticType: 'robotics.robot', semanticId: 'so101', threeLive: {robotics: {version: 1}}}},
+        {name: 'shoulder', extras: {semanticType: 'robotics.link', threeLive: {robotics: {version: 1, joint: {id: 'shoulder', kind: 'revolute'}}}}},
+      ],
+      meshes: [],
+    };
+    const fireRobotLoad = () => {
+      modelLoaded = true;
+      el.dispatchEvent(new win.CustomEvent('load', {detail: {model: {gltf: robotGltf}}}));
+    };
+
+    // Once the GLB loads, the retained pending blobId binds automatically.
+    actions.length = 0;
+    fireRobotLoad();
+    await new Promise<void>((r) => win.setTimeout(r, 30));
+    expect(loadedBytes).not.toBeNull();
+    expect(loadedBytes![3]).toBe(0x01);
+    const loadStateEv = [...actions].reverse().find((a) => a.hash === 'h_rob');
+    expect(loadStateEv).toBeTruthy();
+    expect(loadStateEv!.ev.ready).toBe(true);
+    expect(JSON.parse(loadStateEv!.ev.replayStateJson).durationNs).toBe(6_000_000_000);
+    expect(actions.some((a) => a.hash === 'h_tick')).toBe(true);
+
+    // 2. Clearing `roboticsrecording` to "" unloads the blob recording and emits replayStateJson: "null".
+    actions.length = 0;
+    unloadCalls = 0;
+    el.setAttribute('roboticsrecording', '');
+    await new Promise<void>((r) => win.setTimeout(r, 20));
+    expect(unloadCalls).toBe(1);
+    expect(loadedBytes).toBeNull();
+    const clearEmptyEv = [...actions].reverse().find((a) => a.hash === 'h_rob');
+    expect(clearEmptyEv).toBeTruthy();
+    expect(clearEmptyEv!.ev.replayStateJson).toBe('null');
+
+    // 3. Reactive `aether-blob://` while loaded binds immediately; clearing via applyAttrSpec(..., null) unloads & emits null.
+    actions.length = 0;
+    el.setAttribute('roboticsrecording', 'aether-blob://blob_second');
+    await new Promise<void>((r) => win.setTimeout(r, 20));
+    expect(loadedBytes).not.toBeNull();
+    expect(loadedBytes![3]).toBe(0x02);
+
+    actions.length = 0;
+    unloadCalls = 0;
+    applyAttrSpec(el, 'roboticsrecording', null, {attributeHandlers: win.Aether.attributeHandlers});
+    await new Promise<void>((r) => win.setTimeout(r, 20));
+    expect(unloadCalls).toBe(1);
+    expect(loadedBytes).toBeNull();
+    const clearNullEv = [...actions].reverse().find((a) => a.hash === 'h_rob');
+    expect(clearNullEv).toBeTruthy();
+    expect(clearNullEv!.ev.replayStateJson).toBe('null');
+
+    // 4. Switching `scenesrc` + `roboticsrecording` together defers blob load until the new GLB loads.
+    win.ThreeLiveMeshopt = {};
+    el.viewer = {
+      clearScene: () => {
+        modelLoaded = false;
+        loadedBytes = null;
+      },
+    };
+    actions.length = 0;
+    el.setAttribute('scenesrc', '/robot2.glb');
+    el.setAttribute('roboticsrecording', 'blob_switch');
+    await new Promise<void>((r) => win.setTimeout(r, 20));
+    expect(loadedBytes).toBeNull();
+
+    fireRobotLoad();
+    await new Promise<void>((r) => win.setTimeout(r, 30));
+    expect(loadedBytes).not.toBeNull();
+    expect(loadedBytes![3]).toBe(0x03);
+    const switchEv = [...actions].reverse().find((a) => a.hash === 'h_rob');
+    expect(switchEv).toBeTruthy();
+    expect(JSON.parse(switchEv!.ev.replayStateJson).durationNs).toBe(6_000_000_000);
+  });
 });

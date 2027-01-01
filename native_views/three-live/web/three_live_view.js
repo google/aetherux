@@ -1066,8 +1066,28 @@ function wireEvents(node) {
       const loadToken = {};
       roboticsLoadTokenByNode.set(node, loadToken);
       roboticsEmittedTokenByNode.delete(node);
-      ensureRoboticsReady(node).then(() => {
+      ensureRoboticsReady(node).then(async () => {
         if (roboticsLoadTokenByNode.get(node) !== loadToken) return;
+        const pendingBlobId = roboticsPendingBlobIdByNode.get(node);
+        if (pendingBlobId) {
+          const gen = (roboticsBlobLoadGenByNode.get(node) || 0) + 1;
+          roboticsBlobLoadGenByNode.set(node, gen);
+          try {
+            await loadRecordingFromBlobOrUrl(node, pendingBlobId, '');
+          } catch (_) {
+            // Invalid or expired recording blob; still emit ready robot state.
+          }
+          if (roboticsLoadTokenByNode.get(node) !== loadToken ||
+              roboticsBlobLoadGenByNode.get(node) !== gen) {
+            return;
+          }
+          emitRoboticsState(node, null);
+          if (typeof node.getRobotReplayState === 'function' &&
+              node.getRobotReplayState()) {
+            emitRoboticsReplayTick(node, true);
+          }
+          return;
+        }
         if (roboticsEmittedTokenByNode.get(node) !== loadToken) {
           emitRoboticsState(node, null);
         }
@@ -1079,6 +1099,8 @@ function wireEvents(node) {
     } else if (roboticsWiredNodes.has(node)) {
       roboticsLoadTokenByNode.delete(node);
       roboticsEmittedTokenByNode.delete(node);
+      roboticsBlobLoadGenByNode.set(
+          node, (roboticsBlobLoadGenByNode.get(node) || 0) + 1);
       emitRoboticsState(node, null);
     }
     const pendingBm = (node.getAttribute('data-bookmark-name') || '').trim();
@@ -1447,6 +1469,10 @@ function clearReactiveTarget(node, lower, skipSceneClear) {
     }
     return;
   }
+  if (target === 'robotics-recording') {
+    clearRoboticsRecording(node);
+    return;
+  }
   const hadScene =
       (lower === 'scenesrc' &&
        (node.hasAttribute('src') || node.hasAttribute('scene-src'))) ||
@@ -1454,6 +1480,8 @@ function clearReactiveTarget(node, lower, skipSceneClear) {
   if (hadScene && !skipSceneClear && node.viewer &&
       typeof node.viewer.clearScene === 'function') {
     sceneThreeLiveByNode.delete(node);
+    roboticsBlobLoadGenByNode.set(
+        node, (roboticsBlobLoadGenByNode.get(node) || 0) + 1);
     node.viewer.clearScene();
   }
   if (node.hasAttribute(target)) node.removeAttribute(target);
@@ -1542,6 +1570,10 @@ function forwardReactiveProps(node) {
       next = v;
     }
     if (next === null) {
+      if (target === 'robotics-recording') {
+        clearRoboticsRecording(node);
+        return;
+      }
       if (node.hasAttribute(target)) node.removeAttribute(target);
       return;
     }
@@ -1567,15 +1599,12 @@ function forwardReactiveProps(node) {
     if (target === 'robotics-recording') {
       const blobId = extractBlobIdRef(next);
       if (blobId) {
-        if (node.hasAttribute(target)) node.removeAttribute(target);
-        ensureRoboticsReady(node).then(() =>
-          loadRecordingFromBlobOrUrl(node, blobId, '')
-        ).then(() => {
-          emitRoboticsReplayTick(node, true);
-          emitRoboticsState(node, undefined);
-        }).catch(() => {});
+        scheduleRoboticsBlobLoad(node, blobId, skipSceneClear);
         return;
       }
+      roboticsPendingBlobIdByNode.delete(node);
+      roboticsBlobLoadGenByNode.set(
+          node, (roboticsBlobLoadGenByNode.get(node) || 0) + 1);
       if (node.getAttribute(target) !== next) node.setAttribute(target, next);
       if (attrTriggersPlugin(target, next)) {
         ensureRoboticsReady(node).catch(() => {});
@@ -1607,9 +1636,12 @@ function forwardReactiveProps(node) {
             (r.attributeName === 'scriptsrc' &&
              (node.hasAttribute('scriptsrc') ||
               node.hasAttribute('script-src'))));
-    if (sceneChanged && node.viewer &&
-        typeof node.viewer.clearScene === 'function') {
-      node.viewer.clearScene();
+    if (sceneChanged) {
+      roboticsBlobLoadGenByNode.set(
+          node, (roboticsBlobLoadGenByNode.get(node) || 0) + 1);
+      if (node.viewer && typeof node.viewer.clearScene === 'function') {
+        node.viewer.clearScene();
+      }
     }
     for (const r of records) {
       if (r.attributeName === 'code') {
@@ -1831,6 +1863,8 @@ const roboticsLastTickMsByNode = new WeakMap();
 const roboticsLastTickKeyByNode = new WeakMap();
 const roboticsLoadTokenByNode = new WeakMap();
 const roboticsEmittedTokenByNode = new WeakMap();
+const roboticsPendingBlobIdByNode = new WeakMap();
+const roboticsBlobLoadGenByNode = new WeakMap();
 const ROBOTICS_TICK_THROTTLE_MS = 66;
 const MAX_ROBOTICS_RECORDING_BYTES = 64 * 1024 * 1024;
 const BLOB_ID_PATTERN = /^blob_[0-9a-zA-Z_-]+$/;
@@ -1843,6 +1877,48 @@ function extractBlobIdRef(raw) {
     return BLOB_ID_PATTERN.test(rest) ? rest : '';
   }
   return BLOB_ID_PATTERN.test(s) ? s : '';
+}
+
+function clearRoboticsRecording(node) {
+  const hadPendingBlob = roboticsPendingBlobIdByNode.has(node);
+  roboticsPendingBlobIdByNode.delete(node);
+  roboticsBlobLoadGenByNode.set(
+      node, (roboticsBlobLoadGenByNode.get(node) || 0) + 1);
+  const hadAttr = node.hasAttribute('robotics-recording');
+  if (hadAttr) node.removeAttribute('robotics-recording');
+  const hadReplay = typeof node.getRobotReplayState === 'function' &&
+      Boolean(node.getRobotReplayState());
+  if (hadPendingBlob || hadAttr || hadReplay) {
+    if (node.roboticsController &&
+        typeof node.roboticsController.unloadRecording === 'function') {
+      node.roboticsController.unloadRecording();
+    }
+    roboticsLastTickKeyByNode.delete(node);
+    if (roboticsWiredNodes.has(node) || node.roboticsController) {
+      emitRoboticsState(node, undefined);
+    }
+  }
+}
+
+function scheduleRoboticsBlobLoad(node, blobId, deferUntilLoad) {
+  roboticsPendingBlobIdByNode.set(node, blobId);
+  const gen = (roboticsBlobLoadGenByNode.get(node) || 0) + 1;
+  roboticsBlobLoadGenByNode.set(node, gen);
+  if (node.hasAttribute('robotics-recording')) {
+    node.removeAttribute('robotics-recording');
+  }
+  if (deferUntilLoad || !readRoboticsSnapshot(node).ready) {
+    return;
+  }
+  ensureRoboticsReady(node).then(() => {
+    if (roboticsBlobLoadGenByNode.get(node) !== gen) return;
+    if (!readRoboticsSnapshot(node).ready) return;
+    return loadRecordingFromBlobOrUrl(node, blobId, '').then(() => {
+      if (roboticsBlobLoadGenByNode.get(node) !== gen) return;
+      emitRoboticsReplayTick(node, true);
+      emitRoboticsState(node, undefined);
+    });
+  }).catch(() => {});
 }
 
 async function loadRecordingFromBlobOrUrl(node, blobId, url) {
@@ -2998,7 +3074,15 @@ async function bootOne(placeholder) {
   // while the bundle was loading. Wire listeners before deferred `src` /
   // `script-src` attributes are applied so synchronous security or load errors
   // are never dropped.
-  const el = materialize(placeholder, 'three-live', wireEvents);
+  const initialRecBlobId = extractBlobIdRef(
+      placeholder.getAttribute('robotics-recording'));
+  if (initialRecBlobId) {
+    placeholder.removeAttribute('robotics-recording');
+  }
+  const el = materialize(placeholder, 'three-live', (node) => {
+    if (initialRecBlobId) roboticsPendingBlobIdByNode.set(node, initialRecBlobId);
+    wireEvents(node);
+  });
   registerMountedView(el);
   if (deniedInitialCode) {
     dispatch(el, 'error', {
@@ -3575,6 +3659,9 @@ const THREE_LIVE_HOST_FUNCTIONS = {
       if (typeof node.loadRobotRecording !== 'function') {
         return {ok: false, supported: true, ready: false, error: 'loadRobotRecording unavailable'};
       }
+      roboticsPendingBlobIdByNode.delete(node);
+      roboticsBlobLoadGenByNode.set(
+          node, (roboticsBlobLoadGenByNode.get(node) || 0) + 1);
       const blobId = ownProp(args, 'blobId');
       const url = ownProp(args, 'url');
       await loadRecordingFromBlobOrUrl(
@@ -3586,6 +3673,9 @@ const THREE_LIVE_HOST_FUNCTIONS = {
       return readRoboticsSnapshot(node);
     }
     if (op === 'unloadRecording') {
+      roboticsPendingBlobIdByNode.delete(node);
+      roboticsBlobLoadGenByNode.set(
+          node, (roboticsBlobLoadGenByNode.get(node) || 0) + 1);
       if (node.roboticsController &&
           typeof node.roboticsController.unloadRecording === 'function') {
         node.roboticsController.unloadRecording();
