@@ -27,7 +27,6 @@ import json
 import os
 import shutil
 import stat
-import sys
 import tempfile
 import unittest
 
@@ -111,10 +110,11 @@ class NativeViewStagingTest(unittest.TestCase):
     esbuild = os.path.join(self.tmp, "esbuild")
     _write(
         esbuild,
-        f"#!{sys.executable}\n"
-        "import sys\n"
-        "out = [a for a in sys.argv if a.startswith('--outfile=')][0]\n"
-        "open(out.split('=', 1)[1], 'w').write('\\n'.join(sys.argv))\n",
+        "#!/bin/sh\n"
+        'for a in "$@"; do\n'
+        '  case "$a" in --outfile=*) out="${a#--outfile=}" ;; esac\n'
+        "done\n"
+        'printf "%s\\n" "$@" > "$out"\n',
     )
     os.chmod(esbuild, 0o755)
     dist = os.path.join(self.tmp, "dist")
