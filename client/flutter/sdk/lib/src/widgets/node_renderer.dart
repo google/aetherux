@@ -1307,8 +1307,10 @@ final class _NodeWidgetState extends State<NodeWidget> {
     final pointerEventsNone =
         (renderFlags & RenderFlags.hasTapOrNav) != 0 &&
         styleNode.layoutStylePointerEvents(vp) == 2;
-    final hasPopoverTarget = !pointerEventsNone && node.popoverTargetId(vp).isNotEmpty;
-    var hasInteractiveTap = !pointerEventsNone && (nodeType == NodeType.button || hasPopoverTarget);
+    final hasPopoverTarget =
+        !pointerEventsNone && node.popoverTargetId(vp).isNotEmpty;
+    var hasInteractiveTap =
+        !pointerEventsNone && (nodeType == NodeType.button || hasPopoverTarget);
     if (!pointerEventsNone &&
         !handlesOwnPrimaryTap &&
         ((renderFlags & RenderFlags.hasActions) != 0 ||
