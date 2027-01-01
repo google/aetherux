@@ -339,6 +339,60 @@ pub unsafe fn register_kernel_table(
     }
 }
 
+/// `dlopen`s `library` and registers its kernel table. The library is never
+/// unloaded. On Android, load it with `System.loadLibrary` first.
+///
+/// # Safety
+/// The library must be trusted, and the symbols must be a
+/// `const KernelDescriptor* (*)(size_t* count)`-style table function,
+/// a `uint32_t (*)(void)` ABI version and a `void (*)(uint8_t*, size_t)` free
+/// function.
+#[cfg(unix)]
+pub unsafe fn register_kernel_library(
+    extension: &str,
+    library: &str,
+    table_symbol: &str,
+    abi_symbol: &str,
+    free_symbol: &str,
+) -> Result<usize, String> {
+    use std::ffi::{c_void, CString};
+    let cstr = |s: &str| CString::new(s).map_err(|_| format!("{s:?} contains a NUL"));
+    let library_c = cstr(library)?;
+    // SAFETY: a valid C string; the handle is intentionally never closed, so
+    // the table and free function stay valid for the life of the process.
+    let handle = unsafe { libc::dlopen(library_c.as_ptr(), libc::RTLD_NOW) };
+    if handle.is_null() {
+        return Err(format!("the library {library} could not be loaded"));
+    }
+    let sym = |name: &str| -> Result<*mut c_void, String> {
+        let name_c = cstr(name)?;
+        // SAFETY: `handle` is a live library handle and `name_c` a C string.
+        let p = unsafe { libc::dlsym(handle, name_c.as_ptr()) };
+        if p.is_null() {
+            Err(format!("{library} does not export {name}"))
+        } else {
+            Ok(p)
+        }
+    };
+    let table_fn = sym(table_symbol)?;
+    let abi_fn = sym(abi_symbol)?;
+    let free_fn = sym(free_symbol)?;
+    // SAFETY: the caller guarantees the signatures.
+    let abi_fn: extern "C" fn() -> u32 = unsafe { std::mem::transmute(abi_fn) };
+    // SAFETY: as above.
+    let table_fn: extern "C" fn(*mut usize) -> *const c_void =
+        unsafe { std::mem::transmute(table_fn) };
+    let abi = abi_fn();
+    let mut count = 0usize;
+    let table = table_fn(&mut count);
+    if table.is_null() {
+        return Err(format!("{library}: {table_symbol} returned no table"));
+    }
+    // SAFETY: the library guarantees `table` holds `count` descriptors and
+    // `free_fn` frees its buffers; the library is never unloaded.
+    unsafe { register_kernel_table(extension, table, count, abi, free_fn) }
+}
+
 /// The kernel ABI version [`register_kernel_table`] accepts.
 pub const KERNEL_ABI_VERSION: u32 = 1;
 

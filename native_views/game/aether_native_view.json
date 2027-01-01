@@ -1,0 +1,87 @@
+{
+  "$schema": "../aether_native_view.schema.json",
+  "name": "@aether/game",
+  "version": "0.1.0",
+  "contract": "^3",
+  "component": "GameView",
+  "description": "Experimental. Plays the game in src/game: models and levels written in Three.js, and rules written in TypeScript, on a simulation with physics.",
+  "module": "game.tsx",
+  "module_types": "types.d.ts",
+  "props": {
+    "level": {"type": "string", "reactive": true, "doc": "Name of a file in src/game/levels, without .level.ts. The first level if left out. Changing it starts that level."},
+    "paused": {"type": "boolean", "default": false, "reactive": true, "doc": "Stops game time. The game also pauses while the app is in the background."},
+    "controls": {"type": "enum", "values": ["auto", "none"], "default": "auto", "reactive": true, "doc": "Whether to show a joystick and jump button on touch screens. Keyboards always work on web."}
+  },
+  "events": {
+    "onChange": {"status": "string", "error": "string", "state": "object"}
+  },
+  "host_functions": {
+    "game.send": {
+      "description": "Runs a command from the rules' `commands` in the game on screen.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {
+        "command": {"type": "string", "required": true},
+        "payload": {"type": "any", "description": "Passed to the command."}
+      }
+    },
+    "game.restart": {
+      "description": "Starts the level on screen again.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {}
+    }
+  },
+  "asset_compilers": [
+    {
+      "match": ["src/game/**/*", "src/lib/**/*.ts"],
+      "command": ["python3", "tools/compile_game.py"],
+      "inputs": ["tools/compile_game.py", "js/game_runtime.js"],
+      "exclude": {
+        "web": ["**/*.usdz"],
+        "android": ["**/*.usdz"],
+        "ios": ["**/*.glb"]
+      }
+    }
+  ],
+  "android": {
+    "sources": ["android/*.kt"],
+    "register": "com.google.aetherux.views.game.registerGameView",
+    "register_host_functions": "com.google.aetherux.views.game.registerGameHostFunctions",
+    "maven": [
+      "com.github.google.three-live:filament:v2.2.2",
+      "com.github.google.three-live:simulation:v2.2.2"
+    ],
+    "maven_repositories": ["https://jitpack.io"],
+    "maven_local": {
+      "local_path_env": "THREE_LIVE_ANDROID_DIR",
+      "projects": {
+        "com.github.google.three-live:filament": "android-filament",
+        "com.github.google.three-live:kernels": "android-kernels",
+        "com.github.google.three-live:runtime": "android-runtime",
+        "com.github.google.three-live:simulation": "../simulation/android"
+      }
+    }
+  },
+  "ios": {
+    "sources": ["ios/*.swift"],
+    "register": "registerGameView",
+    "register_host_functions": "registerGameHostFunctions",
+    "spm": [
+      {"url": "https://github.com/google/three-live.git", "from": "2.2.2", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
+      {"url": "https://github.com/google/three-live-simulation.git", "from": "0.1.0", "product": "ThreeLiveSimulation", "local_path_env": "THREE_LIVE_SIMULATION_IOS_DIR"}
+    ]
+  },
+  "web": {
+    "entry": "web/web.html",
+    "host_functions": "web/game_view.js",
+    "assets": ["web/game_view.js", "web/game_worker.js"],
+    "vendor": {
+      "three-live-prefabs.min.js": ["${THREE_LIVE_PREFABS_JS}", "node_modules/three-live/dist/three-live-prefabs.min.js"],
+      "three-live-simulation.min.js": ["${THREE_LIVE_SIMULATION_JS}", "node_modules/three-live-simulation/dist/three-live-simulation.min.js"],
+      "three_live_sim.wasm": ["${THREE_LIVE_SIMULATION_WASM}", "node_modules/three-live-simulation/dist/three_live_sim.wasm"]
+    },
+    "csp": {"script-src": ["'wasm-unsafe-eval'"]}
+  },
+  "security": {"untrusted_routes": "blocked"}
+}
