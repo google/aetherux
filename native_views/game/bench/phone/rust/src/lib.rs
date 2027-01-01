@@ -159,11 +159,42 @@ fn make_host(engine: &str, parts: &str) -> Result<Box<dyn ScriptHost>, String> {
     }
 }
 
+/// Matches AetherUX's `core/src/boa_worker.rs`: disables Android 11+ Scudo ARM64 heap pointer
+/// tagging (TBI/MTE `0xb400...`) so Boa 0.21 can keep its faster 8-byte NaN-boxed `JsValue`.
+fn disable_android_heap_pointer_tagging_for_nan_boxing() {
+    #[cfg(all(target_os = "android", target_arch = "aarch64"))]
+    {
+        use std::sync::Once;
+        static DISABLE_TAGGING: Once = Once::new();
+        DISABLE_TAGGING.call_once(|| {
+            const M_BIONIC_SET_HEAP_TAGGING_LEVEL: std::ffi::c_int = -204;
+            extern "C" {
+                fn dlsym(
+                    handle: *mut std::ffi::c_void,
+                    symbol: *const std::ffi::c_char,
+                ) -> *mut std::ffi::c_void;
+            }
+            type MalloptFn =
+                unsafe extern "C" fn(std::ffi::c_int, std::ffi::c_int) -> std::ffi::c_int;
+            unsafe {
+                let sym = dlsym(std::ptr::null_mut(), b"mallopt\0".as_ptr().cast());
+                if !sym.is_null() {
+                    let mallopt: MalloptFn = std::mem::transmute(sym);
+                    let _ = mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL, 0);
+                }
+            }
+        });
+    }
+}
+
 pub fn run(engine: &str, seconds: u64, paced: bool, parts: &str) -> Result<Report, String> {
     let engine_name = match engine {
         "qjs" => "quickjs",
         other => other,
     };
+    if engine_name == "boa" {
+        disable_android_heap_pointer_tagging_for_nan_boxing();
+    }
     let (req_tx, req_rx) = mpsc::sync_channel::<Req>(1);
     let (resp_tx, resp_rx) = mpsc::sync_channel::<Resp>(1);
     let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), String>>(1);
