@@ -1,0 +1,7 @@
+{
+  "name": "gem_collector",
+  "app_icon": "src/icon.svg",
+  "native_views": {
+    "@aether/game": "^0.1"
+  }
+}

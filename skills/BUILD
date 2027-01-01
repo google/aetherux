@@ -31,6 +31,7 @@ filegroup(
         "aether_flutter_design_to_code/SKILL.md",
         "aether_flutter_genui/SKILL.md",
         "aether_flutter_migrate/SKILL.md",
+        "aether_game/SKILL.md",
         "aether_jsx_design_to_code/SKILL.md",
         "aether_jsx_genui/SKILL.md",
         "aether_swiftui_design_to_code/SKILL.md",
