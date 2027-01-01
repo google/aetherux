@@ -19,6 +19,7 @@ package com.google.aetherux.render
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -507,15 +508,14 @@ internal fun RenderNativeViewChildren(
   }
   Column(modifier) {
     for (child in contentChildren) {
-      RenderComposeNodeSingle(
-        node = child,
-        viewportState = context.viewportState,
-        stateStore = context.stateStore,
-        modifier = Modifier,
-        parent = node,
-        layoutCache = context.layoutCache,
-        navigationListener = context.navigationListener,
-      )
+      key(child.handle) {
+        RenderComposeNodeSingle(
+          node = child,
+          context = context,
+          modifier = Modifier,
+          parent = node,
+        )
+      }
     }
   }
 }

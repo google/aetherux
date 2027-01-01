@@ -65,7 +65,7 @@ pub const BASIC_CATALOG_COMPONENTS: [&str; 18] = [
 
 /// Reserved structural keys on an A2UI component object that are handled by
 /// the compiler envelope rather than passed as `component_props`.
-pub const RESERVED_COMPONENT_KEYS: [&str; 9] = [
+pub const RESERVED_COMPONENT_KEYS: [&str; 10] = [
     "id",
     "component",
     "catalogId",
@@ -75,6 +75,7 @@ pub const RESERVED_COMPONENT_KEYS: [&str; 9] = [
     "checks",
     "child",
     "children",
+    "fallback",
 ];
 
 /// Whether `name` is one of the 18 basic catalog components.
@@ -943,6 +944,9 @@ impl CatalogSchema {
             }
             out.push_str("],\n      \"additionalProperties\": ");
             out.push_str(if spec.allow_additional_properties { "true" } else { "false" });
+            if spec.accepts_children {
+                out.push_str(",\n      \"children\": true");
+            }
             out.push_str(",\n      \"properties\": {\n        \"id\": { \"type\": \"string\" },\n        \"component\": { \"const\": ");
             write_json_string(&mut out, cname);
             out.push_str(" },\n        \"catalogId\": { \"type\": \"string\" },\n        \"weight\": { \"type\": \"number\" },\n        \"accessibility\": { \"type\": \"object\" },\n        \"metadata\": { \"type\": \"object\" },\n        \"checks\": { \"type\": \"array\", \"items\": { \"type\": \"object\" } },\n        \"child\": { \"type\": \"string\" },\n        \"children\": { \"anyOf\": [{ \"type\": \"array\", \"items\": { \"type\": \"string\" } }, { \"type\": \"object\" }] }");

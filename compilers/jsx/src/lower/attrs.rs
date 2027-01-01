@@ -1732,7 +1732,9 @@ impl<'a> Lowerer<'a> {
                             self.report_unmerged_drag_end(&node_id, canonical_name, span_start);
                         }
                     }
-                } else if canonical_name != "fallback" {
+                } else if canonical_name != "fallback"
+                    && !(node.r#type() == NodeType::NativeView && canonical_name == "children")
+                {
                     let proto_cel = self.to_proto_cel(expr);
                     if self.binds_style_field(node.as_view(), canonical_name) {
                         if cel_has_theme_ternary(&proto_cel.as_view()) {

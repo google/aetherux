@@ -341,6 +341,11 @@ export async function applyTreePatches(
         }
         const parent = document.getElementById(targetId);
         if (!parent) continue;
+        // Contract 4 container native views host authored children inside a dedicated
+        // `[data-ae-nv-children="true"]` wrapper so inserts stay separate from fallback/chrome.
+        const insertHost =
+          parent.querySelector?.(':scope > [data-ae-nv-children="true"]') ||
+          parent;
         const firstEl = frag.firstElementChild;
         const newId = firstEl?.id;
         if (newId) {
@@ -351,13 +356,13 @@ export async function applyTreePatches(
           }
         }
         const idx = typeof patch.index === 'number' ? patch.index : -1;
-        if (idx >= 0 && idx < parent.children.length) {
+        if (idx >= 0 && idx < insertHost.children.length) {
           const refChild = rewindBeforeElementSlotComments(
-            parent.children[idx],
+            insertHost.children[idx],
           );
-          parent.insertBefore(frag, refChild);
+          insertHost.insertBefore(frag, refChild);
         } else {
-          parent.appendChild(frag);
+          insertHost.appendChild(frag);
         }
         mutatedDom = true;
         insertedOrUpdatedDom = true;
@@ -375,8 +380,14 @@ export async function applyTreePatches(
               ? frag.querySelector(`#${CSS.escape(targetId)}`)
               : null) || frag.firstElementChild;
           if (newEl) {
-            while (oldEl.firstChild) {
-              newEl.appendChild(oldEl.firstChild);
+            const oldHost =
+              oldEl.querySelector?.(':scope > [data-ae-nv-children="true"]') ||
+              oldEl;
+            const newHost =
+              newEl.querySelector?.(':scope > [data-ae-nv-children="true"]') ||
+              newEl;
+            while (oldHost.firstChild) {
+              newHost.appendChild(oldHost.firstChild);
             }
           }
         }

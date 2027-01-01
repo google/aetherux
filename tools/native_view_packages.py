@@ -650,10 +650,17 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
   else:
     for prop, spec in props.items():
       if prop in RESERVED_PROP_NAMES:
-        errors.append(
-            f"{where}: props.{prop} is reserved: every native view takes"
-            f" '{prop}' (the per-instance fallback, README.md §6.3)"
-        )
+        if prop == "children":
+          errors.append(
+              f"{where}: props.children is reserved: authored children are"
+              " controlled by top-level 'children: true' (contract 4,"
+              " README.md §6.6)"
+          )
+        else:
+          errors.append(
+              f"{where}: props.{prop} is reserved: every native view takes"
+              f" '{prop}' (the per-instance fallback, README.md §6.3)"
+          )
         continue
       errors.extend(_validate_prop(spec, f"{where}: props.{prop}", types))
 
@@ -2368,6 +2375,8 @@ def _package_lock_entry(
       "implicit": p.implicit,
       "integrity": "sha256-" + package_content_hash(p),
   }
+  if bool(p.manifest.get("children")):
+    entry["children"] = True
   if p.has_capability_policy():
     entry["policy"] = p.policy_metadata()
   module = _package_file(p, "module")
@@ -2926,6 +2935,11 @@ def stamp_data(
           p.component for p in linked if blocks_untrusted_routes(p)
       ),
   }
+  children_components = sorted(
+      p.component for p in linked if bool(p.manifest.get("children"))
+  )
+  if children_components:
+    out["children_components"] = children_components
   policies = {
       p.component: p.policy_metadata()
       for p in linked
@@ -4030,6 +4044,8 @@ def a2ui_catalog_data(packages: list[Package]) -> dict[str, Any]:
     }
     if pkg.manifest.get("description"):
       comp_entry["description"] = pkg.manifest["description"]
+    if bool(pkg.manifest.get("children")):
+      comp_entry["children"] = True
     components[pkg.component] = comp_entry
 
   return {

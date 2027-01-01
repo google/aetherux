@@ -996,7 +996,7 @@ impl<'a> SinglePassVisitor<'a> {
         let untrusted_blocked = !self.is_trusted
             && (crate::native_views::blocks_untrusted_routes(name)
                 || cap_policy.as_ref().is_some_and(|p| p.untrusted_blocked));
-        let rendered_native = if crate::native_views::is_registered_native_view(name)
+        let rendered_native = if crate::native_views::has_native_view_template(name)
             && !untrusted_blocked
         {
             let mut attrs_map = std::collections::HashMap::new();
@@ -1197,31 +1197,41 @@ impl<'a> SinglePassVisitor<'a> {
             };
             attrs_map.insert("capabilities".to_string(), crate::escape_html(&capabilities_token));
             // The per-instance fallback (`${fallback}`): a native view's `FALLBACK` child
-            // (authored as `fallback`, native view contract 3; a native view has no other
-            // children), shown as the first paint until the element mounts.
+            // (authored as `fallback`, native view contract 3/4), shown as the first paint
+            // until the element mounts. Rendered via `with_buffer` (`in_root_html_buf = false`)
+            // so template expansion cannot shift `state_slots` / `repeater_slots` byte offsets.
             let fallback_child = node
                 .children()
                 .iter()
                 .find(|c| c.r#type() == layout_rust_proto::NodeType::Fallback);
             if let Some(fb) = fallback_child {
-                let saved_len = self.html_buf.len();
-                for child in fb.children() {
-                    self.visit_node_inplace(&child);
-                }
-                let fallback_html = self.html_buf.split_off(saved_len);
+                let mut fallback_html = String::new();
+                self.with_buffer(&mut fallback_html, |vis| {
+                    for child in fb.children() {
+                        vis.visit_node_inplace(&child);
+                    }
+                });
                 attrs_map.insert("fallback".to_string(), fallback_html);
             }
             // Contract 4 (`"children": true`): render non-FALLBACK authored children into
-            // `${children}` for container native views.
+            // `${children}` for container native views. Only insert when at least one
+            // authored child exists so `${children||default}` honors its default when empty.
             if crate::native_views::native_view_schema(name).is_some_and(|s| s.children) {
-                let saved_len = self.html_buf.len();
-                for child in node.children().iter() {
-                    if child.r#type() != layout_rust_proto::NodeType::Fallback {
-                        self.visit_node_inplace(&child);
-                    }
+                let has_content = node
+                    .children()
+                    .iter()
+                    .any(|c| c.r#type() != layout_rust_proto::NodeType::Fallback);
+                if has_content {
+                    let mut children_html = String::new();
+                    self.with_buffer(&mut children_html, |vis| {
+                        for child in node.children().iter() {
+                            if child.r#type() != layout_rust_proto::NodeType::Fallback {
+                                vis.visit_node_inplace(&child);
+                            }
+                        }
+                    });
+                    attrs_map.insert("children".to_string(), children_html);
                 }
-                let children_html = self.html_buf.split_off(saved_len);
-                attrs_map.insert("children".to_string(), children_html);
             }
             crate::native_views::try_render_native_view(name, &attrs_map)
                 .map(|html| html + &native_bindings.concat())
@@ -1284,11 +1294,23 @@ impl<'a> SinglePassVisitor<'a> {
                 // non-FALLBACK children inside a dedicated wrapper element.
                 let accepts_children =
                     crate::native_views::native_view_schema(name).is_some_and(|s| s.children);
-                for child in node.children().iter() {
-                    if child.r#type() == layout_rust_proto::NodeType::Fallback {
-                        for grand in child.children().iter() {
-                            self.visit_node_inplace(&grand);
+                let has_fallback = node
+                    .children()
+                    .iter()
+                    .any(|c| c.r#type() == layout_rust_proto::NodeType::Fallback);
+                if has_fallback {
+                    if accepts_children {
+                        self.html_buf.push_str("<div data-ae-nv-fallback=\"true\">");
+                    }
+                    for child in node.children().iter() {
+                        if child.r#type() == layout_rust_proto::NodeType::Fallback {
+                            for grand in child.children().iter() {
+                                self.visit_node_inplace(&grand);
+                            }
                         }
+                    }
+                    if accepts_children {
+                        self.html_buf.push_str("</div>");
                     }
                 }
                 if accepts_children {

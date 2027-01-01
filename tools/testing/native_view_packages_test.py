@@ -428,6 +428,12 @@ class ResolveTest(_TempDirTest):
     dts = nvp.typescript_declarations([pkg])
     self.assertIn("    children?: unknown;", dts)
     self.assertNotIn("    children?: never;", dts)
+    lock = nvp.lock_data([pkg], self.app)
+    self.assertTrue(lock["packages"]["@aether/card-shell"].get("children"))
+    stamp = nvp.stamp_data([pkg], "web", "v1")
+    self.assertEqual(stamp.get("children_components"), ["CardShell"])
+    a2ui_cat = nvp.a2ui_catalog_data([pkg])
+    self.assertTrue(a2ui_cat["components"]["CardShell"].get("children"))
 
     # `children: true` requires Contract 4 (cannot claim `^3`).
     self.make_first_party(
@@ -444,7 +450,7 @@ class ResolveTest(_TempDirTest):
           self.first_party,
       )
 
-    # `children` is a reserved prop name (just like `fallback`).
+    # `children` is a reserved prop name with Contract 4 §6.6 diagnostic.
     self.make_first_party(
         folder="bad-prop",
         name="@aether/bad-prop",
@@ -452,7 +458,7 @@ class ResolveTest(_TempDirTest):
         contract="^4",
         props={"children": {"type": "string"}},
     )
-    with self.assertRaisesRegex(nvp.PackageError, "children"):
+    with self.assertRaisesRegex(nvp.PackageError, "props\\.children is reserved.*contract 4"):
       nvp.resolve_app_packages(
           self.app,
           {"native_views": {"@aether/bad-prop": "^1"}},

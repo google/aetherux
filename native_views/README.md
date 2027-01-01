@@ -255,11 +255,12 @@ package majors that build linked:
     SSR put in the template for `trigger`) run the node's actions for `trigger`
     with the fields as `$event`, through the normal action pipeline (trust, rate
     limits, `once`). Every primitive field reaches `$event` on all three.
-3.  **Per-instance fallback.** A native view takes no children (JSX children are
-    `error[AE1104]`): its package can't interpret Aether nodes. Its one
-    per-instance fallback is the `fallback={…}` prop, which the compiler lowers
-    to the node's only child, a `FALLBACK` node, so no package can declare a
-    `fallback` prop. The fallback renders when the view is unavailable on this
+3.  **Per-instance fallback.** Leaf native views take no children (JSX children
+    are `error[AE1104]`; container views opt in via `"children": true`, §6.6).
+    Every view's per-instance fallback is the `fallback={…}` prop, which the
+    compiler lowers to a `FALLBACK` child, so no package can declare a
+    `fallback` or `children` prop. The fallback renders when the view is
+    unavailable on this
     client (not linked, or its package blocks untrusted routes and the route is
     untrusted) and, on web, as the SSR first paint until the element mounts.
     Android / iOS take the untrusted policy from `register(allowUntrusted)`; web

@@ -539,7 +539,8 @@ fn contract_4_container_native_view_ssr_children_and_isolation() {
     assert!(!leaf_html.contains("leafEvil()"), "{leaf_html}");
     assert!(!leaf_html.contains("ShouldNotAppear"), "{leaf_html}");
 
-    // Template-less JS-module Contract 4 container emits `data-ae-nv-children="true"`.
+    // Template-less JS-module Contract 4 container emits `data-ae-nv-children="true"`
+    // and `data-ae-nv-fallback="true"` and visits children once (no slot corruption).
     crate::native_views::register_native_view_schema(
         "SsrContract4JsModule",
         &serde_json::json!({
@@ -547,17 +548,120 @@ fn contract_4_container_native_view_ssr_children_and_isolation() {
             "version": "1.0.0",
             "contract": "^4",
             "component": "SsrContract4JsModule",
-            "children": true
+            "children": true,
+            "web": {"entry": "web/mod.mjs"}
         }),
     );
     let mut js_panel = UINode::new();
     js_panel.set_id("js1");
     js_panel.set_type(NodeType::NativeView);
     js_panel.set_custom_type("SsrContract4JsModule");
+    let mut js_fb = UINode::new();
+    js_fb.set_type(NodeType::Fallback);
+    js_fb.children_mut().push(text("js_fb", "JS Fallback"));
+    js_panel.children_mut().push(js_fb);
     js_panel.children_mut().push(text("js_child", "JS Module Child"));
     let js_html = render(js_panel, true);
+    assert!(js_html.contains(r#"data-ae-nv-fallback="true""#), "{js_html}");
     assert!(js_html.contains(r#"data-ae-nv-children="true""#), "{js_html}");
-    assert!(js_html.contains("JS Module Child"), "{js_html}");
+    assert_eq!(js_html.matches("JS Module Child").count(), 1, "must visit child once: {js_html}");
+
+    // Mobile-only Contract 4 manifest (no `web` block) renders ONLY fallback on Web SSR.
+    crate::native_views::register_native_view_schema(
+        "SsrContract4MobileOnly",
+        &serde_json::json!({
+            "name": "@test/ssr-c4-mobile",
+            "version": "1.0.0",
+            "contract": "^4",
+            "component": "SsrContract4MobileOnly",
+            "children": true,
+            "ios": {"sources": ["ios/M.swift"], "register": "registerM"}
+        }),
+    );
+    let mut mobile_panel = UINode::new();
+    mobile_panel.set_id("mob1");
+    mobile_panel.set_type(NodeType::NativeView);
+    mobile_panel.set_custom_type("SsrContract4MobileOnly");
+    mobile_panel.children_mut().push(text("mob_child", "MobileOnlyChild"));
+    let mut mob_fb = UINode::new();
+    mob_fb.set_type(NodeType::Fallback);
+    mob_fb.children_mut().push(text("mob_fb", "MobileOnlyFallback"));
+    mobile_panel.children_mut().push(mob_fb);
+    let mobile_html = render(mobile_panel, true);
+    assert!(mobile_html.contains("MobileOnlyFallback"), "{mobile_html}");
+    assert!(!mobile_html.contains("MobileOnlyChild"), "{mobile_html}");
+    assert!(!mobile_html.contains("data-ae-nv-children"), "{mobile_html}");
+
+    // Empty Contract 4 container honors `${children||default}` in web.html.
+    crate::native_views::register_native_view_schema(
+        "SsrContract4DefaultPanel",
+        &serde_json::json!({
+            "name": "@test/ssr-c4-default",
+            "version": "1.0.0",
+            "contract": "^4",
+            "component": "SsrContract4DefaultPanel",
+            "children": true,
+            "web": {"entry": "web/web.html"}
+        }),
+    );
+    crate::native_views::register_native_view_template(
+        "SsrContract4DefaultPanel",
+        r#"<ae-c4-def id="${id}">${children||<span class="empty">EmptyDefault</span>}</ae-c4-def>"#,
+        None,
+        None,
+    );
+    let mut empty_panel = UINode::new();
+    empty_panel.set_id("emp1");
+    empty_panel.set_type(NodeType::NativeView);
+    empty_panel.set_custom_type("SsrContract4DefaultPanel");
+    let empty_html = render(empty_panel, true);
+    assert!(empty_html.contains("EmptyDefault"), "{empty_html}");
+
+    // Templated Contract 4 container with a reactive child + multi-byte UTF-8 prefix
+    // must NOT corrupt state_slots byte offsets when splicing new state.
+    let mut reactive_panel = UINode::new();
+    reactive_panel.set_id("rp1");
+    reactive_panel.set_type(NodeType::NativeView);
+    reactive_panel.set_custom_type("SsrContract4Panel");
+    reactive_panel.component_props_mut().insert("title", str_lit("🚀 Telemetry"));
+    let mut reactive_text = UINode::new();
+    reactive_text.set_id("rt1");
+    reactive_text.set_type(NodeType::Text);
+    let mut tb = StateBinding::new();
+    tb.set_key("text");
+    let mut te = Expr::new();
+    let mut tid = Ident::new();
+    tid.set_name("count");
+    te.set_ident_expr(tid);
+    tb.set_ast(te);
+    reactive_text.state_bindings_mut().push(tb);
+    reactive_panel.children_mut().push(reactive_text);
+
+    let mut root = UINode::new();
+    root.set_id("root");
+    root.set_type(NodeType::Box);
+    root.children_mut().push(reactive_panel);
+    let mut screen = UIScreen::new();
+    screen.set_screen_id("c4_reactive_slots");
+    screen.set_root(root);
+    let frozen =
+        crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development).freeze();
+    let art = transcode_upb_screen_direct_with_trust(
+        &screen,
+        "/c4_reactive_slots",
+        "/_aether/styles/aether.css",
+        "hash",
+        r#"{"count":"7"}"#,
+        true,
+        &frozen,
+        true,
+    )
+    .unwrap();
+    let spliced = art.render_shell_root_with_state(&serde_json::json!({"count": "42"}));
+    assert!(
+        spliced.contains(r#"<ae-c4-panel id="rp1" title="🚀 Telemetry">"#),
+        "opening tag must remain intact after state splice: {spliced}"
+    );
 
     crate::native_views::unregister_native_view_capability_policy("SsrContract4Panel");
 }

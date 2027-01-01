@@ -905,6 +905,41 @@ fn catalogs_without_basic_components_still_lower_them_in_permissive_mode() {
 }
 
 #[test]
+fn contract_4_a2ui_container_lowers_children_and_fallback_and_round_trips_catalog_json() {
+    let manifest_spec = ComponentSpec::from_native_view_manifest_str(
+        r#"{"name":"@test/c4-panel","version":"1.0.0","contract":"^4","component":"C4Panel","children":true,"props":{"title":{"type":"string"}}}"#,
+    )
+    .expect("manifest spec");
+    assert!(manifest_spec.accepts_children);
+
+    let mut original = CatalogSchema::minimal("c4-test-catalog");
+    original.components.insert("C4Panel".to_string(), manifest_spec);
+    let round_tripped = CatalogSchema::from_json(&original.to_json()).expect("round-trip");
+    assert!(
+        round_tripped.components.get("C4Panel").is_some_and(|s| s.accepts_children),
+        "to_json/from_json must preserve accepts_children"
+    );
+
+    let mut registry = CatalogRegistry::new();
+    registry.register(round_tripped);
+    let src = r#"{"version":"v1.0","createSurface":{"surfaceId":"s","catalogId":"c4-test-catalog","components":[
+        {"id":"root","component":"C4Panel","title":"HUD","children":["body_txt"],"fallback":"fb_txt"},
+        {"id":"body_txt","component":"Text","text":"Live HUD"},
+        {"id":"fb_txt","component":"Text","text":"Fallback HUD"}
+    ]}}"#;
+    let mut sink = DiagnosticSink::new();
+    let opts = CompileOptions { strict: true, catalogs: Some(&registry), ..CompileOptions::default() };
+    let screen = compile(src, &opts, &mut sink).expect("compile");
+    assert_eq!(sink.total_errors, 0, "{:#?}", sink.diagnostics);
+    assert_eq!(sink.total_warnings, 0, "{:#?}", sink.diagnostics);
+    let panel = find(screen.root(), "root").expect("panel");
+    assert_eq!(panel.r#type(), NodeType::NativeView);
+    assert_eq!(panel.children().len(), 2, "one direct content child + one FALLBACK child");
+    assert_eq!(panel.children().get(0).unwrap().r#type(), NodeType::Text);
+    assert_eq!(panel.children().get(1).unwrap().r#type(), NodeType::Fallback);
+}
+
+#[test]
 fn action_message_accepts_stringified_catalog_ids_and_advertises_basic() {
     let params = r#"{"__a2ui_route":"/r","__a2ui_event":"go",
         "__a2ui_catalog_ids":"[\"/dist/a2ui/catalog.json\",\"/dist/a2ui/catalog.json\"]"}"#;

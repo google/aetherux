@@ -318,10 +318,21 @@ export async function scheduleRenderPortals(): Promise<void> {
           return null;
         }
 
+        const childrenContainer = el.querySelector?.(
+          ':scope > [data-ae-nv-children="true"]',
+        );
+        const fallbackContainer = el.querySelector?.(
+          ':scope > [data-ae-nv-fallback="true"]',
+        ) as HTMLElement | null;
+        if (fallbackContainer) {
+          fallbackContainer.style.display = 'none';
+        }
+
         // Merge state, declarative props, and Aether handle
         const mergedProps: Record<string, any> = {
           ...stateObj,
           ...props,
+          ...(childrenContainer ? { childrenContainer } : {}),
           Aether: aetherObj,
         };
 

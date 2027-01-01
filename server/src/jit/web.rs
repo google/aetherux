@@ -669,7 +669,7 @@ fn prune_native_view_node_capabilities(
             || node
                 .state_bindings()
                 .iter()
-                .any(|b| !matches!(b.key().to_str().unwrap_or(""), "id" | "children"));
+                .any(|b| b.key().to_str().unwrap_or("") != "id");
         node.component_props_mut().clear();
         node.html_passthrough_mut().clear();
         node.data_attributes_mut().clear();
@@ -686,7 +686,7 @@ fn prune_native_view_node_capabilities(
         let kept_bindings: Vec<layout_rust_proto::StateBinding> = node
             .state_bindings()
             .iter()
-            .filter(|b| matches!(b.key().to_str().unwrap_or(""), "id" | "children"))
+            .filter(|b| b.key().to_str().unwrap_or("") == "id")
             .map(|b| b.to_owned())
             .collect();
         if kept_bindings.len() != node.state_bindings().len() {
@@ -865,8 +865,11 @@ fn prune_native_view_node_capabilities(
                 _ => "",
             }
         };
-        if !eff_key.is_empty() && eff_key != "id" && eff_key != "children" {
-            if aether_web_ssr::native_views::is_reserved_capability_attr(eff_key) {
+        if !eff_key.is_empty() && eff_key != "id" {
+            if eff_key == "children"
+                || eff_key == "fallback"
+                || aether_web_ssr::native_views::is_reserved_capability_attr(eff_key)
+            {
                 dropped_binding = true;
                 stripped_any = true;
                 subtree_salt.insert(format!("{}:binding:{eff_key}", policy.component));

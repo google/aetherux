@@ -1077,17 +1077,17 @@ final class BuiltinNodeTypeTests: XCTestCase {
       return scope.children()
     }
 
-    var childNode = node("c4_child", .custom, customType: "c4_child_probe")
-    var fbProbeNode = node("c4_fb_probe", .custom, customType: "c4_fallback_probe")
+    let childNode = node("c4_child", .custom, customType: "c4_child_probe")
+    let fbProbeNode = node("c4_fb_probe", .custom, customType: "c4_fallback_probe")
     var fbNode = node("c4_fb", .fallback)
     fbNode.children = [fbProbeNode]
     var container = node("c4_panel", .nativeView, customType: componentName)
     container.children = [childNode, fbNode]
 
-    func mount(trust: RouteTrust) throws {
+    func mount(_ rootNode: Aetherux_Protocol_UINode, trust: RouteTrust) throws {
       childProbe.rendered = false
       fallbackProbe.rendered = false
-      let (viewport, vp) = try apply(container)
+      let (viewport, vp) = try apply(rootNode)
       defer { withExtendedLifetime(viewport) {} }
       let stateStore = StateStore()
       RouteTrustRegistry.shared.register(trust, for: stateStore)
@@ -1119,15 +1119,29 @@ final class BuiltinNodeTypeTests: XCTestCase {
     }
 
     // Trusted route: renders authored children (`hasChildren == true`), never fallback.
-    try mount(trust: .hostOwned)
+    try mount(container, trust: .hostOwned)
     XCTAssertTrue(capturedHasChildren)
     XCTAssertTrue(childProbe.rendered, "Expected Contract 4 container to render authored children")
     XCTAssertFalse(fallbackProbe.rendered, "Expected fallback not to render on trusted route")
 
     // Untrusted blocked route: renders ONLY fallback, never authored children.
-    try mount(trust: .untrusted(route: "/guest", allowedRpc: []))
+    try mount(container, trust: .untrusted(route: "/guest", allowedRpc: []))
     XCTAssertFalse(childProbe.rendered, "Blocked untrusted container must not render children")
     XCTAssertTrue(fallbackProbe.rendered, "Blocked untrusted container must render fallback")
+
+    // Unregistered Contract 4 container: renders ONLY fallback (never authored children).
+    var unregistered = node("c4_unreg", .nativeView, customType: "UnregisteredContract4Container")
+    unregistered.children = [childNode, fbNode]
+    try mount(unregistered, trust: .hostOwned)
+    XCTAssertFalse(childProbe.rendered, "Unregistered container must not render children")
+    XCTAssertTrue(fallbackProbe.rendered, "Unregistered container must render fallback")
+
+    // Unregistered Contract 4 container with NO fallback renders nothing.
+    var unregisteredNoFb = node("c4_unreg_nofb", .nativeView, customType: "UnregisteredContract4Container")
+    unregisteredNoFb.children = [childNode]
+    try mount(unregisteredNoFb, trust: .hostOwned)
+    XCTAssertFalse(childProbe.rendered, "Unregistered container without fallback must render empty")
+    XCTAssertFalse(fallbackProbe.rendered)
   }
 }
 
