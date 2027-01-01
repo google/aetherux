@@ -831,6 +831,15 @@ def dart_tool_descriptors(tools: list[dict[str, Any]]) -> str:
             "      consequentialHint:"
             f" {'true' if t.get('consequentialHint') else 'false'},"
         ),
+        (
+            "      untrustedContentHint:"
+            f" {'true' if t.get('untrustedContentHint') else 'false'},"
+        ),
+        "      exposedTo: ["
+        + ", ".join(_dart_str(v) for v in t.get("exposedTo", []))
+        + "],",
+        f"      sourceFormNodeId: {_dart_str(t.get('sourceFormNodeId', ''))},",
+        f"      autoSubmit: {'true' if t.get('autoSubmit') else 'false'},",
         "      parameters: [",
     ]
     for p in t.get("parameters", []):

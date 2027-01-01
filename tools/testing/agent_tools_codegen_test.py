@@ -334,6 +334,21 @@ class AgentToolsCodegenTest(unittest.TestCase):
     self.assertIn("wireName: 'adults_traveling_on_this__x9Y8',", dart)
     self.assertIn("enumValues: ['eco', 'biz'],", dart)
 
+  def test_dart_descriptors_keep_tool_hints_and_form_link(self):
+    dart = codegen.dart_tool_descriptors([{
+        "name": "submit_order",
+        "wireName": "submit_order",
+        "untrustedContentHint": True,
+        "exposedTo": ["https://agent.example"],
+        "sourceFormNodeId": "checkout",
+        "autoSubmit": True,
+        "parameters": [],
+    }])
+    self.assertIn("untrustedContentHint: true,", dart)
+    self.assertIn("exposedTo: ['https://agent.example'],", dart)
+    self.assertIn("sourceFormNodeId: 'checkout',", dart)
+    self.assertIn("autoSubmit: true,", dart)
+
   def test_identifiers(self):
     self.assertEqual(codegen.identifier("a.b-c"), "a_b_c")
     self.assertEqual(codegen.identifier("1x"), "_1x")

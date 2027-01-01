@@ -45,6 +45,10 @@ tagging.
 
 ### Fixed
 
+*   Generated Flutter agent-tool descriptors keep each tool's
+    `untrustedContentHint`, `exposedTo`, form link and `autoSubmit`
+    instead of resetting them to defaults.
+
 *   Android AppFunctions compile when an agent tool or parameter description
     contains a wildcard such as `image/*` that starts a nested Kotlin comment.
 
