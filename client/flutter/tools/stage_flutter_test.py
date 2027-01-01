@@ -391,7 +391,7 @@ class StageFlutterTest(unittest.TestCase):
         stamp,
         {
             "client_version": "v9",
-            "contract": 3,
+            "contract": 4,
             "packages": {
                 "@aether/sparkline": "1.4.0",
                 "local/RatingStars": "1.0.0",

@@ -1070,7 +1070,12 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        if canonical_name == "title" {
+        let native_view_declares_title = node.r#type() == NodeType::NativeView
+            && aether_web_ssr::native_views::native_view_schema(
+                node.custom_type().to_str().unwrap_or(""),
+            )
+            .is_some_and(|s| s.props.contains_key("title"));
+        if canonical_name == "title" && !native_view_declares_title {
             if let Some(s) = match val_opt {
                 Some(JSXAttributeValue::StringLiteral(s)) => Some(s.value.as_str()),
                 Some(JSXAttributeValue::ExpressionContainer(c)) => match &c.expression {
@@ -1732,7 +1737,9 @@ impl<'a> Lowerer<'a> {
                             self.report_unmerged_drag_end(&node_id, canonical_name, span_start);
                         }
                     }
-                } else if canonical_name != "fallback" {
+                } else if canonical_name != "fallback"
+                    && !(node.r#type() == NodeType::NativeView && canonical_name == "children")
+                {
                     let proto_cel = self.to_proto_cel(expr);
                     if self.binds_style_field(node.as_view(), canonical_name) {
                         if cel_has_theme_ternary(&proto_cel.as_view()) {

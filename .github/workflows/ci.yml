@@ -29,8 +29,10 @@ permissions:
 # Bazel caches: GitHub keeps 10 GB of caches per repository and evicts the
 # least recently used past that, and a pull request's caches are only visible
 # to that pull request. So only pushes to main save caches, and every pull
-# request restores main's. The Linux jobs don't cache Bazel's repository cache
-# (about 4 GB of downloads), which kept main's own caches from fitting.
+# request restores main's. All Linux jobs (`bazel`, `web`, `flutter`) share one
+# disk cache (`CI-bazel`) written solely by `bazel` on push to main, and both
+# the Linux and Apple disk caches are trimmed to 4 GiB each (8 GiB combined) to
+# leave headroom for npm, Flutter, bazelisk, and the Apple repository cache.
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -53,6 +55,7 @@ jobs:
       bazel: ${{ steps.filter.outputs.bazel }}
       apple: ${{ steps.filter.outputs.apple }}
       android: ${{ steps.filter.outputs.android }}
+      evals_smoke: ${{ steps.filter.outputs.evals_smoke }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,9 +97,9 @@ jobs:
       - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-web
-          # Only main saves caches (see the note at the top of this file).
-          cache-save: ${{ github.event_name == 'push' }}
+          disk-cache: ${{ github.workflow }}-bazel
+          # Share the unified Linux cache written solely by `bazel` on main.
+          cache-save: false
       - name: Build aether_runtime_builder
         run: bazel build --config=ci //client/web/runtime/plan:aether_runtime_builder
       - name: Install web runtime dev dependencies
@@ -223,9 +226,9 @@ jobs:
       - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-flutter
-          # Only main saves caches (see the note at the top of this file).
-          cache-save: ${{ github.event_name == 'push' }}
+          disk-cache: ${{ github.workflow }}-bazel
+          # Share the unified Linux cache written solely by `bazel` on main.
+          cache-save: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
@@ -292,6 +295,7 @@ jobs:
             bazel test --config=ci -- $(grep -v '^#' .github/bazel_targets.txt | xargs)
           fi
       - name: Run offline evals smoke suite (40 dialect x task cells)
+        if: needs.changes.outputs.evals_smoke == 'true' || github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           bazel build --config=ci //tools:aether_render
@@ -329,7 +333,7 @@ jobs:
       # crates) built early in the run. See `.github/scripts/trim_bazel_disk_cache.py`.
       - name: Trim the Bazel disk cache
         if: always() && github.event_name == 'push'
-        run: python3 .github/scripts/trim_bazel_disk_cache.py "$HOME/.cache/bazel-disk" 6
+        run: python3 .github/scripts/trim_bazel_disk_cache.py "$HOME/.cache/bazel-disk" 4
 
   # The Apple targets (Swift, iOS and macOS tests), which build on macOS hosts
   # only.
@@ -401,7 +405,7 @@ jobs:
         run: bazel test --config=ci --skip_incompatible_explicit_targets --target_pattern_file=/tmp/apple_targets.txt
       - name: Trim the Bazel disk cache
         if: always() && github.event_name == 'push'
-        run: python3 .github/scripts/trim_bazel_disk_cache.py "$HOME/.cache/bazel-disk" 6
+        run: python3 .github/scripts/trim_bazel_disk_cache.py "$HOME/.cache/bazel-disk" 4
 
   android:
     name: Android SDK

@@ -171,6 +171,12 @@ pub struct NativeViewSchema {
     /// Whether the view is a media element (manifest `media`, native_views/README.md
     /// §6.5): it takes media commands and joins media sessions like `<Video>`.
     pub media: bool,
+    /// Whether the view is a container native view (manifest `children`, Contract 4,
+    /// native_views/README.md §6.6): accepts authored JSX children alongside an
+    /// optional `fallback` prop.
+    pub children: bool,
+    /// Whether the manifest declares a `web` implementation block.
+    pub has_web: bool,
     /// Whether `web.csp.script-src` declares `'wasm-unsafe-eval'` (e.g. an
     /// embedded WebAssembly decoder). Only this exact token is honored; JS
     /// `'unsafe-eval'`, `'unsafe-inline'`, and `'strict-dynamic'` are ignored.
@@ -209,13 +215,15 @@ impl NativeViewSchema {
         events.sort();
         let playback = manifest.get("playback").and_then(|p| p.as_bool()).unwrap_or(false);
         let media = manifest.get("media").and_then(|p| p.as_bool()).unwrap_or(false);
+        let children = manifest.get("children").and_then(|p| p.as_bool()).unwrap_or(false);
+        let has_web = manifest.get("web").is_some_and(|w| w.is_object());
         let wasm_unsafe_eval = manifest
             .get("web")
             .and_then(|w| w.get("csp"))
             .and_then(|c| c.get("script-src"))
             .and_then(|s| s.as_array())
             .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("'wasm-unsafe-eval'")));
-        Some(Self { package, props, events, playback, media, wasm_unsafe_eval })
+        Some(Self { package, props, events, playback, media, children, has_web, wasm_unsafe_eval })
     }
 }
 
@@ -252,12 +260,86 @@ pub fn native_view_schema(component: &str) -> Option<std::sync::Arc<NativeViewSc
             serde_json::from_str::<serde_json::Value>(&text).ok()
         })
     });
-    let schema =
-        manifest.as_ref().and_then(NativeViewSchema::from_manifest).map(std::sync::Arc::new);
+    let schema = manifest
+        .as_ref()
+        .and_then(NativeViewSchema::from_manifest)
+        .or_else(|| schema_from_lockfile_or_stamp(&aether_root, component))
+        .map(std::sync::Arc::new);
     if let Ok(mut lock) = SCHEMA_CACHE.write() {
         lock.get_or_insert_with(HashMap::new).insert(component.to_string(), schema.clone());
     }
     schema
+}
+
+/// Synthesizes minimal schema metadata (`children`, `has_web`) for third-party,
+/// path/git/npm, or `dist/`-only Contract 4 packages recorded in `aether.lock.json`
+/// or `dist/native_views/native_views.json`.
+fn schema_from_lockfile_or_stamp(
+    aether_root: &std::path::Path,
+    component: &str,
+) -> Option<NativeViewSchema> {
+    let mut dirs: Vec<PathBuf> = vec![aether_root.to_path_buf()];
+    dirs.extend(
+        ["AETHER_PROJECT_ROOT", "AETHER_DIST_DIR"]
+            .iter()
+            .filter_map(|name| std::env::var(name).ok())
+            .map(PathBuf::from),
+    );
+    for dir in &dirs {
+        for sub in ["", "dist", "dist/native_views"] {
+            let lock_path = dir.join(sub).join("aether.lock.json");
+            if let Ok(text) = std::fs::read_to_string(&lock_path) {
+                if let Ok(lock) = serde_json::from_str::<serde_json::Value>(&text) {
+                    if let Some(pkgs) = lock.get("packages").and_then(|p| p.as_object()) {
+                        for (pkg_name, entry) in pkgs {
+                            if entry.get("component").and_then(|c| c.as_str()) == Some(component) {
+                                let children = entry
+                                    .get("children")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false);
+                                let has_web = entry
+                                    .get("platforms")
+                                    .and_then(|v| v.as_array())
+                                    .is_some_and(|arr| arr.iter().any(|p| p.as_str() == Some("web")));
+                                return Some(NativeViewSchema {
+                                    package: pkg_name.clone(),
+                                    props: HashMap::new(),
+                                    events: Vec::new(),
+                                    playback: false,
+                                    media: false,
+                                    children,
+                                    has_web,
+                                    wasm_unsafe_eval: false,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            let stamp_path = dir.join(sub).join("native_views.json");
+            if let Ok(text) = std::fs::read_to_string(&stamp_path) {
+                if let Ok(stamp) = serde_json::from_str::<serde_json::Value>(&text) {
+                    let is_container = stamp
+                        .get("children_components")
+                        .and_then(|v| v.as_array())
+                        .is_some_and(|arr| arr.iter().any(|c| c.as_str() == Some(component)));
+                    if is_container {
+                        return Some(NativeViewSchema {
+                            package: component.to_string(),
+                            props: HashMap::new(),
+                            events: Vec::new(),
+                            playback: false,
+                            media: false,
+                            children: true,
+                            has_web: true,
+                            wasm_unsafe_eval: false,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Capabilities whose untrusted grant beyond a package's default requires a
@@ -1054,6 +1136,16 @@ pub fn is_registered_native_view(name: &str) -> bool {
             }
         }
     }
+    if let Ok(guard) = SCHEMA_CACHE.read() {
+        if guard
+            .as_ref()
+            .and_then(|m| m.get(name))
+            .and_then(|opt| opt.as_ref())
+            .is_some_and(|s| s.has_web)
+        {
+            return true;
+        }
+    }
     if let Ok(neg) = NEGATIVE_NATIVE_VIEW_CACHE.read() {
         if let Some(ref set) = *neg {
             if set.contains(name) {
@@ -1091,6 +1183,59 @@ fn rebase_template(rendered: String) -> String {
         std::borrow::Cow::Borrowed(_) => rendered,
         std::borrow::Cow::Owned(s) => s,
     }
+}
+
+/// Returns `true` when `node_type` has an HTML template (`web.html` or
+/// in-memory `register_native_view_template`), caching disk templates on hit so
+/// [`try_render_native_view`] avoids double-visiting children on template-less
+/// JS/React native views.
+pub fn has_native_view_template(node_type: &str) -> bool {
+    if node_type.is_empty() || node_type.as_bytes()[0].is_ascii_lowercase() {
+        return false;
+    }
+    if let Ok(guard) = NATIVE_VIEW_TEMPLATES.read() {
+        if let Some(ref map) = *guard {
+            if map.contains_key(node_type) {
+                return true;
+            }
+        }
+    }
+    if let Ok(neg) = NEGATIVE_NATIVE_VIEW_CACHE.read() {
+        if let Some(ref set) = *neg {
+            if set.contains(node_type) {
+                return false;
+            }
+        }
+    }
+    let aether_root = std::env::var("AETHER_ROOT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let first_party = first_party_web_template(&aether_root, node_type);
+    let candidates = [
+        aether_root.join("src/native_views").join(node_type).join("web.html"),
+        aether_root.join("src/native_views").join(format!("{}.html", node_type)),
+        aether_root.join("apps/aetherux/src/native_views").join(node_type).join("web.html"),
+        aether_root.join("apps/aetherux/src/native_views").join(format!("{}.html", node_type)),
+        aether_root.join("dist/native_views").join(node_type).join("web.html"),
+        aether_root.join("dist/native_views").join(format!("{}.html", node_type)),
+        std::path::PathBuf::from("dist/native_views").join(format!("{}.html", node_type)),
+    ];
+    for candidate in candidates.iter().chain(first_party.iter()) {
+        if candidate.exists() && candidate.is_file() {
+            if let Ok(template) = std::fs::read_to_string(candidate) {
+                let style = std::fs::read_to_string(candidate.with_extension("css")).ok();
+                let script = std::fs::read_to_string(candidate.with_extension("js")).ok();
+                register_native_view_template(
+                    node_type,
+                    &template,
+                    style.as_deref(),
+                    script.as_deref(),
+                );
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub fn try_render_native_view(node_type: &str, attrs: &HashMap<String, String>) -> Option<String> {

@@ -20,6 +20,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -399,10 +400,70 @@ class ResolveTest(_TempDirTest):
   def test_contract_mismatch(self):
     self.make_first_party(contract="^2")
     with self.assertRaisesRegex(
-        nvp.PackageError, "contract '\\^2'.*contract 3"
+        nvp.PackageError, r"contract '\^2'.*contract 4 \(supports 3\.\.4\)"
     ):
       nvp.resolve_app_packages(
           self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
+      )
+
+  def test_contract_4_children_manifest_validation_and_web_template(self):
+    # Contract 4 container native view (`children: true` + `contract: "^4"`).
+    root = self.make_first_party(
+        folder="card-shell",
+        name="@aether/card-shell",
+        component="CardShell",
+        contract="^4",
+        children=True,
+        web={"entry": "web/web.html"},
+    )
+    _write(
+        os.path.join(root, "web", "web.html"),
+        "<ae-card-shell>${children||}${fallback||}</ae-card-shell>",
+    )
+    (pkg,) = nvp.resolve_app_packages(
+        self.app,
+        {"native_views": {"@aether/card-shell": "^1"}},
+        self.first_party,
+    )
+    self.assertTrue(pkg.manifest.get("children"))
+    dts = nvp.typescript_declarations([pkg])
+    self.assertIn("    children?: unknown;", dts)
+    self.assertNotIn("    children?: never;", dts)
+    lock = nvp.lock_data([pkg], self.app)
+    self.assertTrue(lock["packages"]["@aether/card-shell"].get("children"))
+    stamp = nvp.stamp_data([pkg], "web", "v1")
+    self.assertEqual(stamp.get("children_components"), ["CardShell"])
+    a2ui_cat = nvp.a2ui_catalog_data([pkg])
+    self.assertTrue(a2ui_cat["components"]["CardShell"].get("children"))
+
+    # `children: true` requires Contract 4 (cannot claim `^3`).
+    self.make_first_party(
+        folder="bad-c3-children",
+        name="@aether/bad-c3-children",
+        component="BadC3Children",
+        contract="^3",
+        children=True,
+    )
+    with self.assertRaisesRegex(nvp.PackageError, "requires native view contract 4"):
+      nvp.resolve_app_packages(
+          self.app,
+          {"native_views": {"@aether/bad-c3-children": "^1"}},
+          self.first_party,
+      )
+
+    # `children` is a reserved prop name with Contract 4 §6.6 diagnostic.
+    self.make_first_party(
+        folder="bad-prop",
+        name="@aether/bad-prop",
+        component="BadProp",
+        contract="^4",
+        props={"children": {"type": "string"}},
+    )
+    with self.assertRaisesRegex(nvp.PackageError, "props\\.children is reserved.*contract 4"):
+      nvp.resolve_app_packages(
+          self.app,
+          {"native_views": {"@aether/bad-prop": "^1"}},
+          self.first_party,
       )
 
   def test_fallback_is_a_reserved_prop_name(self):
@@ -629,7 +690,7 @@ class RegistryTest(_TempDirTest):
         nvp.stamp_data(pkgs, "android", "v3"),
         {
             "client_version": "v3",
-            "contract": 3,
+            "contract": 4,
             "packages": {"@aether/lottie": "1.2.3"},
             # No `security` block: untrusted routes are blocked by default.
             "untrusted_blocked": ["Lottie"],
@@ -863,6 +924,286 @@ class PackageModuleTest(_TempDirTest):
     os.symlink(outside, path)
     with self.assertRaises(nvp.PackageError):
       self.resolve()
+
+
+class AssetCompilersTest(_TempDirTest):
+  """`asset_compilers` (README §8.6)."""
+
+  def setUp(self):
+    super().setUp()
+    self.root = self.make_first_party(
+        asset_compilers=[{
+            "match": ["src/game/**/*.ts"],
+            "command": ["/bin/sh", "build/compile.sh"],
+            "inputs": ["build/**"],
+            "exclude": {"web": ["**/*.usdz"], "ios": ["**/*.glb"]},
+        }]
+    )
+    # Writes one file per platform, and a copy of each source in upper case.
+    self.write_command(
+        'find "$app/src/game" -type f | while IFS= read -r f; do\n'
+        '  name="${f##*/}"\n'
+        '  put "rules/$name.js" "$(tr \'[:lower:]\' \'[:upper:]\' < "$f")"\n'
+        "done\n"
+        "put ship.glb glb\n"
+        "put models/ship.usdz usdz\n"
+    )
+    _write(os.path.join(self.app, "src", "game", "game.ts"), "rules")
+    self.runs = 0
+    self.logs = []
+
+  def write_command(self, body):
+    _write(
+        os.path.join(self.root, "build", "compile.sh"),
+        "#!/bin/sh\n"
+        "set -eu\n"
+        '[ "$#" -eq 4 ] && [ "$1" = "--app" ] && [ "$3" = "--out" ]\n'
+        'app="$2"\n'
+        'out="$4"\n'
+        '[ -z "$(ls -A "$out")" ]\n'
+        "put() {\n"
+        '  case "$1" in */*) mkdir -p "$out/${1%/*}" ;; esac\n'
+        "  printf '%s' \"$2\" > \"$out/$1\"\n"
+        "}\n"
+        + body,
+    )
+
+  def run_compilers(self, config=None, packages=None, **kwargs):
+    def run(*args, **run_kwargs):
+      self.runs += 1
+      self.assertEqual(run_kwargs["cwd"], packages[0].root)
+      return subprocess.run(*args, **run_kwargs, **kwargs)
+
+    packages = packages or nvp.resolve_app_packages(
+        self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
+    )
+    return nvp.run_asset_compilers(
+        packages, config or {}, self.app, run=run, log=self.logs.append
+    )
+
+  def cache(self):
+    path = os.path.join(self.app, ".aether", "assets", "aether_lottie")
+    return sorted(os.listdir(path)) if os.path.isdir(path) else []
+
+  def staged(self, packages, platform):
+    dest = os.path.join(self.tmp, platform)
+    if platform == "web":
+      nvp.stage_web(
+          packages, os.path.join(dest, "native_views"), [], client_version="v1"
+      )
+      root = os.path.join(dest, "native_views", "Lottie", "app")
+    else:
+      nvp.stage_app_assets(packages, platform, dest)
+      root = os.path.join(dest, "aether_native_views", "Lottie")
+    return sorted(
+        os.path.relpath(os.path.join(d, f), root)
+        for d, _, files in os.walk(root)
+        for f in files
+    )
+
+  def test_output_is_staged_without_what_a_platform_excludes(self):
+    packages = self.run_compilers()
+    self.assertEqual(
+        self.staged(packages, "web"), ["rules/game.ts.js", "ship.glb"]
+    )
+    self.assertEqual(
+        self.staged(packages, "android"),
+        ["models/ship.usdz", "rules/game.ts.js", "ship.glb"],
+    )
+    for platform in ("ios", "macos"):
+      self.assertEqual(
+          self.staged(packages, platform),
+          ["models/ship.usdz", "rules/game.ts.js"],
+      )
+    with open(
+        os.path.join(
+            self.tmp, "ios/aether_native_views/Lottie/rules/game.ts.js"
+        ),
+        encoding="utf-8",
+    ) as f:
+      self.assertEqual(f.read(), "RULES")
+
+  def test_stale_files_are_removed(self):
+    _write(os.path.join(self.app, "src", "game", "old.ts"), "old")
+    packages = self.run_compilers()
+    for platform in ("web", "android"):
+      self.assertIn("rules/old.ts.js", self.staged(packages, platform))
+    os.remove(os.path.join(self.app, "src", "game", "old.ts"))
+    packages = self.run_compilers()
+    for platform in ("web", "android"):
+      self.assertNotIn("rules/old.ts.js", self.staged(packages, platform))
+    shutil.rmtree(os.path.join(self.app, "src", "game"))
+    packages = self.run_compilers()
+    for platform in ("web", "android", "ios"):
+      self.assertEqual(self.staged(packages, platform), [])
+
+  def test_no_match_runs_nothing(self):
+    shutil.rmtree(os.path.join(self.app, "src", "game"))
+    _write(os.path.join(self.app, "src/game/node_modules/a/b.ts"), "x")
+    packages = self.run_compilers()
+    self.assertEqual((self.runs, self.logs, self.cache()), (0, [], []))
+    self.assertEqual(packages[0].app_assets, ())
+
+  def test_compiled_sources_are_listed(self):
+    packages = nvp.resolve_app_packages(
+        self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
+    )
+    _write(os.path.join(self.app, "src", "other.ts"), "x")
+    self.assertEqual(
+        nvp.asset_compiler_sources(packages, self.app),
+        {os.path.join(self.app, "src", "game", "game.ts")},
+    )
+
+  def test_unchanged_inputs_reuse_the_output(self):
+    self.run_compilers()
+    self.run_compilers()
+    self.assertEqual(self.runs, 1)
+    self.assertEqual(len(self.logs), 2)
+    self.assertIn("compiling app assets (1 file)", self.logs[0])
+    self.assertIn("up to date", self.logs[1])
+
+  def test_every_input_is_part_of_the_hash(self):
+    self.run_compilers()
+    game = os.path.join(self.app, "src", "game", "game.ts")
+    compiler = os.path.join(self.tmp, "aether_compiler_cli")
+    _write(compiler, "#!/bin/sh\n")
+    os.chmod(compiler, 0o755)
+    manifest = os.path.join(self.root, nvp.MANIFEST_NAME)
+
+    def edit_manifest(**changes):
+      with open(manifest, encoding="utf-8") as f:
+        data = json.load(f)
+      data["asset_compilers"][0].update(changes.pop("compiler", {}))
+      _write(manifest, json.dumps({**data, **changes}))
+
+    changes = {
+        "an app file": lambda: _write(game, "other rules"),
+        "a new app file": lambda: _write(game.replace("game.ts", "b.ts"), "b"),
+        "a renamed app file": lambda: os.rename(
+            game, game.replace("game.ts", "main.ts")
+        ),
+        "a package input": lambda: _write(
+            os.path.join(self.root, "build", "data.json"), "{}"
+        ),
+        "the version": lambda: edit_manifest(version="1.2.4"),
+        "the command": lambda: edit_manifest(
+            compiler={"command": ["/bin/sh", "-u", "build/compile.sh"]}
+        ),
+        "the compiler": lambda: os.environ.update(AETHER_COMPILER=compiler),
+    }
+    with mock.patch.dict(os.environ):
+      for i, (name, change) in enumerate(changes.items()):
+        with self.subTest(name):
+          change()
+          self.run_compilers()
+          self.assertEqual(self.runs, i + 2)
+          self.assertLessEqual(len(self.cache()), 2)
+
+  def test_the_two_newest_outputs_are_kept(self):
+    game = os.path.join(self.app, "src", "game", "game.ts")
+    for text in ("a", "b", "a", "c", "a"):
+      _write(game, text)
+      roots = [a.root for a in self.run_compilers()[0].app_assets]
+      self.assertIn(os.path.basename(roots[0]), self.cache())
+    self.assertEqual(len(self.cache()), 2)
+    self.assertEqual(self.runs, 3)
+
+  def test_a_failed_command_leaves_nothing_and_its_stderr_is_untouched(self):
+    self.write_command(
+        "put partial.js x\n"
+        "printf 'src/game/game.ts:3:1: no such ship\\n' >&2\n"
+        "exit 3\n"
+    )
+    packages = nvp.resolve_app_packages(
+        self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
+    )
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as err:
+      sys.stderr.flush()
+      saved_stderr = os.dup(2)
+      try:
+        os.dup2(err.fileno(), 2)
+        with self.assertRaisesRegex(
+            nvp.PackageError, "@aether/lottie: asset compiler exited with 3"
+        ):
+          nvp.run_asset_compilers(packages, {}, self.app, log=self.logs.append)
+      finally:
+        sys.stderr.flush()
+        os.dup2(saved_stderr, 2)
+        os.close(saved_stderr)
+      err.seek(0)
+      self.assertEqual(err.read(), "src/game/game.ts:3:1: no such ship\n")
+    self.assertEqual(self.cache(), [])
+
+  def test_a_command_that_cannot_start_is_an_error(self):
+    manifest = _manifest(
+        asset_compilers=[
+            {"match": ["src/**/*.ts"], "command": ["aether-no-such-command"]}
+        ]
+    )
+    _write(os.path.join(self.root, nvp.MANIFEST_NAME), json.dumps(manifest))
+    with self.assertRaisesRegex(nvp.PackageError, "failed to start"):
+      self.run_compilers()
+    self.assertEqual(self.cache(), [])
+
+  def test_third_party_packages_need_opt_in(self):
+    package = dataclasses.replace(
+        nvp.load_package(self.root, {"first_party": "*"}),
+        name="@acme/game",
+        source={"npm": "^1"},
+    )
+    with self.assertRaisesRegex(nvp.PackageError, '"allow_build": true'):
+      self.run_compilers(packages=[package])
+    self.assertEqual(self.runs, 0)
+    config = {"native_views": {"@acme/game": {"npm": "^1", "allow_build": True}}}
+    self.run_compilers(config, packages=[package])
+    self.assertEqual(self.runs, 1)
+    # Nothing to compile needs no permission.
+    shutil.rmtree(os.path.join(self.app, "src", "game"))
+    self.run_compilers(packages=[package])
+
+  def test_links_out_of_the_app_or_the_output_are_rejected(self):
+    outside = os.path.join(self.tmp, "outside.ts")
+    _write(outside, "outside")
+    self.write_command(f'ln -s {shlex.quote(outside)} "$out/a.js"\n')
+    with self.assertRaisesRegex(nvp.PackageError, "not a regular file"):
+      self.run_compilers()
+    self.assertEqual(self.cache(), [])
+    os.symlink(outside, os.path.join(self.app, "src", "game", "link.ts"))
+    with self.assertRaisesRegex(nvp.PackageError, "links outside the app"):
+      self.run_compilers()
+
+  def test_the_command_gets_the_compiler(self):
+    home = os.path.join(self.tmp, "home")
+    compiler = os.path.join(home, "bin", "aether_compiler_cli")
+    _write(compiler, "#!/bin/sh\n")
+    os.chmod(compiler, 0o755)
+    self.write_command('put env.txt "$AETHER_COMPILER"\n')
+    with mock.patch.dict(os.environ, {"AETHER_HOME": home}):
+      os.environ.pop("AETHER_COMPILER", None)
+      assets = self.run_compilers()[0].app_assets[0]
+    with open(os.path.join(assets.root, "env.txt"), encoding="utf-8") as f:
+      self.assertEqual(f.read(), compiler)
+
+  def test_manifest_is_validated(self):
+    good = {"match": ["src/**"], "command": ["x"]}
+    self.assertEqual(
+        nvp.validate_manifest(_manifest(asset_compilers=[good])), []
+    )
+    for value, expected in (
+        ([], "must be a non-empty list"),
+        (["x"], "asset_compilers[0] must be an object"),
+        ([{**good, "outputs": []}], "unknown field 'outputs'"),
+        ([{**good, "match": []}], "'match' must be"),
+        ([{**good, "match": ["/etc/*"]}], "'match' must be"),
+        ([{**good, "match": ["../**"]}], "'match' must be"),
+        ([{**good, "command": "node x"}], "'command' must be"),
+        ([{**good, "inputs": ["../x"]}], "'inputs' must be"),
+        ([{**good, "exclude": {"tv": []}}], "unknown platform 'exclude.tv'"),
+        ([{**good, "exclude": {"ios": "x"}}], "'exclude.ios' must be"),
+    ):
+      with self.subTest(value=value):
+        errors = nvp.validate_manifest(_manifest(asset_compilers=value))
+        self.assertTrue(any(expected in e for e in errors), errors)
 
 
 class StageWebCliTest(_TempDirTest):

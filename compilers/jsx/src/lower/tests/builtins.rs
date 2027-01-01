@@ -383,6 +383,71 @@ fn native_view_refuses_children_and_lowers_fallback_prop() {
     assert!(fb.component_props().get("fallback").is_none(), "fallback is not a prop");
 }
 
+/// Native view contract 4: a container native view (`"children": true` in its
+/// manifest) lowers authored JSX children alongside its optional `fallback`
+/// prop without emitting `AE1104`, while leaf native views keep refusing
+/// children.
+#[test]
+fn contract_4_container_native_view_lowers_children_and_fallback() {
+    use layout_rust_proto::NodeType;
+    aether_web_ssr::native_views::register_native_view_schema(
+        "Contract4PanelTest",
+        &serde_json::json!({
+            "name": "@test/contract4-panel",
+            "version": "1.0.0",
+            "contract": "^4",
+            "component": "Contract4PanelTest",
+            "children": true,
+            "props": {
+                "title": {"type": "string"}
+            }
+        }),
+    );
+    let tsx = r#"
+        export default function App() {
+            return (
+                <VStack>
+                    <NativeView
+                        id="panel"
+                        type="Contract4PanelTest"
+                        title="Controls"
+                        fallback={<Text id="fb_text">Unavailable</Text>}
+                    >
+                        <Text id="child_1">First child</Text>
+                        <Button id="child_2" title="Action" />
+                    </NativeView>
+                </VStack>
+            );
+        }
+    "#;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let pb_bytes = compile_tsx_with_sink(tsx, Path::new("contract4_panel.tsx"), &mut sink)
+        .unwrap_or_else(|e| panic!("{e:?}\n{}", sink.to_text()));
+    assert!(!sink.diagnostics().iter().any(|d| d.code == "AE1104"), "{}", sink.to_text());
+    let screen = UIScreen::parse(&pb_bytes).expect("Protobuf parse failed");
+    let panel = screen
+        .root()
+        .children()
+        .iter()
+        .find(|c| c.id().to_str().unwrap() == "panel")
+        .expect("panel node");
+    assert_eq!(panel.r#type(), NodeType::NativeView);
+    assert_eq!(panel.custom_type().to_str().unwrap(), "Contract4PanelTest");
+    // Static `title` declared in the native view schema lowers to `component_props["title"]`,
+    // not `node_title` / `a11y_hint`.
+    assert_eq!(
+        panel.component_props().get("title").unwrap().string_value().to_str().unwrap(),
+        "Controls"
+    );
+    assert!(panel.node_title().is_empty());
+    assert_eq!(panel.children().len(), 3, "two content children + one FALLBACK child");
+    assert_eq!(panel.children().get(0).unwrap().id().to_str().unwrap(), "child_1");
+    assert_eq!(panel.children().get(1).unwrap().id().to_str().unwrap(), "child_2");
+    let fb = panel.children().get(2).unwrap();
+    assert_eq!(fb.r#type(), NodeType::Fallback);
+    assert_eq!(fb.children().get(0).unwrap().id().to_str().unwrap(), "fb_text");
+}
+
 /// A `type` that is not known at compile time cannot name a package:
 /// `error[AE1091]`, at the attribute, and the node stays the generic host
 /// with nothing written for the type.

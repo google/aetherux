@@ -78,6 +78,10 @@ anywhere.
 | `media`        | no       | `true` if the view is a media element: it takes  |
 :                :          : media commands and joins media sessions like     :
 :                :          : `<Video>` and `<Audio>`.                         :
+| `children`     | no       | `true` if the view is a container native view    |
+:                :          : (contract 4, §6.6): accepts authored JSX         :
+:                :          : children rendered via `Children()` /             :
+:                :          : `children()` / `${children}`. Requires `^4`.     :
 | `aot`          | no       | The package's ahead-of-time compiler (§8.3).     |
 | `dialects`     | no       | How Compose, SwiftUI and Flutter authors write   |
 :                :          : the view beyond `props` and `events` (§8.4).     :
@@ -114,6 +118,9 @@ sources, limits?, | : : : kernel_extensions?, :
 `module` and `module_types` (§8.5) export TypeScript from the package name next
 to the component.
 
+`asset_compilers` (§8.6) turns the app's source files into files staged with the
+view.
+
 A package implements a platform when it has that platform's block. A client for
 a platform it doesn't implement renders the per-instance fallback (§6.3).
 
@@ -130,10 +137,10 @@ Every package, first- or third-party, versions independently.
 :                             :             : new optional props or events.    :
 :                             :             : **Patch\:** fixes.               :
 | `contract`                  | Aether      | The native view runtime contract |
-:                             :             : (§6 is contract **3**). The      :
+:                             :             : (§6 is contract **4**, backwards :
+:                             :             : compatible with `^3`). The       :
 :                             :             : resolver rejects a package whose :
-:                             :             : range excludes the SDK's         :
-:                             :             : contract.                        :
+:                             :             : range excludes contracts 3..4.   :
 | Client version (`v1`, `v2`, | The app     | One app build;                   |
 : ...)                        :             : `client_versions.json` records   :
 :                             :             : the package majors it linked     :
@@ -238,7 +245,7 @@ package majors that build linked:
     never writes it: a missing entry fails with a message to run `bin/aether
     build` and commit the file.
 
-## 6. Runtime contract 3
+## 6. Runtime contract 4 (compatible with 3)
 
 1.  **Typed, reactive props.** A `NATIVE_VIEW` node carries its props as typed
     `component_props` (`LiteralValue`, including lists and structs) or bound
@@ -251,11 +258,12 @@ package majors that build linked:
     SSR put in the template for `trigger`) run the node's actions for `trigger`
     with the fields as `$event`, through the normal action pipeline (trust, rate
     limits, `once`). Every primitive field reaches `$event` on all three.
-3.  **Per-instance fallback.** A native view takes no children (JSX children are
-    `error[AE1104]`): its package can't interpret Aether nodes. Its one
-    per-instance fallback is the `fallback={…}` prop, which the compiler lowers
-    to the node's only child, a `FALLBACK` node, so no package can declare a
-    `fallback` prop. The fallback renders when the view is unavailable on this
+3.  **Per-instance fallback.** Leaf native views take no children (JSX children
+    are `error[AE1104]`; container views opt in via `"children": true`, §6.6).
+    Every view's per-instance fallback is the `fallback={…}` prop, which the
+    compiler lowers to a `FALLBACK` child, so no package can declare a
+    `fallback` or `children` prop. The fallback renders when the view is
+    unavailable on this
     client (not linked, or its package blocks untrusted routes and the route is
     untrusted) and, on web, as the SSR first paint until the element mounts.
     Android / iOS take the untrusted policy from `register(allowUntrusted)`; web
@@ -272,6 +280,18 @@ package majors that build linked:
     corpus, `conformance/testdata/playback_corpus.json`.
 5.  **Lifecycle.** Views mount natively over the flat canvas, pause offscreen,
     and honour reduced motion.
+6.  **Container native views (`"children": true`, contract 4).** A package
+    declaring `"contract": "^4"` and `"children": true` accepts authored JSX
+    children lowered alongside its optional `fallback={…}` (`NODE_TYPE_FALLBACK`)
+    child. Leaf views (`children` omitted or `false`) continue to reject JSX
+    children with `error[AE1104]`. Android receives `scope.Children(modifier)`
+    and `scope.hasChildren`, iOS/visionOS receives `scope.children()` and
+    `scope.hasChildren`, Flutter receives `props.contentChildren`, and web
+    templates receive `${children}` (with `data-ae-nv-children="true"` on
+    template-less JS modules). On unlinked clients, server pruning strips
+    non-`FALLBACK` children along with `component_props` while retaining the
+    `FALLBACK` subtree. Untrusted routes that block the view render only its
+    fallback.
 
 ## 7. Distribution
 
@@ -507,6 +527,49 @@ what it uses of package modules into one plain script that sets
 `globalThis.<name>` to the module's default export and nothing else. Use it from
 a package's own build command to run an app's code in a worker or in Boa. It
 refuses `enum`, `namespace`, decorators, JSX and circular imports.
+
+### 8.6 Asset compilers
+
+A package can compile files of the app (a scene, a level, a game's rules) into
+what its view loads, and have the result staged with the view on every platform:
+
+```json
+"asset_compilers": [{
+  "match": ["src/scenes/**/*.ts", "src/scenes/**/*.glb"],
+  "command": ["node", "build/compile_scenes.mjs"],
+  "inputs": ["build/**"],
+  "exclude": {"web": ["**/*.usdz"], "android": ["**/*.usdz"], "ios": ["**/*.glb"]}
+}]
+```
+
+-   `match` names the app's files, relative to the app. When nothing matches,
+    nothing runs and nothing is staged. `node_modules`, `dist` and `build`
+    folders are never matched.
+-   A matched `.ts` or `.js` file is not also built into an app script in `dist/`.
+-   `command` runs in the package root without a shell, as `build` does and with
+    the same permission: a git or npm package needs `"allow_build": true`. It
+    gets `--app <app dir> --out <empty dir>` appended and writes everything to
+    `--out`. `AETHER_COMPILER` is the path of `aether_compiler_cli` (§8.5), when
+    there is one.
+-   A non-zero exit fails the build. The command writes to the build's own
+    stderr, so print problems there as `file:line: message`.
+-   The output is cached in `<app>/.aether/assets/<package>/<hash>/`. The hash
+    covers the matched files, `inputs`, the command, the package version and the
+    Aether compiler, and nothing else: `match` must name **every** app file the
+    command reads, also those a matched file imports.
+-   Everything written is staged, except what `exclude` names for the platform
+    (macOS uses the `ios` list unless it has its own):
+
+    | Platform   | Where                                            |
+    | :--------- | :----------------------------------------------- |
+    | Web        | `dist/native_views/<Component>/app/...`          |
+    | Android    | the app's assets, `aether_native_views/<Component>/...` |
+    | iOS, macOS | the bundle's resources, `aether_native_views/<Component>/...` |
+
+    Files an earlier build staged there are removed. Flutter stages none.
+-   `bin/aether build` and the prebuild run it. The hermetic Bazel bundle never
+    does, as with `build`, and then stages no app assets. The dev server runs it
+    when it starts, not on every change.
 
 ## 9. Writing a package
 

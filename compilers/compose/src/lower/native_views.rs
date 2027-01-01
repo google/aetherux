@@ -52,6 +52,9 @@ pub fn lower_native_view_call(
         .map(|m| lower_modifier_chain(m, ctx, hooks))
         .unwrap_or_default();
 
+    let mut has_explicit_fallback = false;
+    let mut explicit_native_type: Option<&str> = None;
+
     for (idx, arg) in args.iter().enumerate() {
         let name = arg.name.as_deref().unwrap_or(if fn_name == "NativeView" && idx == 0 {
             "type"
@@ -62,6 +65,9 @@ pub fn lower_native_view_call(
             continue;
         }
         if fn_name == "NativeView" && matches!(name, "viewType" | "type" | "component") {
+            if let Expr::StringLit(s, _) = &arg.value {
+                explicit_native_type = Some(s.as_str());
+            }
             modi.attrs.push(("type".to_string(), format_jsx_attr_val(&arg.value, ctx)));
             continue;
         }
@@ -72,6 +78,7 @@ pub fn lower_native_view_call(
         }
         if name == "fallback" {
             if let Expr::Lambda(fl) = &arg.value {
+                has_explicit_fallback = true;
                 modi.attrs.push(("fallback".to_string(), fallback_attr(&fl.body, ctx, hooks)));
                 continue;
             }
@@ -102,12 +109,29 @@ pub fn lower_native_view_call(
         }
 
         // The trailing lambda is the last parameter, `fallback`, except on the
-        // built-in `CameraView` (its `content`): a native view takes no children.
-        if fallback_body.is_none() && fn_name != "CameraView" && !other_stmts.is_empty() {
+        // built-in `CameraView` (its `content`), Contract 4 container native
+        // views (`"children": true`), or when an explicit `fallback = { ... }`
+        // parameter was already supplied.
+        let target_component = explicit_native_type.unwrap_or_else(|| {
+            aether_native_view_registry::by_dialect_name("compose", fn_name)
+                .map_or(fn_name, |p| p.component())
+        });
+        let accepts_children = aether_native_view_registry::by_dialect_name("compose", fn_name)
+            .is_some_and(|p| p.accepts_children())
+            || aether_compiler::aether_web_ssr::native_views::native_view_schema(target_component)
+                .is_some_and(|s| s.children);
+        if fallback_body.is_none()
+            && !has_explicit_fallback
+            && fn_name != "CameraView"
+            && !accepts_children
+            && !other_stmts.is_empty()
+        {
             let fb_stmts = std::mem::take(&mut other_stmts);
             modi.attrs.push(("fallback".to_string(), fallback_attr(&fb_stmts, ctx, hooks)));
         } else if let Some(fb_stmts) = fallback_body {
-            modi.attrs.push(("fallback".to_string(), fallback_attr(fb_stmts, ctx, hooks)));
+            if !has_explicit_fallback {
+                modi.attrs.push(("fallback".to_string(), fallback_attr(fb_stmts, ctx, hooks)));
+            }
         }
 
         if !other_stmts.is_empty() {
@@ -234,5 +258,51 @@ mod tests {
         let tier3 = screen.root().children().get(1).unwrap();
         assert_eq!(tier3.r#type(), NodeType::NativeView);
         assert_eq!(tier3.custom_type(), "D3Live");
+    }
+
+    #[test]
+    fn test_compose_contract_4_native_view_preserves_children_and_explicit_fallback() {
+        aether_compiler::aether_web_ssr::native_views::register_native_view_schema(
+            "ComposeC4PanelTest",
+            &serde_json::json!({
+                "name": "@test/compose-c4-panel",
+                "version": "1.0.0",
+                "contract": "^4",
+                "component": "ComposeC4PanelTest",
+                "children": true
+            }),
+        );
+        let kt = r#"
+            import androidx.compose.runtime.*
+            import com.google.aetherux.*
+
+            @Composable
+            fun SpatialScreen() {
+                Column {
+                    NativeView(
+                        type = "ComposeC4PanelTest",
+                        fallback = { Text("FallbackText") }
+                    ) {
+                        Text("ChildBody")
+                    }
+                }
+            }
+        "#;
+        let mut sink = ComposeDiagnosticSink::new();
+        let pb = compile_compose_str(
+            kt,
+            Path::new("SpatialScreen.kt"),
+            &ComposeCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("Compose Contract 4 NativeView should compile");
+        assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&pb).unwrap();
+        let panel = screen.root().children().get(0).unwrap();
+        assert_eq!(panel.r#type(), NodeType::NativeView);
+        assert_eq!(panel.custom_type(), "ComposeC4PanelTest");
+        assert_eq!(panel.children().len(), 2, "one content child + one FALLBACK child");
+        assert_eq!(panel.children().get(0).unwrap().r#type(), NodeType::Text);
+        assert_eq!(panel.children().get(1).unwrap().r#type(), NodeType::Fallback);
     }
 }

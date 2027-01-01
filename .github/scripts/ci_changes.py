@@ -29,7 +29,7 @@ import subprocess
 import sys
 from typing import Iterable
 
-JOBS = ("web", "dart_format", "flutter", "bazel", "apple", "android")
+JOBS = ("web", "dart_format", "flutter", "bazel", "apple", "android", "evals_smoke")
 
 _SHARED_BAZEL_FILES = frozenset({
     "MODULE.bazel",
@@ -57,8 +57,6 @@ _GRADLE_FILES = frozenset({
 
 _BAZEL_ONLY_ROOT_FILES = frozenset({
     "README.md",
-    "AGENTS.md",
-    "CONTRIBUTING.md",
     "llms.txt",
     "Dockerfile",
     ".dockerignore",
@@ -71,8 +69,10 @@ _BAZEL_ONLY_ROOT_FILES = frozenset({
 })
 
 _NON_BUILD_FILES = frozenset({
+    "AGENTS.md",
     "CHANGELOG.md",
     "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md",
     "LICENSE",
     "SECURITY.md",
     ".gitignore",
@@ -135,7 +135,7 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
       continue
 
     if p in _SHARED_BAZEL_FILES or p.startswith(_SHARED_BAZEL_PREFIXES):
-      _enable(result, "bazel", "apple", "flutter", "web")
+      _enable(result, "bazel", "apple", "flutter", "web", "evals_smoke")
       continue
 
     if p in _GRADLE_FILES or p.startswith("gradle/"):
@@ -151,11 +151,14 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
     if p.startswith("client/flutter/"):
       _enable(result, "flutter", "bazel")
       continue
+    if p.startswith("client/web/host/"):
+      _enable(result, "web")
+      continue
     if p.startswith("client/web/"):
-      _enable(result, "web", "bazel")
+      _enable(result, "web", "bazel", "evals_smoke")
       continue
     if p.startswith("client/core/") or p.startswith("client/"):
-      _enable(result, "bazel", "apple", "flutter", "web")
+      _enable(result, "bazel", "apple", "flutter", "web", "evals_smoke")
       continue
 
     if p.startswith("apps/aetherux/src/compose/"):
@@ -172,39 +175,46 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
       _enable(result, "bazel", "apple", "web")
       continue
     if p.startswith("apps/"):
-      _enable(result, "bazel", "apple", "flutter", "web")
+      _enable(result, "bazel", "apple", "flutter", "web", "evals_smoke")
       continue
 
     if p.startswith("compilers/compose/"):
-      _enable(result, "bazel")
+      _enable(result, "bazel", "evals_smoke")
       continue
     if p.startswith("compilers/flutter/"):
-      _enable(result, "flutter", "bazel")
+      _enable(result, "flutter", "bazel", "evals_smoke")
       continue
     if p.startswith("compilers/swiftui/"):
-      _enable(result, "apple", "bazel")
+      _enable(result, "apple", "bazel", "evals_smoke")
       continue
     if p.startswith("compilers/"):
-      _enable(result, "bazel", "apple", "flutter")
+      _enable(result, "bazel", "apple", "flutter", "evals_smoke")
       continue
 
     if p.startswith("bindings/"):
       _enable(result, "apple", "bazel")
       continue
 
+    if p.startswith("chart_live/packages/") and p.endswith(".md"):
+      continue
+    if p.startswith((
+        "chart_live/packages/chart-live/",
+        "chart_live/packages/mermaid-live/",
+    )):
+      continue
     if p.startswith("chart_live/mobile/"):
       _enable(result, "apple", "bazel")
       continue
     if p.startswith("chart_live/"):
-      _enable(result, "bazel", "apple", "flutter")
+      _enable(result, "bazel", "apple", "flutter", "evals_smoke")
       continue
 
     if p.startswith(("core/", "common/", "protocol/")):
-      _enable(result, "bazel", "apple", "flutter", "web")
+      _enable(result, "bazel", "apple", "flutter", "web", "evals_smoke")
       continue
 
     if p.startswith(("native_views/", "conformance/", "fonts/", "server/")):
-      _enable(result, "bazel", "apple", "flutter")
+      _enable(result, "bazel", "apple", "flutter", "evals_smoke")
       continue
 
     if p == "tools/check_dart_format.py":
@@ -220,7 +230,7 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
       _enable(result, "bazel")
       continue
     if p.startswith("tools/"):
-      _enable(result, "bazel", "apple", "flutter")
+      _enable(result, "bazel", "apple", "flutter", "evals_smoke")
       continue
 
     if p in _BAZEL_ONLY_ROOT_FILES or p.startswith(("bin/", "docs/")):
@@ -232,7 +242,7 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
         "evals/BUILD",
         "evals/package.json",
     ):
-      _enable(result, "bazel")
+      _enable(result, "bazel", "evals_smoke")
       continue
     if p.startswith("evals/"):
       continue
@@ -241,7 +251,7 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
       continue
 
     # Unrecognized top-level path: fail open so new code can't bypass CI.
-    _enable(result, "bazel", "apple", "flutter", "web", "android")
+    _enable(result, "bazel", "apple", "flutter", "web", "android", "evals_smoke")
 
   return result
 

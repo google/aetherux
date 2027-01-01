@@ -236,6 +236,20 @@ class AgentToolsCodegenTest(unittest.TestCase):
     with open(kt_out, "r", encoding="utf-8") as f:
       self.assertEqual(f.read(), src)
 
+  def test_kotlin_wildcards_do_not_open_nested_comments(self):
+    tool = _tool(
+        "upload",
+        desc="Upload image/* files.",
+        params=[_param("mime", desc="Use */* to accept all types.")],
+    )
+    self._write("index.pb", _route(tool))
+    tools = codegen.write_agent_tools_manifest(self.dist)
+
+    kotlin = codegen.kotlin_app_functions(tools)
+    self.assertIn("   * Upload image/ * files.", kotlin)
+    self.assertIn("   * @param mime Use * / * to accept all types.", kotlin)
+    self.assertIn("/// Upload image/* files.", codegen.swift_app_intents(tools))
+
   def test_args_parameter_is_not_shadowed_by_the_argument_container(self):
     tool = _tool(
         "run",

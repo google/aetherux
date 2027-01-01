@@ -952,8 +952,9 @@ final class _NodeWidgetState extends State<NodeWidget> {
         parentNode.isValid &&
         NodeType.fromValue(parentNode.type(vp)) == NodeType.suspense &&
         widget.controller.isPendingSuspense(parentNode.id(vp));
-    // A NATIVE_VIEW's only child is its FALLBACK (native view contract 3),
-    // which the registry shows when the view is unavailable.
+    // A NATIVE_VIEW's `FALLBACK` child is shown when the view is unavailable
+    // (native view contracts 3..4); authored non-FALLBACK children (contract 4)
+    // are rendered by container native views via `contentChildren`.
     final parentIsNativeView =
         parentNode.isValid &&
         NodeType.fromValue(parentNode.type(vp)) == NodeType.nativeView;
@@ -6131,20 +6132,26 @@ final class _NodeWidgetState extends State<NodeWidget> {
       }
     }
 
-    // A native view's only child is its FALLBACK (native view contract 3);
-    // anything else is not the package's to show.
+    // Split a native view's children into `FALLBACK` (used when unregistered or
+    // blocked on an untrusted route; contract 3/4) and authored content children
+    // (rendered by Contract 4 container native views via `contentChildren`).
     final childCount = tree.childCount(node);
-    final children = <Widget>[
-      for (var i = 0; i < childCount; i++)
-        if (NodeType.fromValue(tree.childAt(node, i).type(vp)) ==
-            NodeType.fallback)
-          NodeWidget(
-            key: ValueKey<int>(tree.childAt(node, i).handle),
-            controller: widget.controller,
-            handle: tree.childAt(node, i).handle,
-            debugOnBuild: widget.debugOnBuild,
-          ),
-    ];
+    final children = <Widget>[];
+    final contentChildren = <Widget>[];
+    for (var i = 0; i < childCount; i++) {
+      final child = tree.childAt(node, i);
+      final widgetChild = NodeWidget(
+        key: ValueKey<int>(child.handle),
+        controller: widget.controller,
+        handle: child.handle,
+        debugOnBuild: widget.debugOnBuild,
+      );
+      if (NodeType.fromValue(child.type(vp)) == NodeType.fallback) {
+        children.add(widgetChild);
+      } else {
+        contentChildren.add(widgetChild);
+      }
+    }
 
     final props = NativeViewProps(
       viewportPtr: vp,
@@ -6155,6 +6162,7 @@ final class _NodeWidgetState extends State<NodeWidget> {
       stateStore: widget.controller.stateStore,
       isTrustedRoute: widget.controller.stateStore.isRouteTrusted,
       children: List<Widget>.unmodifiable(children),
+      contentChildren: List<Widget>.unmodifiable(contentChildren),
     );
     return widget.controller.nativeViewRegistry.build(context, props);
   }

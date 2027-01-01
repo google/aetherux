@@ -320,7 +320,7 @@ public struct NativeViewScope: @unchecked Sendable {
   }
 
   /// The node's per-instance fallback: its `FALLBACK` child, authored as `fallback` (native view
-  /// contract 3). A native view has no other children; without a fallback this is empty.
+  /// contract 3). Without a fallback this is empty.
   public func fallback() -> AnyView {
     let vp = context.vp
     let children = node.children(vp: vp)
@@ -328,6 +328,21 @@ public struct NativeViewScope: @unchecked Sendable {
       return renderChildren(of: fallbackChild, context: context)
     }
     return AnyView(EmptyView())
+  }
+
+  /// Whether this native view carries authored children (excluding `FALLBACK`; Contract 4).
+  public var hasChildren: Bool {
+    let vp = context.vp
+    return node.children(vp: vp).contains { $0.nodeType(vp: vp) != .fallback }
+  }
+
+  /// Renders authored child Aether nodes (excluding `FALLBACK`) for container native views
+  /// declaring `"children": true` (Contract 4).
+  public func children() -> AnyView {
+    let vp = context.vp
+    let content = node.children(vp: vp).filter { $0.nodeType(vp: vp) != .fallback }
+    if content.isEmpty { return AnyView(EmptyView()) }
+    return renderChildren(of: node, context: context, children: content)
   }
 }
 

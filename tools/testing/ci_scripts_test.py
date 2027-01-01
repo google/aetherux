@@ -85,16 +85,27 @@ class CiChangesTest(unittest.TestCase):
     res = ci_changes.classify(["client/web/runtime/src/plugins/spa.ts"])
     self.assertTrue(res["web"])
     self.assertTrue(res["bazel"])
+    self.assertTrue(res["evals_smoke"])
     self.assertFalse(res["apple"])
     self.assertFalse(res["flutter"])
     self.assertFalse(res["android"])
     self.assertFalse(res["dart_format"])
 
-  def test_app_docs_runs_bazel_apple_web(self):
+  def test_web_host_runs_web_only(self):
+    res = ci_changes.classify(["client/web/host/src/element.ts"])
+    self.assertTrue(res["web"])
+    self.assertFalse(res["bazel"])
+    self.assertFalse(res["evals_smoke"])
+    self.assertFalse(res["apple"])
+    self.assertFalse(res["flutter"])
+    self.assertFalse(res["android"])
+
+  def test_app_docs_runs_bazel_apple_web_without_evals_smoke(self):
     res = ci_changes.classify(["apps/aetherux/src/docs/navigation.md"])
     self.assertTrue(res["bazel"])
     self.assertTrue(res["apple"])
     self.assertTrue(res["web"])
+    self.assertFalse(res["evals_smoke"])
     self.assertFalse(res["flutter"])
     self.assertFalse(res["android"])
 
@@ -108,12 +119,44 @@ class CiChangesTest(unittest.TestCase):
     self.assertFalse(res["dart_format"])
 
   def test_non_build_files_skip_heavy_jobs(self):
-    res = ci_changes.classify(["CHANGELOG.md", ".github/dependabot.yml"])
+    res = ci_changes.classify([
+        "CHANGELOG.md",
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        ".github/dependabot.yml",
+    ])
     self.assertEqual(res, ci_changes.all_jobs(False))
 
-  def test_evals_code_runs_bazel_only(self):
+  def test_readme_runs_bazel_without_evals_smoke(self):
+    res = ci_changes.classify(["README.md"])
+    self.assertTrue(res["bazel"])
+    self.assertFalse(res["evals_smoke"])
+    self.assertFalse(res["apple"])
+    self.assertFalse(res["flutter"])
+    self.assertFalse(res["web"])
+    self.assertFalse(res["android"])
+
+  def test_chart_live_standalone_packages_and_docs_skip_heavy_jobs(self):
+    for path in (
+        "chart_live/packages/chart-live/README.md",
+        "chart_live/packages/chart-live/bin/chart-live.js",
+        "chart_live/packages/mermaid-live/src/index.ts",
+        "chart_live/packages/d3-live/README.md",
+    ):
+      with self.subTest(path=path):
+        self.assertEqual(ci_changes.classify([path]), ci_changes.all_jobs(False))
+
+  def test_chart_live_d3_source_runs_bazel_apple_flutter_and_evals_smoke(self):
+    res = ci_changes.classify(["chart_live/packages/d3-live/src/index.ts"])
+    self.assertTrue(res["bazel"])
+    self.assertTrue(res["apple"])
+    self.assertTrue(res["flutter"])
+    self.assertTrue(res["evals_smoke"])
+
+  def test_evals_code_runs_bazel_and_evals_smoke(self):
     res = ci_changes.classify(["evals/src/prompts.ts"])
     self.assertTrue(res["bazel"])
+    self.assertTrue(res["evals_smoke"])
     self.assertFalse(res["apple"])
     self.assertFalse(res["flutter"])
     self.assertFalse(res["web"])
@@ -130,6 +173,7 @@ class CiChangesTest(unittest.TestCase):
     self.assertTrue(res["flutter"])
     self.assertTrue(res["web"])
     self.assertTrue(res["android"])
+    self.assertTrue(res["evals_smoke"])
 
 
 class TrimBazelDiskCacheTest(unittest.TestCase):

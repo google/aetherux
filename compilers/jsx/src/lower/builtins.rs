@@ -503,6 +503,12 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// Whether a `NATIVE_VIEW` node belongs to a Contract 4 container package (`"children": true`).
+    pub(super) fn native_view_accepts_children(node: &UINodeMut<'_>) -> bool {
+        let component = node.custom_type().to_str().unwrap_or("");
+        aether_web_ssr::native_views::native_view_schema(component).is_some_and(|s| s.children)
+    }
+
     /// A native view's children (native view contract 3): `error[AE1104]` at
     /// the first one, and none are lowered. A native view's content comes
     /// from its props and its per-instance fallback from `fallback={…}`; its
@@ -523,8 +529,8 @@ impl<'a> Lowerer<'a> {
             DiagnosticCode::NativeViewChildren,
             format!("`<{tag_name}>` takes no children."),
             child.span(),
-            "A native view is drawn by its package on each platform, which reads only its props. Its children used to be its fallback; that is now the `fallback` prop, which Aether renders when the view is unavailable (not in this client, or blocked on an untrusted route) and as the web's first paint. The children are dropped.",
-            "Pass content through the view's props, and a fallback through `fallback={...}`.",
+            "A leaf native view is drawn by its package on each platform, which reads only its props (only Contract 4 container native views declaring `\"children\": true` accept authored JSX children). Pass fallback content through `fallback={...}`, which Aether renders when the view is unavailable (not in this client, or blocked on an untrusted route) and as the web's first paint. The children are dropped.",
+            "Pass content through the view's props, a fallback through `fallback={...}`, or declare `\"contract\": \"^4\"` and `\"children\": true` in the package manifest for a container native view.",
         );
     }
 

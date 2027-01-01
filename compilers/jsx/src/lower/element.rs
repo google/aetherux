@@ -1807,9 +1807,10 @@ impl<'a> Lowerer<'a> {
                         && matches!(child, JSXChild::Element(e)
                             if get_element_tag_name(&e.opening_element.name) == "source"))
                 });
-                if node.r#type() == NodeType::NativeView {
-                    // Contract 3: a native view's fallback is `fallback={…}`
-                    // (lowered below), and it takes no children.
+                if node.r#type() == NodeType::NativeView
+                    && !Self::native_view_accepts_children(&node)
+                {
+                    // Contract 3 leaf native views refuse children; Contract 4 containers fall through.
                     self.refuse_native_view_children(tag_name, elem);
                 } else if mapped_type != NodeType::Picker {
                     self.lower_jsx_children(

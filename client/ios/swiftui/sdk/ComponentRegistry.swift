@@ -775,14 +775,19 @@ public class ComponentRegistry: @unchecked Sendable {
 
     // --- 2. CUSTOM NATIVE OVERRIDES AND ESCAPE HATCHES ---
 
-    // `NativeView` is the escape hatch a host overrides via `registerCustomComponent`. Without a
-    // host override it renders its subtree, so a layout that declares one degrades gracefully.
+    // `NativeView` is the escape hatch a host overrides via `NativeViews.register` /
+    // `registerCustomComponent`. When unregistered, it renders only its `FALLBACK` child
+    // (Contracts 3..4) — never authored container children — matching Android, Flutter, and Web.
     register(nodeType: .nativeView) { node, context in
       let viewType = node.customTypeStr(vp: context.vp) ?? ""
       if let rendered = renderHostComponent(named: viewType, node: node, context: context) {
         return rendered
       }
-      return renderFallbackOrChildren(of: node, context: context)
+      let vp = context.vp
+      if let fallbackChild = node.children(vp: vp).first(where: { $0.nodeType(vp: vp) == .fallback }) {
+        return renderChildren(of: fallbackChild, context: context)
+      }
+      return AnyView(EmptyView())
     }
 
     // --- 2b. STRUCTURAL NODE TYPES ---

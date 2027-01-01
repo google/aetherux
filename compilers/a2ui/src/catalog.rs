@@ -65,7 +65,7 @@ pub const BASIC_CATALOG_COMPONENTS: [&str; 18] = [
 
 /// Reserved structural keys on an A2UI component object that are handled by
 /// the compiler envelope rather than passed as `component_props`.
-pub const RESERVED_COMPONENT_KEYS: [&str; 9] = [
+pub const RESERVED_COMPONENT_KEYS: [&str; 10] = [
     "id",
     "component",
     "catalogId",
@@ -75,6 +75,7 @@ pub const RESERVED_COMPONENT_KEYS: [&str; 9] = [
     "checks",
     "child",
     "children",
+    "fallback",
 ];
 
 /// Whether `name` is one of the 18 basic catalog components.
@@ -252,6 +253,8 @@ pub struct ComponentSpec {
     pub allow_additional_properties: bool,
     pub allowed_parents: Option<Vec<String>>,
     pub allowed_children: Option<Vec<String>>,
+    /// Whether the manifest declares `"children": true` (Contract 4 container native view).
+    pub accepts_children: bool,
 }
 
 impl ComponentSpec {
@@ -265,6 +268,7 @@ impl ComponentSpec {
             allow_additional_properties: true,
             allowed_parents: None,
             allowed_children: None,
+            accepts_children: false,
         }
     }
 
@@ -314,6 +318,7 @@ impl ComponentSpec {
         }
         let allowed_parents = parse_string_list_opt(manifest, "allowedParents").ok().flatten();
         let allowed_children = parse_string_list_opt(manifest, "allowedChildren").ok().flatten();
+        let accepts_children = manifest.get("children").and_then(|v| v.as_bool()).unwrap_or(false);
         Self {
             name: name.to_string(),
             description,
@@ -322,6 +327,7 @@ impl ComponentSpec {
             allow_additional_properties: false,
             allowed_parents,
             allowed_children,
+            accepts_children,
         }
     }
 
@@ -418,6 +424,7 @@ impl ComponentSpec {
             Some(b) => b,
             None => !has_props_schema,
         };
+        let accepts_children = entry.get("children").and_then(|v| v.as_bool()).unwrap_or(false);
         Ok(Self {
             name: name.to_string(),
             description,
@@ -426,6 +433,7 @@ impl ComponentSpec {
             allow_additional_properties,
             allowed_parents,
             allowed_children,
+            accepts_children,
         })
     }
 }
@@ -936,6 +944,9 @@ impl CatalogSchema {
             }
             out.push_str("],\n      \"additionalProperties\": ");
             out.push_str(if spec.allow_additional_properties { "true" } else { "false" });
+            if spec.accepts_children {
+                out.push_str(",\n      \"children\": true");
+            }
             out.push_str(",\n      \"properties\": {\n        \"id\": { \"type\": \"string\" },\n        \"component\": { \"const\": ");
             write_json_string(&mut out, cname);
             out.push_str(" },\n        \"catalogId\": { \"type\": \"string\" },\n        \"weight\": { \"type\": \"number\" },\n        \"accessibility\": { \"type\": \"object\" },\n        \"metadata\": { \"type\": \"object\" },\n        \"checks\": { \"type\": \"array\", \"items\": { \"type\": \"object\" } },\n        \"child\": { \"type\": \"string\" },\n        \"children\": { \"anyOf\": [{ \"type\": \"array\", \"items\": { \"type\": \"string\" } }, { \"type\": \"object\" }] }");

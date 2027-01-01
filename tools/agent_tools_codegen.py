@@ -375,8 +375,11 @@ def _param_description(p: dict[str, Any]) -> str:
   return p.get("description") or humanize(p["name"])
 
 
-def _comment(text: str) -> str:
-  """`text` safe inside a `/** ... */` or `///` comment, on one line."""
+def _comment(text: str, *, kdoc: bool = False) -> str:
+  """Keep a generated doc comment on one line."""
+  if kdoc:
+    # Kotlin nests block comments. Even a MIME type like image/* opens one.
+    text = text.replace("/*", "/ *")
   return " ".join(text.replace("*/", "* /").split())
 
 
@@ -468,11 +471,11 @@ def kotlin_app_functions(tools: list[dict[str, Any]]) -> str:
         [identifier(p["wireName"], _KOTLIN_KEYWORDS) for p in params] + ["args"]
     )
     out.append("  /**")
-    out.append(f"   * {_comment(tool.get('description') or _title(tool))}")
+    out.append(f"   * {_comment(tool.get('description') or _title(tool), kdoc=True)}")
     if params:
       out.append("   *")
     for p, pn in zip(params, pnames):
-      out.append(f"   * @param {pn} {_comment(_param_description(p))}")
+      out.append(f"   * @param {pn} {_comment(_param_description(p), kdoc=True)}")
     out.append("   * @return The tool's result.")
     out.append("   */")
     enabled = "true" if tool.get("executionScope") == "background" else "false"
