@@ -240,7 +240,7 @@ fn is_valid_host_header(raw: &str) -> bool {
         return false;
     }
     if let Some(p) = port_opt {
-        if p.is_empty() || p.parse::<u16>().is_err() {
+        if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) || p.parse::<u16>().is_err() {
             return false;
         }
     }
@@ -275,11 +275,50 @@ fn base_origin_from_headers(headers: &axum::http::HeaderMap) -> String {
     format!("{}://{}", scheme, host)
 }
 
+fn normalize_public_origin(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    let (scheme, authority) = if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("https://")
+    {
+        ("https", &trimmed[8..])
+    } else if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("http://") {
+        ("http", &trimmed[7..])
+    } else {
+        return None;
+    };
+    if authority.contains('/')
+        || authority.contains('?')
+        || authority.contains('#')
+        || authority.chars().any(char::is_whitespace)
+        || !is_valid_host_header(authority)
+    {
+        return None;
+    }
+    Some(format!("{}://{}", scheme, authority))
+}
+
+fn base_origin_for_request(state: &ServerState, headers: &axum::http::HeaderMap) -> String {
+    let app_cfg = crate::config::get_cached_app_config();
+    let configured = state
+        .config
+        .server
+        .public_origin
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            app_cfg.server.public_origin.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        });
+    if let Some(raw) = configured {
+        return normalize_public_origin(raw).unwrap_or_else(|| "http://127.0.0.1:8080".to_string());
+    }
+    base_origin_from_headers(headers)
+}
+
 pub(super) async fn handle_sitemap_request(
     headers: axum::http::HeaderMap,
     State(state): State<ServerState>,
 ) -> impl IntoResponse {
-    let base_origin = base_origin_from_headers(&headers);
+    let base_origin = base_origin_for_request(&state, &headers);
 
     let dist_root = get_dist_dir(&state);
     let sitemap_path = dist_root.join("sitemap.xml");
@@ -312,7 +351,7 @@ pub(super) async fn handle_robots_request(
     headers: axum::http::HeaderMap,
     State(state): State<ServerState>,
 ) -> impl IntoResponse {
-    let base_origin = base_origin_from_headers(&headers);
+    let base_origin = base_origin_for_request(&state, &headers);
 
     let dist_root = get_dist_dir(&state);
     let robots_path = dist_root.join("robots.txt");
@@ -483,7 +522,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        let body = String::from_utf8(axum::body::to_bytes(res.into_body(), 4096).await.unwrap().to_vec()).unwrap();
+        let body =
+            String::from_utf8(axum::body::to_bytes(res.into_body(), 4096).await.unwrap().to_vec())
+                .unwrap();
         assert!(!body.contains("<pwn/>"), "unexpected XML injection: {body}");
         assert!(body.contains("<loc>http://127.0.0.1:8080/docs</loc>"), "{body}");
 
@@ -498,10 +539,111 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(robots_res.status(), StatusCode::OK);
-        let robots_body =
-            String::from_utf8(axum::body::to_bytes(robots_res.into_body(), 4096).await.unwrap().to_vec())
+        let robots_body = String::from_utf8(
+            axum::body::to_bytes(robots_res.into_body(), 4096).await.unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(
+            robots_body.contains("Sitemap: http://127.0.0.1:8080/sitemap.xml"),
+            "{robots_body}"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn sitemap_and_robots_prefer_configured_public_origin_over_host_header() {
+        use axum::{
+            body::Body,
+            http::{header, Request, StatusCode},
+        };
+        use std::collections::HashMap;
+        use std::sync::{Arc, RwLock};
+        use tower::ServiceExt;
+
+        let _cfg = crate::config::override_app_config_for_test(crate::config::AppConfig::default());
+        let tmp = std::env::temp_dir().join(format!(
+            "aether_public_origin_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let dist = tmp.join("dist");
+        std::fs::create_dir_all(&dist).unwrap();
+        std::fs::write(
+            dist.join("sitemap.xml"),
+            "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>/docs</loc></url></urlset>",
+        )
+        .unwrap();
+
+        let mut cfg = crate::config::ServerConfig::default();
+        cfg.routing.dist_dir = "dist".to_string();
+        cfg.server.public_origin = Some("https://app.example.com/".to_string());
+        let state = ServerState {
+            resolver: Arc::new(aether_host_resolver::HostResolver::new()),
+            hot_reload_tx: None,
+            change_version: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            recent_changes: Arc::new(RwLock::new(Vec::new())),
+            config: cfg,
+            atomic_registry: Arc::new(RwLock::new(aether_web_ssr::FrozenAtomicRegistry::new(
+                aether_web_ssr::CompilationMode::Production,
+            ))),
+            file_cache: Arc::new(RwLock::new(HashMap::new())),
+            jit_cache: Arc::new(RwLock::new(HashMap::new())),
+            lfh_store: Arc::new(RwLock::new(HashMap::new())),
+            runtime_cache: Arc::new(RwLock::new(None)),
+            mode: "production".to_string(),
+            project_root: tmp.clone(),
+            aether_root: tmp.clone(),
+            is_ready: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            active_sse_clients: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            connected_clients: Arc::new(RwLock::new(HashMap::new())),
+            next_sse_counter: Arc::new(std::sync::atomic::AtomicU64::new(1)),
+            compression_dict: None,
+            log_buffer: Arc::new(crate::runtime_logs::LogBuffer::new(100, None)),
+            authenticator: None,
+            layout_provider: None,
+            push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+        };
+        let app = crate::handlers::build_router(state);
+
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/sitemap.xml")
+                    .header(header::HOST, "attacker.example")
+                    .header("X-Forwarded-Proto", "http")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body =
+            String::from_utf8(axum::body::to_bytes(res.into_body(), 4096).await.unwrap().to_vec())
                 .unwrap();
-        assert!(robots_body.contains("Sitemap: http://127.0.0.1:8080/sitemap.xml"), "{robots_body}");
+        assert!(body.contains("<loc>https://app.example.com/docs</loc>"), "{body}");
+        assert!(!body.contains("attacker.example"), "{body}");
+
+        let robots_res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/robots.txt")
+                    .header(header::HOST, "attacker.example")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(robots_res.status(), StatusCode::OK);
+        let robots_body = String::from_utf8(
+            axum::body::to_bytes(robots_res.into_body(), 4096).await.unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(
+            robots_body.contains("Sitemap: https://app.example.com/sitemap.xml"),
+            "{robots_body}"
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

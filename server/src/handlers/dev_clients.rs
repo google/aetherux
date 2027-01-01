@@ -80,9 +80,15 @@ pub struct DisconnectQuery {
 }
 
 pub(super) async fn handle_dev_disconnect(
+    headers: axum::http::HeaderMap,
     Query(query): Query<DisconnectQuery>,
     State(state): State<ServerState>,
-) -> impl IntoResponse {
+) -> axum::response::Response {
+    if let Err(resp) =
+        super::require_dev_endpoint_access(&state, &headers, "/_aether/api/dev/disconnect").await
+    {
+        return resp;
+    }
     if let Some(cid) = query.client_id {
         if let Ok(mut map) = state.connected_clients.write() {
             if let Some(c) = map.remove(&cid) {
@@ -94,6 +100,7 @@ pub(super) async fn handle_dev_disconnect(
         }
     }
     ([(axum::http::header::CACHE_CONTROL, "no-cache, no-store")], axum::http::StatusCode::OK)
+        .into_response()
 }
 
 #[derive(serde::Deserialize, Debug, Default)]
@@ -108,7 +115,12 @@ pub(super) async fn handle_dev_heartbeat(
     Query(query): Query<HeartbeatQuery>,
     headers: axum::http::HeaderMap,
     State(state): State<ServerState>,
-) -> impl IntoResponse {
+) -> axum::response::Response {
+    if let Err(resp) =
+        super::require_dev_endpoint_access(&state, &headers, "/_aether/api/dev/heartbeat").await
+    {
+        return resp;
+    }
     let client_id = query.client_id.unwrap_or_else(|| "web_client".to_string());
     let platform = query.platform.unwrap_or_else(|| "web".to_string());
     let ua = headers.get("user-agent").and_then(|h| h.to_str().ok());
@@ -138,6 +150,7 @@ pub(super) async fn handle_dev_heartbeat(
         ],
         resp.to_string(),
     )
+        .into_response()
 }
 
 #[derive(serde::Serialize)]
@@ -180,8 +193,14 @@ pub struct DevClientItem {
 }
 
 pub(super) async fn handle_connected_clients_request(
+    headers: axum::http::HeaderMap,
     State(state): State<ServerState>,
-) -> impl IntoResponse {
+) -> axum::response::Response {
+    if let Err(resp) =
+        super::require_dev_endpoint_access(&state, &headers, "/_aether/api/dev/clients").await
+    {
+        return resp;
+    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -259,4 +278,5 @@ pub(super) async fn handle_connected_clients_request(
         ],
         serde_json::to_string(&resp).unwrap(),
     )
+        .into_response()
 }

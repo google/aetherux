@@ -14,6 +14,7 @@
 
 // REST and SSE Handlers for Client Runtime Telemetry & Logs
 
+use aether_web_ssr::ProtoParse as _;
 use axum::{
     body::Bytes,
     extract::State,
@@ -24,7 +25,6 @@ use axum::{
     },
     Json,
 };
-use aether_web_ssr::ProtoParse as _;
 use layout_rust_proto::ClientLogBatch;
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
@@ -85,7 +85,12 @@ pub async fn handle_post_client_log(
     State(state): State<ServerState>,
     headers: HeaderMap,
     body: Bytes,
-) -> impl IntoResponse {
+) -> Response {
+    if let Err(resp) =
+        super::require_dev_endpoint_access(&state, &headers, "/_aether/api/dev/logs").await
+    {
+        return resp;
+    }
     let encoding = request_encoding(&headers);
     let payload = match encoding {
         BodyEncoding::Json => match serde_json::from_slice::<IngestLogPayload>(&body) {
@@ -173,9 +178,15 @@ fn ingest_payload_from_proto(batch: &ClientLogBatch) -> IngestLogPayload {
 
 /// Queries buffered runtime logs (GET /_aether/api/dev/logs).
 pub async fn handle_get_client_logs(
+    headers: HeaderMap,
     State(state): State<ServerState>,
     Query(query): Query<GetLogsQuery>,
-) -> impl IntoResponse {
+) -> Response {
+    if let Err(resp) =
+        super::require_dev_endpoint_access(&state, &headers, "/_aether/api/dev/logs").await
+    {
+        return resp;
+    }
     let min_lvl = query.level.as_deref().map(LogLevel::from_str);
     let current_epoch = state.change_version.load(Ordering::Relaxed);
     let limit = query.limit_num().unwrap_or(50).max(1).min(2000);
@@ -195,11 +206,7 @@ pub async fn handle_get_client_logs(
         "ai" => {
             let active_route = crate::config::get_default_route();
             let ai_prompt = build_ai_prompt(&logs, current_epoch, &active_route);
-            (
-                StatusCode::OK,
-                [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
-                ai_prompt,
-            )
+            (StatusCode::OK, [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")], ai_prompt)
                 .into_response()
         }
         "terminal" => {
@@ -209,13 +216,10 @@ pub async fn handle_get_client_logs(
                 out.push('\n');
             }
             if out.is_empty() {
-                out = "✨ [Aether Logs] No runtime log entries matching active filter.\n".to_string();
+                out =
+                    "✨ [Aether Logs] No runtime log entries matching active filter.\n".to_string();
             }
-            (
-                StatusCode::OK,
-                [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
-                out,
-            )
+            (StatusCode::OK, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], out)
                 .into_response()
         }
         _ => {
@@ -253,7 +257,15 @@ pub async fn handle_clear_client_logs(State(state): State<ServerState>) -> impl 
 }
 
 /// Real-time streaming log feed (GET /_aether/api/dev/logs/stream).
-pub async fn handle_stream_client_logs(State(state): State<ServerState>) -> Response {
+pub async fn handle_stream_client_logs(
+    headers: HeaderMap,
+    State(state): State<ServerState>,
+) -> Response {
+    if let Err(resp) =
+        super::require_dev_endpoint_access(&state, &headers, "/_aether/api/dev/logs/stream").await
+    {
+        return resp;
+    }
     let rx = state.log_buffer.subscribe();
     let stream = BroadcastStream::new(rx).filter_map(|msg| match msg {
         Ok(entry) => {
@@ -264,11 +276,8 @@ pub async fn handle_stream_client_logs(State(state): State<ServerState>) -> Resp
         Err(_) => None,
     });
 
-    let sse = Sse::new(stream).keep_alive(
-        KeepAlive::new()
-            .interval(Duration::from_secs(15))
-            .text("ping"),
-    );
+    let sse = Sse::new(stream)
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("ping"));
 
     (
         [
@@ -312,7 +321,12 @@ pub fn format_terminal_log(e: &LogEntry) -> String {
     let stack_str = if let Some(ref stack) = e.stack {
         let lines: Vec<&str> = stack.lines().take(4).collect();
         if !lines.is_empty() {
-            format!("\n              {}Stack: {}{}", dim, lines.join("\n                     "), reset)
+            format!(
+                "\n              {}Stack: {}{}",
+                dim,
+                lines.join("\n                     "),
+                reset
+            )
         } else {
             String::new()
         }
@@ -323,7 +337,8 @@ pub fn format_terminal_log(e: &LogEntry) -> String {
     format!(
         "{}{}  {}{}  [{}]{} {}{}{}{}",
         dim, dt, color_code, badge, e.tag, reset, bold, e.message, reset, occ_str
-    ) + &loc_str + &stack_str
+    ) + &loc_str
+        + &stack_str
 }
 
 fn format_timestamp_compact(epoch_ms: u64) -> String {
@@ -337,26 +352,17 @@ fn format_timestamp_compact(epoch_ms: u64) -> String {
 
 /// Generates a root-cause prioritized AI prompt from matching runtime log entries.
 pub fn build_ai_prompt(logs: &[LogEntry], current_epoch: u64, active_route: &str) -> String {
-    let relevant: Vec<&LogEntry> = logs
-        .iter()
-        .filter(|e| e.level >= LogLevel::WARN)
-        .collect();
+    let relevant: Vec<&LogEntry> = logs.iter().filter(|e| e.level >= LogLevel::WARN).collect();
 
     // Prefer current epoch if any match, otherwise take recent
-    let epoch_matches: Vec<&LogEntry> = relevant
-        .iter()
-        .filter(|e| e.reload_epoch == current_epoch)
-        .cloned()
-        .collect();
+    let epoch_matches: Vec<&LogEntry> =
+        relevant.iter().filter(|e| e.reload_epoch == current_epoch).cloned().collect();
 
-    let display_logs = if !epoch_matches.is_empty() {
-        epoch_matches
-    } else {
-        relevant
-    };
+    let display_logs = if !epoch_matches.is_empty() { epoch_matches } else { relevant };
 
     if display_logs.is_empty() {
-        return "✨ No active runtime errors or warnings detected in the application log stream.".to_string();
+        return "✨ No active runtime errors or warnings detected in the application log stream."
+            .to_string();
     }
 
     // Heuristic 1: The earliest fatal/error is the Root Cause Candidate
@@ -375,14 +381,22 @@ pub fn build_ai_prompt(logs: &[LogEntry], current_epoch: u64, active_route: &str
     if let Some(rc) = root_cause {
         body.push_str("### Root Cause Candidate (First Error in Burst)\n");
         let loc = if let Some(ref l) = rc.location {
-            format!(" at `{}:{}:{}`", l.file.as_deref().unwrap_or(""), l.line.unwrap_or(1), l.column.unwrap_or(1))
+            format!(
+                " at `{}:{}:{}`",
+                l.file.as_deref().unwrap_or(""),
+                l.line.unwrap_or(1),
+                l.column.unwrap_or(1)
+            )
         } else {
             String::new()
         };
         body.push_str(&format!("1. **[{}] {}**{}\n", rc.level.as_str(), rc.tag, loc));
         body.push_str(&format!("   - **Message**: `{}`\n", rc.message));
         if rc.occurrences > 1 {
-            body.push_str(&format!("   - **Occurrences**: fired {} times in succession\n", rc.occurrences));
+            body.push_str(&format!(
+                "   - **Occurrences**: fired {} times in succession\n",
+                rc.occurrences
+            ));
         }
         if let Some(ref st) = rc.stack {
             let st_clean = st.trim();
@@ -421,13 +435,18 @@ pub fn build_ai_prompt(logs: &[LogEntry], current_epoch: u64, active_route: &str
             ));
         }
         if remaining.len() > 5 {
-            body.push_str(&format!("   *(+ {} additional findings omitted for brevity)*\n", remaining.len() - 5));
+            body.push_str(&format!(
+                "   *(+ {} additional findings omitted for brevity)*\n",
+                remaining.len() - 5
+            ));
         }
         body.push('\n');
     }
 
     body.push_str("### Instructions\n");
-    body.push_str("1. Inspect the source file and line flagged in the Root Cause Candidate above.\n");
+    body.push_str(
+        "1. Inspect the source file and line flagged in the Root Cause Candidate above.\n",
+    );
     body.push_str("2. Fix the error by adding defensive guards, correcting state bindings, or fixing missing resources.\n");
     body.push_str("3. Verify the fix in the terminal with `bin/aether logs --errors` to ensure zero runtime exceptions.\n");
 

@@ -662,6 +662,7 @@ mod h2c_tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn test_auto_connection_builder_h2c_and_http1() {
+        let _cfg = crate::config::override_app_config_for_test(crate::config::AppConfig::default());
         let project_root = resolve_project_root();
         let config = ServerConfig::default();
         let resolver = Arc::new(HostResolver::new());
@@ -772,6 +773,7 @@ mod h2c_tests {
 
     #[tokio::test]
     async fn test_connected_clients_api_and_lifecycle() {
+        let _cfg = crate::config::override_app_config_for_test(crate::config::AppConfig::default());
         let project_root = resolve_project_root();
         let config = ServerConfig::default();
         let resolver = Arc::new(HostResolver::new());
@@ -825,15 +827,71 @@ mod h2c_tests {
         assert_eq!(json["pairing_token"].as_str(), Some(token));
         let prod =
             handlers::build_router(ServerState { mode: "production".to_string(), ..state.clone() });
+        for (method, uri) in [
+            ("GET", "/_aether/api/dev/clients"),
+            ("GET", "/_aether/api/dev/status"),
+            ("GET", "/_aether/api/dev/heartbeat?client_id=x"),
+            ("POST", "/_aether/api/dev/disconnect?client_id=x"),
+            ("GET", "/_aether/api/dev/logs"),
+            ("POST", "/_aether/api/dev/logs"),
+            ("GET", "/_aether/api/dev/logs/stream"),
+            ("POST", "/log-browser-error"),
+        ] {
+            let req =
+                Request::builder().method(method).uri(uri).body(axum::body::Body::empty()).unwrap();
+            let resp = prod.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::NOT_FOUND, "expected 404 for {method} {uri}");
+        }
+        let mut opted_in_cfg = state.config.clone();
+        opted_in_cfg.server.enable_dev_endpoints = true;
+        let prod_opted_in = handlers::build_router(ServerState {
+            mode: "production".to_string(),
+            config: opted_in_cfg,
+            ..state.clone()
+        });
         let req = Request::builder()
             .uri("/_aether/api/dev/clients")
             .body(axum::body::Body::empty())
             .unwrap();
-        let resp = prod.oneshot(req).await.unwrap();
+        let resp = prod_opted_in.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
         assert!(resp.headers().get("x-aether-token").is_none());
         let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert!(json.get("pairing_token").is_none(), "{json}");
+
+        let auth = crate::auth::StaticCredentialsAuthenticator::new()
+            .with_bearer_token("tok_ops", crate::auth::Principal::new("ops", "Ops"));
+        let mut authed_cfg = state.config.clone();
+        authed_cfg.server.enable_dev_endpoints = true;
+        let prod_authed = handlers::build_router(ServerState {
+            mode: "production".to_string(),
+            config: authed_cfg,
+            authenticator: Some(Arc::new(auth)),
+            ..state.clone()
+        });
+        let unauth_resp = prod_authed
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/_aether/api/dev/clients")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth_resp.status(), StatusCode::UNAUTHORIZED);
+        let auth_resp = prod_authed
+            .oneshot(
+                Request::builder()
+                    .uri("/_aether/api/dev/clients")
+                    .header(axum::http::header::AUTHORIZATION, "Bearer tok_ops")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(auth_resp.status(), StatusCode::OK);
 
         // 2. Verify device name resolution heuristics
         assert_eq!(
@@ -927,6 +985,7 @@ mod h2c_tests {
 
     #[tokio::test]
     async fn test_runtime_logs_api_and_buffering() {
+        let _cfg = crate::config::override_app_config_for_test(crate::config::AppConfig::default());
         let project_root = resolve_project_root();
         let config = ServerConfig::default();
         let resolver = Arc::new(HostResolver::new());

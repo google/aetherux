@@ -179,7 +179,17 @@ pub async fn handle_subscribe(
     }
 
     // Resolved before the fields below are moved out of `query`.
+    let is_dev = state.mode == "development";
     let requested_channels = query.requested_channels();
+    if !is_dev && requested_channels.iter().any(|c| c.eq_ignore_ascii_case("all")) {
+        let prob = crate::error::ProblemDetails::new(
+            axum::http::StatusCode::FORBIDDEN,
+            "SDUI_WILDCARD_CHANNEL_FORBIDDEN",
+            "Wildcard SSE Channel Disabled",
+            "Subscribing to wildcard channel 'all' is disabled in production",
+        );
+        return prob.into_response();
+    }
     // Display / bookkeeping form of the subscription.
     let channel = if requested_channels.is_empty() {
         "development".to_string()
@@ -305,6 +315,7 @@ pub async fn handle_subscribe(
 
     let stream_guard = guard.clone();
     let subscribed_channels = requested_channels.clone();
+    let allow_subscriber_wildcard = is_dev;
     let stream = BroadcastStream::new(rx).filter_map(move |result| {
         let _keep_alive = &stream_guard;
         let raw_msg = match result {
@@ -318,7 +329,11 @@ pub async fn handle_subscribe(
 
         if let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw_msg) {
             let target_channel = json.get("channel").and_then(|c| c.as_str());
-            if !subscriber_accepts_channel(&subscribed_channels, target_channel) {
+            if !subscriber_accepts_channel_in_mode(
+                &subscribed_channels,
+                target_channel,
+                allow_subscriber_wildcard,
+            ) {
                 return None;
             }
 
@@ -396,6 +411,14 @@ pub fn subscriber_accepts_channel(
     subscribed_channels: &[String],
     target_channel: Option<&str>,
 ) -> bool {
+    subscriber_accepts_channel_in_mode(subscribed_channels, target_channel, true)
+}
+
+pub fn subscriber_accepts_channel_in_mode(
+    subscribed_channels: &[String],
+    target_channel: Option<&str>,
+    allow_subscriber_wildcard: bool,
+) -> bool {
     let Some(target) = target_channel.map(str::trim).filter(|s| !s.is_empty()) else {
         return true;
     };
@@ -405,7 +428,9 @@ pub fn subscriber_accepts_channel(
     if subscribed_channels.is_empty() {
         return target == "development";
     }
-    subscribed_channels.iter().any(|c| c == target || c == "all")
+    subscribed_channels
+        .iter()
+        .any(|c| c == target || (allow_subscriber_wildcard && c.eq_ignore_ascii_case("all")))
 }
 
 fn state_delta_to_json_array(
@@ -776,7 +801,11 @@ pub fn publish_to_channel(
                                 .filter(|s| !s.is_empty())
                                 .map(str::to_string)
                                 .collect();
-                            subscriber_accepts_channel(&subs, Some(channel))
+                            subscriber_accepts_channel_in_mode(
+                                &subs,
+                                Some(channel),
+                                state.mode == "development",
+                            )
                         })
                         .count(),
                 )
@@ -790,13 +819,76 @@ pub fn publish_to_channel(
     Ok(matching_connected.unwrap_or(raw_sent))
 }
 
+fn extract_publish_token(headers: &axum::http::HeaderMap) -> Option<&str> {
+    if let Some(val) = headers.get("x-aether-publish-token").and_then(|v| v.to_str().ok()) {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed);
+        }
+    }
+    let auth = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok())?;
+    let (scheme, token) = auth.trim().split_once(' ')?;
+    if scheme.eq_ignore_ascii_case("bearer") {
+        let trimmed = token.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed);
+        }
+    }
+    None
+}
+
 /// HTTP publish endpoint (`POST /_aether/api/v1/publish?channel={name}`).
 pub async fn handle_publish(
+    headers: axum::http::HeaderMap,
     Query(query): Query<SubscribeQuery>,
     State(state): State<ServerState>,
     body: axum::body::Bytes,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
+
+    if state.mode != "development" {
+        let app_cfg = crate::config::get_cached_app_config();
+        let expected_token = state
+            .config
+            .server
+            .publish_token
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                app_cfg.server.publish_token.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            });
+        let Some(expected) = expected_token else {
+            return (
+                axum::http::StatusCode::FORBIDDEN,
+                axum::Json(serde_json::json!({
+                    "status": "error",
+                    "message": "HTTP publish endpoint is disabled in production",
+                })),
+            )
+                .into_response();
+        };
+        let Some(presented) = extract_publish_token(&headers) else {
+            return (
+                axum::http::StatusCode::UNAUTHORIZED,
+                axum::Json(serde_json::json!({
+                    "status": "error",
+                    "message": "Missing publish authorization token",
+                })),
+            )
+                .into_response();
+        };
+        if !crate::auth::constant_time_eq(presented.as_bytes(), expected.as_bytes()) {
+            return (
+                axum::http::StatusCode::FORBIDDEN,
+                axum::Json(serde_json::json!({
+                    "status": "error",
+                    "message": "Invalid publish authorization token",
+                })),
+            )
+                .into_response();
+        }
+    }
 
     let channels = query.requested_channels();
     if channels.is_empty() {
@@ -958,5 +1050,185 @@ mod tests {
         assert!(bare_tp_env.get("reload").is_none());
         assert!(bare_tp_env["tree_patches_proto"].as_str().is_some_and(|s| !s.is_empty()));
         assert_eq!(bare_tp_env["tree_patches"]["patches"][0]["target_id"], "root");
+    }
+
+    #[tokio::test]
+    async fn production_gates_http_publish_and_wildcard_subscribe() {
+        use axum::{
+            body::Body,
+            http::{header, Request, StatusCode},
+        };
+        use std::collections::HashMap;
+        use std::sync::{Arc, RwLock};
+        use tower::ServiceExt;
+
+        let _cfg = crate::config::override_app_config_for_test(crate::config::AppConfig::default());
+        let (tx, _rx) = tokio::sync::broadcast::channel::<String>(16);
+        let base_state = || crate::state::ServerState {
+            resolver: Arc::new(aether_host_resolver::HostResolver::new()),
+            hot_reload_tx: Some(tx.clone()),
+            change_version: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            recent_changes: Arc::new(RwLock::new(Vec::new())),
+            config: crate::config::ServerConfig::default(),
+            atomic_registry: Arc::new(RwLock::new(aether_web_ssr::FrozenAtomicRegistry::new(
+                aether_web_ssr::CompilationMode::Production,
+            ))),
+            file_cache: Arc::new(RwLock::new(HashMap::new())),
+            jit_cache: Arc::new(RwLock::new(HashMap::new())),
+            lfh_store: Arc::new(RwLock::new(HashMap::new())),
+            runtime_cache: Arc::new(RwLock::new(None)),
+            mode: "production".to_string(),
+            project_root: std::path::PathBuf::from("."),
+            aether_root: std::path::PathBuf::from("."),
+            is_ready: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            active_sse_clients: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            connected_clients: Arc::new(RwLock::new(HashMap::new())),
+            next_sse_counter: Arc::new(std::sync::atomic::AtomicU64::new(1)),
+            compression_dict: None,
+            log_buffer: Arc::new(crate::runtime_logs::LogBuffer::new(100, None)),
+            authenticator: None,
+            layout_provider: None,
+            push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+        };
+
+        // 1. Default production: HTTP publish and wildcard `?channel=all` subscribe are rejected.
+        let prod_app = crate::handlers::build_router(base_state());
+        let pub_res = prod_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_aether/api/v1/publish?channel=news")
+                    .body(Body::from(r#"{"title":"hi"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pub_res.status(), StatusCode::FORBIDDEN);
+
+        for uri in
+            ["/_aether/api/v1/subscribe?channel=all", "/_aether/api/v1/subscribe?channels=news,ALL"]
+        {
+            let sub_res = prod_app
+                .clone()
+                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(sub_res.status(), StatusCode::FORBIDDEN, "expected 403 for {uri}");
+        }
+
+        // Named channel subscribe remains allowed in production.
+        let named_sub = prod_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/_aether/api/v1/subscribe?channel=news")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(named_sub.status(), StatusCode::OK);
+
+        // In-process publish still works in production without HTTP token.
+        let mut rx_probe = tx.subscribe();
+        let delivered =
+            publish_to_channel(&base_state(), "news", br#"{"title":"in-process"}"#).unwrap();
+        assert!(delivered >= 1);
+        assert!(rx_probe.try_recv().unwrap().contains("in-process"));
+
+        // 2. Production with publish_token enforces token checks.
+        let mut tokenized = base_state();
+        tokenized.config.server.publish_token = Some("top-secret-publish-token".to_string());
+        let token_app = crate::handlers::build_router(tokenized);
+
+        let missing = token_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_aether/api/v1/publish?channel=news")
+                    .body(Body::from(r#"{"title":"hi"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(missing.status(), StatusCode::UNAUTHORIZED);
+
+        let wrong = token_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_aether/api/v1/publish?channel=news")
+                    .header(header::AUTHORIZATION, "Bearer wrong")
+                    .body(Body::from(r#"{"title":"hi"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(wrong.status(), StatusCode::FORBIDDEN);
+
+        let bearer_ok = token_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_aether/api/v1/publish?channel=news")
+                    .header(header::AUTHORIZATION, "Bearer top-secret-publish-token")
+                    .body(Body::from(r#"{"title":"hi"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bearer_ok.status(), StatusCode::OK);
+
+        let header_ok = token_app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_aether/api/v1/publish?channel=news")
+                    .header("x-aether-publish-token", "top-secret-publish-token")
+                    .body(Body::from(r#"{"title":"hi"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(header_ok.status(), StatusCode::OK);
+
+        // 3. Development mode retains wildcard `all` and open publish.
+        let mut dev_state = base_state();
+        dev_state.mode = "development".to_string();
+        let dev_app = crate::handlers::build_router(dev_state);
+        assert_eq!(
+            dev_app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri("/_aether/api/v1/subscribe?channel=all")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            dev_app
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/_aether/api/v1/publish?channel=news")
+                        .body(Body::from(r#"{"title":"dev"}"#))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        assert!(!subscriber_accepts_channel_in_mode(&["all".to_string()], Some("secret"), false));
     }
 }

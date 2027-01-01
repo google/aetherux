@@ -206,6 +206,42 @@ pub fn is_confined_dest_for_write(root: &std::path::Path, rel: &std::path::Path)
     false
 }
 
+/// Enforces that dev client/log inspection endpoints are only reachable in development mode
+/// or when `server.enable_dev_endpoints` is explicitly opted in (and passes `server.auth` when enabled).
+pub(super) async fn require_dev_endpoint_access(
+    state: &ServerState,
+    headers: &axum::http::HeaderMap,
+    route_path: &str,
+) -> Result<(), axum::response::Response> {
+    if state.mode == "development" {
+        return Ok(());
+    }
+    let app_cfg = crate::config::get_cached_app_config();
+    let enabled = state.config.server.enable_dev_endpoints || app_cfg.server.enable_dev_endpoints;
+    if !enabled {
+        return Err((axum::http::StatusCode::NOT_FOUND, "Not Found").into_response());
+    }
+    if let Some(authenticator) = crate::auth::resolve_authenticator(state, &app_cfg) {
+        match authenticator.authenticate(headers).await {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err(crate::auth::auth_error_response(
+                route_path,
+                &crate::auth::AuthError::unauthenticated(
+                    "authentication required for dev endpoint",
+                ),
+            )),
+            Err(err) => Err(crate::auth::auth_error_response(route_path, &err)),
+        }
+    } else if app_cfg.auth_policy().mode.is_enabled() {
+        Err(crate::auth::auth_error_response(
+            route_path,
+            &crate::auth::AuthError::unauthenticated("authentication required for dev endpoint"),
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 mod dev_clients;
 mod docs;
 mod fallback;

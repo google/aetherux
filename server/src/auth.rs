@@ -36,6 +36,7 @@ mod cache;
 pub mod config;
 mod routes;
 mod verifiers;
+pub(crate) use verifiers::constant_time_eq;
 
 pub use config::resolve_authenticator;
 

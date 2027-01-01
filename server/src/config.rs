@@ -239,6 +239,21 @@ pub struct ServerNodeConfig {
     pub allowed_origins: Vec<String>,
     #[serde(default)]
     pub tls: ServerTlsConfig,
+    /// Opt-in flag allowing `/_aether/api/dev/clients`, `/_aether/api/dev/status`,
+    /// `/_aether/api/dev/heartbeat`, `/_aether/api/dev/disconnect`, `/_aether/api/dev/logs*`,
+    /// and `/log-browser-error` in production (subject to `server.auth` when configured).
+    #[serde(default)]
+    pub enable_dev_endpoints: bool,
+    /// Optional explicit canonical origin (e.g. `https://app.example.com`) used by
+    /// `/sitemap.xml` and `/robots.txt` instead of request `Host` / `X-Forwarded-Proto`.
+    #[serde(default)]
+    pub public_origin: Option<String>,
+    /// Optional secret token required via `X-Aether-Publish-Token` or
+    /// `Authorization: Bearer <token>` to authorize `POST /_aether/api/v1/publish` in
+    /// production. When `None`, HTTP publish is disabled outside development mode while
+    /// in-process `Server::publish` and FFI publishing remain active.
+    #[serde(default)]
+    pub publish_token: Option<String>,
     /// Server-side request authentication (`server.auth`, see
     /// [`crate::auth::config`]). Kept raw and validated when the server builds
     /// its authenticator; never shipped to clients.
@@ -269,6 +284,9 @@ impl Default for ServerNodeConfig {
             enable_security_headers: default_enable_security_headers(),
             allowed_origins: Vec::new(),
             tls: ServerTlsConfig::default(),
+            enable_dev_endpoints: false,
+            public_origin: None,
+            publish_token: None,
             auth: None,
             backend: ServerBackendConfig::default(),
         }
