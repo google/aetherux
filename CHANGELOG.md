@@ -33,7 +33,8 @@ tagging.
 ### Fixed
 
 *   Third-party native view packages reject `web.entry` and `web.assets` paths
-    or symlinks that escape the package directory.
+    or symlinks that escape the package directory. Bazel builds, which link each
+    input file elsewhere, still accept an app's own views.
 
 *   Apps that use a first-party native view with `web.host_functions` (such as
     `@aether/three-live`) build again where the build system links each package

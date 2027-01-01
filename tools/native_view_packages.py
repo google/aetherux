@@ -1471,8 +1471,15 @@ def _scrape_dart_register(path: str, view: str) -> str:
   return fn.group(1) if fn else f"register{view}"
 
 
-def load_package(root: str, source: dict[str, Any]) -> Package:
-  """Loads (or infers) the manifest in `root` and validates it."""
+def load_package(
+    root: str, source: dict[str, Any], hermetic: bool = False
+) -> Package:
+  """Loads (or infers) the manifest in `root` and validates it.
+
+  `hermetic` is for a Bazel action, which sees only its declared inputs and may
+  link each one to an unrelated directory (a content-addressed store). Where the
+  links of a local ("path") package lead then says nothing about the package.
+  """
   root = os.path.abspath(root)
   if not os.path.isdir(root):
     raise PackageError(f"native view package directory not found: {root}")
@@ -1531,7 +1538,7 @@ def load_package(root: str, source: dict[str, Any]) -> Package:
   # First-party packages ship with this tool, and a build may link each of their
   # files to an unrelated directory (a content-addressed store), so where the
   # links lead says nothing about them. The manifest already rejects `..`.
-  if "first_party" not in source:
+  if "first_party" not in source and not (hermetic and "path" in source):
     real_root = os.path.realpath(root)
     if entry:
       _check_real_confinement(
@@ -1588,8 +1595,12 @@ def resolve_app_packages(
     app_dir: str,
     config: dict[str, Any],
     first_party_root: str | None = None,
+    hermetic: bool = False,
 ) -> list[Package]:
-  """Resolves the app's `native_views` to packages, sorted by name."""
+  """Resolves the app's `native_views` to packages, sorted by name.
+
+  `hermetic`: see `load_package`.
+  """
   app_dir = os.path.abspath(app_dir)
   first_party_root = first_party_root or default_first_party_root()
   spec = config.get("native_views")
@@ -1602,14 +1613,16 @@ def resolve_app_packages(
         path = os.path.join(local_dir, folder)
         if os.path.isdir(path) and not folder.startswith("."):
           rel = os.path.relpath(path, app_dir)
-          packages.append(load_package(path, {"path": rel}))
+          packages.append(load_package(path, {"path": rel}, hermetic))
   elif not isinstance(spec, dict):
     raise PackageError(
         "'native_views' in aether_app_config.json must be an object"
     )
   else:
     for key, value in spec.items():
-      packages.append(_resolve_entry(app_dir, first_party_root, key, value))
+      packages.append(
+          _resolve_entry(app_dir, first_party_root, key, value, hermetic)
+      )
 
   _check_unique(packages)
   return sorted(packages, key=lambda p: p.name)
@@ -1956,7 +1969,11 @@ def _check_entry_keys(
 
 
 def _resolve_entry(
-    app_dir: str, first_party_root: str, key: str, value: Any
+    app_dir: str,
+    first_party_root: str,
+    key: str,
+    value: Any,
+    hermetic: bool = False,
 ) -> Package:
   if (
       key.startswith("./")
@@ -1974,7 +1991,7 @@ def _resolve_entry(
           f"native_views['{key}'] path entry must be an object (e.g. {{}})"
       )
     rel = value["path"] if isinstance(value, dict) and "path" in value else key
-    pkg = load_package(os.path.join(app_dir, rel), {"path": rel})
+    pkg = load_package(os.path.join(app_dir, rel), {"path": rel}, hermetic)
     if not key.startswith(".") and pkg.name != key:
       raise PackageError(
           f"native_views['{key}'] points at a package named '{pkg.name}'"
@@ -4303,7 +4320,7 @@ def main(argv: list[str] | None = None) -> int:
       if os.path.exists(cfg_path):
         with open(cfg_path, "r", encoding="utf-8") as f:
           cfg = json.load(f)
-      for pkg in resolve_app_packages(app_dir, cfg, fp_root):
+      for pkg in resolve_app_packages(app_dir, cfg, fp_root, hermetic=True):
         by_name[pkg.name] = pkg
     if args.all_first_party and os.path.isdir(fp_root):
       for entry in sorted(os.listdir(fp_root)):
@@ -4338,7 +4355,9 @@ def main(argv: list[str] | None = None) -> int:
     if os.path.exists(config_path):
       with open(config_path, "r", encoding="utf-8") as f:
         config = json.load(f)
-    packages = resolve_app_packages(app, config, args.first_party)
+    packages = resolve_app_packages(
+        app, config, args.first_party, hermetic=True
+    )
     reconcile_client_versions(app, config, packages, write=False)
     stage_web(
         packages,

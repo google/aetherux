@@ -2286,5 +2286,74 @@ class WebPathConfinementTest(_TempDirTest):
     self.assertTrue(os.path.isfile(os.path.join(dist_nv, "CustomCard", "web.css")))
 
 
+  def test_hermetic_stager_accepts_local_packages_linked_to_a_store(self):
+    # Every file of the app is a link to an unrelated name, as in a Bazel action.
+    store = os.path.join(self.tmp, "store")
+    files = {
+        "aether_app_config.json": json.dumps({
+            "native_views": {
+                "./src/native_views/Card": {},
+                "./packages/gauge": {},
+            }
+        }),
+        "src/native_views/Card/web.html": "<div>card</div>",
+        "src/native_views/Card/web.css": ".card{}",
+        "packages/gauge/aether_native_view.json": json.dumps(
+            self._web_manifest(
+                name="@acme/gauge",
+                component="Gauge",
+                web={
+                    "entry": "web/g.js",
+                    "host_functions": "web/h.js",
+                    "assets": ["web/*.css"],
+                },
+            )
+        ),
+        "packages/gauge/web/g.js": "export default 1;",
+        "packages/gauge/web/h.js": "export const h = 1;",
+        "packages/gauge/web/g.css": ".g{}",
+    }
+    for i, (rel, content) in enumerate(files.items()):
+      blob = os.path.join(store, f"{i:02x}", "blob")
+      _write(blob, content)
+      link = os.path.join(self.app, rel)
+      os.makedirs(os.path.dirname(link), exist_ok=True)
+      os.symlink(blob, link)
+    config = json.loads(files["aether_app_config.json"])
+
+    # A developer build still refuses links that leave the package.
+    with self.assertRaisesRegex(nvp.PackageError, "escapes package root"):
+      nvp.resolve_app_packages(self.app, config, self.first_party)
+    pkgs = nvp.resolve_app_packages(
+        self.app, config, self.first_party, hermetic=True
+    )
+    self.assertEqual([p.component for p in pkgs], ["Gauge", "Card"])
+
+    # The command the Bazel rules run uses the hermetic mode.
+    out = os.path.join(self.tmp, "views.d.ts")
+    os.makedirs(self.first_party, exist_ok=True)
+    self.assertEqual(
+        nvp.main([
+            "declarations",
+            "--app",
+            self.app,
+            "--first-party",
+            self.first_party,
+            "--out",
+            out,
+        ]),
+        0,
+    )
+    with open(out, encoding="utf-8") as f:
+      self.assertIn("Gauge", f.read())
+
+    # Fetched packages are checked in every mode.
+    for source in ({"npm": "1.0.0"}, {"git": "https://example.invalid/r.git"}):
+      with self.assertRaisesRegex(nvp.PackageError, "escapes package root"):
+        nvp.load_package(
+            os.path.join(self.app, "packages", "gauge"), source, hermetic=True
+        )
+
+
 if __name__ == "__main__":
   unittest.main()
