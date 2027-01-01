@@ -1478,7 +1478,8 @@ def load_package(
 
   `hermetic` is for a Bazel action, which sees only its declared inputs and may
   link each one to an unrelated directory (a content-addressed store). Where the
-  links of a local ("path") package lead then says nothing about the package.
+  links of a local ("path") package lead then says nothing about the package,
+  and they are not checked: that includes third-party code declared by path.
   """
   root = os.path.abspath(root)
   if not os.path.isdir(root):
@@ -1542,15 +1543,15 @@ def load_package(
     real_root = os.path.realpath(root)
     if entry:
       _check_real_confinement(
-          pkg.name, root, real_root, source, implicit, entry, "web entry"
+          pkg.name, root, real_root, source, entry, "web entry"
       )
     if web_hf:
       _check_real_confinement(
-          pkg.name, root, real_root, source, implicit, web_hf, "web host_functions"
+          pkg.name, root, real_root, source, web_hf, "web host_functions"
       )
     for asset in assets:
       _check_real_confinement(
-          pkg.name, root, real_root, source, implicit, asset, "web asset"
+          pkg.name, root, real_root, source, asset, "web asset"
       )
   if entry and entry.endswith((".html", ".htm")):
     with open(entry, encoding="utf-8", errors="replace") as f:
@@ -1919,7 +1920,6 @@ def _check_real_confinement(
     root: str,
     real_root: str,
     source: dict[str, Any],
-    implicit: bool,
     path: str,
     label: str,
 ) -> None:
@@ -1933,29 +1933,15 @@ def _check_real_confinement(
   except ValueError:
     pass
 
-  # Bazel sandbox/runfiles trees for local ("path") packages create real
-  # directories with per-file symlinks mapping each file to its own relative
-  # path under the real package directory (including implicit legacy packages
-  # with no aether_native_view.json). Remote sources ("git"/"npm") and
-  # mismatched relative targets never qualify.
-  if "path" in source and os.path.islink(path):
-    abs_root = os.path.abspath(root)
+  # A runfiles tree for a local ("path") package is a real directory whose files,
+  # the manifest included, each link to the same relative path in the real
+  # package directory. Remote sources ("git"/"npm") never qualify.
+  manifest_file = os.path.join(root, MANIFEST_NAME)
+  if "path" in source and os.path.islink(path) and os.path.islink(manifest_file):
+    real_manifest_dir = os.path.dirname(os.path.realpath(manifest_file))
     rel = os.path.relpath(path, root)
-    if implicit:
-      pkg_leaf = os.path.basename(abs_root)
-      expected_suffix = os.path.join(pkg_leaf, rel) if pkg_leaf else rel
-      if (
-          os.path.abspath(os.path.dirname(path)) == abs_root
-          and real_path.endswith(os.sep + expected_suffix)
-      ):
-        return
-    else:
-      manifest_file = os.path.join(root, MANIFEST_NAME)
-      if os.path.islink(manifest_file):
-        real_manifest_dir = os.path.dirname(os.path.realpath(manifest_file))
-        expected = os.path.normpath(os.path.join(real_manifest_dir, rel))
-        if real_path == expected:
-          return
+    if real_path == os.path.normpath(os.path.join(real_manifest_dir, rel)):
+      return
 
   raise PackageError(f"{pkg_name}: {label} escapes package root: {path}")
 

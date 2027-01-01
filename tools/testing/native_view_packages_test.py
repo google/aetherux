@@ -2280,7 +2280,11 @@ class WebPathConfinementTest(_TempDirTest):
         os.path.join(real_implicit, "web.css"),
         os.path.join(sandbox_implicit, "web.css"),
     )
-    implicit_pkg = nvp.load_package(sandbox_implicit, {"path": "./src/native_views/CustomCard"})
+    source = {"path": "./src/native_views/CustomCard"}
+    # A same-named folder elsewhere is still outside the package.
+    with self.assertRaisesRegex(nvp.PackageError, "escapes package root"):
+      nvp.load_package(sandbox_implicit, source)
+    implicit_pkg = nvp.load_package(sandbox_implicit, source, hermetic=True)
     nvp.stage_web([implicit_pkg], dist_nv, [], client_version="v1")
     self.assertTrue(os.path.isfile(os.path.join(dist_nv, "CustomCard", "web.html")))
     self.assertTrue(os.path.isfile(os.path.join(dist_nv, "CustomCard", "web.css")))
@@ -2320,6 +2324,7 @@ class WebPathConfinementTest(_TempDirTest):
       os.makedirs(os.path.dirname(link), exist_ok=True)
       os.symlink(blob, link)
     config = json.loads(files["aether_app_config.json"])
+    os.makedirs(self.first_party, exist_ok=True)
 
     # A developer build still refuses links that leave the package.
     with self.assertRaisesRegex(nvp.PackageError, "escapes package root"):
@@ -2329,9 +2334,25 @@ class WebPathConfinementTest(_TempDirTest):
     )
     self.assertEqual([p.component for p in pkgs], ["Gauge", "Card"])
 
-    # The command the Bazel rules run uses the hermetic mode.
+    # Both commands the Bazel rules run use the hermetic mode.
+    dist = os.path.join(self.tmp, "dist")
+    with mock.patch.object(nvp, "reconcile_client_versions"):
+      code = nvp.main([
+          "stage-web",
+          "--app",
+          self.app,
+          "--first-party",
+          self.first_party,
+          "--dist",
+          dist,
+      ])
+    self.assertEqual(code, 0)
+    for rel in ("Card/web.html", "Card/web.css", "Gauge/web.js",
+                "Gauge/web/h.js", "Gauge/web/g.css"):
+      self.assertTrue(
+          os.path.isfile(os.path.join(dist, "native_views", rel)), rel
+      )
     out = os.path.join(self.tmp, "views.d.ts")
-    os.makedirs(self.first_party, exist_ok=True)
     self.assertEqual(
         nvp.main([
             "declarations",
