@@ -3445,7 +3445,17 @@ private struct SvgVectorView: View {
     let currentColor = resolveSvgCurrentColor(
       interaction: interaction, node: node, vp: vp, viewportState: viewportState)
     Canvas { ctx, size in
+      guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else {
+        return
+      }
       var drawCtx = ctx
+      if !svgElement.viewBox.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let xf = SvgViewBoxTransform.fromViewBox(
+          svgElement.viewBox, preserveAspectRatio: svgElement.preserveAspectRatio, viewSize: size)
+        drawCtx.clip(to: Path(CGRect(origin: .zero, size: size)))
+        drawCtx.translateBy(x: xf.translateX, y: xf.translateY)
+        drawCtx.scaleBy(x: xf.scaleX, y: xf.scaleY)
+      }
       Self.drawElement(
         svgElement, in: &drawCtx, viewportState: viewportState, isDark: isDark,
         currentColor: currentColor)

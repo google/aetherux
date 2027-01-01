@@ -8542,8 +8542,24 @@ final class SvgPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (!size.width.isFinite ||
+        !size.height.isFinite ||
+        size.width <= 0 ||
+        size.height <= 0) {
+      return;
+    }
     canvas.save();
     final root = scene.rootElement;
+    if (root != null && root.viewBox.trim().isNotEmpty) {
+      final xf = _SvgViewBoxTransform.fromViewBox(
+        root.viewBox,
+        root.preserveAspectRatio,
+        size,
+      );
+      canvas.clipRect(Offset.zero & size);
+      canvas.translate(xf.translateX, xf.translateY);
+      canvas.scale(xf.scaleX, xf.scaleY);
+    }
     final rootFill = root != null ? _str(root.fill) : '';
     final rootStroke = root != null ? _str(root.stroke) : '';
     final rootStrokeW = root?.strokeWidth != null
