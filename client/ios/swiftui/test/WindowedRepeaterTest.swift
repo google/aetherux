@@ -558,4 +558,163 @@ final class WindowedRepeaterTests: XCTestCase {
     XCTAssertEqual(page.pending, 152)
     XCTAssertEqual(page.scrollOffset, offset, accuracy: 1)
   }
+
+  /// An EACH inside a horizontal STACK participates directly in the parent flex layout
+  /// (`display: contents`, matching Web and Android `LayoutComponents.kt`): its rows lay out
+  /// horizontally alongside static siblings instead of stacking in a vertical column that
+  /// stretches cross-axis siblings, and dynamic list updates (`[] -> [items] -> []`) re-render
+  /// the flattened stack.
+  func testHorizontalStackFlattensRepeaterWithStaticSiblingAndUpdatesDynamically() throws {
+    PerfFlags.captureLayoutBounds = true
+    LayoutBoundsRegistry.clear()
+    defer {
+      PerfFlags.captureLayoutBounds = false
+      LayoutBoundsRegistry.clear()
+    }
+
+    var createTile = Aetherux_Protocol_UINode()
+    createTile.id = "create_tile"
+    createTile.type = .box
+    createTile.layoutStyle.width = dp(80)
+    createTile.layoutStyle.height = dp(60)
+    createTile.layoutStyle.flexShrink = 0
+
+    var ident = Google_Api_Expr_V1alpha1_Expr()
+    ident.identExpr.name = "item"
+    var select = Google_Api_Expr_V1alpha1_Expr()
+    select.selectExpr.operand = ident
+    select.selectExpr.field = "title"
+    var binding = Aetherux_Protocol_StateBinding()
+    binding.key = "value"
+    binding.ast = select
+    var rowText = Aetherux_Protocol_UINode()
+    rowText.id = "row"
+    rowText.type = .text
+    rowText.stateBindings = [binding]
+
+    var cell = Aetherux_Protocol_UINode()
+    cell.id = "cell"
+    cell.type = .box
+    cell.layoutStyle.width = dp(80)
+    cell.layoutStyle.height = dp(60)
+    cell.layoutStyle.flexShrink = 0
+    cell.children = [rowText]
+
+    var info = Aetherux_Protocol_RepeaterInfo()
+    info.itemsStateKey = "items"
+    info.itemVariableName = "item"
+    info.indexVariableName = "i"
+    var each = Aetherux_Protocol_UINode()
+    each.id = "list"
+    each.type = .each
+    each.repeater = info
+    each.children = [cell]
+
+    var strip = Aetherux_Protocol_UINode()
+    strip.id = "strip"
+    strip.type = .stack
+    strip.layoutStyle.direction = .horizontal
+    strip.layoutStyle.gap = dp(10)
+    strip.layoutStyle.alignItems = .stretch
+    strip.layoutStyle.width = dp(360)
+    strip.children = [createTile, each]
+
+    var root = Aetherux_Protocol_UINode()
+    root.id = "page"
+    root.type = .stack
+    root.layoutStyle.direction = .vertical
+    root.layoutStyle.width = dp(360)
+    root.layoutStyle.height = dp(640)
+    root.children = [strip]
+
+    let stateStore = seeded(0)
+    let viewport = try apply(root, stateStore: stateStore)
+    let hostView = AnyView(
+      AetherHost(
+        viewportState: viewport,
+        stateStore: stateStore,
+        trust: .hostOwned
+      )
+      .frame(width: 360, height: 640)
+    )
+
+    #if canImport(UIKit)
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 360, height: 640))
+      let controller = UIHostingController(rootView: hostView)
+      controller.view.frame = window.bounds
+      window.rootViewController = controller
+      window.makeKeyAndVisible()
+      defer {
+        window.isHidden = true
+        window.rootViewController = nil
+        withExtendedLifetime(viewport) {}
+      }
+      func settle(_ seconds: TimeInterval = 0.2) {
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+        controller.view.layoutIfNeeded()
+      }
+    #elseif canImport(AppKit)
+      let rect = NSRect(x: 0, y: 0, width: 360, height: 640)
+      let window = NSWindow(
+        contentRect: rect,
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: false
+      )
+      let hostingView = NSHostingView(rootView: hostView)
+      hostingView.frame = rect
+      window.contentView = hostingView
+      window.makeKeyAndOrderFront(nil)
+      defer {
+        window.orderOut(nil)
+        window.contentView = nil
+        withExtendedLifetime(viewport) {}
+      }
+      func settle(_ seconds: TimeInterval = 0.2) {
+        hostingView.needsLayout = true
+        hostingView.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+        hostingView.layoutSubtreeIfNeeded()
+      }
+    #endif
+
+    settle(0.25)
+    let initialBounds = LayoutBoundsRegistry.snapshot()
+    let initialCreate = try XCTUnwrap(initialBounds["create_tile"], "missing initial create_tile")
+    XCTAssertEqual(initialCreate.width, 80, accuracy: 2)
+    XCTAssertEqual(initialCreate.height, 60, accuracy: 2)
+
+    // Populate `items` dynamically (as Studio's `demoScenes` does after boot).
+    LayoutBoundsRegistry.clear()
+    stateStore.setState(key: "items", value: itemsJSON(3))
+    StateChangeDrain.drainAfterUserInteraction(on: stateStore)
+    let deadline = Date().addingTimeInterval(3.0)
+    while Date() < deadline {
+      settle(0.05)
+      let snap = LayoutBoundsRegistry.snapshot()
+      if snap["list:2:cell"] != nil { break }
+    }
+
+    let bounds = LayoutBoundsRegistry.snapshot()
+    let createRect = try XCTUnwrap(bounds["create_tile"], "missing create_tile after update")
+    let c0 = try XCTUnwrap(bounds["list:0:cell"], "missing list:0:cell")
+    let c1 = try XCTUnwrap(bounds["list:1:cell"], "missing list:1:cell")
+    let c2 = try XCTUnwrap(bounds["list:2:cell"], "missing list:2:cell")
+
+    // Static sibling stays 60pt tall (not stretched to a 3-row vertical column).
+    XCTAssertEqual(createRect.height, 60, accuracy: 2)
+    XCTAssertEqual(c0.height, 60, accuracy: 2)
+    XCTAssertEqual(c1.height, 60, accuracy: 2)
+    XCTAssertEqual(c2.height, 60, accuracy: 2)
+
+    // All four items lie on the same horizontal row, spaced by width (80) + gap (10) = 90pt.
+    XCTAssertEqual(c0.y, createRect.y, accuracy: 1.5)
+    XCTAssertEqual(c1.y, createRect.y, accuracy: 1.5)
+    XCTAssertEqual(c2.y, createRect.y, accuracy: 1.5)
+    XCTAssertEqual(c0.x - createRect.x, 90, accuracy: 2)
+    XCTAssertEqual(c1.x - c0.x, 90, accuracy: 2)
+    XCTAssertEqual(c2.x - c1.x, 90, accuracy: 2)
+  }
 }

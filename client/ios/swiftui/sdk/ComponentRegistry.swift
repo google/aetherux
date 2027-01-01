@@ -1120,18 +1120,43 @@ struct RepeaterView: View {
       }
     } else {
       let _ = tracker.setLazyItems([], scope: scopeId)
-      VStack(alignment: .leading, spacing: spacing) {
-        ForEach(siblings) { sibling in
-          RenderSwiftUINode(
-            node: sibling.node,
-            viewportState: context.viewportState,
-            stateStore: context.stateStore,
-            navigationListener: context.navigationListener,
-            parent: node,
-            siblingIndex: indexed
-              ? renderedSiblingIndex(sibling.index, count: siblingCount, fromEnd: fromEnd) : nil,
-            renderEnv: context.renderEnv
-          )
+      let childParentType = context.parentType
+      let childParentDirection = context.parentDirection
+      Group {
+        if childParentDirection == STACK_DIRECTION_HORIZONTAL {
+          HStack(alignment: .center, spacing: spacing) {
+            ForEach(siblings) { sibling in
+              RenderSwiftUINode(
+                node: sibling.node,
+                viewportState: context.viewportState,
+                stateStore: context.stateStore,
+                navigationListener: context.navigationListener,
+                parentType: childParentType,
+                parentDirection: childParentDirection,
+                parent: node,
+                siblingIndex: indexed
+                  ? renderedSiblingIndex(sibling.index, count: siblingCount, fromEnd: fromEnd) : nil,
+                renderEnv: context.renderEnv
+              )
+            }
+          }
+        } else {
+          VStack(alignment: .leading, spacing: spacing) {
+            ForEach(siblings) { sibling in
+              RenderSwiftUINode(
+                node: sibling.node,
+                viewportState: context.viewportState,
+                stateStore: context.stateStore,
+                navigationListener: context.navigationListener,
+                parentType: childParentType,
+                parentDirection: childParentDirection,
+                parent: node,
+                siblingIndex: indexed
+                  ? renderedSiblingIndex(sibling.index, count: siblingCount, fromEnd: fromEnd) : nil,
+                renderEnv: context.renderEnv
+              )
+            }
+          }
         }
       }
       .materializingAllRepeaterItems(armed: windowing || pending > 0, pending: pending) {

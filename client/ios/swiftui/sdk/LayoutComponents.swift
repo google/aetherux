@@ -502,6 +502,64 @@ internal func renderAetherStackNode(
       : CiteSourceActionModifier(target: nil))
 }
 
+private func stackChildIsContentsWrapper(
+  _ child: UpbNode, vp: Int64, precomputed: Bool, flattenEach: Bool
+) -> Bool {
+  let ct =
+    precomputed
+    ? renderFlagsNodeType(child.renderFlags(vp: vp))
+    : ClientNodeType.fromProtoType(child.type(vp: vp))
+  return ct == .errorBoundary || ct == .suspense || (flattenEach && ct == .each)
+}
+
+private struct StackContentsWrapper: View {
+  let node: UpbNode
+  let vp: Int64
+  let flags: UInt64
+  let outerNode: UpbNode
+  let outerFlags: UInt64
+  let precomputed: Bool
+  let context: SwiftUIComponentContext
+  let childrenOverride: [UpbNode]?
+  let trailing: StackTrailingItem?
+  let flattenEach: Bool
+
+  @Environment(\.nodeInvalidation) private var tracker
+  @State private var windowGeneration = 0
+
+  var body: some View {
+    let _ = windowGeneration
+    NodeDependencyScope(
+      scopeId: "\(node.id(vp: vp)):eb_stack",
+      observesInvalidation: true
+    ) {
+      renderAetherStackNodeCore(
+        node: node,
+        vp: vp,
+        flags: flags,
+        outerNode: outerNode,
+        outerFlags: outerFlags,
+        precomputed: precomputed,
+        context: context,
+        childrenOverride: childrenOverride,
+        trailing: trailing,
+        flattenEach: flattenEach,
+        onMaterializeEach: { eachNodes in
+          var mounted = false
+          for eachNode in eachNodes {
+            if await materializeWindowedRepeater(
+              eachNode, more: -1, context: context, tracker: tracker)
+            {
+              mounted = true
+            }
+          }
+          if mounted { windowGeneration &+= 1 }
+        }
+      )
+    }
+  }
+}
+
 @ViewBuilder
 private func renderAetherStackNodeBody(
   node: UpbNode,
@@ -520,33 +578,27 @@ private func renderAetherStackNodeBody(
     : UnwrappedStackChain(
       effectiveNode: node, effectiveFlags: flags, accumulatedPadding: EdgeInsets(),
       hasAccumulatedPadding: false, innerFillsWidth: false)
-  // A stack that flattens an ERROR_BOUNDARY or a SUSPENSE reads `sys.error_boundaries` /
-  // `sys.suspense_pending` to pick their children, so it re-renders in a scope of its own.
-  let hasErrorBoundaryChild = unwrapped.effectiveNode.children(vp: vp).contains {
-    let ct =
-      precomputed
-      ? renderFlagsNodeType($0.renderFlags(vp: vp))
-      : ClientNodeType.fromProtoType($0.type(vp: vp))
-    return ct == .errorBoundary || ct == .suspense
+  let flattenEach = !ComponentRegistry.shared.hasHostOverride(for: .each)
+  let rawBodyKids = childrenOverride ?? unwrapped.effectiveNode.children(vp: vp)
+  // A stack that flattens an ERROR_BOUNDARY, SUSPENSE, or EACH reads their state keys to pick
+  // their children, so it re-renders in a dependency scope of its own.
+  let hasContentsWrapperChild = rawBodyKids.contains {
+    stackChildIsContentsWrapper($0, vp: vp, precomputed: precomputed, flattenEach: flattenEach)
   }
   let stackCore = Group {
-    if hasErrorBoundaryChild {
-      NodeDependencyScope(
-        scopeId: "\(unwrapped.effectiveNode.id(vp: vp)):eb_stack",
-        observesInvalidation: true
-      ) {
-        renderAetherStackNodeCore(
-          node: unwrapped.effectiveNode,
-          vp: vp,
-          flags: unwrapped.effectiveFlags,
-          outerNode: node,
-          outerFlags: flags,
-          precomputed: precomputed,
-          context: context,
-          childrenOverride: childrenOverride,
-          trailing: trailingItem
-        )
-      }
+    if hasContentsWrapperChild {
+      StackContentsWrapper(
+        node: unwrapped.effectiveNode,
+        vp: vp,
+        flags: unwrapped.effectiveFlags,
+        outerNode: node,
+        outerFlags: flags,
+        precomputed: precomputed,
+        context: context,
+        childrenOverride: childrenOverride,
+        trailing: trailingItem,
+        flattenEach: flattenEach
+      )
     } else {
       renderAetherStackNodeCore(
         node: unwrapped.effectiveNode,
@@ -557,7 +609,8 @@ private func renderAetherStackNodeBody(
         precomputed: precomputed,
         context: context,
         childrenOverride: childrenOverride,
-        trailing: trailingItem
+        trailing: trailingItem,
+        flattenEach: flattenEach
       )
     }
   }
@@ -586,27 +639,29 @@ private func renderAetherStackNodeCore(
   precomputed: Bool,
   context: SwiftUIComponentContext,
   childrenOverride: [UpbNode]?,
-  trailing: StackTrailingItem?
+  trailing: StackTrailingItem?,
+  flattenEach: Bool,
+  onMaterializeEach: (@MainActor ([UpbNode]) async -> Void)? = nil
 ) -> some View {
   let rawKids = childrenOverride ?? node.children(vp: vp)
-  // ERROR_BOUNDARY and SUSPENSE are `display: contents` on Web (`.ae-error-boundary`,
-  // `.ae-suspense`), so their active children participate directly in the parent flex container.
+  // ERROR_BOUNDARY, SUSPENSE, and EACH are `display: contents` on Web (`Kind::Contents` in
+  // core/src/computed.rs, matching Android `LayoutComponents.kt`), so their active children
+  // participate directly in the parent flex container.
   let hasContentsWrapperChild = rawKids.contains {
-    let ct =
-      precomputed
-      ? renderFlagsNodeType($0.renderFlags(vp: vp))
-      : ClientNodeType.fromProtoType($0.type(vp: vp))
-    return ct == .errorBoundary || ct == .suspense
+    stackChildIsContentsWrapper($0, vp: vp, precomputed: precomputed, flattenEach: flattenEach)
   }
   // A pending SUSPENSE (README §7 rule 4d) shows its FALLBACK and keeps its content mounted but
   // hidden, so the loads under it continue; `suspenseHidden` holds, for every node flattened in
   // from a SUSPENSE's content, whether it is hidden (see `aetherSuspenseContent(hidden:)`).
-  let (kids, suspenseHidden): ([UpbNode], [Int64: Bool]) = {
-    guard hasContentsWrapperChild else { return (rawKids, [:]) }
-    let ebRaw = context.stateStore.observedState(key: aetherErrorBoundariesKey)
-    let pendingRaw = context.stateStore.observedState(key: aetherSuspensePendingKey)
+  let (kids, suspenseHidden, flattenedEachNodes): ([UpbNode], [Int64: Bool], [UpbNode]) = {
+    guard hasContentsWrapperChild else { return (rawKids, [:], []) }
+    var ebRaw: String? = nil
+    var ebLoaded = false
+    var pendingRaw: String? = nil
+    var pendingLoaded = false
     var out: [UpbNode] = []
     var hidden: [Int64: Bool] = [:]
+    var eachNodes: [UpbNode] = []
     out.reserveCapacity(rawKids.count)
     func typeOf(_ n: UpbNode) -> ClientNodeType {
       precomputed
@@ -615,11 +670,19 @@ private func renderAetherStackNodeCore(
     func flatten(_ child: UpbNode, hiddenAs: Bool?) {
       let ct = typeOf(child)
       if ct == .errorBoundary {
+        if !ebLoaded {
+          ebRaw = context.stateStore.observedState(key: aetherErrorBoundariesKey)
+          ebLoaded = true
+        }
         let errored = isErroredBoundary(ebRaw, id: child.id(vp: vp))
         for grand in child.children(vp: vp) where (typeOf(grand) == .fallback) == errored {
           flatten(grand, hiddenAs: hiddenAs)
         }
       } else if ct == .suspense {
+        if !pendingLoaded {
+          pendingRaw = context.stateStore.observedState(key: aetherSuspensePendingKey)
+          pendingLoaded = true
+        }
         let pending = isPendingSuspense(pendingRaw, id: child.id(vp: vp))
         for grand in child.children(vp: vp) {
           if typeOf(grand) == .fallback {
@@ -628,14 +691,34 @@ private func renderAetherStackNodeCore(
             flatten(grand, hiddenAs: (hiddenAs ?? false) || pending)
           }
         }
+      } else if ct == .each && flattenEach {
+        for key in child.declaredStateDependencies(vp: vp) {
+          StateDependencyRecorder.record(key)
+        }
+        let info = child.repeaterInfoVal(vp: vp)
+        if let info {
+          if !info.itemsStateKey.isEmpty {
+            StateDependencyRecorder.record(info.itemsStateKey)
+          }
+          if !info.filterQueryStateKey.isEmpty {
+            StateDependencyRecorder.record(info.filterQueryStateKey)
+          }
+        }
+        if !child.hiddenVal(vp: vp) {
+          eachNodes.append(child)
+          for grand in child.children(vp: vp) {
+            flatten(grand, hiddenAs: hiddenAs)
+          }
+        }
       } else {
         out.append(child)
         if let hiddenAs { hidden[child.handle] = hiddenAs }
       }
     }
     for child in rawKids { flatten(child, hiddenAs: nil) }
-    return (out, hidden)
+    return (out, hidden, eachNodes)
   }()
+  let hasFlattenedEach = !flattenedEachNodes.isEmpty
   let hasContainerLayout = (flags & RENDER_FLAG_HAS_CONTAINER_LAYOUT) != 0
   let hasGapFlag = precomputed ? (flags & RENDER_FLAG_HAS_GAP) != 0 : hasContainerLayout
   let spacingVal =
@@ -683,7 +766,16 @@ private func renderAetherStackNodeCore(
     node.isHorizontallyScrollableStack(
       vp: vp, flags: flags, nodeType: .stack, precomputed: precomputed)
     ? ScrollViewportBox() : nil
-  let siblings = identifiedSiblings(kids, vp: vp)
+  let siblings = identifiedSiblings(kids, vp: vp, byInstanceId: hasFlattenedEach)
+  let pendingRepeaterItems =
+    hasFlattenedEach
+    ? flattenedEachNodes.reduce(0) {
+      $0 + repeaterPending($1.handle, vp: vp, viewportState: context.viewportState)
+    }
+    : 0
+  let windowingRepeaters =
+    hasFlattenedEach
+    && repeaterWindowingActive(vp: vp, viewportState: context.viewportState)
 
   let hasSizeBounds = (outerFlags & RENDER_FLAG_HAS_SIZE_CONSTRAINTS) != 0
   let mayHaveWidth =
@@ -839,6 +931,12 @@ private func renderAetherStackNodeCore(
   .modifier(
     GlassClusterModifier(
       isEnabled: hasGlassSiblingCluster && spacingVal <= 24.0, spacing: spacingVal))
+  .materializingAllRepeaterItems(
+    armed: windowingRepeaters || pendingRepeaterItems > 0,
+    pending: pendingRepeaterItems
+  ) {
+    await onMaterializeEach?(flattenedEachNodes)
+  }
 
   // The padding of a stack that scrolls, which scrolls with its content.
   let scrollContentPadding =
