@@ -874,22 +874,31 @@ pub fn apply_attributes_to_proto_node(
             proto_node.set_scroll_end_reached_threshold(t);
         }
     }
-    if let Some(vis_key) = attributes
+    if proto_node.r#type() == crate::layout_proto::NodeType::Dialog {
+        if let Some(vis_key) = attributes
+            .get("dialogVisibleKey")
+            .or_else(|| attributes.get("visibleKey"))
+            .or_else(|| attributes.get("drawerVisibleKey"))
+        {
+            proto_node.set_dialog_visible_key(vis_key.clone());
+        }
+    } else if proto_node.r#type() == crate::layout_proto::NodeType::Drawer {
+        if let Some(vis_key) = attributes
+            .get("drawerVisibleKey")
+            .or_else(|| attributes.get("visibleKey"))
+            .or_else(|| attributes.get("dialogVisibleKey"))
+        {
+            proto_node.set_drawer_visible_key(vis_key.clone());
+        }
+    } else if let Some(vis_key) = attributes
         .get("visibleKey")
         .or_else(|| attributes.get("dialogVisibleKey"))
         .or_else(|| attributes.get("drawerVisibleKey"))
     {
-        proto_node.set_dialog_visible_key(vis_key.clone());
-        proto_node.set_drawer_visible_key(vis_key.clone());
-        if !matches!(
-            proto_node.r#type(),
-            crate::layout_proto::NodeType::Dialog | crate::layout_proto::NodeType::Drawer
-        ) {
-            if vis_key.eq_ignore_ascii_case("false") || vis_key == "0" {
-                proto_node.set_hidden(true);
-            } else if vis_key.eq_ignore_ascii_case("true") || vis_key == "1" {
-                proto_node.set_hidden(false);
-            }
+        if vis_key.eq_ignore_ascii_case("false") || vis_key == "0" {
+            proto_node.set_hidden(true);
+        } else if vis_key.eq_ignore_ascii_case("true") || vis_key == "1" {
+            proto_node.set_hidden(false);
         }
     }
     if let Some(drawer_dir) = attributes.get("drawerDirection") {

@@ -2896,4 +2896,100 @@ mod tests {
             Some("untrusted-session")
         );
     }
+
+    #[test]
+    fn visible_key_attr_targets_only_matching_overlay_field() {
+        use protobuf::AsMut as _;
+        use std::collections::HashMap;
+        use std::sync::Arc;
+
+        let mut drawer = layout_proto::UINode::new();
+        drawer.set_id("drawer");
+        drawer.set_type(layout_proto::NodeType::Drawer);
+        crate::apply_attributes_to_proto_node(
+            drawer.as_mut(),
+            &HashMap::from([("visibleKey".to_string(), "false".to_string())]),
+            &HashMap::new(),
+            &HashMap::new(),
+            true,
+        );
+        let mut drawer_bind = layout_proto::StateBinding::new();
+        drawer_bind.set_key("open");
+        let mut drawer_expr = crate::ProtoExpr::new();
+        drawer_expr.ident_expr_mut().set_name("drawerOpen");
+        drawer_bind.set_ast(drawer_expr);
+        drawer.state_bindings_mut().push(drawer_bind);
+
+        let mut dialog = layout_proto::UINode::new();
+        dialog.set_id("dialog");
+        dialog.set_type(layout_proto::NodeType::Dialog);
+        crate::apply_attributes_to_proto_node(
+            dialog.as_mut(),
+            &HashMap::from([("visibleKey".to_string(), "dialogKey".to_string())]),
+            &HashMap::new(),
+            &HashMap::new(),
+            true,
+        );
+
+        let mut box_node = layout_proto::UINode::new();
+        box_node.set_id("box");
+        box_node.set_type(layout_proto::NodeType::Box);
+        crate::apply_attributes_to_proto_node(
+            box_node.as_mut(),
+            &HashMap::from([("visibleKey".to_string(), "false".to_string())]),
+            &HashMap::new(),
+            &HashMap::new(),
+            true,
+        );
+
+        let mut root = layout_proto::UINode::new();
+        root.set_id("root");
+        root.set_type(layout_proto::NodeType::Box);
+        root.children_mut().push(drawer);
+        root.children_mut().push(dialog);
+        root.children_mut().push(box_node);
+
+        let mut screen = layout_proto::UIScreen::new();
+        screen.set_root(root);
+
+        let store = Arc::new(StateStore::new());
+        store.set_state("drawerOpen".to_string(), "false".to_string());
+        let vp = AetherHostState::new();
+        apply_serialized_layout(
+            &screen.serialize().unwrap_or_default(),
+            &vp,
+            Arc::clone(&store),
+            None,
+        )
+        .unwrap();
+        let _ = store.poll_state_changes();
+
+        {
+            let tree = vp.render_tree.load_full().unwrap();
+            let d = tree.node(tree.find_by_id("drawer")).unwrap();
+            assert_eq!(d.drawer_visible_key().to_str().unwrap(), "false");
+            assert_eq!(
+                d.dialog_visible_key().to_str().unwrap(),
+                "",
+                "Drawer visibleKey must not clobber dialog_visible_key"
+            );
+
+            let dlg = tree.node(tree.find_by_id("dialog")).unwrap();
+            assert_eq!(dlg.dialog_visible_key().to_str().unwrap(), "dialogKey");
+            assert_eq!(dlg.drawer_visible_key().to_str().unwrap(), "");
+
+            let b = tree.node(tree.find_by_id("box")).unwrap();
+            assert!(b.hidden());
+            assert_eq!(b.dialog_visible_key().to_str().unwrap(), "");
+            assert_eq!(b.drawer_visible_key().to_str().unwrap(), "");
+        }
+
+        store.set_state("drawerOpen".to_string(), "true".to_string());
+        let changed: Vec<String> = store.poll_state_changes().into_iter().map(|c| c.key).collect();
+        vp.apply_changed_keys_outcome(changed).unwrap();
+        let tree = vp.render_tree.load_full().unwrap();
+        let d = tree.node(tree.find_by_id("drawer")).unwrap();
+        assert_eq!(d.drawer_visible_key().to_str().unwrap(), "true");
+        assert_eq!(d.dialog_visible_key().to_str().unwrap(), "");
+    }
 }
