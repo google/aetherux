@@ -1293,15 +1293,15 @@ final class LazyScrollTests: XCTestCase {
   /// must shrink-wrap short content instead of expanding greedily to `max-height`, clamp tall
   /// content to `max-height`, and still let `flex-grow: 1` stacks expand to fill remaining space.
   func testAutoHeightVerticalScrollStackShrinkWraps() throws {
-    let prevCapture = LayoutBoundsRegistry.captureEnabled
+    let prevCapture = PerfFlags.captureLayoutBounds
     LayoutBoundsRegistry.clear()
-    LayoutBoundsRegistry.captureEnabled = true
+    PerfFlags.captureLayoutBounds = true
     defer {
-      LayoutBoundsRegistry.captureEnabled = prevCapture
+      PerfFlags.captureLayoutBounds = prevCapture
       LayoutBoundsRegistry.clear()
     }
 
-    func measure(_ root: Aetherux_Protocol_UINode) throws -> [String: CGRect] {
+    func measure(_ root: Aetherux_Protocol_UINode) throws -> [String: LayoutRect] {
       LayoutBoundsRegistry.clear()
       let stateStore = StateStore()
       let viewport = try apply(root, stateStore: stateStore)
