@@ -137,6 +137,8 @@ export class AetherHostElement extends BaseHTMLElement {
   private port: MessagePort | null = null;
   private loadSeq = 0;
   private handshakeSentForSeq = 0;
+  private onloadHandledForSeq = 0;
+  private guestReadyHandledForSeq = 0;
   private targetOrigin = '*';
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   private inFlightCalls = 0;
@@ -149,17 +151,21 @@ export class AetherHostElement extends BaseHTMLElement {
   private readonly onWindowMessage = (ev: MessageEvent): void => {
     const iframe = this.iframe;
     if (!iframe || ev.source !== iframe.contentWindow) return;
+    const expectedOrigin = this.targetOrigin === '*' ? 'null' : this.targetOrigin;
+    if (ev.origin !== expectedOrigin) return;
     const msg = ev.data as Partial<GuestToHostMessage> | null;
     if (
       msg &&
       msg.type === 'ae-host:guest-ready' &&
       msg.version === AETHER_HOST_PROTOCOL_VERSION &&
-      this._status === 'loading'
+      this._status === 'loading' &&
+      this.guestReadyHandledForSeq !== this.loadSeq
     ) {
-      // Guest script finished initializing after iframe `load`; re-send handshake once.
-      if (this.handshakeSentForSeq !== this.loadSeq) {
-        this.sendHandshake(this.loadSeq);
-      }
+      // Guest script initialized (either before `onload`, or asynchronously after
+      // `onload` dropped the initial init). Deliver the handshake at most once
+      // in response to `guest-ready` per `loadSeq`.
+      this.guestReadyHandledForSeq = this.loadSeq;
+      this.sendHandshake(this.loadSeq);
     }
   };
 
@@ -346,6 +352,8 @@ export class AetherHostElement extends BaseHTMLElement {
     this.teardownChannel();
     const seq = ++this.loadSeq;
     this.handshakeSentForSeq = 0;
+    this.onloadHandledForSeq = 0;
+    this.guestReadyHandledForSeq = 0;
     this.inFlightCalls = 0;
 
     if (this._html !== null) {
@@ -361,9 +369,7 @@ export class AetherHostElement extends BaseHTMLElement {
       const iframe = this.ensureIframe('untrusted');
       this.targetOrigin = '*';
       this.setStatus('loading');
-      iframe.onload = () => {
-        if (this.loadSeq === seq) this.sendHandshake(seq);
-      };
+      iframe.onload = () => this.handleIframeLoad(seq);
       iframe.removeAttribute('src');
       iframe.srcdoc = toTrustedSrcdoc(this._html);
       this.startHandshakeTimer(seq);
@@ -439,6 +445,24 @@ export class AetherHostElement extends BaseHTMLElement {
     this.iframe = iframe;
     this.currentIframeTrust = trust;
     return iframe;
+  }
+
+  private handleIframeLoad(seq: number): void {
+    if (this.loadSeq !== seq) return;
+    if (this.onloadHandledForSeq === seq) {
+      // A second `load` without `reload()` means the iframe self-navigated.
+      // Revoke the channel and refuse to re-send `data` or `hostFunctions`.
+      this.guestReadyHandledForSeq = seq;
+      this.handshakeSentForSeq = seq;
+      this.teardownChannel();
+      return;
+    }
+    this.onloadHandledForSeq = seq;
+    // If an early `ae-host:guest-ready` already delivered the handshake (or
+    // completed it), do not close the active port or send a duplicate init.
+    if (this.handshakeSentForSeq !== seq && this._status === 'loading') {
+      this.sendHandshake(seq);
+    }
   }
 
   private sendHandshake(seq: number): void {

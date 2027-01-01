@@ -263,4 +263,105 @@ describe('AetherHostElement', () => {
     assert.equal(errors[0].code, 'TIMEOUT');
     assert.equal(errors[0].retryable, true);
   });
+
+  it('re-sends handshake once when late ae-host:guest-ready arrives after onload', async () => {
+    const readies = [];
+    el.addEventListener('aether-ready', (e) => readies.push(e.detail));
+    el.connectedCallback();
+    el.html = '<html></html>';
+    const iframe = getIframe(el);
+
+    // 1. onload fires before async guest.js is listening (initial init is dropped).
+    iframe.onload();
+    assert.equal(iframe.posted.length, 1);
+    const droppedPort = iframe.posted[0].transfer[0];
+
+    // 2. Async guest.js boots and posts ae-host:guest-ready (opaque origin 'null').
+    const sendGuestReady = (origin = 'null') => {
+      const ev = Object.assign(new Event('message'), {
+        data: {type: 'ae-host:guest-ready', version: 1},
+        source: iframe.contentWindow,
+        origin,
+      });
+      globalThis.window.dispatchEvent(ev);
+    };
+    sendGuestReady();
+    assert.equal(iframe.posted.length, 2);
+
+    // A duplicate guest-ready must NOT trigger a third handshake.
+    sendGuestReady();
+    assert.equal(iframe.posted.length, 2);
+
+    const livePort = iframe.posted[1].transfer[0];
+    livePort.start();
+    livePort.postMessage({type: 'ae-host:ready', width: 300, height: 200});
+    await flush();
+    assert.equal(el.status, 'ready');
+    assert.equal(readies.length, 1);
+    droppedPort.close();
+    livePort.close();
+  });
+
+  it('does not clobber port1 or emit duplicate aether-ready when guest-ready precedes onload', async () => {
+    const readies = [];
+    el.addEventListener('aether-ready', (e) => readies.push(e.detail));
+    el.hostFunctions = {'demo.ping': () => 'pong'};
+    el.connectedCallback();
+    el.html = '<html></html>';
+    const iframe = getIframe(el);
+
+    // Early guest-ready fires before iframe.onload.
+    globalThis.window.dispatchEvent(
+      Object.assign(new Event('message'), {
+        data: {type: 'ae-host:guest-ready', version: 1},
+        source: iframe.contentWindow,
+        origin: 'null',
+      }),
+    );
+    assert.equal(iframe.posted.length, 1);
+    const guestPort = iframe.posted[0].transfer[0];
+    const replies = [];
+    guestPort.onmessage = (ev) => replies.push(ev.data);
+    guestPort.start();
+    guestPort.postMessage({type: 'ae-host:ready', width: 200, height: 100});
+    await flush();
+
+    // Subsequent iframe.onload must NOT re-send init or close guestPort.
+    iframe.onload();
+    assert.equal(iframe.posted.length, 1);
+    guestPort.postMessage({type: 'ae-host:host-call', id: 'p1', fn: 'demo.ping', args: {}});
+    await flush();
+    assert.equal(readies.length, 1);
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].value, 'pong');
+    guestPort.close();
+  });
+
+  it('refuses to re-send data/port on second onload after iframe self-navigation', async () => {
+    el.data = {secret: 'only-for-initial-doc'};
+    el.hostFunctions = {'demo.ping': () => 'pong'};
+    el.connectedCallback();
+    el.html = '<html></html>';
+    const iframe = getIframe(el);
+
+    // Initial load.
+    iframe.onload();
+    assert.equal(iframe.posted.length, 1);
+    const firstPort = iframe.posted[0].transfer[0];
+
+    // Simulated self-navigation triggers a second onload without reload().
+    iframe.onload();
+    assert.equal(iframe.posted.length, 1);
+
+    // Navigated document posting guest-ready must also be rejected.
+    globalThis.window.dispatchEvent(
+      Object.assign(new Event('message'), {
+        data: {type: 'ae-host:guest-ready', version: 1},
+        source: iframe.contentWindow,
+        origin: 'null',
+      }),
+    );
+    assert.equal(iframe.posted.length, 1);
+    firstPort.close();
+  });
 });
