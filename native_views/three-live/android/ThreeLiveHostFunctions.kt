@@ -66,6 +66,12 @@ interface ThreeLiveViewHandle {
   fun activateAR(): Map<String, Any?>
 
   fun currentGlbBytes(): ByteArray?
+
+  fun roboticsOp(
+    args: Map<String, Any?>,
+    store: StateStore,
+    onDone: (Result<Map<String, Any?>>) -> Unit,
+  )
 }
 
 /** Weak, per-[StateStore] registry of mounted `<ThreeLive>` views. */
@@ -554,6 +560,38 @@ fun createThreeLiveHostFunctions(): Map<String, AsyncHostFunction> = linkedMapOf
       completeJson(cb, ThreeLiveSceneLinkCodec.decode(payload))
     } catch (e: Exception) {
       cb.complete(Result.failure(e))
+    }
+  },
+  "threeLive.robotics" to AsyncHostFunction { call: HostFunctionCall, cb: HostFunctionCallback ->
+    val store = call.stateStore
+    if (store == null) {
+      cb.complete(Result.failure(IllegalStateException("threeLive.robotics: no active StateStore")))
+      return@AsyncHostFunction
+    }
+    val rawArgs = parseRawArgs(call) ?: call.args
+    val viewId =
+      try {
+        optionalStringArg(call, "viewId", "robotics")
+      } catch (e: Exception) {
+        cb.complete(Result.failure(e))
+        return@AsyncHostFunction
+      }
+    runOnMain(
+      onRejected = {
+        cb.complete(Result.failure(IllegalStateException("threeLive.robotics: main looper unavailable")))
+      },
+    ) {
+      try {
+        val handle = ThreeLiveViewRegistry.resolve(store, viewId)
+        handle.roboticsOp(rawArgs, store) { res ->
+          res.fold(
+            onSuccess = { map -> completeJson(cb, map) },
+            onFailure = { err -> cb.complete(Result.failure(err)) },
+          )
+        }
+      } catch (e: Exception) {
+        cb.complete(Result.failure(e))
+      }
     }
   },
 )

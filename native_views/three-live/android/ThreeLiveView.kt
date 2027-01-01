@@ -303,6 +303,11 @@ data class ThreeLiveConfig(
   // Photo snapshot capture hook.
   val photoCaptureOptions: String = "",
   val photoCaptureRevision: String = "",
+  // Optional articulated robotics plugin hooks.
+  val roboticsUi: Boolean = false,
+  val roboticsReplayUi: Boolean = false,
+  val roboticsFrames: Boolean = false,
+  val roboticsRecording: String = "",
   val cutaway: String = "",
   /** The node's CSS `background-color` as sRGB RGBA in 0..1, or null for the default backdrop. */
   val backgroundRgba: List<Float>? = null,
@@ -664,6 +669,13 @@ fun registerThreeLive() {
           attrs["photoCaptureOptions"] ?: attrs["photo-capture-options"] ?: "",
         photoCaptureRevision =
           attrs["photoCaptureRevision"] ?: attrs["photo-capture-revision"] ?: "",
+        roboticsUi = (attrs["roboticsUi"] ?: attrs["robotics-ui"])?.toBoolean() ?: false,
+        roboticsReplayUi =
+          (attrs["roboticsReplayUi"] ?: attrs["robotics-replay-ui"])?.toBoolean() ?: false,
+        roboticsFrames =
+          (attrs["roboticsFrames"] ?: attrs["robotics-frames"])?.toBoolean() ?: false,
+        roboticsRecording =
+          attrs["roboticsRecording"] ?: attrs["robotics-recording"] ?: "",
         cutaway = attrs["cutaway"] ?: "",
         backgroundRgba = backgroundColor?.let { listOf(it.red, it.green, it.blue, it.alpha) },
       )
@@ -876,6 +888,35 @@ private class ViewRuntime(
   private var simBridge: XRSimRenderBridge? = null
   private var simPlayer: SynthAudio.Player? = null
   private var simArActive = false
+  private val roboticsBridge =
+    ThreeLiveRoboticsBridge(
+      onState = { payload ->
+        scopeRef()
+          .dispatch(
+            "onRoboticsState",
+            "ready" to (payload["ready"] == true),
+            "robotIdsJson" to (payload["robotIdsJson"] as? String ?: "[]"),
+            "jointsJson" to (payload["jointsJson"] as? String ?: "[]"),
+            "framesJson" to (payload["framesJson"] as? String ?: "[]"),
+            "selectedLinkJson" to (payload["selectedLinkJson"] as? String ?: "null"),
+            "replayStateJson" to (payload["replayStateJson"] as? String ?: "null"),
+          )
+      },
+      onReplayTick = { payload ->
+        scopeRef()
+          .dispatch(
+            "onRoboticsReplayTick",
+            "currentTimeNs" to ((payload["currentTimeNs"] as? Number)?.toDouble() ?: 0.0),
+            "durationNs" to ((payload["durationNs"] as? Number)?.toDouble() ?: 0.0),
+            "playing" to (payload["playing"] == true),
+            "speed" to ((payload["speed"] as? Number)?.toDouble() ?: 1.0),
+            "looping" to (payload["looping"] == true),
+            "overallStatus" to clip(payload["overallStatus"] as? String ?: "valid"),
+            "activeGapJson" to (payload["activeGapJson"] as? String ?: "null"),
+            "eePoseJson" to (payload["eePoseJson"] as? String ?: "null"),
+          )
+      },
+    )
   private val main = Handler(Looper.getMainLooper())
   private var binding: ThreeLiveRuntimeBinding? = null
   private var features: XRSpatialFeatures? = null
@@ -1011,6 +1052,12 @@ private class ViewRuntime(
       gemini = null
       holdToAsk = null
     }
+    roboticsBridge.syncConfig(
+      nextFramesVisible = next.roboticsFrames,
+      nextRecording = next.roboticsRecording,
+      nextCaps = nextCaps,
+      store = scopeRef().stateStore,
+    )
     syncOnDeviceDetection()
   }
 
@@ -1107,6 +1154,7 @@ private class ViewRuntime(
     }
     simBridge?.dispose()
     simBridge = null
+    roboticsBridge.detach()
     clearFallbackSelectionOutlines(renderer)
     appliedSelectionOutlineKey = ""
     tapePendingStart = null
@@ -1268,11 +1316,27 @@ private class ViewRuntime(
           }
       attachSim(b, bytes, isInlineARActive)
       lastSceneCueNames = extractSceneCueNamesFromGlb(bytes)
+      val sceneMeta = extractSceneMetadataFromGlb(bytes)
       if (!preserveEditor) {
-        dispatchSceneLoaded(extractSceneMetadataFromGlb(bytes))
+        dispatchSceneLoaded(sceneMeta)
         if (config.editRevision.isNotEmpty() && config.editRevision != appliedEditRevision) {
           appliedEditRevision = config.editRevision
           triggerSceneEdit(config.editPayload, caps)
+        }
+      }
+      roboticsBridge.attach(
+        runtimeSession = b.session,
+        bytes = bytes,
+        hasRoboticsPlugin = sceneMeta.hasRobotics,
+        initialFramesVisible = config.roboticsFrames,
+        caps = caps,
+        initialRecording = config.roboticsRecording,
+        store = scopeRef().stateStore,
+      )
+      if (sceneMeta.hasRobotics && roboticsBridge.isReady) {
+        b.frameListeners.add { dt, _ ->
+          if (binding !== b) return@add
+          roboticsBridge.stepFrame(dt)
         }
       }
       // Like web, detections are located again for every loaded scene.
@@ -1315,6 +1379,7 @@ private class ViewRuntime(
     simBridge?.dispose()
     simBridge = null
     sim = null
+    roboticsBridge.dispose()
   }
 
   /** Creates the `xr-live-sim` world when the scene has sim traits and steps it every frame. */
@@ -2224,6 +2289,7 @@ private class ViewRuntime(
         "triCount" to meta.triCount,
         "cameraTarget" to readOrbitTarget(renderer),
         "threeLiveJson" to clip(meta.threeLiveJson),
+        "detectedPluginsJson" to meta.detectedPluginsJson,
       )
   }
 
@@ -2652,6 +2718,14 @@ private class ViewRuntime(
   }
 
   override fun currentGlbBytes(): ByteArray? = editor?.currentGlb ?: lastGlbBytes
+
+  override fun roboticsOp(
+    args: Map<String, Any?>,
+    store: com.google.aetherux.render.StateStore,
+    onDone: (Result<Map<String, Any?>>) -> Unit,
+  ) {
+    roboticsBridge.handleOp(args, store, onDone)
+  }
 
   private fun triggerSceneEdit(rawPayload: String, caps: ThreeLiveCapabilities) {
     editJob?.cancel()
@@ -3409,6 +3483,8 @@ internal data class ThreeLiveSceneMetadata(
   val meshCount: Int = 0,
   val triCount: Int = 0,
   val threeLiveJson: String = "{}",
+  val detectedPluginsJson: String = "[]",
+  val hasRobotics: Boolean = false,
 )
 
 private fun isWalkableExtras(extras: Map<*, *>?): Boolean {
@@ -3576,6 +3652,151 @@ internal fun extractSceneMetadataFromGlb(bytes: ByteArray): ThreeLiveSceneMetada
     }
   }
 
+  fun exactJsonInt(v: Any?): Int? =
+    when (v) {
+      is Int -> v
+      is Long -> if (v in Int.MIN_VALUE..Int.MAX_VALUE) v.toInt() else null
+      is Number -> {
+        val d = v.toDouble()
+        if (d.isFinite() && d == kotlin.math.floor(d) && d >= Int.MIN_VALUE && d <= Int.MAX_VALUE) {
+          d.toInt()
+        } else {
+          null
+        }
+      }
+      else -> null
+    }
+  fun isJsonTruthy(v: Any?): Boolean =
+    when (v) {
+      null -> false
+      is Boolean -> v
+      is Number -> {
+        val d = v.toDouble()
+        d.isFinite() && d != 0.0
+      }
+      is String -> v.isNotEmpty()
+      else -> true
+    }
+
+  val detectedPlugins = ArrayList<Map<String, Any?>>()
+  val pluginSceneIdx = exactJsonInt(gltf["scene"]) ?: 0
+  val pluginActiveScene =
+    if (scenes.isNotEmpty()) scenes.getOrNull(pluginSceneIdx) as? Map<*, *> else null
+  val activeVisited = BooleanArray(nodes.size)
+  val activeStack = ArrayDeque<Int>()
+  if (scenes.isNotEmpty()) {
+    val activeRoots = pluginActiveScene?.get("nodes") as? List<*> ?: emptyList<Any?>()
+    for (rAny in activeRoots) {
+      val r = exactJsonInt(rAny) ?: continue
+      if (r in nodes.indices) activeStack.addLast(r)
+    }
+  } else {
+    for (i in nodes.indices) activeStack.addLast(i)
+  }
+  var hasRobotics = false
+  var jointCount = 0
+  var frameCount = 0
+  val robotIds = ArrayList<String>()
+  val robotIdSet = HashSet<String>()
+  var simBodyCount = 0
+  var simHasObjectives = false
+  while (activeStack.isNotEmpty()) {
+    val ni = activeStack.removeLast()
+    if (activeVisited[ni]) continue
+    activeVisited[ni] = true
+    val nd = nodes[ni] as? Map<*, *> ?: continue
+    val ex = nd["extras"] as? Map<*, *>
+    if (ex != null) {
+      val rob = (ex["threeLive"] as? Map<*, *>)?.get("robotics") as? Map<*, *>
+      if (rob != null && exactJsonInt(rob["version"]) == 1) {
+        hasRobotics = true
+        if (ex["semanticType"] == "robotics.robot") {
+          val rid =
+            (ex["semanticId"] as? String)?.trim()?.ifEmpty { null }
+              ?: (nd["name"] as? String)?.trim()?.ifEmpty { null }
+              ?: "robot_$ni"
+          if (robotIdSet.add(rid) && robotIds.size < 32) robotIds.add(rid)
+        }
+        val j = rob["joint"] as? Map<*, *>
+        if (j != null && j["kind"] != "fixed") jointCount++
+        if (ex["semanticType"] == "robotics.frame" || isJsonTruthy(rob["frame"])) frameCount++
+      }
+      val xr = ex["xr"] as? Map<*, *>
+      if (xr != null) {
+        if (isJsonTruthy(xr["physics"]) || isJsonTruthy(xr["character"]) ||
+          isJsonTruthy(xr["agent"]) || isJsonTruthy(xr["spawner"]) || isJsonTruthy(xr["zone"])
+        ) {
+          simBodyCount++
+        }
+        if (isJsonTruthy(xr["objective"])) simHasObjectives = true
+      }
+    }
+    val ch = nd["children"] as? List<*> ?: continue
+    for (cAny in ch) {
+      val c = exactJsonInt(cAny) ?: continue
+      if (c in nodes.indices && !activeVisited[c]) activeStack.addLast(c)
+    }
+  }
+  if (hasRobotics) {
+    val pluginSceneExtras = pluginActiveScene?.get("extras") as? Map<*, *>
+    val recPtr =
+      ((pluginSceneExtras?.get("threeLive") as? Map<*, *>)?.get("robotics") as? Map<*, *>)
+        ?.get("recording") as? Map<*, *>
+    val bvs = gltf["bufferViews"] as? List<*> ?: emptyList<Any?>()
+    val bvIdx = exactJsonInt(recPtr?.get("bufferView"))
+    val hasEmbedded =
+      recPtr != null &&
+        exactJsonInt(recPtr["version"]) == 1 &&
+        bvIdx != null &&
+        bvIdx in bvs.indices
+    detectedPlugins.add(
+      linkedMapOf(
+        "id" to "robotics",
+        "version" to 1,
+        "jointCount" to jointCount,
+        "frameCount" to frameCount,
+        "hasEmbeddedRecording" to hasEmbedded,
+        "robotIds" to robotIds,
+      )
+    )
+  }
+  if (simBodyCount > 0 || simHasObjectives) {
+    detectedPlugins.add(
+      linkedMapOf(
+        "id" to "simulation",
+        "version" to 1,
+        "bodyCount" to simBodyCount,
+        "hasObjectives" to simHasObjectives,
+      )
+    )
+  }
+  val animations = gltf["animations"] as? List<*> ?: emptyList<Any?>()
+  if (animations.isNotEmpty()) {
+    val names = ArrayList<String>()
+    for (i in animations.indices) {
+      if (names.size >= 32) break
+      val n = ((animations[i] as? Map<*, *>)?.get("name") as? String)?.trim().orEmpty()
+      names.add(n.ifEmpty { "Animation ${i + 1}" })
+    }
+    detectedPlugins.add(
+      linkedMapOf("id" to "animations", "count" to animations.size, "names" to names)
+    )
+  }
+  val variants =
+    ((gltf["extensions"] as? Map<*, *>)?.get("KHR_materials_variants") as? Map<*, *>)
+      ?.get("variants") as? List<*> ?: emptyList<Any?>()
+  if (variants.isNotEmpty()) {
+    val names = ArrayList<String>()
+    for (v in variants) {
+      if (names.size >= 32) break
+      val n = ((v as? Map<*, *>)?.get("name") as? String)?.trim().orEmpty()
+      if (n.isNotEmpty()) names.add(n)
+    }
+    detectedPlugins.add(
+      linkedMapOf("id" to "variants", "count" to variants.size, "names" to names)
+    )
+  }
+
   return ThreeLiveSceneMetadata(
     hasWalkable = hasWalkable,
     hasBookmarks = bookmarkNames.isNotEmpty(),
@@ -3586,6 +3807,9 @@ internal fun extractSceneMetadataFromGlb(bytes: ByteArray): ThreeLiveSceneMetada
     meshCount = meshes.size,
     triCount = triCount,
     threeLiveJson = if (threeLiveOut.isNotEmpty()) MiniJson.stringify(threeLiveOut) else "{}",
+    detectedPluginsJson =
+      if (detectedPlugins.isNotEmpty()) MiniJson.stringify(detectedPlugins) else "[]",
+    hasRobotics = hasRobotics,
   )
 }
 

@@ -112,3 +112,9 @@
     public void setShadow(float, float);
 }
 
+# Preserve optional reflection-resolved `:robotics:android` controller/replay classes
+# loaded by `ThreeLiveRoboticsBridge.kt` when a host app links `com.google.threelive:robotics`.
+-if class com.google.threelive.robotics.ThreeLiveRoboticsController
+-keep class com.google.threelive.robotics.** { *; }
+-dontwarn com.google.threelive.robotics.**
+

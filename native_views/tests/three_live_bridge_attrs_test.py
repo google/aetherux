@@ -479,6 +479,10 @@ class ThreeLiveBridgeTest(unittest.TestCase):
             "screenSpaceContactShadowIntensity",
             "screen-space-contact-shadow-intensity",
         ),
+        ("roboticsUi", "robotics-ui"),
+        ("roboticsReplayUi", "robotics-replay-ui"),
+        ("roboticsFrames", "robotics-frames"),
+        ("roboticsRecording", "robotics-recording"),
     ):
       with self.subTest(prop=prop):
         self.assertTrue(props[prop].get("reactive"), props[prop])
@@ -499,6 +503,7 @@ class ThreeLiveBridgeTest(unittest.TestCase):
             "threeLive.exportModel",
             "threeLive.getBounds",
             "threeLive.readCamera",
+            "threeLive.robotics",
         ],
     )
     for fn_id, spec in host_fns.items():

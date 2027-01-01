@@ -183,6 +183,11 @@ import SwiftUI
     // Photo snapshot capture hook.
     public var photoCaptureOptions: String
     public var photoCaptureRevision: String
+    // Optional articulated robotics plugin hooks.
+    public var roboticsUi: Bool
+    public var roboticsReplayUi: Bool
+    public var roboticsFrames: Bool
+    public var roboticsRecording: String
     public var cutaway: String
     /// The node's CSS `background-color`, which the non-AR viewport clears to; nil for black.
     public var backgroundColor: UIColor?
@@ -329,6 +334,10 @@ import SwiftUI
       editRevision: String = "",
       photoCaptureOptions: String = "",
       photoCaptureRevision: String = "",
+      roboticsUi: Bool = false,
+      roboticsReplayUi: Bool = false,
+      roboticsFrames: Bool = false,
+      roboticsRecording: String = "",
       cutaway: String = "",
       backgroundColor: UIColor? = nil
     ) {
@@ -473,6 +482,10 @@ import SwiftUI
       self.editRevision = editRevision
       self.photoCaptureOptions = photoCaptureOptions
       self.photoCaptureRevision = photoCaptureRevision
+      self.roboticsUi = roboticsUi
+      self.roboticsReplayUi = roboticsReplayUi
+      self.roboticsFrames = roboticsFrames
+      self.roboticsRecording = roboticsRecording
       self.cutaway = cutaway
       self.backgroundColor = backgroundColor
     }
@@ -584,6 +597,8 @@ import SwiftUI
     public var triCount: Int
     public var cameraTarget: String
     public var threeLiveJson: String
+    public var detectedPluginsJson: String
+    public var hasRobotics: Bool
 
     public init(
       hasWalkable: Bool = false,
@@ -595,7 +610,9 @@ import SwiftUI
       meshCount: Int = 0,
       triCount: Int = 0,
       cameraTarget: String = "",
-      threeLiveJson: String = "{}"
+      threeLiveJson: String = "{}",
+      detectedPluginsJson: String = "[]",
+      hasRobotics: Bool = false
     ) {
       self.hasWalkable = hasWalkable
       self.hasBookmarks = hasBookmarks
@@ -607,6 +624,8 @@ import SwiftUI
       self.triCount = triCount
       self.cameraTarget = cameraTarget
       self.threeLiveJson = threeLiveJson
+      self.detectedPluginsJson = detectedPluginsJson
+      self.hasRobotics = hasRobotics
     }
   }
 
@@ -743,6 +762,10 @@ import SwiftUI
     public var peerRtcSignal: (String, String, String, String, String, String, Int) -> Void
     /// `xr-live-sim` events: the Aether trigger (`onHit`, `onScenarioEnd`, ...) and its fields.
     public var simEvent: (String, [(String, InteractionEvent.Value)]) -> Void
+    /// Robotics controller state snapshot updates.
+    public var roboticsState: ([String: Any]) -> Void
+    /// Throttled (~15 Hz) robotics replay playhead and live FK updates.
+    public var roboticsReplayTick: ([String: Any]) -> Void
 
     public init(
       meshClick: @escaping (Int, String, Float, Float, Float, Float, Float, Float) -> Void = {
@@ -782,7 +805,9 @@ import SwiftUI
       peerRtcSignal: @escaping (String, String, String, String, String, String, Int) -> Void = {
         _, _, _, _, _, _, _ in
       },
-      simEvent: @escaping (String, [(String, InteractionEvent.Value)]) -> Void = { _, _ in }
+      simEvent: @escaping (String, [(String, InteractionEvent.Value)]) -> Void = { _, _ in },
+      roboticsState: @escaping ([String: Any]) -> Void = { _ in },
+      roboticsReplayTick: @escaping ([String: Any]) -> Void = { _ in }
     ) {
       self.meshClick = meshClick
       self.sceneLoaded = sceneLoaded
@@ -816,6 +841,8 @@ import SwiftUI
       self.variantApplied = variantApplied
       self.peerRtcSignal = peerRtcSignal
       self.simEvent = simEvent
+      self.roboticsState = roboticsState
+      self.roboticsReplayTick = roboticsReplayTick
     }
   }
 
@@ -1120,6 +1147,7 @@ import SwiftUI
       private var simPlayer: SynthAudio.Player?
       /// Draws instances, the follow camera, and hit-zones visuals for `sim`.
       private var simView: XRSimRealityKitBridge?
+      private var roboticsBridge: ThreeLiveRoboticsBridge?
       var layers: LayersController?
       var walkthrough: WalkthroughController?
       var editor: SceneEditor?
@@ -1150,6 +1178,10 @@ import SwiftUI
       init(events: ThreeLiveEventSink) {
         self.events = events
         super.init()
+        self.roboticsBridge = ThreeLiveRoboticsBridge(
+          onState: { [weak self] payload in self?.events.roboticsState(payload) },
+          onReplayTick: { [weak self] payload in self?.events.roboticsReplayTick(payload) }
+        )
         cameraAnchor.addChild(camera)
         // Frames to Gemini and on-device detection pause while the app is in the background.
         let center = NotificationCenter.default
@@ -1238,6 +1270,7 @@ import SwiftUI
         gemini = nil
         frames = nil
         detachSim()
+        roboticsBridge?.detach()
         for o in lifecycleObservers { NotificationCenter.default.removeObserver(o) }
         lifecycleObservers.removeAll()
       }
@@ -1360,6 +1393,7 @@ import SwiftUI
         }
         features?.step(dt: dt)
         stepSim(dt: dt)
+        roboticsBridge?.stepFrame(dt: dt)
       }
 
       // MARK: xr-live-sim
@@ -1984,6 +2018,7 @@ import SwiftUI
         selectionOutlinedNodes.removeAll()
         appliedSelectionOutlineKey = ""
         detachSim()
+        roboticsBridge?.detach()
         live?.stop()
         live = nil
         #if os(iOS) && canImport(CoreImage)
@@ -2827,8 +2862,8 @@ import SwiftUI
           self.features = features
           attachSim(live: live, glb: glb)
           lastSceneCueNames = extractSceneCueNamesFromGLB(glb)
+          var meta = extractSceneMetadataFromGLB(glb)
           if !preserveEditor {
-            var meta = extractSceneMetadataFromGLB(glb)
             meta.cameraTarget = formatOrbitTarget()
             if !meta.threeLiveJson.isEmpty && meta.threeLiveJson != "{}",
               let data = meta.threeLiveJson.data(using: .utf8),
@@ -2844,6 +2879,14 @@ import SwiftUI
               triggerSceneEdit(rawPayload: config.editPayload, caps: capabilities)
             }
           }
+          roboticsBridge?.attach(
+            live: live,
+            glb: glb,
+            hasRoboticsPlugin: meta.hasRobotics,
+            initialFramesVisible: config.roboticsFrames,
+            capabilities: capabilities,
+            initialRecording: config.roboticsRecording,
+            store: registeredStore)
           // Like web, detections are located again for every loaded scene.
           updateDetections(force: true)
         }
@@ -3037,6 +3080,32 @@ import SwiftUI
 
       func currentGlbData() -> Data? {
         editor?.currentGlb ?? lastGlbData
+      }
+
+      func syncRoboticsConfig(store: StateStore?) {
+        roboticsBridge?.syncConfig(
+          framesVisible: config.roboticsFrames,
+          recording: config.roboticsRecording,
+          capabilities: capabilities,
+          store: store ?? registeredStore)
+      }
+
+      func roboticsOpJSON(
+        rawArgsJson: String, fallbackArgs: [String: String], store: StateStore
+      ) async throws -> String {
+        guard let bridge = roboticsBridge else {
+          return try encodeHostJSON(["ok": false, "supported": false, "ready": false])
+        }
+        let args: [String: Any]
+        if !rawArgsJson.isEmpty,
+          let data = rawArgsJson.data(using: .utf8),
+          let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
+          args = parsed
+        } else {
+          args = fallbackArgs
+        }
+        return try await bridge.handleOp(args: args, store: store)
       }
 
       func triggerPhotoCapture(
@@ -3323,6 +3392,7 @@ import SwiftUI
         if let live = coordinator.live {
           coordinator.applyStudioConfig(live: live, prev: prev, force: false)
         }
+        coordinator.syncRoboticsConfig(store: stateStore)
         if runEdit {
           coordinator.appliedEditRevision = config.editRevision
           coordinator.triggerSceneEdit(rawPayload: config.editPayload, caps: capabilities)
@@ -3516,6 +3586,7 @@ import SwiftUI
               ("triCount", .number(Double(meta.triCount))),
               ("cameraTarget", .string(meta.cameraTarget)),
               ("threeLiveJson", .string(clip(meta.threeLiveJson))),
+              ("detectedPluginsJson", .string(meta.detectedPluginsJson)),
             ])
         },
         sceneError: { message, stage in
@@ -3761,7 +3832,33 @@ import SwiftUI
                   ("sdpMLineIndex", .number(Double(sdpMLineIndex))),
                 ])
             },
-            simEvent: { name, fields in scope.dispatch(name, fields) }
+            simEvent: { name, fields in scope.dispatch(name, fields) },
+            roboticsState: { payload in
+              scope.dispatch(
+                "onRoboticsState",
+                [
+                  ("ready", .bool((payload["ready"] as? Bool) ?? false)),
+                  ("robotIdsJson", .string(payload["robotIdsJson"] as? String ?? "[]")),
+                  ("jointsJson", .string(payload["jointsJson"] as? String ?? "[]")),
+                  ("framesJson", .string(payload["framesJson"] as? String ?? "[]")),
+                  ("selectedLinkJson", .string(payload["selectedLinkJson"] as? String ?? "null")),
+                  ("replayStateJson", .string(payload["replayStateJson"] as? String ?? "null")),
+                ])
+            },
+            roboticsReplayTick: { payload in
+              scope.dispatch(
+                "onRoboticsReplayTick",
+                [
+                  ("currentTimeNs", .number((payload["currentTimeNs"] as? Double) ?? 0)),
+                  ("durationNs", .number((payload["durationNs"] as? Double) ?? 0)),
+                  ("playing", .bool((payload["playing"] as? Bool) ?? false)),
+                  ("speed", .number((payload["speed"] as? Double) ?? 1)),
+                  ("looping", .bool((payload["looping"] as? Bool) ?? false)),
+                  ("overallStatus", .string(clip(payload["overallStatus"] as? String ?? "valid"))),
+                  ("activeGapJson", .string(payload["activeGapJson"] as? String ?? "null")),
+                  ("eePoseJson", .string(payload["eePoseJson"] as? String ?? "null")),
+                ])
+            }
           )
     }
 
@@ -4260,6 +4357,10 @@ import SwiftUI
     config.editRevision = str("editRevision", "edit-revision")
     config.photoCaptureOptions = str("photoCaptureOptions", "photo-capture-options")
     config.photoCaptureRevision = str("photoCaptureRevision", "photo-capture-revision")
+    config.roboticsUi = bool("roboticsUi", "robotics-ui", fallback: false)
+    config.roboticsReplayUi = bool("roboticsReplayUi", "robotics-replay-ui", fallback: false)
+    config.roboticsFrames = bool("roboticsFrames", "robotics-frames", fallback: false)
+    config.roboticsRecording = str("roboticsRecording", "robotics-recording")
     config.measureClearRevision = str("measureClearRevision", "measure-clear-revision")
     config.cutaway = attrs["cutaway"] ?? ""
   }
@@ -4280,10 +4381,19 @@ import SwiftUI
   }
 
   private func jsonInt(_ value: Any?) -> Int? {
-    jsonDouble(value).map { Int($0) }
+    guard let d = jsonDouble(value) else { return nil }
+    return Int(exactly: d)
   }
 
-  private func encodeJSONString(_ obj: Any, fallback: String) -> String {
+  private func isJsonTruthy(_ value: Any?) -> Bool {
+    guard let value = value, !(value is NSNull) else { return false }
+    if let b = jsonBool(value) { return b }
+    if let d = jsonDouble(value) { return d != 0.0 }
+    if let s = value as? String { return !s.isEmpty }
+    return true
+  }
+
+  internal func encodeJSONString(_ obj: Any, fallback: String) -> String {
     guard JSONSerialization.isValidJSONObject(obj),
       let data = try? JSONSerialization.data(withJSONObject: obj, options: []),
       let str = String(data: data, encoding: .utf8)
@@ -4463,6 +4573,125 @@ import SwiftUI
       }
     }
 
+    var detectedPlugins: [[String: Any]] = []
+    let pluginSceneIdx = jsonInt(gltf["scene"]) ?? 0
+    let pluginActiveScene =
+      (!scenes.isEmpty && pluginSceneIdx >= 0 && pluginSceneIdx < scenes.count)
+      ? scenes[pluginSceneIdx] as? [String: Any] : nil
+    var activeVisited = [Bool](repeating: false, count: nodes.count)
+    var activeStack: [Int] = []
+    if !scenes.isEmpty {
+      let activeRoots = pluginActiveScene?["nodes"] as? [Any] ?? []
+      for rAny in activeRoots {
+        if let r = jsonInt(rAny), r >= 0, r < nodes.count { activeStack.append(r) }
+      }
+    } else {
+      for i in 0..<nodes.count { activeStack.append(i) }
+    }
+    var hasRobotics = false
+    var jointCount = 0
+    var frameCount = 0
+    var robotIds: [String] = []
+    var robotIdSet: Set<String> = []
+    var simBodyCount = 0
+    var simHasObjectives = false
+    while let ni = activeStack.popLast() {
+      if activeVisited[ni] { continue }
+      activeVisited[ni] = true
+      guard let nd = nodes[ni] as? [String: Any] else { continue }
+      if let ex = nd["extras"] as? [String: Any] {
+        if let tl = ex["threeLive"] as? [String: Any],
+          let rob = tl["robotics"] as? [String: Any],
+          jsonInt(rob["version"]) == 1
+        {
+          hasRobotics = true
+          if (ex["semanticType"] as? String) == "robotics.robot" {
+            let sid = (ex["semanticId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let nm = (nd["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rid =
+              (sid != nil && !sid!.isEmpty)
+              ? sid! : ((nm != nil && !nm!.isEmpty) ? nm! : "robot_\(ni)")
+            if robotIdSet.insert(rid).inserted && robotIds.count < 32 { robotIds.append(rid) }
+          }
+          if let j = rob["joint"] as? [String: Any], (j["kind"] as? String) != "fixed" {
+            jointCount += 1
+          }
+          if (ex["semanticType"] as? String) == "robotics.frame" || isJsonTruthy(rob["frame"]) {
+            frameCount += 1
+          }
+        }
+        if let xr = ex["xr"] as? [String: Any] {
+          if isJsonTruthy(xr["physics"]) || isJsonTruthy(xr["character"])
+            || isJsonTruthy(xr["agent"]) || isJsonTruthy(xr["spawner"])
+            || isJsonTruthy(xr["zone"])
+          {
+            simBodyCount += 1
+          }
+          if isJsonTruthy(xr["objective"]) { simHasObjectives = true }
+        }
+      }
+      if let ch = nd["children"] as? [Any] {
+        for cAny in ch {
+          if let c = jsonInt(cAny), c >= 0, c < nodes.count, !activeVisited[c] {
+            activeStack.append(c)
+          }
+        }
+      }
+    }
+    if hasRobotics {
+      let pluginSceneExtras = pluginActiveScene?["extras"] as? [String: Any]
+      let recPtr =
+        ((pluginSceneExtras?["threeLive"] as? [String: Any])?["robotics"] as? [String: Any])?[
+          "recording"
+        ] as? [String: Any]
+      let bvs = gltf["bufferViews"] as? [Any] ?? []
+      let bvIdx = jsonInt(recPtr?["bufferView"])
+      let hasEmbedded =
+        recPtr != nil && jsonInt(recPtr?["version"]) == 1 && bvIdx != nil
+        && bvIdx! >= 0 && bvIdx! < bvs.count
+      detectedPlugins.append([
+        "id": "robotics",
+        "version": 1,
+        "jointCount": jointCount,
+        "frameCount": frameCount,
+        "hasEmbeddedRecording": hasEmbedded,
+        "robotIds": robotIds,
+      ])
+    }
+    if simBodyCount > 0 || simHasObjectives {
+      detectedPlugins.append([
+        "id": "simulation",
+        "version": 1,
+        "bodyCount": simBodyCount,
+        "hasObjectives": simHasObjectives,
+      ])
+    }
+    let animations = gltf["animations"] as? [Any] ?? []
+    if !animations.isEmpty {
+      var names: [String] = []
+      for (i, a) in animations.enumerated() {
+        if names.count >= 32 { break }
+        let raw = ((a as? [String: Any])?["name"] as? String)?
+          .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        names.append(raw.isEmpty ? "Animation \(i + 1)" : raw)
+      }
+      detectedPlugins.append(["id": "animations", "count": animations.count, "names": names])
+    }
+    let variants =
+      ((gltf["extensions"] as? [String: Any])?["KHR_materials_variants"] as? [String: Any])?[
+        "variants"
+      ] as? [Any] ?? []
+    if !variants.isEmpty {
+      var names: [String] = []
+      for v in variants {
+        if names.count >= 32 { break }
+        let raw = ((v as? [String: Any])?["name"] as? String)?
+          .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !raw.isEmpty { names.append(raw) }
+      }
+      detectedPlugins.append(["id": "variants", "count": variants.count, "names": names])
+    }
+
     return ThreeLiveSceneMetadata(
       hasWalkable: hasWalkable,
       hasBookmarks: !bookmarkNames.isEmpty,
@@ -4472,7 +4701,10 @@ import SwiftUI
       layerNamesJson: encodeJSONString(layerNames, fallback: "[]"),
       meshCount: meshes.count,
       triCount: triCount,
-      threeLiveJson: threeLiveOut.isEmpty ? "{}" : encodeJSONString(threeLiveOut, fallback: "{}"))
+      threeLiveJson: threeLiveOut.isEmpty ? "{}" : encodeJSONString(threeLiveOut, fallback: "{}"),
+      detectedPluginsJson: detectedPlugins.isEmpty
+        ? "[]" : encodeJSONString(detectedPlugins, fallback: "[]"),
+      hasRobotics: hasRobotics)
   }
 #else
   public func registerThreeLive() {

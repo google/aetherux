@@ -260,6 +260,9 @@ private func registerAsyncDefault(_ id: String, _ handler: @escaping AsyncHostFu
     func capturePhotoJSON(optionsJson: String, store: StateStore) async throws -> String
     func activateARJSON() throws -> String
     func currentGlbData() -> Data?
+    func roboticsOpJSON(
+      rawArgsJson: String, fallbackArgs: [String: String], store: StateStore
+    ) async throws -> String
   }
 
   private final class WeakThreeLiveHandle {
@@ -478,6 +481,19 @@ public func registerThreeLiveHostFunctions() {
       ]
       if !blob.name.isEmpty { dict["name"] = blob.name }
       return HostFunctionReply(resultJson: try encodeHostJSON(dict))
+    }
+
+    registerAsyncDefault("threeLive.robotics") { call in
+      let viewId = try optionalStringArg(call, key: "viewId", fnName: "robotics")
+      guard let store = call.stateStore else {
+        throw ThreeLiveHostError.message("threeLive.robotics: no active StateStore for host call")
+      }
+      let handle = try ThreeLiveViewRegistry.shared.resolve(for: store, viewId: viewId)
+      let rawArgsJson = call.rawArgsJson
+      let fallbackArgs = call.args
+      let json = try await handle.roboticsOpJSON(
+        rawArgsJson: rawArgsJson, fallbackArgs: fallbackArgs, store: store)
+      return HostFunctionReply(resultJson: json)
     }
   #endif
 

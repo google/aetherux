@@ -60,6 +60,9 @@ THREE_LIVE_WEB = THREE_LIVE_ROOT + "/three-live:compile_three_live_full_min"
 
 # Opt-in runtime, XR, spatial, simulation, and editing plugin bundles loaded on
 # demand next to `three-live-full.js` (v2.0 folded `xr-live` into these plugins).
+# Note: `three-live-full-webgpu.min.js` and `three-live-robotics.min.js` are
+# declared in `aether_native_view.json` (`web.vendor`) for local `three-live/dist`
+# staging and will be added here once `THREE_LIVE_NPM` bumps past 2.3.0.
 THREE_LIVE_WEB_PLUGINS = {
     "three-live-ai.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_ai_min",
     "three-live-edits.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_edits_min",

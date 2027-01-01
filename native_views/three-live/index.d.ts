@@ -319,6 +319,14 @@ export interface ThreeLiveProps {
   photoCaptureOptions?: string;
   /** Change this value to capture a clean HUD-free viewport photo snapshot. */
   photoCaptureRevision?: number | string;
+  /** Show the built-in floating joint slider overlay on web when a robotics GLB loads. */
+  roboticsUi?: boolean | string;
+  /** Show the built-in floating replay scrubber bar on web when a robotics recording loads. */
+  roboticsReplayUi?: boolean | string;
+  /** Display 3D RGB coordinate-frame triads on robotics links and frames. */
+  roboticsFrames?: boolean | string;
+  /** Optional `.tlrec` recording URL or `blobId` to bind onto a loaded robotics model. */
+  roboticsRecording?: string;
   /** Fired once a scene loads with flat metadata summaries for progressive-disclosure controls. */
   onSceneLoaded?: (event: {
     hasWalkable: boolean;
@@ -331,6 +339,7 @@ export interface ThreeLiveProps {
     triCount: number;
     cameraTarget?: string;
     threeLiveJson?: string;
+    detectedPluginsJson?: string;
   }) => void;
   /** Fired when script compilation or scene loading fails (`stage` is `"script"` or `"load"`). */
   onError?: (event: {message: string; stage: string}) => void;
@@ -519,6 +528,26 @@ export interface ThreeLiveProps {
     finalScore: number;
     elapsedSec: number;
   }) => void;
+  /** Fired when robotics metadata/joints/frames/recording state changes on a robotics GLB. */
+  onRoboticsState?: (event: {
+    ready: boolean;
+    robotIdsJson: string;
+    jointsJson: string;
+    framesJson: string;
+    selectedLinkJson: string;
+    replayStateJson: string;
+  }) => void;
+  /** Throttled (~15 Hz) replay playhead, gap status, and live end-effector FK updates. */
+  onRoboticsReplayTick?: (event: {
+    currentTimeNs: number;
+    durationNs: number;
+    playing: boolean;
+    speed: number;
+    looping: boolean;
+    overallStatus: string;
+    activeGapJson: string;
+    eePoseJson: string;
+  }) => void;
   width?: string | number;
   height?: string | number;
   style?: React.CSSProperties;
@@ -599,6 +628,48 @@ export interface ThreeLiveHostFunctions {
     returns: {
       code: string;
       byteLength: number;
+    };
+  };
+  'threeLive.robotics': {
+    params: {
+      viewId?: string;
+      op:
+        | 'getState'
+        | 'setJoint'
+        | 'setJoints'
+        | 'resetPose'
+        | 'setFramesVisible'
+        | 'selectLinkForNode'
+        | 'loadRecording'
+        | 'unloadRecording'
+        | 'play'
+        | 'pause'
+        | 'seek'
+        | 'setSpeed'
+        | 'setLoop';
+      id?: string;
+      value?: number;
+      values?: Record<string, number>;
+      visible?: boolean;
+      nodeIndex?: number;
+      url?: string;
+      blobId?: string;
+      timeNs?: number;
+      speed?: number;
+      loop?: boolean;
+    };
+    returns: {
+      ok: boolean;
+      supported: boolean;
+      ready?: boolean;
+      robotIds?: string[];
+      joints?: unknown[];
+      frames?: unknown[];
+      framesVisible?: boolean;
+      selectedLink?: Record<string, unknown> | null;
+      eePose?: Record<string, unknown> | null;
+      replayState?: Record<string, unknown> | null;
+      error?: string;
     };
   };
 }

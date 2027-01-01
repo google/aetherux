@@ -83,7 +83,11 @@ public struct ThreeLive: View {
     shadowSoftness: String = "",
     screenSpaceContactShadows: String = "",
     screenSpaceContactShadowDistance: String = "",
-    screenSpaceContactShadowIntensity: String = ""
+    screenSpaceContactShadowIntensity: String = "",
+    roboticsUi: String = "",
+    roboticsReplayUi: String = "",
+    roboticsFrames: String = "",
+    roboticsRecording: String = ""
   ) {}
 
   public var body: some View { Color.clear }

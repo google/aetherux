@@ -161,10 +161,14 @@
     "editPayload": {"type": "string", "reactive": true, "doc": "JSON scene edit command ({op: \"replace\"|\"append\"|\"remove\"|\"accept\"|\"reject\"|\"undo\"|\"compact\", target, targets, parent, glbBase64, glbUrl, code, replacementTarget, copyMaterialFrom, preserveTransform, preserveTargetName, transform, autoAccept})."},
     "editRevision": {"type": "number", "reactive": true, "doc": "Change this value to execute editPayload against the loaded scene without full reload."},
     "photoCaptureOptions": {"type": "string", "reactive": true, "doc": "Optional JSON photo capture options ({scale, maxDimension, mimeType}) applied when photoCaptureRevision changes."},
-    "photoCaptureRevision": {"type": "number", "reactive": true, "doc": "Change this value to capture a clean HUD-free viewport photo snapshot and emit onPhotoCaptured."}
+    "photoCaptureRevision": {"type": "number", "reactive": true, "doc": "Change this value to capture a clean HUD-free viewport photo snapshot and emit onPhotoCaptured."},
+    "roboticsUi": {"type": "boolean", "default": false, "reactive": true, "doc": "Show the built-in floating joint slider overlay on web when a robotics GLB loads."},
+    "roboticsReplayUi": {"type": "boolean", "default": false, "reactive": true, "doc": "Show the built-in floating replay scrubber bar on web when a robotics recording loads."},
+    "roboticsFrames": {"type": "boolean", "default": false, "reactive": true, "doc": "Display 3D RGB coordinate-frame triads on robotics links and frames."},
+    "roboticsRecording": {"type": "string", "reactive": true, "doc": "Optional .tlrec recording URL or blobId to bind onto a loaded robotics model."}
   },
   "events": {
-    "onSceneLoaded": {"hasWalkable": "boolean", "hasBookmarks": "boolean", "bookmarkNamesJson": "string", "hasSolar": "boolean", "solarMetaJson": "string", "layerNamesJson": "string", "meshCount": "integer", "triCount": "integer", "cameraTarget": "string", "threeLiveJson": "string"},
+    "onSceneLoaded": {"hasWalkable": "boolean", "hasBookmarks": "boolean", "bookmarkNamesJson": "string", "hasSolar": "boolean", "solarMetaJson": "string", "layerNamesJson": "string", "meshCount": "integer", "triCount": "integer", "cameraTarget": "string", "threeLiveJson": "string", "detectedPluginsJson": "string"},
     "onError": {"message": "string", "stage": "string"},
     "onMeshClick": {"mesh": "string", "nodeIndex": "integer", "hitX": "number", "hitY": "number", "hitZ": "number", "hitNX": "number", "hitNY": "number", "hitNZ": "number"},
     "onNavigationChange": {"mode": "string", "flying": "boolean"},
@@ -205,7 +209,9 @@
     "onSpawn": {"spawner": "string", "instance": "string", "index": "integer"},
     "onObjective": {"node": "string", "tag": "string", "type": "string", "amount": "number", "totalScore": "number", "remainingRequired": "integer", "outOfOrder": "boolean"},
     "onScoreChange": {"score": "number", "delta": "number", "attemptsLeft": "integer", "timeRemaining": "number"},
-    "onScenarioEnd": {"outcome": "string", "finalScore": "number", "elapsedSec": "number"}
+    "onScenarioEnd": {"outcome": "string", "finalScore": "number", "elapsedSec": "number"},
+    "onRoboticsState": {"ready": "boolean", "robotIdsJson": "string", "jointsJson": "string", "framesJson": "string", "selectedLinkJson": "string", "replayStateJson": "string"},
+    "onRoboticsReplayTick": {"currentTimeNs": "number", "durationNs": "number", "playing": "boolean", "speed": "number", "looping": "boolean", "overallStatus": "string", "activeGapJson": "string", "eePoseJson": "string"}
   },
   "host_functions": {
     "threeLive.readCamera": {
@@ -344,6 +350,34 @@
         },
         "required": ["code", "byteLength"]
       }
+    },
+    "threeLive.robotics": {
+      "description": "Controls articulated robotics posing, coordinate-frame triads, link FK inspection, and deterministic .tlrec recording playback on a mounted <ThreeLive> view.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {
+        "viewId": {"type": "string", "description": "Optional <ThreeLive id>; omit when exactly one instance is mounted in the current store."},
+        "op": {"type": "enum", "values": ["getState", "setJoint", "setJoints", "resetPose", "setFramesVisible", "selectLinkForNode", "loadRecording", "unloadRecording", "play", "pause", "seek", "setSpeed", "setLoop"], "required": true},
+        "id": {"type": "string"},
+        "value": {"type": "number"},
+        "values": {"type": "object"},
+        "visible": {"type": "boolean"},
+        "nodeIndex": {"type": "integer"},
+        "url": {"type": "string"},
+        "blobId": {"type": "string"},
+        "timeNs": {"type": "number"},
+        "speed": {"type": "number"},
+        "loop": {"type": "boolean"}
+      },
+      "returns": {
+        "type": "object",
+        "properties": {
+          "ok": "boolean",
+          "supported": "boolean",
+          "ready": "boolean"
+        },
+        "required": ["ok", "supported"]
+      }
     }
   },
   "dialects": {
@@ -444,6 +478,7 @@
       "three-live-meshopt.min.js": ["node_modules/three-live/dist/three-live-meshopt.min.js"],
       "three-live-mirrors.min.js": ["node_modules/three-live/dist/three-live-mirrors.min.js"],
       "three-live-procedural.min.js": ["node_modules/three-live/dist/three-live-procedural.min.js"],
+      "three-live-robotics.min.js": ["node_modules/three-live/dist/three-live-robotics.min.js"],
       "three-live-sim.min.js": ["node_modules/three-live/dist/three-live-sim.min.js"],
       "three-live-spatial.min.js": ["node_modules/three-live/dist/three-live-spatial.min.js"],
       "three-live-splat-webgpu.min.js": ["node_modules/three-live/dist/three-live-splat-webgpu.min.js"],

@@ -89,6 +89,9 @@ const OFF_VALUES = {
   'ambient-occlusion': 'off',
   'ambient-occlusion-quality': 'auto',
   'procedural-textures': 'embed',
+  'robotics-ui': 'false',
+  'robotics-replay-ui': 'false',
+  'robotics-frames': 'false',
 };
 const OPTIONAL_ATTRS = [
   'src',
@@ -211,6 +214,10 @@ const OPTIONAL_ATTRS = [
   'data-edit-revision',
   'data-photo-capture-options',
   'data-photo-capture-revision',
+  'robotics-ui',
+  'robotics-replay-ui',
+  'robotics-frames',
+  'robotics-recording',
 ];
 const XR_ENGINE_ATTRS = [
   'xr-mode',
@@ -332,6 +339,15 @@ const PLUGIN_SPECS = [
     file: 'three-live-meshopt.min.js',
     globalName: 'ThreeLiveMeshopt',
     attrs: new Set(['src', 'scene-src']),
+  },
+  {
+    id: 'robotics',
+    file: 'three-live-robotics.min.js',
+    globalName: 'ThreeLiveRobotics',
+    // Loaded strictly on demand (when a robotics GLB is detected, a recording
+    // is explicitly provided, or `threeLive.robotics` is called) so binding
+    // `roboticsFrames`/`roboticsRecording` in Studio costs 0 B on normal scenes.
+    attrs: new Set(),
   },
 ];
 // Reactive prop updates arrive as lowercased attribute names (SSR §6).
@@ -476,6 +492,10 @@ const REACTIVE_ATTRS = {
   editrevision: 'data-edit-revision',
   photocaptureoptions: 'data-photo-capture-options',
   photocapturerevision: 'data-photo-capture-revision',
+  roboticsui: 'robotics-ui',
+  roboticsreplayui: 'robotics-replay-ui',
+  roboticsframes: 'robotics-frames',
+  roboticsrecording: 'robotics-recording',
 };
 const BOOL_SET = new Set(BOOL_ATTRS);
 const MAX_FIELD_CHARS = 4096;
@@ -577,6 +597,14 @@ function attrTriggersPlugin(attr, value) {
   if (attr === 'hidden-layers' || attr === 'solo-layer') {
     return String(value || '').trim().length > 0;
   }
+  if (attr === 'robotics-ui' || attr === 'robotics-replay-ui' ||
+      attr === 'robotics-frames') {
+    const v = String(value == null ? '' : value).trim().toLowerCase();
+    return v !== '' && v !== 'false' && v !== '0' && v !== 'off';
+  }
+  if (attr === 'robotics-recording') {
+    return String(value || '').trim().length > 0;
+  }
   return value !== 'none';
 }
 
@@ -597,9 +625,38 @@ function clip(v) {
   return String(v ?? '').slice(0, MAX_FIELD_CHARS);
 }
 
+const MAX_STRUCT_JSON_CHARS = 196608;
+
 function safeJson(v, fallback) {
   try {
     return clip(JSON.stringify(v));
+  } catch (_) {
+    return fallback;
+  }
+}
+
+/**
+ * Serializes structured JSON payloads without ever slicing mid-JSON. If an
+ * array exceeds `maxChars` (well below AetherUX's 256 KiB wire cap), it
+ * structurally shrinks item count so emitted JSON is always valid.
+ */
+function safeStructJson(v, fallback, maxChars) {
+  const limit = maxChars || MAX_STRUCT_JSON_CHARS;
+  try {
+    const s = JSON.stringify(v);
+    if (s === undefined) return fallback;
+    if (s.length <= limit) return s;
+    if (Array.isArray(v)) {
+      let lo = 0;
+      let hi = v.length;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (JSON.stringify(v.slice(0, mid)).length <= limit) lo = mid;
+        else hi = mid - 1;
+      }
+      return JSON.stringify(v.slice(0, lo));
+    }
+    return fallback;
   } catch (_) {
     return fallback;
   }
@@ -654,6 +711,144 @@ function isWalkableHint(extras) {
   return check(extras) || check(extras.xr);
 }
 
+/**
+ * Detects optional domain plugins active in the loaded glTF scene (exact parity
+ * with Android `extractSceneMetadataFromGlb` and iOS `extractSceneMetadataFromGLB`).
+ */
+function detectScenePlugins(gltf) {
+  const plugins = [];
+  if (!gltf || typeof gltf !== 'object') return plugins;
+  const nodes = Array.isArray(gltf.nodes) ? gltf.nodes : [];
+  const scenes = Array.isArray(gltf.scenes) ? gltf.scenes : [];
+  const hasScenes = scenes.length > 0;
+  const sceneIdx = Number.isInteger(gltf.scene) ? gltf.scene : 0;
+  const activeScene = hasScenes ? (scenes[sceneIdx] || null) : null;
+
+  // Traverse only nodes reachable from the active scene (matching robotics-fk.ts).
+  const visited = new Uint8Array(nodes.length);
+  const stack = [];
+  if (hasScenes) {
+    if (activeScene && Array.isArray(activeScene.nodes)) {
+      for (const r of activeScene.nodes) {
+        if (Number.isInteger(r) && r >= 0 && r < nodes.length) stack.push(r);
+      }
+    }
+  } else {
+    for (let i = 0; i < nodes.length; i++) stack.push(i);
+  }
+
+  let hasRobotics = false;
+  let jointCount = 0;
+  let frameCount = 0;
+  const robotIdSet = new Set();
+  const robotIds = [];
+  let simBodyCount = 0;
+  let simHasObjectives = false;
+
+  while (stack.length > 0) {
+    const ni = stack.pop();
+    if (visited[ni]) continue;
+    visited[ni] = 1;
+    const nd = nodes[ni];
+    if (!nd || typeof nd !== 'object') continue;
+    const ex = nd.extras;
+    if (ex && typeof ex === 'object') {
+      const rob = ex.threeLive && typeof ex.threeLive === 'object' ?
+          ex.threeLive.robotics :
+          null;
+      if (rob && typeof rob === 'object' && rob.version === 1) {
+        hasRobotics = true;
+        if (ex.semanticType === 'robotics.robot') {
+          const rid = (typeof ex.semanticId === 'string' && ex.semanticId.trim()) ||
+              (typeof nd.name === 'string' && nd.name.trim()) ||
+              ('robot_' + ni);
+          if (!robotIdSet.has(rid)) {
+            robotIdSet.add(rid);
+            if (robotIds.length < 32) robotIds.push(rid);
+          }
+        }
+        if (rob.joint && typeof rob.joint === 'object' && rob.joint.kind !== 'fixed') {
+          jointCount++;
+        }
+        if (ex.semanticType === 'robotics.frame' || rob.frame) {
+          frameCount++;
+        }
+      }
+      const xr = ex.xr && typeof ex.xr === 'object' ? ex.xr : null;
+      if (xr) {
+        if (xr.physics || xr.character || xr.agent || xr.spawner || xr.zone) {
+          simBodyCount++;
+        }
+        if (xr.objective) simHasObjectives = true;
+      }
+    }
+    if (Array.isArray(nd.children)) {
+      for (const c of nd.children) {
+        if (Number.isInteger(c) && c >= 0 && c < nodes.length && !visited[c]) {
+          stack.push(c);
+        }
+      }
+    }
+  }
+
+  if (hasRobotics) {
+    const recPtr = activeScene && activeScene.extras &&
+        activeScene.extras.threeLive && activeScene.extras.threeLive.robotics &&
+        activeScene.extras.threeLive.robotics.recording;
+    const bvs = Array.isArray(gltf.bufferViews) ? gltf.bufferViews : [];
+    const hasEmbeddedRecording = Boolean(
+        recPtr && typeof recPtr === 'object' && recPtr.version === 1 &&
+        Number.isInteger(recPtr.bufferView) && recPtr.bufferView >= 0 &&
+        recPtr.bufferView < bvs.length);
+    plugins.push({
+      id: 'robotics',
+      version: 1,
+      jointCount,
+      frameCount,
+      hasEmbeddedRecording,
+      robotIds,
+    });
+  }
+
+  if (simBodyCount > 0 || simHasObjectives) {
+    plugins.push({
+      id: 'simulation',
+      version: 1,
+      bodyCount: simBodyCount,
+      hasObjectives: simHasObjectives,
+    });
+  }
+
+  const animations = Array.isArray(gltf.animations) ? gltf.animations : [];
+  if (animations.length > 0) {
+    const names = [];
+    for (let i = 0; i < animations.length && names.length < 32; i++) {
+      const n = animations[i] && typeof animations[i].name === 'string' ?
+          animations[i].name.trim() :
+          '';
+      names.push(n || ('Animation ' + (i + 1)));
+    }
+    plugins.push({id: 'animations', count: animations.length, names});
+  }
+
+  const variants = gltf.extensions && gltf.extensions.KHR_materials_variants &&
+      Array.isArray(gltf.extensions.KHR_materials_variants.variants) ?
+      gltf.extensions.KHR_materials_variants.variants :
+      [];
+  if (variants.length > 0) {
+    const names = [];
+    for (let i = 0; i < variants.length && names.length < 32; i++) {
+      const n = variants[i] && typeof variants[i].name === 'string' ?
+          variants[i].name.trim() :
+          '';
+      if (n) names.push(n);
+    }
+    plugins.push({id: 'variants', count: variants.length, names});
+  }
+
+  return plugins;
+}
+
 /** Extracts flat Studio metadata matching native Android/iOS scene-load output. */
 function extractSceneMetadata(gltf) {
   const empty = {
@@ -666,6 +861,7 @@ function extractSceneMetadata(gltf) {
     meshCount: 0,
     triCount: 0,
     threeLiveJson: '{}',
+    detectedPluginsJson: '[]',
   };
   if (!gltf || typeof gltf !== 'object') return empty;
   const scenes = Array.isArray(gltf.scenes) ? gltf.scenes : [];
@@ -792,6 +988,7 @@ function extractSceneMetadata(gltf) {
     }
   }
 
+  const detectedPlugins = detectScenePlugins(gltf);
   return {
     hasWalkable,
     hasBookmarks: bookmarkNames.length > 0,
@@ -804,6 +1001,9 @@ function extractSceneMetadata(gltf) {
     threeLiveJson: Object.keys(threeLiveOut).length > 0 ?
         safeJson(threeLiveOut, '{}') :
         '{}',
+    detectedPluginsJson: detectedPlugins.length > 0 ?
+        safeStructJson(detectedPlugins, '[]') :
+        '[]',
   };
 }
 
@@ -862,6 +1062,25 @@ function wireEvents(node) {
       sceneThreeLiveByNode.delete(node);
     }
     dispatch(node, 'scene-loaded', meta);
+    if (meta.detectedPluginsJson && meta.detectedPluginsJson.includes('"id":"robotics"')) {
+      const loadToken = {};
+      roboticsLoadTokenByNode.set(node, loadToken);
+      roboticsEmittedTokenByNode.delete(node);
+      ensureRoboticsReady(node).then(() => {
+        if (roboticsLoadTokenByNode.get(node) !== loadToken) return;
+        if (roboticsEmittedTokenByNode.get(node) !== loadToken) {
+          emitRoboticsState(node, null);
+        }
+        if (typeof node.getRobotReplayState === 'function' &&
+            node.getRobotReplayState()) {
+          emitRoboticsReplayTick(node, true);
+        }
+      }).catch(() => {});
+    } else if (roboticsWiredNodes.has(node)) {
+      roboticsLoadTokenByNode.delete(node);
+      roboticsEmittedTokenByNode.delete(node);
+      emitRoboticsState(node, null);
+    }
     const pendingBm = (node.getAttribute('data-bookmark-name') || '').trim();
     if (pendingBm) jumpToBookmark(node, pendingBm);
     hiddenMeshesByNode.delete(node);
@@ -1345,8 +1564,31 @@ function forwardReactiveProps(node) {
       }
       return;
     }
+    if (target === 'robotics-recording') {
+      const blobId = extractBlobIdRef(next);
+      if (blobId) {
+        if (node.hasAttribute(target)) node.removeAttribute(target);
+        ensureRoboticsReady(node).then(() =>
+          loadRecordingFromBlobOrUrl(node, blobId, '')
+        ).then(() => {
+          emitRoboticsReplayTick(node, true);
+          emitRoboticsState(node, undefined);
+        }).catch(() => {});
+        return;
+      }
+      if (node.getAttribute(target) !== next) node.setAttribute(target, next);
+      if (attrTriggersPlugin(target, next)) {
+        ensureRoboticsReady(node).catch(() => {});
+      }
+      return;
+    }
     if (node.getAttribute(target) !== next) node.setAttribute(target, next);
-    if (attrTriggersPlugin(target, next)) {
+    if (target === 'robotics-ui' || target === 'robotics-replay-ui' ||
+        target === 'robotics-frames') {
+      if (attrTriggersPlugin(target, next)) {
+        ensureRoboticsReady(node).catch(() => {});
+      }
+    } else if (attrTriggersPlugin(target, next)) {
       ensurePluginsForAttr(node, target);
     }
   };
@@ -1581,6 +1823,244 @@ function loadPluginSpec(spec) {
 function loadPluginById(id) {
   const spec = PLUGIN_SPECS.find((s) => s.id === id);
   return spec ? loadPluginSpec(spec) : Promise.resolve(null);
+}
+
+const roboticsWiredNodes = new WeakSet();
+const roboticsSelectedLinkByNode = new WeakMap();
+const roboticsLastTickMsByNode = new WeakMap();
+const roboticsLastTickKeyByNode = new WeakMap();
+const roboticsLoadTokenByNode = new WeakMap();
+const roboticsEmittedTokenByNode = new WeakMap();
+const ROBOTICS_TICK_THROTTLE_MS = 66;
+const MAX_ROBOTICS_RECORDING_BYTES = 64 * 1024 * 1024;
+const BLOB_ID_PATTERN = /^blob_[0-9a-zA-Z_-]+$/;
+
+function extractBlobIdRef(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('aether-blob://')) {
+    const rest = s.slice('aether-blob://'.length).split(/[/?#]/)[0];
+    return BLOB_ID_PATTERN.test(rest) ? rest : '';
+  }
+  return BLOB_ID_PATTERN.test(s) ? s : '';
+}
+
+async function loadRecordingFromBlobOrUrl(node, blobId, url) {
+  if (typeof node.loadRobotRecording !== 'function') {
+    throw new Error('loadRobotRecording unavailable');
+  }
+  const bid = extractBlobIdRef(blobId) || String(blobId || '').trim();
+  if (bid) {
+    const blobsApi = typeof window !== 'undefined' && window.Aether &&
+        window.Aether.blobs;
+    if (!blobsApi || typeof blobsApi.read !== 'function') {
+      throw new Error('Aether.blobs.read unavailable');
+    }
+    const blob = await blobsApi.read(bid);
+    if (!blob || typeof blob.arrayBuffer !== 'function') {
+      throw new Error('Unknown or expired recording blobId');
+    }
+    if (typeof blob.size === 'number' && blob.size > MAX_ROBOTICS_RECORDING_BYTES) {
+      throw new Error('Recording exceeds 64 MiB limit');
+    }
+    const ab = await blob.arrayBuffer();
+    if (ab.byteLength > MAX_ROBOTICS_RECORDING_BYTES) {
+      throw new Error('Recording exceeds 64 MiB limit');
+    }
+    await node.loadRobotRecording(new Uint8Array(ab));
+    return;
+  }
+  const trimmedUrl = String(url || '').trim();
+  if (!trimmedUrl) {
+    throw new TypeError('threeLive.robotics loadRecording requires url or blobId');
+  }
+  await node.loadRobotRecording(trimmedUrl);
+}
+
+function readPrimaryEePose(node) {
+  if (typeof node.getRobotFrames !== 'function' ||
+      typeof node.getRobotFramePose !== 'function') {
+    return null;
+  }
+  const frames = node.getRobotFrames() || [];
+  if (!frames.length) return null;
+  const preferred =
+      frames.find((f) => f && /gripper|tool|ee|tcp|tip|end_effector/i.test(String(f.id || ''))) ||
+      frames[frames.length - 1];
+  if (!preferred || !preferred.id) return null;
+  const pose = node.getRobotFramePose(preferred.id);
+  if (!pose) return null;
+  return {
+    frameId: preferred.id,
+    robotId: preferred.robotId || '',
+    robotSpace: pose.robotSpace || null,
+    worldSpace: pose.worldSpace || null,
+  };
+}
+
+function readRoboticsSnapshot(node) {
+  const ctrl = node && node.roboticsController;
+  const ready = Boolean(ctrl && typeof node.getRobotJoints === 'function' &&
+      (node.getRobotJoints().length > 0 ||
+       (typeof node.getRobotFrames === 'function' && node.getRobotFrames().length > 0)));
+  if (!ready) {
+    return {
+      ok: true,
+      supported: true,
+      ready: false,
+      robotIds: [],
+      joints: [],
+      frames: [],
+      framesVisible: false,
+      selectedLink: null,
+      eePose: null,
+      replayState: null,
+    };
+  }
+  const joints = node.getRobotJoints();
+  const frames = typeof node.getRobotFrames === 'function' ? node.getRobotFrames() : [];
+  const ridSet = new Set();
+  const robotIds = [];
+  for (const j of joints) {
+    if (j && j.robotId && !ridSet.has(j.robotId)) {
+      ridSet.add(j.robotId);
+      robotIds.push(j.robotId);
+    }
+  }
+  for (const f of frames) {
+    if (f && f.robotId && !ridSet.has(f.robotId)) {
+      ridSet.add(f.robotId);
+      robotIds.push(f.robotId);
+    }
+  }
+  const rawReplay = typeof node.getRobotReplayState === 'function' ?
+      node.getRobotReplayState() :
+      null;
+  const replayState = rawReplay ? {
+    playing: Boolean(rawReplay.playing),
+    currentTimeNs: Number(rawReplay.currentTimeNs || 0),
+    durationNs: Number(rawReplay.durationNs || 0),
+    speed: Number(rawReplay.speed || 1),
+    looping: Boolean(rawReplay.looping),
+    overallStatus: String(rawReplay.overallStatus || 'valid'),
+    activeGap: rawReplay.activeGap || null,
+    metadata: rawReplay.metadata ? {
+      sourceFormat: rawReplay.metadata.sourceFormat || '',
+      taskInstruction: (rawReplay.metadata.metadata && rawReplay.metadata.metadata.taskInstruction) || '',
+      timelineGaps: Array.isArray(rawReplay.metadata.timelineGaps) ?
+          rawReplay.metadata.timelineGaps.slice(0, 256) :
+          [],
+    } : null,
+  } : null;
+  const framesAttr = node.getAttribute('robotics-frames');
+  const framesNorm = String(framesAttr == null ? '' : framesAttr).trim().toLowerCase();
+  const framesVisible = framesAttr !== null &&
+      framesNorm !== 'false' && framesNorm !== '0' && framesNorm !== 'off';
+  return {
+    ok: true,
+    supported: true,
+    ready: true,
+    robotIds,
+    joints,
+    frames,
+    framesVisible,
+    selectedLink: roboticsSelectedLinkByNode.get(node) || null,
+    eePose: readPrimaryEePose(node),
+    replayState,
+  };
+}
+
+function emitRoboticsState(node, selectedLinkOverride) {
+  if (selectedLinkOverride !== undefined) {
+    if (selectedLinkOverride) roboticsSelectedLinkByNode.set(node, selectedLinkOverride);
+    else roboticsSelectedLinkByNode.delete(node);
+  }
+  const snap = readRoboticsSnapshot(node);
+  const curToken = roboticsLoadTokenByNode.get(node);
+  if (curToken) roboticsEmittedTokenByNode.set(node, curToken);
+  dispatch(node, 'robotics-state', {
+    ready: snap.ready,
+    robotIdsJson: safeStructJson(snap.robotIds, '[]'),
+    jointsJson: safeStructJson(snap.joints, '[]'),
+    framesJson: safeStructJson(snap.frames, '[]'),
+    selectedLinkJson: snap.selectedLink ? safeStructJson(snap.selectedLink, 'null') : 'null',
+    replayStateJson: snap.replayState ? safeStructJson(snap.replayState, 'null') : 'null',
+  });
+}
+
+function emitRoboticsReplayTick(node, force) {
+  const raw = typeof node.getRobotReplayState === 'function' ?
+      node.getRobotReplayState() :
+      null;
+  if (!raw) return;
+  const now = typeof performance !== 'undefined' && performance.now ?
+      performance.now() :
+      Date.now();
+  const stateKey = String(Boolean(raw.playing)) + ':' + String(raw.overallStatus || '') + ':' +
+      String(raw.speed || 1) + ':' + String(Boolean(raw.looping));
+  const prevKey = roboticsLastTickKeyByNode.get(node);
+  const prevMs = roboticsLastTickMsByNode.get(node) || 0;
+  if (!force && prevKey === stateKey && now - prevMs < ROBOTICS_TICK_THROTTLE_MS) {
+    return;
+  }
+  roboticsLastTickMsByNode.set(node, now);
+  roboticsLastTickKeyByNode.set(node, stateKey);
+  const eePose = readPrimaryEePose(node);
+  dispatch(node, 'robotics-replay-tick', {
+    currentTimeNs: Number(raw.currentTimeNs || 0),
+    durationNs: Number(raw.durationNs || 0),
+    playing: Boolean(raw.playing),
+    speed: Number(raw.speed || 1),
+    looping: Boolean(raw.looping),
+    overallStatus: clip(raw.overallStatus || 'valid'),
+    activeGapJson: raw.activeGap ? safeStructJson(raw.activeGap, 'null') : 'null',
+    eePoseJson: eePose ? safeStructJson(eePose, 'null') : 'null',
+  });
+  if (prevKey !== stateKey) {
+    emitRoboticsState(node, undefined);
+  }
+}
+
+function wireRoboticsEvents(node) {
+  if (roboticsWiredNodes.has(node)) return;
+  roboticsWiredNodes.add(node);
+  node.addEventListener('robotics-ready', () => {
+    roboticsSelectedLinkByNode.delete(node);
+    roboticsLastTickKeyByNode.delete(node);
+    emitRoboticsState(node, null);
+  });
+  node.addEventListener('robotics-pose-change', () => {
+    const raw = typeof node.getRobotReplayState === 'function' ?
+        node.getRobotReplayState() :
+        null;
+    if (raw && raw.playing) {
+      emitRoboticsReplayTick(node, false);
+    } else {
+      emitRoboticsState(node, undefined);
+    }
+  });
+  node.addEventListener('robotics-replay-state', () => {
+    emitRoboticsReplayTick(node, false);
+  });
+}
+
+function ensureRoboticsReady(node) {
+  wireRoboticsEvents(node);
+  return loadPluginById('robotics').then((mod) => {
+    if (!mod) return null;
+    const plugin = mod.roboticsPlugin ||
+        (window.ThreeLiveRobotics && window.ThreeLiveRobotics.roboticsPlugin);
+    if (plugin && typeof plugin.onElementConnected === 'function') {
+      plugin.onElementConnected(node);
+    }
+    const ctrl = node.roboticsController;
+    if (ctrl && node.viewer && node.viewer.gltf &&
+        typeof ctrl.hasLoadedGltf === 'function' &&
+        !ctrl.hasLoadedGltf(node.viewer.gltf)) {
+      ctrl.refresh(node.viewer);
+    }
+    return mod;
+  });
 }
 
 function jumpToBookmark(node, name) {
@@ -3004,6 +3484,141 @@ const THREE_LIVE_HOST_FUNCTIONS = {
         MAX_SCENE_LINK_DECODE_BYTES, 'Decoded scene link');
     const code = new TextDecoder('utf-8', {fatal: true}).decode(inflated);
     return {code, byteLength: inflated.byteLength};
+  },
+  'threeLive.robotics': async (call) => {
+    assertTrustedWebHostCall();
+    const args = (call && call.args && typeof call.args === 'object') ?
+        call.args :
+        {};
+    const op = String(ownProp(args, 'op') || '').trim();
+    if (!op) {
+      throw new TypeError('threeLive.robotics: op is required');
+    }
+    const node = resolveMountedView(ownProp(args, 'viewId'));
+    const mod = await ensureRoboticsReady(node);
+    if (!mod) {
+      return {ok: false, supported: false, ready: false, error: 'three-live-robotics bundle unavailable'};
+    }
+    if (op === 'getState') {
+      return readRoboticsSnapshot(node);
+    }
+    if (op === 'setJoint') {
+      const id = String(ownProp(args, 'id') || '');
+      const value = Number(ownProp(args, 'value'));
+      if (!id || !Number.isFinite(value)) {
+        throw new TypeError('threeLive.robotics setJoint requires id and finite value');
+      }
+      const applied = typeof node.setRobotJoint === 'function' ?
+          Boolean(node.setRobotJoint(id, value)) :
+          false;
+      const snap = readRoboticsSnapshot(node);
+      return Object.assign(snap, {ok: applied});
+    }
+    if (op === 'setJoints') {
+      const values = ownProp(args, 'values');
+      if (!values || typeof values !== 'object') {
+        throw new TypeError('threeLive.robotics setJoints requires values object');
+      }
+      const applied = typeof node.setRobotJoints === 'function' ?
+          Boolean(node.setRobotJoints(values)) :
+          false;
+      const snap = readRoboticsSnapshot(node);
+      return Object.assign(snap, {ok: applied});
+    }
+    if (op === 'resetPose') {
+      if (typeof node.resetRobotPose === 'function') node.resetRobotPose();
+      return readRoboticsSnapshot(node);
+    }
+    if (op === 'setFramesVisible') {
+      const visible = Boolean(ownProp(args, 'visible'));
+      if (node.roboticsController &&
+          typeof node.roboticsController.setFramesVisible === 'function') {
+        node.roboticsController.setFramesVisible(visible);
+      } else if (visible) {
+        node.setAttribute('robotics-frames', '');
+      } else {
+        node.removeAttribute('robotics-frames');
+      }
+      emitRoboticsState(node, undefined);
+      return readRoboticsSnapshot(node);
+    }
+    if (op === 'selectLinkForNode') {
+      const ni = ownProp(args, 'nodeIndex');
+      if (!Number.isInteger(ni) || ni < 0) {
+        roboticsSelectedLinkByNode.delete(node);
+        emitRoboticsState(node, null);
+        return readRoboticsSnapshot(node);
+      }
+      const sel = typeof node.getRobotLinkForNode === 'function' ?
+          node.getRobotLinkForNode(ni) :
+          null;
+      emitRoboticsState(node, sel);
+      return readRoboticsSnapshot(node);
+    }
+    if (op === 'loadRecording') {
+      if (typeof node.loadRobotRecording !== 'function') {
+        return {ok: false, supported: true, ready: false, error: 'loadRobotRecording unavailable'};
+      }
+      const blobId = ownProp(args, 'blobId');
+      const url = ownProp(args, 'url');
+      await loadRecordingFromBlobOrUrl(
+          node,
+          typeof blobId === 'string' ? blobId : '',
+          typeof url === 'string' ? url : '');
+      emitRoboticsReplayTick(node, true);
+      emitRoboticsState(node, undefined);
+      return readRoboticsSnapshot(node);
+    }
+    if (op === 'unloadRecording') {
+      if (node.roboticsController &&
+          typeof node.roboticsController.unloadRecording === 'function') {
+        node.roboticsController.unloadRecording();
+      }
+      roboticsLastTickKeyByNode.delete(node);
+      emitRoboticsState(node, undefined);
+      return readRoboticsSnapshot(node);
+    }
+    if (op === 'play') {
+      if (typeof node.playRobotRecording === 'function') node.playRobotRecording();
+      emitRoboticsReplayTick(node, true);
+      return readRoboticsSnapshot(node);
+    }
+    if (op === 'pause') {
+      if (typeof node.pauseRobotRecording === 'function') node.pauseRobotRecording();
+      emitRoboticsReplayTick(node, true);
+      return readRoboticsSnapshot(node);
+    }
+    if (op === 'seek') {
+      const timeNs = Number(ownProp(args, 'timeNs'));
+      if (!Number.isFinite(timeNs) || timeNs < 0) {
+        throw new TypeError('threeLive.robotics seek requires non-negative finite timeNs');
+      }
+      if (typeof node.seekRobotRecording === 'function') {
+        node.seekRobotRecording(Math.round(timeNs));
+      }
+      emitRoboticsReplayTick(node, true);
+      return readRoboticsSnapshot(node);
+    }
+    if (op === 'setSpeed') {
+      const speed = Number(ownProp(args, 'speed'));
+      if (!Number.isFinite(speed) || speed <= 0) {
+        throw new TypeError('threeLive.robotics setSpeed requires positive finite speed');
+      }
+      if (typeof node.setRobotPlaybackSpeed === 'function') {
+        node.setRobotPlaybackSpeed(speed);
+      }
+      emitRoboticsReplayTick(node, true);
+      return readRoboticsSnapshot(node);
+    }
+    if (op === 'setLoop') {
+      const loop = Boolean(ownProp(args, 'loop'));
+      if (typeof node.setRobotPlaybackLoop === 'function') {
+        node.setRobotPlaybackLoop(loop);
+      }
+      emitRoboticsReplayTick(node, true);
+      return readRoboticsSnapshot(node);
+    }
+    throw new Error('Unknown threeLive.robotics op: ' + op);
   },
 };
 

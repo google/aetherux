@@ -345,6 +345,7 @@ aether_native_view(
     android_srcs = [
         "three-live/android/ThreeLiveHostFunctions.kt",
         "three-live/android/ThreeLiveHostedBackend.kt",
+        "three-live/android/ThreeLiveRoboticsBridge.kt",
         "three-live/android/ThreeLiveView.kt",
     ],
     ios_data = [":three_live_hosted_assets"],
@@ -367,6 +368,7 @@ aether_native_view(
     ios_srcs = [
         "three-live/ios/ThreeLiveHostFunctions.swift",
         "three-live/ios/ThreeLiveHostedBackend.swift",
+        "three-live/ios/ThreeLiveRoboticsBridge.swift",
         "three-live/ios/ThreeLiveView.swift",
     ],
     package_dir = "three-live",

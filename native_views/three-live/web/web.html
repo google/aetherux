@@ -176,6 +176,10 @@
   data-edit-revision="${editRevision||}"
   data-photo-capture-options="${photoCaptureOptions||}"
   data-photo-capture-revision="${photoCaptureRevision||}"
+  robotics-ui="${roboticsUi||false}"
+  robotics-replay-ui="${roboticsReplayUi||false}"
+  robotics-frames="${roboticsFrames||false}"
+  robotics-recording="${roboticsRecording||}"
   ae-on-scene-loaded="${onSceneLoaded||}"
   ae-on-error="${onError||}"
   ae-on-mesh-click="${onMeshClick||}"
@@ -217,6 +221,8 @@
   ae-on-objective="${onObjective||}"
   ae-on-score-change="${onScoreChange||}"
   ae-on-scenario-end="${onScenarioEnd||}"
+  ae-on-robotics-state="${onRoboticsState||}"
+  ae-on-robotics-replay-tick="${onRoboticsReplayTick||}"
   style="display: block; ${style||}">
   ${fallback||}
 </ae-three-live>

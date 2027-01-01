@@ -528,6 +528,7 @@ class ThreeLiveHostedBackendTest {
         "threeLive.exportModel",
         "threeLive.encodeSceneLink",
         "threeLive.decodeSceneLink",
+        "threeLive.robotics",
       )
     for (id in expected) {
       assertThat(com.google.aetherux.render.HostFunctionRegistry.isRegistered(id)).isTrue()
@@ -554,6 +555,11 @@ class ThreeLiveHostedBackendTest {
           ) = onDone(Result.success(mapOf("blobId" to "blob_x")))
           override fun activateAR() = mapOf("supported" to false)
           override fun currentGlbBytes(): ByteArray? = null
+          override fun roboticsOp(
+            args: Map<String, Any?>,
+            store: com.google.aetherux.render.StateStore,
+            onDone: (Result<Map<String, Any?>>) -> Unit,
+          ) = onDone(Result.success(mapOf("ok" to false, "supported" to false, "ready" to false)))
         }
       val handleA2 =
         object : ThreeLiveViewHandle by handleA {
@@ -774,6 +780,11 @@ class ThreeLiveHostedBackendTest {
           ) = onDone(Result.success(mapOf("blobId" to "blob_test", "options" to optionsJson)))
           override fun activateAR() = mapOf("supported" to true, "activated" to true)
           override fun currentGlbBytes(): ByteArray? = byteArrayOf(0x67, 0x6C, 0x54, 0x46)
+          override fun roboticsOp(
+            args: Map<String, Any?>,
+            store: com.google.aetherux.render.StateStore,
+            onDone: (Result<Map<String, Any?>>) -> Unit,
+          ) = onDone(Result.success(mapOf("ok" to true, "supported" to true, "ready" to true)))
         }
       ThreeLiveViewRegistry.register(store, handle)
 

@@ -59,6 +59,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       'three-live-layers.min.js': ['ThreeLiveLayers', {}],
       'three-live-edits.min.js': ['ThreeLiveEdits', {}],
       'three-live-meshopt.min.js': ['ThreeLiveMeshopt', {}],
+      'three-live-robotics.min.js': ['ThreeLiveRobotics', {roboticsPlugin: {onElementConnected: () => {}}}],
     };
     win.document.head.appendChild = (node: any) => {
       const res = origAppend(node);
@@ -335,6 +336,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       triCount: 12,
       cameraTarget: '',
       threeLiveJson: '{}',
+      detectedPluginsJson: '[]',
     });
 
     // Rich architectural scene with GLBData (.gltf), walkable, bookmarks, solar, layers.
@@ -382,6 +384,7 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       cameraTarget: '',
       threeLiveJson:
         '{"title":"Modern Residence","subtitle":"San Francisco, CA","cameraOptions":{"cameraOrbit":"30deg 80deg 18m","fieldOfView":"38deg"},"viewer":{"toneMapping":"aces"}}',
+      detectedPluginsJson: '[]',
     });
 
     el.dispatchEvent(
@@ -1436,5 +1439,266 @@ describeDom('three-live web view: element choice and plugin loading', () => {
       args: {payload: enc.hash},
     });
     expect(dec.code).toBe('hi');
+  });
+
+  it('detects scene plugins accurately and lazily loads three-live-robotics only for robotics models', async () => {
+    const registry = new Map<string, {fn: any; opts: any}>();
+    const actions: Array<{hash: string; ev: any}> = [];
+    const blobs = new Map<string, any>();
+    const {win, loadedScripts} = await boot(
+      `<ae-three-live id="v" capabilities="all" robotics-ui="false" robotics-replay-ui="false" robotics-frames="false" ae-on-scene-loaded="h_load" ae-on-robotics-state="h_rob" ae-on-robotics-replay-tick="h_tick"></ae-three-live>`,
+      'https://aether.example/studio',
+      (w) => {
+        w.Aether = {
+          isCurrentRouteTrusted: () => true,
+          executeAction: (hash: string, _node: any, ev: any) => actions.push({hash, ev}),
+          host: {
+            register: (id: string, fn: any, opts: any) => registry.set(id, {fn, opts}),
+            isRegistered: (id: string) => registry.has(id),
+          },
+          blobs: {
+            read: async (id: string) => blobs.get(id) || null,
+          },
+        };
+      },
+    );
+
+    // 1. Non-robotics boot must NOT eagerly download three-live-robotics.min.js.
+    expect(loadedScripts.some((s) => s.includes('three-live-robotics.min.js'))).toBe(false);
+
+    const el = win.document.querySelector('three-live') as any;
+    expect(el).toBeTruthy();
+
+    // 2. Non-robotics GLB with animations + variants + inactive-scene robotics must NOT report robotics.
+    el.dispatchEvent(
+      new win.CustomEvent('load', {
+        detail: {
+          model: {
+            gltf: {
+              scene: 0,
+              scenes: [{nodes: [0]}, {nodes: [1]}],
+              nodes: [
+                {name: 'prop', mesh: 0},
+                {
+                  name: 'hidden_robot',
+                  extras: {
+                    semanticType: 'robotics.robot',
+                    threeLive: {robotics: {version: 1}},
+                  },
+                },
+              ],
+              meshes: [{name: 'prop', primitives: []}],
+              animations: [{name: 'Idle'}],
+              extensions: {KHR_materials_variants: {variants: [{name: 'Chrome'}]}},
+            },
+          },
+        },
+      }),
+    );
+    await new Promise<void>((r) => win.setTimeout(r, 15));
+    expect(loadedScripts.some((s) => s.includes('three-live-robotics.min.js'))).toBe(false);
+    const nonRobLoad = actions.find((a) => a.hash === 'h_load');
+    const nonRobPlugins = JSON.parse(nonRobLoad!.ev.detectedPluginsJson);
+    expect(nonRobPlugins.map((p: any) => p.id)).toEqual(['animations', 'variants']);
+
+    // 3. Robotics GLB with embedded recording triggers lazy load & exposes threeLive.robotics ops.
+    let jointVal = 0;
+    let framesVis = false;
+    let playing = false;
+    let curNs = 0;
+    let speed = 1;
+    let looping = false;
+    let loadedRec: any = null;
+    const installMockController = (node: any) => {
+      if (node.__mockInstalled) return;
+      node.__mockInstalled = true;
+      node.roboticsController = {
+        hasLoadedGltf: () => true,
+        refresh: () => {},
+        setFramesVisible: (v: boolean) => {
+          framesVis = v;
+          if (v) node.setAttribute('robotics-frames', '');
+          else node.removeAttribute('robotics-frames');
+        },
+        unloadRecording: () => {
+          loadedRec = null;
+          playing = false;
+        },
+      };
+      node.getRobotJoints = () => [
+        {id: 'shoulder', robotId: 'so101', linkSemanticId: 'shoulder_link', kind: 'revolute', value: jointVal, defaultValue: 0, lower: -2, upper: 2},
+      ];
+      node.getRobotFrames = () => [{id: 'gripperframe', robotId: 'so101', linkSemanticId: 'gripper_link', nodeIndex: 2}];
+      node.getRobotFramePose = () => ({
+        robotSpace: {translation: [0.3, 0.0, 0.2], rotation: [0, 0, 0, 1]},
+        worldSpace: {translation: [0.0, 0.2, 0.3], rotation: [0, 0, 0, 1]},
+      });
+      node.setRobotJoint = (id: string, v: number) => {
+        if (id !== 'shoulder') return false;
+        jointVal = v;
+        return true;
+      };
+      node.setRobotJoints = (vals: Record<string, number>) => {
+        if (typeof vals.shoulder === 'number') {
+          jointVal = vals.shoulder;
+          return true;
+        }
+        return false;
+      };
+      node.resetRobotPose = () => {
+        jointVal = 0;
+      };
+      node.getRobotLinkForNode = (ni: number) =>
+        ni === 2 ? {link: {semanticId: 'shoulder_link', robotId: 'so101'}, joint: node.getRobotJoints()[0], frames: []} : null;
+      node.loadRobotRecording = async (src: any) => {
+        loadedRec = src;
+        curNs = 0;
+      };
+      node.playRobotRecording = () => { playing = true; };
+      node.pauseRobotRecording = () => { playing = false; };
+      node.seekRobotRecording = (t: number) => { curNs = t; };
+      node.setRobotPlaybackSpeed = (s: number) => { speed = s; };
+      node.setRobotPlaybackLoop = (l: boolean) => { looping = l; };
+      node.getRobotReplayState = () =>
+        loadedRec
+          ? {
+              playing,
+              currentTimeNs: curNs,
+              durationNs: 6_000_000_000,
+              speed,
+              looping,
+              overallStatus: curNs === 2_950_000_000 ? 'all_gap' : 'valid',
+              activeGap: curNs === 2_950_000_000 ? [2_200_000_000, 3_700_000_000] : null,
+              metadata: {sourceFormat: 'tlrec', metadata: {taskInstruction: 'Pick'}, timelineGaps: []},
+            }
+          : null;
+    };
+    const origAppend = win.document.head.appendChild.bind(win.document.head);
+    win.document.head.appendChild = (node: any) => {
+      const res = origAppend(node);
+      if (node && node.src && node.src.endsWith('three-live-robotics.min.js')) {
+        win.ThreeLiveRobotics = {
+          roboticsPlugin: {onElementConnected: (n: any) => installMockController(n)},
+        };
+      }
+      return res;
+    };
+
+    actions.length = 0;
+    el.dispatchEvent(
+      new win.CustomEvent('load', {
+        detail: {
+          model: {
+            gltf: {
+              scene: 0,
+              scenes: [
+                {
+                  nodes: [0],
+                  extras: {threeLive: {robotics: {recording: {version: 1, bufferView: 0}}}},
+                },
+              ],
+              bufferViews: [{buffer: 0, byteOffset: 0, byteLength: 64}],
+              nodes: [
+                {
+                  name: 'so101',
+                  children: [1, 2],
+                  extras: {semanticType: 'robotics.robot', semanticId: 'so101', threeLive: {robotics: {version: 1}}},
+                },
+                {
+                  name: 'shoulder_link',
+                  extras: {semanticType: 'robotics.link', threeLive: {robotics: {version: 1, joint: {id: 'shoulder', kind: 'revolute'}}}},
+                },
+                {
+                  name: 'gripperframe',
+                  extras: {semanticType: 'robotics.frame', threeLive: {robotics: {version: 1, frame: {id: 'gripperframe'}}}},
+                },
+              ],
+              meshes: [],
+            },
+          },
+        },
+      }),
+    );
+    await new Promise<void>((r) => win.setTimeout(r, 25));
+
+    expect(loadedScripts.some((s) => s.includes('three-live-robotics.min.js'))).toBe(true);
+    const robLoad = actions.find((a) => a.hash === 'h_load');
+    const robPlugins = JSON.parse(robLoad!.ev.detectedPluginsJson);
+    expect(robPlugins).toEqual([
+      {
+        id: 'robotics',
+        version: 1,
+        jointCount: 1,
+        frameCount: 1,
+        hasEmbeddedRecording: true,
+        robotIds: ['so101'],
+      },
+    ]);
+    expect(actions.some((a) => a.hash === 'h_rob' && a.ev.ready === true)).toBe(true);
+
+    const callRob = (args: any) =>
+      registry.get('threeLive.robotics')!.fn({functionId: 'threeLive.robotics', args});
+    const st0 = await callRob({viewId: 'v', op: 'getState'});
+    expect(st0.ready).toBe(true);
+    expect(st0.joints.length).toBe(1);
+    expect(st0.eePose.frameId).toBe('gripperframe');
+
+    const st1 = await callRob({viewId: 'v', op: 'setJoint', id: 'shoulder', value: 0.75});
+    expect(st1.ok).toBe(true);
+    expect(st1.joints[0].value).toBe(0.75);
+
+    const stF = await callRob({viewId: 'v', op: 'setFramesVisible', visible: true});
+    expect(framesVis).toBe(true);
+    expect(stF.framesVisible).toBe(true);
+
+    // Ensure large >4096-char jointsJson is NOT corrupted by 4096-char clip().
+    const manyJoints = Array.from({length: 28}, (_, i) => ({
+      id: `joint_${i}_long_actuator_name`,
+      robotId: 'humanoid_v1',
+      linkSemanticId: `link_${i}_segment_name`,
+      kind: 'revolute',
+      value: 0.123456,
+      defaultValue: 0,
+      lower: -3.14159,
+      upper: 3.14159,
+    }));
+    const savedGetJoints = el.getRobotJoints;
+    el.getRobotJoints = () => manyJoints;
+    actions.length = 0;
+    await callRob({viewId: 'v', op: 'setFramesVisible', visible: false});
+    const bigRobEv = actions.find((a) => a.hash === 'h_rob');
+    expect(bigRobEv).toBeTruthy();
+    expect(bigRobEv!.ev.jointsJson.length).toBeGreaterThan(4096);
+    expect(JSON.parse(bigRobEv!.ev.jointsJson).length).toBe(28);
+    el.getRobotJoints = savedGetJoints;
+
+    const stLink = await callRob({viewId: 'v', op: 'selectLinkForNode', nodeIndex: 2});
+    expect(stLink.selectedLink.link.semanticId).toBe('shoulder_link');
+
+    blobs.set('blob_tlrec', {
+      size: 4,
+      arrayBuffer: async () => new Uint8Array([0x54, 0x4c, 0x52, 0x45]).buffer,
+    });
+    const stRec = await callRob({viewId: 'v', op: 'loadRecording', blobId: 'blob_tlrec'});
+    expect(loadedRec instanceof win.Uint8Array).toBe(true);
+    expect(stRec.replayState.durationNs).toBe(6_000_000_000);
+
+    // Reactive roboticsRecording with a blobId resolves via Aether.blobs.read() rather than fetching a 404 URL.
+    loadedRec = null;
+    el.setAttribute('roboticsrecording', 'blob_tlrec');
+    await new Promise<void>((r) => win.setTimeout(r, 20));
+    expect(loadedRec instanceof win.Uint8Array).toBe(true);
+    expect(el.hasAttribute('robotics-recording')).toBe(false);
+
+    await callRob({viewId: 'v', op: 'play'});
+    await callRob({viewId: 'v', op: 'setSpeed', speed: 2});
+    await callRob({viewId: 'v', op: 'setLoop', loop: true});
+    const stGap = await callRob({viewId: 'v', op: 'seek', timeNs: 2_950_000_000});
+    expect(stGap.replayState.overallStatus).toBe('all_gap');
+    expect(stGap.replayState.speed).toBe(2);
+    expect(stGap.replayState.looping).toBe(true);
+
+    const stUnload = await callRob({viewId: 'v', op: 'unloadRecording'});
+    expect(stUnload.replayState).toBeNull();
   });
 });
