@@ -25,6 +25,15 @@ tagging.
 
 ## [Unreleased]
 
+### Added
+
+*   A native view package can export hooks, helpers and types next to its
+    component: its manifest's `module` is a TypeScript file that screens import
+    from the package name (`native_views/README.md` §8.5).
+
+*   `aether_compiler_cli --emit-script` compiles a TypeScript module and its
+    imports into one plain script.
+
 ### Changed
 
 *   `aether fit` scores each candidate about twice as fast, with the same
