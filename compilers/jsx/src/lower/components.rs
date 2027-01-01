@@ -1969,7 +1969,7 @@ impl<'a> Lowerer<'a> {
                 UnresolvedReason::Missing if !available.is_empty() => (
                     format!(
                         "'{source}' has no export named `{imported}`; it exports {}.",
-                        quoted_names(available)
+                        package_modules::quoted_names(available)
                     ),
                     format!("Import one of the names '{source}' exports."),
                 ),

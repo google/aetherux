@@ -2561,6 +2561,7 @@ use builtins::*;
 
 /// `<picture>` sources as `image_sources` (`lower_picture_sources`), in
 /// `lower/picture.rs`.
+mod package_modules;
 mod picture;
 
 /// 2D graphics lowering (`lower_svg_node`, `lower_svg_element`,

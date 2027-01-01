@@ -27,7 +27,7 @@
 //! components for screens too, so only the declarations the script uses are
 //! kept ([`keep_exports`]).
 
-use super::super::modules::{app_dirs_of, is_package_component, quoted_names};
+use super::super::package_modules::{app_dirs_of, is_package_component, quoted_names};
 use super::super::*;
 use super::host_functions::{
     choose_prefix, collect_binding_names, emit_helper_module, is_relative_specifier,
