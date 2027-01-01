@@ -117,7 +117,7 @@ export function buildSpatialPanelSpec(panelId, attrs) {
     billboard: normalizeBillboard(attrs.billboard),
     movable: parseBoolAttr(attrs.movable, false),
     dpi: Math.round(clampFinite(attrs.dpi, 1000, 100, 4096)),
-    preferQuadLayer: true,
+    preferQuadLayer: parseBoolAttr(attrs.preferQuadLayer, true),
   };
 }
 
@@ -158,20 +158,28 @@ function isSimulatorActive(el) {
   return Boolean(raw && raw !== 'none' && raw !== 'false' && raw !== 'off');
 }
 
-function isArSessionStatusActive(el) {
+function isArSessionStatusActive(el, eventStatus = null) {
+  if (typeof eventStatus === 'string' && eventStatus.length > 0) {
+    return ACTIVE_AR_STATUSES.has(eventStatus);
+  }
   if (!el || typeof el.getAttribute !== 'function') return false;
   const raw = (el.getAttribute('ar-status') || '').trim().toLowerCase();
   return ACTIVE_AR_STATUSES.has(raw);
 }
 
-function isSpatialIntentActive(el) {
+function isSpatialIntentActive(el, eventStatus = null) {
   if (!el) return false;
-  return Boolean(el.activeXRSession) || isArSessionStatusActive(el) || isSimulatorActive(el);
+  const sessionActive = Boolean(
+    el.activeXRSession &&
+      (typeof el.activeXRSession.isSessionActive !== 'function' ||
+        el.activeXRSession.isSessionActive()),
+  );
+  return sessionActive || isArSessionStatusActive(el, eventStatus) || isSimulatorActive(el);
 }
 
-function isSpatialSessionActive(threeLiveEl) {
+function isSpatialSessionActive(threeLiveEl, eventStatus = null) {
   if (!threeLiveEl || typeof threeLiveEl.mountSpatialPanel !== 'function') return false;
-  return isSpatialIntentActive(threeLiveEl);
+  return isSpatialIntentActive(threeLiveEl, eventStatus);
 }
 
 function isSpatialHostCandidate(el) {
@@ -302,7 +310,7 @@ function ensureStyles() {
     'aether-spatial-panel > .ae-sp-header .ae-sp-dismiss:hover{background:rgba(148,163,184,0.28);}',
     'aether-spatial-panel > [data-ae-nv-children="true"],aether-spatial-panel > [data-ae-nv-fallback="true"]{padding:12px 14px 14px;overflow:auto;max-height:min(48vh,460px);}',
     'aether-spatial-panel[data-ae-sp-mode="inline"] > [data-ae-nv-children="true"],aether-spatial-panel[data-ae-sp-mode="inline"] > [data-ae-nv-fallback="true"]{padding:0;overflow:visible;max-height:none;}',
-    'aether-spatial-panel[data-ae-sp-mode="spatial"] > [data-ae-nv-children="true"],aether-spatial-panel[data-ae-sp-mode="spatial"] > [data-ae-nv-fallback="true"]{padding:0;overflow-y:auto;overflow-x:hidden;}',
+    'aether-spatial-panel[data-ae-sp-mode="spatial"] > [data-ae-nv-children="true"],aether-spatial-panel[data-ae-sp-mode="spatial"] > [data-ae-nv-fallback="true"]{padding:0;max-height:var(--ae-sp-max-height,none);overflow-y:auto;overflow-x:hidden;pointer-events:auto;}',
   ].join('\n');
   document.head.appendChild(style);
 }
@@ -328,6 +336,8 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       'billboard',
       'movable',
       'dpi',
+      'preferquadlayer',
+      'prefer-quad-layer',
       'fallbackmode',
       'fallback-mode',
       'open',
@@ -359,8 +369,36 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     this._lastProjStyle = null;
     this._pendingEvents = [];
     this._waitingForBoot = false;
-    this._onXrSessionChange = () => this._sync();
-    this._onXrSelectEnd = () => this._emitMoveIfChanged();
+    this._onXrSessionChange = (ev) => {
+      if (ev && ev.type === 'ar-status' && typeof ev.detail?.status === 'string') {
+        this._lastArEventStatus = ev.detail.status.trim().toLowerCase();
+      } else if (ev && ev.type === 'xr-session-start') {
+        this._lastArEventStatus = 'session-started';
+      } else if (ev && ev.type === 'xr-session-end') {
+        this._lastArEventStatus = 'not-presenting';
+      }
+      this._sync();
+    };
+    this._onXrSelectStart = (ev) => {
+      if (!this._spatialHandle || !this._lastSpatialSpec?.movable) return;
+      const hitMesh = ev?.detail?.hit?.mesh;
+      if (!hitMesh || hitMesh.spatialElement !== this._childrenEl) return;
+      const ts = this._threeLive?.traitSystem;
+      if (ts && typeof ts.isGrabbing === 'function' && !ts.isGrabbing(hitMesh)) return;
+      this._grabbingHands.add(ev?.detail?.hand ?? 'screen');
+      const pos = this._readCurrentSpatialPosition();
+      if (pos) {
+        this._lastReportedPos = `${pos[0].toFixed(3)},${pos[1].toFixed(3)},${pos[2].toFixed(3)}`;
+      }
+    };
+    this._onXrSelectEnd = (ev) => {
+      if (!this._spatialHandle || !this._lastSpatialSpec?.movable) return;
+      if (ev && ev.detail !== undefined && ev.detail !== null) {
+        const hand = ev.detail.hand ?? 'screen';
+        if (!this._grabbingHands.delete(hand)) return;
+      }
+      this._emitMoveIfChanged();
+    };
     this._onAetherInitComplete = () => {
       this._waitingForBoot = false;
       installSpatialPanelAttributeHandlers();
@@ -371,7 +409,10 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       }
       if (this.isConnected) this._sync();
     };
+    this._lastArEventStatus = null;
+    this._grabbingHands = new Set();
     this._lastReportedPos = null;
+    this._spatialSubtreeObserver = null;
   }
 
   connectedCallback() {
@@ -383,6 +424,7 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     }
     this._hadOpenAttr = this.hasAttribute('open');
     this._ensureChrome();
+    this._attachChildrenObserver();
     this._bindTarget();
     if (typeof window !== 'undefined' && (!window.Aether || window.Aether.ready === false)) {
       this._waitingForBoot = true;
@@ -459,6 +501,7 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       billboard: (this.getAttribute('billboard') || 'y').trim().toLowerCase(),
       movable: this.getAttribute('movable'),
       dpi: this.getAttribute('dpi'),
+      preferQuadLayer: this._readAttr('preferquadlayer', 'prefer-quad-layer', 'true'),
       fallbackMode: String(this._readAttr('fallbackmode', 'fallback-mode', 'bottom-sheet'))
         .trim()
         .toLowerCase(),
@@ -538,21 +581,14 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     this._dismissBtn = dismissBtn;
     this._childrenEl = childrenHost;
     this._fallbackEl = fallbackHost;
+  }
 
-    if (typeof MutationObserver !== 'undefined') {
-      this._childrenObserver = new MutationObserver(() => {
-        this._syncFallbackVisibility();
-        if (this._spatialHandle && typeof this._spatialHandle.markDirty === 'function') {
-          this._spatialHandle.markDirty();
-        }
-      });
-      this._childrenObserver.observe(childrenHost, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        characterData: true,
-      });
+  _attachChildrenObserver() {
+    if (this._childrenObserver || !this._childrenEl || typeof MutationObserver === 'undefined') {
+      return;
     }
+    this._childrenObserver = new MutationObserver(() => this._syncFallbackVisibility());
+    this._childrenObserver.observe(this._childrenEl, {childList: true, characterData: true});
   }
 
   _syncFallbackVisibility() {
@@ -650,10 +686,20 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     el.addEventListener('ar-status', this._onXrSessionChange);
     el.addEventListener('xr-session-start', this._onXrSessionChange);
     el.addEventListener('xr-session-end', this._onXrSessionChange);
+    el.addEventListener('xr-select-start', this._onXrSelectStart);
     el.addEventListener('xr-select-end', this._onXrSelectEnd);
+    el.addEventListener('xr-select-cancel', this._onXrSelectEnd);
     if (typeof MutationObserver !== 'undefined') {
       this._targetObserver?.disconnect();
-      this._targetObserver = new MutationObserver(() => this._sync());
+      this._targetObserver = new MutationObserver((records) => {
+        if (
+          Array.isArray(records) &&
+          records.some((r) => r && r.attributeName === 'ar-status')
+        ) {
+          this._lastArEventStatus = null;
+        }
+        this._sync();
+      });
       this._targetObserver.observe(el, {
         attributes: true,
         attributeFilter: ['xr-simulator', 'xr-mode', 'ar-status'],
@@ -666,8 +712,12 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     this._threeLive.removeEventListener('ar-status', this._onXrSessionChange);
     this._threeLive.removeEventListener('xr-session-start', this._onXrSessionChange);
     this._threeLive.removeEventListener('xr-session-end', this._onXrSessionChange);
+    this._threeLive.removeEventListener('xr-select-start', this._onXrSelectStart);
     this._threeLive.removeEventListener('xr-select-end', this._onXrSelectEnd);
+    this._threeLive.removeEventListener('xr-select-cancel', this._onXrSelectEnd);
     this._threeLive = null;
+    this._lastArEventStatus = null;
+    this._grabbingHands.clear();
   }
 
   _unbindTarget() {
@@ -697,6 +747,12 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
   }
 
   _unmountSpatial() {
+    if (this._spatialSubtreeObserver) {
+      try {
+        this._spatialSubtreeObserver.disconnect();
+      } catch (_) {}
+      this._spatialSubtreeObserver = null;
+    }
     if (this._spatialDomCleanup) {
       try {
         this._spatialDomCleanup();
@@ -711,16 +767,16 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     }
     this._lastSpatialSpec = null;
     this._lastReportedPos = null;
+    this._grabbingHands.clear();
     if (this._spatialWidthApplied) {
       this.style.width = this._savedWidthStyle || '';
-      if (this._childrenEl && this._childrenEl.style) {
-        this._childrenEl.style.maxHeight = this._savedChildrenMaxHeight || '';
-        this._childrenEl.style.overflowY = this._savedChildrenOverflowY || '';
+      if (typeof this.style.removeProperty === 'function') {
+        this.style.removeProperty('--ae-sp-max-height');
+      } else {
+        delete this.style['--ae-sp-max-height'];
       }
       this._spatialWidthApplied = false;
       this._savedWidthStyle = null;
-      this._savedChildrenMaxHeight = null;
-      this._savedChildrenOverflowY = null;
     }
   }
 
@@ -745,7 +801,7 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
   }
 
   _emitMoveIfChanged() {
-    if (!this._spatialHandle || !this._threeLive) return;
+    if (!this._spatialHandle || !this._threeLive || !this._lastSpatialSpec?.movable) return;
     if (!this.getAttribute('ae-on-move')) return;
     const pos = this._readCurrentSpatialPosition();
     if (!pos) return;
@@ -866,7 +922,7 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     }
 
     const spec = buildSpatialPanelSpec(this._panelId, attrs);
-    const activeSpatial = isSpatialSessionActive(this._threeLive);
+    const activeSpatial = isSpatialSessionActive(this._threeLive, this._lastArEventStatus);
 
     if (activeSpatial && this._childrenEl) {
       this._clearXrRetry();
@@ -874,16 +930,22 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       this.setAttribute('data-ae-sp-mode', 'spatial');
       if (!this._spatialWidthApplied) {
         this._savedWidthStyle = this.style.width;
-        this._savedChildrenMaxHeight = this._childrenEl.style ? this._childrenEl.style.maxHeight : '';
-        this._savedChildrenOverflowY = this._childrenEl.style ? this._childrenEl.style.overflowY : '';
         this._spatialWidthApplied = true;
       }
       const targetCssWidth = Math.min(2048, Math.max(240, Math.round(spec.widthMeters * spec.dpi)));
-      const targetCssMaxHeight = Math.min(2048, Math.max(120, Math.round(spec.maxHeightMeters * spec.dpi)));
-      this.style.width = `${targetCssWidth}px`;
-      if (this._childrenEl.style) {
-        this._childrenEl.style.maxHeight = `${targetCssMaxHeight}px`;
-        this._childrenEl.style.overflowY = 'auto';
+      const targetCssMaxHeight = Math.min(
+        2048,
+        Math.max(48, Math.round(targetCssWidth * (spec.maxHeightMeters / spec.widthMeters))),
+      );
+      const nextWidth = `${targetCssWidth}px`;
+      if (this.style.width !== nextWidth) this.style.width = nextWidth;
+      const nextMaxH = `${targetCssMaxHeight}px`;
+      if (typeof this.style.setProperty === 'function') {
+        if (this.style.getPropertyValue?.('--ae-sp-max-height') !== nextMaxH) {
+          this.style.setProperty('--ae-sp-max-height', nextMaxH);
+        }
+      } else {
+        this.style['--ae-sp-max-height'] = nextMaxH;
       }
       if (this._handleBar) this._handleBar.hidden = true;
       if (this._headerEl) this._headerEl.hidden = true;
@@ -895,28 +957,48 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
         this._lastReportedPos = initialPos
           ? `${initialPos[0].toFixed(3)},${initialPos[1].toFixed(3)},${initialPos[2].toFixed(3)}`
           : null;
-        if (!this._spatialDomCleanup && typeof this._childrenEl.addEventListener === 'function') {
+        // On pre-M3 three-live hosts (lacking built-in getSpatialPanelPose / DOM listeners),
+        // forward interactive input/scroll/mutation activity to `markDirty()`.
+        const hostHasNativeM3Repaint = typeof this._threeLive.getSpatialPanelPose === 'function';
+        if (!hostHasNativeM3Repaint) {
           const onDomActivity = () => {
             if (this._spatialHandle && typeof this._spatialHandle.markDirty === 'function') {
               this._spatialHandle.markDirty();
             }
           };
-          const opts = {capture: true, passive: true};
-          for (const ev of ['input', 'change', 'scroll']) {
-            this._childrenEl.addEventListener(ev, onDomActivity, opts);
+          if (!this._spatialSubtreeObserver && typeof MutationObserver !== 'undefined') {
+            this._spatialSubtreeObserver = new MutationObserver(onDomActivity);
+            this._spatialSubtreeObserver.observe(this._childrenEl, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              characterData: true,
+            });
           }
-          const targetEl = this._childrenEl;
-          this._spatialDomCleanup = () => {
+          if (!this._spatialDomCleanup && typeof this._childrenEl.addEventListener === 'function') {
+            const opts = {capture: true, passive: true};
             for (const ev of ['input', 'change', 'scroll']) {
-              targetEl.removeEventListener(ev, onDomActivity, opts);
+              this._childrenEl.addEventListener(ev, onDomActivity, opts);
             }
-          };
+            const targetEl = this._childrenEl;
+            this._spatialDomCleanup = () => {
+              for (const ev of ['input', 'change', 'scroll']) {
+                targetEl.removeEventListener(ev, onDomActivity, opts);
+              }
+            };
+          }
         }
       } else {
         const patch = diffSpatialPanelSpec(this._lastSpatialSpec, spec);
         if (patch) {
           this._spatialHandle.update(patch);
           this._lastSpatialSpec = spec;
+          if (patch.anchor !== undefined) {
+            const rebasedPos = this._readCurrentSpatialPosition();
+            this._lastReportedPos = rebasedPos
+              ? `${rebasedPos[0].toFixed(3)},${rebasedPos[1].toFixed(3)},${rebasedPos[2].toFixed(3)}`
+              : null;
+          }
         }
       }
       if (this._mountedMode !== 'spatial') {
@@ -931,7 +1013,7 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     if (
       this._threeLive &&
       typeof this._threeLive.mountSpatialPanel !== 'function' &&
-      isSpatialIntentActive(this._threeLive)
+      isSpatialIntentActive(this._threeLive, this._lastArEventStatus)
     ) {
       this._scheduleXrPluginRetry();
     } else {

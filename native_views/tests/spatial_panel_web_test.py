@@ -135,9 +135,10 @@ assert.equal(headSpec.movable, true);
 assert.equal(headSpec.dpi, 4096);
 assert.equal(headSpec.preferQuadLayer, true);
 
-const sphericalSpec = buildSpatialPanelSpec('orb', {{billboard: 'spherical', dpi: '850.6'}});
+const sphericalSpec = buildSpatialPanelSpec('orb', {{billboard: 'spherical', dpi: '850.6', preferQuadLayer: 'false'}});
 assert.equal(sphericalSpec.billboard, 'full');
 assert.equal(sphericalSpec.dpi, 851);
+assert.equal(sphericalSpec.preferQuadLayer, false);
 
 const nodeSpec = buildSpatialPanelSpec('card', {{
   anchor: 'node',
@@ -240,21 +241,30 @@ const makeNode = (tag) => {{
       else this.childNodes.push(c);
       return c;
     }},
-    addEventListener(t, fn) {{
+    addEventListener(t, fn, opts) {{
+      const capture = Boolean(typeof opts === 'boolean' ? opts : opts?.capture);
       if (!listeners.has(t)) listeners.set(t, []);
-      listeners.get(t).push(fn);
+      listeners.get(t).push({{fn, capture}});
     }},
-    removeEventListener(t, fn) {{
+    removeEventListener(t, fn, opts) {{
+      const capture = Boolean(typeof opts === 'boolean' ? opts : opts?.capture);
       const list = listeners.get(t);
       if (!list) return;
-      const idx = list.indexOf(fn);
+      const idx = list.findIndex((entry) => entry.fn === fn && entry.capture === capture);
       if (idx >= 0) list.splice(idx, 1);
     }},
     dispatchEvent(ev) {{
-      for (const fn of (listeners.get(ev.type) || [])) fn(ev);
+      for (const entry of [...(listeners.get(ev.type) || [])]) entry.fn(ev);
     }},
   }};
   return node;
+}};
+
+const observedTargets = [];
+globalThis.MutationObserver = class MockMutationObserver {{
+  constructor(cb) {{ this.cb = cb; this.target = null; this.opts = null; this.disconnected = false; }}
+  observe(target, opts) {{ this.target = target; this.opts = opts; observedTargets.push(this); }}
+  disconnect() {{ this.disconnected = true; }}
 }};
 
 const hostEvents = [];
@@ -266,6 +276,8 @@ const fakeThreeLive = makeNode('three-live');
 fakeThreeLive.setAttribute('id', 'scene');
 fakeThreeLive.setAttribute('ar-status', 'not-presenting');
 let currentPose = [0.0, 1.4, -0.9];
+let isGrabbingPanel = true;
+fakeThreeLive.traitSystem = {{ isGrabbing: () => isGrabbingPanel }};
 fakeThreeLive.getSpatialPanelPose = (id) =>
   id === 'hud-1' ? {{position: currentPose, quaternion: [0, 0, 0, 1]}} : null;
 fakeThreeLive.mountSpatialPanel = (spec, el) => {{
@@ -277,8 +289,9 @@ fakeThreeLive.mountSpatialPanel = (spec, el) => {{
   }};
 }};
 
+const fakeHead = makeNode('head');
 const fakeDoc = {{
-  head: null,
+  head: fakeHead,
   documentElement: makeNode('html'),
   createElement: (tag) => makeNode(tag),
   getElementById: (id) => (id === 'scene' ? fakeThreeLive : null),
@@ -312,6 +325,7 @@ panel.getRootNode = () => fakeDoc;
 panel.setAttribute('id', 'hud-1');
 panel.setAttribute('target', 'scene');
 panel.setAttribute('panel-title', 'Room Controls');
+panel.setAttribute('movable', 'true');
 panel.setAttribute('ae-on-mount', 'h_mount');
 panel.setAttribute('ae-on-unmount', 'h_unmount');
 panel.setAttribute('ae-on-move', 'h_move');
@@ -326,6 +340,11 @@ panel.appendChild(fallbackHost);
 
 panel.connectedCallback();
 
+// Injected stylesheet overrides inherited pointer-events:none on spatial children and uses --ae-sp-max-height.
+const injectedCss = fakeHead.childNodes.map((n) => n.textContent || '').join('\n');
+assert.ok(injectedCss.includes('pointer-events:auto'));
+assert.ok(injectedCss.includes('var(--ae-sp-max-height,none)'));
+
 // Direct child contract preserved for `subtree.ts` `:scope > [data-ae-nv-children="true"]`.
 assert.equal(childrenHost.parentNode, panel);
 assert.equal(fallbackHost.parentNode, panel);
@@ -339,49 +358,80 @@ assert.deepEqual(hostEvents[0], {{hash: 'h_mount', detail: {{type: 'mount', mode
 
 // Transition into spatial mode on `ar-status` session-started.
 fakeThreeLive.setAttribute('ar-status', 'session-started');
-fakeThreeLive.dispatchEvent({{type: 'ar-status'}});
+fakeThreeLive.dispatchEvent({{type: 'ar-status', detail: {{status: 'session-started'}}}});
 assert.equal(panel.getAttribute('data-ae-sp-mode'), 'spatial');
 assert.equal(mountedSpec.id, 'hud-1');
 assert.equal(mountedSpec.preferQuadLayer, true);
 assert.equal(panel.style.width, '480px');
-assert.equal(childrenHost.style.maxHeight, '600px');
-assert.equal(childrenHost.style.overflowY, 'auto');
+assert.equal(panel.style['--ae-sp-max-height'], '600px');
+assert.equal(childrenHost.style.maxHeight, undefined);
 assert.equal(hostEvents[hostEvents.length - 1].detail.mode, 'spatial');
 
-// Interactive input/scroll events inside childrenHost notify spatial handle to repaint.
-childrenHost.dispatchEvent({{type: 'input'}});
-childrenHost.dispatchEvent({{type: 'scroll'}});
-assert.equal(markDirtyCount, 2);
+// Clicking a button (non-grab select) or dragging an unrelated mesh does NOT emit onMove.
+const panelMesh = {{spatialElement: childrenHost}};
+const otherMesh = {{spatialElement: makeNode('div')}};
+const eventsBeforeClicks = hostEvents.length;
+isGrabbingPanel = false;
+fakeThreeLive.dispatchEvent({{type: 'xr-select-start', detail: {{hand: 'right', hit: {{mesh: panelMesh}}}}}});
+currentPose = [0.05, 1.4, -0.9]; // e.g. head/node anchor moved slightly
+fakeThreeLive.dispatchEvent({{type: 'xr-select-end', detail: {{hand: 'right'}}}});
+isGrabbingPanel = true;
+fakeThreeLive.dispatchEvent({{type: 'xr-select-start', detail: {{hand: 'right', hit: {{mesh: otherMesh}}}}}});
+fakeThreeLive.dispatchEvent({{type: 'xr-select-end', detail: {{hand: 'right'}}}});
+assert.equal(hostEvents.length, eventsBeforeClicks);
 
-// Non-moving trigger release (e.g. clicking a button) does NOT emit a spurious onMove.
-const eventsBeforeNoMove = hostEvents.length;
-fakeThreeLive.dispatchEvent({{type: 'xr-select-end'}});
-assert.equal(hostEvents.length, eventsBeforeNoMove);
-
-// Drag release (`xr-select-end`) after pose moves queries live getSpatialPanelPose and emits onMove.
+// Actual grab of this panel emits onMove on xr-select-end AND on tracking-loss xr-select-cancel.
+fakeThreeLive.dispatchEvent({{type: 'xr-select-start', detail: {{hand: 'right', hit: {{mesh: panelMesh}}}}}});
 currentPose = [0.35, 1.55, -0.9];
-fakeThreeLive.dispatchEvent({{type: 'xr-select-end'}});
+fakeThreeLive.dispatchEvent({{type: 'xr-select-end', detail: {{hand: 'right'}}}});
 assert.deepEqual(
   hostEvents[hostEvents.length - 1],
   {{hash: 'h_move', detail: {{type: 'move', x: 0.35, y: 1.55, z: -0.9}}}},
 );
+fakeThreeLive.dispatchEvent({{type: 'xr-select-start', detail: {{hand: 'left', hit: {{mesh: panelMesh}}}}}});
+currentPose = [0.55, 1.65, -0.8];
+fakeThreeLive.dispatchEvent({{type: 'xr-select-cancel', detail: {{hand: 'left'}}}});
+assert.deepEqual(
+  hostEvents[hostEvents.length - 1],
+  {{hash: 'h_move', detail: {{type: 'move', x: 0.55, y: 1.65, z: -0.8}}}},
+);
 
-// Width change updates spec without sending anchor in patch.
-panel.setAttribute('widthmeters', '0.72');
-panel.attributeChangedCallback('widthmeters', '0.48', '0.72');
-assert.equal(updatePatches.length, 1);
-assert.deepEqual(updatePatches[0], {{widthMeters: 0.72}});
+// Proportional clamping: widthMeters=1.0, maxHeightMeters=0.6, dpi=3000 clamps width=2048 & maxHeight=1229 (preserving 0.6 ratio!).
+panel.setAttribute('widthmeters', '1.0');
+panel.attributeChangedCallback('widthmeters', '0.48', '1.0');
+panel.setAttribute('dpi', '3000');
+panel.attributeChangedCallback('dpi', '1000', '3000');
+assert.equal(panel.style.width, '2048px');
+assert.equal(panel.style['--ae-sp-max-height'], '1229px');
+assert.equal(updatePatches.length, 2);
 
-// Exit spatial mode cleanly unmounts 3D handle, restores styles, detaches listeners, and returns to 2D fallback.
-fakeThreeLive.setAttribute('ar-status', 'not-presenting');
-fakeThreeLive.dispatchEvent({{type: 'ar-status'}});
+// Exiting via `ar-status` CustomEvent detail (`not-presenting`) works even when the DOM attribute stays stale!
+fakeThreeLive.dispatchEvent({{type: 'ar-status', detail: {{status: 'not-presenting'}}}});
 assert.equal(unmounted, 1);
 assert.equal(panel.getAttribute('data-ae-sp-mode'), 'bottom-sheet');
 assert.equal(panel.style.width, '');
-assert.equal(childrenHost.style.maxHeight, '');
-assert.equal(childrenHost.style.overflowY, '');
+assert.equal(panel.style['--ae-sp-max-height'], undefined);
+
+// Pre-M3 host fallback (no getSpatialPanelPose): attaches capture DOM listeners & detaches cleanly on unmount.
+const savedGetPose = fakeThreeLive.getSpatialPanelPose;
+fakeThreeLive.getSpatialPanelPose = undefined;
+fakeThreeLive.dispatchEvent({{type: 'ar-status', detail: {{status: 'session-started'}}}});
+assert.equal(panel.getAttribute('data-ae-sp-mode'), 'spatial');
+childrenHost.dispatchEvent({{type: 'input'}});
+childrenHost.dispatchEvent({{type: 'scroll'}});
+assert.equal(markDirtyCount, 2);
+fakeThreeLive.dispatchEvent({{type: 'xr-session-end'}});
+assert.equal(unmounted, 2);
 childrenHost.dispatchEvent({{type: 'input'}});
 assert.equal(markDirtyCount, 2);
+fakeThreeLive.getSpatialPanelPose = savedGetPose;
+
+// Disconnect & reconnect re-attaches _childrenObserver cleanly.
+const observersBeforeDisconnect = observedTargets.length;
+panel.disconnectedCallback();
+panel.isConnected = true;
+panel.connectedCallback();
+assert.ok(observedTargets.length > observersBeforeDisconnect);
 """
     res = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True)
     self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
