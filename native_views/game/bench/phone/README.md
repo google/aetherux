@@ -51,8 +51,8 @@ cd native_views/game/bench/phone
 THREE_LIVE_DIR=~/three-live ./build.sh android
 
 cd android
-# Uses the repo root Gradle wrapper:
-../../../../gradlew -p . assembleRelease
+# Uses the repo root Gradle wrapper (requires JDK 17–21; set JAVA_HOME if your default JDK is newer):
+../../../../../gradlew -p . assembleRelease
 adb install -r app/build/outputs/apk/release/app-release.apk
 adb shell am start -n com.google.aetherux.gamebench/.MainActivity
 
