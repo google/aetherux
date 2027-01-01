@@ -149,18 +149,11 @@ struct AgentResponseSlot: View {
 
 === "Web"
 
-Install `@aetherux/react` (or `<aether-host>` in plain HTML). Any route omitted
-from `sandbox.trusted_routes` in `aether_app_config.json` runs untrusted:
-
-<!-- snippet: host -->
-
-```tsx
-import { AetherHost } from '@aetherux/react';
-
-export function AgentResponseSlot() {
-  return <AetherHost serverUrl="https://ui.example.com" route="/agent/card" />;
-}
-```
+Compile the surface with `aether build` (any route omitted from
+`sandbox.trusted_routes` in `aether_app_config.json` runs untrusted) and embed
+the served route page in your host app (for example, via an `<iframe>` or as an
+[MCP App](web)). A standalone `<aether-host>` custom element npm package is
+planned; `@aetherux/react` is not published.
 
 === "Flutter"
 

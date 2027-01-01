@@ -104,7 +104,7 @@
   - `const [item, updateItem, removeItem] = useEntity("flight", flightId);`
 - **Navigation, Embedded Host Surfaces & Host Functions**:
   - Navigate via `Aether.router.push("/next")` or `const router = useRouter(); router.push("/next")` (never bare `router` or `navigate`, `AE1050`).
-  - Embed Aether surfaces inside existing apps on Android (`AetherHost` + `StateStore`), iOS (`AetherHost` + `StateStore`), Web (`<AetherHost>` / `<aether-host>`), and Flutter (`AetherHost` + `StateBridge`).
+  - Embed Aether surfaces inside existing apps on Android (`AetherHost` + `StateStore`), iOS (`AetherHost` + `StateStore`), and Flutter (`AetherHost` + `StateBridge`). On Web, embed the built SSR route HTML (a standalone `<aether-host>` custom element npm package is planned; `@aetherux/react` is not published).
   - Invoke host capabilities via `Aether.host("submit_booking", { origin, destination })`, registered per platform in `src/host_functions/{android.kt,ios.swift,web.ts}` or via `HostFunctionRegistry`.
 - **Agent Tools & MCP Apps**:
   - `useTool("apply_coupon", { description: "...", parameters: { code: { type: "string", required: true } }, execute: (args) => { setCoupon(args.code); return "applied"; } });` exposes screen actions across Android (`AgentTools` + opt-in AppFunctions), iOS (`Intents` + App Intents), Web (WebMCP), and Flutter (`AgentToolBridge`). `form: "<form id>"` exposes a `<form>` (waits for user submit unless `autoSubmit: true`; on untrusted routes, `consequential: true` requires a linked `<form>` without `autoSubmit`, `AE1099`). Keep names ≤30 chars and descriptions ≤500 (`AE1098`).

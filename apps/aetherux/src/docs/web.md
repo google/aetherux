@@ -13,8 +13,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 title: "Embed in Web"
-sidebar_title: "Web (React and HTML)"
-description: "Embed Aether surfaces in React or standard HTML with <AetherHost> and <aether-host>, trim the modular web runtime, and publish MCP Apps."
+sidebar_title: "Web"
+description: "Serve and embed Aether surfaces on the web, trim the modular web runtime, configure CORS for untrusted sandbox scripts, and publish MCP Apps."
 layout: "default"
 ---
 
@@ -27,53 +27,29 @@ route as a self-contained MCP App (`ui://`).
 
 Target Chrome 90, Safari 14, Firefox 88, or Edge 90 (or later).
 
-## Embed in React applications
+## Embed in an existing web app
 
-1.  Install the web host adapter:
-
-    ```bash
-    npm install @aetherux/react
-    ```
-
-2.  Mount `<AetherHost>` with your server URL, route, and initial data props:
-
-    <!-- snippet: host -->
-
-    ```tsx
-    import { AetherHost } from "@aetherux/react";
-
-    export function CheckoutWidget({
-      cartId,
-      user,
-    }: {
-      cartId: string;
-      user: Record<string, unknown>;
-    }) {
-      return (
-        <AetherHost
-          route="/checkout-flow"
-          serverUrl="https://sdui.example.com"
-          data={{ cartId, user }}
-          onComplete={(result) => console.log("Order complete:", result)}
-        />
-      );
-    }
-    ```
-
-## Embed as a custom element
-
-To embed a surface in plain HTML, Vue, Angular, or server-rendered templates,
-load `aether.js` and declare `<aether-host>`:
+> **Status:** A standalone `<aether-host>` Web Component npm package is planned,
+> and `@aetherux/react` is **not** published. Today, `aether build` emits
+> self-contained SSR HTML pages plus the modular `aether.js` runtime and
+> `sandbox_runner.js` — embed the served route in an `<iframe>` from any React,
+> Vue, Angular, or plain HTML host page, or expose the route as an MCP App
+> (`export const mcpApp = { uri: "ui://..." }`).
 
 ```html
-<script type="module" src="https://cdn.example.com/_aether/scripts/aether.js"></script>
-
-<aether-host
-  route="/pricing-cards"
-  server-url="https://sdui.example.com"
-  data='{"tier": "enterprise"}'>
-</aether-host>
+<!-- Serve your `aether build` output at https://sdui.example.com -->
+<iframe
+  src="https://sdui.example.com/pricing-cards"
+  title="Pricing"
+  style="width: 100%; border: 0; min-height: 480px"
+></iframe>
 ```
+
+If a route is **untrusted** (omitted from `sandbox.trusted_routes`), Aether
+loads its `.sandbox.js` handler module via `import()` from inside an opaque
+(`null`-origin) sandboxed iframe. Your static host or reverse proxy must serve
+`/_aether/scripts/routes/*.sandbox.js` with `Access-Control-Allow-Origin: *` (see
+[Deploy to CDN and static hosts](production#content-security-policy-on-static-hosts)).
 
 ## Trim the modular web runtime
 

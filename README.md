@@ -84,7 +84,8 @@ The same Rust compiler that verifies screens in your IDE can run inline on your
 backend—compiling live LLM-generated Compose, SwiftUI, JSX, Flutter, or
 [A2UI](apps/aetherux/src/docs/a2ui.md) into a data-only binary IR in
 `5 to 38 ms`, rendered with native platform controls inside `AetherHost`
-(`<aether-host>` on the web) in an **untrusted capability sandbox** (isolating
+(or embedded SSR HTML on the web; standalone `<aether-host>` npm package
+planned) in an **untrusted capability sandbox** (isolating
 state to `sandbox.*`, blocking host credentials and unlisted endpoints, with no
 `WebView` or `eval`).
 

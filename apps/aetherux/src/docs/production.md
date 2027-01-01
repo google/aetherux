@@ -139,6 +139,11 @@ script-src 'self' [import-map origins] 'sha256-…'; worker-src 'self' blob:; ob
     intersection of all CSP policies on a response. Adding a generic CDN
     `Content-Security-Policy` header without the page's SHA-256 hashes blocks
     inline initialization.
+*   **CORS for untrusted `.sandbox.js` route scripts**: Untrusted routes execute
+    inside an opaque (`null`-origin) sandboxed iframe that dynamically
+    `import()`s `/_aether/scripts/routes/*.sandbox.js`. Even when the host page
+    and assets share the same origin, browsers treat `null` as cross-origin, so
+    serve `*.sandbox.js` with `Access-Control-Allow-Origin: *`.
 *   **Restricting iframe framing**: Because `<meta>` CSP tags ignore
     `frame-ancestors`, set `Content-Security-Policy: frame-ancestors 'self'` (or
     `X-Frame-Options: SAMEORIGIN`) at the CDN when you need clickjacking
