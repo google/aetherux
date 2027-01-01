@@ -328,6 +328,14 @@ pub(crate) fn confined_candidates(requested: &Path, root: &Path) -> Vec<PathBuf>
         .collect()
 }
 
+/// The path of the `module` a local package folder's manifest names, when it
+/// stays inside the folder.
+pub(crate) fn local_module_path(folder: &Path, manifest: &serde_json::Value) -> Option<PathBuf> {
+    let folder = normalize_lexically(folder);
+    let path = normalize_lexically(&folder.join(manifest.get("module")?.as_str()?));
+    is_within(&path, &folder).then_some(path)
+}
+
 /// Confined on-disk marker files for a local native view package directory or
 /// single-file HTML template (`src/native_views/<View>/...`), matching
 /// `tools/native_view_packages.py` (`MANIFEST_NAME` and `infer_implicit_manifest`).
@@ -740,6 +748,14 @@ pub fn preload_dependencies(
                         if files.contains_key(&manifest_cand) {
                             loaded = true;
                         } else if let Ok(text) = std::fs::read_to_string(&manifest_cand) {
+                            let module = serde_json::from_str::<serde_json::Value>(&text)
+                                .ok()
+                                .and_then(|m| local_module_path(&requested, &m));
+                            if let Some(path) = module {
+                                if let Ok(text) = std::fs::read_to_string(&path) {
+                                    pending.push((path, text));
+                                }
+                            }
                             files.insert(manifest_cand, text);
                             loaded = true;
                         }

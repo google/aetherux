@@ -32,9 +32,10 @@ pub use aether_web_ssr::{
 };
 
 pub use driver::{
-    compile, compile_screen, compile_screen_with_timings, compile_str, compile_with_timings,
-    extract_i18n_usage, get_layout_dependencies, screen_invariant_violations, CompileError,
-    CompileOptions, CompiledScreen, PhaseTimings, Source, Trust,
+    compile, compile_screen, compile_screen_with_timings, compile_script, compile_str,
+    compile_with_timings, extract_i18n_usage, get_layout_dependencies, is_script_global,
+    screen_invariant_violations, CompileError, CompileOptions, CompiledScreen, PhaseTimings,
+    Source, Trust,
 };
 pub use expr::lower::oxc_expr_to_proto_cel;
 pub use ffi::*;

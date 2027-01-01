@@ -97,6 +97,8 @@ _TOP_LEVEL_KEYS = frozenset([
     "security",
     "script_modules",
     "build",
+    "module",
+    "module_types",
 ])
 _CAPABILITY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _HOST_FN_NS_RE = re.compile(r"^[a-z][A-Za-z0-9_]*$")
@@ -782,10 +784,73 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
 
   errors.extend(_validate_script_modules(manifest, where))
   errors.extend(_validate_build(manifest.get("build"), where))
+  errors.extend(_validate_module(manifest, where))
   errors.extend(_validate_capabilities_and_security(manifest, where))
   errors.extend(_validate_host_functions(manifest, where))
 
   return errors
+
+
+def _validate_module(manifest: dict[str, Any], where: str) -> list[str]:
+  """Problems in a manifest's `module` and `module_types` (README.md §8.5)."""
+  errors: list[str] = []
+  for key, suffixes, example in (
+      ("module", (".ts", ".tsx"), "kit.tsx"),
+      ("module_types", (".d.ts",), "kit.d.ts"),
+  ):
+    if key not in manifest:
+      continue
+    value = manifest[key]
+    if (
+        not isinstance(value, str)
+        or not _is_valid_relative_subpath(value)
+        or not value.endswith(suffixes)
+        or (key == "module" and value.endswith(".d.ts"))
+    ):
+      errors.append(
+          f"{where}: '{key}' must be a {' or '.join(suffixes)} file in the"
+          f" package, e.g. \"{example}\" (got {value!r})"
+      )
+  if ("module" in manifest) != ("module_types" in manifest):
+    errors.append(
+        f"{where}: 'module' and 'module_types' go together: the module's code"
+        " and the declarations TypeScript checks imports against"
+    )
+  if (
+      "module" in manifest
+      and str(manifest.get("name")).startswith("@aether/")
+      and "/" in str(manifest["module"])
+  ):
+    errors.append(
+        f"{where}: a first-party 'module' must be at the top of the package"
+        " folder, where the compiler embeds it from"
+    )
+  return errors
+
+
+def _package_file(pkg: Package, key: str) -> str | None:
+  """The path of the file manifest field `key` names, inside the package."""
+  rel = pkg.manifest.get(key)
+  if not rel:
+    return None
+  return os.path.join(pkg.root, rel)
+
+
+def _module_types_lines(pkg: Package, indent: str) -> list[str]:
+  """The package's `module_types` file as the body of a module declaration.
+
+  The file's header comment is dropped, and so is `declare`, which TypeScript
+  refuses inside `declare module`.
+  """
+  path = _package_file(pkg, "module_types")
+  if not path:
+    return []
+  with open(path, "r", encoding="utf-8") as f:
+    text = f.read()
+  text = re.sub(r"\A\s*(?://[^\n]*\n\s*)+", "", text)
+  text = re.sub(r"(?m)^(\s*export\s+)declare\s+", r"\1", text)
+  text = re.sub(r"(?m)^declare\s+", "", text)
+  return [(indent + line).rstrip() for line in text.strip().splitlines()]
 
 
 def default_host_functions_namespace(package_name: str) -> str:
@@ -1528,6 +1593,14 @@ def load_package(root: str, source: dict[str, Any]) -> Package:
     if not os.path.isfile(web_hf):
       raise PackageError(f"{pkg.name}: web host_functions not found: {web_hf}")
   assets = pkg.web_assets()
+  module_files = [
+      (path, key)
+      for key in ("module", "module_types")
+      if (path := _package_file(pkg, key))
+  ]
+  for path, key in module_files:
+    if not os.path.isfile(path):
+      raise PackageError(f"{pkg.name}: {key} not found: {path}")
   # First-party packages ship with this tool, and a build may link each of their
   # files to an unrelated directory (a content-addressed store), so where the
   # links lead says nothing about them. The manifest already rejects `..`.
@@ -1544,6 +1617,10 @@ def load_package(root: str, source: dict[str, Any]) -> Package:
     for asset in assets:
       _check_real_confinement(
           pkg.name, root, real_root, source, implicit, asset, "web asset"
+      )
+    for path, key in module_files:
+      _check_real_confinement(
+          pkg.name, root, real_root, source, implicit, path, key
       )
   if entry and entry.endswith((".html", ".htm")):
     with open(entry, encoding="utf-8", errors="replace") as f:
@@ -2251,7 +2328,9 @@ def package_content_hash(pkg: Package) -> str:
   return h.hexdigest()
 
 
-def _package_lock_entry(p: Package) -> dict[str, Any]:
+def _package_lock_entry(
+    p: Package, lock_dir: str | None = None
+) -> dict[str, Any]:
   entry: dict[str, Any] = {
       "version": p.version,
       "component": p.component,
@@ -2262,20 +2341,27 @@ def _package_lock_entry(p: Package) -> dict[str, Any]:
   }
   if p.has_capability_policy():
     entry["policy"] = p.policy_metadata()
+  module = _package_file(p, "module")
+  if module and lock_dir and "first_party" not in p.source:
+    # Where the compiler reads the package's `module`, from the lockfile; a
+    # first-party one is embedded in the compiler.
+    entry["module"] = os.path.relpath(module, lock_dir).replace(os.sep, "/")
   return entry
 
 
-def lock_data(packages: list[Package]) -> dict[str, Any]:
+def lock_data(
+    packages: list[Package], lock_dir: str | None = None
+) -> dict[str, Any]:
   return {
       "lockfile_version": 1,
       "contract": SDK_CONTRACT,
-      "packages": {p.name: _package_lock_entry(p) for p in packages},
+      "packages": {p.name: _package_lock_entry(p, lock_dir) for p in packages},
   }
 
 
 def write_lockfile(app_dir: str, packages: list[Package]) -> str:
   path = os.path.join(app_dir, LOCKFILE_NAME)
-  data = lock_data(packages)
+  data = lock_data(packages, app_dir)
   text = json.dumps(data, indent=2, sort_keys=True) + "\n"
   existing = None
   if os.path.exists(path):
@@ -3058,6 +3144,7 @@ def _package_ts_body_lines(
     )
   if include_default_export:
     lines.append(f"{indent}export default {comp};")
+  lines.extend(_module_types_lines(p, indent))
   return lines
 
 

@@ -291,6 +291,16 @@
         }
       }
     },
+    "module": {
+      "type": "string",
+      "pattern": "\\.tsx?$",
+      "description": "A TypeScript file whose exports apps import from the package name next to the component (README.md \u00a78.5)."
+    },
+    "module_types": {
+      "type": "string",
+      "pattern": "\\.d\\.ts$",
+      "description": "The declarations of `module`'s exports, added to the package's module in aether_native_views.d.ts. Required with `module`."
+    },
     "build": {
       "description": "A command that generates package files. Runs in the package root, without a shell, when an output is missing or older than an input. Git and npm packages build only when the app sets allow_build.",
       "type": "object",

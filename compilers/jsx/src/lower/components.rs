@@ -1949,7 +1949,7 @@ impl<'a> Lowerer<'a> {
         }
         let module = self.module();
         if let Some(ImportedName {
-            kind: ImportKind::Unresolved(UnresolvedImport { imported, source, reason }),
+            kind: ImportKind::Unresolved(UnresolvedImport { imported, source, reason, available }),
             ..
         }) = module.imports.get(tag_name)
         {
@@ -1965,6 +1965,13 @@ impl<'a> Lowerer<'a> {
                 UnresolvedReason::Missing if imported == "default" => (
                     format!("'{source}' has no default export."),
                     format!("Add `export default function {tag_name}(props) {{ ... }}` to '{source}', or import a named export: `import {{ {tag_name} }} from '{source}'`."),
+                ),
+                UnresolvedReason::Missing if !available.is_empty() => (
+                    format!(
+                        "'{source}' has no export named `{imported}`; it exports {}.",
+                        quoted_names(available)
+                    ),
+                    format!("Import one of the names '{source}' exports."),
                 ),
                 UnresolvedReason::Missing => (
                     format!("'{source}' has no export named `{imported}`."),

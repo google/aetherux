@@ -111,6 +111,9 @@ sources, limits?, | : : : kernel_extensions?, :
 (§8.2). : |`build` | no |`{command, outputs, inputs?}`: generates package
 | : : : files before staging (§8.2). :
 
+`module` and `module_types` (§8.5) export TypeScript from the package name next
+to the component.
+
 A package implements a platform when it has that platform's block. A client for
 a platform it doesn't implement renders the per-instance fallback (§6.3).
 
@@ -466,6 +469,44 @@ the compilers need beyond `props` and `events` comes from the manifest's
 
 \: : how their arguments become props: `from` (a : : : name or positional
 index), `to`, optional : : : `values` / `otherwise` and `arrow_body`. :
+
+### 8.5 TypeScript modules
+
+A package can export hooks, helpers and components written in TypeScript next to
+its native view:
+
+```json
+"component": "Gauge",
+"module": "gauge.tsx",
+"module_types": "gauge.d.ts"
+```
+
+```tsx
+import {Gauge, useGauge} from '@acme/gauge';
+```
+
+-   The component's name and the default import are always the native view. Every
+    other name comes from `module`, compiled as if it were a file of the app: a
+    hook written with `useState` is inlined into the screen, and a screen that
+    imports only the component never reads the module. A name the package
+    doesn't export is AE1047, with the names it does.
+-   The module is one file. It may import native view packages and, with `import
+    type`, anything; a relative value import is AE1061.
+-   `module_types` declares what the module exports (`export function
+    useGauge(...): ...;`, `export interface ...`). It is added to the package's
+    module in `aether_native_views.d.ts`, so `tsc` checks imports against it.
+-   A first-party module sits at the top of the package folder and is embedded in
+    the compiler, as the manifests are. For path, git and npm packages
+    `aether.lock.json` records where it is, so run `bin/aether build` once after
+    adding the package. A package folder imported by path
+    (`./native_views/Gauge`) works the same way.
+
+`aether_compiler_cli --input <file.ts> --emit-script <out.js> --global <name>
+[--resolve-dir <dir>]` compiles a TypeScript module, its relative imports and
+what it uses of package modules into one plain script that sets
+`globalThis.<name>` to the module's default export and nothing else. Use it from
+a package's own build command to run an app's code in a worker or in Boa. It
+refuses `enum`, `namespace`, decorators, JSX and circular imports.
 
 ## 9. Writing a package
 

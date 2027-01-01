@@ -506,6 +506,35 @@ pub fn compile_str(text: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| e.describe(&sink))
 }
 
+/// Compiles the TypeScript module at `entry` and what it imports to one plain
+/// script that sets `globalThis.<global>` to the module's default export.
+/// Types are erased; nothing else of the page or engine is read or written.
+/// Every finding goes to `sink`, and any of them is an `Err`. `global` must be
+/// a name [`is_script_global`] accepts.
+pub fn compile_script(
+    entry: &Path,
+    resolve_dir: Option<&Path>,
+    global: &str,
+    resolver: &dyn FileResolver,
+    sink: &mut DiagnosticSink,
+) -> Result<String, CompileError> {
+    let bundled = on_compile_thread(|| {
+        crate::lower::bundle_script(entry, resolve_dir, global, resolver, &mut *sink)
+    });
+    bundled.unwrap_or_else(|error| {
+        sink.push(compile_thread_diagnostic(&error, &entry.to_string_lossy()));
+        Err(CompileError::Aborted)
+    })
+}
+
+/// Whether `name` can be the global [`compile_script`] sets: an ASCII
+/// identifier, since it is written into the script as it is.
+pub fn is_script_global(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+}
+
 /// Lowers `src` through [`Lowerer`] (including standalone component modules
 /// without a default screen export) and returns the extracted i18n key usage
 /// (`t(key, { defaultValue })`, `t(\`prefix.${x}\`)`, and framework `aether.*`

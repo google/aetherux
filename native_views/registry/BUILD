@@ -23,15 +23,23 @@ package(
 
 MANIFESTS = "//native_views:registry_manifests"
 
-REGISTRY_ENV = {"AETHER_NATIVE_VIEW_MANIFESTS": "$(execpath " + MANIFESTS + ")"}
+MODULES = "//native_views:registry_modules"
+
+REGISTRY_ENV = {
+    "AETHER_NATIVE_VIEW_MANIFESTS": "$(execpath " + MANIFESTS + ")",
+    "AETHER_NATIVE_VIEW_MODULES": "$(execpath " + MODULES + ")",
+}
 
 # The first-party native view packages, embedded at build time from their
-# manifests. The one place compilers, SSR and the server learn which packages
+# manifests and modules. The one place compilers, SSR and the server learn which packages
 # exist; none of them names a package.
 rust_library(
     name = "aether_native_view_registry",
     srcs = ["lib.rs"],
-    compile_data = [MANIFESTS],
+    compile_data = [
+        MANIFESTS,
+        MODULES,
+    ],
     edition = "2021",
     rustc_env = REGISTRY_ENV,
     deps = ["//deps/rust:serde_json"],
@@ -40,7 +48,10 @@ rust_library(
 rust_test(
     name = "aether_native_view_registry_test",
     size = "small",
-    compile_data = [MANIFESTS],
+    compile_data = [
+        MANIFESTS,
+        MODULES,
+    ],
     crate = ":aether_native_view_registry",
     edition = "2021",
     rustc_env = REGISTRY_ENV,

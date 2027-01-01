@@ -56,7 +56,9 @@ mod emit;
 mod fold;
 pub(crate) mod host_functions;
 mod shapes;
+mod standalone;
 use shapes::Shapes;
+pub(crate) use standalone::bundle_script;
 
 /// Where a script runs, which decides what a setter or helper name is: the
 /// module's own `const` or declaration, or -- in a handler payload, which

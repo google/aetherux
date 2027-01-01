@@ -107,11 +107,37 @@ pub fn compile_web_host_functions_with_resolver(
     compile_web_host_functions_inner(entry_path, src_root, None, Some(resolver))
 }
 
-struct LoadedModule {
+pub(super) struct LoadedModule {
+    pub(super) label: String,
+    pub(super) source: String,
+    pub(super) source_type: SourceType,
+    pub(super) deps: HashMap<String, usize>,
+}
+
+/// Something in a module that can't be bundled. As a string, `<label> line
+/// <n>: <message>`; a caller with a diagnostic sink uses the span.
+pub(super) struct Refusal {
     label: String,
-    source: String,
-    source_type: SourceType,
-    deps: HashMap<String, usize>,
+    line: usize,
+    pub(super) span: Span,
+    pub(super) message: String,
+}
+
+impl Refusal {
+    fn new(label: &str, source: &str, span: Span, message: impl Into<String>) -> Self {
+        Self {
+            label: label.to_string(),
+            line: line_of(source, span),
+            span,
+            message: message.into(),
+        }
+    }
+}
+
+impl From<Refusal> for String {
+    fn from(r: Refusal) -> String {
+        format!("{} line {}: {}", r.label, r.line, r.message)
+    }
 }
 
 struct ModuleLoader<'a> {
@@ -126,19 +152,19 @@ struct ModuleLoader<'a> {
     visiting: Vec<(PathBuf, String)>,
 }
 
-fn module_label(path: &Path, src_root: &Path) -> String {
+pub(super) fn module_label(path: &Path, src_root: &Path) -> String {
     let rel = path.strip_prefix(src_root).unwrap_or(path);
     rel.to_string_lossy().replace('\\', "/")
 }
 
-fn is_relative_specifier(specifier: &str) -> bool {
+pub(super) fn is_relative_specifier(specifier: &str) -> bool {
     specifier == "."
         || specifier == ".."
         || specifier.starts_with("./")
         || specifier.starts_with("../")
 }
 
-fn is_supported_host_ext(ext: &str) -> bool {
+pub(super) fn is_supported_host_ext(ext: &str) -> bool {
     matches!(ext, "ts" | "tsx" | "mts" | "js" | "jsx" | "mjs")
 }
 
@@ -336,7 +362,7 @@ impl ModuleLoader<'_> {
     }
 }
 
-fn choose_prefix(sources: &[&str]) -> String {
+pub(super) fn choose_prefix(sources: &[&str]) -> String {
     let mut prefix = "__ae_".to_string();
     while sources.iter().any(|s| s.contains(&prefix)) {
         prefix.push('_');
@@ -348,28 +374,19 @@ fn check_unsupported_ts_declaration(
     decl: &Declaration<'_>,
     label: &str,
     source: &str,
-) -> Result<(), String> {
-    match decl {
-        Declaration::TSEnumDeclaration(e) if !e.declare => {
-            Err(format!("{label} line {}: `enum` is not supported", line_of(source, e.span)))
-        }
-        Declaration::TSNamespaceDeclaration(n) if !n.declare => {
-            Err(format!("{label} line {}: `namespace` is not supported", line_of(source, n.span)))
-        }
-        Declaration::TSGlobalDeclaration(g) if !g.declare => {
-            Err(format!("{label} line {}: `global` is not supported", line_of(source, g.span)))
-        }
-        Declaration::TSExternalModuleDeclaration(m) if !m.declare => {
-            Err(format!("{label} line {}: `module` is not supported", line_of(source, m.span)))
-        }
-        Declaration::TSImportEqualsDeclaration(d) => {
-            Err(format!("{label} line {}: `import =` is not supported", line_of(source, d.span)))
-        }
-        _ => Ok(()),
-    }
+) -> Result<(), Refusal> {
+    let (span, what) = match decl {
+        Declaration::TSEnumDeclaration(e) if !e.declare => (e.span, "`enum`"),
+        Declaration::TSNamespaceDeclaration(n) if !n.declare => (n.span, "`namespace`"),
+        Declaration::TSGlobalDeclaration(g) if !g.declare => (g.span, "`global`"),
+        Declaration::TSExternalModuleDeclaration(m) if !m.declare => (m.span, "`module`"),
+        Declaration::TSImportEqualsDeclaration(d) => (d.span, "`import =`"),
+        _ => return Ok(()),
+    };
+    Err(Refusal::new(label, source, span, format!("{what} is not supported")))
 }
 
-fn collect_binding_names(pattern: &BindingPattern<'_>, out: &mut Vec<String>) {
+pub(super) fn collect_binding_names(pattern: &BindingPattern<'_>, out: &mut Vec<String>) {
     match pattern {
         BindingPattern::BindingIdentifier(id) => out.push(id.name.as_str().to_string()),
         BindingPattern::ObjectPattern(obj) => {
@@ -466,12 +483,17 @@ fn append_import_bindings<'a>(
     }
 }
 
-fn emit_helper_module(module: &LoadedModule, prefix: &str) -> Result<String, String> {
+pub(super) fn emit_helper_module(module: &LoadedModule, prefix: &str) -> Result<String, Refusal> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &module.source, module.source_type).parse();
     if parsed.panicked || !parsed.diagnostics.is_empty() {
         let first = parsed.diagnostics.first().map(|e| e.to_string()).unwrap_or_default();
-        return Err(format!("{} does not parse: {first}", module.label));
+        return Err(Refusal::new(
+            &module.label,
+            &module.source,
+            Span::empty(0),
+            format!("does not parse: {first}"),
+        ));
     }
     let sh = Shapes::new(&allocator);
     let mut program = parsed.program;
@@ -489,13 +511,14 @@ fn emit_helper_module(module: &LoadedModule, prefix: &str) -> Result<String, Str
     let mut star_reexports: Vec<usize> = Vec::new();
 
     let mut record_export =
-        |exported: String, target: ExportTarget, span: Span| -> Result<(), String> {
+        |exported: String, target: ExportTarget, span: Span| -> Result<(), Refusal> {
             if !seen_exports.insert(exported.clone()) {
-                return Err(if exported == "default" {
-                    format!("{label} has two default exports")
+                let message = if exported == "default" {
+                    "two default exports".to_string()
                 } else {
-                    format!("{label} line {}: duplicate export `{exported}`", line_of(source, span))
-                });
+                    format!("duplicate export `{exported}`")
+                };
+                return Err(Refusal::new(label, source, span, message));
             }
             explicit_exports.push((exported, target));
             Ok(())
@@ -649,9 +672,11 @@ fn emit_helper_module(module: &LoadedModule, prefix: &str) -> Result<String, Str
                 }
             }
             Statement::TSExportAssignment(_) => {
-                return Err(format!(
-                    "{label} line {}: `export =` is not supported",
-                    line_of(source, stmt_span)
+                return Err(Refusal::new(
+                    label,
+                    source,
+                    stmt_span,
+                    "`export =` is not supported",
                 ));
             }
             other => body.push(other),
@@ -842,7 +867,7 @@ fn emit_entry_module(
     let mut strip = StripTypes { error: None, source, label };
     strip.visit_statements(&mut body);
     if let Some(err) = strip.error {
-        return Err(err);
+        return Err(err.into());
     }
     check_host_module_body(&body, source, label)?;
     preamble.extend(body);
@@ -1037,7 +1062,7 @@ pub fn compile_web_custom_plugin(source: &str, label: &str) -> Result<String, St
     let mut strip = StripTypes { error: None, source, label };
     strip.visit_statements(&mut body);
     if let Some(err) = strip.error {
-        return Err(err);
+        return Err(err.into());
     }
     let text = emit::program_text(sh, body, 0);
     let mut out = format!("// Generated from {label} by the Aether bundler.\n");
@@ -1065,7 +1090,7 @@ pub fn compile_web_custom_plugin(source: &str, label: &str) -> Result<String, St
 /// run-time meaning a strip cannot keep (`enum`, a `namespace` with code,
 /// parameter properties).
 struct StripTypes<'s> {
-    error: Option<String>,
+    error: Option<Refusal>,
     source: &'s str,
     label: &'s str,
 }
@@ -1073,8 +1098,12 @@ struct StripTypes<'s> {
 impl StripTypes<'_> {
     fn refuse(&mut self, span: Span, what: &str) {
         if self.error.is_none() {
-            let line = self.source[..span.start as usize].matches('\n').count() + 1;
-            self.error = Some(format!("{} line {line}: {what} is not supported", self.label));
+            self.error = Some(Refusal::new(
+                self.label,
+                self.source,
+                span,
+                format!("{what} is not supported"),
+            ));
         }
     }
 }
@@ -1259,7 +1288,7 @@ impl<'a> VisitMut<'a> for StripTypes<'_> {
 /// synchronous IIFE script: top-level `await` / `for await`, dynamic
 /// `import()`, and `import.meta`.
 struct HostModuleChecks<'s> {
-    error: Option<String>,
+    error: Option<Refusal>,
     source: &'s str,
     label: &'s str,
     nested_depth: usize,
@@ -1268,10 +1297,11 @@ struct HostModuleChecks<'s> {
 impl HostModuleChecks<'_> {
     fn refuse(&mut self, span: Span, what: &str) {
         if self.error.is_none() {
-            self.error = Some(format!(
-                "{} line {}: {what} is not supported in bundled host functions",
+            self.error = Some(Refusal::new(
                 self.label,
-                line_of(self.source, span)
+                self.source,
+                span,
+                format!("{what} is not supported in a bundled script"),
             ));
         }
     }
@@ -1324,7 +1354,7 @@ fn check_host_module_body<'a>(
     body: &ArenaVec<'a, Statement<'a>>,
     source: &str,
     label: &str,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     let mut checks = HostModuleChecks { error: None, source, label, nested_depth: 0 };
     checks.visit_statements(body);
     if let Some(err) = checks.error {

@@ -106,6 +106,35 @@ genrule(
     """,
 )
 
+# The TypeScript files at the top of each package, for the manifest's `module`
+# (README.md §8.5), embedded by `registry:aether_native_view_registry`. Each file
+# starts with a `// aether-package-file: <dir>/<file>` line.
+genrule(
+    name = "registry_modules",
+    srcs = glob(
+        [
+            "*/*.ts",
+            "*/*.tsx",
+        ],
+        allow_empty = True,
+        exclude = [
+            "*/*.d.ts",
+            "*/fallback.tsx",
+        ],
+    ),
+    outs = ["registry_modules.txt"],
+    cmd = """
+    out=$@
+    : > $$out
+    for f in $$(echo $(SRCS) | tr ' ' '\\n' | sort); do
+      d=$$(basename $$(dirname $$f))
+      printf '// aether-package-file: %s/%s\\n' "$$d" "$$(basename $$f)" >> $$out
+      cat $$f >> $$out
+      printf '\\n' >> $$out
+    done
+    """,
+)
+
 # Each package's authoring stubs (`<pkg>/dialects/`, README.md §8.4), compiled
 # into the dialect compilers' editor stubs (`compilers/compose:aether_stubs`,
 # `compilers/swiftui:aether_swift_dsl`) and the Flutter compiler's signature

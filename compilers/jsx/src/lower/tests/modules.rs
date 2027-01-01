@@ -2206,3 +2206,199 @@ fn test_explicit_mjs_import_works_in_script_module() {
         "expected math.mjs helper in script_module or lowered output:\nscript={script}\ndump={dump}"
     );
 }
+
+/// An app whose lockfile lists a package with a `module`
+/// (native_views/README.md §8.5), for [`compile_with_package`].
+struct PackageApp {
+    dir: PathBuf,
+    package: String,
+}
+
+impl PackageApp {
+    fn new(component: &str, module: &str) -> Self {
+        let package = format!("@acme/{}", component.to_lowercase());
+        aether_web_ssr::native_views::register_native_view_schema(
+            component,
+            &serde_json::json!({"name": package}),
+        );
+        let dir =
+            std::env::temp_dir().join(format!("aether_pkg_{component}_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("pkg")).expect("a folder");
+        std::fs::write(dir.join("pkg/kit.tsx"), module).expect("the module");
+        let lock = serde_json::json!({
+            "packages": {(package.as_str()): {"component": component, "module": "pkg/kit.tsx"}}
+        });
+        std::fs::write(dir.join("aether.lock.json"), lock.to_string()).expect("the lockfile");
+        Self { dir, package }
+    }
+
+    /// Compiles `main` (with `PKG` replaced by the package name) and the other
+    /// files of the app's `src/`.
+    fn compile(
+        &self,
+        main: &str,
+        others: &[(&str, &str)],
+    ) -> (Option<UIScreen>, Vec<AetherDiagnostic>) {
+        let src = self.dir.join("src");
+        let main_path = src.join("main.tsx");
+        let mut files: HashMap<PathBuf, String> =
+            others.iter().map(|(p, s)| (src.join(p), s.replace("PKG", &self.package))).collect();
+        files.insert(main_path.clone(), main.replace("PKG", &self.package));
+        let mut sink = aether_web_ssr::DiagnosticSink::new();
+        let result = compile_tsx_file_with_sink_and_profile(
+            &main_path.to_string_lossy(),
+            Some(&src.to_string_lossy()),
+            None,
+            &crate::resolver::MemoryFileResolver::new(files),
+            CompilerProfile::Parity,
+            &mut sink,
+        );
+        let screen = result.ok().map(|pb| UIScreen::parse(&pb).expect("Protobuf parse failed"));
+        (screen, sink.diagnostics().to_vec())
+    }
+}
+
+impl Drop for PackageApp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+const PACKAGE_HOOK: &str = r#"
+export function useRound(start: number) {
+    const [score, setScore] = useState(start);
+    return { score, add: (by: number) => setScore(score + by) };
+}
+export const MAX_SCORE = 9;
+export function Badge({ text }: { text: string }) {
+    return <Text id="badge">{text}</Text>;
+}
+"#;
+
+#[test]
+fn a_packages_module_compiles_as_a_local_file_does() {
+    let app = PackageApp::new("HookKit", PACKAGE_HOOK);
+    let screen = |view: &str, from: &str| {
+        format!(
+            r#"{view}
+            import {{ useRound, MAX_SCORE, Badge }} from '{from}';
+            export default function App() {{
+                const round = useRound(2);
+                return (
+                    <VStack>
+                        <HookKit id="view" />
+                        <Text id="score">{{round.score}} of {{MAX_SCORE}}</Text>
+                        <Button id="add" onClick={{() => round.add(1)}}>Add</Button>
+                        <Badge text="hi" />
+                    </VStack>
+                );
+            }}
+            "#
+        )
+    };
+    let (packaged, diagnostics) =
+        app.compile(&screen("import { HookKit } from 'PKG';", "PKG"), &[]);
+    let packaged = packaged.unwrap_or_else(|| panic!("{diagnostics:?}"));
+    let (local, diagnostics) = app
+        .compile(&screen("import { HookKit } from 'PKG';", "./kit"), &[("kit.tsx", PACKAGE_HOOK)]);
+    let local = local.unwrap_or_else(|| panic!("{diagnostics:?}"));
+    assert_eq!(format!("{packaged:?}"), format!("{local:?}"));
+    assert_eq!(packaged.script_module().to_str().unwrap(), "", "the hook is pure state");
+    let view = packaged.root().children().get(0).unwrap();
+    assert_eq!(view.custom_type().to_str().unwrap(), "HookKit");
+}
+
+#[test]
+fn a_packages_module_can_be_re_exported_and_imported_as_a_namespace() {
+    let app = PackageApp::new("BarrelKit", PACKAGE_HOOK);
+    let main = r#"
+        import { BarrelKit, useRound } from './barrel';
+        import * as kit from 'PKG';
+        export default function App() {
+            const round = useRound(kit.MAX_SCORE);
+            return <VStack><BarrelKit id="view" /><Text id="score">{round.score}</Text></VStack>;
+        }
+    "#;
+    for barrel in ["export * from 'PKG';", "export { BarrelKit, useRound } from 'PKG';"] {
+        let (screen, diagnostics) = app.compile(main, &[("barrel.ts", barrel)]);
+        let screen = screen.unwrap_or_else(|| panic!("{barrel}: {diagnostics:?}"));
+        let view = screen.root().children().get(0).unwrap();
+        assert_eq!(view.custom_type().to_str().unwrap(), "BarrelKit", "{barrel}");
+    }
+}
+
+#[test]
+fn a_name_a_package_does_not_export_is_reported_with_what_it_does() {
+    let app = PackageApp::new("TypoKit", PACKAGE_HOOK);
+    let (screen, diagnostics) = app.compile(
+        r#"
+        import { TypoKit, useRuond, TypoKitProps } from 'PKG';
+        export default function App() {
+            const props: TypoKitProps = {};
+            const round = useRuond(2);
+            return <VStack><TypoKit /><Text>{round.score}</Text></VStack>;
+        }
+        "#,
+        &[],
+    );
+    assert!(screen.is_none());
+    let found: Vec<&AetherDiagnostic> = diagnostics.iter().filter(|d| d.code == "AE1047").collect();
+    assert_eq!(found.len(), 1, "{diagnostics:?}");
+    assert_eq!(
+        found[0].message,
+        "'@acme/typokit' has no export named `useRuond`; it exports `Badge`, `MAX_SCORE`, `TypoKit` and `useRound`."
+    );
+    assert_eq!((found[0].span.line, found[0].span.column), (2, 27));
+
+    let (_, diagnostics) = app.compile(
+        "import { Bagde } from 'PKG';\nexport default function App() { return <Bagde />; }",
+        &[],
+    );
+    let found: Vec<&AetherDiagnostic> = diagnostics.iter().filter(|d| d.code == "AE1047").collect();
+    assert_eq!(found.len(), 1, "{diagnostics:?}");
+    assert!(found[0].message.contains("it exports `Badge`, `MAX_SCORE`"), "{}", found[0].message);
+}
+
+#[test]
+fn a_package_module_that_cannot_be_read_is_reported() {
+    let app = PackageApp::new("LostKit", PACKAGE_HOOK);
+    std::fs::remove_file(app.dir.join("pkg/kit.tsx")).expect("removed");
+    let (_, diagnostics) = app.compile(
+        "import { LostKit, useRound } from 'PKG';\nexport default function App() { const r = useRound(1); return <LostKit />; }",
+        &[],
+    );
+    assert!(
+        diagnostics.iter().any(|d| d.code == "AE1062" && d.message.contains("kit.tsx")),
+        "{diagnostics:?}"
+    );
+    // Importing just the component does not read the module.
+    let (screen, diagnostics) = app.compile(
+        "import { LostKit } from 'PKG';\nexport default function App() { return <LostKit />; }",
+        &[],
+    );
+    assert!(screen.is_some(), "{diagnostics:?}");
+}
+
+#[test]
+fn a_local_package_folder_exports_its_module() {
+    let main = r#"
+        import { FolderKit, useRound } from './native_views/FolderKit';
+        export default function App() {
+            const round = useRound(2);
+            return <VStack><FolderKit id="view" /><Text>{round.score}</Text></VStack>;
+        }
+    "#;
+    let manifest = r#"{"component": "FolderKit", "module": "kit.tsx"}"#;
+    let (pb, diagnostics) = compile_app(
+        &[
+            ("/app/main.tsx", main),
+            ("/app/native_views/FolderKit/aether_native_view.json", manifest),
+            ("/app/native_views/FolderKit/kit.tsx", PACKAGE_HOOK),
+        ],
+        CompilerProfile::Parity,
+    );
+    let pb = pb.unwrap_or_else(|_| panic!("{diagnostics:?}"));
+    let screen = UIScreen::parse(&pb).expect("Protobuf parse failed");
+    let view = screen.root().children().get(0).unwrap();
+    assert_eq!(view.custom_type().to_str().unwrap(), "FolderKit");
+}

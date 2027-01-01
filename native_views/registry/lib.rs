@@ -27,6 +27,21 @@ use serde_json::Value;
 /// (`native_views:registry_manifests`).
 const MANIFESTS_JSON: &str = include_str!(env!("AETHER_NATIVE_VIEW_MANIFESTS"));
 
+/// The TypeScript files at the top of the package directories, each after a
+/// [`FILE_MARKER`] line (`native_views:registry_modules`).
+const MODULES_TEXT: &str = include_str!(env!("AETHER_NATIVE_VIEW_MODULES"));
+
+const FILE_MARKER: &str = "// aether-package-file: ";
+
+/// The text of `<dir>/<file>` in `bundle`.
+fn bundled_file<'a>(bundle: &'a str, dir: &str, file: &str) -> Option<&'a str> {
+    let header = format!("{FILE_MARKER}{dir}/{file}\n");
+    let at = if bundle.starts_with(&header) { 0 } else { bundle.find(&format!("\n{header}"))? + 1 };
+    let text = &bundle[at + header.len()..];
+    let end = text.find(&format!("\n{FILE_MARKER}")).map_or(text.len(), |i| i + 1);
+    Some(&text[..end])
+}
+
 /// One first-party package: its directory under `native_views/` and manifest.
 #[derive(Debug)]
 pub struct BuiltinPackage {
@@ -65,6 +80,13 @@ impl BuiltinPackage {
     /// commands and joins media sessions like `<Video>` and `<Audio>`.
     pub fn is_media(&self) -> bool {
         self.manifest.get("media").and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    /// The manifest's `module` (native_views/README.md §8.5) as `(file, source)`:
+    /// the TypeScript file whose exports apps import from the package name.
+    pub fn module(&self) -> Option<(&str, &'static str)> {
+        let file = self.manifest.get("module")?.as_str()?;
+        Some((file, bundled_file(MODULES_TEXT, &self.dir, file)?))
     }
 
     fn str_field(&self, key: &str) -> &str {
@@ -220,6 +242,27 @@ mod tests {
         assert!(by_component("").is_none());
         assert!(by_name("").is_none());
         assert!(by_name("@nobody/nothing").is_none());
+    }
+
+    #[test]
+    fn every_declared_module_is_embedded() {
+        for p in builtin_packages() {
+            assert_eq!(
+                p.manifest().get("module").is_some(),
+                p.module().is_some(),
+                "{}: `module` must name a .ts or .tsx file at the top of the package",
+                p.dir()
+            );
+        }
+    }
+
+    #[test]
+    fn bundled_files_are_found_by_directory_and_name() {
+        let bundle =
+            format!("{FILE_MARKER}a/m.ts\nexport const a = 1;\n\n{FILE_MARKER}b/m.ts\nb\n");
+        assert_eq!(bundled_file(&bundle, "a", "m.ts"), Some("export const a = 1;\n\n"));
+        assert_eq!(bundled_file(&bundle, "b", "m.ts"), Some("b\n"));
+        assert_eq!(bundled_file(&bundle, "b", "n.ts"), None);
     }
 
     #[test]

@@ -771,6 +771,100 @@ class DeclarationsTest(_TempDirTest):
     self.assertEqual(os.path.basename(kt_path), "aether_native_views.kt")
 
 
+class PackageModuleTest(_TempDirTest):
+  """`module` and `module_types` (README §8.5)."""
+
+  def setUp(self):
+    super().setUp()
+    self.root = os.path.join(self.app, "gauge")
+    self.manifest = _manifest(
+        name="@acme/gauge",
+        component="Gauge",
+        module="src/gauge.tsx",
+        module_types="src/gauge.d.ts",
+    )
+    for block in ("android", "ios"):
+      del self.manifest[block]
+    _write(os.path.join(self.root, "web", "lottie_view.mjs"), "export {};\n")
+    _write(
+        os.path.join(self.root, "src", "gauge.tsx"),
+        "export function useGauge() { return useState(0); }\n",
+    )
+    _write(
+        os.path.join(self.root, "src", "gauge.d.ts"),
+        "// Copyright Acme.\n//\n// A license.\n\n"
+        "export interface GaugeState {\n  value: number;\n}\n"
+        "export declare function useGauge(): GaugeState;\n",
+    )
+
+  def resolve(self):
+    _write(
+        os.path.join(self.root, nvp.MANIFEST_NAME), json.dumps(self.manifest)
+    )
+    return nvp.resolve_app_packages(
+        self.app, {"native_views": {"./gauge": {}}}, self.first_party
+    )
+
+  def test_lockfile_says_where_the_module_is(self):
+    path = nvp.write_lockfile(self.app, self.resolve())
+    with open(path, encoding="utf-8") as f:
+      entry = json.load(f)["packages"]["@acme/gauge"]
+    self.assertEqual(entry["module"], "gauge/src/gauge.tsx")
+
+  def test_first_party_modules_are_not_in_the_lockfile(self):
+    root = self.make_first_party(module="kit.ts", module_types="kit.d.ts")
+    _write(os.path.join(root, "kit.ts"), "export const a = 1;\n")
+    _write(os.path.join(root, "kit.d.ts"), "export const a: number;\n")
+    packages = nvp.resolve_app_packages(
+        self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
+    )
+    entry = nvp.lock_data(packages, self.app)["packages"]["@aether/lottie"]
+    self.assertNotIn("module", entry)
+
+  def test_declarations_include_the_modules_types(self):
+    text = nvp.typescript_declarations(self.resolve())
+    module = text[text.index('declare module "@acme/gauge" {') :]
+    self.assertIn("  export function Gauge(props: GaugeProps)", module)
+    self.assertIn("  export interface GaugeState {\n    value: number;", module)
+    self.assertIn("  export function useGauge(): GaugeState;\n}", module)
+    self.assertNotIn("license", module)
+
+  def test_invalid_modules_are_rejected(self):
+    for overrides, expected in (
+        ({"module": "../gauge.tsx"}, "'module' must be a .ts or .tsx file"),
+        ({"module": "/gauge.tsx"}, "'module' must be a .ts or .tsx file"),
+        ({"module": "src/gauge.js"}, "'module' must be a .ts or .tsx file"),
+        ({"module": "src/gauge.d.ts"}, "'module' must be a .ts or .tsx file"),
+        ({"module_types": "src/gauge.ts"}, "'module_types' must be a .d.ts"),
+        ({"module_types": None}, "'module_types' must be a .d.ts"),
+        ({"module": "src/gone.tsx"}, "module not found"),
+    ):
+      with self.subTest(overrides=overrides):
+        original = dict(self.manifest)
+        self.manifest.update(overrides)
+        with self.assertRaisesRegex(nvp.PackageError, expected):
+          self.resolve()
+        self.manifest = original
+    del self.manifest["module_types"]
+    with self.assertRaisesRegex(nvp.PackageError, "go together"):
+      self.resolve()
+
+  def test_a_first_party_module_is_at_the_top(self):
+    errors = nvp.validate_manifest(
+        _manifest(module="src/kit.ts", module_types="src/kit.d.ts")
+    )
+    self.assertTrue(any("top of the package" in e for e in errors), errors)
+
+  def test_a_module_linked_from_outside_the_package_is_rejected(self):
+    outside = os.path.join(self.tmp, "outside.tsx")
+    _write(outside, "export const secret = 1;\n")
+    path = os.path.join(self.root, "src", "gauge.tsx")
+    os.remove(path)
+    os.symlink(outside, path)
+    with self.assertRaises(nvp.PackageError):
+      self.resolve()
+
+
 class StageWebCliTest(_TempDirTest):
 
   def _app(self):

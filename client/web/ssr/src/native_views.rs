@@ -970,24 +970,68 @@ pub fn native_view_component_for_package(package: &str) -> Option<String> {
     if let Some(builtin) = aether_native_view_registry::by_name(package) {
         return Some(builtin.component().to_string());
     }
-    let aether_root = std::env::var("AETHER_ROOT")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| std::path::PathBuf::from("."));
-    for lock_rel in ["aether.lock.json", "dist/native_views/aether.lock.json"] {
-        if let Ok(text) = std::fs::read_to_string(aether_root.join(lock_rel)) {
-            if let Ok(lock) = serde_json::from_str::<serde_json::Value>(&text) {
-                if let Some(comp) = lock
-                    .get("packages")
-                    .and_then(|p| p.get(package))
-                    .and_then(|e| e.get("component"))
-                    .and_then(|c| c.as_str())
-                {
-                    return Some(comp.to_string());
-                }
-            }
+    lockfile_entry(package, &[])
+        .and_then(|(_, entry)| Some(entry.get("component")?.as_str()?.to_string()))
+}
+
+/// `package`'s entry in the app's `aether.lock.json`, with the directory of that
+/// file. Looks in `app_dirs`, `$AETHER_ROOT`, `$AETHER_PROJECT_ROOT` and
+/// `$AETHER_DIST_DIR`: an app that keeps no generated files next to its sources
+/// has it in its distribution directory.
+fn lockfile_entry(
+    package: &str,
+    app_dirs: &[&std::path::Path],
+) -> Option<(PathBuf, serde_json::Value)> {
+    let aether_root = std::env::var("AETHER_ROOT").unwrap_or_else(|_| ".".to_string());
+    let mut dirs: Vec<PathBuf> = app_dirs.iter().map(|d| d.to_path_buf()).collect();
+    dirs.push(PathBuf::from(aether_root));
+    dirs.extend(
+        ["AETHER_PROJECT_ROOT", "AETHER_DIST_DIR"]
+            .iter()
+            .filter_map(|name| std::env::var(name).ok())
+            .map(PathBuf::from),
+    );
+    dirs.iter().flat_map(|dir| ["", "dist", "dist/native_views"].map(|sub| dir.join(sub))).find_map(
+        |dir| {
+            let text = std::fs::read_to_string(dir.join("aether.lock.json")).ok()?;
+            let mut lock = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+            let entry = lock.get_mut("packages")?.get_mut(package)?.take();
+            Some((dir, entry))
+        },
+    )
+}
+
+/// A package's `module` (native_views/README.md §8.5): TypeScript an app imports
+/// from the package name next to the component.
+#[derive(Clone, Debug)]
+pub struct NativeViewModule {
+    /// What diagnostics call the file: its path, or `<package>/<file>` for a
+    /// first-party package, whose module is embedded in the compiler.
+    pub path: PathBuf,
+    pub source: String,
+}
+
+/// The module of `package`, or `None` when it has none. A package with a folder
+/// of its own (path, git, npm) is found through the app's `aether.lock.json`,
+/// whose `module` is relative to that file; `Err` says why it can't be read.
+pub fn native_view_package_module(
+    package: &str,
+    app_dirs: &[&std::path::Path],
+) -> Option<Result<NativeViewModule, String>> {
+    if let Some((dir, entry)) = lockfile_entry(package, app_dirs) {
+        if let Some(rel) = entry.get("module").and_then(|m| m.as_str()) {
+            let path = dir.join(rel);
+            return Some(match std::fs::read_to_string(&path) {
+                Ok(source) => Ok(NativeViewModule { path, source }),
+                Err(e) => Err(format!("{}: {e}", path.display())),
+            });
         }
     }
-    None
+    let (file, source) = aether_native_view_registry::by_name(package)?.module()?;
+    Some(Ok(NativeViewModule {
+        path: PathBuf::from(package).join(file),
+        source: source.to_string(),
+    }))
 }
 
 /// Whether `package` names a registered native view package (`@aether/*` or a

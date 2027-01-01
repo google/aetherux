@@ -326,3 +326,53 @@ fn render_png_flag_writes_png_with_or_without_pb_output() {
         png_bytes.len()
     );
 }
+
+/// `--emit-script` on `text`, written as `src/game.ts` in a fresh directory.
+fn emit_script(name: &str, text: &str, global: &str) -> (CliRun, PathBuf) {
+    let dir = support::scratch_dir(name);
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).expect("a source directory");
+    std::fs::write(src.join("game.ts"), text).expect("the module");
+    std::fs::write(src.join("speed.ts"), "export const SPEED: number = 4;\n").expect("a module");
+    let output = dir.join("out.js");
+    let _ = std::fs::remove_file(&output);
+    let run = run_cli([
+        "--input".as_ref(),
+        src.join("game.ts").as_os_str(),
+        "--emit-script".as_ref(),
+        output.as_os_str(),
+        "--global".as_ref(),
+        global.as_ref(),
+        "--resolve-dir".as_ref(),
+        src.as_os_str(),
+    ]);
+    (run, output)
+}
+
+#[test]
+fn a_module_is_emitted_as_a_script() {
+    let (run, output) = emit_script(
+        "cli_emit_script",
+        "import { SPEED } from './speed';\nexport default { speed: SPEED as number };\n",
+        "__rules__",
+    );
+    assert_eq!(run.code, Some(0), "{}", run.describe());
+    let js = std::fs::read_to_string(output).expect("the script");
+    assert!(js.contains("globalThis.__rules__ = "), "{js}");
+    assert!(js.contains("SPEED = 4") && !js.contains("as number"), "{js}");
+}
+
+#[test]
+fn a_script_that_fails_names_the_line_and_writes_nothing() {
+    for (name, text, global, expected) in [
+        ("cli_emit_default", "export const a = 1;\n", "__rules__", "no default export"),
+        ("cli_emit_import", "\nimport a from './gone';\nexport default a;\n", "g", "game.ts:2:1"),
+        ("cli_emit_global", "export default 1;\n", "a.b", "--global must be an identifier"),
+        ("cli_emit_empty", "export default 1;\n", "", "--global must be an identifier"),
+    ] {
+        let (run, output) = emit_script(name, text, global);
+        assert_eq!(run.code, Some(1), "{}", run.describe());
+        assert!(run.stderr.contains(expected), "{}", run.describe());
+        assert!(!output.exists(), "{name}: a failed run must not write output");
+    }
+}

@@ -271,6 +271,8 @@ struct UnresolvedImport {
     /// The import source as this file wrote it, e.g. `./Header`.
     source: String,
     reason: UnresolvedReason,
+    /// What the source does export, when it is a native view package.
+    available: Vec<String>,
 }
 
 /// A function an imported module declares, and how this file could reach it.
@@ -2481,6 +2483,7 @@ mod tests;
 /// `lower/script.rs` and `lower/script/`; a child module for the same
 /// reason as `tests`.
 mod script;
+pub(crate) use script::bundle_script;
 pub use script::host_functions::*;
 use script::ModuleStatement;
 

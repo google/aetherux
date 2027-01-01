@@ -18,7 +18,46 @@ use std::io::Write;
 const USAGE: &str = "Usage: aether_compiler_cli --input <file.tsx> [--output <file.pb>] \
 [--render-png <file.png>] [--viewport <WxH>] [--density <f>] [--assets-dir <dir>] \
 [--dark] [--rtl] [--resolve-dir <dir>] [--profile parity|strict|permissive] \
-[--scripting enabled|disabled] [--component-library <spec> ...] [--state <state.json> | --mock]";
+[--scripting enabled|disabled] [--component-library <spec> ...] [--state <state.json> | --mock]\n\
+       aether_compiler_cli --input <module.ts> --emit-script <file.js> --global <name> \
+[--resolve-dir <dir>]";
+
+/// `--emit-script`: the module at `input` as one script that sets
+/// `globalThis.<global>` to its default export.
+fn emit_script(
+    input: &str,
+    output: &str,
+    global: &str,
+    resolve_dir: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if !aether_compiler::is_script_global(global) {
+        eprintln!("--global must be an identifier such as __my_rules__, got '{global}'\n{USAGE}");
+        std::process::exit(1);
+    }
+    let resolve_dir = (!resolve_dir.is_empty()).then(|| std::path::Path::new(resolve_dir));
+    let mut sink = aether_compiler::DiagnosticSink::new();
+    let script = aether_compiler::compile_script(
+        std::path::Path::new(input),
+        resolve_dir,
+        global,
+        &aether_compiler::DiskFileResolver,
+        &mut sink,
+    );
+    if !sink.is_empty() {
+        eprintln!("{}", sink.to_text());
+    }
+    match script {
+        Ok(js) => {
+            std::fs::write(output, js).map_err(|e| format!("cannot write {output}: {e}"))?;
+            println!("[AetherCompilerCLI] Wrote script {output}");
+            Ok(())
+        }
+        Err(e) => {
+            eprintln!("[AetherCompilerCLI Error] Script compilation failed: {e}");
+            std::process::exit(1);
+        }
+    }
+}
 
 /// The value following `args[i]` (a `--flag`), or a usage error when the flag is last.
 fn value_of<'a>(args: &'a [String], i: usize) -> Result<&'a str, String> {
@@ -32,6 +71,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut input_path = "";
     let mut output_path = "";
+    let mut emit_script_path = "";
+    let mut global_name = "";
     let mut render_png_path = "";
     let mut viewport_str = "";
     let mut density_str = "";
@@ -57,6 +98,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match args[i].as_str() {
             "--input" => input_path = value_of(i),
             "--output" => output_path = value_of(i),
+            "--emit-script" => emit_script_path = value_of(i),
+            "--global" => global_name = value_of(i),
             "--render-png" => render_png_path = value_of(i),
             "--viewport" => viewport_str = value_of(i),
             "--density" => density_str = value_of(i),
@@ -98,6 +141,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         i += 2;
+    }
+
+    if !input_path.is_empty() && !emit_script_path.is_empty() {
+        return emit_script(input_path, emit_script_path, global_name, resolve_dir);
     }
 
     if input_path.is_empty() || (output_path.is_empty() && render_png_path.is_empty()) {
