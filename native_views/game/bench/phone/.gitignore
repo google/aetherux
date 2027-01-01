@@ -1,0 +1,11 @@
+dist/
+rust/target/
+rust/Cargo.lock
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/jniLibs/
+ios/Libs/
+ios/Resources/busy_game.js
+ios/Resources/game_runtime.js
+ios/GamePhoneBench.xcodeproj/

@@ -72,6 +72,7 @@ filegroup(
         exclude = [
             "BUILD",
             "**/node_modules/**",
+            "game/bench/phone/**",
             "tests/**",
         ],
     ),

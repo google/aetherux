@@ -1,0 +1,46 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# XcodeGen project definition for the BENCHMARK-ONLY iPhone 15 M0 app.
+# Run `../build.sh ios && xcodegen generate && open GamePhoneBench.xcodeproj`.
+
+name: GamePhoneBench
+options:
+  bundleIdPrefix: com.google.aetherux
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  GamePhoneBench:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+        buildPhase: resources
+        optional: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.google.aetherux.gamephonebench
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/BridgingHeader.h
+        HEADER_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/Libs
+        LIBRARY_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/Libs
+        OTHER_LDFLAGS: $(inherited) -lgame_phone_bench
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_CFBundleDisplayName: Game Phone Bench
+    dependencies:
+      - sdk: JavaScriptCore.framework
+      - sdk: RealityKit.framework
