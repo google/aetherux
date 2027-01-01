@@ -131,8 +131,8 @@
       "export_policy": "jni_onload_only"
     },
     "android_jni_full": {
-      "raw_bytes": 8412200,
-      "gz9_bytes": 3738116,
+      "raw_bytes": 11010136,
+      "gz9_bytes": 4560722,
       "raw_tolerance_bytes": 98304,
       "gz9_tolerance_bytes": 49152,
       "export_policy": "jni_onload_only"
@@ -145,8 +145,8 @@
       "export_policy": "c_prefix_only"
     },
     "flutter_ffi_full": {
-      "raw_bytes": 8130320,
-      "gz9_bytes": 3594754,
+      "raw_bytes": 10645592,
+      "gz9_bytes": 4397075,
       "raw_tolerance_bytes": 98304,
       "gz9_tolerance_bytes": 49152,
       "export_policy": "c_prefix_only"
@@ -248,7 +248,7 @@
     "runtime_cost": {
       "android": {
         "lean_mb": 2.6,
-        "full_mb": 4.2,
+        "full_mb": 5.0,
         "jni_lean_mb": 2.18,
         "sdk_dex_gz_bytes": 459970,
         "sdk_dex_mb": 0.46,
@@ -284,7 +284,7 @@
       },
       "flutter": {
         "lean_mb": 2.4,
-        "full_mb": 4.0,
+        "full_mb": 4.8,
         "ffi_lean_mb": 2.03,
         "dart_sdk_mb": 0.4,
         "cold_start_ms": 96,
@@ -293,11 +293,11 @@
       },
       "boa_savings_mb": [
         1.5,
-        1.6
+        2.4
       ],
       "react_native": {
         "android_lean_mb": 5.0,
-        "android_full_mb": 6.6,
+        "android_full_mb": 7.4,
         "ios_lean_mb": 3.3,
         "ios_full_mb": 4.8
       }

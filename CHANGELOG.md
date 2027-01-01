@@ -38,10 +38,17 @@ tagging.
 *   `aether_compiler_cli --emit-script` compiles a TypeScript module and its
     imports into one plain script.
 
+*   `--//build_defs:optimize_for=size` builds smaller Android and Flutter
+    libraries whose scripts run slower. The default is `speed`.
+
 ### Changed
 
 *   `aether fit` scores each candidate about twice as fast, with the same
     scores.
+
+*   Release builds of the Android and Flutter libraries with scripting are
+    optimized for speed, without debug assertions and with link-time
+    optimization.
 
 ### Fixed
 

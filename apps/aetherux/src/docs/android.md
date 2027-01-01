@@ -72,7 +72,7 @@ or `LazyColumn` item. Surfaces render directly through Compose with no
     `mavenLocal()` to your repositories block.
 
 The declarative Android SDK adds `2.6 MB` compressed to an existing Compose
-app, or `4.2 MB` when bundling the embedded JavaScript engine for scripted
+app, or `5.0 MB` when bundling the embedded JavaScript engine for scripted
 routes. See [Why Aether](why#runtime-cost) for the full breakdown.
 
 ## Embed `AetherHost`

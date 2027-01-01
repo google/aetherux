@@ -180,7 +180,7 @@ de lanzamiento:
 
 | Medida | Android | iOS | Web | Flutter |
 | :--- | :---: | :---: | :---: | :---: |
-| Tamaño agregado a una app o página | 2.6 MB (4.2 MB con JS) | 3.3 MB (4.8 MB con JS) | Menos de 8 kB (menos de 40 kB en una SPA) | 2.4 MB (4.0 MB con JS) |
+| Tamaño agregado a una app o página | 2.6 MB (5.0 MB con JS) | 3.3 MB (4.8 MB con JS) | Menos de 8 kB (menos de 40 kB en una SPA) | 2.4 MB (4.8 MB con JS) |
 | Arranque en frío hasta la primera superficie renderizada | 44 a 60 ms | 2 a 41 ms | 24 a 80 ms | 96 ms (24 ms en caliente) |
 
 *   **Tamaño agregado a una app o página** es el delta de entrega
@@ -197,7 +197,7 @@ de lanzamiento:
     `package:aether_flutter` en Flutter.
 *   **Compilaciones declarativas frente a compilaciones con scripting**:
     Las compilaciones móviles declarativas omiten el motor JavaScript
-    Boa integrado, lo que ahorra `1.5 a 1.6 MB` comprimidos cuando las
+    Boa integrado, lo que ahorra `1.5 a 2.4 MB` comprimidos cuando las
     superficies usan expresiones compiladas sin scripts imperativos. En
     la web, el entorno de ejecución ocupa menos de `8 kB` en páginas
     declarativas (`core_only`), menos de `18 kB` con aplicación de
@@ -206,7 +206,7 @@ de lanzamiento:
     los complementos opcionales.
 *   **Apps de React Native**: Agregar
     [`@aetherux/react-native`](react_native) a una app existente de
-    React Native suma `5.0 MB` (`6.6 MB` con JS) a la descarga de
+    React Native suma `5.0 MB` (`7.4 MB` con JS) a la descarga de
     Android porque también incorpora Jetpack Compose Runtime y
     Material 3, y `3.3 MB` (`4.8 MB` con JS) en iOS, donde SwiftUI forma
     parte del sistema operativo.

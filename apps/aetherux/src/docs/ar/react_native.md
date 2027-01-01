@@ -97,7 +97,7 @@ layout: "default"
     ```
 
 تضيف الحزمة `@aetherux/react-native` نحو `5.0 MB` مضغوطة على Android
-(`6.6 MB` مع محرّك JS) نظراً لتضمينها مكتبتَي Compose Runtime وMaterial
+(`7.4 MB` مع محرّك JS) نظراً لتضمينها مكتبتَي Compose Runtime وMaterial
 3، وتضيف `3.3 MB` على iOS (`4.8 MB` مع محرّك JS). راجع
 [لماذا Aether](why#runtime-cost) لمزيد من التفاصيل.
 

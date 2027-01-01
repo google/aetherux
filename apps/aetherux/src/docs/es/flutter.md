@@ -46,7 +46,7 @@ con una copia local del repositorio, reemplaza `git:` por
 `path: ../aetherux/client/flutter/sdk`.
 
 El SDK declarativo de Flutter agrega `2.4 MB` comprimidos a una app de
-Flutter existente, o `4.0 MB` al incluir el motor de JavaScript integrado
+Flutter existente, o `4.8 MB` al incluir el motor de JavaScript integrado
 para rutas con scripts. Consulta [Por qué Aether](why#runtime-cost) para
 ver el desglose completo.
 

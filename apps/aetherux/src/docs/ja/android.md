@@ -77,7 +77,7 @@ Jetpack Compose 画面、モーダルボトムシート、`LazyColumn` アイテ
 
 宣言型の Android SDK が既存の Compose アプリに追加する圧縮サイズは
 `2.6 MB`（スクリプト付きルート向けに組み込み JavaScript エンジンを
-同梱する場合は `4.2 MB`）です。詳しい内訳については、
+同梱する場合は `5.0 MB`）です。詳しい内訳については、
 [Aether を選ぶ理由](why#runtime-cost)をご覧ください。
 
 ## `AetherHost` を埋め込む

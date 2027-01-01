@@ -67,7 +67,7 @@ CEL expressions, and built-in actions, disable scripting in
 ```
 
 Disabling scripting links the lean native core on Android, iOS, and Flutter,
-saving `1.5 to 1.6 MB` compressed (`2.4 to 3.3 MB` total mobile delta):
+saving `1.5 to 2.4 MB` compressed (`2.4 to 3.3 MB` total mobile delta):
 
 *   **Declarative actions keep running**: `SetState`, `ToggleState`, `Navigate`,
     `Back`, `OpenUrl`, `ServerAction`, and `Parallel` execute natively on all

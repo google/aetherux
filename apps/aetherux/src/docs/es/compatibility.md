@@ -73,7 +73,7 @@ expresiones CEL y acciones integradas, deshabilita el scripting en
 ```
 
 Al deshabilitar el scripting se enlaza el núcleo nativo ligero en
-Android, iOS y Flutter, lo que ahorra `1.5 a 1.6 MB` comprimidos
+Android, iOS y Flutter, lo que ahorra `1.5 a 2.4 MB` comprimidos
 (`2.4 a 3.3 MB` de delta móvil total):
 
 *   **Las acciones declarativas siguen ejecutándose**: `SetState`,

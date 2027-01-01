@@ -90,7 +90,7 @@ Expo Go can't load custom native code. In an Expo app, use a
     cd ios && bundle exec pod install
     ```
 
-`@aetherux/react-native` adds `5.0 MB` compressed on Android (`6.6 MB` with JS),
+`@aetherux/react-native` adds `5.0 MB` compressed on Android (`7.4 MB` with JS),
 because it brings in Compose Runtime and Material 3, and `3.3 MB` on iOS
 (`4.8 MB` with JS). See [Why Aether](why#runtime-cost) for details.
 

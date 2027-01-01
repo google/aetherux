@@ -286,6 +286,9 @@ suites, while platform-specific shared libraries live under
         `:aether_client_core_shared_lean` — Android JNI shared libraries
         (`cfg(jni)`, no UniFFI, no C-ABI exports; full includes `boa_scripting`,
         lean is zero-scripting).
+        `-c opt` builds the full Android and Flutter libraries for speed. Add
+        `--//build_defs:optimize_for=size` for a smaller library whose scripts
+        run slower.
     *   `//core:aether_host_resolver` — Standalone server-side Rust library and
         its `aether_host_resolver_*` C ABI.
     *   `//core:aether_core_test` &

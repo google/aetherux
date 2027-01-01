@@ -15,6 +15,7 @@
 # Flutter-specific compile targets for the shared Rust core C-ABI + Dart DL wrapper.
 
 load("//build_defs:cc.bzl", "cc_library")
+load("//build_defs:core_library.bzl", "rust_core_shared_library")
 load("//build_defs:rust.bzl", "rust_library", "rust_shared_library", "rust_test")
 
 licenses(["notice"])
@@ -174,7 +175,7 @@ rust_library(
     deps = [":aether_client_core_c_abi_lean"],
 )
 
-rust_shared_library(
+rust_core_shared_library(
     name = "aether_client_core_flutter",
     srcs = ["src/lib.rs"],
     edition = "2021",

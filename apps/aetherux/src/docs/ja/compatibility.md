@@ -72,7 +72,7 @@ Aether は Jetpack Compose、SwiftUI、JSX、Flutter の宣言的 UI
 ```
 
 スクリプトを無効化すると、Android、iOS、Flutter で軽量なネイティブ
-コアがリンクされ、圧縮サイズで `1.5 - 1.6 MB` 削減されます（モバイル
+コアがリンクされ、圧縮サイズで `1.5 - 2.4 MB` 削減されます（モバイル
 全体の追加サイズは `2.4 - 3.3 MB`）。
 
 *   **宣言的アクションは引き続き動作**: `SetState`、`ToggleState`、

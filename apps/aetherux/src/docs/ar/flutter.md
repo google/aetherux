@@ -46,7 +46,7 @@ dependencies:
 `path: ../aetherux/client/flutter/sdk`.
 
 تضيف حزمة Flutter SDK التصريحية نحو `2.4 MB` (مضغوطة) إلى تطبيق Flutter
-حالي، أو `4.0 MB` عند تضمين محرك JavaScript المدمج للمسارات المزوّدة
+حالي، أو `4.8 MB` عند تضمين محرك JavaScript المدمج للمسارات المزوّدة
 بنصوص برمجية. راجع [لماذا Aether](why#runtime-cost) للاطلاع على التفصيل
 الكامل.
 

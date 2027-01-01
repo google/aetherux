@@ -44,7 +44,7 @@ Run `flutter pub get` to fetch the package. To link against a local repository
 checkout instead, replace `git:` with `path: ../aetherux/client/flutter/sdk`.
 
 The declarative Flutter SDK adds `2.4 MB` compressed to an existing Flutter
-app, or `4.0 MB` when bundling the embedded JavaScript engine for scripted
+app, or `4.8 MB` when bundling the embedded JavaScript engine for scripted
 routes. See [Why Aether](why#runtime-cost) for the full breakdown.
 
 ## Embed `AetherHost`

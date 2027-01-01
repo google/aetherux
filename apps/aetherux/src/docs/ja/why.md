@@ -183,7 +183,7 @@ GEMINI_API_KEY=... aether evals --provider=gemini --model=gemini-3.8-flash \
 
 | 指標 | Android | iOS | ウェブ | Flutter |
 | :--- | :---: | :---: | :---: | :---: |
-| アプリまたはページへの追加サイズ | 2.6 MB (JS ありで 4.2 MB) | 3.3 MB (JS ありで 4.8 MB) | 8 kB 未満 (SPA で 40 kB 未満) | 2.4 MB (JS ありで 4.0 MB) |
+| アプリまたはページへの追加サイズ | 2.6 MB (JS ありで 5.0 MB) | 3.3 MB (JS ありで 4.8 MB) | 8 kB 未満 (SPA で 40 kB 未満) | 2.4 MB (JS ありで 4.8 MB) |
 | 初回サーフェス描画までのコールド スタート | 44 〜 60 ms | 2 〜 41 ms | 24 〜 80 ms | 96 ms (ウォーム時 24 ms) |
 
 *   **アプリまたはページへの追加サイズ**は、ホスト UI ツールキットを
@@ -200,7 +200,7 @@ GEMINI_API_KEY=... aether evals --provider=gemini --model=gemini-3.8-flash \
 *   **宣言的ビルドとスクリプト有効ビルド**: サーフェスが手続き型
     スクリプトを使わずコンパイル済み式のみを使用する場合、モバイルの
     宣言的ビルドでは組み込みの Boa JavaScript エンジンを省略でき、
-    圧縮サイズを `1.5 - 1.6 MB` 削減できます。ウェブでは、ランタイムは
+    圧縮サイズを `1.5 - 2.4 MB` 削減できます。ウェブでは、ランタイムは
     宣言的ページ（`core_only`）で `8 kB` 未満、リスト範囲パッチ適用を
     追加しても `18 kB` 未満、標準的な SPA（`spa`、`state`、
     `range_patching`）で `40 kB` 未満、すべてのオプション
@@ -208,7 +208,7 @@ GEMINI_API_KEY=... aether evals --provider=gemini --model=gemini-3.8-flash \
 *   **React Native アプリ**: 既存の React Native アプリに
     [`@aetherux/react-native`](react_native) を追加すると、Android
     では Jetpack Compose Runtime と Material 3 も取り込まれるため
-    ダウンロード サイズが `5.0 MB`（JS ありで `6.6 MB`）増加し、
+    ダウンロード サイズが `5.0 MB`（JS ありで `7.4 MB`）増加し、
     SwiftUI が OS に含まれる iOS では `3.3 MB`（JS ありで `4.8 MB`）
     増加します。
 *   **初回サーフェス描画までのコールド スタート**は、

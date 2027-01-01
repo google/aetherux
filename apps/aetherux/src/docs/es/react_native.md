@@ -95,7 +95,7 @@ usa una
     cd ios && bundle exec pod install
     ```
 
-`@aetherux/react-native` agrega `5.0 MB` comprimidos en Android (`6.6 MB`
+`@aetherux/react-native` agrega `5.0 MB` comprimidos en Android (`7.4 MB`
 con JS), ya que incorpora Compose Runtime y Material 3, y `3.3 MB` en iOS
 (`4.8 MB` con JS). Consulta [Por qué Aether](why#runtime-cost) para obtener
 más detalles.

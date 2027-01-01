@@ -113,7 +113,7 @@ MCP latency on a 43-node interactive screen, code generation across 55 tasks
 *   **Code generation evals**: `100%` pass rate across Compose, SwiftUI, JSX,
     and Flutter after the repair loop (`95.2% to 97.1%` design-to-code
     similarity).
-*   **Incremental runtime cost**: `2.4 to 3.3 MB` on mobile (`+1.5 to 1.6 MB`
+*   **Incremental runtime cost**: `2.4 to 3.3 MB` on mobile (`+1.5 to 2.4 MB`
     with embedded JS) · under `40 kB` on the web (under `8 kB` for declarative
     pages) · `2 to 96 ms` cold start to first rendered surface.
 

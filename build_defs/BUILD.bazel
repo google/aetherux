@@ -16,8 +16,10 @@
 # (the monorepo has its own, with the same names), and the tools they use.
 
 load("@bazel_skylib//lib:selects.bzl", "selects")
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
 load("@rules_kotlin//kotlin:core.bzl", "define_kt_toolchain", "kt_compiler_plugin", "kt_ksp_plugin")
 load("@rules_rust//rust:defs.bzl", "rust_binary")
+load(":core_library_test.bzl", "core_library_tests")
 load(":testing.bzl", "bzl_library")
 
 package(default_visibility = ["//visibility:public"])
@@ -53,6 +55,22 @@ selects.config_setting_group(
 config_setting(
     name = "emscripten",
     constraint_values = ["@platforms//os:emscripten"],
+)
+
+# What `-c opt` builds of the full (scripting) core libraries optimize for:
+# `speed`, or `size` for a smaller library whose scripts run slower.
+string_flag(
+    name = "optimize_for",
+    build_setting_default = "speed",
+    values = [
+        "size",
+        "speed",
+    ],
+)
+
+core_library_tests(
+    name = "core_library_test",
+    library = "//client/core/android:aether_client_core_shared",
 )
 
 bzl_library(

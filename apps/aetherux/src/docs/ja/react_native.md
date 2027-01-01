@@ -98,7 +98,7 @@ Expo Go はカスタムネイティブコードを読み込めません。Expo �
     ```
 
 `@aetherux/react-native` が追加する圧縮サイズは、Android では Compose
-Runtime と Material 3 を含むため `5.0 MB`（JS 同梱時は `6.6 MB`）、
+Runtime と Material 3 を含むため `5.0 MB`（JS 同梱時は `7.4 MB`）、
 iOS では `3.3 MB`（JS 同梱時は `4.8 MB`）です。詳しくは
 [Aether を選ぶ理由](why#runtime-cost)をご覧ください。
 

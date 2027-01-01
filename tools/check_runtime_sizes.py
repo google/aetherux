@@ -590,7 +590,7 @@ def check_ledger_math(
         f" {flutter_full_mb}"
     )
 
-  # 4. Boa JS engine savings across mobile platforms (`1.5 to 1.6 MB`).
+  # 4. Boa JS engine savings across mobile platforms (`1.5 to 2.4 MB`).
   savings = [
       round(
           (

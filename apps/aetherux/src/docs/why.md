@@ -165,7 +165,7 @@ render a first surface in release builds:
 
 | Measure | Android | iOS | Web | Flutter |
 | :--- | :---: | :---: | :---: | :---: |
-| Size added to an app or page | 2.6 MB (4.2 MB with JS) | 3.3 MB (4.8 MB with JS) | Under 8 kB (under 40 kB for an SPA) | 2.4 MB (4.0 MB with JS) |
+| Size added to an app or page | 2.6 MB (5.0 MB with JS) | 3.3 MB (4.8 MB with JS) | Under 8 kB (under 40 kB for an SPA) | 2.4 MB (4.8 MB with JS) |
 | Cold start to first rendered surface | 44 to 60 ms | 2 to 41 ms | 24 to 80 ms | 96 ms (24 ms warm) |
 
 *   **Size added to an app or page** is the compressed delivery delta of
@@ -178,14 +178,14 @@ render a first surface in release builds:
     `.min.js.gz` on the web, and `2.03 MB` compressed `arm64` Rust FFI core plus
     `~0.4 MB` `package:aether_flutter` widgets on Flutter.
 *   **Declarative vs. scripted builds**: Declarative mobile builds omit the
-    embedded Boa JavaScript engine, saving `1.5 to 1.6 MB` compressed when
+    embedded Boa JavaScript engine, saving `1.5 to 2.4 MB` compressed when
     surfaces use compiled expressions without imperative scripts. On the web,
     the runtime stays under `8 kB` for declarative pages (`core_only`), under
     `18 kB` with list range patching, under `40 kB` for a standard SPA (`spa`,
     `state`, and `range_patching`), and under `100 kB` with every optional
     plugin.
 *   **React Native apps**: Adding [`@aetherux/react-native`](react_native) to an
-    existing React Native app adds `5.0 MB` (`6.6 MB` with JS) to the Android
+    existing React Native app adds `5.0 MB` (`7.4 MB` with JS) to the Android
     download because it also brings in Jetpack Compose Runtime and Material 3,
     and `3.3 MB` (`4.8 MB` with JS) on iOS where SwiftUI is part of the OS.
 *   **Cold start to first rendered surface** measures `360x640` (`390x844` on

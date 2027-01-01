@@ -76,7 +76,7 @@ JavaScript en las rutas declarativas.
     y agrega `mavenLocal()` a tu bloque de repositorios.
 
 El SDK declarativo de Android agrega `2.6 MB` comprimidos a una app de
-Compose existente, o `4.2 MB` cuando se incluye el motor de JavaScript
+Compose existente, o `5.0 MB` cuando se incluye el motor de JavaScript
 integrado para rutas con scripts. Consulta
 [Por qué Aether](why#runtime-cost) para ver el desglose completo.
 

@@ -48,7 +48,7 @@ dependencies:
 
 宣言型の Flutter SDK を既存の Flutter アプリに追加した場合の
 圧縮サイズは `2.4 MB`（スクリプト付きルート用に組み込み
-JavaScript エンジンをバンドルする場合は `4.0 MB`）です。詳しい
+JavaScript エンジンをバンドルする場合は `4.8 MB`）です。詳しい
 内訳については、[Aether を選ぶ理由](why#runtime-cost)を
 ご覧ください。
 

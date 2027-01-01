@@ -15,6 +15,7 @@
 # Android-specific compile targets for the core engine JNI wrapper
 load("//build_defs:android.bzl", "android_library", "android_local_test")
 load("//build_defs:cc.bzl", "cc_library")
+load("//build_defs:core_library.bzl", "rust_core_shared_library")
 load("//build_defs:rust.bzl", "rust_shared_library", "rust_test")
 
 licenses(["notice"])
@@ -128,7 +129,7 @@ _ANDROID_CORE_DEPS = [
 })
 
 # JNI Shared library compiling native JNI wrappers
-rust_shared_library(
+rust_core_shared_library(
     name = "aether_client_core_shared",
     srcs = _ANDROID_CORE_SRCS,
     compile_data = _ANDROID_CORE_COMPILE_DATA,
