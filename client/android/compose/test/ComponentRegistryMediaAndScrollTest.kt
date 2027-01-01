@@ -43,6 +43,7 @@ import com.google.aetherux.render.ImageFetchPriority
 import com.google.aetherux.render.LazyScrollPlan
 import com.google.aetherux.render.LazySiblingContentTypes
 import com.google.aetherux.render.LinkRelations
+import com.google.aetherux.render.drawWithSvgViewBox
 import com.google.aetherux.render.MediaPrewarm
 import com.google.aetherux.render.PREFETCH_HEAVY_ITEM_NODES
 import com.google.aetherux.render.PREFETCH_LIGHT_ITEM_NODES
@@ -708,6 +709,90 @@ class ComponentRegistryMediaAndScrollTest : ComponentRegistryTestBase() {
     drawable.draw(canvas)
     // Center pixel `(10, 10)` maps to `(480, -480)` in viewBox coordinates, inside the filled rect.
     assertThat(bitmap.getPixel(10, 10)).isNotEqualTo(0)
+  }
+
+  @Test
+  fun drawWithSvgViewBoxScalesTranslatesAndClipsStaticSvg() {
+    val path = com.google.aetherux.render.getOrParseSvgPath("M120-840h720v720H120v-720Z")
+    val drawScope = androidx.compose.ui.graphics.drawscope.CanvasDrawScope()
+
+    fun render(
+      bmpW: Int,
+      bmpH: Int,
+      canvasW: Float,
+      canvasH: Float,
+      viewBox: String,
+      preserveAspectRatio: String = "",
+      block: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit,
+    ): android.graphics.Bitmap {
+      val bmp =
+        android.graphics.Bitmap.createBitmap(bmpW, bmpH, android.graphics.Bitmap.Config.ARGB_8888)
+      val composeCanvas = androidx.compose.ui.graphics.Canvas(android.graphics.Canvas(bmp))
+      drawScope.draw(
+        density = androidx.compose.ui.unit.Density(2f),
+        layoutDirection = androidx.compose.ui.unit.LayoutDirection.Ltr,
+        canvas = composeCanvas,
+        size = androidx.compose.ui.geometry.Size(canvasW, canvasH),
+      ) {
+        drawWithSvgViewBox(viewBox, preserveAspectRatio, block)
+      }
+      return bmp
+    }
+
+    // 1. Negative viewBox origin ("0 -960 960 960") on square 20x20 canvas.
+    val square =
+      render(20, 20, 20f, 20f, "0 -960 960 960") {
+        drawPath(path = path, color = androidx.compose.ui.graphics.Color.Black)
+      }
+    assertThat(square.getPixel(10, 10)).isNotEqualTo(0)
+    assertThat(square.getPixel(0, 0)).isEqualTo(0)
+    assertThat(square.getPixel(19, 19)).isEqualTo(0)
+
+    // 2. Non-square 40x20 canvas with default xMidYMid meet letterboxes horizontally.
+    val meet =
+      render(40, 20, 40f, 20f, "0 -960 960 960") {
+        drawPath(path = path, color = androidx.compose.ui.graphics.Color.Black)
+      }
+    assertThat(meet.getPixel(20, 10)).isNotEqualTo(0)
+    assertThat(meet.getPixel(2, 10)).isEqualTo(0)
+    assertThat(meet.getPixel(37, 10)).isEqualTo(0)
+
+    // 3. Non-square 40x20 canvas with preserveAspectRatio="none" stretches across width.
+    val stretch =
+      render(40, 20, 40f, 20f, "0 -960 960 960", "none") {
+        drawPath(path = path, color = androidx.compose.ui.graphics.Color.Black)
+      }
+    assertThat(stretch.getPixel(6, 10)).isNotEqualTo(0)
+    assertThat(stretch.getPixel(33, 10)).isNotEqualTo(0)
+
+    // 4. Out-of-viewport drawing is clipped to the canvas bounds before transform.
+    val clipped =
+      render(20, 20, 10f, 10f, "0 0 10 10", "xMidYMid slice") {
+        drawRect(
+          color = androidx.compose.ui.graphics.Color.Black,
+          topLeft = androidx.compose.ui.geometry.Offset(-5f, -5f),
+          size = androidx.compose.ui.geometry.Size(30f, 30f),
+        )
+      }
+    assertThat(clipped.getPixel(5, 5)).isNotEqualTo(0)
+    assertThat(clipped.getPixel(15, 15)).isEqualTo(0)
+
+    // 5. Blank viewBox keeps 1:1 coordinates.
+    val unscaled =
+      render(20, 20, 20f, 20f, "") {
+        drawRect(
+          color = androidx.compose.ui.graphics.Color.Black,
+          topLeft = androidx.compose.ui.geometry.Offset(2f, 2f),
+          size = androidx.compose.ui.geometry.Size(4f, 4f),
+        )
+      }
+    assertThat(unscaled.getPixel(3, 3)).isNotEqualTo(0)
+    assertThat(unscaled.getPixel(15, 15)).isEqualTo(0)
+
+    // 6. Zero-sized canvas skips drawing without throwing.
+    var invoked = false
+    render(20, 20, 0f, 0f, "0 -960 960 960") { invoked = true }
+    assertThat(invoked).isFalse()
   }
 
   // --- PHASE 3 FIELDS: CANVAS PACING, IMAGE FETCH, EMBEDS, OVERSCAN, CITE, REL ----------------

@@ -1316,7 +1316,9 @@ internal fun ComponentRegistry.registerMediaComponents() {
 
         androidx.compose.foundation.Canvas(modifier = innerModifier) {
           if (svgElem != null) {
-            renderSvg(svgElem)
+            drawWithSvgViewBox(svgElem.viewBox, svgElem.preserveAspectRatio) {
+              renderSvg(svgElem)
+            }
           }
         }
       }
@@ -3630,6 +3632,32 @@ internal fun computeSvgViewBoxTransform(
     translateX = (viewW - vbW * scale) * ax - vbX * scale,
     translateY = (viewH - vbH * scale) * ay - vbY * scale,
   )
+}
+
+/**
+ * Applies [computeSvgViewBoxTransform] in canvas pixels when [viewBox] is non-blank, clipping to
+ * the canvas bounds before transforming so `slice` and out-of-range shapes do not overflow.
+ */
+internal fun DrawScope.drawWithSvgViewBox(
+  viewBox: String,
+  preserveAspectRatio: String,
+  block: DrawScope.() -> Unit,
+) {
+  if (!size.width.isFinite() || !size.height.isFinite() || size.width <= 0f || size.height <= 0f) {
+    return
+  }
+  if (viewBox.isBlank()) {
+    block()
+    return
+  }
+  val xf = computeSvgViewBoxTransform(viewBox, preserveAspectRatio, size.width, size.height)
+  withTransform({
+    clipRect()
+    translate(left = xf.translateX, top = xf.translateY)
+    scale(scaleX = xf.scaleX, scaleY = xf.scaleY, pivot = Offset.Zero)
+  }) {
+    block()
+  }
 }
 
 /**
