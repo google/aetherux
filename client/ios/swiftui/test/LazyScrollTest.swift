@@ -1287,4 +1287,117 @@ final class LazyScrollTests: XCTestCase {
       XCTAssertEqual(value("x"), 0, accuracy: 0.5, "back on the leading edge")
     #endif
   }
+
+  /// An `overflow-y: auto` vertical stack with `max-height` and no explicit `height` (including
+  /// `position: fixed` overlays inside a full-height `Box`, such as Studio's zero-state panel)
+  /// must shrink-wrap short content instead of expanding greedily to `max-height`, clamp tall
+  /// content to `max-height`, and still let `flex-grow: 1` stacks expand to fill remaining space.
+  func testAutoHeightVerticalScrollStackShrinkWraps() throws {
+    let prevCapture = LayoutBoundsRegistry.captureEnabled
+    LayoutBoundsRegistry.clear()
+    LayoutBoundsRegistry.captureEnabled = true
+    defer {
+      LayoutBoundsRegistry.captureEnabled = prevCapture
+      LayoutBoundsRegistry.clear()
+    }
+
+    func measure(_ root: Aetherux_Protocol_UINode) throws -> [String: CGRect] {
+      LayoutBoundsRegistry.clear()
+      let stateStore = StateStore()
+      let viewport = try apply(root, stateStore: stateStore)
+      let hostView = AnyView(
+        AetherHost(viewportState: viewport, stateStore: stateStore, trust: .hostOwned)
+          .frame(width: 360, height: 640)
+          .coordinateSpace(name: "aether_viewport_root")
+      )
+      #if canImport(UIKit)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 360, height: 640))
+        let controller = UIHostingController(rootView: hostView)
+        controller.view.frame = window.bounds
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer {
+          window.isHidden = true
+          window.rootViewController = nil
+          withExtendedLifetime(viewport) {}
+        }
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        controller.view.layoutIfNeeded()
+      #elseif canImport(AppKit)
+        let rect = NSRect(x: 0, y: 0, width: 360, height: 640)
+        let window = NSWindow(
+          contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        let hostingView = NSHostingView(rootView: hostView)
+        hostingView.frame = rect
+        window.contentView = hostingView
+        window.makeKeyAndOrderFront(nil)
+        defer {
+          window.orderOut(nil)
+          window.contentView = nil
+          withExtendedLifetime(viewport) {}
+        }
+        hostingView.needsLayout = true
+        hostingView.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        hostingView.layoutSubtreeIfNeeded()
+      #endif
+      return LayoutBoundsRegistry.snapshot()
+    }
+
+    // 1. Short `position: fixed` panel with `overflow-y: auto; max-height: 500` inside a 640pt Box.
+    var shortPanel = Aetherux_Protocol_UINode()
+    shortPanel.id = "short_panel"
+    shortPanel.type = .stack
+    shortPanel.layoutStyle.direction = .vertical
+    shortPanel.layoutStyle.overflowY = .auto
+    shortPanel.layoutStyle.position = .fixed
+    shortPanel.layoutStyle.width = dp(300)
+    shortPanel.layoutStyle.maxHeight = dp(500)
+    shortPanel.children = [box("s1", height: 60), box("s2", height: 60)]
+
+    var overlay = Aetherux_Protocol_UINode()
+    overlay.id = "overlay"
+    overlay.type = .box
+    overlay.layoutStyle.width = dp(360)
+    overlay.layoutStyle.height = dp(640)
+    overlay.children = [shortPanel]
+
+    let shortBounds = try measure(overlay)
+    let shortRect = try XCTUnwrap(shortBounds["short_panel"], "missing short_panel")
+    XCTAssertEqual(shortRect.height, 120, accuracy: 4, "short auto-height scroll stack should shrink-wrap")
+
+    // 2. Tall panel clamps to `max-height: 200`.
+    var tallPanel = shortPanel
+    tallPanel.id = "tall_panel"
+    tallPanel.layoutStyle.maxHeight = dp(200)
+    tallPanel.children = (0..<10).map { box("t\($0)", height: 50) }
+    overlay.children = [tallPanel]
+
+    let tallBounds = try measure(overlay)
+    let tallRect = try XCTUnwrap(tallBounds["tall_panel"], "missing tall_panel")
+    XCTAssertEqual(tallRect.height, 200, accuracy: 4, "tall auto-height scroll stack should clamp to max-height")
+
+    // 3. `flex-grow: 1` scroll stack in a column still expands to fill the parent.
+    var growScroll = Aetherux_Protocol_UINode()
+    growScroll.id = "grow_scroll"
+    growScroll.type = .stack
+    growScroll.layoutStyle.direction = .vertical
+    growScroll.layoutStyle.overflowY = .auto
+    growScroll.layoutStyle.flexGrow = 1
+    growScroll.children = [box("g1", height: 40)]
+
+    var col = Aetherux_Protocol_UINode()
+    col.id = "col"
+    col.type = .stack
+    col.layoutStyle.direction = .vertical
+    col.layoutStyle.width = dp(360)
+    col.layoutStyle.height = dp(400)
+    col.children = [box("hdr", height: 100), growScroll]
+
+    let growBounds = try measure(col)
+    let growRect = try XCTUnwrap(growBounds["grow_scroll"], "missing grow_scroll")
+    XCTAssertEqual(growRect.height, 300, accuracy: 4, "flex-grow: 1 scroll stack should keep expanding")
+  }
 }

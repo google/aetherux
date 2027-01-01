@@ -953,6 +953,23 @@ private func renderAetherStackNodeCore(
     )
     : EdgeInsets()
 
+  let isPositionedOutOfFlow =
+    (outerFlags & RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT) != 0 && outerNode.isPositionAbsolute(vp: vp)
+  let isStretchedVerticallyByInsets: Bool = {
+    guard isPositionedOutOfFlow, (outerFlags & STYLE_MASK_INSET) != 0 else { return false }
+    let hasTop =
+      outerNode.insetTopCgFloat(vp: vp, viewportState: context.viewportState) != nil
+      || outerNode.hasLayoutStyleInsetTopPercentage(vp: vp)
+    let hasBottom =
+      outerNode.insetBottomCgFloat(vp: vp, viewportState: context.viewportState) != nil
+      || outerNode.hasLayoutStyleInsetBottomPercentage(vp: vp)
+    return hasTop && hasBottom
+  }()
+  let shouldShrinkWrapVerticalScroll =
+    isPositionedOutOfFlow
+    ? (!hasExplicitHeight && !isStretchedVerticallyByInsets)
+    : !hasDefiniteHeight
+
   if let rowViewport {
     let _ = (rowViewport.padding = scrollContentPadding.leading + scrollContentPadding.trailing)
     ScrollView(.horizontal, showsIndicators: false) {
@@ -977,6 +994,7 @@ private func renderAetherStackNodeCore(
           .environment(\.aetherInsideVerticalScroll, true)
           .aetherBoundsRoot()
       }
+      .modifier(AutoSizingVerticalScrollModifier(enabled: shouldShrinkWrapVerticalScroll))
       .background(
         ScrollableStackRegistration(
           proxy: .init(proxy: proxy),

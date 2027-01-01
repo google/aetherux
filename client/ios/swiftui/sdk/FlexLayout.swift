@@ -564,6 +564,48 @@ internal struct ScrollViewportProbeModifier: ViewModifier {
   }
 }
 
+/// Measures a vertically scrollable `ScrollView` at its ideal height (`height: nil`) and clamps to
+/// the proposed height, so `height: auto; max-height: ...; overflow-y: auto` shrink-wraps like CSS
+/// and Compose instead of expanding to the full proposal.
+internal struct AutoSizingVerticalScrollLayout: SwiftUI.Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let sub = subviews.first else { return .zero }
+    let ideal = sub.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+    let height: CGFloat
+    if let ph = proposal.height, ph.isFinite {
+      height = min(ph, ideal.height)
+    } else {
+      height = ideal.height
+    }
+    return CGSize(width: ideal.width, height: height)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    subviews.first?.place(
+      at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+  }
+}
+
+/// Applies `AutoSizingVerticalScrollLayout` when `enabled` is true; no-op otherwise.
+internal struct AutoSizingVerticalScrollModifier: ViewModifier {
+  let enabled: Bool
+
+  nonisolated init(enabled: Bool) {
+    self.enabled = enabled
+  }
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if enabled {
+      AutoSizingVerticalScrollLayout { content }
+    } else {
+      content
+    }
+  }
+}
+
 internal struct FlexStackLayout: SwiftUI.Layout {
   let isRow: Bool
   let isWrap: Bool

@@ -685,4 +685,61 @@ mod scripting {
         assert!(err.contains("chunk ids must be strings"), "{err}");
         unregister_module("t/chunks");
     }
+
+    #[test]
+    fn eval_budgeted_does_not_clobber_caller_closure_bindings() {
+        // Regression test for boa_engine 0.21.1 `Script::prepare_run` cloning the caller's live
+        // `EnvironmentStack` when `__aether_host__.evalBudgeted` runs re-entrantly from a closure.
+        // Without a fresh global-only `EnvironmentStack`, captured bindings inside the evaluated
+        // script wrote directly over `host` / `counter` in the caller's IIFE environment.
+        register_module(spec(
+            "t/eval_env_isolation",
+            r#"
+            (function() {
+                const host = globalThis.__aether_host__;
+                let counter = 0;
+                const sentinel = { tag: "intact" };
+                globalThis.api = {
+                    run(code) {
+                        host.charge(1);
+                        host.evalBudgeted(code);
+                        counter += 1;
+                        return {
+                            sameHost: typeof host.charge === "function" && typeof host.evalBudgeted === "function",
+                            tag: sentinel.tag,
+                            counter,
+                        };
+                    },
+                };
+                delete globalThis.__aether_host__;
+            })();
+            "#,
+        ))
+        .unwrap();
+
+        let script = r#"
+            (function() {
+                const standard = (x) => x + 1;
+                const material = { isMaterial: true };
+                const out = [1, 2].map((v) => standard(v) + (material.isMaterial ? 10 : 0));
+                globalThis.lastOut = out[0];
+            })();
+        "#;
+
+        for expected in 1..=3 {
+            let res = call_module(
+                "t/eval_env_isolation",
+                "api.run",
+                vec![ModuleArg::String(script.to_string())],
+            )
+            .unwrap_or_else(|e| panic!("call {expected} failed: {e}"));
+            assert_eq!(
+                res,
+                ModuleValue::Json(format!(
+                    r#"{{"sameHost":true,"tag":"intact","counter":{expected}}}"#
+                ))
+            );
+        }
+        unregister_module("t/eval_env_isolation");
+    }
 }

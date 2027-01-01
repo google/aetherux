@@ -1311,7 +1311,7 @@ import SwiftUI
             camera.look(
               at: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)),
               from: eyeF, relativeTo: nil)
-            let activeFov = Float(orbit.fieldOfViewDeg)
+            let activeFov = Float(effectiveFieldOfViewDeg())
             applyLensShift(fovDeg: activeFov)
             pivot.setTransformMatrix(orbit.turntableMatrix, relativeTo: nil)
           }
@@ -1504,6 +1504,28 @@ import SwiftUI
         orbit.setBounds(
           center: SIMD3<Double>(Double(center.x), Double(center.y), Double(center.z)),
           radius: Double(radius))
+        syncIdealAspect()
+      }
+
+      /// Computes and applies the scene's ideal framing aspect (`<model-viewer>` `ModelScene.idealAspect`)
+      /// so portrait viewports widen vertical FOV instead of clipping horizontally.
+      func syncIdealAspect(for active: XRLiveRealityKitSession? = nil) {
+        guard let session = (active ?? live)?.session else { return }
+        orbit.setIdealAspect(
+          session.sceneIdealAspect(
+            forTarget: orbit.hasCustomTarget ? orbit.turntablePivot : nil,
+            radius: orbit.framingRadius,
+            framedFovDeg: orbit.framedFieldOfViewDeg
+          )
+        )
+      }
+
+      /// Vertical FOV widened for narrow viewports via `orbit.idealAspect` (matches Web, Android,
+      /// and `ContentView`). Use raw `orbit.fieldOfViewDeg` for serialized bookmarks/telemetry.
+      func effectiveFieldOfViewDeg() -> Double {
+        let size = arView?.bounds.size ?? .zero
+        let aspect = (size.width > 0 && size.height > 0) ? Double(size.width / size.height) : 1.0
+        return orbit.effectiveFieldOfViewDeg(aspect: aspect)
       }
 
       /// Merges scene-embedded `extras.threeLive.cameraOptions` defaults beneath explicit host props.
@@ -1546,7 +1568,7 @@ import SwiftUI
         guard !boxes.isEmpty, live != nil, let arView = arView else { return }
         guard
           let matrices = ARViewFrameSource.cameraMatrices(
-            of: arView, fieldOfViewDegrees: orbit.fieldOfViewDeg)
+            of: arView, fieldOfViewDegrees: effectiveFieldOfViewDeg())
         else {
           // Not laid out yet: retry for about a second.
           guard retries > 0 else { return }
@@ -1572,7 +1594,7 @@ import SwiftUI
           projection = frame.projection
         } else if let arView = arView,
           let matrices = ARViewFrameSource.cameraMatrices(
-            of: arView, fieldOfViewDegrees: orbit.fieldOfViewDeg)
+            of: arView, fieldOfViewDegrees: effectiveFieldOfViewDeg())
         {
           world = matrices.world
           projection = matrices.projection
@@ -1604,7 +1626,7 @@ import SwiftUI
         #endif
         guard let detector = detector else { return }
         let source = ARViewFrameSource(arView: arView) { [weak self] in
-          self?.orbit.fieldOfViewDeg ?? 45
+          self?.effectiveFieldOfViewDeg() ?? 45
         }
         detectionFrames = source
         let loop = XRObjectDetectionLoop(
@@ -1907,7 +1929,7 @@ import SwiftUI
           let arView = arView
         {
           let source = ARViewFrameSource(arView: arView) { [weak self] in
-            self?.orbit.fieldOfViewDeg ?? 45
+            self?.effectiveFieldOfViewDeg() ?? 45
           }
           frames = source
           provider = source.makeProvider()
@@ -2094,6 +2116,7 @@ import SwiftUI
           if !orbitStr.isEmpty { opts.cameraOrbit = orbitStr }
           if !targetStr.isEmpty { opts.cameraTarget = targetStr }
           orbit.apply(opts)
+          syncIdealAspect()
         }
         let level = jsonBool(obj["level"]) ?? false
         if let arr = obj["eyePosition"] as? [Any], arr.count >= 3,
@@ -2666,6 +2689,7 @@ import SwiftUI
               let sb = live.session.sceneBounds
               orbit.apply(resolvedCameraOptions(for: live))
               orbit.setBounds(center: sb.center, radius: sb.radius)
+              syncIdealAspect(for: live)
             }
             #if os(iOS) && canImport(CoreImage)
               if #available(iOS 15.0, *) {
@@ -3075,7 +3099,7 @@ import SwiftUI
           blobStore = nil
         }
         let source = ARViewFrameSource(arView: arView) { [weak self] in
-          self?.orbit.fieldOfViewDeg ?? 30
+          self?.effectiveFieldOfViewDeg() ?? 30
         }
         // Non-AR 3D viewport capture does not access the hardware camera feed.
         source.capabilities =
@@ -3289,10 +3313,12 @@ import SwiftUI
             coordinator.orbit.apply(coordinator.resolvedCameraOptions())
             if let sb = coordinator.live?.session.sceneBounds {
               coordinator.orbit.setBounds(center: sb.center, radius: sb.radius)
+              coordinator.syncIdealAspect()
             }
           }
         } else if cameraChanged {
           coordinator.orbit.apply(coordinator.resolvedCameraOptions())
+          coordinator.syncIdealAspect()
         }
         if let live = coordinator.live {
           coordinator.applyStudioConfig(live: live, prev: prev, force: false)

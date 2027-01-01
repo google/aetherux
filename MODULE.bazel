@@ -214,6 +214,15 @@ crate.spec(
         "xsum",
     ],
 )
+crate.annotation(
+    crate = "boa_engine",
+    patch_args = ["-p1"],
+    patches = [
+        "//bazel/patches:boa_engine_script_prepare_run_global_env.patch",
+    ],
+    repositories = ["crate_index"],
+    version = "=0.21.1",
+)
 crate.spec(
     package = "brotli-decompressor",
     version = "=5.0.3",
