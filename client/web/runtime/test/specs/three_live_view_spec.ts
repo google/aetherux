@@ -959,6 +959,12 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     expect(el.getAttribute('solo-layer')).toBe('Furniture');
     expect(el.getAttribute('section-plane')).toBe('x:0.2');
     expect(el.getAttribute('auto-rotate')).toBe('true');
+
+    // Explicit `false` must be preserved verbatim (not removed) so `<three-live>`
+    // overrides `scene.userData.threeLive.cameraOptions.autoRotate = true`.
+    applyAttrSpec(el, 'autorotate', 'false', ctx);
+    await flush(win, 2);
+    expect(el.getAttribute('auto-rotate')).toBe('false');
     expect(el.getAttribute('tone-mapping')).toBe('aces');
     expect(el.getAttribute('section-gizmo')).toBe('always');
 

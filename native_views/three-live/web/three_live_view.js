@@ -27,7 +27,9 @@ const BOOL_ATTRS = [
   'ar',
   'camera-controls',
   'autoplay',
-  'auto-rotate',
+  // `auto-rotate` is intentionally omitted: `<three-live>` treats a removed
+  // attribute as "inherit `scene.userData.threeLive.cameraOptions.autoRotate`",
+  // so `auto-rotate="false"` must be preserved verbatim to override it.
   'sound-feedback',
   'allow-remote-splats',
   'xr-spatial',
