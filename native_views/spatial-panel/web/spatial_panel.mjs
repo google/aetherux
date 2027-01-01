@@ -117,6 +117,7 @@ export function buildSpatialPanelSpec(panelId, attrs) {
     billboard: normalizeBillboard(attrs.billboard),
     movable: parseBoolAttr(attrs.movable, false),
     dpi: Math.round(clampFinite(attrs.dpi, 1000, 100, 4096)),
+    preferQuadLayer: true,
   };
 }
 
@@ -129,7 +130,7 @@ export function diffSpatialPanelSpec(prev, next) {
     patch.anchor = next.anchor;
     changed = true;
   }
-  for (const key of ['widthMeters', 'maxHeightMeters', 'billboard', 'movable', 'dpi']) {
+  for (const key of ['widthMeters', 'maxHeightMeters', 'billboard', 'movable', 'dpi', 'preferQuadLayer']) {
     if (prev[key] !== next[key]) {
       patch[key] = next[key];
       changed = true;
@@ -300,7 +301,8 @@ function ensureStyles() {
     'aether-spatial-panel > .ae-sp-header .ae-sp-dismiss{appearance:none;border:none;background:rgba(148,163,184,0.16);color:inherit;width:26px;height:26px;border-radius:999px;cursor:pointer;font-size:15px;line-height:1;display:inline-flex;align-items:center;justify-content:center;}',
     'aether-spatial-panel > .ae-sp-header .ae-sp-dismiss:hover{background:rgba(148,163,184,0.28);}',
     'aether-spatial-panel > [data-ae-nv-children="true"],aether-spatial-panel > [data-ae-nv-fallback="true"]{padding:12px 14px 14px;overflow:auto;max-height:min(48vh,460px);}',
-    'aether-spatial-panel[data-ae-sp-mode="inline"] > [data-ae-nv-children="true"],aether-spatial-panel[data-ae-sp-mode="inline"] > [data-ae-nv-fallback="true"],aether-spatial-panel[data-ae-sp-mode="spatial"] > [data-ae-nv-children="true"],aether-spatial-panel[data-ae-sp-mode="spatial"] > [data-ae-nv-fallback="true"]{padding:0;overflow:visible;max-height:none;}',
+    'aether-spatial-panel[data-ae-sp-mode="inline"] > [data-ae-nv-children="true"],aether-spatial-panel[data-ae-sp-mode="inline"] > [data-ae-nv-fallback="true"]{padding:0;overflow:visible;max-height:none;}',
+    'aether-spatial-panel[data-ae-sp-mode="spatial"] > [data-ae-nv-children="true"],aether-spatial-panel[data-ae-sp-mode="spatial"] > [data-ae-nv-fallback="true"]{padding:0;overflow-y:auto;overflow-x:hidden;}',
   ].join('\n');
   document.head.appendChild(style);
 }
@@ -538,8 +540,18 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     this._fallbackEl = fallbackHost;
 
     if (typeof MutationObserver !== 'undefined') {
-      this._childrenObserver = new MutationObserver(() => this._syncFallbackVisibility());
-      this._childrenObserver.observe(childrenHost, {childList: true, characterData: true});
+      this._childrenObserver = new MutationObserver(() => {
+        this._syncFallbackVisibility();
+        if (this._spatialHandle && typeof this._spatialHandle.markDirty === 'function') {
+          this._spatialHandle.markDirty();
+        }
+      });
+      this._childrenObserver.observe(childrenHost, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        characterData: true,
+      });
     }
   }
 
@@ -685,6 +697,12 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
   }
 
   _unmountSpatial() {
+    if (this._spatialDomCleanup) {
+      try {
+        this._spatialDomCleanup();
+      } catch (_) {}
+      this._spatialDomCleanup = null;
+    }
     if (this._spatialHandle) {
       try {
         this._spatialHandle.unmount();
@@ -692,16 +710,22 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       this._spatialHandle = null;
     }
     this._lastSpatialSpec = null;
+    this._lastReportedPos = null;
     if (this._spatialWidthApplied) {
       this.style.width = this._savedWidthStyle || '';
+      if (this._childrenEl && this._childrenEl.style) {
+        this._childrenEl.style.maxHeight = this._savedChildrenMaxHeight || '';
+        this._childrenEl.style.overflowY = this._savedChildrenOverflowY || '';
+      }
       this._spatialWidthApplied = false;
       this._savedWidthStyle = null;
+      this._savedChildrenMaxHeight = null;
+      this._savedChildrenOverflowY = null;
     }
   }
 
-  _emitMoveIfChanged() {
-    if (!this._spatialHandle || !this._threeLive) return;
-    if (!this.getAttribute('ae-on-move')) return;
+  _readCurrentSpatialPosition() {
+    if (!this._spatialHandle || !this._threeLive) return null;
     let pos = null;
     if (typeof this._threeLive.getSpatialPanelPose === 'function') {
       pos = this._threeLive.getSpatialPanelPose(this._panelId)?.position || null;
@@ -716,7 +740,15 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
             : current.anchor.offset || null;
       }
     }
-    if (!pos || pos.length < 3 || !Number.isFinite(pos[0] + pos[1] + pos[2])) return;
+    if (!pos || pos.length < 3 || !Number.isFinite(pos[0] + pos[1] + pos[2])) return null;
+    return pos;
+  }
+
+  _emitMoveIfChanged() {
+    if (!this._spatialHandle || !this._threeLive) return;
+    if (!this.getAttribute('ae-on-move')) return;
+    const pos = this._readCurrentSpatialPosition();
+    if (!pos) return;
     const key = `${pos[0].toFixed(3)},${pos[1].toFixed(3)},${pos[2].toFixed(3)}`;
     if (key !== this._lastReportedPos) {
       this._lastReportedPos = key;
@@ -842,16 +874,44 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       this.setAttribute('data-ae-sp-mode', 'spatial');
       if (!this._spatialWidthApplied) {
         this._savedWidthStyle = this.style.width;
+        this._savedChildrenMaxHeight = this._childrenEl.style ? this._childrenEl.style.maxHeight : '';
+        this._savedChildrenOverflowY = this._childrenEl.style ? this._childrenEl.style.overflowY : '';
         this._spatialWidthApplied = true;
       }
       const targetCssWidth = Math.min(2048, Math.max(240, Math.round(spec.widthMeters * spec.dpi)));
+      const targetCssMaxHeight = Math.min(2048, Math.max(120, Math.round(spec.maxHeightMeters * spec.dpi)));
       this.style.width = `${targetCssWidth}px`;
+      if (this._childrenEl.style) {
+        this._childrenEl.style.maxHeight = `${targetCssMaxHeight}px`;
+        this._childrenEl.style.overflowY = 'auto';
+      }
       if (this._handleBar) this._handleBar.hidden = true;
       if (this._headerEl) this._headerEl.hidden = true;
 
       if (!this._spatialHandle) {
         this._spatialHandle = this._threeLive.mountSpatialPanel(spec, this._childrenEl);
         this._lastSpatialSpec = spec;
+        const initialPos = this._readCurrentSpatialPosition();
+        this._lastReportedPos = initialPos
+          ? `${initialPos[0].toFixed(3)},${initialPos[1].toFixed(3)},${initialPos[2].toFixed(3)}`
+          : null;
+        if (!this._spatialDomCleanup && typeof this._childrenEl.addEventListener === 'function') {
+          const onDomActivity = () => {
+            if (this._spatialHandle && typeof this._spatialHandle.markDirty === 'function') {
+              this._spatialHandle.markDirty();
+            }
+          };
+          const opts = {capture: true, passive: true};
+          for (const ev of ['input', 'change', 'scroll']) {
+            this._childrenEl.addEventListener(ev, onDomActivity, opts);
+          }
+          const targetEl = this._childrenEl;
+          this._spatialDomCleanup = () => {
+            for (const ev of ['input', 'change', 'scroll']) {
+              targetEl.removeEventListener(ev, onDomActivity, opts);
+            }
+          };
+        }
       } else {
         const patch = diffSpatialPanelSpec(this._lastSpatialSpec, spec);
         if (patch) {
