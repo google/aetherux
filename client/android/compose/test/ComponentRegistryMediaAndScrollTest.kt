@@ -16,13 +16,17 @@
 
 package com.google.aetherux
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.sp
@@ -1262,5 +1266,160 @@ class ComponentRegistryMediaAndScrollTest : ComponentRegistryTestBase() {
     assertThat(com.google.aetherux.render.isSafeHtmlImageUrl("data:image/png;base64,AAAA")).isTrue()
     assertThat(com.google.aetherux.render.UserActivation.GESTURE_TRIGGERS)
       .contains("onImageLongPress")
+  }
+
+  @Test
+  fun staticSvgAppliesNegativeOriginViewBoxPreserveAspectRatioAndViewportClip() {
+    fun strConst(value: String): com.google.api.expr.v1alpha1.Expr =
+      com.google.api.expr.v1alpha1.Expr.newBuilder()
+        .setConstExpr(
+          com.google.api.expr.v1alpha1.Constant.newBuilder().setStringValue(value)
+        )
+        .build()
+
+    fun pathElement(d: String, fill: String): com.google.aetherux.protocol.SvgElement =
+      com.google.aetherux.protocol.SvgElement.newBuilder()
+        .setType(com.google.aetherux.protocol.SvgElementType.SVG_ELEMENT_TYPE_PATH)
+        .setD(strConst(d))
+        .setFill(strConst(fill))
+        .build()
+
+    fun makeStaticSvgNode(
+      id: String,
+      widthDp: Float,
+      heightDp: Float,
+      preserveAspectRatio: String = "",
+    ): com.google.aetherux.protocol.UINode {
+      // Negative-origin Material Symbols style viewBox:
+      // - Centered red square (240..-720, 480x480) maps to the middle 50% of the viewBox.
+      // - Blue overflow rect (1040..-720, 480x480) lies entirely past viewBox maxX=960 and
+      //   must be clipped cleanly at the SVG viewport edge without painting adjacent siblings.
+      val svgProto =
+        com.google.aetherux.protocol.SvgElement.newBuilder()
+          .setType(com.google.aetherux.protocol.SvgElementType.SVG_ELEMENT_TYPE_SVG)
+          .setViewBox("0 -960 960 960")
+          .setPreserveAspectRatio(preserveAspectRatio)
+          .addChildren(pathElement("M240-720h480v480H240v-480Z", "#FF0000"))
+          .addChildren(pathElement("M1040-720h480v480H1040Z", "#0000FF"))
+          .build()
+      return uiNode(id, NodeType.NODE_TYPE_SVG) { b ->
+        b.setTestId(id)
+        b.setLayoutStyle(
+          com.google.aetherux.protocol.LayoutStyle.newBuilder()
+            .setWidth(dpValue(widthDp))
+            .setHeight(dpValue(heightDp))
+        )
+        b.setSvgElement(svgProto)
+      }
+    }
+
+    fun isRed(pixel: Int): Boolean =
+      android.graphics.Color.red(pixel) > 200 &&
+        android.graphics.Color.green(pixel) < 50 &&
+        android.graphics.Color.blue(pixel) < 50
+
+    fun isGreen(pixel: Int): Boolean =
+      android.graphics.Color.green(pixel) > 200 &&
+        android.graphics.Color.red(pixel) < 50 &&
+        android.graphics.Color.blue(pixel) < 50
+
+    fun isWhite(pixel: Int): Boolean =
+      android.graphics.Color.red(pixel) > 240 &&
+        android.graphics.Color.green(pixel) > 240 &&
+        android.graphics.Color.blue(pixel) > 240
+
+    fun isBlue(pixel: Int): Boolean =
+      android.graphics.Color.blue(pixel) > 200 &&
+        android.graphics.Color.red(pixel) < 50 &&
+        android.graphics.Color.green(pixel) < 50
+
+    val root =
+      uiNode("svg_clip_row", NodeType.NODE_TYPE_STACK) { row ->
+        row.setLayoutStyle(
+          com.google.aetherux.protocol.LayoutStyle.newBuilder()
+            .setDirection(com.google.aetherux.protocol.StackDirection.STACK_DIRECTION_HORIZONTAL)
+            .setWidth(dpValue(120f))
+            .setHeight(dpValue(48f))
+            .setBackgroundColor(
+              com.google.aetherux.protocol.ColorValue.newBuilder().setArgb(0xFFFFFFFF.toInt())
+            )
+        )
+        // 1) Bounded 24x24 square icon next to a green 24x24 neighbor.
+        row.addChildren(makeStaticSvgNode("svg_square", 24f, 24f))
+        row.addChildren(
+          uiNode("svg_neighbor", NodeType.NODE_TYPE_BOX) { nb ->
+            nb.setTestId("svg_neighbor")
+            nb.setLayoutStyle(
+              com.google.aetherux.protocol.LayoutStyle.newBuilder()
+                .setWidth(dpValue(24f))
+                .setHeight(dpValue(24f))
+                .setBackgroundColor(
+                  com.google.aetherux.protocol.ColorValue.newBuilder().setArgb(0xFF00FF00.toInt())
+                )
+            )
+          }
+        )
+        // 2) Wide 48x24 slot with xMaxYMid meet: 24x24 square viewBox right-aligns to x in [24, 48).
+        row.addChildren(makeStaticSvgNode("svg_wide", 48f, 24f, preserveAspectRatio = "xMaxYMid meet"))
+      }
+
+    render(root)
+    composeTestRule.waitForIdle()
+    val bitmap = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
+
+    val squareBounds = composeTestRule.onNodeWithTag("svg_square").fetchSemanticsNode().boundsInRoot
+    val sqW = squareBounds.width
+    val sqH = squareBounds.height
+    assertThat(sqW).isGreaterThan(0f)
+    // Center of 24x24 slot (maps to (480, -480) in viewBox) is red; outer margin (2, 2) stays white.
+    assertThat(
+        isRed(bitmap.getPixel((squareBounds.left + sqW * 0.5f).toInt(), (squareBounds.top + sqH * 0.5f).toInt()))
+      )
+      .isTrue()
+    assertThat(
+        isWhite(bitmap.getPixel((squareBounds.left + sqW * 0.1f).toInt(), (squareBounds.top + sqH * 0.1f).toInt()))
+      )
+      .isTrue()
+
+    // Overflow blue rect (x in 1040..1520) is clipped and never paints over the adjacent green box.
+    val neighborBounds = composeTestRule.onNodeWithTag("svg_neighbor").fetchSemanticsNode().boundsInRoot
+    assertThat(
+        isGreen(
+          bitmap.getPixel(
+            neighborBounds.center.x.toInt(),
+            neighborBounds.center.y.toInt(),
+          )
+        )
+      )
+      .isTrue()
+    var blueCount = 0
+    for (py in 0 until bitmap.height) {
+      for (px in 0 until bitmap.width) {
+        if (isBlue(bitmap.getPixel(px, py))) blueCount++
+      }
+    }
+    assertThat(blueCount).isEqualTo(0)
+
+    // Wide 48x24 slot with preserveAspectRatio="xMaxYMid meet" leaves left half (x=12dp) white
+    // and places the centered red icon inside the right half (x=36dp, i.e. 75% width).
+    val wideBounds = composeTestRule.onNodeWithTag("svg_wide").fetchSemanticsNode().boundsInRoot
+    assertThat(
+        isWhite(
+          bitmap.getPixel(
+            (wideBounds.left + wideBounds.width * 0.25f).toInt(),
+            wideBounds.center.y.toInt(),
+          )
+        )
+      )
+      .isTrue()
+    assertThat(
+        isRed(
+          bitmap.getPixel(
+            (wideBounds.left + wideBounds.width * 0.75f).toInt(),
+            wideBounds.center.y.toInt(),
+          )
+        )
+      )
+      .isTrue()
   }
 }

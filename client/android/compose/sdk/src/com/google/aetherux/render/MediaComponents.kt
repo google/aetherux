@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
@@ -1315,8 +1316,28 @@ internal fun ComponentRegistry.registerMediaComponents() {
         }
 
         androidx.compose.foundation.Canvas(modifier = innerModifier) {
-          if (svgElem != null) {
-            renderSvg(svgElem)
+          if (
+            svgElem != null &&
+              size.width.isFinite() &&
+              size.height.isFinite() &&
+              size.width > 0f &&
+              size.height > 0f
+          ) {
+            clipRect(0f, 0f, size.width, size.height) {
+              val xf =
+                computeSvgViewBoxTransform(
+                  svgElem.viewBox,
+                  svgElem.preserveAspectRatio,
+                  size.width,
+                  size.height,
+                )
+              withTransform({
+                translate(left = xf.translateX, top = xf.translateY)
+                scale(scaleX = xf.scaleX, scaleY = xf.scaleY, pivot = Offset.Zero)
+              }) {
+                renderSvg(svgElem)
+              }
+            }
           }
         }
       }
