@@ -733,6 +733,53 @@ fn parse_angle_deg(arg: &str) -> Option<f32> {
     }
 }
 
+fn find_matching_paren(after_open: &str) -> Option<usize> {
+    let mut depth = 1usize;
+    for (i, c) in after_open.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn split_transform_args(args: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut start: Option<usize> = None;
+    for (i, c) in args.char_indices() {
+        match c {
+            '(' => {
+                depth += 1;
+                start.get_or_insert(i);
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                start.get_or_insert(i);
+            }
+            _ if depth == 0 && (c == ',' || c.is_whitespace()) => {
+                if let Some(st) = start.take() {
+                    out.push(&args[st..i]);
+                }
+            }
+            _ => {
+                start.get_or_insert(i);
+            }
+        }
+    }
+    if let Some(st) = start {
+        out.push(&args[st..]);
+    }
+    out
+}
+
 /// `transform`: `translate(10px, 20%) scale(1.05) rotate(45deg) skew(10deg)`.
 /// `none` is the identity, so a state style can undo a base transform. A
 /// function outside the typed set, or one whose argument does not parse, is not
@@ -764,14 +811,13 @@ pub(super) fn apply_transform(ls: &mut LayoutStyleMut<'_>, val_str: &str) -> App
     while let Some(open) = rest.find('(') {
         let name = rest[..open].trim();
         let after_open = &rest[open + 1..];
-        let Some(close) = after_open.find(')') else {
+        let Some(close) = find_matching_paren(after_open) else {
             dropped += 1;
             break;
         };
         let args = after_open[..close].trim();
         rest = after_open[close + 1..].trim();
-        let parts: Vec<&str> =
-            args.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).collect();
+        let parts = split_transform_args(args);
         let mut note = |l: ParsedDim<'_>| lost = lost.or(l.lost());
         let ok = match name {
             "translate" => match parts.first().and_then(|s| parse_dim(s)) {
