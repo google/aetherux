@@ -303,6 +303,28 @@ swift_library(
         "@//deps/apple:Foundation",
     ],
 )
+
+# The simulation's Swift API, for compiling against. Its library is in the
+# release's xcframework, which apps get through SwiftPM.
+objc_library(
+    name = "ThreeLiveSimulationC",
+    hdrs = ["simulation/core/three_live_sim.h"],
+    includes = ["simulation/core"],
+    module_name = "three_live_mobile_ThreeLiveSimulationC",
+    target_compatible_with = _APPLE_ONLY,
+)
+
+swift_library(
+    name = "ThreeLiveSimulation",
+    srcs = ["simulation/ios/ThreeLiveSimulation.swift"],
+    copts = [
+        "-module-alias",
+        "ThreeLiveSimulationC=three_live_mobile_ThreeLiveSimulationC",
+    ],
+    module_name = "three_live_mobile_ThreeLiveSimulation",
+    target_compatible_with = _APPLE_ONLY,
+    deps = [":ThreeLiveSimulationC"],
+)
 """,
     "three-live": """
 # The compiler's embedded engine (`EMBEDDED_THREE_AUTHOR_ENGINE_JS`).
@@ -351,12 +373,17 @@ def _three_live_impl(repository_ctx):
             output = "mobile/{l}.aar".format(l = library),
         )
     ios_version, ios_sha256 = THREE_LIVE_IOS
-    repository_ctx.download_and_extract(
-        url = "https://github.com/google/three-live/archive/refs/tags/v{v}.tar.gz".format(v = ios_version),
-        sha256 = ios_sha256,
-        stripPrefix = "three-live-{v}/mobile/ios".format(v = ios_version),
-        output = "mobile/ios",
-    )
+    for source, output in {
+        "mobile/ios": "mobile/ios",
+        "simulation/core/include": "mobile/simulation/core",
+        "simulation/ios/Sources/ThreeLiveSimulation": "mobile/simulation/ios",
+    }.items():
+        repository_ctx.download_and_extract(
+            url = "https://github.com/google/three-live/archive/refs/tags/v{v}.tar.gz".format(v = ios_version),
+            sha256 = ios_sha256,
+            stripPrefix = "three-live-{v}/{s}".format(v = ios_version, s = source),
+            output = output,
+        )
     repository_ctx.file("MODULE.bazel", 'module(name = "three_live")\n')
     repository_ctx.file("BUILD.bazel", "")
     for package, targets in THREE_LIVE_TARGETS.items():
