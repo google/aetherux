@@ -46,7 +46,8 @@ socket.onmessage = ({data}) => {
   if (message.method === 'Log.entryAdded' && message.params.entry.level === 'error') {
     console.error('page log:', message.params.entry.text, message.params.entry.url || '');
   }
-  waiting.get(message.id)?.(message);
+  const reply = typeof message.id === 'number' ? waiting.get(message.id) : null;
+  if (typeof reply === 'function') reply(message);
   waiting.delete(message.id);
 };
 const send = (method, params = {}) => new Promise((resolve, reject) => {
