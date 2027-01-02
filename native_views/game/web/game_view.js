@@ -21,6 +21,31 @@ let current = null;
 const isTyping = (target) =>
     target instanceof Element && !!target.closest('input, textarea, select, button, [contenteditable]');
 
+/**
+ * `path` in this package as a script address that Aether's pages accept. They only take script
+ * addresses from the page's one Trusted Types policy, which whichever script needs it first
+ * creates (`client/web/runtime/src/trusted_types.ts`).
+ */
+function scriptAddress(path) {
+  const address = new URL(ROOT + path, location.origin).href;
+  if (window.__aeTrustedTypesPolicy === undefined && window.trustedTypes?.createPolicy) {
+    let policy = null;
+    try {
+      policy = window.trustedTypes.createPolicy('aether', {
+        createHTML: (html) => html,
+        createScriptURL: (given) => {
+          if (new URL(given, document.baseURI).origin === location.origin) return given;
+          throw new TypeError(`[Aether] Refusing cross-origin script URL: ${given}`);
+        },
+      });
+    } catch {
+      // The page doesn't allow it, so it doesn't require it either.
+    }
+    Object.defineProperty(window, '__aeTrustedTypesPolicy', {value: policy, configurable: true});
+  }
+  return window.__aeTrustedTypesPolicy?.createScriptURL(address) ?? address;
+}
+
 class GameView extends HTMLElement {
   static observedAttributes = ['level', 'paused', 'controls'];
 
@@ -44,7 +69,7 @@ class GameView extends HTMLElement {
     this.controls = this.makeControls();
     this.append(this.controls);
 
-    this.worker = new Worker(ROOT + 'web/game_worker.js');
+    this.worker = new Worker(scriptAddress('web/game_worker.js'));
     this.worker.onmessage = ({data}) => {
       const call = this.calls.get(data.id);
       this.calls.delete(data.id);

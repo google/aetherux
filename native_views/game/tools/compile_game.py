@@ -554,6 +554,9 @@ class Compiler:
   def run(self) -> dict[str, Any]:
     for folder in ("prefabs", "levels"):
       os.makedirs(os.path.join(self.out, folder), exist_ok=True)
+    # On its first use, three-live's npm launcher downloads its program. Several at once would trip
+    # over each other's download.
+    subprocess.run([*self.three_live, "--version"], capture_output=True, check=False)
     with futures.ThreadPoolExecutor(8) as pool:
       rules = pool.submit(self.rules)
       paths = self.files("models", ".model.ts") + self.files("models", ".glb")
