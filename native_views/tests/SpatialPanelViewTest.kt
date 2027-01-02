@@ -154,4 +154,55 @@ class SpatialPanelViewTest {
     assertThat(SpatialPanelFallbackMode.parse("unknown"))
       .isEqualTo(SpatialPanelFallbackMode.BOTTOM_SHEET)
   }
+
+  @Test
+  fun threeLiveSpatialHostBridgeRegistersProjectsAndUnregisters() {
+    val store = StateStore()
+    val fakeRenderer =
+      java.lang.reflect.Proxy.newProxyInstance(
+        com.google.threelive.ThreeLiveRenderer::class.java.classLoader,
+        arrayOf(com.google.threelive.ThreeLiveRenderer::class.java),
+      ) { _, method, args ->
+        if (method.name == "projectNodeToScreen" && args?.getOrNull(0) == "Lamp") {
+          com.google.threelive.XRProjectedScreenPoint(140f, 90f, 0.25f, true)
+        } else {
+          null
+        }
+      } as com.google.threelive.ThreeLiveRenderer
+
+    val reg =
+      com.google.aetherux.views.threelive.ThreeLiveSpatialHostBridge.register(
+        store,
+        "scene",
+        fakeRenderer,
+      )
+    assertThat(reg).isNotNull()
+    val resolved = SpatialPanelHostRegistry.resolve(store, "scene")
+    assertThat(resolved).isNotNull()
+    assertThat(resolved!!.isSpatialSessionActive).isFalse()
+    assertThat(resolved.projectNodeToScreen("Lamp"))
+      .isEqualTo(SpatialProjectedPoint(140f, 90f, 0.25f, true))
+    assertThat(resolved.projectNodeToScreen("Missing", 0f, 0f, 0f)).isNull()
+    assertThat(resolved == resolved).isTrue()
+    assertThat(resolved.toString()).contains("scene")
+
+    // Closing unregisters, is idempotent, and stops forwarding to the renderer.
+    reg!!.close()
+    reg.close()
+    assertThat(SpatialPanelHostRegistry.resolve(store, "scene")).isNull()
+    assertThat(resolved.projectNodeToScreen("Lamp")).isNull()
+
+    // Explicit host is never overwritten by ThreeLiveSpatialHostBridge.
+    val explicit = FakeHost(isSpatialSessionActive = true)
+    SpatialPanelHostRegistry.register(store, "scene", explicit)
+    val skipped =
+      com.google.aetherux.views.threelive.ThreeLiveSpatialHostBridge.register(
+        store,
+        "scene",
+        fakeRenderer,
+      )
+    assertThat(skipped).isNull()
+    assertThat(SpatialPanelHostRegistry.resolve(store, "scene")).isSameInstanceAs(explicit)
+    SpatialPanelHostRegistry.unregister(store, "scene", explicit)
+  }
 }

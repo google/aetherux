@@ -349,6 +349,7 @@ aether_native_view(
         "three-live/android/ThreeLiveHostFunctions.kt",
         "three-live/android/ThreeLiveHostedBackend.kt",
         "three-live/android/ThreeLiveRoboticsBridge.kt",
+        "three-live/android/ThreeLiveSpatialHostBridge.kt",
         "three-live/android/ThreeLiveView.kt",
     ],
     ios_data = [":three_live_hosted_assets"],
@@ -950,6 +951,8 @@ android_library(
     manifest = "tests/AndroidManifest.xml",
     deps = [
         ":spatial_panel_android",
+        ":three_live_android",
+        THREE_LIVE_ANDROID_RUNTIME,
         "//client/android/compose:aether_client_android_sdk",
         "//deps/java:androidx_compose_runtime",
         "//deps/java:junit",

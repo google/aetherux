@@ -403,4 +403,96 @@ final class SpatialPanelViewTest: XCTestCase {
 
     withExtendedLifetime(viewport) {}
   }
+
+  @MainActor
+  private final class FakePeerHostOwner: NSObject {
+    @objc func aetherProjectSpatialNode(_ args: NSDictionary) -> NSArray? {
+      guard
+        let name = args["node"] as? String,
+        name == "Lamp",
+        let ox = (args["ox"] as? NSNumber)?.doubleValue,
+        let oy = (args["oy"] as? NSNumber)?.doubleValue
+      else { return nil }
+      return [
+        NSNumber(value: 100.0 + ox),
+        NSNumber(value: 200.0 + oy),
+        NSNumber(value: 2.5),
+        NSNumber(value: true),
+      ]
+    }
+  }
+
+  @MainActor
+  func testNotificationPeerBridgeRegistersProjectsDiscoversAndUnregisters() {
+    let store = StateStore()
+    let registry = SpatialPanelHostRegistry()
+    let owner = FakePeerHostOwner()
+    let token = UUID().uuidString
+
+    // Peer mounted before registry initializes responds to `discover` synchronously without
+    // bumping `@Published var version` inside `resolve()`.
+    let discoverObs = NotificationCenter.default.addObserver(
+      forName: Notification.Name("com.google.aetherux.spatialPanelHost.discover"),
+      object: nil,
+      queue: nil
+    ) { note in
+      NotificationCenter.default.post(
+        name: Notification.Name("com.google.aetherux.spatialPanelHost.register"),
+        object: note.object,
+        userInfo: [
+          "store": store,
+          "targetId": "scene",
+          "token": token,
+          "owner": owner,
+        ])
+    }
+    defer { NotificationCenter.default.removeObserver(discoverObs) }
+
+    let versionBefore = registry.version
+    let resolved = registry.resolve(store: store, targetId: "scene")
+    XCTAssertEqual(registry.version, versionBefore)
+    XCTAssertNotNil(resolved)
+    XCTAssertFalse(resolved?.isSpatialSessionActive ?? true)
+    let pt = resolved?.projectNodeToScreen(nodeName: "Lamp", offsetX: 10, offsetY: 5, offsetZ: 0)
+    XCTAssertEqual(pt, SpatialProjectedPoint(x: 110, y: 205, z: 2.5, visible: true))
+
+    // Unregistering the bridged token removes it cleanly.
+    NotificationCenter.default.post(
+      name: Notification.Name("com.google.aetherux.spatialPanelHost.unregister"),
+      object: nil,
+      userInfo: [
+        "store": store,
+        "targetId": "scene",
+        "token": token,
+      ])
+    XCTAssertNil(registry.resolve(store: store, targetId: "scene"))
+
+    // Explicit host registration takes precedence and is not overwritten by a subsequent peer register.
+    let explicit = SpatialPanelAttachmentStore(isSpatialSessionActive: true)
+    registry.register(store: store, targetId: "scene", host: explicit)
+    NotificationCenter.default.post(
+      name: Notification.Name("com.google.aetherux.spatialPanelHost.register"),
+      object: registry,
+      userInfo: [
+        "store": store,
+        "targetId": "scene",
+        "token": token,
+        "owner": owner,
+      ])
+    XCTAssertTrue(registry.resolve(store: store, targetId: "scene") === explicit)
+
+    // Unregistering a skipped token does not clobber the explicit host.
+    NotificationCenter.default.post(
+      name: Notification.Name("com.google.aetherux.spatialPanelHost.unregister"),
+      object: nil,
+      userInfo: [
+        "store": store,
+        "targetId": "scene",
+        "token": token,
+      ])
+    XCTAssertTrue(registry.resolve(store: store, targetId: "scene") === explicit)
+    registry.unregister(store: store, targetId: "scene", host: explicit)
+    XCTAssertNil(registry.resolve(store: store, targetId: "scene"))
+    withExtendedLifetime(owner) {}
+  }
 }

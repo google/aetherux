@@ -1140,7 +1140,33 @@ import SwiftUI
       private var detectionFrames: ARViewFrameSource?
       private var photoFrameSource: ARViewFrameSource?
       private var detectionLoop: XRObjectDetectionLoop?
+      private final class SpatialDiscoverObserver: NSObject, @unchecked Sendable {
+        private nonisolated(unsafe) weak var coordinator: Coordinator?
+        init(_ coordinator: Coordinator) { self.coordinator = coordinator }
+
+        @objc nonisolated func handleDiscover(_ note: Notification) {
+          if Thread.isMainThread {
+            let targetRegistry = note.object as AnyObject?
+            MainActor.assumeIsolated {
+              self.coordinator?.reannounceSpatialPanelHost(for: targetRegistry)
+            }
+          } else {
+            DispatchQueue.main.async {
+              MainActor.assumeIsolated {
+                self.coordinator?.reannounceSpatialPanelHost(for: nil)
+              }
+            }
+          }
+        }
+
+        deinit {
+          NotificationCenter.default.removeObserver(self)
+        }
+      }
+
       private var lifecycleObservers: [NSObjectProtocol] = []
+      private let spatialHostToken = UUID()
+      private var spatialDiscoverObserver: SpatialDiscoverObserver?
       private var detectionsJSON = ""
       private var pendingDetections: DispatchWorkItem?
       var appliedVariantName = ""
@@ -1229,8 +1255,80 @@ import SwiftUI
         }
       }
 
+      private static let spatialHostRegisterNotification = Notification.Name(
+        "com.google.aetherux.spatialPanelHost.register")
+      private static let spatialHostUnregisterNotification = Notification.Name(
+        "com.google.aetherux.spatialPanelHost.unregister")
+      private static let spatialHostDiscoverNotification = Notification.Name(
+        "com.google.aetherux.spatialPanelHost.discover")
+
+      @objc func aetherProjectSpatialNode(_ args: NSDictionary) -> NSArray? {
+        guard
+          let name = args["node"] as? String,
+          let ox = (args["ox"] as? NSNumber)?.doubleValue,
+          let oy = (args["oy"] as? NSNumber)?.doubleValue,
+          let oz = (args["oz"] as? NSNumber)?.doubleValue,
+          let arView = self.arView,
+          let live = self.live,
+          let worldPos = live.worldPosition(
+            for: .node(name: name, offset: SIMD3<Float>(Float(ox), Float(oy), Float(oz))))
+        else {
+          return nil
+        }
+        let camMat = arView.cameraTransform.matrix
+        let rel = worldPos - arView.cameraTransform.translation
+        let forward = SIMD3<Float>(
+          -camMat.columns.2.x, -camMat.columns.2.y, -camMat.columns.2.z)
+        let depth = Double(forward.x * rel.x + forward.y * rel.y + forward.z * rel.z)
+        guard depth > 1e-4, let pt = arView.project(worldPos), pt.x.isFinite, pt.y.isFinite else {
+          return [NSNumber(value: 0.0), NSNumber(value: 0.0), NSNumber(value: depth), NSNumber(value: false)]
+        }
+        return [
+          NSNumber(value: Double(pt.x)),
+          NSNumber(value: Double(pt.y)),
+          NSNumber(value: depth),
+          NSNumber(value: arView.bounds.contains(pt)),
+        ]
+      }
+
+      private func reannounceSpatialPanelHost(for targetRegistry: AnyObject?) {
+        guard let activeStore = registeredStore else { return }
+        announceSpatialPanelHost(
+          store: activeStore, viewId: registeredViewId ?? "", targetRegistry: targetRegistry)
+      }
+
+      private func announceSpatialPanelHost(
+        store: StateStore, viewId: String, targetRegistry: AnyObject? = nil
+      ) {
+        NotificationCenter.default.post(
+          name: Self.spatialHostRegisterNotification,
+          object: targetRegistry,
+          userInfo: [
+            "store": store,
+            "targetId": viewId,
+            "token": spatialHostToken.uuidString,
+            "owner": self,
+          ])
+      }
+
+      private func retractSpatialPanelHost(store: StateStore, viewId: String) {
+        NotificationCenter.default.post(
+          name: Self.spatialHostUnregisterNotification,
+          object: nil,
+          userInfo: [
+            "store": store,
+            "targetId": viewId,
+            "token": spatialHostToken.uuidString,
+          ])
+      }
+
       func unregisterFromRegistry() {
+        if let observer = spatialDiscoverObserver {
+          NotificationCenter.default.removeObserver(observer)
+          spatialDiscoverObserver = nil
+        }
         if let prevStore = registeredStore {
+          retractSpatialPanelHost(store: prevStore, viewId: registeredViewId ?? "")
           ThreeLiveViewRegistry.shared.unregister(self, for: prevStore)
           registeredStore = nil
           registeredViewId = nil
@@ -2922,12 +3020,26 @@ import SwiftUI
         self.onActivateAR = onActivateAR
         if registeredStore !== store || registeredViewId != viewId {
           if let prev = registeredStore {
+            retractSpatialPanelHost(store: prev, viewId: registeredViewId ?? "")
             ThreeLiveViewRegistry.shared.unregister(self, for: prev)
           }
           registeredStore = store
           registeredViewId = viewId
           if let next = store {
             ThreeLiveViewRegistry.shared.register(self, viewId: viewId, for: next)
+            announceSpatialPanelHost(store: next, viewId: viewId)
+            if spatialDiscoverObserver == nil {
+              let observer = SpatialDiscoverObserver(self)
+              spatialDiscoverObserver = observer
+              NotificationCenter.default.addObserver(
+                observer,
+                selector: #selector(SpatialDiscoverObserver.handleDiscover(_:)),
+                name: Self.spatialHostDiscoverNotification,
+                object: nil)
+            }
+          } else if let observer = spatialDiscoverObserver {
+            NotificationCenter.default.removeObserver(observer)
+            spatialDiscoverObserver = nil
           }
         }
       }

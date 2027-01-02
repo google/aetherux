@@ -424,11 +424,38 @@ assert.equal(markDirtyCount, 2);
 fakeThreeLive.getSpatialPanelPose = savedGetPose;
 
 // Disconnect & reconnect re-attaches _childrenObserver cleanly.
+fakeThreeLive.setAttribute('ar-status', 'not-presenting');
 const observersBeforeDisconnect = observedTargets.length;
 panel.disconnectedCallback();
 panel.isConnected = true;
 panel.connectedCallback();
 assert.ok(observedTargets.length > observersBeforeDisconnect);
+
+// Projected fallback mode requests `three-live-xr` on demand when `projectNodeToScreen` is missing,
+// and upgrades from `floating` -> `projected` once `aether:three-live-plugin-ready` fires.
+const requestedPlugins = [];
+fakeThreeLive.addEventListener('aether:three-live-load-plugin', (ev) => {{
+  requestedPlugins.push(ev?.detail?.id);
+}});
+panel.setAttribute('fallbackmode', 'projected');
+panel.attributeChangedCallback('fallbackmode', 'bottom-sheet', 'projected');
+panel.setAttribute('node', 'Lamp');
+panel.attributeChangedCallback('node', null, 'Lamp');
+assert.deepEqual(requestedPlugins, ['xr']);
+assert.equal(panel.getAttribute('data-ae-sp-mode'), 'floating');
+// Failed plugin load pauses retries until the user/app changes a relevant attribute.
+fakeThreeLive.dispatchEvent({{type: 'aether:three-live-plugin-error', detail: {{id: 'xr'}}}});
+panel.setAttribute('title', 'Unchanged Failure');
+panel.attributeChangedCallback('title', 'Room Controls', 'Unchanged Failure');
+assert.deepEqual(requestedPlugins, ['xr']);
+panel.setAttribute('node', 'Chair');
+panel.attributeChangedCallback('node', 'Lamp', 'Chair');
+assert.deepEqual(requestedPlugins, ['xr', 'xr']);
+fakeThreeLive.projectNodeToScreen = (name) =>
+  name === 'Chair' ? {{x: 120, y: 80, z: 0.5, visible: true}} : null;
+fakeThreeLive.dispatchEvent({{type: 'aether:three-live-plugin-ready', detail: {{id: 'xr'}}}});
+assert.equal(panel.getAttribute('data-ae-sp-mode'), 'projected');
+panel.disconnectedCallback();
 """
     res = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True)
     self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
