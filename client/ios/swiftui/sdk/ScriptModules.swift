@@ -20,7 +20,7 @@ import Foundation
 ///
 /// The byte formats match `core/src/script_module_wire.rs` and the Kotlin `ScriptModules`.
 public enum ScriptModules {
-  public enum Arg {
+  public enum Arg: Sendable {
     case undefined
     case bool(Bool)
     case number(Double)

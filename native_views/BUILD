@@ -15,7 +15,7 @@
 load("//build_defs:android.bzl", "android_library", "android_local_test")
 load("//build_defs:apple.bzl", "ios_unit_test", "swift_library")
 load("//build_defs:cc.bzl", "cc_library")
-load("//build_defs:config.bzl", "project_path")
+load("//build_defs:config.bzl", "OPEN_SOURCE", "project_path")
 load("//build_defs:python.bzl", "py_test")
 load("//build_defs:rust.bzl", "rust_test")
 load(
@@ -52,6 +52,7 @@ load(
     "THREE_LIVE_KERNELS_LIB",
     "THREE_LIVE_KERNELS_SHARED",
     "THREE_LIVE_KITS_BUNDLE",
+    "THREE_LIVE_ROOT",
     "THREE_LIVE_WEB",
     "THREE_LIVE_WEB_KITS",
     "THREE_LIVE_WEB_PLUGINS",
@@ -220,6 +221,7 @@ aether_native_view_aot_registry(
 )
 
 exports_files([
+    "game/js/game_runtime.js",
     "README.md",
     "aether_native_view.schema.json",
     "d3-live/engine.bzl",
@@ -377,6 +379,35 @@ aether_native_view(
         "three-live-full.js": THREE_LIVE_WEB,
     } | THREE_LIVE_WEB_KITS | THREE_LIVE_WEB_PLUGINS,
 )
+
+# `@aether/game`: compiles the iOS view. Apps build the package from its manifest
+# (Gradle, SwiftPM), which gets the simulation library from the three-live
+# release. Only the open-source build has that library's Swift API.
+[
+    aether_native_view(
+        name = "game",
+        ios_deps = [
+            THREE_LIVE_IOS_RUNTIME,
+            THREE_LIVE_ROOT + "/mobile:ThreeLiveSimulation",
+            "//client/core/ios:aether_client_core_swift_lib",
+            "//deps/apple:Foundation",
+            "//deps/apple:QuartzCore",
+            "//deps/apple:RealityKit",
+            "//deps/apple:SwiftUI",
+            "//deps/apple:UIKit",
+        ],
+        ios_module_aliases = {
+            "ThreeLiveRuntime": THREE_LIVE_IOS_RUNTIME_MODULE,
+            "ThreeLiveSimulation": "three_live_mobile_ThreeLiveSimulation",
+        },
+        ios_srcs = [
+            "game/ios/GamePlayer.swift",
+            "game/ios/GameView.swift",
+        ],
+        package_dir = "game",
+    )
+    for _ in ([1] if OPEN_SOURCE else [])
+]
 
 # `@aether/media-player`: Media3 / ExoPlayer on Android is built through Gradle
 # from the manifest (`android.maven`), while iOS uses system AVFoundation / AVKit
