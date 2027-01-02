@@ -15,8 +15,9 @@ async function start() {
   importScripts(new URL('three-live-simulation.min.js', base).href);
   const module = fetch(new URL('three_live_sim.wasm', base));
   self.__aether_game_sim__ = await self.ThreeLiveSimulation.Simulation.load(module);
-  // Rules get no way to reach the network or storage, as on phones.
-  for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport', 'indexedDB', 'caches', 'BroadcastChannel']) {
+  // Rules get no way to reach the network or storage, as on phones, or to run WebAssembly of their
+  // own, which the page allows for the simulation.
+  for (const name of ['WebAssembly', 'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport', 'indexedDB', 'caches', 'BroadcastChannel']) {
     Object.defineProperty(self, name, {value: undefined});
   }
   importScripts(new URL('app/runtime.js', base).href, new URL('app/game.js', base).href);
