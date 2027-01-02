@@ -3905,7 +3905,7 @@ import SwiftUI
               scope.dispatch(
                 "onAnimationTick",
                 [
-                  ("activeIndex", .int((payload["activeIndex"] as? Int) ?? -1)),
+                  ("activeIndex", .number(Double((payload["activeIndex"] as? Int) ?? -1))),
                   ("activeName", .string(clip(payload["activeName"] as? String ?? ""))),
                   ("currentTimeSec", .number((payload["currentTimeSec"] as? Double) ?? 0)),
                   ("durationSec", .number((payload["durationSec"] as? Double) ?? 0)),
