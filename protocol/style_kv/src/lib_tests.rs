@@ -425,6 +425,24 @@ fn transform_and_shadow_report_dropped_parts() {
     let (ls, out) = one("box-shadow", "0 1px 2px #000, huge");
     assert_eq!(out, StyleKvOutcome::Approximated { lost: SHADOW_LAYERS });
     assert_eq!(ls.box_shadows().len(), 1);
+
+    // Re-applying boxShadow replaces prior layers across CSS, token, and object forms.
+    let mut ls = LayoutStyle::new();
+    apply_layout_style_kv_owned(&mut ls, "boxShadow", "0 1px 2px #000", UntypedPolicy::Drop);
+    apply_layout_style_kv_owned(&mut ls, "shadow", "0 4px 8px #00ff00", UntypedPolicy::Drop);
+    assert_eq!(ls.box_shadows().len(), 1);
+    assert_eq!(ls.box_shadows().get(0).unwrap().color().argb(), 0xFF00_FF00);
+    apply_layout_style_kv_owned(&mut ls, "boxShadow", "none", UntypedPolicy::Drop);
+    assert_eq!(ls.box_shadows().len(), 1);
+    assert_eq!(ls.box_shadows().get(0).unwrap().color().token_key(), "none");
+    apply_layout_style_kv_owned(
+        &mut ls,
+        "boxShadow",
+        r#"{"x":2,"y":3,"radius":4,"color":"blue"}"#,
+        UntypedPolicy::Drop,
+    );
+    assert_eq!(ls.box_shadows().len(), 1);
+    assert_eq!(ls.box_shadows().get(0).unwrap().color().argb(), 0xFF00_00FF);
 }
 
 #[test]
