@@ -483,6 +483,7 @@ class ThreeLiveBridgeTest(unittest.TestCase):
         ("roboticsReplayUi", "robotics-replay-ui"),
         ("roboticsFrames", "robotics-frames"),
         ("roboticsRecording", "robotics-recording"),
+        ("autoplay", "autoplay"),
     ):
       with self.subTest(prop=prop):
         self.assertTrue(props[prop].get("reactive"), props[prop])
@@ -492,11 +493,25 @@ class ThreeLiveBridgeTest(unittest.TestCase):
     self.assertEqual(
         self.manifest["events"]["onPhotoCaptured"].get("blobId"), "string"
     )
+    self.assertEqual(
+        self.manifest["events"]["onAnimationTick"],
+        {
+            "activeIndex": "integer",
+            "activeName": "string",
+            "currentTimeSec": "number",
+            "durationSec": "number",
+            "playing": "boolean",
+            "speed": "number",
+            "looping": "boolean",
+        },
+    )
+    self.assertIn('ae-on-animation-tick="${onAnimationTick||}"', self.template)
     host_fns = self.manifest.get("host_functions", {})
     self.assertEqual(
         sorted(host_fns.keys()),
         [
             "threeLive.activateAR",
+            "threeLive.animation",
             "threeLive.capturePhoto",
             "threeLive.decodeSceneLink",
             "threeLive.encodeSceneLink",

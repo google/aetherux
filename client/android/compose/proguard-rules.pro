@@ -105,12 +105,25 @@
 -dontwarn androidx.camera.**
 
 # Preserve optional reflection-resolved members on ThreeLiveFilamentRenderer when
-# `@aether/three-live` is linked (`ThreeLiveView.kt` reads `orbit` and probes `setShadow`).
+# `@aether/three-live` is linked (`ThreeLiveView.kt` reads `orbit` and probes `setShadow`,
+# and `ThreeLiveAnimationBridge.kt` probes the v2.4+ deterministic animation transport API).
 -if class com.google.threelive.filament.ThreeLiveFilamentRenderer
 -keepclassmembers class com.google.threelive.filament.ThreeLiveFilamentRenderer {
     public *** getOrbit();
     public void setShadow(float, float);
+    public *** getAnimationPlaybackState();
+    public boolean selectAnimation(int, java.lang.Boolean);
+    public boolean selectAnimation(java.lang.String, java.lang.Boolean);
+    public boolean selectAnimation(int, boolean);
+    public boolean selectAnimation(java.lang.String, boolean);
+    public void setAnimationPlaying(boolean);
+    public void setAnimationSpeed(double);
+    public void setAnimationLoop(boolean);
+    public void seekAnimation(double);
 }
+-if class com.google.threelive.ThreeLiveAnimationSnapshot
+-keep class com.google.threelive.ThreeLiveAnimationSnapshot { *; }
+-dontwarn com.google.threelive.ThreeLiveAnimationSnapshot
 
 # Preserve optional reflection-resolved `:robotics:android` controller/replay classes
 # loaded by `ThreeLiveRoboticsBridge.kt` when a host app links `com.google.threelive:robotics`.

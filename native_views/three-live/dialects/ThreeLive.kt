@@ -130,6 +130,7 @@ fun ThreeLive(
   roboticsReplayUi: String = "",
   roboticsFrames: String = "",
   roboticsRecording: String = "",
+  onAnimationTick: (() -> Unit)? = null,
   onBookmarkChange: (() -> Unit)? = null,
   onCameraChange: (() -> Unit)? = null,
   onEditResult: (() -> Unit)? = null,

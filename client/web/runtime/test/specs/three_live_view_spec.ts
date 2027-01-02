@@ -1875,4 +1875,249 @@ describeDom('three-live web view: element choice and plugin loading', () => {
     expect(switchEv).toBeTruthy();
     expect(JSON.parse(switchEv!.ev.replayStateJson).durationNs).toBe(6_000_000_000);
   });
+
+  it('controls glTF animations via threeLive.animation, emits throttled onAnimationTick, and cleans up on pause/disconnect', async () => {
+    const actions: Array<{hash: string; ev: any}> = [];
+    const registry = new Map<string, {fn: (call: any) => Promise<any>; opts: any}>();
+    let rafQueue: Array<{id: number; cb: () => void}> = [];
+    let nextRafId = 1;
+    let nowMs = 1000;
+    let isTrusted = true;
+
+    const {win} = await boot(
+      `<ae-three-live id="v" data-ae-capabilities="all" autoplay="false" ` +
+        `ae-on-scene-loaded="h_load" ae-on-animation-tick="h_anim" ${DEFAULTS}></ae-three-live>`,
+      'https://aether.example/studio',
+      (w) => {
+        Object.defineProperty(w, 'performance', {
+          value: {now: () => nowMs},
+          configurable: true,
+          writable: true,
+        });
+        w.requestAnimationFrame = (cb: () => void) => {
+          const id = nextRafId++;
+          rafQueue.push({id, cb});
+          return id;
+        };
+        w.cancelAnimationFrame = (id: number) => {
+          rafQueue = rafQueue.filter((item) => item.id !== id);
+        };
+        w.Aether = {
+          isCurrentRouteTrusted: () => isTrusted,
+          executeAction: (hash: string, _node: any, ev: any) => {
+            actions.push({hash, ev});
+          },
+          host: {
+            register: (id: string, fn: any, opts: any) => registry.set(id, {fn, opts}),
+            isRegistered: (id: string) => registry.has(id),
+          },
+        };
+      },
+    );
+
+    const el = win.document.getElementById('v');
+    const animState = {
+      paused: true,
+      currentTime: 0,
+      timeScale: 1,
+      animationName: '',
+      lastPlayOpts: null as any,
+      gltf: {
+        asset: {version: '2.0'},
+        accessors: [
+          {componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [4.0]},
+          {componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [10.0]},
+          {componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [2.5]},
+        ],
+        animations: [
+          {name: 'Standard Drive', samplers: [{input: 0, output: 0}], channels: []},
+          {name: 'Slow Inspect', samplers: [{input: 1, output: 1}], channels: []},
+          {samplers: [{input: 2, output: 2}], channels: []},
+        ],
+      } as any,
+    };
+    const origRemoveAttr = el.removeAttribute.bind(el);
+    el.removeAttribute = (name: string) => {
+      origRemoveAttr(name);
+      if (name === 'autoplay') animState.paused = true;
+    };
+    Object.defineProperty(el, 'paused', {get: () => animState.paused, configurable: true});
+    Object.defineProperty(el, 'currentTime', {
+      get: () => animState.currentTime,
+      set: (v: number) => { animState.currentTime = v; },
+      configurable: true,
+    });
+    Object.defineProperty(el, 'timeScale', {
+      get: () => animState.timeScale,
+      set: (v: number) => { animState.timeScale = v; },
+      configurable: true,
+    });
+    Object.defineProperty(el, 'duration', {
+      get: () => {
+        const anims = animState.gltf.animations || [];
+        const accs = animState.gltf.accessors || [];
+        const idx = anims.findIndex((a: any, i: number) => (a.name || String(i)) === animState.animationName);
+        const target = anims[idx >= 0 ? idx : 0];
+        if (!target) return 0;
+        const inp = target.samplers?.[0]?.input ?? -1;
+        return accs[inp]?.max?.[0] ?? 0;
+      },
+      configurable: true,
+    });
+    Object.defineProperty(el, 'animationName', {
+      get: () => animState.animationName,
+      set: (v: string) => {
+        animState.animationName = v;
+        el.setAttribute('animation-name', v);
+      },
+      configurable: true,
+    });
+    Object.defineProperty(el, 'availableAnimations', {
+      get: () => (animState.gltf.animations || []).map((a: any) => a.name || ''),
+      configurable: true,
+    });
+    // Real `<three-live>.getLoadedModel()` returns `{gltf, bin}` (NOT Three.js `{animations}`).
+    el.getLoadedModel = () => ({gltf: animState.gltf, bin: new Uint8Array(0)});
+    // Simulate v2.3.0 `<three-live>` play/pause: synchronously fires DOM events AND resets time to 0 on play.
+    el.play = (opts?: any) => {
+      animState.paused = false;
+      animState.currentTime = 0;
+      animState.lastPlayOpts = opts || null;
+      el.dispatchEvent(new win.CustomEvent('play'));
+    };
+    el.pause = () => {
+      animState.paused = true;
+      el.dispatchEvent(new win.CustomEvent('pause'));
+    };
+
+    const callAnim = (args: Record<string, any>) =>
+      registry.get('threeLive.animation')!.fn({functionId: 'threeLive.animation', args});
+
+    expect(registry.has('threeLive.animation')).toBe(true);
+    expect(registry.get('threeLive.animation')!.opts.allowUntrusted).toBe(false);
+
+    // Fire initial load event -> immediate tick with paused=true and zero rAF scheduled.
+    el.dispatchEvent(new win.CustomEvent('load', {detail: {model: el.getLoadedModel()}}));
+    expect(rafQueue.length).toBe(0);
+    const loadTick = actions.find((a) => a.hash === 'h_anim');
+    expect(loadTick).toBeTruthy();
+    expect(loadTick!.ev.activeName).toBe('Standard Drive');
+    expect(loadTick!.ev.playing).toBe(false);
+    expect(loadTick!.ev.durationSec).toBe(4.0);
+
+    // getState reads accurate durations from GLB gltf.accessors (including unnamed 3rd clip).
+    const st0 = await callAnim({op: 'getState'});
+    expect(st0.ok).toBe(true);
+    expect(st0.ready).toBe(true);
+    expect(st0.clips).toEqual([
+      {index: 0, name: 'Standard Drive', durationSec: 4.0},
+      {index: 1, name: 'Slow Inspect', durationSec: 10.0},
+      {index: 2, name: 'Animation 3', durationSec: 2.5},
+    ]);
+
+    // Seek while paused, then play: preserves scrubbed time even on v2.3.0 reset-to-0 and emits only 1 tick (no double emit).
+    await callAnim({op: 'seek', timeSec: 1.5});
+    actions.length = 0;
+    const stPlay = await callAnim({op: 'play'});
+    expect(stPlay.playing).toBe(true);
+    expect(stPlay.currentTimeSec).toBe(1.5);
+    expect(animState.lastPlayOpts).toEqual({repetitions: Infinity});
+    expect(rafQueue.length).toBe(1);
+    expect(actions.filter((a) => a.hash === 'h_anim').length).toBe(1);
+
+    // Throttling: 50ms frame skipped; 110ms frame emits tick.
+    actions.length = 0;
+    animState.currentTime = 2.0;
+    nowMs += 50;
+    rafQueue.shift()!.cb();
+    expect(actions.length).toBe(0);
+    expect(rafQueue.length).toBe(1);
+
+    animState.currentTime = 2.25;
+    nowMs += 110;
+    rafQueue.shift()!.cb();
+    expect(actions.length).toBe(1);
+    expect(actions[0].ev.currentTimeSec).toBe(2.25);
+
+    // setSpeed clamps [0.1, 4.0] and updates timeScale.
+    const stSpeed = await callAnim({op: 'setSpeed', speed: 9.0});
+    expect(stSpeed.speed).toBe(4.0);
+    expect(animState.timeScale).toBe(4.0);
+
+    // setLoop(false) while playing preserves currentTime and passes {repetitions: 1} with single tick.
+    actions.length = 0;
+    const stLoop = await callAnim({op: 'setLoop', looping: false});
+    expect(stLoop.looping).toBe(false);
+    expect(stLoop.currentTimeSec).toBe(2.25);
+    expect(animState.lastPlayOpts).toEqual({repetitions: 1});
+    expect(actions.filter((a) => a.hash === 'h_anim').length).toBe(1);
+
+    // Reactive `autoplay` removal (as Aether applyAttrSpec does for autoplay={false}) stops rAF and emits paused tick.
+    actions.length = 0;
+    el.setAttribute('autoplay', '');
+    await new Promise<void>((r) => win.setTimeout(r, 10));
+    actions.length = 0;
+    el.removeAttribute('autoplay');
+    await new Promise<void>((r) => win.setTimeout(r, 10));
+    expect(rafQueue.length).toBe(0);
+    expect(actions.some((a) => a.hash === 'h_anim' && a.ev.playing === false)).toBe(true);
+
+    // selectClip by index on unnamed clip with play=false binds action and emits a single paused tick.
+    actions.length = 0;
+    const stUnnamed = await callAnim({op: 'selectClip', index: 2, play: false});
+    expect(stUnnamed.ok).toBe(true);
+    expect(stUnnamed.activeIndex).toBe(2);
+    expect(stUnnamed.activeName).toBe('Animation 3');
+    expect(stUnnamed.durationSec).toBe(2.5);
+    expect(stUnnamed.playing).toBe(false);
+    expect(animState.animationName).toBe('2');
+    expect(actions.filter((a) => a.hash === 'h_anim').length).toBe(1);
+
+    // selectClip by name ("Slow Inspect") + seek clamping.
+    const stSel = await callAnim({op: 'selectClip', name: 'Slow Inspect', play: false});
+    expect(stSel.activeIndex).toBe(1);
+    const stSeek = await callAnim({op: 'seek', timeSec: 99});
+    expect(stSeek.currentTimeSec).toBe(10.0);
+
+    // Unknown clip returns ok=false without changing active clip.
+    const stMiss = await callAnim({op: 'selectClip', name: 'Nope'});
+    expect(stMiss.ok).toBe(false);
+    expect(stMiss.activeIndex).toBe(1);
+
+    // Invalid params throw TypeError; untrusted route is rejected.
+    await expectAsync(callAnim({op: 123})).toBeRejectedWithError(win.TypeError);
+    await expectAsync(callAnim({op: 'seek', timeSec: -2})).toBeRejectedWithError(win.TypeError);
+    await expectAsync(callAnim({op: 'setSpeed', speed: 0})).toBeRejectedWithError(win.TypeError);
+    await expectAsync(callAnim({op: 'setLoop', looping: 'yes'})).toBeRejectedWithError(win.TypeError);
+    isTrusted = false;
+    await expectAsync(callAnim({op: 'getState'})).toBeRejected();
+    isTrusted = true;
+
+    // Switching from an animated scene to a 0-clip scene emits a reset tick (activeIndex: -1, playing: false) and resets speed=1.
+    await callAnim({op: 'play'});
+    expect(rafQueue.length).toBe(1);
+    actions.length = 0;
+    animState.gltf = {asset: {version: '2.0'}};
+    animState.paused = true;
+    el.dispatchEvent(new win.CustomEvent('load', {detail: {model: el.getLoadedModel()}}));
+    expect(rafQueue.length).toBe(0);
+    expect(animState.timeScale).toBe(1);
+    const resetTick = actions.find((a) => a.hash === 'h_anim');
+    expect(resetTick).toBeTruthy();
+    expect(resetTick!.ev.activeIndex).toBe(-1);
+    expect(resetTick!.ev.playing).toBe(false);
+
+    // Reload animated scene, start play, then disconnect -> stops rAF loop automatically.
+    animState.gltf = {
+      asset: {version: '2.0'},
+      accessors: [{componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [4.0]}],
+      animations: [{name: 'Standard Drive', samplers: [{input: 0, output: 0}], channels: []}],
+    };
+    el.dispatchEvent(new win.CustomEvent('load', {detail: {model: el.getLoadedModel()}}));
+    await callAnim({op: 'play'});
+    expect(rafQueue.length).toBe(1);
+    el.remove();
+    rafQueue.shift()!.cb();
+    expect(rafQueue.length).toBe(0);
+  });
 });

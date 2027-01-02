@@ -72,6 +72,8 @@ interface ThreeLiveViewHandle {
     store: StateStore,
     onDone: (Result<Map<String, Any?>>) -> Unit,
   )
+
+  fun animationOp(args: Map<String, Any?>, allowStringCoercion: Boolean = false): Map<String, Any?>
 }
 
 /** Weak, per-[StateStore] registry of mounted `<ThreeLive>` views. */
@@ -589,6 +591,35 @@ fun createThreeLiveHostFunctions(): Map<String, AsyncHostFunction> = linkedMapOf
             onFailure = { err -> cb.complete(Result.failure(err)) },
           )
         }
+      } catch (e: Exception) {
+        cb.complete(Result.failure(e))
+      }
+    }
+  },
+  "threeLive.animation" to AsyncHostFunction { call: HostFunctionCall, cb: HostFunctionCallback ->
+    val store = call.stateStore
+    if (store == null) {
+      cb.complete(Result.failure(IllegalStateException("threeLive.animation: no active StateStore")))
+      return@AsyncHostFunction
+    }
+    val parsedRaw = parseRawArgs(call)
+    val rawArgs = parsedRaw ?: call.args
+    val allowStringCoercion = parsedRaw == null
+    val viewId =
+      try {
+        optionalStringArg(call, "viewId", "animation")
+      } catch (e: Exception) {
+        cb.complete(Result.failure(e))
+        return@AsyncHostFunction
+      }
+    runOnMain(
+      onRejected = {
+        cb.complete(Result.failure(IllegalStateException("threeLive.animation: main looper unavailable")))
+      },
+    ) {
+      try {
+        val handle = ThreeLiveViewRegistry.resolve(store, viewId)
+        completeJson(cb, handle.animationOp(rawArgs, allowStringCoercion))
       } catch (e: Exception) {
         cb.complete(Result.failure(e))
       }
