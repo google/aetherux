@@ -487,6 +487,11 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           ./simulation/build.sh host web
+      - name: Build the d3-live JS bundles
+        working-directory: chart_live/packages/d3-live
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
       - name: Build Aether script host and compiler
         run: bazel build --config=ci //tools:aether_render //compilers/jsx:aether_compiler_cli
       - name: Verify Boa vs Node/V8 determinism
