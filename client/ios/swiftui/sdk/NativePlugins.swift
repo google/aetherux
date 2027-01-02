@@ -205,7 +205,7 @@ private let maxScriptFetchResponseHeaderBytes = 32 * 1024
 
 internal let crossOriginStrippedHeaders: Set<String> = [
   "authorization", "proxy-authorization", "cookie", "x-api-key", "x-goog-api-key",
-  "last-event-id", "x-aether-platform", "x-aether-client-version",
+  "last-event-id", "x-aether-platform", "x-aether-client-version", "x-aether-subscribe-token",
 ]
 private let redirectGetStrippedBodyHeaders: Set<String> = [
   "content-type", "content-encoding", "content-language", "content-location",

@@ -93,6 +93,142 @@ pub struct ServerState {
     pub authenticator: Option<Arc<dyn crate::auth::Authenticator>>,
     pub layout_provider: Option<Arc<dyn crate::LayoutProvider>>,
     pub push_token_store: Arc<dyn crate::push::PushTokenStore>,
+    pub sse_subscribe_tokens: Arc<SseSubscribeTokenStore>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubscribeTokenError {
+    InvalidOrExpired,
+    ChannelForbidden,
+}
+
+#[derive(Debug, Clone)]
+struct SubscribeTokenEntry {
+    principal_id: String,
+    channels: Option<Vec<String>>,
+    expires_at: std::time::Instant,
+}
+
+/// Short-lived, opaque token store for `POST /_aether/api/v1/subscribe/token`
+/// and `GET /_aether/api/v1/subscribe`.
+///
+/// Raw tokens are 256-bit CSPRNG values returned once to the authenticated caller;
+/// the store retains only their SHA-256 digests (`[u8; 32]`) with bounded
+/// capacity and a short TTL (default 60 seconds).
+pub struct SseSubscribeTokenStore {
+    entries: std::sync::Mutex<HashMap<[u8; 32], SubscribeTokenEntry>>,
+    default_ttl: std::time::Duration,
+    max_entries: usize,
+}
+
+impl Default for SseSubscribeTokenStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SseSubscribeTokenStore {
+    pub const DEFAULT_TTL_SECS: u64 = 60;
+    pub const DEFAULT_MAX_ENTRIES: usize = 10_000;
+
+    pub fn new() -> Self {
+        Self {
+            entries: std::sync::Mutex::new(HashMap::new()),
+            default_ttl: std::time::Duration::from_secs(Self::DEFAULT_TTL_SECS),
+            max_entries: Self::DEFAULT_MAX_ENTRIES,
+        }
+    }
+
+    pub fn issue(&self, principal_id: &str, channels: Option<Vec<String>>) -> (String, u64) {
+        self.issue_with_ttl(principal_id, channels, self.default_ttl)
+    }
+
+    pub fn issue_with_ttl(
+        &self,
+        principal_id: &str,
+        channels: Option<Vec<String>>,
+        ttl: std::time::Duration,
+    ) -> (String, u64) {
+        use base64::Engine as _;
+        use rand::RngCore as _;
+        use sha2::Digest as _;
+
+        let mut raw = [0u8; 32];
+        rand::thread_rng().fill_bytes(&mut raw);
+        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw);
+        let digest: [u8; 32] = sha2::Sha256::digest(token.as_bytes()).into();
+        let now = std::time::Instant::now();
+        let normalized_channels = match channels {
+            Some(list) => {
+                let cleaned: Vec<String> = list
+                    .into_iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if cleaned.is_empty() {
+                    Some(vec!["development".to_string()])
+                } else {
+                    Some(cleaned)
+                }
+            }
+            None => Some(vec!["development".to_string()]),
+        };
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.retain(|_, entry| entry.expires_at > now);
+            while guard.len() >= self.max_entries {
+                if let Some(oldest_key) =
+                    guard.iter().min_by_key(|(_, entry)| entry.expires_at).map(|(k, _)| *k)
+                {
+                    guard.remove(&oldest_key);
+                } else {
+                    break;
+                }
+            }
+            guard.insert(
+                digest,
+                SubscribeTokenEntry {
+                    principal_id: principal_id.to_string(),
+                    channels: normalized_channels,
+                    expires_at: now + ttl,
+                },
+            );
+        }
+        (token, ttl.as_secs())
+    }
+
+    pub fn verify(
+        &self,
+        raw_token: &str,
+        requested_channels: &[String],
+    ) -> Result<String, SubscribeTokenError> {
+        use sha2::Digest as _;
+
+        let trimmed = raw_token.trim();
+        if trimmed.is_empty() {
+            return Err(SubscribeTokenError::InvalidOrExpired);
+        }
+        let digest: [u8; 32] = sha2::Sha256::digest(trimmed.as_bytes()).into();
+        let now = std::time::Instant::now();
+        let mut guard = self.entries.lock().map_err(|_| SubscribeTokenError::InvalidOrExpired)?;
+        let Some(entry) = guard.get(&digest).cloned() else {
+            return Err(SubscribeTokenError::InvalidOrExpired);
+        };
+        if entry.expires_at <= now {
+            guard.remove(&digest);
+            return Err(SubscribeTokenError::InvalidOrExpired);
+        }
+        if let Some(ref allowed) = entry.channels {
+            let valid = if requested_channels.is_empty() {
+                allowed.iter().any(|a| a == "development")
+            } else {
+                requested_channels.iter().all(|ch| allowed.iter().any(|a| a == ch))
+            };
+            if !valid {
+                return Err(SubscribeTokenError::ChannelForbidden);
+            }
+        }
+        Ok(entry.principal_id)
+    }
 }
 
 #[derive(Serialize)]

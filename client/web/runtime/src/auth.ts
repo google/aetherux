@@ -276,7 +276,7 @@ export function registerAccountChangeListener(
 }
 
 /** The page's policy (its `__AE_AUTH__` tag), read once; null without one. */
-function currentPolicy(): AuthPolicy | null {
+export function currentPolicy(): AuthPolicy | null {
   if (policyOverride !== undefined) return policyOverride;
   if (pagePolicy === undefined) {
     const el =
@@ -410,7 +410,7 @@ function withCredential(
   return out;
 }
 
-function appLocationOrigin(): string {
+export function appLocationOrigin(): string {
   if (typeof location === 'undefined') return '';
   if (location.origin && location.origin !== 'null') return location.origin;
   try {

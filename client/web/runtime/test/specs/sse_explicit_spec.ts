@@ -13,6 +13,14 @@
 // limitations under the License.
 
 import {
+  AUTH_BEARER,
+  bearerCredential,
+  installAetherAuth,
+  registerCredentialProvider,
+  resetAuthStateForTests,
+  setAuthPolicyForTest,
+} from '../../src/auth';
+import {
   getActiveSubscriptions,
   subscribe,
   unsubscribe,
@@ -246,5 +254,106 @@ describe('SSE explicit-endpoint subscribe (Web)', () => {
     await new Promise((r) => setTimeout(r, 40));
     expect(closed2).toBe(1);
     expect(events).toEqual([{event: 'ok', data: 'hi'}]);
+  });
+
+  it('mints subscribe token via POST /_aether/api/v1/subscribe/token with 401 refresh for EventSource and omits on untrusted routes', async () => {
+    const origEventSource = (globalThis as any).EventSource;
+    const origLocation = (globalThis as any).location;
+    const openedEsUrls: string[] = [];
+    const fetchLog: Array<{url: string; auth: string | null; method: string}> = [];
+    let refreshed = false;
+    class FakeEventSource {
+      static OPEN = 1;
+      readyState = 1;
+      url: string;
+      onopen: (() => void) | null = null;
+      onerror: ((err: unknown) => void) | null = null;
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      constructor(url: string) {
+        this.url = url;
+        openedEsUrls.push(url);
+      }
+      addEventListener() {}
+      close() {}
+    }
+    try {
+      (globalThis as any).EventSource = FakeEventSource;
+      (globalThis as any).location = fakeWin.location;
+      installAetherAuth();
+      setAuthPolicyForTest({mode: AUTH_BEARER, origins: []});
+      registerCredentialProvider({
+        credentialFor: () => bearerCredential('stale-tok'),
+        refresh: () => {
+          refreshed = true;
+          return bearerCredential('fresh-tok');
+        },
+      });
+      fakeWin.fetch = (url: string, init?: RequestInit) => {
+        const hdrs = new Headers(init?.headers);
+        const auth = hdrs.get('Authorization');
+        fetchLog.push({url, auth, method: init?.method ?? 'GET'});
+        if (url.endsWith('/subscribe/token')) {
+          if (auth === 'Bearer stale-tok') {
+            return Promise.resolve(new Response('', {status: 401}));
+          }
+          if (auth === 'Bearer fresh-tok') {
+            return Promise.resolve(
+              new Response(JSON.stringify({token: 'opaque_sub_1', expires_in_secs: 60}), {
+                status: 200,
+                headers: {'Content-Type': 'application/json'},
+              }),
+            );
+          }
+          return Promise.resolve(new Response('', {status: 401}));
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          url,
+          headers: new Headers({'content-type': 'text/event-stream'}),
+          text: () => Promise.resolve(''),
+        });
+      };
+
+      const unsubTrusted = subscribe(['news'], {reconnect: false});
+      await new Promise((r) => setTimeout(r, 30));
+      expect(refreshed).toBe(true);
+      expect(fetchLog.map((e) => `${e.method}:${e.auth}`)).toEqual([
+        'POST:Bearer stale-tok',
+        'POST:Bearer fresh-tok',
+      ]);
+      expect(openedEsUrls.length).toBe(1);
+      expect(openedEsUrls[0]).toContain('/_aether/api/v1/subscribe');
+      expect(openedEsUrls[0]).toContain('token=opaque_sub_1');
+      unsubTrusted();
+
+      // Explicit fetch-based endpoint on trusted route carries Bearer header.
+      subscribe({
+        endpoint: '/_aether/api/v1/subscribe?channel=news',
+        reconnect: false,
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(fetchLog[fetchLog.length - 1]).toEqual({
+        url: 'http://localhost:3000/_aether/api/v1/subscribe?channel=news',
+        auth: 'Bearer fresh-tok',
+        method: 'GET',
+      });
+
+      // Untrusted route must neither mint a subscribe token nor attach Bearer headers.
+      fakeWin.Aether.isCurrentRouteTrusted = () => false;
+      const beforeUntrustedFetchCount = fetchLog.length;
+      const unsubUntrusted = subscribe(['public'], {reconnect: false});
+      await new Promise((r) => setTimeout(r, 20));
+      expect(fetchLog.length).toBe(beforeUntrustedFetchCount);
+      expect(openedEsUrls.length).toBe(2);
+      expect(openedEsUrls[1]).not.toContain('token=');
+      unsubUntrusted();
+    } finally {
+      unsubscribeAll();
+      resetAuthStateForTests();
+      setAuthPolicyForTest(undefined);
+      (globalThis as any).EventSource = origEventSource;
+      (globalThis as any).location = origLocation;
+    }
   });
 });

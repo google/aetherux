@@ -349,6 +349,7 @@ fn test_is_screen_cache_fresh_for_diagnostics_trusts_preloaded_sidecars() {
         authenticator: None,
         layout_provider: None,
         push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+        sse_subscribe_tokens: Arc::new(crate::state::SseSubscribeTokenStore::new()),
     };
 
     let route_with_sidecar = "zz_preloaded_with_sidecar";

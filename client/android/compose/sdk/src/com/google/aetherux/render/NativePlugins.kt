@@ -1603,6 +1603,8 @@ private fun dispatchNativePluginCallWithDepth(
                 isGuest = false,
               )
             },
+            inSession = { McpAppGuestRegistry.isGuest(stateStore) || viewportState?.sessionOrigin != null },
+            appBaseUrl = { viewportState?.serverBaseUrl?.ifEmpty { null } ?: RuntimeEnv.baseUrlOrNull() },
           )
         clientRef.set(client)
         SseSubscriptionRegistry.register(stateStore, subId, client)

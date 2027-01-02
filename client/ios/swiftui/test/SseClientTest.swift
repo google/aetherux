@@ -892,6 +892,112 @@ final class SseClientTests: XCTestCase {
     XCTAssertEqual(StreamingURLProtocol.requestCount(host: "127.0.0.1"), 0)
     XCTAssertEqual(SseSubscriptionRegistry.shared.activeCount(for: store), 0)
   }
+
+  func testSubscribeMintsShortLivedTokenWith401RefreshAndSkipsUntrusted() {
+    final class SseAuthTestProvider: CredentialProvider, @unchecked Sendable {
+      var refreshes = 0
+      func credential(for request: CredentialRequest) async -> Credential? {
+        .bearer("stale-ios-tok")
+      }
+      func refresh(_ request: CredentialRequest, rejected: Credential) async -> Credential? {
+        refreshes += 1
+        return .bearer("fresh-ios-tok")
+      }
+    }
+
+    let host = "sse-auth.example"
+    let savedBaseURL = RuntimeEnv.shared.baseURL
+    let savedPolicy = Auth.shared.policy
+    let savedProvider = Auth.shared.provider
+    let provider = SseAuthTestProvider()
+    let store = ObservableStateStore(coreStore: StateStore())
+    RouteTrustRegistry.shared.register(.hostOwned, for: store.core)
+    RuntimeEnv.shared.baseURL = URL(string: "https://\(host)")!
+    Auth.shared.policy = ClientAuthPolicy(enabled: true, mode: .bearer, origins: [])
+    Auth.shared.provider = provider
+    Auth.shared.clearCachedCredentials()
+    defer {
+      RouteTrustRegistry.shared.unregister(store.core)
+      Auth.shared.clearCachedCredentials()
+      Auth.shared.provider = savedProvider
+      Auth.shared.policy = savedPolicy
+      RuntimeEnv.shared.baseURL = savedBaseURL
+    }
+
+    StreamingURLProtocol.install { req in
+      let path = req.url?.path ?? ""
+      if path.hasSuffix("/subscribe/token") {
+        let auth = req.value(forHTTPHeaderField: "Authorization")
+        if auth == "Bearer stale-ios-tok" {
+          return StreamingURLProtocol.Script(
+            status: 401, contentType: "application/json", chunks: [], finish: true)
+        }
+        if auth == "Bearer fresh-ios-tok" {
+          return StreamingURLProtocol.Script(
+            status: 200,
+            contentType: "application/json",
+            chunks: [Data(#"{"token":"opaque-ios-sub-1","expires_in_secs":60}"#.utf8)],
+            finish: true)
+        }
+        return StreamingURLProtocol.Script(
+          status: 401, contentType: "application/json", chunks: [], finish: true)
+      }
+      return StreamingURLProtocol.Script(
+        status: 200,
+        chunks: [Data("event: connected\ndata: {\"ok\":true}\n\n".utf8)],
+        finish: false)
+    }
+
+    let client = makeClient(host: host, store: store)
+    client.autoReconnect = false
+    let expConnected = expectation(description: "authenticated stream connected")
+    client.onEvent = { name, _ in
+      if name == "connected" { expConnected.fulfill() }
+    }
+    client.subscribe(channels: ["news"])
+    wait(for: [expConnected], timeout: 3)
+    client.close()
+
+    XCTAssertEqual(provider.refreshes, 1)
+    let recorded = StreamingURLProtocol.recordedRequests(host: host)
+    XCTAssertEqual(recorded.count, 3)
+    XCTAssertTrue(recorded[0].url?.path.hasSuffix("/subscribe/token") ?? false)
+    XCTAssertEqual(recorded[0].value(forHTTPHeaderField: "Authorization"), "Bearer stale-ios-tok")
+    XCTAssertEqual(recorded[1].value(forHTTPHeaderField: "Authorization"), "Bearer fresh-ios-tok")
+    XCTAssertTrue(recorded[2].url?.path.hasSuffix("/subscribe") ?? false)
+    XCTAssertEqual(
+      recorded[2].value(forHTTPHeaderField: "X-Aether-Subscribe-Token"),
+      "opaque-ios-sub-1")
+    XCTAssertNil(recorded[2].value(forHTTPHeaderField: "Authorization"))
+
+    // Untrusted route must skip /subscribe/token and send no subscribe token.
+    StreamingURLProtocol.reset()
+    StreamingURLProtocol.install { _ in
+      StreamingURLProtocol.Script(
+        status: 200,
+        chunks: [Data("event: connected\ndata: {\"ok\":true}\n\n".utf8)],
+        finish: false)
+    }
+    let untrustedStore = ObservableStateStore(coreStore: StateStore())
+    RouteTrustRegistry.shared.register(
+      RouteTrust(isTrusted: false, allowedRpc: ["*"]), for: untrustedStore.core)
+    defer { RouteTrustRegistry.shared.unregister(untrustedStore.core) }
+    let untrustedClient = makeClient(host: host, store: untrustedStore)
+    untrustedClient.autoReconnect = false
+    let expUntrusted = expectation(description: "untrusted stream connected")
+    untrustedClient.onEvent = { name, _ in
+      if name == "connected" { expUntrusted.fulfill() }
+    }
+    untrustedClient.subscribe(channels: ["public"])
+    wait(for: [expUntrusted], timeout: 3)
+    untrustedClient.close()
+
+    let untrustedReqs = StreamingURLProtocol.recordedRequests(host: host)
+    XCTAssertEqual(untrustedReqs.count, 1)
+    XCTAssertTrue(untrustedReqs[0].url?.path.hasSuffix("/subscribe") ?? false)
+    XCTAssertNil(untrustedReqs[0].value(forHTTPHeaderField: "X-Aether-Subscribe-Token"))
+    XCTAssertNil(untrustedReqs[0].value(forHTTPHeaderField: "Authorization"))
+  }
 }
 
 // MARK: - Streaming URLProtocol stub

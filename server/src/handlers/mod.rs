@@ -79,6 +79,10 @@ pub fn build_router(state: ServerState) -> Router {
             "/_aether/api/v1/publish",
             post(subscribe::handle_publish).layer(DefaultBodyLimit::max(max_body_publish)),
         )
+        .route(
+            "/_aether/api/v1/subscribe/token",
+            post(subscribe::handle_subscribe_token).layer(DefaultBodyLimit::max(max_body_publish)),
+        )
         .route("/_aether/api/dev/workspace/metadata", get(workspace::handle_workspace_metadata))
         .route("/_aether/api/dev/workspace/changes", get(workspace::handle_workspace_changes))
         .route(

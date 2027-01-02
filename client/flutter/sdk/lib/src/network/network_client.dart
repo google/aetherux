@@ -513,6 +513,9 @@ final class NetworkClient implements TransportDelegate {
   /// Optional callback invoked when the server returns HTTP `426 Upgrade Required`.
   void Function(ProtocolUpgradeException error)? onProtocolUpgradeRequired;
 
+  /// Optional authentication delegate passed to [SseClient] for dev/live SSE.
+  SseAuthDelegate? sseAuthDelegate;
+
   final bool _ownsHttpClient;
   final HttpClient _httpClient;
 
@@ -1186,6 +1189,7 @@ final class NetworkClient implements TransportDelegate {
       route: _activeRoute,
       channels: channels,
       initialRetryDelay: initialRetryDelay,
+      authDelegate: sseAuthDelegate,
       onReloadNeeded: (changedPath) {
         if (_disposed) {
           return;

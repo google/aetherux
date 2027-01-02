@@ -43,6 +43,35 @@ final class SseEvent {
       'SseEvent(event: $event, id: $id, retryMs: $retryMs, data: $data)';
 }
 
+/// Authentication hook used by [SseClient] to mint a short-lived subscribe
+/// token via `POST /_aether/api/v1/subscribe/token` (or attach request headers
+/// directly when the server does not implement `/token`).
+final class SseAuthDelegate {
+  /// Creates an [SseAuthDelegate].
+  const SseAuthDelegate({
+    required this.shouldAuthorize,
+    required this.headersForRequest,
+    required this.executeWith401Retry,
+  });
+
+  /// Returns `true` when [url] should carry host credentials under the active
+  /// `AuthPolicy` and route trust.
+  final bool Function(Uri url) shouldAuthorize;
+
+  /// Resolves credential headers for [url] without performing a network request.
+  final Future<Map<String, String>> Function(Uri url) headersForRequest;
+
+  /// Executes [send] with credential headers and single-flight 401 refresh.
+  final Future<({int statusCode, Object? response})> Function(
+    Uri url,
+    Future<({int statusCode, Object? response})> Function(
+      Map<String, String> authHeaders,
+    )
+    send,
+  )
+  executeWith401Retry;
+}
+
 /// WHATWG-compliant Server-Sent Events (`text/event-stream`) byte-stream
 /// parser that handles multi-byte UTF-8 sequences split across TCP chunks,
 /// `\r\n` / `\r` / `\n` line endings, leading UTF-8 BOM, comment heartbeats,
@@ -236,6 +265,7 @@ final class SseClient {
     this.onError,
     this.onClose,
     this.redirectDenialReason,
+    this.authDelegate,
     HttpClient? httpClient,
   }) : _channels = channels
            .map((c) => c.trim())
@@ -306,6 +336,10 @@ final class SseClient {
   /// redirect, or `null` to allow it.
   final String? Function(Uri url, {required String initialScheme})?
   redirectDenialReason;
+
+  /// Optional authentication delegate used to mint short-lived subscribe tokens
+  /// via `POST /_aether/api/v1/subscribe/token` or attach credentials on `GET`.
+  SseAuthDelegate? authDelegate;
 
   final bool _ownsHttpClient;
   final HttpClient _httpClient;
@@ -441,6 +475,38 @@ final class SseClient {
 
     try {
       var currentUri = buildSubscriptionUri();
+      var extraAuthHeaders = const <String, String>{};
+      final auth = authDelegate;
+      if (auth != null && auth.shouldAuthorize(currentUri)) {
+        final tokenUri = _subscribeTokenUri(currentUri);
+        if (!verbatimEndpoint && tokenUri != null) {
+          final outcome = await _fetchSubscribeToken(
+            auth,
+            tokenUri,
+            currentUri,
+          );
+          if (!_running || _disposed) {
+            return;
+          }
+          if (outcome.permanentFailure != null) {
+            onError?.call(outcome.permanentFailure!);
+            _finishStopped();
+            return;
+          }
+          if (outcome.transientFailure != null) {
+            onError?.call(outcome.transientFailure!);
+            if (autoReconnect) {
+              _scheduleReconnect();
+            } else {
+              _finishStopped();
+            }
+            return;
+          }
+          extraAuthHeaders = outcome.headers;
+        } else {
+          extraAuthHeaders = await auth.headersForRequest(currentUri);
+        }
+      }
       var sawHttps = currentUri.scheme.toLowerCase() == 'https';
       var sendOriginHeaders = true;
       HttpClientResponse? resp;
@@ -459,6 +525,9 @@ final class SseClient {
           req.headers
             ..set('X-Aether-Platform', 'flutter')
             ..set('X-Aether-Client-Version', clientVersion);
+        }
+        if (sendOriginHeaders) {
+          extraAuthHeaders.forEach(req.headers.set);
         }
         if (sendOriginHeaders &&
             _lastEventId != null &&
@@ -586,6 +655,101 @@ final class SseClient {
         _finishStopped();
       }
     }
+  }
+
+  Uri? _subscribeTokenUri(Uri streamUri) {
+    if (!streamUri.path.endsWith('/subscribe')) {
+      return null;
+    }
+    return Uri(
+      scheme: streamUri.scheme,
+      userInfo: streamUri.userInfo,
+      host: streamUri.host,
+      port: streamUri.hasPort ? streamUri.port : null,
+      path: '${streamUri.path}/token',
+    );
+  }
+
+  Future<
+    ({
+      Map<String, String> headers,
+      String? permanentFailure,
+      String? transientFailure,
+    })
+  >
+  _fetchSubscribeToken(
+    SseAuthDelegate auth,
+    Uri tokenUri,
+    Uri streamUri,
+  ) async {
+    final payload = jsonEncode(<String, Object?>{'channels': _channels});
+    final result = await auth.executeWith401Retry(tokenUri, (
+      authHeaders,
+    ) async {
+      final req = await _httpClient.postUrl(tokenUri);
+      if (!_running || _disposed) {
+        req.abort();
+        return (statusCode: 0, response: '');
+      }
+      _activeRequest = req;
+      req.followRedirects = false;
+      req.headers
+        ..set(HttpHeaders.acceptHeader, 'application/json')
+        ..set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8')
+        ..set('X-Aether-Platform', 'flutter')
+        ..set('X-Aether-Client-Version', clientVersion);
+      authHeaders.forEach(req.headers.set);
+      req.add(utf8.encode(payload));
+      final resp = await req.close();
+      _activeRequest = null;
+      final body = await resp.transform(utf8.decoder).join();
+      return (statusCode: resp.statusCode, response: body);
+    });
+    final code = result.statusCode;
+    if (code == HttpStatus.ok) {
+      final body = result.response as String? ?? '';
+      var tok = '';
+      try {
+        final decoded = jsonDecode(body);
+        if (decoded is Map && decoded['token'] is String) {
+          tok = (decoded['token'] as String).trim();
+        }
+      } on Object {
+        tok = '';
+      }
+      if (tok.isNotEmpty) {
+        return (
+          headers: <String, String>{'X-Aether-Subscribe-Token': tok},
+          permanentFailure: null,
+          transientFailure: null,
+        );
+      }
+      return (
+        headers: const <String, String>{},
+        permanentFailure: null,
+        transientFailure: null,
+      );
+    }
+    if (code == 404 || code == 405 || code == 501) {
+      final fallback = await auth.headersForRequest(streamUri);
+      return (
+        headers: fallback,
+        permanentFailure: null,
+        transientFailure: null,
+      );
+    }
+    if (code == 400 || code == 401 || code == 403) {
+      return (
+        headers: const <String, String>{},
+        permanentFailure: 'SSE subscribe token rejected with HTTP $code',
+        transientFailure: null,
+      );
+    }
+    return (
+      headers: const <String, String>{},
+      permanentFailure: null,
+      transientFailure: 'SSE subscribe token failed with HTTP $code',
+    );
   }
 
   void _handleEvent(SseEvent event) {

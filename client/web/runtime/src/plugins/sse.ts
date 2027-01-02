@@ -1,4 +1,12 @@
 import {appAssetUrl} from '../app_base';
+import {
+  appLocationOrigin,
+  attachment,
+  AUTH_COOKIE,
+  AUTH_NONE,
+  currentPolicy,
+  sendWithCredentials,
+} from '../auth';
 import {AE, gateStateKey, StateWriteSource} from '../constants';
 import {effectiveOrigin, isRpcAllowed, isRuntimeRouteTrusted} from './common';
 
@@ -110,12 +118,26 @@ export function interpolateChannelName(raw: string): string {
 
 const MAX_EXPLICIT_SSE_EVENT_BYTES = 1 << 20;
 
+function isMcpGuestWindow(win: any): boolean {
+  if (!win) return false;
+  if (win.AetherPlugins?.mcp_app_guest != null) return true;
+  if (!win.parent) return false;
+  if (win.parent === win && win.__AE_MCP_NATIVE_HOST__ !== true) return false;
+  if (win.__AE_MCP_APP__ === true) return true;
+  try {
+    return new URLSearchParams(win.location?.search || '').get('aether_mcp_app') === '1';
+  } catch {
+    return false;
+  }
+}
+
 function subscribeExplicitEndpoint(
   rawEndpoint: string,
   options: SseSubscriptionOptions,
 ): () => void {
   const win = window as any;
   const isTrusted = isRuntimeRouteTrusted(win);
+  const authTrusted = isTrusted && !isMcpGuestWindow(win);
   const allow = win?.Aether?.allowedRpc ?? win?.[AE.ID_SYSTEM]?.allowed_rpc;
   const safeError = (err: unknown) => {
     try {
@@ -213,14 +235,20 @@ function subscribeExplicitEndpoint(
     const headers: Record<string, string> = {Accept: 'text/event-stream'};
     if (lastEventId) headers['Last-Event-ID'] = lastEventId;
     try {
-      const res = await window.fetch(url.toString(), {
+      const fetchInit: RequestInit = {
         method: 'GET',
         headers,
         cache: 'no-store',
         credentials: isTrusted ? 'same-origin' : 'omit',
         ...(isTrusted ? {} : {redirect: 'error' as RequestRedirect}),
         ...(controller ? {signal: controller.signal} : {}),
-      });
+      };
+      const res = await sendWithCredentials(
+        (i, r) => window.fetch(i, r),
+        url.toString(),
+        fetchInit,
+        {kind: 'resource', trusted: authTrusted},
+      );
       if (closed) return;
       if (url.protocol === 'https:' && res.url && !/^https:/i.test(res.url)) {
         cancelBody(res);
@@ -443,24 +471,33 @@ export function subscribe(
     };
   }
 
+  const win = window as any;
+  const isTrusted = isRuntimeRouteTrusted(win);
+  const authTrusted = isTrusted && !isMcpGuestWindow(win);
   const baseEndpoint = appAssetUrl(
     options.endpoint || '/_aether/api/v1/subscribe',
   );
-  const url = new URL(
-    baseEndpoint,
-    effectiveOrigin() || window.location.href,
-  );
+  const baseOrigin = effectiveOrigin() || window.location.href;
+  const url = new URL(baseEndpoint, baseOrigin);
   url.searchParams.set('channels', channelList.join(','));
   url.searchParams.set('platform', 'web');
   url.searchParams.set('route', window.location.pathname);
 
-  console.debug(
-    '📡 [Aether SSE]',
-    `Opening SSE connection to "${url.toString()}" for channels:`,
-    channelList,
-  );
+  const policy = currentPolicy();
+  const appOrigin = appLocationOrigin();
+  const authMode = policy
+    ? attachment(policy, 'resource', url.toString(), appOrigin, 0, authTrusted)
+    : AUTH_NONE;
+  const crossOrigin = Boolean(appOrigin) && url.origin !== appOrigin;
+  const hasProvider = Boolean(win?.Aether?.auth?.hasProvider?.());
+  const needsSubscribeToken =
+    authMode !== AUTH_NONE && (authMode !== AUTH_COOKIE || hasProvider);
 
-  const es = new EventSource(url.toString());
+  let closed = false;
+  let currentEs: EventSource | null = null;
+  let tokenAbort: AbortController | null = null;
+  let tokenRetryTimer: any = null;
+  let tokenRetryAttempt = 0;
   let lastKnownWorkspaceVersion = 0;
   let pollingTimer: any = null;
   let watchdogTimer: any = null;
@@ -470,12 +507,27 @@ export function subscribe(
   let consecutivePollFailures = 0;
 
   const listeners = new Set<SseSubscriptionOptions>([options]);
+  const closeTransport = () => {
+    closed = true;
+    if (tokenRetryTimer) {
+      clearTimeout(tokenRetryTimer);
+      tokenRetryTimer = null;
+    }
+    try {
+      tokenAbort?.abort();
+    } catch (_) {}
+    tokenAbort = null;
+    try {
+      currentEs?.close();
+    } catch (_) {}
+    currentEs = null;
+  };
   const subscription: ActiveSubscription = {
     channels: channelList,
-    eventSource: es,
+    eventSource: {close: closeTransport},
     endpoint: baseEndpoint,
     listeners,
-    status: 'active',
+    status: needsSubscribeToken ? 'connecting' : 'active',
   };
 
   const clearDebounceTimers = () => {
@@ -652,119 +704,260 @@ export function subscribe(
     pollingTimer = setInterval(pollWorkspaceChanges, 1500);
   };
 
-  if (options.reconnect !== false) {
-    watchdogTimer = setTimeout(() => {
-      if (es.readyState !== EventSource.OPEN) {
-        startPollingFallback();
-      }
-    }, 2500);
-  }
-
-  const markStreamActive = () => {
-    stopPollingFallback();
-  };
-
-  activeSubscriptions.set(subKey, subscription);
-
-  es.onopen = () => {
-    markStreamActive();
-    notifyConnected({transport: 'sse'});
-  };
-
-  es.addEventListener('connected', (e: MessageEvent) => {
-    markStreamActive();
-    try {
-      const data = JSON.parse(e.data);
-      console.debug('📡 [Aether SSE]', 'Connected to SSE push stream:', data);
-      notifyConnected(data);
-    } catch (_) {
-      notifyConnected({transport: 'sse'});
-    }
-  });
-
-  es.addEventListener('layout_response', (e: MessageEvent) => {
-    markStreamActive();
-    notifyConnected({transport: 'sse'});
-    broadcastPushMessage(e.data, 'layout_response');
-  });
-
-  es.addEventListener('state_delta', (e: MessageEvent) => {
-    markStreamActive();
-    notifyConnected({transport: 'sse'});
-    broadcastPushMessage(e.data, 'state_delta');
-  });
-
-  es.addEventListener('layout_update', (e: MessageEvent) => {
-    markStreamActive();
-    notifyConnected({transport: 'sse'});
-    broadcastPushMessage(e.data, 'layout_update');
-  });
-
-  es.addEventListener('tree_patches', (e: MessageEvent) => {
-    markStreamActive();
-    notifyConnected({transport: 'sse'});
-    broadcastPushMessage(e.data, 'tree_patches');
-  });
-
-  es.onmessage = (e: MessageEvent) => {
-    markStreamActive();
-    notifyConnected({transport: 'sse'});
-    broadcastPushMessage(e.data, 'message');
-  };
-
-  es.onerror = (err) => {
-    const snapshot = Array.from(subscription.listeners);
-    const oneShot = snapshot.filter((l) => l.reconnect === false);
-    if (oneShot.length > 0) {
-      for (const l of oneShot) {
-        if (!subscription.listeners.has(l)) continue;
-        try {
-          l.onError?.(err);
-        } catch (_) {}
-        const stillPresent = subscription.listeners.delete(l);
-        if (stillPresent) {
-          try {
-            l.onClose?.();
-          } catch (_) {}
-        }
-      }
-      if (subscription.listeners.size === 0) {
-        if (activeSubscriptions.get(subKey) === subscription) {
-          unsubscribe(subKey);
-        } else {
-          subscription.cancelPendingOps?.();
-          subscription.stopFallback?.();
-          subscription.eventSource.close();
-        }
-        return;
-      }
+  const attachEventSource = (streamUrl: URL, usedToken: boolean) => {
+    if (closed) return;
+    const markStreamActive = () => {
+      stopPollingFallback();
+    };
+    const logUrl = new URL(streamUrl.toString());
+    if (logUrl.searchParams.has('token')) {
+      logUrl.searchParams.set('token', '[redacted]');
     }
     console.debug(
       '📡 [Aether SSE]',
-      'SSE stream encountered an error or reconnecting:',
-      err,
+      `Opening SSE connection to "${logUrl.toString()}" for channels:`,
+      channelList,
     );
-    startPollingFallback();
-    if (!connectingDebounceTimer && subscription.status === 'active') {
-      connectingDebounceTimer = setTimeout(() => {
-        connectingDebounceTimer = null;
-        if (es.readyState !== EventSource.OPEN && consecutivePollFailures > 0) {
-          notifyConnecting();
+    const esInit: EventSourceInit | undefined =
+      crossOrigin && authMode === AUTH_COOKIE
+        ? {withCredentials: true}
+        : undefined;
+    const es = esInit
+      ? new EventSource(streamUrl.toString(), esInit)
+      : new EventSource(streamUrl.toString());
+    currentEs = es;
+
+    if (options.reconnect !== false) {
+      if (watchdogTimer) clearTimeout(watchdogTimer);
+      watchdogTimer = setTimeout(() => {
+        if (!closed && es.readyState !== EventSource.OPEN) {
+          startPollingFallback();
         }
-      }, 2000);
+      }, 2500);
     }
-    if (!offlineDebounceTimer) {
-      offlineDebounceTimer = setTimeout(() => {
-        offlineDebounceTimer = null;
-        if (
-          es.readyState !== EventSource.OPEN &&
-          consecutivePollFailures >= 2
-        ) {
-          notifyOffline(err);
+
+    es.onopen = () => {
+      tokenRetryAttempt = 0;
+      markStreamActive();
+      notifyConnected({transport: 'sse'});
+    };
+
+    es.addEventListener('connected', (e: MessageEvent) => {
+      tokenRetryAttempt = 0;
+      markStreamActive();
+      try {
+        const data = JSON.parse(e.data);
+        console.debug('📡 [Aether SSE]', 'Connected to SSE push stream:', data);
+        notifyConnected(data);
+      } catch (_) {
+        notifyConnected({transport: 'sse'});
+      }
+    });
+
+    es.addEventListener('layout_response', (e: MessageEvent) => {
+      markStreamActive();
+      notifyConnected({transport: 'sse'});
+      broadcastPushMessage(e.data, 'layout_response');
+    });
+
+    es.addEventListener('state_delta', (e: MessageEvent) => {
+      markStreamActive();
+      notifyConnected({transport: 'sse'});
+      broadcastPushMessage(e.data, 'state_delta');
+    });
+
+    es.addEventListener('layout_update', (e: MessageEvent) => {
+      markStreamActive();
+      notifyConnected({transport: 'sse'});
+      broadcastPushMessage(e.data, 'layout_update');
+    });
+
+    es.addEventListener('tree_patches', (e: MessageEvent) => {
+      markStreamActive();
+      notifyConnected({transport: 'sse'});
+      broadcastPushMessage(e.data, 'tree_patches');
+    });
+
+    es.onmessage = (e: MessageEvent) => {
+      markStreamActive();
+      notifyConnected({transport: 'sse'});
+      broadcastPushMessage(e.data, 'message');
+    };
+
+    es.onerror = (err) => {
+      const snapshot = Array.from(subscription.listeners);
+      const oneShot = snapshot.filter((l) => l.reconnect === false);
+      if (oneShot.length > 0) {
+        for (const l of oneShot) {
+          if (!subscription.listeners.has(l)) continue;
+          try {
+            l.onError?.(err);
+          } catch (_) {}
+          const stillPresent = subscription.listeners.delete(l);
+          if (stillPresent) {
+            try {
+              l.onClose?.();
+            } catch (_) {}
+          }
         }
-      }, 5000);
+        if (subscription.listeners.size === 0) {
+          if (activeSubscriptions.get(subKey) === subscription) {
+            unsubscribe(subKey);
+          } else {
+            subscription.cancelPendingOps?.();
+            subscription.stopFallback?.();
+            subscription.eventSource.close();
+          }
+          return;
+        }
+      }
+      if (usedToken && !closed) {
+        if (watchdogTimer) {
+          clearTimeout(watchdogTimer);
+          watchdogTimer = null;
+        }
+        try {
+          es.close();
+        } catch (_) {}
+        if (currentEs === es) currentEs = null;
+        if (subscription.listeners.size === 0) {
+          if (activeSubscriptions.get(subKey) === subscription) {
+            unsubscribe(subKey);
+          }
+          return;
+        }
+        const canReconnect = Array.from(subscription.listeners).some(
+          (l) => l.reconnect !== false,
+        );
+        if (!canReconnect) {
+          notifyOffline(err);
+          return;
+        }
+        notifyConnecting();
+        const delay = Math.min(30_000, 1000 * (1 << Math.min(tokenRetryAttempt++, 5)));
+        if (tokenRetryTimer) clearTimeout(tokenRetryTimer);
+        tokenRetryTimer = setTimeout(() => {
+          tokenRetryTimer = null;
+          void openWithSubscribeToken();
+        }, delay);
+        return;
+      }
+      console.debug(
+        '📡 [Aether SSE]',
+        'SSE stream encountered an error or reconnecting:',
+        err,
+      );
+      startPollingFallback();
+      if (!connectingDebounceTimer && subscription.status === 'active') {
+        connectingDebounceTimer = setTimeout(() => {
+          connectingDebounceTimer = null;
+          if (es.readyState !== EventSource.OPEN && consecutivePollFailures > 0) {
+            notifyConnecting();
+          }
+        }, 2000);
+      }
+      if (!offlineDebounceTimer) {
+        offlineDebounceTimer = setTimeout(() => {
+          offlineDebounceTimer = null;
+          if (
+            es.readyState !== EventSource.OPEN &&
+            consecutivePollFailures >= 2
+          ) {
+            notifyOffline(err);
+          }
+        }, 5000);
+      }
+    };
+  };
+
+  const openWithSubscribeToken = async () => {
+    if (closed) return;
+    if (typeof window.fetch !== 'function') {
+      attachEventSource(url, false);
+      return;
+    }
+    const tokenUrl = new URL(url.toString());
+    if (tokenUrl.pathname.endsWith('/subscribe')) {
+      tokenUrl.pathname = `${tokenUrl.pathname}/token`;
+    } else {
+      tokenUrl.pathname = new URL(
+        appAssetUrl('/_aether/api/v1/subscribe/token'),
+        baseOrigin,
+      ).pathname;
+    }
+    tokenUrl.search = '';
+    tokenAbort =
+      typeof AbortController === 'function' ? new AbortController() : null;
+    try {
+      const res = await sendWithCredentials(
+        (i, r) => window.fetch(i, r),
+        tokenUrl.toString(),
+        {
+          method: 'POST',
+          cache: 'no-store',
+          credentials: crossOrigin ? 'include' : 'same-origin',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({channels: channelList}),
+          ...(tokenAbort ? {signal: tokenAbort.signal} : {}),
+        },
+        {kind: 'resource', trusted: authTrusted},
+      );
+      if (closed) return;
+      if (res.status === 404 || res.status === 405 || res.status === 501) {
+        attachEventSource(url, false);
+        return;
+      }
+      if (res.status === 401 || res.status === 403 || res.status === 400) {
+        notifyOffline(new Error(`SSE subscribe token rejected with HTTP ${res.status}`));
+        if (activeSubscriptions.get(subKey) === subscription) {
+          unsubscribe(subKey);
+        }
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(`SSE subscribe token failed with HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      if (closed) return;
+      const streamUrl = new URL(url.toString());
+      const tok = typeof data?.token === 'string' ? data.token.trim() : '';
+      if (tok) {
+        streamUrl.searchParams.set('token', tok);
+        attachEventSource(streamUrl, true);
+      } else {
+        attachEventSource(streamUrl, false);
+      }
+    } catch (err) {
+      if (closed) return;
+      const canReconnect = Array.from(subscription.listeners).some(
+        (l) => l.reconnect !== false,
+      );
+      if (!canReconnect) {
+        notifyOffline(err);
+        if (activeSubscriptions.get(subKey) === subscription) {
+          unsubscribe(subKey);
+        }
+        return;
+      }
+      notifyConnecting();
+      const delay = Math.min(30_000, 1000 * (1 << Math.min(tokenRetryAttempt++, 5)));
+      if (tokenRetryTimer) clearTimeout(tokenRetryTimer);
+      tokenRetryTimer = setTimeout(() => {
+        tokenRetryTimer = null;
+        void openWithSubscribeToken();
+      }, delay);
     }
   };
+
+  activeSubscriptions.set(subKey, subscription);
+  if (needsSubscribeToken) {
+    void openWithSubscribeToken();
+  } else {
+    attachEventSource(url, false);
+  }
 
   return () => {
     subscription.listeners.delete(options);

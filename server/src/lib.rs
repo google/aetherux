@@ -370,6 +370,7 @@ impl ServerBuilder {
             push_token_store: self
                 .push_token_store
                 .unwrap_or_else(|| Arc::new(push::InMemoryPushTokenStore::new())),
+            sse_subscribe_tokens: Arc::new(state::SseSubscribeTokenStore::new()),
         };
 
         if jit::web::init_runtime_cache(
@@ -698,6 +699,7 @@ mod h2c_tests {
             authenticator: None,
             layout_provider: None,
             push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+            sse_subscribe_tokens: Arc::new(crate::state::SseSubscribeTokenStore::new()),
         };
 
         let app = handlers::build_router(state);
@@ -809,6 +811,7 @@ mod h2c_tests {
             authenticator: None,
             layout_provider: None,
             push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+            sse_subscribe_tokens: Arc::new(crate::state::SseSubscribeTokenStore::new()),
         };
 
         let app = handlers::build_router(state.clone());
@@ -1016,6 +1019,7 @@ mod h2c_tests {
             authenticator: None,
             layout_provider: None,
             push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+            sse_subscribe_tokens: Arc::new(crate::state::SseSubscribeTokenStore::new()),
         };
 
         let app = handlers::build_router(state.clone());

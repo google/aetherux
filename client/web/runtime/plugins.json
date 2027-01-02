@@ -51,7 +51,7 @@
     {"name": "route_cache", "load": ["bundle"], "optional": ["offline"]},
     {"name": "spa", "load": ["bundle"], "optional": ["actions", "component_cache", "offline", "route_cache", "rpc", "state"]},
     {"name": "webmcp", "load": ["lazy"], "optional": ["actions"]},
-    {"name": "sse", "load": ["bundle"], "dev": true, "requires": ["range_stream"], "optional": ["spa", "subtree"]},
+    {"name": "sse", "load": ["bundle"], "dev": true, "requires": ["range_stream"], "optional": ["mcp_app_guest", "spa", "subtree"]},
     {"name": "offline", "load": ["lazy"], "optional": ["rpc", "storage"], "chunk": {"flags": ["--loader:.tsx=tsx"]}},
     {"name": "overlays", "load": ["lazy"], "chunk": {"flags": ["--loader:.tsx=tsx"]}},
     {"name": "gestures", "load": ["lazy"], "chunk": {"flags": ["--loader:.tsx=tsx"]}},
