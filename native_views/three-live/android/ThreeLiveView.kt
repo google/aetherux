@@ -917,6 +917,22 @@ private class ViewRuntime(
           )
       },
     )
+  private val animationBridge =
+    ThreeLiveAnimationBridge(
+      onTick = { payload ->
+        scopeRef()
+          .dispatch(
+            "onAnimationTick",
+            "activeIndex" to ((payload["activeIndex"] as? Number)?.toInt() ?: -1),
+            "activeName" to clip(payload["activeName"] as? String ?: ""),
+            "currentTimeSec" to ((payload["currentTimeSec"] as? Number)?.toDouble() ?: 0.0),
+            "durationSec" to ((payload["durationSec"] as? Number)?.toDouble() ?: 0.0),
+            "playing" to (payload["playing"] == true),
+            "speed" to ((payload["speed"] as? Number)?.toDouble() ?: 1.0),
+            "looping" to (payload["looping"] == true),
+          )
+      },
+    )
   private val main = Handler(Looper.getMainLooper())
   private var binding: ThreeLiveRuntimeBinding? = null
   private var features: XRSpatialFeatures? = null
@@ -1058,6 +1074,10 @@ private class ViewRuntime(
       nextCaps = nextCaps,
       store = scopeRef().stateStore,
     )
+    animationBridge.syncConfig(
+      autoplay = next.autoplay,
+      animationName = next.animationName,
+    )
     syncOnDeviceDetection()
   }
 
@@ -1126,6 +1146,7 @@ private class ViewRuntime(
     paused = value
     frameSource?.paused = value
     detectionLoop?.paused = value
+    animationBridge.setLifecyclePaused(value)
   }
 
   fun clear(renderer: ThreeLiveRenderer, preserveEditor: Boolean = false) {
@@ -1155,6 +1176,7 @@ private class ViewRuntime(
     simBridge?.dispose()
     simBridge = null
     roboticsBridge.detach()
+    animationBridge.detach(emitReset = true)
     clearFallbackSelectionOutlines(renderer)
     appliedSelectionOutlineKey = ""
     tapePendingStart = null
@@ -1339,6 +1361,19 @@ private class ViewRuntime(
           roboticsBridge.stepFrame(dt)
         }
       }
+      animationBridge.attach(
+        renderer = renderer,
+        glbBytes = bytes,
+        autoplay = config.autoplay,
+        animationName = config.animationName,
+        runtimeSession = b.session,
+      )
+      if (animationBridge.hasClips) {
+        b.frameListeners.add { dt, _ ->
+          if (binding !== b) return@add
+          animationBridge.stepFrame(dt)
+        }
+      }
       // Like web, detections are located again for every loaded scene.
       scheduleDetections()
     } catch (e: IllegalArgumentException) {
@@ -1380,6 +1415,7 @@ private class ViewRuntime(
     simBridge = null
     sim = null
     roboticsBridge.dispose()
+    animationBridge.dispose()
   }
 
   /** Creates the `xr-live-sim` world when the scene has sim traits and steps it every frame. */
@@ -2726,6 +2762,9 @@ private class ViewRuntime(
   ) {
     roboticsBridge.handleOp(args, store, onDone)
   }
+
+  override fun animationOp(args: Map<String, Any?>, allowStringCoercion: Boolean): Map<String, Any?> =
+    animationBridge.handleOp(args, allowStringCoercion)
 
   private fun triggerSceneEdit(rawPayload: String, caps: ThreeLiveCapabilities) {
     editJob?.cancel()

@@ -393,6 +393,7 @@ const REACTIVE_ATTRS = {
   outline: 'outline',
   outlineselected: 'outline-selected',
   outlinecolor: 'outline-color',
+  autoplay: 'autoplay',
   animationname: 'animation-name',
   variantname: 'variant-name',
   autorotate: 'auto-rotate',
@@ -1110,6 +1111,25 @@ function wireEvents(node) {
     if (pendingHidden && pendingHidden !== '[]') {
       applyHiddenMeshes(node, pendingHidden);
     }
+    onAnimationSceneLoaded(node, model);
+  });
+  on('play', () => {
+    const st = animStateByNode.get(node);
+    if (st && st.suppressEvents > 0) return;
+    emitAnimationTick(node, true);
+    syncAnimationTickLoop(node);
+  });
+  on('pause', () => {
+    const st = animStateByNode.get(node);
+    if (st && st.suppressEvents > 0) return;
+    stopAnimationTickLoop(node);
+    emitAnimationTick(node, true);
+  });
+  on('finished', () => {
+    const st = animStateByNode.get(node);
+    if (st && st.suppressEvents > 0) return;
+    stopAnimationTickLoop(node);
+    emitAnimationTick(node, true);
   });
   on('three-error', (d) => {
     const msg = d.message || (d.error && d.error.message) || 'Scene error';
@@ -1546,7 +1566,16 @@ function forwardReactiveProps(node) {
   const sync = (lower, allowClear, skipSceneClear) => {
     const v = node.getAttribute(lower);
     if (v === null) {
-      if (allowClear) clearReactiveTarget(node, lower, skipSceneClear);
+      if (allowClear) {
+        clearReactiveTarget(node, lower, skipSceneClear);
+        if (lower === 'autoplay') {
+          const animSt = animStateByNode.get(node);
+          if (animSt && animSt.clips.length > 0) {
+            stopAnimationTickLoop(node);
+            emitAnimationTick(node, true);
+          }
+        }
+      }
       return;
     }
     const target = REACTIVE_ATTRS[lower];
@@ -1575,6 +1604,13 @@ function forwardReactiveProps(node) {
         return;
       }
       if (node.hasAttribute(target)) node.removeAttribute(target);
+      if (target === 'autoplay') {
+        const animSt = animStateByNode.get(node);
+        if (animSt && animSt.clips.length > 0) {
+          stopAnimationTickLoop(node);
+          emitAnimationTick(node, true);
+        }
+      }
       return;
     }
     const capsSpec = node.getAttribute('capabilities') || 'none';
@@ -1612,6 +1648,20 @@ function forwardReactiveProps(node) {
       return;
     }
     if (node.getAttribute(target) !== next) node.setAttribute(target, next);
+    if (target === 'autoplay' || target === 'animation-name') {
+      const animSt = animStateByNode.get(node);
+      if (animSt && animSt.clips.length > 0) {
+        if (target === 'animation-name') {
+          const matched = resolveWebAnimClipIndex(animSt.clips, null, next);
+          if (matched >= 0) animSt.activeIndex = matched;
+        }
+        if (node.paused === false && !animSt.looping && typeof node.play === 'function') {
+          playWebAnimPreservingTime(node, animSt, false);
+        }
+        syncAnimationTickLoop(node);
+        emitAnimationTick(node, true);
+      }
+    }
     if (target === 'robotics-ui' || target === 'robotics-replay-ui' ||
         target === 'robotics-frames') {
       if (attrTriggersPlugin(target, next)) {
@@ -1637,6 +1687,7 @@ function forwardReactiveProps(node) {
              (node.hasAttribute('scriptsrc') ||
               node.hasAttribute('script-src'))));
     if (sceneChanged) {
+      resetAnimationOnSceneClear(node);
       roboticsBlobLoadGenByNode.set(
           node, (roboticsBlobLoadGenByNode.get(node) || 0) + 1);
       if (node.viewer && typeof node.viewer.clearScene === 'function') {
@@ -1866,6 +1917,502 @@ const roboticsEmittedTokenByNode = new WeakMap();
 const roboticsPendingBlobIdByNode = new WeakMap();
 const roboticsBlobLoadGenByNode = new WeakMap();
 const ROBOTICS_TICK_THROTTLE_MS = 66;
+const ANIMATION_TICK_THROTTLE_MS = 100;
+const MIN_ANIM_SPEED = 0.1;
+const MAX_ANIM_SPEED = 4.0;
+const animStateByNode = new WeakMap();
+const animEmittedClipsByNode = new WeakSet();
+
+function getOrCreateAnimState(node) {
+  let st = animStateByNode.get(node);
+  if (!st) {
+    st = {
+      clips: [],
+      activeIndex: -1,
+      looping: true,
+      speed: 1,
+      rafId: 0,
+      lastTickMs: 0,
+      lastTickKey: '',
+      suppressEvents: 0,
+      boundClipIdx: -1,
+    };
+    animStateByNode.set(node, st);
+  }
+  return st;
+}
+
+function stopAnimationTickLoop(node) {
+  const st = animStateByNode.get(node);
+  if (!st || !st.rafId) return;
+  if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(st.rafId);
+  st.rafId = 0;
+}
+
+function resetAnimationOnSceneClear(node) {
+  stopAnimationTickLoop(node);
+  animStateByNode.delete(node);
+  if (animEmittedClipsByNode.has(node)) {
+    animEmittedClipsByNode.delete(node);
+    if (node && node.isConnected) {
+      dispatch(node, 'animation-tick', {
+        activeIndex: -1,
+        activeName: '',
+        currentTimeSec: 0,
+        durationSec: 0,
+        playing: false,
+        speed: 1,
+        looping: true,
+      });
+    }
+  }
+}
+
+function extractGltfAnimationClips(gltf) {
+  if (!gltf || !Array.isArray(gltf.animations) || gltf.animations.length === 0) return [];
+  const accessors = Array.isArray(gltf.accessors) ? gltf.accessors : [];
+  const out = [];
+  for (let i = 0; i < gltf.animations.length; i++) {
+    const a = gltf.animations[i];
+    const rawName = a && typeof a.name === 'string' ? a.name : '';
+    const trimmed = rawName.trim();
+    let maxDur = 0;
+    const samplers = a && Array.isArray(a.samplers) ? a.samplers : [];
+    for (let j = 0; j < samplers.length; j++) {
+      const s = samplers[j];
+      const inp = s && typeof s.input === 'number' ? s.input : -1;
+      const acc = inp >= 0 && inp < accessors.length ? accessors[inp] : null;
+      const maxArr = acc && Array.isArray(acc.max) ? acc.max : null;
+      const v = maxArr && maxArr.length > 0 ? Number(maxArr[0]) : 0;
+      if (Number.isFinite(v) && v > maxDur) maxDur = v;
+    }
+    out.push({
+      index: i,
+      rawName,
+      name: trimmed || 'Animation ' + (i + 1),
+      durationSec: maxDur,
+    });
+  }
+  return out;
+}
+
+function readWebAnimationClips(node, explicitModel) {
+  const model = explicitModel ||
+      (typeof node.getLoadedModel === 'function' ? node.getLoadedModel() : null);
+  const viewerAnims = node.viewer && Array.isArray(node.viewer.animations) ?
+      node.viewer.animations :
+      null;
+  const gltf = gltfJsonFromModel(model);
+  const gltfClips = extractGltfAnimationClips(gltf);
+  if (gltfClips.length > 0) {
+    if (viewerAnims && viewerAnims.length > 0) {
+      for (let i = 0; i < gltfClips.length && i < viewerAnims.length; i++) {
+        const va = viewerAnims[i];
+        if (va && Number.isFinite(va.duration) && va.duration > 0) {
+          gltfClips[i].durationSec = va.duration;
+        }
+      }
+    }
+    return gltfClips;
+  }
+  const rawClips = (model && Array.isArray(model.animations) && model.animations.length > 0) ?
+      model.animations :
+      (viewerAnims && viewerAnims.length > 0 ? viewerAnims : null);
+  if (rawClips) {
+    const out = [];
+    for (let i = 0; i < rawClips.length; i++) {
+      const c = rawClips[i];
+      const rawName = c && typeof c.name === 'string' ? c.name : '';
+      const trimmed = rawName.trim();
+      const dur = c && Number.isFinite(c.duration) && c.duration >= 0 ? c.duration : 0;
+      out.push({
+        index: i,
+        rawName,
+        name: trimmed || 'Animation ' + (i + 1),
+        durationSec: dur,
+      });
+    }
+    return out;
+  }
+  const avail = Array.isArray(node.availableAnimations) ? node.availableAnimations : [];
+  const activeDur = Number.isFinite(node.duration) && node.duration >= 0 ? node.duration : 0;
+  const st = animStateByNode.get(node);
+  const activeHint = st && st.activeIndex >= 0 && st.activeIndex < avail.length ?
+      st.activeIndex :
+      0;
+  const out = [];
+  for (let i = 0; i < avail.length; i++) {
+    const rawName = typeof avail[i] === 'string' ? avail[i] : '';
+    const trimmed = rawName.trim();
+    out.push({
+      index: i,
+      rawName,
+      name: trimmed || 'Animation ' + (i + 1),
+      durationSec: i === activeHint ? activeDur : 0,
+    });
+  }
+  return out;
+}
+
+function resolveWebAnimClipIndex(clips, index, name) {
+  if (index !== null && index !== undefined) {
+    return Number.isInteger(index) && index >= 0 && index < clips.length ? index : -1;
+  }
+  if (typeof name === 'string' && name.length > 0) {
+    for (let i = 0; i < clips.length; i++) {
+      if (clips[i].rawName === name) return i;
+    }
+    for (let i = 0; i < clips.length; i++) {
+      if (clips[i].name === name) return i;
+    }
+    const trimmed = name.trim();
+    if (trimmed) {
+      for (let i = 0; i < clips.length; i++) {
+        if (clips[i].rawName.trim() === trimmed || clips[i].name === trimmed) return i;
+      }
+      if (/^\d+$/.test(trimmed)) {
+        const parsed = parseInt(trimmed, 10);
+        if (parsed >= 0 && parsed < clips.length) return parsed;
+      }
+    }
+  }
+  return -1;
+}
+
+function setNodeAnimName(node, selector) {
+  if ('animationName' in node) node.animationName = selector;
+  else node.setAttribute('animation-name', selector);
+}
+
+/**
+ * Invokes `node.play({repetitions})` while preserving `currentTime` on v2.3.0
+ * `<three-live>` (whose `playAnimation` resets `act.time = 0` unconditionally
+ * unless restored afterward). Restarts at 0 when resuming at the end of a
+ * finished non-looping clip.
+ */
+function playWebAnimPreservingTime(node, st, restartAtZero) {
+  const prevTime = Number(node.currentTime);
+  const clip = st.clips[st.activeIndex];
+  const nodeDur = Number.isFinite(node.duration) && node.duration > 0 ? node.duration : 0;
+  const dur = (clip && clip.durationSec > 0) ? clip.durationSec : nodeDur;
+  const atEnd = !st.looping && dur > 1e-6 && Number.isFinite(prevTime) && prevTime >= dur - 1e-4;
+  st.suppressEvents++;
+  try {
+    if (typeof node.play === 'function') {
+      node.play({repetitions: st.looping ? Infinity : 1});
+    }
+    st.boundClipIdx = st.activeIndex;
+    if (restartAtZero || atEnd) {
+      if ('currentTime' in node && Number(node.currentTime) > 1e-4) {
+        node.currentTime = 0;
+      }
+    } else if (Number.isFinite(prevTime) && prevTime > 1e-4) {
+      const after = Number(node.currentTime);
+      if (!Number.isFinite(after) || after < 1e-4) {
+        node.currentTime = dur > 0 ? Math.min(dur, prevTime) : prevTime;
+      }
+    }
+  } finally {
+    st.suppressEvents--;
+  }
+}
+
+/**
+ * Ensures the target clip's action is bound on both v2.3.0 and v2.4+ `<three-live>`
+ * when paused, then evaluates it at `targetTimeSec` without emitting spurious play ticks.
+ */
+function applyWebPausedClipPose(node, st, clipSelector, targetTimeSec) {
+  st.suppressEvents++;
+  try {
+    setNodeAnimName(node, clipSelector);
+    if (st.boundClipIdx !== st.activeIndex && typeof node.play === 'function' &&
+        typeof node.pause === 'function') {
+      node.play({repetitions: st.looping ? Infinity : 1});
+      node.pause();
+      st.boundClipIdx = st.activeIndex;
+    } else if (typeof node.pause === 'function') {
+      node.pause();
+    }
+    if ('currentTime' in node) node.currentTime = targetTimeSec;
+  } finally {
+    st.suppressEvents--;
+  }
+}
+
+function readAnimationSnapshot(node, ok, error) {
+  const st = getOrCreateAnimState(node);
+  if (st.clips.length === 0) {
+    st.clips = readWebAnimationClips(node);
+  }
+  const clips = st.clips;
+  if (clips.length === 0) {
+    st.activeIndex = -1;
+    const empty = {
+      ok: ok !== false,
+      ready: false,
+      clips: [],
+      activeIndex: -1,
+      activeName: '',
+      playing: false,
+      currentTimeSec: 0,
+      durationSec: 0,
+      speed: st.speed,
+      looping: st.looping,
+    };
+    if (error) empty.error = error;
+    return empty;
+  }
+  const attrName = typeof node.animationName === 'string' && node.animationName ?
+      node.animationName :
+      (node.getAttribute('animation-name') || '');
+  if (st.activeIndex < 0 || st.activeIndex >= clips.length) {
+    const matched = attrName ? resolveWebAnimClipIndex(clips, null, attrName) : -1;
+    st.activeIndex = matched >= 0 ? matched : 0;
+  }
+  const clip = clips[st.activeIndex] || clips[0];
+  const nodeDur = Number.isFinite(node.duration) && node.duration > 0 ? node.duration : 0;
+  const dur = clip.durationSec > 0 ? clip.durationSec : nodeDur;
+  const rawTime = Number(node.currentTime);
+  const currentTimeSec = Number.isFinite(rawTime) && rawTime >= 0 ?
+      (dur > 0 ? Math.min(dur, rawTime) : rawTime) :
+      0;
+  const ts = Number(node.timeScale);
+  const speed = Number.isFinite(ts) && ts > 0 ?
+      Math.max(MIN_ANIM_SPEED, Math.min(MAX_ANIM_SPEED, ts)) :
+      st.speed;
+  st.speed = speed;
+  const playing = node.paused === false;
+  const res = {
+    ok: ok !== false,
+    ready: true,
+    clips: clips.map((c) => ({
+      index: c.index,
+      name: c.name,
+      durationSec: c.durationSec > 0 ? c.durationSec : (c.index === st.activeIndex ? dur : 0),
+    })),
+    activeIndex: st.activeIndex,
+    activeName: clip.name,
+    playing,
+    currentTimeSec,
+    durationSec: dur,
+    speed,
+    looping: st.looping,
+  };
+  if (error) res.error = error;
+  return res;
+}
+
+function emitAnimationTick(node, force) {
+  if (!node || !node.isConnected) {
+    stopAnimationTickLoop(node);
+    return;
+  }
+  const st = getOrCreateAnimState(node);
+  const now = typeof performance !== 'undefined' && performance.now ?
+      performance.now() :
+      Date.now();
+  if (!force && now - st.lastTickMs < ANIMATION_TICK_THROTTLE_MS) return;
+  const snap = readAnimationSnapshot(node, true);
+  const key = snap.activeIndex + '|' + snap.activeName + '|' +
+      snap.currentTimeSec.toFixed(2) + '|' +
+      snap.durationSec.toFixed(2) + '|' + snap.playing + '|' +
+      snap.speed.toFixed(3) + '|' + snap.looping;
+  if (!force && key === st.lastTickKey) return;
+  st.lastTickMs = now;
+  st.lastTickKey = key;
+  dispatch(node, 'animation-tick', {
+    activeIndex: snap.activeIndex,
+    activeName: clip(snap.activeName),
+    currentTimeSec: snap.currentTimeSec,
+    durationSec: snap.durationSec,
+    playing: snap.playing,
+    speed: snap.speed,
+    looping: snap.looping,
+  });
+}
+
+function syncAnimationTickLoop(node) {
+  const st = getOrCreateAnimState(node);
+  if (!node || !node.isConnected || st.clips.length === 0 || node.paused !== false) {
+    stopAnimationTickLoop(node);
+    return;
+  }
+  if (st.rafId || typeof requestAnimationFrame !== 'function') return;
+  const tick = () => {
+    st.rafId = 0;
+    if (!node.isConnected) return;
+    const playing = node.paused === false;
+    emitAnimationTick(node, !playing);
+    if (playing && st.clips.length > 0) {
+      st.rafId = requestAnimationFrame(tick);
+    }
+  };
+  st.rafId = requestAnimationFrame(tick);
+}
+
+function onAnimationSceneLoaded(node, model) {
+  const prevEmitted = animEmittedClipsByNode.has(node);
+  stopAnimationTickLoop(node);
+  const st = getOrCreateAnimState(node);
+  st.clips = readWebAnimationClips(node, model);
+  st.looping = true;
+  st.speed = 1;
+  st.boundClipIdx = -1;
+  st.lastTickMs = 0;
+  st.lastTickKey = '';
+  if ('timeScale' in node) node.timeScale = 1;
+  if (st.clips.length === 0) {
+    st.activeIndex = -1;
+    animEmittedClipsByNode.delete(node);
+    if (prevEmitted) emitAnimationTick(node, true);
+    return;
+  }
+  const attrName = typeof node.animationName === 'string' && node.animationName ?
+      node.animationName :
+      (node.getAttribute('animation-name') || '');
+  const matched = attrName ? resolveWebAnimClipIndex(st.clips, null, attrName) : -1;
+  st.activeIndex = matched >= 0 ? matched : 0;
+  if (node.paused === false) st.boundClipIdx = st.activeIndex;
+  animEmittedClipsByNode.add(node);
+  emitAnimationTick(node, true);
+  syncAnimationTickLoop(node);
+}
+
+function handleWebAnimationOp(node, args) {
+  const rawOp = ownProp(args, 'op');
+  if (typeof rawOp !== 'string' || !rawOp.trim()) {
+    throw new TypeError('threeLive.animation: op is required');
+  }
+  const op = rawOp.trim();
+  const st = getOrCreateAnimState(node);
+  if (st.clips.length === 0) {
+    st.clips = readWebAnimationClips(node);
+  }
+  if (op === 'getState') {
+    return readAnimationSnapshot(node, true);
+  }
+  if (op === 'selectClip') {
+    const rawIdx = ownProp(args, 'index');
+    const rawName = ownProp(args, 'name');
+    const hasIdx = rawIdx !== undefined && rawIdx !== null;
+    const hasName = rawName !== undefined && rawName !== null;
+    if (!hasIdx && !hasName) {
+      throw new TypeError('threeLive.animation selectClip requires index or name');
+    }
+    let parsedIdx = null;
+    if (hasIdx) {
+      if (typeof rawIdx !== 'number' || !Number.isInteger(rawIdx)) {
+        throw new TypeError('threeLive.animation selectClip: index must be an integer');
+      }
+      parsedIdx = rawIdx;
+    }
+    let parsedName = null;
+    if (hasName) {
+      if (typeof rawName !== 'string') {
+        throw new TypeError('threeLive.animation selectClip: name must be a string');
+      }
+      parsedName = rawName;
+    }
+    const rawPlay = ownProp(args, 'play');
+    let explicitPlay = null;
+    if (rawPlay !== undefined && rawPlay !== null) {
+      if (typeof rawPlay !== 'boolean') {
+        throw new TypeError('threeLive.animation selectClip: play must be a boolean');
+      }
+      explicitPlay = rawPlay;
+    }
+    if (st.clips.length === 0) {
+      return readAnimationSnapshot(node, false, 'No animations in loaded scene');
+    }
+    const resolved = resolveWebAnimClipIndex(st.clips, parsedIdx, parsedName);
+    if (resolved < 0) {
+      return readAnimationSnapshot(node, false, 'Animation clip not found');
+    }
+    const targetClip = st.clips[resolved];
+    const shouldPlay = explicitPlay !== null ? explicitPlay : (node.paused === false);
+    const clipSelector = targetClip.rawName || String(resolved);
+    st.activeIndex = resolved;
+    st.boundClipIdx = -1;
+    if (shouldPlay) {
+      setNodeAnimName(node, clipSelector);
+      playWebAnimPreservingTime(node, st, true);
+    } else {
+      applyWebPausedClipPose(node, st, clipSelector, 0);
+    }
+    syncAnimationTickLoop(node);
+    emitAnimationTick(node, true);
+    return readAnimationSnapshot(node, true);
+  }
+  if (op === 'play') {
+    if (st.clips.length === 0) {
+      return readAnimationSnapshot(node, false, 'No animations in loaded scene');
+    }
+    playWebAnimPreservingTime(node, st, false);
+    syncAnimationTickLoop(node);
+    emitAnimationTick(node, true);
+    return readAnimationSnapshot(node, true);
+  }
+  if (op === 'pause') {
+    if (st.clips.length > 0 && typeof node.pause === 'function') {
+      st.suppressEvents++;
+      try {
+        node.pause();
+      } finally {
+        st.suppressEvents--;
+      }
+    }
+    stopAnimationTickLoop(node);
+    if (st.clips.length > 0) emitAnimationTick(node, true);
+    return readAnimationSnapshot(node, true);
+  }
+  if (op === 'seek') {
+    const rawTime = ownProp(args, 'timeSec');
+    if (typeof rawTime !== 'number' || !Number.isFinite(rawTime) || rawTime < 0) {
+      throw new TypeError('threeLive.animation seek requires non-negative finite timeSec');
+    }
+    if (st.clips.length === 0) {
+      return readAnimationSnapshot(node, false, 'No animations in loaded scene');
+    }
+    const snap = readAnimationSnapshot(node, true);
+    const dur = snap.durationSec;
+    const clamped = dur > 0 ? Math.max(0, Math.min(dur, rawTime)) : 0;
+    const curClip = st.clips[st.activeIndex];
+    const clipSelector = (curClip && curClip.rawName) || String(Math.max(0, st.activeIndex));
+    if (node.paused !== false && st.boundClipIdx !== st.activeIndex) {
+      applyWebPausedClipPose(node, st, clipSelector, clamped);
+    } else {
+      node.currentTime = clamped;
+    }
+    emitAnimationTick(node, true);
+    return readAnimationSnapshot(node, true);
+  }
+  if (op === 'setSpeed') {
+    const rawSpeed = ownProp(args, 'speed');
+    if (typeof rawSpeed !== 'number' || !Number.isFinite(rawSpeed) || rawSpeed <= 0) {
+      throw new TypeError('threeLive.animation setSpeed requires positive finite speed');
+    }
+    const clamped = Math.max(MIN_ANIM_SPEED, Math.min(MAX_ANIM_SPEED, rawSpeed));
+    st.speed = clamped;
+    node.timeScale = clamped;
+    if (st.clips.length > 0) emitAnimationTick(node, true);
+    return readAnimationSnapshot(node, true);
+  }
+  if (op === 'setLoop') {
+    const rawLoop = ownProp(args, 'looping');
+    if (typeof rawLoop !== 'boolean') {
+      throw new TypeError('threeLive.animation setLoop requires boolean looping');
+    }
+    st.looping = rawLoop;
+    if (st.clips.length > 0) {
+      if (node.paused === false) {
+        playWebAnimPreservingTime(node, st, false);
+      }
+      emitAnimationTick(node, true);
+    }
+    return readAnimationSnapshot(node, true);
+  }
+  throw new Error('Unknown threeLive.animation op: ' + op);
+}
 const MAX_ROBOTICS_RECORDING_BYTES = 64 * 1024 * 1024;
 const BLOB_ID_PATTERN = /^blob_[0-9a-zA-Z_-]+$/;
 
@@ -3725,6 +4272,14 @@ const THREE_LIVE_HOST_FUNCTIONS = {
       return readRoboticsSnapshot(node);
     }
     throw new Error('Unknown threeLive.robotics op: ' + op);
+  },
+  'threeLive.animation': async (call) => {
+    assertTrustedWebHostCall();
+    const args = (call && call.args && typeof call.args === 'object') ?
+        call.args :
+        {};
+    const node = resolveMountedView(ownProp(args, 'viewId'));
+    return handleWebAnimationOp(node, args);
   },
 };
 

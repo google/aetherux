@@ -548,6 +548,16 @@ export interface ThreeLiveProps {
     activeGapJson: string;
     eePoseJson: string;
   }) => void;
+  /** Throttled (~10 Hz while playing, immediate on transport actions) glTF animation state updates. */
+  onAnimationTick?: (event: {
+    activeIndex: number;
+    activeName: string;
+    currentTimeSec: number;
+    durationSec: number;
+    playing: boolean;
+    speed: number;
+    looping: boolean;
+  }) => void;
   width?: string | number;
   height?: string | number;
   style?: React.CSSProperties;
@@ -669,6 +679,38 @@ export interface ThreeLiveHostFunctions {
       selectedLink?: Record<string, unknown> | null;
       eePose?: Record<string, unknown> | null;
       replayState?: Record<string, unknown> | null;
+      error?: string;
+    };
+  };
+  'threeLive.animation': {
+    params: {
+      viewId?: string;
+      op:
+        | 'getState'
+        | 'selectClip'
+        | 'play'
+        | 'pause'
+        | 'seek'
+        | 'setSpeed'
+        | 'setLoop';
+      index?: number;
+      name?: string;
+      play?: boolean;
+      timeSec?: number;
+      speed?: number;
+      looping?: boolean;
+    };
+    returns: {
+      ok: boolean;
+      ready: boolean;
+      clips: Array<{index: number; name: string; durationSec: number}>;
+      activeIndex: number;
+      activeName: string;
+      playing: boolean;
+      currentTimeSec: number;
+      durationSec: number;
+      speed: number;
+      looping: boolean;
       error?: string;
     };
   };

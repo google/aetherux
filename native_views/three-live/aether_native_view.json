@@ -54,7 +54,7 @@
     "outline": {"type": "string", "default": "", "reactive": true, "doc": "Silhouette outline pass configuration (e.g. \"true\", \"#38bdf8\", \"#38bdf8 3.5 pulse\", or \"none\")."},
     "outlineSelected": {"type": "boolean", "default": false, "reactive": true, "doc": "Automatically draw a silhouette outline around selectedMeshes when set."},
     "outlineColor": {"type": "string", "default": "#38bdf8", "reactive": true, "doc": "Default #rrggbb silhouette outline color when outline or outlineSelected is active."},
-    "autoplay": {"type": "boolean", "default": false},
+    "autoplay": {"type": "boolean", "default": false, "reactive": true},
     "animationName": {"type": "string", "reactive": true},
     "variantName": {"type": "string", "default": "", "reactive": true, "doc": "Active KHR_materials_variants material variant name (empty or \"default\" restores the base look)."},
     "autoRotate": {"type": "boolean", "default": false, "reactive": true},
@@ -211,7 +211,8 @@
     "onScoreChange": {"score": "number", "delta": "number", "attemptsLeft": "integer", "timeRemaining": "number"},
     "onScenarioEnd": {"outcome": "string", "finalScore": "number", "elapsedSec": "number"},
     "onRoboticsState": {"ready": "boolean", "robotIdsJson": "string", "jointsJson": "string", "framesJson": "string", "selectedLinkJson": "string", "replayStateJson": "string"},
-    "onRoboticsReplayTick": {"currentTimeNs": "number", "durationNs": "number", "playing": "boolean", "speed": "number", "looping": "boolean", "overallStatus": "string", "activeGapJson": "string", "eePoseJson": "string"}
+    "onRoboticsReplayTick": {"currentTimeNs": "number", "durationNs": "number", "playing": "boolean", "speed": "number", "looping": "boolean", "overallStatus": "string", "activeGapJson": "string", "eePoseJson": "string"},
+    "onAnimationTick": {"activeIndex": "integer", "activeName": "string", "currentTimeSec": "number", "durationSec": "number", "playing": "boolean", "speed": "number", "looping": "boolean"}
   },
   "host_functions": {
     "threeLive.readCamera": {
@@ -377,6 +378,38 @@
           "ready": "boolean"
         },
         "required": ["ok", "supported"]
+      }
+    },
+    "threeLive.animation": {
+      "description": "Controls glTF animation clip selection and playback transport (play, pause, seek, speed, loop) on a mounted <ThreeLive> view.",
+      "allowUntrusted": false,
+      "platforms": ["web", "android", "ios"],
+      "params": {
+        "viewId": {"type": "string", "description": "Optional <ThreeLive id>; omit when exactly one instance is mounted in the current store."},
+        "op": {"type": "enum", "values": ["getState", "selectClip", "play", "pause", "seek", "setSpeed", "setLoop"], "required": true},
+        "index": {"type": "integer"},
+        "name": {"type": "string"},
+        "play": {"type": "boolean"},
+        "timeSec": {"type": "number"},
+        "speed": {"type": "number"},
+        "looping": {"type": "boolean"}
+      },
+      "returns": {
+        "type": "object",
+        "properties": {
+          "ok": "boolean",
+          "ready": "boolean",
+          "clips": {"type": "array", "items": "object"},
+          "activeIndex": "integer",
+          "activeName": "string",
+          "playing": "boolean",
+          "currentTimeSec": "number",
+          "durationSec": "number",
+          "speed": "number",
+          "looping": "boolean",
+          "error": "string"
+        },
+        "required": ["ok", "ready", "clips", "activeIndex", "activeName", "playing", "currentTimeSec", "durationSec", "speed", "looping"]
       }
     }
   },

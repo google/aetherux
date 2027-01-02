@@ -529,6 +529,7 @@ class ThreeLiveHostedBackendTest {
         "threeLive.encodeSceneLink",
         "threeLive.decodeSceneLink",
         "threeLive.robotics",
+        "threeLive.animation",
       )
     for (id in expected) {
       assertThat(com.google.aetherux.render.HostFunctionRegistry.isRegistered(id)).isTrue()
@@ -560,6 +561,10 @@ class ThreeLiveHostedBackendTest {
             store: com.google.aetherux.render.StateStore,
             onDone: (Result<Map<String, Any?>>) -> Unit,
           ) = onDone(Result.success(mapOf("ok" to false, "supported" to false, "ready" to false)))
+          override fun animationOp(
+            args: Map<String, Any?>,
+            allowStringCoercion: Boolean,
+          ): Map<String, Any?> = mapOf("ok" to true, "ready" to false)
         }
       val handleA2 =
         object : ThreeLiveViewHandle by handleA {
@@ -785,6 +790,22 @@ class ThreeLiveHostedBackendTest {
             store: com.google.aetherux.render.StateStore,
             onDone: (Result<Map<String, Any?>>) -> Unit,
           ) = onDone(Result.success(mapOf("ok" to true, "supported" to true, "ready" to true)))
+          override fun animationOp(
+            args: Map<String, Any?>,
+            allowStringCoercion: Boolean,
+          ): Map<String, Any?> =
+            mapOf(
+              "ok" to true,
+              "ready" to true,
+              "clips" to listOf(mapOf("index" to 0, "name" to "Drive", "durationSec" to 4.0)),
+              "activeIndex" to 0,
+              "activeName" to "Drive",
+              "playing" to true,
+              "currentTimeSec" to 0.5,
+              "durationSec" to 4.0,
+              "speed" to 1.0,
+              "looping" to true,
+            )
         }
       ThreeLiveViewRegistry.register(store, handle)
 
@@ -821,6 +842,13 @@ class ThreeLiveHostedBackendTest {
       assertThat(expObj["mimeType"]).isEqualTo("model/gltf-binary")
       assertThat((expObj["byteLength"] as Number).toInt()).isEqualTo(4)
 
+      val animRes =
+        invoke("threeLive.animation", store = store, rawArgsJson = """{"op":"getState"}""")
+      val animObj = MiniJson.parseObjectOrNull(animRes.getOrThrow()!!.resultJson!!)!!
+      assertThat(animObj["ok"]).isEqualTo(true)
+      assertThat(animObj["ready"]).isEqualTo(true)
+      assertThat(animObj["activeName"]).isEqualTo("Drive")
+
       // Ambiguous view lookup fails when two handles are registered.
       val second = object : ThreeLiveViewHandle by handle { override val viewId = "aux" }
       ThreeLiveViewRegistry.register(store, second)
@@ -850,5 +878,266 @@ class ThreeLiveHostedBackendTest {
       com.google.aetherux.render.AetherBlobRegistry.releaseAll(store)
       store.close()
     }
+  }
+
+  @Test
+  fun animationBridgeHandlesFallbackTransportAndValidation() {
+    val gltfJson =
+      """{"asset":{"version":"2.0"},"accessors":[{"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[4.0]},{"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[10.0]}],"animations":[{"name":"Standard Drive","samplers":[{"input":0,"output":0}],"channels":[]},{"name":"Slow Inspect","samplers":[{"input":1,"output":1}],"channels":[]}]}"""
+    val jsonBytes = gltfJson.toByteArray(Charsets.UTF_8)
+    val paddedLen = (jsonBytes.size + 3) and 3.inv()
+    val totalLen = 12 + 8 + paddedLen
+    val glbBuf = ByteBuffer.allocate(totalLen).order(ByteOrder.LITTLE_ENDIAN)
+    glbBuf.putInt(0x46546C67)
+    glbBuf.putInt(2)
+    glbBuf.putInt(totalLen)
+    glbBuf.putInt(paddedLen)
+    glbBuf.putInt(0x4E4F534A)
+    glbBuf.put(jsonBytes)
+    repeat(paddedLen - jsonBytes.size) { glbBuf.put(0x20.toByte()) }
+    val glbBytes = glbBuf.array()
+
+    val parsed = parseGlbAnimationClips(glbBytes)
+    assertThat(parsed.map { it.displayName }).containsExactly("Standard Drive", "Slow Inspect").inOrder()
+    assertThat(parsed.map { it.durationSec }).containsExactly(4.0, 10.0).inOrder()
+
+    val ticks = mutableListOf<Map<String, Any?>>()
+    val bridge = ThreeLiveAnimationBridge(onTick = { ticks.add(it) })
+    val empty = bridge.handleOp(mapOf("op" to "getState"))
+    assertThat(empty["ok"]).isEqualTo(true)
+    assertThat(empty["ready"]).isEqualTo(false)
+    assertThat(empty["activeIndex"]).isEqualTo(-1)
+
+    val evalCalls = mutableListOf<Pair<Int, Double>>()
+    var stopCalls = 0
+    val fakeRenderer =
+      object : com.google.threelive.ThreeLiveRenderer {
+        override var listener: com.google.threelive.ThreeLiveRendererListener? = null
+        override fun createView(context: Context): android.view.View = android.view.View(context)
+        override fun load(glb: ByteBuffer) {}
+        override fun clear() {}
+        override fun dispose() {}
+        override fun setCameraOptions(options: com.google.threelive.ThreeLiveCameraOptions) {}
+        override fun setNodeTransform(
+          nodeIndex: Int,
+          translation: FloatArray,
+          rotation: FloatArray,
+          scale: FloatArray,
+        ) {}
+        override fun setNodeVisible(nodeIndex: Int, visible: Boolean) {}
+        override fun setMaterialFactors(
+          materialIndex: Int,
+          baseColorFactor: FloatArray,
+          emissiveFactor: FloatArray,
+          metallicFactor: Float,
+          roughnessFactor: Float,
+        ) {}
+        override fun stopAnimation() { stopCalls++ }
+        override fun evaluateAnimation(animationIndex: Int, timeSec: Double) {
+          evalCalls.add(animationIndex to timeSec)
+        }
+      }
+
+    // Attach with autoplay=false stops legacy playback and applies t=0 pose.
+    bridge.attach(fakeRenderer, glbBytes, autoplay = false, animationName = "")
+    assertThat(stopCalls).isEqualTo(1)
+    assertThat(evalCalls.last()).isEqualTo(0 to 0.0)
+    assertThat(ticks.last()["playing"]).isEqualTo(false)
+    assertThat(ticks.last()["activeName"]).isEqualTo("Standard Drive")
+
+    // Seek while paused updates pose without starting playback.
+    val seekRes = bridge.handleOp(mapOf("op" to "seek", "timeSec" to 1.5))
+    assertThat(seekRes["ok"]).isEqualTo(true)
+    assertThat(seekRes["playing"]).isEqualTo(false)
+    assertThat(seekRes["currentTimeSec"]).isEqualTo(1.5)
+    assertThat(evalCalls.last()).isEqualTo(0 to 1.5)
+
+    // Speed clamping [0.1, 4.0], non-loop clamp-at-end, and play restart.
+    val speedRes = bridge.handleOp(mapOf("op" to "setSpeed", "speed" to 8.0))
+    assertThat(speedRes["speed"]).isEqualTo(4.0)
+    bridge.handleOp(mapOf("op" to "setLoop", "looping" to false))
+    bridge.handleOp(mapOf("op" to "play"))
+    bridge.stepFrame(0.25) // +1.0s -> 2.5s
+    bridge.stepFrame(0.25) // +1.0s -> 3.5s
+    bridge.stepFrame(0.25) // +1.0s -> clamps to 4.0s and pauses
+    val endSnap = bridge.handleOp(mapOf("op" to "getState"))
+    assertThat(endSnap["currentTimeSec"]).isEqualTo(4.0)
+    assertThat(endSnap["playing"]).isEqualTo(false)
+
+    // selectClip by name with explicit play=true switches clip and resets to 0.
+    val selRes = bridge.handleOp(mapOf("op" to "selectClip", "name" to "Slow Inspect", "play" to true))
+    assertThat(selRes["ok"]).isEqualTo(true)
+    assertThat(selRes["activeIndex"]).isEqualTo(1)
+    assertThat(selRes["activeName"]).isEqualTo("Slow Inspect")
+    assertThat(selRes["durationSec"]).isEqualTo(10.0)
+    assertThat(selRes["playing"]).isEqualTo(true)
+    assertThat(selRes["currentTimeSec"]).isEqualTo(0.0)
+
+    // Unknown clip returns ok=false without mutating active clip.
+    val badClip = bridge.handleOp(mapOf("op" to "selectClip", "name" to "Missing"))
+    assertThat(badClip["ok"]).isEqualTo(false)
+    assertThat(badClip["activeIndex"]).isEqualTo(1)
+
+    // Invalid ops / types throw IllegalArgumentException (including stringified JSON args when strict).
+    assertThrows(IllegalArgumentException::class.java) {
+      bridge.handleOp(mapOf("op" to "seek", "timeSec" to -1.0))
+    }
+    assertThrows(IllegalArgumentException::class.java) {
+      bridge.handleOp(mapOf("op" to "seek", "timeSec" to "1.5"), allowStringCoercion = false)
+    }
+    assertThrows(IllegalArgumentException::class.java) {
+      bridge.handleOp(mapOf("op" to "setSpeed", "speed" to 0.0))
+    }
+    assertThrows(IllegalArgumentException::class.java) {
+      bridge.handleOp(mapOf("op" to "setLoop", "looping" to "true"), allowStringCoercion = false)
+    }
+
+    // Switching from animated scene to 0-clip scene via detach(emitReset=true) + attach emits reset tick.
+    val emptyGlb = buildMinimalGlb("""{"asset":{"version":"2.0"}}""")
+    ticks.clear()
+    bridge.detach(emitReset = true)
+    assertThat(ticks).hasSize(1)
+    assertThat(ticks.last()["activeIndex"]).isEqualTo(-1)
+    assertThat(ticks.last()["playing"]).isEqualTo(false)
+    bridge.attach(fakeRenderer, emptyGlb, autoplay = false, animationName = "")
+    assertThat(bridge.handleOp(mapOf("op" to "getState"))["ready"]).isEqualTo(false)
+  }
+
+  private fun buildMinimalGlb(gltfJson: String): ByteArray {
+    val jsonBytes = gltfJson.toByteArray(Charsets.UTF_8)
+    val paddedLen = (jsonBytes.size + 3) and 3.inv()
+    val totalLen = 12 + 8 + paddedLen
+    val glbBuf = ByteBuffer.allocate(totalLen).order(ByteOrder.LITTLE_ENDIAN)
+    glbBuf.putInt(0x46546C67)
+    glbBuf.putInt(2)
+    glbBuf.putInt(totalLen)
+    glbBuf.putInt(paddedLen)
+    glbBuf.putInt(0x4E4F534A)
+    glbBuf.put(jsonBytes)
+    repeat(paddedLen - jsonBytes.size) { glbBuf.put(0x20.toByte()) }
+    return glbBuf.array()
+  }
+
+  @Test
+  fun animationBridgeDelegatesToV24NativeTransportWithBoxedBooleanAndUnnamedClips() {
+    data class FakeNativeSnapshot(
+      val names: List<String>,
+      val durationsSec: List<Double>,
+      val activeIndex: Int,
+      val activeName: String,
+      val playing: Boolean,
+      val currentTimeSec: Double,
+      val durationSec: Double,
+      val speed: Double,
+      val looping: Boolean,
+    )
+
+    class FakeV24Renderer(
+      private val clipNames: List<String>,
+      private val clipDurations: List<Double>,
+    ) : com.google.threelive.ThreeLiveRenderer {
+      override var listener: com.google.threelive.ThreeLiveRendererListener? = null
+      override fun createView(context: Context): android.view.View = android.view.View(context)
+      override fun load(glb: ByteBuffer) {}
+      override fun clear() {}
+      override fun dispose() {}
+      override fun setCameraOptions(options: com.google.threelive.ThreeLiveCameraOptions) {}
+      override fun setNodeTransform(n: Int, t: FloatArray, r: FloatArray, s: FloatArray) {}
+      override fun setNodeVisible(n: Int, v: Boolean) {}
+      override fun setMaterialFactors(m: Int, bc: FloatArray, em: FloatArray, met: Float, r: Float) {}
+
+      var activeIndex = if (clipNames.isEmpty()) -1 else 0
+      var playing = false
+      var currentTimeSec = 0.0
+      var speed = 1.0
+      var looping = true
+      var selectCalls = 0
+      var playStateCalls = mutableListOf<Boolean>()
+
+      @Suppress("unused")
+      fun getAnimationPlaybackState(): FakeNativeSnapshot =
+        FakeNativeSnapshot(
+          names = clipNames,
+          durationsSec = clipDurations,
+          activeIndex = activeIndex,
+          activeName = clipNames.getOrNull(activeIndex).orEmpty(),
+          playing = playing,
+          currentTimeSec = currentTimeSec,
+          durationSec = clipDurations.getOrNull(activeIndex) ?: 0.0,
+          speed = speed,
+          looping = looping,
+        )
+
+      // Matches Kotlin `selectAnimation(animationIndex: Int, autoPlay: Boolean? = null)` JVM signature.
+      @Suppress("unused")
+      fun selectAnimation(animationIndex: Int, autoPlay: Boolean?): Boolean {
+        if (animationIndex !in clipNames.indices) return false
+        selectCalls++
+        activeIndex = animationIndex
+        currentTimeSec = 0.0
+        if (autoPlay != null) playing = autoPlay
+        return true
+      }
+
+      @Suppress("unused")
+      fun setAnimationPlaying(p: Boolean) {
+        playing = p
+        playStateCalls.add(p)
+      }
+
+      @Suppress("unused")
+      fun setAnimationSpeed(s: Double) {
+        speed = s
+      }
+
+      @Suppress("unused")
+      fun setAnimationLoop(l: Boolean) {
+        looping = l
+      }
+
+      @Suppress("unused")
+      fun seekAnimation(t: Double) {
+        currentTimeSec = t
+      }
+    }
+
+    // Unnamed clip in GLB -> Filament synthesizes "animation_0", bridge must present "Animation 1".
+    val unnamedGlb =
+      buildMinimalGlb(
+        """{"asset":{"version":"2.0"},"accessors":[{"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[3.0]}],"animations":[{"samplers":[{"input":0,"output":0}],"channels":[]}]}"""
+      )
+    val ticks = mutableListOf<Map<String, Any?>>()
+    val bridge = ThreeLiveAnimationBridge(onTick = { ticks.add(it) })
+    val nativeRenderer = FakeV24Renderer(listOf("animation_0"), listOf(3.0))
+
+    bridge.attach(nativeRenderer, unnamedGlb, autoplay = true, animationName = "")
+    assertThat(nativeRenderer.selectCalls).isEqualTo(1)
+    assertThat(nativeRenderer.playing).isTrue()
+    val snap = bridge.handleOp(mapOf("op" to "getState"))
+    assertThat(snap["activeName"]).isEqualTo("Animation 1")
+    assertThat(ticks).hasSize(1)
+
+    // First stepFrame with autoplay=true must not fire an unthrottled duplicate transition tick.
+    bridge.stepFrame(0.016)
+    assertThat(ticks).hasSize(1)
+
+    // Lifecycle pause suspends and resumes native playback cleanly.
+    bridge.setLifecyclePaused(true)
+    assertThat(nativeRenderer.playing).isFalse()
+    bridge.setLifecyclePaused(false)
+    assertThat(nativeRenderer.playing).isTrue()
+
+    // Selecting unnamed clip by normalized display name "Animation 1" succeeds.
+    val sel = bridge.handleOp(mapOf("op" to "selectClip", "name" to "Animation 1", "play" to false))
+    assertThat(sel["ok"]).isEqualTo(true)
+    assertThat(sel["playing"]).isEqualTo(false)
+
+    // On a 0-clip scene with a native renderer, setSpeed/setLoop preserve local state instead of native defaults.
+    val emptyRenderer = FakeV24Renderer(emptyList(), emptyList())
+    bridge.attach(emptyRenderer, buildMinimalGlb("""{"asset":{"version":"2.0"}}"""), false, "")
+    val sp = bridge.handleOp(mapOf("op" to "setSpeed", "speed" to 2.0))
+    val lp = bridge.handleOp(mapOf("op" to "setLoop", "looping" to false))
+    assertThat(sp["speed"]).isEqualTo(2.0)
+    assertThat(lp["looping"]).isEqualTo(false)
   }
 }

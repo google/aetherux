@@ -263,6 +263,9 @@ private func registerAsyncDefault(_ id: String, _ handler: @escaping AsyncHostFu
     func roboticsOpJSON(
       rawArgsJson: String, fallbackArgs: [String: String], store: StateStore
     ) async throws -> String
+    func animationOpJSON(
+      rawArgsJson: String, fallbackArgs: [String: String]
+    ) throws -> String
   }
 
   private final class WeakThreeLiveHandle {
@@ -493,6 +496,20 @@ public func registerThreeLiveHostFunctions() {
       let fallbackArgs = call.args
       let json = try await handle.roboticsOpJSON(
         rawArgsJson: rawArgsJson, fallbackArgs: fallbackArgs, store: store)
+      return HostFunctionReply(resultJson: json)
+    }
+
+    registerAsyncDefault("threeLive.animation") { call in
+      let viewId = try optionalStringArg(call, key: "viewId", fnName: "animation")
+      guard let store = call.stateStore else {
+        throw ThreeLiveHostError.message("threeLive.animation: no active StateStore for host call")
+      }
+      let handle = try ThreeLiveViewRegistry.shared.resolve(for: store, viewId: viewId)
+      let rawArgsJson = call.rawArgsJson
+      let fallbackArgs = call.args
+      let json = try await MainActor.run {
+        try handle.animationOpJSON(rawArgsJson: rawArgsJson, fallbackArgs: fallbackArgs)
+      }
       return HostFunctionReply(resultJson: json)
     }
   #endif

@@ -343,6 +343,7 @@ aether_native_view(
     ],
     android_manifest = "three-live/android/AndroidManifest.xml",
     android_srcs = [
+        "three-live/android/ThreeLiveAnimationBridge.kt",
         "three-live/android/ThreeLiveHostFunctions.kt",
         "three-live/android/ThreeLiveHostedBackend.kt",
         "three-live/android/ThreeLiveRoboticsBridge.kt",
@@ -366,6 +367,7 @@ aether_native_view(
         "ThreeLiveRuntime": THREE_LIVE_IOS_RUNTIME_MODULE,
     },
     ios_srcs = [
+        "three-live/ios/ThreeLiveAnimationBridge.swift",
         "three-live/ios/ThreeLiveHostFunctions.swift",
         "three-live/ios/ThreeLiveHostedBackend.swift",
         "three-live/ios/ThreeLiveRoboticsBridge.swift",

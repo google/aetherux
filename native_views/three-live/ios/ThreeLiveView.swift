@@ -766,6 +766,8 @@ import SwiftUI
     public var roboticsState: ([String: Any]) -> Void
     /// Throttled (~15 Hz) robotics replay playhead and live FK updates.
     public var roboticsReplayTick: ([String: Any]) -> Void
+    /// Throttled (~10 Hz while playing, immediate on transport actions) glTF animation ticks.
+    public var animationTick: ([String: Any]) -> Void
 
     public init(
       meshClick: @escaping (Int, String, Float, Float, Float, Float, Float, Float) -> Void = {
@@ -807,7 +809,8 @@ import SwiftUI
       },
       simEvent: @escaping (String, [(String, InteractionEvent.Value)]) -> Void = { _, _ in },
       roboticsState: @escaping ([String: Any]) -> Void = { _ in },
-      roboticsReplayTick: @escaping ([String: Any]) -> Void = { _ in }
+      roboticsReplayTick: @escaping ([String: Any]) -> Void = { _ in },
+      animationTick: @escaping ([String: Any]) -> Void = { _ in }
     ) {
       self.meshClick = meshClick
       self.sceneLoaded = sceneLoaded
@@ -843,6 +846,7 @@ import SwiftUI
       self.simEvent = simEvent
       self.roboticsState = roboticsState
       self.roboticsReplayTick = roboticsReplayTick
+      self.animationTick = animationTick
     }
   }
 
@@ -1148,6 +1152,7 @@ import SwiftUI
       /// Draws instances, the follow camera, and hit-zones visuals for `sim`.
       private var simView: XRSimRealityKitBridge?
       private var roboticsBridge: ThreeLiveRoboticsBridge?
+      private var animationBridge: ThreeLiveAnimationBridge?
       var layers: LayersController?
       var walkthrough: WalkthroughController?
       var editor: SceneEditor?
@@ -1182,6 +1187,9 @@ import SwiftUI
           onState: { [weak self] payload in self?.events.roboticsState(payload) },
           onReplayTick: { [weak self] payload in self?.events.roboticsReplayTick(payload) }
         )
+        self.animationBridge = ThreeLiveAnimationBridge(
+          onTick: { [weak self] payload in self?.events.animationTick(payload) }
+        )
         cameraAnchor.addChild(camera)
         // Frames to Gemini and on-device detection pause while the app is in the background.
         let center = NotificationCenter.default
@@ -1194,6 +1202,7 @@ import SwiftUI
               self?.frames?.paused = true
               self?.detectionFrames?.paused = true
               self?.detectionLoop?.paused = true
+              self?.animationBridge?.isLifecyclePaused = true
             }
           },
           center.addObserver(
@@ -1204,6 +1213,7 @@ import SwiftUI
               self?.frames?.paused = false
               self?.detectionFrames?.paused = false
               self?.detectionLoop?.paused = false
+              self?.animationBridge?.isLifecyclePaused = false
             }
           },
         ]
@@ -1271,6 +1281,7 @@ import SwiftUI
         frames = nil
         detachSim()
         roboticsBridge?.detach()
+        animationBridge?.detach(emitReset: false)
         for o in lifecycleObservers { NotificationCenter.default.removeObserver(o) }
         lifecycleObservers.removeAll()
       }
@@ -1394,6 +1405,7 @@ import SwiftUI
         features?.step(dt: dt)
         stepSim(dt: dt)
         roboticsBridge?.stepFrame(dt: dt)
+        animationBridge?.stepFrame(dt: dt)
       }
 
       // MARK: xr-live-sim
@@ -2019,6 +2031,7 @@ import SwiftUI
         appliedSelectionOutlineKey = ""
         detachSim()
         roboticsBridge?.detach()
+        animationBridge?.detach(emitReset: true)
         live?.stop()
         live = nil
         #if os(iOS) && canImport(CoreImage)
@@ -2887,6 +2900,11 @@ import SwiftUI
             capabilities: capabilities,
             initialRecording: config.roboticsRecording,
             store: registeredStore)
+          animationBridge?.attach(
+            live: live,
+            glb: glb,
+            autoplay: config.autoplay,
+            animationName: config.animationName)
           // Like web, detections are located again for every loaded scene.
           updateDetections(force: true)
         }
@@ -3088,6 +3106,9 @@ import SwiftUI
           recording: config.roboticsRecording,
           capabilities: capabilities,
           store: store ?? registeredStore)
+        animationBridge?.syncConfig(
+          autoplay: config.autoplay,
+          animationName: config.animationName)
       }
 
       func roboticsOpJSON(
@@ -3106,6 +3127,27 @@ import SwiftUI
           args = fallbackArgs
         }
         return try await bridge.handleOp(args: args, store: store)
+      }
+
+      func animationOpJSON(
+        rawArgsJson: String, fallbackArgs: [String: String]
+      ) throws -> String {
+        guard let bridge = animationBridge else {
+          let empty: [String: Any] = [
+            "ok": false,
+            "ready": false,
+            "clips": [] as [[String: Any]],
+            "activeIndex": -1,
+            "activeName": "",
+            "playing": false,
+            "currentTimeSec": 0.0,
+            "durationSec": 0.0,
+            "speed": 1.0,
+            "looping": true,
+          ]
+          return try encodeHostJSON(empty)
+        }
+        return try bridge.handleOp(rawArgsJson: rawArgsJson, fallbackArgs: fallbackArgs)
       }
 
       func triggerPhotoCapture(
@@ -3857,6 +3899,19 @@ import SwiftUI
                   ("overallStatus", .string(clip(payload["overallStatus"] as? String ?? "valid"))),
                   ("activeGapJson", .string(payload["activeGapJson"] as? String ?? "null")),
                   ("eePoseJson", .string(payload["eePoseJson"] as? String ?? "null")),
+                ])
+            },
+            animationTick: { payload in
+              scope.dispatch(
+                "onAnimationTick",
+                [
+                  ("activeIndex", .int((payload["activeIndex"] as? Int) ?? -1)),
+                  ("activeName", .string(clip(payload["activeName"] as? String ?? ""))),
+                  ("currentTimeSec", .number((payload["currentTimeSec"] as? Double) ?? 0)),
+                  ("durationSec", .number((payload["durationSec"] as? Double) ?? 0)),
+                  ("playing", .bool((payload["playing"] as? Bool) ?? false)),
+                  ("speed", .number((payload["speed"] as? Double) ?? 1)),
+                  ("looping", .bool((payload["looping"] as? Bool) ?? true)),
                 ])
             }
           )
