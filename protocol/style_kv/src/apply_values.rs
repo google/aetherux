@@ -989,6 +989,7 @@ pub(super) fn apply_box_shadow(ls: &mut LayoutStyleMut<'_>, val_str: &str) -> Ap
     {
         let mut bs = BoxShadowInfo::new();
         bs.color_mut().set_token_key(clean_token_key(trimmed));
+        ls.box_shadows_mut().clear();
         ls.box_shadows_mut().push(bs);
         return Applied::Exact;
     }
@@ -1010,6 +1011,7 @@ pub(super) fn apply_box_shadow(ls: &mut LayoutStyleMut<'_>, val_str: &str) -> Ap
         if let Some(cv) = parse_color(color) {
             cv.write_to(bs.color_mut());
         }
+        ls.box_shadows_mut().clear();
         ls.box_shadows_mut().push(bs);
         return Applied::Exact;
     }
@@ -1066,6 +1068,7 @@ pub(super) fn apply_box_shadow(ls: &mut LayoutStyleMut<'_>, val_str: &str) -> Ap
     if layers.is_empty() {
         return Applied::Rejected(BOX_SHADOW);
     }
+    ls.box_shadows_mut().clear();
     for bs in layers {
         ls.box_shadows_mut().push(bs);
     }
