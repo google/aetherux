@@ -982,6 +982,8 @@ void main() {
         await tester.pump();
         await gesture.moveTo(Offset(box.left + 100, box.center.dy));
         await tester.pump();
+        await gesture.moveTo(Offset(box.left + 140, box.center.dy));
+        await tester.pump();
         expect(inputs.length, greaterThanOrEqualTo(2));
         expect(commits, isEmpty);
         await gesture.up();

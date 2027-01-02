@@ -8329,8 +8329,9 @@ final class _NodeSliderState extends State<NodeSlider> {
                 }
               : null,
           onHorizontalDragStart: widget.onChanged != null
-              ? (_) {
+              ? (d) {
                   _dragging = true;
+                  _emitAtPosition(d.localPosition.dx, currentWidth());
                 }
               : null,
           onHorizontalDragUpdate: widget.onChanged != null

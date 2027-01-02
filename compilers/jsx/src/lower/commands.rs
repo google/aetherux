@@ -1062,6 +1062,25 @@ impl<'a> Lowerer<'a> {
     /// Returns `true` when `value` is a direct read of `key` (not a different state key),
     /// so `<Slider value={val} onChange={(e) => setCommitted(e.target.value)} />` keeps
     /// `onChange` as a commit action instead of consuming it as a two-way binding.
+    pub(super) fn should_decline_two_way_binding(
+        &mut self,
+        binding: &Option<TwoWayBinding>,
+        is_slider: bool,
+        existing_key: &str,
+        tag_name: &str,
+    ) -> bool {
+        let Some(TwoWayBinding::Whole(key) | TwoWayBinding::Leading(key)) = binding else {
+            return false;
+        };
+        if is_slider
+            && ((!existing_key.is_empty() && existing_key != key)
+                || self.walk.control_value.is_some_and(|v| !self.slider_value_matches_key(v, key)))
+        {
+            return true;
+        }
+        self.walk.control_value.is_some_and(|v| !self.control_value_reads_key(v, key, tag_name))
+    }
+
     pub(super) fn slider_value_matches_key(&mut self, value: &'a Expression<'a>, key: &str) -> bool {
         let Ok(cel) = self.try_to_proto_cel(value) else {
             return true;
