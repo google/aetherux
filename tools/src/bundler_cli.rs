@@ -191,7 +191,7 @@ pub(super) fn parse_cli_args(
         }
 
         match args[i].as_str() {
-            "--runtime-dir" | "--esbuild" | "--runtime-src" => {
+            "--runtime-dir" | "--esbuild" | "--runtime-src" | "--native-view-plugins" => {
                 let Some(value) = args.get(i + 1) else {
                     return Err(format!("Missing value for {}", args[i]).into());
                 };
@@ -199,6 +199,7 @@ pub(super) fn parse_cli_args(
                 match args[i].as_str() {
                     "--runtime-dir" => runtime_source.prebuilt_dir = path,
                     "--esbuild" => runtime_source.esbuild = path,
+                    "--native-view-plugins" => runtime_source.package_plugins = path,
                     _ => runtime_source.runtime_src = path,
                 }
                 i += 2;
@@ -437,6 +438,9 @@ Options:
       --esbuild <path>           esbuild for building the app's web runtime (also ESBUILD_BIN)
       --runtime-src <dir>        The web runtime's sources, client/web/runtime/src (also
                                  AETHER_RUNTIME_SRC)
+      --native-view-plugins <file>  The web runtime plugins that native view packages need
+                                 (native_view_packages.py web-plugins; default: the
+                                 native_views.json already staged in dist/)
       --runtime-only             Build only the app's web runtime into dist/ (the dev server's)
   -c, --clean <bool>             Clean target dist directory before building (default: true)
   -h, --help                     Print this help message

@@ -85,7 +85,8 @@
       "three-live-simulation.min.js": ["${THREE_LIVE_SIMULATION_JS}", "node_modules/three-live-simulation/dist/three-live-simulation.min.js"],
       "three_live_sim.wasm": ["${THREE_LIVE_SIMULATION_WASM}", "node_modules/three-live-simulation/dist/three_live_sim.wasm"]
     },
-    "csp": {"script-src": ["'wasm-unsafe-eval'"]}
+    "csp": {"script-src": ["'wasm-unsafe-eval'"]},
+    "plugins": ["actions"]
   },
   "security": {"untrusted_routes": "blocked"}
 }

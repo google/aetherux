@@ -65,6 +65,8 @@ pub(super) struct AppConfigSettings {
     /// build's mode), or every problem with its `web.plugins`. The build fails
     /// on an error ([`AppConfigSettings::plan`]).
     pub(super) runtime_plan: Result<aether_runtime_plan::Plan, aether_runtime_plan::PlanError>,
+    /// The app config the plan is resolved from, and its name for messages.
+    pub(super) runtime_plan_config: (serde_json::Value, String),
     /// Every plugin the app's pages can use: the plan's, plus the app's own
     /// compiled plugins (`web.custom_plugins`).
     pub(super) enabled_web_plugins: std::collections::HashSet<String>,
@@ -146,7 +148,8 @@ pub(super) fn merge_mock_state_into(
     base: &serde_json::Value,
     mock_json: &str,
 ) -> Option<serde_json::Value> {
-    let serde_json::Value::Object(mock_obj) = serde_json::from_str::<serde_json::Value>(mock_json).ok()?
+    let serde_json::Value::Object(mock_obj) =
+        serde_json::from_str::<serde_json::Value>(mock_json).ok()?
     else {
         return None;
     };
@@ -254,7 +257,12 @@ pub(super) fn load_app_config(src_path: &Path) -> AppConfigSettings {
         app_styles: aether_web_ssr::css::AppStylesConfig::default(),
         web_head: aether_web_ssr::web::WebHeadConfig::default(),
         compression_dictionary: false,
-        runtime_plan: runtime_plan_for(&serde_json::json!({}), "aether_app_config.json"),
+        runtime_plan: runtime_plan_for(
+            &serde_json::json!({}),
+            "aether_app_config.json",
+            &Default::default(),
+        ),
+        runtime_plan_config: (serde_json::json!({}), "aether_app_config.json".to_string()),
         enabled_web_plugins: std::collections::HashSet::new(),
         custom_plugins: Vec::new(),
         static_studio: false,
@@ -556,7 +564,7 @@ pub(super) fn load_app_config(src_path: &Path) -> AppConfigSettings {
                     }
                     // The plugins pages load, and how: the same plan the runtime builder
                     // and the server resolve, so pages and the bundle agree.
-                    settings.runtime_plan = runtime_plan_for(&v, &cand.display().to_string());
+                    settings.runtime_plan_config = (v.clone(), cand.display().to_string());
                     settings.static_studio =
                         v.pointer("/studio/static").and_then(|b| b.as_bool()).unwrap_or(false);
                     if let Some(cd) = compression_dictionary_setting(&v) {
@@ -676,10 +684,7 @@ pub(super) fn load_app_config(src_path: &Path) -> AppConfigSettings {
     // Pages link only the icons the icon pipeline below will serve.
     settings.web_head.icon_assets = Some(aether_web_ssr::web::IconAssets::detect(src_path));
     settings.sync_url_base();
-    if let Ok(plan) = &settings.runtime_plan {
-        settings.web_head.plugins = plan.head.clone();
-        settings.enabled_web_plugins = plan.enabled().into_iter().collect();
-    }
+    settings.resolve_runtime_plan(&Default::default());
 
     settings
 }
@@ -732,19 +737,31 @@ impl AppConfigSettings {
 pub(super) fn runtime_plan_for(
     v: &serde_json::Value,
     config_name: &str,
+    packages: &aether_runtime_plan::PackagePlugins,
 ) -> Result<aether_runtime_plan::Plan, aether_runtime_plan::PlanError> {
     let mode = if is_production_build() {
         aether_runtime_plan::Mode::Production
     } else {
         aether_runtime_plan::Mode::Development
     };
-    aether_runtime_plan::resolve(v, mode, config_name)
+    aether_runtime_plan::resolve_with_packages(v, mode, config_name, packages)
 }
 
 impl AppConfigSettings {
     /// The runtime pages render with: the app's, once the build has it.
     pub(super) fn runtime_for_pages(&self) -> Option<(&str, &str)> {
         self.app_runtime.as_ref().map(|(js, hash)| (js.as_str(), hash.as_str()))
+    }
+
+    /// Resolves the app's runtime plan, with the plugins that its native view
+    /// packages need.
+    pub(super) fn resolve_runtime_plan(&mut self, packages: &aether_runtime_plan::PackagePlugins) {
+        let (config, name) = &self.runtime_plan_config;
+        self.runtime_plan = runtime_plan_for(config, name, packages);
+        if let Ok(plan) = &self.runtime_plan {
+            self.web_head.plugins = plan.head.clone();
+            self.enabled_web_plugins = plan.enabled().into_iter().collect();
+        }
     }
 
     /// The app's runtime plan, or the build's error listing every problem

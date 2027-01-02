@@ -17,7 +17,7 @@
 //! (`--runtime-dir`), into `dist/<sdk_dir>/` with its `runtime.json`.
 
 use aether_runtime_plan::build::{build, BuildOptions, BuiltRuntime, RUNTIME_MANIFEST};
-use aether_runtime_plan::Plan;
+use aether_runtime_plan::{PackagePlugins, Plan};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -30,6 +30,28 @@ pub(super) struct RuntimeSource {
     pub(super) esbuild: Option<PathBuf>,
     /// `--runtime-src` (or `$AETHER_RUNTIME_SRC`): `client/web/runtime/src`.
     pub(super) runtime_src: Option<PathBuf>,
+    /// `--native-view-plugins`: the plugins that the app's packages need.
+    pub(super) package_plugins: Option<PathBuf>,
+}
+
+/// The plugins that the app's native view packages need: from
+/// `--native-view-plugins`, or from the packages already staged in `dist/`.
+pub(super) fn package_plugins(
+    source: &RuntimeSource,
+    dist: &Path,
+) -> Result<PackagePlugins, String> {
+    let path = match &source.package_plugins {
+        Some(path) => path.clone(),
+        None => dist.join("native_views/native_views.json"),
+    };
+    if source.package_plugins.is_none() && !path.is_file() {
+        return Ok(PackagePlugins::new());
+    }
+    let text =
+        fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let stamp = serde_json::from_str(&text)
+        .map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?;
+    Ok(aether_runtime_plan::package_plugins(&stamp))
 }
 
 impl RuntimeSource {

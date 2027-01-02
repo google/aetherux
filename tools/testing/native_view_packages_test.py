@@ -406,6 +406,41 @@ class ResolveTest(_TempDirTest):
           self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
       )
 
+  def test_web_plugins_a_package_needs(self):
+    self.make_first_party(
+        folder="game",
+        name="@aether/game",
+        component="GameView",
+        web={"entry": "web/lottie_view.mjs", "plugins": ["actions"]},
+    )
+    self.make_first_party(
+        folder="maps",
+        name="@aether/maps",
+        component="MapView",
+        web={"entry": "web/lottie_view.mjs", "plugins": ["canvas2d", "actions"]},
+    )
+    config = {"native_views": {"@aether/game": "^1", "@aether/maps": "^1"}}
+    packages = nvp.resolve_app_packages(self.app, config, self.first_party)
+    needs = {
+        "actions": ["@aether/game", "@aether/maps"],
+        "canvas2d": ["@aether/maps"],
+    }
+    self.assertEqual(nvp.stamp_data(packages, "web", "v1")["web_plugins"], needs)
+    self.assertNotIn("web_plugins", nvp.stamp_data(packages, "android", "v1"))
+
+    _write(os.path.join(self.app, "aether_app_config.json"), json.dumps(config))
+    out = os.path.join(self.app, "plugins.json")
+    args = ["web-plugins", "--app", self.app, "--out", out]
+    self.assertEqual(nvp.main(args + ["--first-party", self.first_party]), 0)
+    with open(out, encoding="utf-8") as f:
+      self.assertEqual(json.load(f), {"web_plugins": needs})
+
+    self.make_first_party(web={"entry": "web/lottie_view.mjs", "plugins": "actions"})
+    with self.assertRaisesRegex(nvp.PackageError, "must be a list of plugin names"):
+      nvp.resolve_app_packages(
+          self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
+      )
+
   def test_contract_4_children_manifest_validation_and_web_template(self):
     # Contract 4 container native view (`children: true` + `contract: "^4"`).
     root = self.make_first_party(

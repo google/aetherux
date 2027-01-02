@@ -30,7 +30,7 @@
 //! listed.
 
 use aether_runtime_plan::build::{build, BuildOptions};
-use aether_runtime_plan::{entry_source, resolve, Mode};
+use aether_runtime_plan::{entry_source, package_plugins, resolve_with_packages, Mode};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -44,7 +44,7 @@ struct Args {
 
 fn usage() -> String {
     "usage: aether_runtime_builder plan|entry|build --config <aether_app_config.json> \
-     [--mode development|production] [--src <runtime/src>] [--out <file|dir>] \
+     [--mode development|production] [--packages <native_views.json>] [--src <runtime/src>] [--out <file|dir>] \
      [--esbuild <path>] [--scripts-base <url>] [--all-lazy-chunks] [--no-minify] [--out-js <file>]"
         .to_string()
 }
@@ -88,8 +88,22 @@ fn run() -> Result<(), String> {
         .map_err(|e| format!("cannot read {}: {e}", config_path.display()))?;
     let config: serde_json::Value = serde_json::from_str(&text)
         .map_err(|e| format!("{} is not valid JSON: {e}", config_path.display()))?;
-    let plan =
-        resolve(&config, mode, &config_path.display().to_string()).map_err(|e| e.to_string())?;
+    let packages = match flag("packages") {
+        None => Default::default(),
+        Some(path) => {
+            let text =
+                std::fs::read_to_string(&path).map_err(|e| format!("cannot read {path}: {e}"))?;
+            package_plugins(
+                &serde_json::from_str(&text)
+                    .map_err(|e| format!("{path} is not valid JSON: {e}"))?,
+            )
+        }
+    };
+    let plan = resolve_with_packages(&config, mode, &config_path.display().to_string(), &packages)
+        .map_err(|e| e.to_string())?;
+    for warning in &plan.warnings {
+        eprintln!("⚠️  [Aether runtime] {warning}");
+    }
     let abs = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
     match args.command.as_str() {
         "plan" => {
@@ -109,7 +123,8 @@ fn run() -> Result<(), String> {
                 esbuild: esbuild_path(flag("esbuild")),
                 runtime_src: abs(PathBuf::from(need("src")?)),
                 out_dir: abs(PathBuf::from(need("out")?)),
-                scripts_base: flag("scripts-base").unwrap_or_else(|| "/_aether/scripts".to_string()),
+                scripts_base: flag("scripts-base")
+                    .unwrap_or_else(|| "/_aether/scripts".to_string()),
                 all_lazy_chunks: flag("all-lazy-chunks").is_some(),
                 minify: flag("no-minify").is_none(),
             };

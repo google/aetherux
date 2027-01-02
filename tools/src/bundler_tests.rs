@@ -204,8 +204,34 @@ fn high_contrast_modes_bundle_to_hc_tokens_and_contrast_css() {
     assert!(!hc_dark.contains("--color-split"), "{hc_dark}");
 }
 
+#[test]
+fn staged_packages_add_the_plugins_they_need() {
+    let dir = std::env::temp_dir().join(format!("aether_package_plugins_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let (src, dist) = (dir.join("src"), dir.join("dist"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(dist.join("native_views")).unwrap();
+    fs::write(dir.join("aether_app_config.json"), r#"{"sandbox": {"trusted_routes": ["*"]}}"#)
+        .unwrap();
+    let source = bundler_runtime::RuntimeSource::default();
+    let mut config = load_app_config(&src);
+    config.resolve_runtime_plan(&bundler_runtime::package_plugins(&source, &dist).unwrap());
+    assert!(!config.enabled_web_plugins.contains("actions"));
+
+    fs::write(
+        dist.join("native_views/native_views.json"),
+        r#"{"web_plugins": {"actions": ["@aether/game"]}}"#,
+    )
+    .unwrap();
+    config.resolve_runtime_plan(&bundler_runtime::package_plugins(&source, &dist).unwrap());
+    assert!(config.enabled_web_plugins.contains("actions"));
+    assert!(config.web_head.plugins.contains_key("actions"));
+    assert_eq!(config.plan().unwrap().auto_added["actions"], "needed by @aether/game");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 fn enabled_plugins(cfg: &serde_json::Value) -> HashSet<String> {
-    runtime_plan_for(cfg, "aether_app_config.json")
+    runtime_plan_for(cfg, "aether_app_config.json", &Default::default())
         .unwrap_or_else(|e| panic!("{e}"))
         .enabled()
         .into_iter()
@@ -247,7 +273,7 @@ fn runtime_plan_enables_grpc_for_web_grpc_endpoints() {
         if let Some(grpc) = extra.get("grpc") {
             cfg["web"]["plugins"]["grpc"] = grpc.clone();
         }
-        runtime_plan_for(&cfg, "aether_app_config.json")
+        runtime_plan_for(&cfg, "aether_app_config.json", &Default::default())
     };
     assert!(with(serde_json::json!({})).unwrap().has("grpc"));
     let err = with(serde_json::json!({ "grpc": false })).unwrap_err().to_string();

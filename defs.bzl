@@ -196,7 +196,7 @@ def _runtime_src_dir(files):
             return f.dirname
     fail("the runtime sources must include src/aether.ts")
 
-def build_runtime_action(ctx, config, out_dir, mode, scripts_base = "/_aether/scripts", all_lazy_chunks = False):
+def build_runtime_action(ctx, config, out_dir, mode, scripts_base = "/_aether/scripts", all_lazy_chunks = False, packages = None):
     """Builds an app's web runtime into `out_dir` (a declared directory).
 
     Runs `aether_runtime_builder build` on `config`: the main runtime, its lazy
@@ -210,6 +210,8 @@ def build_runtime_action(ctx, config, out_dir, mode, scripts_base = "/_aether/sc
       mode: the build mode, `dev` or `prod`.
       scripts_base: the URL prefix the runtime's scripts are served from.
       all_lazy_chunks: build every lazy plugin chunk, not just the planned ones.
+      packages: a File with the plugins that the app's native view packages
+        need (`native_view_packages.py web-plugins`), or None.
     """
     sources = ctx.files._runtime_sources
     args = ctx.actions.args()
@@ -223,8 +225,10 @@ def build_runtime_action(ctx, config, out_dir, mode, scripts_base = "/_aether/sc
     args.add("--quiet")
     if all_lazy_chunks:
         args.add("--all-lazy-chunks")
+    if packages:
+        args.add("--packages", packages)
     ctx.actions.run(
-        inputs = [config] + sources,
+        inputs = [config] + sources + ([packages] if packages else []),
         tools = [ctx.executable._esbuild],
         outputs = [out_dir],
         executable = ctx.executable._runtime_builder,
@@ -336,8 +340,25 @@ def _aether_app_dist_impl(ctx):
     if not ctx.file.config:
         fail("aether_app_dist needs `config` (the app's aether_app_config.json): its " +
              "web runtime is built from it")
+
+    # It has the plugins that the app's native view packages need.
+    package_plugins = ctx.actions.declare_file(ctx.attr.name + "_native_view_plugins.json")
+    plugin_args = ctx.actions.args()
+    plugin_args.add("web-plugins")
+    plugin_args.add("--app", src_dir.rpartition("/")[0])
+    plugin_args.add("--out", package_plugins)
+    ctx.actions.run(
+        inputs = list(all_inputs),
+        outputs = [package_plugins],
+        executable = ctx.executable._native_view_stager,
+        arguments = [plugin_args],
+        mnemonic = "AetherNativeViewPlugins",
+        progress_message = "Listing the web runtime plugins that %s's packages need" % ctx.label,
+    )
+    args.add("--native-view-plugins", package_plugins)
+    all_inputs.append(package_plugins)
     runtime_dir = ctx.actions.declare_directory(ctx.attr.name + "_runtime")
-    build_runtime_action(ctx, ctx.file.config, runtime_dir, mode)
+    build_runtime_action(ctx, ctx.file.config, runtime_dir, mode, packages = package_plugins)
     args.add("--runtime-dir", runtime_dir.path)
     all_inputs.append(runtime_dir)
     env["AETHER_MODE"] = mode

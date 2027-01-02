@@ -35,6 +35,11 @@ tagging.
     component: its manifest's `module` is a TypeScript file that screens import
     from the package name (`native_views/README.md` §8.5).
 
+*   A native view package can list the web runtime plugins it needs, such as
+    `actions` for host functions: `web.plugins` in its manifest. Apps that use
+    the package get them, unless their own `web.plugins` turns them off
+    (`native_views/README.md` §8.8).
+
 *   `aether_compiler_cli --emit-script` compiles a TypeScript module and its
     imports into one plain script.
 

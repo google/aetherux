@@ -264,6 +264,9 @@ pub struct Plan {
     pub head: BTreeMap<String, PluginDetails>,
     /// Plugins present without being enabled in `web.plugins`, with why.
     pub auto_added: BTreeMap<String, String>,
+    /// What won't work because the app turned a plugin off. Not an error.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
     /// Whether every route of the app is trusted (`sandbox.trusted_routes` has `"*"`).
     #[serde(default)]
     pub all_routes_trusted: bool,
@@ -478,12 +481,36 @@ fn require_isolated_sandbox(config: &serde_json::Value, problems: &mut Vec<Strin
     }
 }
 
+/// The plugins an app's native view packages need, each with the packages that
+/// need it: what the packages' manifests list in `web.plugins`.
+pub type PackagePlugins = BTreeMap<String, Vec<String>>;
+
+/// Reads [`PackagePlugins`] from `native_views.json`, which the app's build
+/// stages from its packages (`tools/native_view_packages.py`, `stamp_data`).
+pub fn package_plugins(stamp: &serde_json::Value) -> PackagePlugins {
+    stamp
+        .get("web_plugins")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default()
+}
+
 /// Resolves an app's runtime plan from its parsed `aether_app_config.json`.
 /// `config_name` names the file in error messages.
 pub fn resolve(
     config: &serde_json::Value,
     mode: Mode,
     config_name: &str,
+) -> Result<Plan, PlanError> {
+    resolve_with_packages(config, mode, config_name, &PackagePlugins::new())
+}
+
+/// [`resolve`], with the plugins that the app's native view packages need. The
+/// app decides: a plugin that it turned off stays off, with a warning.
+pub fn resolve_with_packages(
+    config: &serde_json::Value,
+    mode: Mode,
+    config_name: &str,
+    packages: &PackagePlugins,
 ) -> Result<Plan, PlanError> {
     let m = manifest();
     let mut problems: Vec<String> = Vec::new();
@@ -622,6 +649,31 @@ pub fn resolve(
         auto_added.insert(name.to_string(), why);
     }
 
+    // What the app's native view packages need.
+    let mut warnings: Vec<String> = Vec::new();
+    for (name, needed_by) in packages {
+        let who = needed_by.join(", ");
+        let Some(spec) = m.get(name).filter(|spec| !spec.internal) else {
+            let hint = match suggest(name) {
+                Some(s) => format!(" Did it mean {s:?}?"),
+                None => String::new(),
+            };
+            problems.push(format!(
+                "{who}: its manifest's `web.plugins` lists {name:?}, which this version of \
+                 Aether doesn't have.{hint}"
+            ));
+            continue;
+        };
+        if off.contains(name) {
+            warnings.push(format!(
+                "web.plugins.{name} is false, but {who} needs it, so parts of it won't work."
+            ));
+        } else if !on.contains_key(name) {
+            on.insert(name.clone(), (spec.default_load(), None, BTreeMap::new()));
+            auto_added.insert(name.clone(), format!("needed by {who}"));
+        }
+    }
+
     // Requirements, transitively.
     let mut queue: Vec<String> = on.keys().cloned().collect();
     while let Some(name) = queue.pop() {
@@ -676,7 +728,9 @@ pub fn resolve(
     let mut bundled = Vec::new();
     let mut lazy = Vec::new();
     for spec in &m.plugins {
-        let Some((load, preload, imports)) = on.remove(&spec.name) else { continue };
+        let Some((load, preload, imports)) = on.remove(&spec.name) else {
+            continue;
+        };
         let mut d = match load {
             Load::Bundle => PluginDetails::with(Load::Bundle, "never"),
             Load::Lazy => PluginDetails::with(Load::Lazy, preload.as_deref().unwrap_or("auto")),
@@ -694,6 +748,7 @@ pub fn resolve(
         lazy,
         head,
         auto_added,
+        warnings,
         all_routes_trusted: trusted_only,
         require_isolated_sandbox,
     })

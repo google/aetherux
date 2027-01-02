@@ -32,18 +32,16 @@ src/game/levels/<name>.level.ts one level per file
 ```
 
 Create the app with `aether init`, and make sure that its
-`aether_app_config.json` has all of these:
+`aether_app_config.json` has both of these:
 
 ```json
 {
   "sandbox": {"trusted_routes": ["index.tsx"]},
-  "web": {"plugins": {"actions": true}},
   "native_views": {"@aether/game": "^0.1"}
 }
 ```
 
-Without the trusted route, the page shows without the game. Without `actions`,
-`game.restart` and `game.send` do nothing on web.
+Without the trusted route, the page shows without the game.
 
 Then, in the app's folder:
 
