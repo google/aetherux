@@ -500,6 +500,10 @@ jobs:
           AETHER_COMPILER: ${{ github.workspace }}/bazel-bin/compilers/jsx/aether_compiler_cli
           THREE_LIVE_SIMULATION_DIST: ${{ github.workspace }}/_three_live/simulation/dist
         run: python3 native_views/game/test/engines_test.py
+      - name: Play the sample game in Chrome
+        run: |
+          bazel build --config=ci //server:aether_server //tools:aether_bundler
+          native_views/game/test/web_test.sh
 
   # Single required check for branch protection: fails if any job above failed.
   ci-ok:

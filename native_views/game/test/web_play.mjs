@@ -20,6 +20,8 @@ const [, , address, pictures] = process.argv;
 const profile = mkdtempSync(join(tmpdir(), 'web-play-'));
 const chrome = spawn(process.env.CHROME || 'google-chrome', [
   '--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+  // Otherwise every page load waits for the desktop's keyring, which may be locked.
+  '--password-store=basic',
   '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=390,844', 'about:blank',
 ]);
 const browser = await new Promise((resolve, reject) => {
@@ -91,12 +93,16 @@ try {
   await until('the count', "document.body.innerText.includes('Gems: 0')");
   await picture('start.png');
 
+  // However long it takes: a slow computer plays the game more slowly.
   const from = (await gym({do: 'inspect'})).player.at;
+  let to = from;
   await key('KeyD', true);
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  for (const end = Date.now() + 30000; to[0] <= from[0] + 0.2 && Date.now() < end;) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    to = (await gym({do: 'inspect'})).player.at;
+  }
   await key('KeyD', false);
-  const to = await gym({do: 'inspect'});
-  expect(`D moves the player right, from ${from[0]} to ${to.player.at[0]} m`, to.player.at[0] > from[0] + 0.2);
+  expect(`D moves the player right, from ${from[0]} to ${to[0]} m`, to[0] > from[0] + 0.2);
 
   await run(`${VIEW}.setAttribute('paused', 'true')`);
   await new Promise((resolve) => setTimeout(resolve, 300));
@@ -119,12 +125,15 @@ try {
   console.log('ok: the button starts a new game');
 } catch (error) {
   failed = error;
+  console.error(`failed: ${error.message}`);
   await picture('failed.png').catch(() => {});
 }
 chrome.kill();
 await new Promise((resolve) => chrome.on('exit', resolve));
-rmSync(profile, {recursive: true, force: true, maxRetries: 5});
-if (failed) {
-  console.error(failed.message);
-  process.exit(1);
+try {
+  // Chrome's other processes may still be writing for a moment.
+  rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
+} catch {
+  // It's in the temporary folder anyway.
 }
+process.exit(failed ? 1 : 0);
