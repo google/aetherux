@@ -20,7 +20,7 @@ layout: "default"
 
 **Verify, repair, and embed AI-generated UI—natively.**
 
-Models author UI in Jetpack Compose, SwiftUI, React (JSX), Flutter, or A2UI.
+Agents write UI in Jetpack Compose, SwiftUI, React (JSX), Flutter, or A2UI.
 Aether compiles all of them in pure Rust, with no Xcode, Gradle, emulator, or
 browser, so you can **verify and pixel-fit screens in your IDE** or **embed live
 LLM-generated UI inside a native capability sandbox** (no `WebView`) on
