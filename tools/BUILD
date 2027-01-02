@@ -1027,6 +1027,7 @@ rust_binary(
         "src/install_cli.rs",
         "src/mcp.rs",
         "src/render_cli.rs",
+        "src/script_host_cli.rs",
     ],
     compile_data = [
         "//:llms.txt",
@@ -1041,6 +1042,7 @@ rust_binary(
         ":aether_fix",
         ":aether_mock_inspect",
         ":aether_render_lib",
+        "//client/core/ios:aether_client_core_shared",
         "//client/web/ssr:aether_web_ssr",
         "//common:aether_common",
         "//common/material_icons:aether_material_icons",

@@ -1382,6 +1382,20 @@ EOF
     fi
     ;;
 
+  gym)
+    packages_tool="$AETHER_TOOLS_DIR/native_view_packages.py"
+    if [ ! -f "$packages_tool" ]; then
+      packages_tool="$PROJECT_ROOT/tools/native_view_packages.py"
+    fi
+    RENDER_BIN=$(find_render_binary)
+    if [ -z "$RENDER_BIN" ] && [ "$IS_STANDALONE_DISTRO" = false ]; then
+      echo "🔨 Compiling aether_render via Bazel..." >&2
+      aether_bazel build "//tools:aether_render" "//compilers/jsx:aether_compiler_cli" >&2
+      RENDER_BIN=$(find_render_binary)
+    fi
+    AETHER_TOOL="$RENDER_BIN" python3 "$packages_tool" gym "$@"
+    ;;
+
   logs)
     logs_tool="$AETHER_TOOLS_DIR/aether_logs.py"
     if [ ! -f "$logs_tool" ]; then

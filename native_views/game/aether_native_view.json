@@ -44,6 +44,10 @@
       }
     }
   ],
+  "gym": {
+    "command": ["python3", "tools/gym.py"],
+    "description": "Plays the game without a screen, and explains levels that can't be completed."
+  },
   "android": {
     "sources": ["android/*.kt"],
     "register": "com.google.aetherux.views.game.registerGameView",

@@ -29,7 +29,7 @@ import subprocess
 import sys
 from typing import Iterable
 
-JOBS = ("web", "dart_format", "flutter", "bazel", "apple", "android", "evals_smoke")
+JOBS = ("web", "dart_format", "flutter", "bazel", "apple", "android", "evals_smoke", "game")
 
 _SHARED_BAZEL_FILES = frozenset({
     "MODULE.bazel",
@@ -213,7 +213,11 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
       continue
 
     if p.startswith(("core/", "common/", "protocol/")):
-      _enable(result, "bazel", "apple", "flutter", "web", "evals_smoke")
+      _enable(result, "bazel", "apple", "flutter", "web", "evals_smoke", "game")
+      continue
+
+    if p.startswith(("native_views/game/", "skills/aether_game/", "samples/gem_collector/")):
+      _enable(result, "game", "bazel")
       continue
 
     if p.startswith(("native_views/", "conformance/", "fonts/", "server/")):

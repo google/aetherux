@@ -571,6 +571,22 @@ what its view loads, and have the result staged with the view on every platform:
     does, as with `build`, and then stages no app assets. The dev server runs it
     when it starts, not on every change.
 
+### 8.7 A gym
+
+A package whose apps contain something to try out (a game, a simulation) can
+ship a program that does so without a device:
+
+```json
+"gym": {"command": ["python3", "tools/gym.py"], "description": "Plays a game without a screen"}
+```
+
+`bin/aether gym [--app <dir>] <args>` runs it for the app's package that has
+one, with the remaining arguments and `--app <absolute app dir>` appended. It
+runs in the user's current directory with the same permission as `build`, and
+its exit code is passed on. `AETHER_COMPILER` is set as for asset compilers, and
+`AETHER_TOOL` is the `aether_render` binary, whose `script-host` subcommand runs
+script modules (§8.2) in the engine and under the limits that phones use.
+
 ## 9. Writing a package
 
 *   **Android:** `NativeViews.register("Component", policy =
