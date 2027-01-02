@@ -1072,3 +1072,11 @@ fn divergent_and_text_shadow_classification_and_parsing() {
     let (_, out) = one("text-shadow", "0 1px 2px 3px #000");
     assert!(matches!(out, StyleKvOutcome::Rejected { .. }), "{out:?}");
 }
+
+#[test]
+fn parse_color_rejects_non_ascii_3_byte_hex_without_panicking() {
+    for raw in ["#\u{2713}", "#\u{00e9}b", "#a\u{00e9}"] {
+        assert!(parse_color_value(raw).is_none(), "{raw}");
+    }
+    assert_eq!(parse_color_value("#abc").unwrap().argb(), 0xFFAA_BBCC);
+}

@@ -143,7 +143,7 @@ pub(super) fn parse_color(s: &str) -> Option<Color<'_>> {
         return Some(Color::Token(clean_token_key(trimmed), fallback));
     }
     if let Some(clean) = trimmed.strip_prefix('#') {
-        if clean.len() == 3 {
+        if clean.len() == 3 && clean.is_ascii() {
             if let (Ok(r), Ok(g), Ok(b)) = (
                 u8::from_str_radix(&clean[0..1], 16),
                 u8::from_str_radix(&clean[1..2], 16),
