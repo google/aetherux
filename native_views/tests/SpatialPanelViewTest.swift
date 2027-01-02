@@ -405,49 +405,75 @@ final class SpatialPanelViewTest: XCTestCase {
   }
 
   @MainActor
-  func testNotificationPeerBridgeRegistersProjectsAndUnregistersWithoutOverwritingExplicitHost() {
+  func testNotificationPeerBridgeRegistersProjectsDiscoversAndUnregisters() {
     let store = StateStore()
     let registry = SpatialPanelHostRegistry()
-    let token = ObjectIdentifier(NSObject())
+    let owner = NSObject()
+    let token = UUID()
     let projectFn: @MainActor (String, Double, Double, Double) -> (CGFloat, CGFloat, Double, Bool)? =
       { name, ox, oy, _ in
         guard name == "Lamp" else { return nil }
         return (CGFloat(100 + ox), CGFloat(200 + oy), 2.5, true)
       }
 
-    // Install bridge and post peer registration.
-    XCTAssertNil(registry.resolve(store: store, targetId: "scene"))
+    // Peer mounted before registry initializes responds to `discover` synchronously without
+    // bumping `@Published var version` inside `resolve()`.
+    nonisolated(unsafe) let capturedStore = store
+    nonisolated(unsafe) let capturedOwner = owner
+    nonisolated(unsafe) let capturedProject = projectFn
+    let discoverObs = NotificationCenter.default.addObserver(
+      forName: Notification.Name("com.google.aetherux.spatialPanelHost.discover"),
+      object: nil,
+      queue: nil
+    ) { note in
+      NotificationCenter.default.post(
+        name: Notification.Name("com.google.aetherux.spatialPanelHost.register"),
+        object: note.object,
+        userInfo: [
+          "store": capturedStore,
+          "targetId": "scene",
+          "token": token,
+          "owner": capturedOwner,
+          "projectNode": capturedProject,
+        ])
+    }
+    defer { NotificationCenter.default.removeObserver(discoverObs) }
+
+    let versionBefore = registry.version
+    let resolved = registry.resolve(store: store, targetId: "scene")
+    XCTAssertEqual(registry.version, versionBefore)
+    XCTAssertNotNil(resolved)
+    XCTAssertFalse(resolved?.isSpatialSessionActive ?? true)
+    let pt = resolved?.projectNodeToScreen(nodeName: "Lamp", offsetX: 10, offsetY: 5, offsetZ: 0)
+    XCTAssertEqual(pt, SpatialProjectedPoint(x: 110, y: 205, z: 2.5, visible: true))
+
+    // Unregistering the bridged token removes it cleanly.
     NotificationCenter.default.post(
-      name: Notification.Name("com.google.aetherux.spatialPanelHost.register"),
+      name: Notification.Name("com.google.aetherux.spatialPanelHost.unregister"),
       object: nil,
       userInfo: [
         "store": store,
         "targetId": "scene",
         "token": token,
-        "projectNode": projectFn,
       ])
-
-    let resolved = registry.resolve(store: store, targetId: "scene")
-    XCTAssertNotNil(resolved)
-    XCTAssertFalse(resolved?.isSpatialSessionActive ?? true)
-    let pt = resolved?.projectNodeToScreen(nodeName: "Lamp", offsetX: 10, offsetY: 5, offsetZ: 0)
-    XCTAssertEqual(pt, SpatialProjectedPoint(x: 110, y: 205, z: 2.5, visible: true))
+    XCTAssertNil(registry.resolve(store: store, targetId: "scene"))
 
     // Explicit host registration takes precedence and is not overwritten by a subsequent peer register.
     let explicit = SpatialPanelAttachmentStore(isSpatialSessionActive: true)
     registry.register(store: store, targetId: "scene", host: explicit)
     NotificationCenter.default.post(
       name: Notification.Name("com.google.aetherux.spatialPanelHost.register"),
-      object: nil,
+      object: registry,
       userInfo: [
         "store": store,
         "targetId": "scene",
         "token": token,
+        "owner": owner,
         "projectNode": projectFn,
       ])
     XCTAssertTrue(registry.resolve(store: store, targetId: "scene") === explicit)
 
-    // Unregistering the bridged token does not clobber the explicit host.
+    // Unregistering a skipped token does not clobber the explicit host.
     NotificationCenter.default.post(
       name: Notification.Name("com.google.aetherux.spatialPanelHost.unregister"),
       object: nil,
@@ -459,5 +485,6 @@ final class SpatialPanelViewTest: XCTestCase {
     XCTAssertTrue(registry.resolve(store: store, targetId: "scene") === explicit)
     registry.unregister(store: store, targetId: "scene", host: explicit)
     XCTAssertNil(registry.resolve(store: store, targetId: "scene"))
+    withExtendedLifetime(owner) {}
   }
 }

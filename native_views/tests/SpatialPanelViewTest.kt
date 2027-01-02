@@ -180,11 +180,29 @@ class SpatialPanelViewTest {
     val resolved = SpatialPanelHostRegistry.resolve(store, "scene")
     assertThat(resolved).isNotNull()
     assertThat(resolved!!.isSpatialSessionActive).isFalse()
-    assertThat(resolved.projectNodeToScreen("Lamp", 0f, 0.5f, 0f))
+    assertThat(resolved.projectNodeToScreen("Lamp"))
       .isEqualTo(SpatialProjectedPoint(140f, 90f, 0.25f, true))
     assertThat(resolved.projectNodeToScreen("Missing", 0f, 0f, 0f)).isNull()
+    assertThat(resolved == resolved).isTrue()
+    assertThat(resolved.toString()).contains("scene")
 
+    // Closing unregisters, is idempotent, and stops forwarding to the renderer.
     reg!!.close()
+    reg.close()
     assertThat(SpatialPanelHostRegistry.resolve(store, "scene")).isNull()
+    assertThat(resolved.projectNodeToScreen("Lamp")).isNull()
+
+    // Explicit host is never overwritten by ThreeLiveSpatialHostBridge.
+    val explicit = FakeHost(isSpatialSessionActive = true)
+    SpatialPanelHostRegistry.register(store, "scene", explicit)
+    val skipped =
+      com.google.aetherux.views.threelive.ThreeLiveSpatialHostBridge.register(
+        store,
+        "scene",
+        fakeRenderer,
+      )
+    assertThat(skipped).isNull()
+    assertThat(SpatialPanelHostRegistry.resolve(store, "scene")).isSameInstanceAs(explicit)
+    SpatialPanelHostRegistry.unregister(store, "scene", explicit)
   }
 }

@@ -218,11 +218,15 @@ private typealias SpatialPanelProjectNodeFn =
 @MainActor
 private final class BridgedSpatialPanelHost: SpatialPanelHost {
   let isSpatialSessionActive = false
+  weak var owner: AnyObject?
   private let projectFn: SpatialPanelProjectNodeFn
 
-  init(projectFn: @escaping SpatialPanelProjectNodeFn) {
+  init(owner: AnyObject?, projectFn: @escaping SpatialPanelProjectNodeFn) {
+    self.owner = owner
     self.projectFn = projectFn
   }
+
+  var isAlive: Bool { owner != nil }
 
   func mountPanel(_ spec: SpatialPanelSpec, content: @escaping @MainActor () -> AnyView) {}
   func updatePanel(_ spec: SpatialPanelSpec) {}
@@ -234,6 +238,7 @@ private final class BridgedSpatialPanelHost: SpatialPanelHost {
     offsetY: Double,
     offsetZ: Double
   ) -> SpatialProjectedPoint? {
+    guard isAlive else { return nil }
     guard let (x, y, z, visible) = projectFn(nodeName, offsetX, offsetY, offsetZ) else {
       return nil
     }
@@ -241,17 +246,39 @@ private final class BridgedSpatialPanelHost: SpatialPanelHost {
   }
 }
 
-@MainActor
-private final class SpatialPanelPeerObserver: NSObject {
-  weak var registry: SpatialPanelHostRegistry?
+private final class SpatialPanelNotificationBox: @unchecked Sendable {
+  let note: Notification
+  init(_ note: Notification) { self.note = note }
+}
+
+private final class SpatialPanelPeerObserver: NSObject, @unchecked Sendable {
+  private nonisolated(unsafe) weak var registry: SpatialPanelHostRegistry?
   init(_ registry: SpatialPanelHostRegistry) { self.registry = registry }
 
   @objc func handleRegister(_ note: Notification) {
-    registry?.handlePeerRegister(note)
+    if Thread.isMainThread {
+      MainActor.assumeIsolated { self.registry?.handlePeerRegister(note) }
+    } else {
+      let box = SpatialPanelNotificationBox(note)
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated { self.registry?.handlePeerRegister(box.note) }
+      }
+    }
   }
 
   @objc func handleUnregister(_ note: Notification) {
-    registry?.handlePeerUnregister(note)
+    if Thread.isMainThread {
+      MainActor.assumeIsolated { self.registry?.handlePeerUnregister(note) }
+    } else {
+      let box = SpatialPanelNotificationBox(note)
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated { self.registry?.handlePeerUnregister(box.note) }
+      }
+    }
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
   }
 }
 
@@ -272,13 +299,33 @@ public final class SpatialPanelHostRegistry: ObservableObject {
     init(_ store: StateStore) { self.store = store }
   }
 
+  private struct BridgedEntry {
+    let storeKey: ObjectIdentifier
+    let targetKey: String
+    let host: BridgedSpatialPanelHost
+  }
+
   @Published public private(set) var version: Int = 0
   private var buckets: [ObjectIdentifier: StoreBucket] = [:]
-  private var bridgedHosts: [ObjectIdentifier: (storeKey: ObjectIdentifier, host: BridgedSpatialPanelHost)] = [:]
+  private var bridgedHosts: [UUID: BridgedEntry] = [:]
   private var peerObserver: SpatialPanelPeerObserver?
   private var isDiscovering = false
+  private var deferVersionBump = false
+  private var versionBumpPending = false
 
   public nonisolated init() {}
+
+  private func scheduleVersionBump() {
+    guard !versionBumpPending else { return }
+    versionBumpPending = true
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.versionBumpPending = false
+        self.version &+= 1
+      }
+    }
+  }
 
   func ensurePeerBridgeInstalled() {
     guard peerObserver == nil else { return }
@@ -295,27 +342,41 @@ public final class SpatialPanelHostRegistry: ObservableObject {
       name: spatialHostUnregisterNotification,
       object: nil)
     isDiscovering = true
-    NotificationCenter.default.post(name: spatialHostDiscoverNotification, object: nil)
+    NotificationCenter.default.post(name: spatialHostDiscoverNotification, object: self)
     isDiscovering = false
   }
 
   fileprivate func handlePeerRegister(_ note: Notification) {
+    if let target = note.object as AnyObject?, target !== self { return }
     guard
       let info = note.userInfo,
       let store = info["store"] as? StateStore,
       let targetId = info["targetId"] as? String,
-      let token = info["token"] as? ObjectIdentifier,
+      let token = info["token"] as? UUID,
       let projectFn = info["projectNode"] as? SpatialPanelProjectNodeFn
     else { return }
+    let owner = info["owner"] as AnyObject?
+    let storeKey = ObjectIdentifier(store)
     let key = targetId.trimmingCharacters(in: .whitespacesAndNewlines)
-    if let existing = buckets[ObjectIdentifier(store)]?.hosts[key]?.value,
+    if let prev = bridgedHosts[token],
+       prev.storeKey == storeKey,
+       prev.targetKey == key,
+       prev.host.isAlive,
+       buckets[storeKey]?.hosts[key]?.value === prev.host
+    {
+      return
+    }
+    if let existing = buckets[storeKey]?.hosts[key]?.value,
        !(existing is BridgedSpatialPanelHost)
     {
       return
     }
-    let host = BridgedSpatialPanelHost(projectFn: projectFn)
-    bridgedHosts[token] = (storeKey: ObjectIdentifier(store), host: host)
+    let host = BridgedSpatialPanelHost(owner: owner ?? store, projectFn: projectFn)
+    bridgedHosts[token] = BridgedEntry(storeKey: storeKey, targetKey: key, host: host)
+    let prevDefer = deferVersionBump
+    deferVersionBump = true
     register(store: store, targetId: targetId, host: host)
+    deferVersionBump = prevDefer
   }
 
   fileprivate func handlePeerUnregister(_ note: Notification) {
@@ -323,10 +384,13 @@ public final class SpatialPanelHostRegistry: ObservableObject {
       let info = note.userInfo,
       let store = info["store"] as? StateStore,
       let targetId = info["targetId"] as? String,
-      let token = info["token"] as? ObjectIdentifier
+      let token = info["token"] as? UUID
     else { return }
     guard let existing = bridgedHosts.removeValue(forKey: token)?.host else { return }
+    let prevDefer = deferVersionBump
+    deferVersionBump = true
     unregister(store: store, targetId: targetId, host: existing)
+    deferVersionBump = prevDefer
   }
 
   public func register(store: StateStore, targetId: String, host: any SpatialPanelHost) {
@@ -344,7 +408,11 @@ public final class SpatialPanelHostRegistry: ObservableObject {
     let key = targetId.trimmingCharacters(in: .whitespacesAndNewlines)
     bucket.hosts[key] = WeakHost(host)
     if !isDiscovering {
-      version &+= 1
+      if deferVersionBump {
+        scheduleVersionBump()
+      } else {
+        version &+= 1
+      }
     }
   }
 
@@ -361,7 +429,13 @@ public final class SpatialPanelHostRegistry: ObservableObject {
       bucket.hosts.removeValue(forKey: key)
     }
     prune()
-    version &+= 1
+    if !isDiscovering {
+      if deferVersionBump {
+        scheduleVersionBump()
+      } else {
+        version &+= 1
+      }
+    }
   }
 
   public func notifySessionStateChanged() {
@@ -381,6 +455,7 @@ public final class SpatialPanelHostRegistry: ObservableObject {
   }
 
   private func prune() {
+    bridgedHosts = bridgedHosts.filter { $0.value.host.isAlive }
     for (storeKey, bucket) in buckets {
       if bucket.store == nil {
         buckets.removeValue(forKey: storeKey)

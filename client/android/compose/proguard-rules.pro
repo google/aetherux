@@ -136,10 +136,12 @@
 -if class com.google.aetherux.views.spatialpanel.SpatialPanelHostRegistry
 -keep class com.google.aetherux.views.spatialpanel.SpatialPanelHostRegistry {
     public static ** INSTANCE;
-    public void register(com.google.aetherux.render.StateStore, java.lang.String, com.google.aetherux.views.spatialpanel.SpatialPanelHost);
+    public boolean registerIfAbsent(com.google.aetherux.render.StateStore, java.lang.String, com.google.aetherux.views.spatialpanel.SpatialPanelHost);
     public void unregister(com.google.aetherux.render.StateStore, java.lang.String, com.google.aetherux.views.spatialpanel.SpatialPanelHost);
 }
+-if class com.google.aetherux.views.spatialpanel.SpatialPanelHostRegistry
 -keep interface com.google.aetherux.views.spatialpanel.SpatialPanelHost { *; }
+-if class com.google.aetherux.views.spatialpanel.SpatialPanelHostRegistry
 -keep class com.google.aetherux.views.spatialpanel.SpatialProjectedPoint {
     public <init>(float, float, float, boolean);
 }

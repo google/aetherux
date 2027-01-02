@@ -376,6 +376,11 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       }
       this._sync();
     };
+    this._onXrPluginError = (ev) => {
+      if (ev?.detail?.id && ev.detail.id !== 'xr') return;
+      this._xrPluginFailed = true;
+      this._clearXrRetry();
+    };
     this._onXrSelectStart = (ev) => {
       if (!this._spatialHandle || !this._lastSpatialSpec?.movable) return;
       const hitMesh = ev?.detail?.hit?.mesh;
@@ -408,6 +413,7 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     };
     this._lastArEventStatus = null;
     this._xrPluginRequested = false;
+    this._xrPluginFailed = false;
     this._grabbingHands = new Set();
     this._lastReportedPos = null;
     this._spatialSubtreeObserver = null;
@@ -471,6 +477,13 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       this._unmountSpatial();
       this._unbindTarget();
       this._bindTarget();
+    }
+    if (
+      this._xrPluginFailed &&
+      (name === 'fallbackmode' || name === 'fallback-mode' || name === 'node' || name === 'open')
+    ) {
+      this._xrPluginFailed = false;
+      this._xrPluginRequested = false;
     }
     this._sync();
   }
@@ -684,6 +697,7 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     el.addEventListener('xr-session-start', this._onXrSessionChange);
     el.addEventListener('xr-session-end', this._onXrSessionChange);
     el.addEventListener('aether:three-live-plugin-ready', this._onXrSessionChange);
+    el.addEventListener('aether:three-live-plugin-error', this._onXrPluginError);
     el.addEventListener('xr-select-start', this._onXrSelectStart);
     el.addEventListener('xr-select-end', this._onXrSelectEnd);
     el.addEventListener('xr-select-cancel', this._onXrSelectEnd);
@@ -711,12 +725,14 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     this._threeLive.removeEventListener('xr-session-start', this._onXrSessionChange);
     this._threeLive.removeEventListener('xr-session-end', this._onXrSessionChange);
     this._threeLive.removeEventListener('aether:three-live-plugin-ready', this._onXrSessionChange);
+    this._threeLive.removeEventListener('aether:three-live-plugin-error', this._onXrPluginError);
     this._threeLive.removeEventListener('xr-select-start', this._onXrSelectStart);
     this._threeLive.removeEventListener('xr-select-end', this._onXrSelectEnd);
     this._threeLive.removeEventListener('xr-select-cancel', this._onXrSelectEnd);
     this._threeLive = null;
     this._lastArEventStatus = null;
     this._xrPluginRequested = false;
+    this._xrPluginFailed = false;
     this._grabbingHands.clear();
   }
 
@@ -1018,7 +1034,7 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       attrs.fallbackMode === 'projected' &&
       Boolean(attrs.node) &&
       typeof this._threeLive?.projectNodeToScreen !== 'function';
-    if (this._threeLive && (wantsXrMount || wantsXrProject)) {
+    if (this._threeLive && (wantsXrMount || wantsXrProject) && !this._xrPluginFailed) {
       if (!this._xrPluginRequested && typeof this._threeLive.dispatchEvent === 'function') {
         this._xrPluginRequested = true;
         try {

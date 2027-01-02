@@ -238,6 +238,25 @@ object SpatialPanelHostRegistry {
     bumpVersion()
   }
 
+  /**
+   * Registers [host] under `(store, targetId)` only if no live host currently occupies that key.
+   * Returns `true` if registered, `false` if an existing host was preserved.
+   */
+  fun registerIfAbsent(store: StateStore, targetId: String, host: SpatialPanelHost): Boolean {
+    val key = targetId.trim()
+    synchronized(lock) {
+      val map = stores.getOrPut(store) { LinkedHashMap() }
+      pruneLocked(map)
+      val existing = map[key]?.get()
+      if (existing != null && existing !== host) {
+        return false
+      }
+      map[key] = WeakReference(host)
+    }
+    bumpVersion()
+    return true
+  }
+
   fun unregister(store: StateStore, targetId: String, host: SpatialPanelHost? = null) {
     val key = targetId.trim()
     synchronized(lock) {

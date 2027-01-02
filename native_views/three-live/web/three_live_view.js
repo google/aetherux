@@ -3629,16 +3629,18 @@ async function bootOne(placeholder) {
   const el = materialize(placeholder, 'three-live', (node) => {
     if (initialRecBlobId) roboticsPendingBlobIdByNode.set(node, initialRecBlobId);
     wireEvents(node);
-  });
-  registerMountedView(el);
-  el.addEventListener('aether:three-live-load-plugin', (ev) => {
-    if (ev?.detail?.id !== 'xr') return;
-    loadPluginById('xr').then(() => {
-      if (typeof CustomEvent !== 'undefined') {
-        el.dispatchEvent(new CustomEvent('aether:three-live-plugin-ready', {detail: {id: 'xr'}}));
-      }
+    node.addEventListener('aether:three-live-load-plugin', (ev) => {
+      if (ev?.detail?.id !== 'xr') return;
+      loadPluginById('xr').then((loadedMod) => {
+        if (typeof CustomEvent === 'undefined') return;
+        const type = loadedMod
+          ? 'aether:three-live-plugin-ready'
+          : 'aether:three-live-plugin-error';
+        node.dispatchEvent(new CustomEvent(type, {detail: {id: 'xr'}}));
+      });
     });
   });
+  registerMountedView(el);
   if (deniedInitialCode) {
     dispatch(el, 'error', {
       message: 'Capability scripts required for code',

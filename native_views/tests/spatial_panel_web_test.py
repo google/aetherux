@@ -443,8 +443,16 @@ panel.setAttribute('node', 'Lamp');
 panel.attributeChangedCallback('node', null, 'Lamp');
 assert.deepEqual(requestedPlugins, ['xr']);
 assert.equal(panel.getAttribute('data-ae-sp-mode'), 'floating');
+// Failed plugin load pauses retries until the user/app changes a relevant attribute.
+fakeThreeLive.dispatchEvent({{type: 'aether:three-live-plugin-error', detail: {{id: 'xr'}}}});
+panel.setAttribute('title', 'Unchanged Failure');
+panel.attributeChangedCallback('title', 'Room Controls', 'Unchanged Failure');
+assert.deepEqual(requestedPlugins, ['xr']);
+panel.setAttribute('node', 'Chair');
+panel.attributeChangedCallback('node', 'Lamp', 'Chair');
+assert.deepEqual(requestedPlugins, ['xr', 'xr']);
 fakeThreeLive.projectNodeToScreen = (name) =>
-  name === 'Lamp' ? {{x: 120, y: 80, z: 0.5, visible: true}} : null;
+  name === 'Chair' ? {{x: 120, y: 80, z: 0.5, visible: true}} : null;
 fakeThreeLive.dispatchEvent({{type: 'aether:three-live-plugin-ready', detail: {{id: 'xr'}}}});
 assert.equal(panel.getAttribute('data-ae-sp-mode'), 'projected');
 panel.disconnectedCallback();

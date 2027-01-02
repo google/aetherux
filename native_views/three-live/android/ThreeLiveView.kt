@@ -772,17 +772,9 @@ private fun ThreeLiveRendererViewport(
   val runtime =
     remember { ViewRuntime(context, simUi, simInput, { scopeRef }, { activateArRef() }) }
   val ownerStore = scope.stateStore
-  val viewId = scope.nodeId
-  DisposableEffect(ownerStore, runtime, viewId, renderer) {
+  DisposableEffect(ownerStore, runtime) {
     if (ownerStore != null) ThreeLiveViewRegistry.register(ownerStore, runtime)
-    val spatialReg =
-      if (ownerStore != null && renderer != null) {
-        ThreeLiveSpatialHostBridge.register(ownerStore, viewId, renderer)
-      } else {
-        null
-      }
     onDispose {
-      spatialReg?.close()
       if (ownerStore != null) ThreeLiveViewRegistry.unregister(ownerStore, runtime)
     }
   }
@@ -793,6 +785,16 @@ private fun ThreeLiveRendererViewport(
     }
   }
   if (renderer == null) return
+
+  val viewId = scope.nodeId
+  // Placed after `DisposableEffect(renderer)` so Compose's LIFO disposal unregisters and
+  // closes the spatial bridge before `renderer.dispose()` runs.
+  DisposableEffect(ownerStore, viewId, renderer) {
+    val spatialReg =
+      if (ownerStore != null) ThreeLiveSpatialHostBridge.register(ownerStore, viewId, renderer)
+      else null
+    onDispose { spatialReg?.close() }
+  }
 
   val arSession = remember { mutableStateOf<ThreeLiveAr?>(null) }
   // Counts loaded scenes: AR starts, and starts over, with the scene it is showing.

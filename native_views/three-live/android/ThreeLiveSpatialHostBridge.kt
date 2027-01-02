@@ -21,6 +21,8 @@ import com.google.threelive.ThreeLiveRenderer
 import java.lang.reflect.Constructor
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Optional, zero-dependency bridge registering a `<ThreeLive>` viewport's [ThreeLiveRenderer]
@@ -31,7 +33,7 @@ import java.lang.reflect.Proxy
 object ThreeLiveSpatialHostBridge {
   private class RegistryApi(
     val registryInstance: Any,
-    val registerMethod: Method,
+    val registerIfAbsentMethod: Method,
     val unregisterMethod: Method,
     val hostInterface: Class<*>,
     val pointCtor: Constructor<*>,
@@ -39,12 +41,18 @@ object ThreeLiveSpatialHostBridge {
 
   private val api: RegistryApi? by lazy {
     runCatching {
-      val registryCls = Class.forName("com.google.aetherux.views.spatialpanel.SpatialPanelHostRegistry")
+      val registryCls =
+        Class.forName("com.google.aetherux.views.spatialpanel.SpatialPanelHostRegistry")
       val hostCls = Class.forName("com.google.aetherux.views.spatialpanel.SpatialPanelHost")
       val pointCls = Class.forName("com.google.aetherux.views.spatialpanel.SpatialProjectedPoint")
       val instance = registryCls.getField("INSTANCE").get(null) ?: return@runCatching null
-      val register =
-        registryCls.getMethod("register", StateStore::class.java, String::class.java, hostCls)
+      val registerIfAbsent =
+        registryCls.getMethod(
+          "registerIfAbsent",
+          StateStore::class.java,
+          String::class.java,
+          hostCls,
+        )
       val unregister =
         registryCls.getMethod("unregister", StateStore::class.java, String::class.java, hostCls)
       val ctor =
@@ -54,17 +62,20 @@ object ThreeLiveSpatialHostBridge {
           Float::class.javaPrimitiveType,
           Boolean::class.javaPrimitiveType,
         )
-      RegistryApi(instance, register, unregister, hostCls, ctor)
+      RegistryApi(instance, registerIfAbsent, unregister, hostCls, ctor)
     }.getOrNull()
   }
 
   /**
    * Registers [renderer] under `(store, targetId)` for `fallbackMode="projected"` screen-space
-   * node projection. Returns an [AutoCloseable] to unregister on disposal, or `null` when
-   * `@aether/spatial-panel` is not linked.
+   * node projection without displacing any explicit host already registered at that key.
+   * Returns an idempotent [AutoCloseable] to unregister on disposal, or `null` when
+   * `@aether/spatial-panel` is not linked or an explicit host already owns the key.
    */
   fun register(store: StateStore, targetId: String, renderer: ThreeLiveRenderer): AutoCloseable? {
     val resolved = api ?: return null
+    val closed = AtomicBoolean(false)
+    val activeRenderer = AtomicReference<ThreeLiveRenderer?>(renderer)
     val proxy =
       Proxy.newProxyInstance(resolved.hostInterface.classLoader, arrayOf(resolved.hostInterface)) {
         self,
@@ -74,11 +85,13 @@ object ThreeLiveSpatialHostBridge {
           "isSpatialSessionActive",
           "getSpatialSessionActive" -> false
           "projectNodeToScreen" -> {
+            if (closed.get()) return@newProxyInstance null
+            val current = activeRenderer.get() ?: return@newProxyInstance null
             val nodeName = args?.getOrNull(0) as? String ?: return@newProxyInstance null
             val ox = (args.getOrNull(1) as? Number)?.toFloat() ?: 0f
             val oy = (args.getOrNull(2) as? Number)?.toFloat() ?: 0f
             val oz = (args.getOrNull(3) as? Number)?.toFloat() ?: 0f
-            val pt = renderer.projectNodeToScreen(nodeName, ox, oy, oz) ?: return@newProxyInstance null
+            val pt = current.projectNodeToScreen(nodeName, ox, oy, oz) ?: return@newProxyInstance null
             resolved.pointCtor.newInstance(pt.x, pt.y, pt.z, pt.visible)
           }
           "mountPanel",
@@ -90,9 +103,23 @@ object ThreeLiveSpatialHostBridge {
           else -> null
         }
       }
-    runCatching { resolved.registerMethod.invoke(resolved.registryInstance, store, targetId, proxy) }
+    val registered =
+      runCatching {
+        resolved.registerIfAbsentMethod.invoke(resolved.registryInstance, store, targetId, proxy)
+          as? Boolean ?: false
+      }.getOrDefault(false)
+    if (!registered) {
+      closed.set(true)
+      activeRenderer.set(null)
+      return null
+    }
     return AutoCloseable {
-      runCatching { resolved.unregisterMethod.invoke(resolved.registryInstance, store, targetId, proxy) }
+      if (closed.compareAndSet(false, true)) {
+        activeRenderer.set(null)
+        runCatching {
+          resolved.unregisterMethod.invoke(resolved.registryInstance, store, targetId, proxy)
+        }
+      }
     }
   }
 }
