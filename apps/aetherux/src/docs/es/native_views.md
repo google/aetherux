@@ -226,6 +226,9 @@ escribir código puente en `src/host_functions/`:
     `<namespace>.` (camelCase del nombre del paquete sin ámbito de forma
     predeterminada, o `host_functions_namespace`). El prefijo `aether.*` está
     reservado y las colisiones de ID entre paquetes hacen fallar la compilación.
+*   **La web necesita el plugin `actions`**: sin él, las llamadas a funciones del
+    host no hacen nada en la web. Inclúyelo en `web.plugins` dentro de
+    `aether_native_view.json`, y las apps que usen el paquete lo recibirán.
 *   **Confiable de forma predeterminada**: `allowUntrusted` es `false` de forma
     predeterminada; las rutas no confiables y los invitados MCP App se rechazan
     con `SecurityError`.

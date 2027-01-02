@@ -93,7 +93,8 @@ anywhere.
 :                :          : frameworks?}`. `register` is the Swift function  :
 :                :          : name.                                            :
 | `web`          | no       | `{entry, assets?, vendor?, imports?, csp?,       |
-:                :          : preload?}`. `entry` is a `web.html` template     :
+:                :          : preload?, plugins?}`. `plugins` (§8.8). `entry`  :
+:                :          : is a `web.html` template                         :
 :                :          : (rendered by SSR with the props substituted) or  :
 :                :          : an ES module. `vendor` maps a staged path to     :
 :                :          : candidate sources for third-party files the      :
@@ -586,6 +587,25 @@ runs in the user's current directory with the same permission as `build`, and
 its exit code is passed on. `AETHER_COMPILER` is set as for asset compilers, and
 `AETHER_TOOL` is the `aether_render` binary, whose `script-host` subcommand runs
 script modules (§8.2) in the engine and under the limits that phones use.
+
+### 8.8 Web runtime plugins
+
+Aether's web runtime leaves out the plugins that an app doesn't list in
+`web.plugins` of its `aether_app_config.json`. A package that needs one can list
+it in its own manifest, and apps that use the package get it:
+
+```json
+"web": {"entry": "web/web.html", "plugins": ["actions"]}
+```
+
+-   **Optional.** Most packages need nothing extra. A package whose screens call
+    its host functions needs `actions`: without it, those calls do nothing on
+    web. The build can't tell what a package's own JavaScript uses.
+-   **Names only.** They are parts of the app's Aether version
+    (`client/web/runtime/plugins.json`), not separate packages, so they have no
+    versions of their own. An unknown name fails the build.
+-   **The app decides.** With the plugin set to `false` in the app's
+    `web.plugins`, it stays out, and the build warns.
 
 ## 9. Writing a package
 

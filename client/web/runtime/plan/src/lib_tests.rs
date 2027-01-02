@@ -86,7 +86,10 @@ fn a_conflict_with_an_added_plugin_says_why_it_is_there() {
 
 #[test]
 fn bundled_plugins_follow_manifest_order() {
-    let plan = ok(trusted(json!({"hooks": true, "spa": true, "state": true, "common": true})), Mode::Production);
+    let plan = ok(
+        trusted(json!({"hooks": true, "spa": true, "state": true, "common": true})),
+        Mode::Production,
+    );
     assert_eq!(plan.bundled, ["common", "state", "spa", "hooks"]);
 }
 
@@ -135,7 +138,10 @@ fn untrusted_routes_always_get_the_sandbox() {
     assert_eq!(plan.bundled, ["sandbox"]);
     let p = problems(json!({"web": {"plugins": {"sandbox": false}}}));
     assert_eq!(p.len(), 1);
-    assert!(p[0].starts_with("web.plugins.sandbox is false, but the app has untrusted routes"), "{p:?}");
+    assert!(
+        p[0].starts_with("web.plugins.sandbox is false, but the app has untrusted routes"),
+        "{p:?}"
+    );
     assert!(p[0].contains("every route is trusted"), "{p:?}");
     // A fully trusted app may leave it out.
     assert!(!ok(trusted(json!({"sandbox": false})), Mode::Production).has("sandbox"));
@@ -166,7 +172,10 @@ fn grpc_and_notifications_follow_the_config() {
         "notifications": true,
         "web": {"plugins": {"notifications": false}},
     }));
-    assert!(p[0].starts_with("web.plugins.notifications is false, but `notifications` is enabled"), "{p:?}");
+    assert!(
+        p[0].starts_with("web.plugins.notifications is false, but `notifications` is enabled"),
+        "{p:?}"
+    );
 }
 
 #[test]
@@ -205,7 +214,12 @@ fn errors_name_the_key_and_the_fix() {
         "rpc": true,
     })));
     let all = p.join("\n");
-    assert!(all.contains("web.plugins.rnage_patching: unknown plugin. Did you mean \"range_patching\"?"), "{all}");
+    assert!(
+        all.contains(
+            "web.plugins.rnage_patching: unknown plugin. Did you mean \"range_patching\"?"
+        ),
+        "{all}"
+    );
     assert!(all.contains("web.plugins.spa: expected true, false"), "{all}");
     assert!(all.contains("got 3"), "{all}");
     assert!(all.contains("web.plugins.sse: \"lazy\" is not available for sse; it is only built into the main runtime. Use true."), "{all}");
@@ -216,7 +230,12 @@ fn errors_name_the_key_and_the_fix() {
     let e = resolve(&trusted(json!({"spa": 3})), Mode::Production, "apps/x/aether_app_config.json")
         .unwrap_err()
         .to_string();
-    assert!(e.starts_with("apps/x/aether_app_config.json: 1 web runtime plugin problem:\n  - web.plugins.spa"), "{e}");
+    assert!(
+        e.starts_with(
+            "apps/x/aether_app_config.json: 1 web runtime plugin problem:\n  - web.plugins.spa"
+        ),
+        "{e}"
+    );
 }
 
 #[test]
@@ -229,7 +248,10 @@ fn legacy_and_misplaced_settings_are_errors() {
         "sandbox": {"trusted_routes": ["*"]},
         "web": {"head": {"plugins": {"spa": {"load": "lazy"}}}},
     }));
-    assert!(p[0].contains("web.head.plugins.spa: built-in plugins are configured in `web.plugins.spa`"), "{p:?}");
+    assert!(
+        p[0].contains("web.head.plugins.spa: built-in plugins are configured in `web.plugins.spa`"),
+        "{p:?}"
+    );
 }
 
 #[test]
@@ -246,6 +268,50 @@ fn app_plugins_load_eagerly() {
         "web": {"custom_plugins": ["src/plugins/charts.ts"], "plugins": {"charts": false}},
     });
     assert!(!ok(cfg, Mode::Production).has("charts"));
+}
+
+#[test]
+fn packages_bring_the_plugins_they_need() {
+    let needs = package_plugins(&json!({
+        "web_plugins": {"actions": ["@aether/game", "maps"], "canvas2d": ["maps"]}
+    }));
+    let plan =
+        |cfg| resolve_with_packages(&cfg, Mode::Production, "aether_app_config.json", &needs);
+    let added = plan(trusted(json!({}))).unwrap();
+    assert!(added.bundled.contains(&"actions".to_string()), "{:?}", added.bundled);
+    assert_eq!(added.lazy, ["canvas2d"]);
+    assert_eq!(added.auto_added["actions"], "needed by @aether/game, maps");
+    assert_eq!(added.auto_added["range_stream"], "required by actions");
+    assert!(added.warnings.is_empty());
+
+    // Listed by the app too: nothing to explain.
+    let listed = plan(trusted(json!({"actions": true, "canvas2d": true}))).unwrap();
+    assert!(!listed.auto_added.contains_key("actions"));
+
+    // The app decides.
+    let off = plan(trusted(json!({"actions": false}))).unwrap();
+    assert!(!off.has("actions") && off.has("canvas2d"));
+    assert_eq!(
+        off.warnings,
+        ["web.plugins.actions is false, but @aether/game, maps needs it, so parts of it won't work."]
+    );
+
+    // An app without packages isn't any different.
+    assert!(package_plugins(&json!({"packages": {}})).is_empty());
+}
+
+#[test]
+fn a_package_cant_name_a_plugin_that_aether_doesnt_have() {
+    for name in ["action", "mcp_app_guest"] {
+        let needs = PackagePlugins::from([(name.to_string(), vec!["@acme/map".to_string()])]);
+        let err = resolve_with_packages(&trusted(json!({})), Mode::Production, "t", &needs)
+            .unwrap_err()
+            .problems;
+        assert!(
+            err[0].starts_with(&format!("@acme/map: its manifest's `web.plugins` lists {name:?}")),
+            "{err:?}"
+        );
+    }
 }
 
 #[test]

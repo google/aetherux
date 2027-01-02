@@ -273,6 +273,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let mut app_config = load_app_config(&src_root_dir);
+    app_config.resolve_runtime_plan(&bundler_runtime::package_plugins(&runtime_source, dist_path)?);
     // A misconfigured `web.plugins` or `icons` fails the build, listing every problem.
     app_config.plan()?;
     let validated_icons_config = validate_bundler_icons_config(&app_config)?;
@@ -319,6 +320,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     for (name, why) in &app_runtime.auto_added {
         println!("   + {name}: {why}");
+    }
+    for warning in &plan.warnings {
+        println!("⚠️  [Bundler] {warning}");
     }
     if runtime_only {
         return Ok(());

@@ -239,6 +239,9 @@ const [selectedPoint, setSelectedPoint] = useState("");
     `host_functions_namespace`）で始める必要があります。`aether.*`
     プレフィックスは予約されており、パッケージ間の ID 衝突はビルドエラーに
     なります。
+*   **Web では `actions` プラグインが必要**: ないと、Web でホスト関数を呼び出しても
+    何も起こりません。`aether_native_view.json` の `web.plugins` に記載すると、
+    パッケージを使うアプリに組み込まれます。
 *   **デフォルトで信頼済みのみ**: `allowUntrusted` のデフォルトは `false`
     です。信頼されていないルートおよび MCP App ゲストは `SecurityError` で
     拒否されます。

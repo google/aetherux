@@ -216,6 +216,7 @@ _PLATFORM_KEYS = {
         "imports",
         "csp",
         "preload",
+        "plugins",
     ]),
 }
 _LEGACY_WEB_ENTRIES = ("web.mjs", "web.js", "web.html")
@@ -410,6 +411,11 @@ class Package:
     block = self.manifest.get("web") or {}
     rel = block.get("host_functions")
     return os.path.join(self.root, rel) if isinstance(rel, str) and rel else None
+
+  def web_plugins(self) -> list[str]:
+    """Plugins of Aether's web runtime that the package needs."""
+    block = self.manifest.get("web") or {}
+    return list(block.get("plugins") or [])
 
   def web_assets(self) -> list[str]:
     block = self.manifest.get("web") or {}
@@ -774,6 +780,11 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
       preload = block.get("preload", "auto")
       if preload not in ("auto", "eager", "never"):
         errors.append(f"{where}: 'web.preload' must be auto, eager or never")
+      plugins = block.get("plugins", [])
+      if not isinstance(plugins, list) or not all(
+          isinstance(p, str) and p for p in plugins
+      ):
+        errors.append(f"{where}: 'web.plugins' must be a list of plugin names")
     else:
       sources = block.get("sources")
       if (
@@ -3025,6 +3036,16 @@ def blocks_untrusted_routes(pkg: Package) -> bool:
   return pkg.untrusted_blocked
 
 
+def web_plugin_needs(packages: list[Package]) -> dict[str, list[str]]:
+  """The web runtime plugins that packages need, each with who needs it."""
+  needs: dict[str, list[str]] = {}
+  for p in packages:
+    if p.implements("web"):
+      for plugin in p.web_plugins():
+        needs.setdefault(plugin, []).append(p.name)
+  return {plugin: sorted(set(needs[plugin])) for plugin in sorted(needs)}
+
+
 def stamp_data(
     packages: list[Package], platform: str, client_version: str
 ) -> dict[str, Any]:
@@ -3084,6 +3105,10 @@ def stamp_data(
         hf_scripts.append(url)
     if hf_scripts:
       out["host_functions_scripts"] = hf_scripts
+    plugins = web_plugin_needs(linked)
+    if plugins:
+      # Read by the bundler, which adds them to the app's web runtime.
+      out["web_plugins"] = plugins
   return out
 
 
@@ -4808,6 +4833,9 @@ def main(argv: list[str] | None = None) -> int:
   --out FILE` does the same for the `AppHostFunctions` of an app with no
   `src/host_functions/` file.
 
+  `web-plugins --app APP --out FILE` writes only the stamp's `web_plugins`, for
+  the Bazel action that builds the web runtime before the packages are staged.
+
   `gym [--app APP] ARGS...` runs a package's own test tool (`run_gym`).
 
   Resolves the app's packages, checks `client_versions.json` without writing
@@ -4838,6 +4866,12 @@ def main(argv: list[str] | None = None) -> int:
           "Where `web.vendor` paths are looked up (repeatable; default: cwd and"
           " the app)"
       ),
+  )
+  plugins = sub.add_parser("web-plugins")
+  plugins.add_argument("--app", required=True, help="App directory")
+  plugins.add_argument("--out", required=True, help="File to write")
+  plugins.add_argument(
+      "--first-party", default=None, help="First-party packages directory"
   )
   registry = sub.add_parser(
       "empty-registry",
@@ -4927,6 +4961,10 @@ def main(argv: list[str] | None = None) -> int:
     packages = resolve_app_packages(
         app, config, args.first_party, hermetic=True
     )
+    if args.cmd == "web-plugins":
+      with open(args.out, "w", encoding="utf-8") as f:
+        json.dump({"web_plugins": web_plugin_needs(packages)}, f)
+      return 0
     reconcile_client_versions(app, config, packages, write=False)
     stage_web(
         packages,

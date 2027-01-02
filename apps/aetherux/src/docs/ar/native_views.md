@@ -226,6 +226,9 @@ const [selectedPoint, setSelectedPoint] = useState("");
     (بصيغة camelCase لاسم الحزمة دون نطاق افتراضياً، أو
     `host_functions_namespace`). البادئة `aether.*` محجوزة، وتؤدي تعارضات
     المعرّفات بين الحزم إلى فشل البناء.
+*   **يحتاج الويب إلى المكوّن الإضافي `actions`**: بدونه لا تفعل استدعاءات دوال
+    المضيف شيئاً على الويب. أدرجه ضمن `web.plugins` في
+    `aether_native_view.json`، وستحصل عليه التطبيقات التي تستخدم الحزمة.
 *   **موثوقة افتراضياً**: القيمة الافتراضية لـ `allowUntrusted` هي `false`؛
     وتُرفض المسارات غير الموثوقة وضيوف MCP App بخطأ `SecurityError`.
 *   **التسجيل التلقائي وتوليد الشيفرة**: يصدر الملف `aether_native_views.d.ts`

@@ -215,6 +215,9 @@ A native view package may also declare an optional `host_functions` map in
     (camelCase of the unscoped package name by default, or
     `host_functions_namespace`). The `aether.*` prefix is reserved, and
     cross-package ID collisions fail the build.
+*   **Web needs the `actions` plugin**: Without it, host function calls do
+    nothing on web. List it under `web.plugins` in `aether_native_view.json`, and
+    apps that use the package get it.
 *   **Trusted by default**: `allowUntrusted` defaults to `false`; untrusted
     routes and MCP App guests are rejected with `SecurityError`.
 *   **Auto-registration & codegen**: `aether_native_views.d.ts` emits

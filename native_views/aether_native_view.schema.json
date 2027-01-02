@@ -198,7 +198,11 @@
         },
         "imports": {"type": "object", "additionalProperties": {"type": "string"}},
         "csp": {"type": "object", "additionalProperties": {"$ref": "#/$defs/strings"}},
-        "preload": {"enum": ["auto", "eager", "never"]}
+        "preload": {"enum": ["auto", "eager", "never"]},
+        "plugins": {
+          "$ref": "#/$defs/strings",
+          "description": "Plugins of Aether's web runtime that the package needs, such as `actions` for host functions. Apps that use the package get them unless their own `web.plugins` turns them off."
+        }
       }
     },
     "binaries": {

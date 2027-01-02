@@ -4,9 +4,6 @@
   "sandbox": {
     "trusted_routes": ["index.tsx"]
   },
-  "web": {
-    "plugins": {"actions": true}
-  },
   "native_views": {
     "@aether/game": "^0.1"
   }
