@@ -314,6 +314,22 @@ class AgentToolsCodegenTest(unittest.TestCase):
     self.assertNotIn("intent: SearchFlightsIntent(),", src)
     self.assertIn('phrases: ["Clear results in \\(.applicationName)"]', src)
 
+  def test_swift_app_intents_escape_tabs_in_tool_metadata(self):
+    tool = _tool(
+        "search",
+        title="Search\tflights",
+        desc="From\tto",
+        params=[_param("route", desc="City\tcode")],
+    )
+    self._write("index.pb", _route(tool))
+    tools = codegen.write_agent_tools_manifest(self.dist)
+    swift = codegen.swift_app_intents(tools)
+
+    self.assertNotIn("\t", swift)
+    self.assertIn(r'"Search\tflights"', swift)
+    self.assertIn(r'IntentDescription("From\tto")', swift)
+    self.assertIn(r'description: "City\tcode"', swift)
+
   def test_app_shortcut_phrases_are_plain_text(self):
     src = codegen.swift_app_intents([{
         "name": "clear",

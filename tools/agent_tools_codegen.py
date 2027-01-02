@@ -627,6 +627,7 @@ def _swift_str(s: str) -> str:
       '"'
       + s.replace("\\", "\\\\")
       .replace('"', '\\"')
+      .replace("\t", "\\t")
       .replace("\n", "\\n")
       .replace("\r", "\\r")
       + '"'

@@ -53,6 +53,9 @@ tagging.
 
 ### Fixed
 
+*   Generated Swift App Intents escape tabs in tool titles and descriptions
+    so the Swift compiler accepts them.
+
 *   Generated Flutter agent-tool descriptors keep each tool's
     `untrustedContentHint`, `exposedTo`, form link and `autoSubmit`
     instead of resetting them to defaults.
