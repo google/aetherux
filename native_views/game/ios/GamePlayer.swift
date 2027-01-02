@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #if canImport(UIKit) && canImport(RealityKit) && canImport(ThreeLiveRuntime)
+  import AetherUXSdk
   import QuartzCore
   import RealityKit
   import SwiftUI
