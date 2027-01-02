@@ -2583,4 +2583,147 @@ class AetherHostServerActionTest : AetherHostTestBase() {
       stateStore.close()
     }
   }
+
+  @Test
+  fun testSseClientMintsSubscribeTokenWith401RefreshAndSkipsUntrusted() {
+    val prevPolicy = com.google.aetherux.render.Auth.policy
+    val prevProvider = com.google.aetherux.render.Auth.provider
+    val prevBaseUrl = RuntimeEnv.baseUrl
+    var refreshes = 0
+    val seen = java.util.Collections.synchronizedList(mutableListOf<Triple<String, String, String?>>())
+    val gate = java.util.concurrent.CountDownLatch(1)
+
+    class AuthMockConnection(url: java.net.URL) : java.net.HttpURLConnection(url) {
+      private var status = 200
+      private var payload = ByteArray(0)
+
+      override fun connect() {}
+
+      override fun disconnect() {}
+
+      override fun usingProxy(): Boolean = false
+
+      override fun getOutputStream(): java.io.OutputStream = java.io.ByteArrayOutputStream()
+
+      override fun getResponseCode(): Int {
+        val path = url.path
+        val auth = getRequestProperty("Authorization")
+        val subTok = getRequestProperty("X-Aether-Subscribe-Token")
+        seen.add(Triple(requestMethod, path, auth ?: subTok))
+        if (path.endsWith("/subscribe/token")) {
+          if (auth == "Bearer stale-and-tok") {
+            status = 401
+          } else if (auth == "Bearer fresh-and-tok") {
+            status = 200
+            payload = """{"token":"opaque-and-sub-1","expires_in_secs":60}""".toByteArray()
+          } else {
+            status = 401
+          }
+        } else {
+          status = 200
+          payload = "event: connected\ndata: {\"ok\":true}\n\n".toByteArray()
+        }
+        return status
+      }
+
+      override fun getInputStream(): java.io.InputStream {
+        val bytes = payload
+        return object : java.io.InputStream() {
+          private var pos = 0
+
+          override fun read(): Int {
+            if (pos < bytes.size) return bytes[pos++].toInt() and 0xFF
+            if (!url.path.endsWith("/token")) {
+              try {
+                gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+              } catch (_: InterruptedException) {}
+            }
+            return -1
+          }
+        }
+      }
+    }
+
+    try {
+      RuntimeEnv.baseUrl = "https://sse-auth.example.test"
+      com.google.aetherux.render.Auth.policy =
+        com.google.aetherux.render.AuthPolicy(enabled = true, mode = 2, origins = emptyList())
+      com.google.aetherux.render.Auth.provider =
+        object : com.google.aetherux.render.CredentialProvider {
+          override fun credentialFor(request: com.google.aetherux.render.CredentialRequest) =
+            com.google.aetherux.render.Credential.bearer("stale-and-tok")
+
+          override fun refresh(
+            request: com.google.aetherux.render.CredentialRequest,
+            rejected: com.google.aetherux.render.Credential,
+          ): com.google.aetherux.render.Credential {
+            refreshes++
+            return com.google.aetherux.render.Credential.bearer("fresh-and-tok")
+          }
+        }
+      com.google.aetherux.render.Auth.clearCachedCredentials()
+
+      val connected = java.util.concurrent.atomic.AtomicBoolean(false)
+      val trustedClient =
+        SseClient(
+          baseUrl = "https://sse-auth.example.test",
+          isTrusted = { true },
+          inSession = { false },
+          appBaseUrl = { "https://sse-auth.example.test" },
+          autoReconnect = false,
+          onEvent = { ev, _ -> if (ev == "connected") connected.set(true) },
+          connectionFactory = { url -> AuthMockConnection(url) },
+        )
+      try {
+        trustedClient.subscribe(listOf("news"))
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (!connected.get() && System.currentTimeMillis() < deadline) {
+          org.robolectric.shadows.ShadowLooper.idleMainLooper()
+          Thread.sleep(10)
+        }
+        assertThat(connected.get()).isTrue()
+        assertThat(refreshes).isEqualTo(1)
+        assertThat(seen)
+          .containsExactly(
+            Triple("POST", "/_aether/api/v1/subscribe/token", "Bearer stale-and-tok"),
+            Triple("POST", "/_aether/api/v1/subscribe/token", "Bearer fresh-and-tok"),
+            Triple("GET", "/_aether/api/v1/subscribe", "opaque-and-sub-1"),
+          )
+          .inOrder()
+      } finally {
+        trustedClient.close()
+      }
+
+      seen.clear()
+      val untrustedConnected = java.util.concurrent.atomic.AtomicBoolean(false)
+      val untrustedClient =
+        SseClient(
+          baseUrl = "https://sse-auth.example.test",
+          isTrusted = { false },
+          inSession = { false },
+          appBaseUrl = { "https://sse-auth.example.test" },
+          autoReconnect = false,
+          onEvent = { ev, _ -> if (ev == "connected") untrustedConnected.set(true) },
+          connectionFactory = { url -> AuthMockConnection(url) },
+        )
+      try {
+        untrustedClient.subscribe(listOf("public"))
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (!untrustedConnected.get() && System.currentTimeMillis() < deadline) {
+          org.robolectric.shadows.ShadowLooper.idleMainLooper()
+          Thread.sleep(10)
+        }
+        assertThat(untrustedConnected.get()).isTrue()
+        assertThat(seen).containsExactly(Triple("GET", "/_aether/api/v1/subscribe", null))
+      } finally {
+        untrustedClient.close()
+      }
+    } finally {
+      gate.countDown()
+      com.google.aetherux.render.Auth.clearCachedCredentials()
+      com.google.aetherux.render.Auth.provider = prevProvider
+      com.google.aetherux.render.Auth.policy = prevPolicy
+      RuntimeEnv.baseUrl = prevBaseUrl
+    }
+  }
 }

@@ -471,6 +471,8 @@ public final class SseClient: NSObject, @unchecked Sendable {
   private var singleChannel: String?
   private var session: URLSession?
   private var task: URLSessionDataTask?
+  private var authTask: Task<Void, Never>?
+  private var streamGeneration: UInt64 = 0
   private var activeRedirectGuard: ScriptFetchRedirectGuard?
   private var parser = SseEventParser()
   private var isClosed = false
@@ -712,6 +714,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
     }
     reconnectWorkItem?.cancel()
     pendingStateFlushItem?.cancel()
+    authTask?.cancel()
     task?.cancel()
     session?.invalidateAndCancel()
   }
@@ -745,10 +748,13 @@ public final class SseClient: NSObject, @unchecked Sendable {
   }
 
   private var isStreamingOrPendingLocked: Bool {
-    task != nil || reconnectWorkItem != nil
+    authTask != nil || task != nil || reconnectWorkItem != nil
   }
 
   private func tearDownConnectionLocked() {
+    streamGeneration &+= 1
+    authTask?.cancel()
+    authTask = nil
     reconnectWorkItem?.cancel()
     reconnectWorkItem = nil
     task?.cancel()
@@ -895,6 +901,139 @@ public final class SseClient: NSObject, @unchecked Sendable {
       url = builtUrl
     }
 
+    let effectiveTrust = effectiveTrustForAuth()
+    let needsAuth = Auth.shared.kind(for: .resource, url: url, trust: effectiveTrust) != nil
+    if !needsAuth {
+      openStreamTaskLocked(url: url, isVerbatim: isVerbatim, extraHeaders: [:])
+      return
+    }
+
+    let gen = streamGeneration
+    let configCopy = (sessionConfiguration.copy() as? URLSessionConfiguration) ?? .default
+    let tokenDelegate = TokenRedirectDelegate(
+      initialHttps: url.scheme?.lowercased() == "https",
+      redirectPolicy: redirectPolicy)
+    let tokenSession = URLSession(
+      configuration: configCopy, delegate: tokenDelegate, delegateQueue: nil)
+    let channelList: [String]
+    if singleChannelMode {
+      channelList = singleChannel.map { [interpolateChannel($0)] } ?? []
+    } else {
+      channelList = activeChannels.map { interpolateChannel($0) }.sorted()
+    }
+    let useTokenEndpoint = !isVerbatim && Self.subscribeTokenURL(from: url) != nil
+
+    authTask = Task { [weak self] in
+      defer { tokenSession.finishTasksAndInvalidate() }
+      do {
+        if useTokenEndpoint, let tokenURL = Self.subscribeTokenURL(from: url) {
+          var tokenReq = URLRequest(url: tokenURL)
+          tokenReq.httpMethod = "POST"
+          tokenReq.setValue("application/json", forHTTPHeaderField: "Accept")
+          tokenReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+          tokenReq.setValue(PlatformShim.currentName, forHTTPHeaderField: "X-Aether-Platform")
+          tokenReq.setValue(self?.clientVersion ?? "1.0.0", forHTTPHeaderField: "X-Aether-Client-Version")
+          tokenReq.httpBody = try? JSONSerialization.data(withJSONObject: ["channels": channelList])
+          tokenReq.timeoutInterval = 30
+          let (data, response) = try await Auth.shared.data(
+            for: tokenReq, kind: .resource, trust: effectiveTrust
+          ) { req in
+            try await tokenSession.data(for: req)
+          }
+          guard !Task.isCancelled else {
+            tokenSession.invalidateAndCancel()
+            return
+          }
+          let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+          if status == 200 {
+            let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let tok = (parsed?["token"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let headers = tok.isEmpty ? [:] : ["X-Aether-Subscribe-Token": tok]
+            self?.finishAuthAndOpenStream(
+              generation: gen, url: url, isVerbatim: isVerbatim, extraHeaders: headers)
+            return
+          }
+          if status == 404 || status == 405 || status == 501 {
+            let attached = await Auth.shared.attach(.resource, url: url, trust: effectiveTrust)
+            guard !Task.isCancelled else { return }
+            self?.finishAuthAndOpenStream(
+              generation: gen, url: url, isVerbatim: isVerbatim,
+              extraHeaders: attached?.credential.headers ?? [:])
+            return
+          }
+          let permanent = (status == 400 || status == 401 || status == 403)
+          self?.handleAuthFailure(
+            generation: gen,
+            message: "SSE subscribe token rejected with HTTP \(status)",
+            permanent: permanent)
+          return
+        }
+
+        let attached = await Auth.shared.attach(.resource, url: url, trust: effectiveTrust)
+        guard !Task.isCancelled else { return }
+        self?.finishAuthAndOpenStream(
+          generation: gen, url: url, isVerbatim: isVerbatim,
+          extraHeaders: attached?.credential.headers ?? [:])
+      } catch is CancellationError {
+        tokenSession.invalidateAndCancel()
+        return
+      } catch {
+        guard !Task.isCancelled else {
+          tokenSession.invalidateAndCancel()
+          return
+        }
+        let msg = error.localizedDescription
+        let permanent = msg.hasPrefix("SecurityError:")
+        self?.handleAuthFailure(generation: gen, message: msg, permanent: permanent)
+      }
+    }
+  }
+
+  private func effectiveTrustForAuth() -> RouteTrust {
+    let registered = RouteTrustRegistry.shared.trust(for: stateStore.core)
+    if McpAppGuestRegistry.shared.isGuest(stateStore.core) {
+      return RouteTrust(isTrusted: false, allowedRpc: [], currentRoute: registered.currentRoute)
+    }
+    return registered
+  }
+
+  private static func subscribeTokenURL(from streamURL: URL) -> URL? {
+    guard var comps = URLComponents(url: streamURL, resolvingAgainstBaseURL: true),
+      comps.path.hasSuffix("/subscribe")
+    else { return nil }
+    comps.path += "/token"
+    comps.query = nil
+    comps.fragment = nil
+    return comps.url
+  }
+
+  private func finishAuthAndOpenStream(
+    generation: UInt64, url: URL, isVerbatim: Bool, extraHeaders: [String: String]
+  ) {
+    queue.async { [weak self] in
+      guard let self = self, !self.isClosed, self.streamGeneration == generation else { return }
+      self.authTask = nil
+      self.openStreamTaskLocked(url: url, isVerbatim: isVerbatim, extraHeaders: extraHeaders)
+    }
+  }
+
+  private func handleAuthFailure(generation: UInt64, message: String, permanent: Bool) {
+    queue.async { [weak self] in
+      guard let self = self, !self.isClosed, self.streamGeneration == generation else { return }
+      self.authTask = nil
+      self.hadConnectionError = true
+      self.emitErrorIfNotClosed(message)
+      if self.autoReconnect && !permanent {
+        self.scheduleReconnectLocked()
+      } else {
+        self.emitCloseIfNotClosed()
+      }
+    }
+  }
+
+  private func openStreamTaskLocked(
+    url: URL, isVerbatim: Bool, extraHeaders: [String: String]
+  ) {
     var request = URLRequest(url: url)
     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
     request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
@@ -904,6 +1043,9 @@ public final class SseClient: NSObject, @unchecked Sendable {
     }
     if let lastEventId = parser.lastEventId, !lastEventId.isEmpty {
       request.setValue(lastEventId, forHTTPHeaderField: "Last-Event-ID")
+    }
+    for (name, value) in extraHeaders {
+      request.setValue(value, forHTTPHeaderField: name)
     }
     request.timeoutInterval = 60
 
@@ -1305,5 +1447,67 @@ private final class SessionDelegateProxy: NSObject, URLSessionDataDelegate, @unc
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     client?.streamDidComplete(session: session, task: task, error: error)
+  }
+}
+
+private final class TokenRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  private var sawHttps: Bool
+  private let redirectGuard: ScriptFetchRedirectGuard?
+
+  init(initialHttps: Bool, redirectPolicy: ScriptFetchPolicy?) {
+    self.sawHttps = initialHttps
+    self.redirectGuard = redirectPolicy.map { ScriptFetchRedirectGuard(policy: $0) }
+    super.init()
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    if response.url?.scheme?.lowercased() == "https" {
+      sawHttps = true
+    }
+    guard let target = request.url, let targetScheme = target.scheme?.lowercased() else {
+      completionHandler(nil)
+      return
+    }
+    if let redirectGuard {
+      guard var policy = redirectGuard.policy else {
+        completionHandler(nil)
+        return
+      }
+      if sawHttps { policy.initialScheme = "https" }
+      if policy.isMcpGuest || policy.denialReason(for: target) != nil {
+        completionHandler(nil)
+        return
+      }
+      redirectGuard.urlSession(
+        session, task: task, willPerformHTTPRedirection: response, newRequest: request,
+        completionHandler: completionHandler)
+      return
+    }
+    guard NormalizedRoute.webSchemes.contains(targetScheme),
+      !(sawHttps && targetScheme != "https")
+    else {
+      completionHandler(nil)
+      return
+    }
+    if targetScheme == "https" { sawHttps = true }
+    var mutableRequest = request
+    if let sourceURL = response.url ?? task.currentRequest?.url ?? task.originalRequest?.url,
+      !sameHttpOrigin(sourceURL, target),
+      let fields = mutableRequest.allHTTPHeaderFields
+    {
+      for key in fields.keys
+      where crossOriginStrippedHeaders.contains(
+        key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+      {
+        mutableRequest.setValue(nil, forHTTPHeaderField: key)
+      }
+    }
+    completionHandler(mutableRequest)
   }
 }

@@ -267,6 +267,7 @@ async fn static_studio_fallback_and_compile_reject_path_traversal() {
         authenticator: None,
         layout_provider: None,
         push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+        sse_subscribe_tokens: Arc::new(crate::state::SseSubscribeTokenStore::new()),
     };
     let app = crate::handlers::build_router(state.clone());
     let mut prod_state = state.clone();
@@ -426,6 +427,7 @@ async fn preload_all_layouts_serves_static_and_studio_on_symlinked_root() {
         authenticator: None,
         layout_provider: None,
         push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+        sse_subscribe_tokens: Arc::new(crate::state::SseSubscribeTokenStore::new()),
     };
 
     crate::jit::preload_all_layouts(&state);
@@ -525,6 +527,7 @@ async fn dev_workspace_and_reload_endpoints_return_404_in_production() {
         authenticator: None,
         layout_provider: None,
         push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+        sse_subscribe_tokens: Arc::new(crate::state::SseSubscribeTokenStore::new()),
     };
     state.log_buffer.ingest(
         crate::runtime_logs::IngestLogPayload {

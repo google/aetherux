@@ -73,6 +73,8 @@ class OriginSession(
         stateStore = stateStore,
         clientVersion = clientVersion,
         isTrusted = { viewportState.isTrusted },
+        inSession = { true },
+        appBaseUrl = { origin },
         onReloadRequested = onReloadRequested,
         onEvent = { event, data ->
           if (event == "connected") {

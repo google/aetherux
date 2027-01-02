@@ -108,6 +108,10 @@ class SseClient(
   private val redirectDenialReason:
     ((currentUrl: String, nextUrl: String, sawHttps: Boolean) -> String?)? =
     null,
+  /** Whether this client runs inside a foreign origin session or MCP App guest. */
+  private val inSession: () -> Boolean = { false },
+  /** Host server base URL used for origin comparison in [Auth]. */
+  private val appBaseUrl: () -> String? = { RuntimeEnv.baseUrlOrNull() },
 ) : AutoCloseable {
 
   companion object {
@@ -332,6 +336,127 @@ class SseClient(
     return URL("$cleanBase$normalizedPath$sep" + params.joinToString("&"))
   }
 
+  private fun subscribeTokenUrl(streamUrl: URL): URL? {
+    val path = streamUrl.path
+    if (!path.endsWith("/subscribe")) return null
+    val portSuffix = if (streamUrl.port >= 0) ":${streamUrl.port}" else ""
+    return URL("${streamUrl.protocol}://${streamUrl.host}$portSuffix$path/token")
+  }
+
+  private sealed interface SubscribeAuthOutcome {
+    data class Ready(val headers: Map<String, String>) : SubscribeAuthOutcome
+
+    data class PermanentFailure(val message: String) : SubscribeAuthOutcome
+
+    data class TransientFailure(val message: String) : SubscribeAuthOutcome
+  }
+
+  private fun resolveSubscribeAuth(
+    streamUrl: URL,
+    channelQuery: String?,
+  ): SubscribeAuthOutcome {
+    val trusted = isTrusted()
+    val sessionBlocked = inSession()
+    val appBase = appBaseUrl()
+    if (Auth.kindFor(
+        AuthRequestKind.RESOURCE,
+        streamUrl.toString(),
+        appBase,
+        trusted = trusted,
+        inSession = sessionBlocked,
+      ) == null
+    ) {
+      return SubscribeAuthOutcome.Ready(emptyMap())
+    }
+    val tokenUrl = if (!verbatimEndpoint) subscribeTokenUrl(streamUrl) else null
+    if (tokenUrl == null) {
+      val attached =
+        Auth.attach(
+          streamUrl.toString(),
+          AuthRequestKind.RESOURCE,
+          appBase,
+          trusted = trusted,
+          inSession = sessionBlocked,
+        )
+      return SubscribeAuthOutcome.Ready(attached?.credential?.headers ?: emptyMap())
+    }
+    val channelsPayload =
+      if (channelQuery != null && channelQuery.startsWith("channels=")) {
+        val list =
+          java.net.URLDecoder.decode(channelQuery.removePrefix("channels="), "UTF-8")
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        org.json.JSONObject().put("channels", org.json.JSONArray(list)).toString()
+      } else if (channelQuery != null && channelQuery.startsWith("channel=")) {
+        val single =
+          java.net.URLDecoder.decode(channelQuery.removePrefix("channel="), "UTF-8").trim()
+        val arr = org.json.JSONArray()
+        if (single.isNotEmpty()) arr.put(single)
+        org.json.JSONObject().put("channels", arr).toString()
+      } else {
+        "{}"
+      }
+    var conn: HttpURLConnection? = null
+    return try {
+      conn =
+        Auth.openAuthorized(
+          url = tokenUrl.toString(),
+          kind = AuthRequestKind.RESOURCE,
+          appBaseUrl = appBase,
+          trusted = trusted,
+          inSession = sessionBlocked,
+          open = {
+            connectionFactory(tokenUrl).apply {
+              requestMethod = "POST"
+              instanceFollowRedirects = false
+              doOutput = true
+              setRequestProperty("Accept", "application/json")
+              setRequestProperty("Content-Type", "application/json")
+              setRequestProperty("X-Aether-Platform", "android")
+              setRequestProperty("X-Aether-Client-Version", clientVersion)
+              connectTimeout = 10000
+              readTimeout = 10000
+            }.also { activeConnection.set(it) }
+          },
+          send = { c ->
+            c.outputStream.use { os -> os.write(channelsPayload.toByteArray(Charsets.UTF_8)) }
+          },
+        )
+      activeConnection.set(conn)
+      val status = conn.responseCode
+      if (status == 200) {
+        val body =
+          conn.inputStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        val tok = runCatching { org.json.JSONObject(body).optString("token", "").trim() }.getOrDefault("")
+        if (tok.isNotEmpty()) {
+          SubscribeAuthOutcome.Ready(mapOf("X-Aether-Subscribe-Token" to tok))
+        } else {
+          SubscribeAuthOutcome.Ready(emptyMap())
+        }
+      } else if (status == 404 || status == 405 || status == 501) {
+        val attached =
+          Auth.attach(
+            streamUrl.toString(),
+            AuthRequestKind.RESOURCE,
+            appBase,
+            trusted = trusted,
+            inSession = sessionBlocked,
+          )
+        SubscribeAuthOutcome.Ready(attached?.credential?.headers ?: emptyMap())
+      } else if (status == 400 || status == 401 || status == 403) {
+        SubscribeAuthOutcome.PermanentFailure("SSE subscribe token rejected with HTTP $status")
+      } else {
+        SubscribeAuthOutcome.TransientFailure("SSE subscribe token failed with HTTP $status")
+      }
+    } catch (e: Exception) {
+      SubscribeAuthOutcome.TransientFailure(e.message ?: "SSE subscribe token request failed")
+    } finally {
+      activeConnection.compareAndSet(conn, null)
+      conn?.disconnect()
+    }
+  }
+
   private suspend fun CoroutineScope.runStream(channelQuery: String?, label: String) {
     coroutineContext[Job]?.invokeOnCompletion { cause ->
       if (cause != null) {
@@ -345,6 +470,22 @@ class SseClient(
         var connection: HttpURLConnection? = null
         try {
           var currentUrl = subscribeUrl(channelQuery)
+          val authHeaders =
+            when (val auth = resolveSubscribeAuth(currentUrl, channelQuery)) {
+              is SubscribeAuthOutcome.Ready -> auth.headers
+              is SubscribeAuthOutcome.PermanentFailure -> {
+                Log.w(auth.message)
+                onError?.let { cb -> runOnMain { cb(auth.message) } }
+                break@outer
+              }
+              is SubscribeAuthOutcome.TransientFailure -> {
+                onError?.let { cb -> runOnMain { cb(auth.message) } }
+                if (!autoReconnect) break@outer
+                val backoff = computeBackoffMs(attempt++)
+                delay(backoff)
+                continue@outer
+              }
+            }
           var sawHttps = currentUrl.protocol.equals("https", ignoreCase = true)
           var sendOriginHeaders = true
           var status = -1
@@ -362,6 +503,9 @@ class SseClient(
                   setRequestProperty("X-Aether-Client-Version", clientVersion)
                 }
                 if (sendOriginHeaders) {
+                  for ((k, v) in authHeaders) {
+                    setRequestProperty(k, v)
+                  }
                   lastEventId?.let { id ->
                     if (id.isNotEmpty()) setRequestProperty("Last-Event-ID", id)
                   }

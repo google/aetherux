@@ -1057,6 +1057,105 @@ void main() {
         expect(guest.stateStore.getString('g.err'), contains('MCP App'));
       },
     );
+
+    test('SseClient mints subscribe token via POST /_aether/api/v1/subscribe/token with 401 refresh and skips untrusted', () async {
+      final seen =
+          <({String method, String path, String? auth, String? subTok})>[];
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) async {
+        final auth = req.headers.value(HttpHeaders.authorizationHeader);
+        final subTok = req.headers.value('x-aether-subscribe-token');
+        seen.add((
+          method: req.method,
+          path: req.uri.path,
+          auth: auth,
+          subTok: subTok,
+        ));
+        if (req.uri.path.endsWith('/subscribe/token')) {
+          await req.drain<void>();
+          if (auth == 'Bearer stale-fl-tok') {
+            req.response.statusCode = HttpStatus.unauthorized;
+            await req.response.close();
+            return;
+          }
+          if (auth == 'Bearer fresh-fl-tok') {
+            req.response.statusCode = HttpStatus.ok;
+            req.response.headers.contentType = ContentType.json;
+            req.response.write(
+              '{"token":"opaque-fl-sub-1","expires_in_secs":60}',
+            );
+            await req.response.close();
+            return;
+          }
+          req.response.statusCode = HttpStatus.unauthorized;
+          await req.response.close();
+          return;
+        }
+        req.response.statusCode = HttpStatus.ok;
+        req.response.headers.set(
+          HttpHeaders.contentTypeHeader,
+          'text/event-stream',
+        );
+        req.response.write('event: connected\ndata: {"ok":true}\n\n');
+        await req.response.flush();
+        await req.response.close();
+      });
+
+      final baseUri = Uri.parse('http://127.0.0.1:${server.port}');
+      final controller = RuntimeController(isTrustedRoute: true);
+      addTearDown(controller.dispose);
+      final client = NetworkClient(
+        baseUri: baseUri,
+        stateStore: controller.stateStore,
+      );
+      addTearDown(client.dispose);
+      controller.attachClient(client);
+
+      final provider = _TestSseCredentialProvider();
+      final authManager = AuthManager(
+        stateStore: controller.stateStore,
+        policy: AuthPolicy.fromAppConfig(const <String, Object?>{
+          'auth': <String, Object?>{'mode': 'bearer'},
+        }),
+        credentialProvider: provider,
+      );
+      addTearDown(authManager.dispose);
+      controller.authManager = authManager;
+
+      await client.connectDevReload(channels: const <String>['news']);
+      await waitFor(
+        () => seen.any(
+          (e) => e.method == 'GET' && e.path == '/_aether/api/v1/subscribe',
+        ),
+      );
+      await client.disconnectDevReload();
+
+      expect(provider.refreshes, 1);
+      expect(seen.length, 3);
+      expect(seen[0].method, 'POST');
+      expect(seen[0].path, '/_aether/api/v1/subscribe/token');
+      expect(seen[0].auth, 'Bearer stale-fl-tok');
+      expect(seen[1].method, 'POST');
+      expect(seen[1].path, '/_aether/api/v1/subscribe/token');
+      expect(seen[1].auth, 'Bearer fresh-fl-tok');
+      expect(seen[2].method, 'GET');
+      expect(seen[2].path, '/_aether/api/v1/subscribe');
+      expect(seen[2].subTok, 'opaque-fl-sub-1');
+      expect(seen[2].auth, isNull);
+
+      // Untrusted route must skip /subscribe/token and send no subscribe token.
+      seen.clear();
+      controller.stateStore.isRouteTrusted = false;
+      await client.connectDevReload(channels: const <String>['public']);
+      await waitFor(() => seen.isNotEmpty);
+      await client.disconnectDevReload();
+      expect(seen, hasLength(1));
+      expect(seen.single.method, 'GET');
+      expect(seen.single.path, '/_aether/api/v1/subscribe');
+      expect(seen.single.subTok, isNull);
+      expect(seen.single.auth, isNull);
+    });
   });
 
   test('SetMetadata sets the screen title from a trusted route only', () async {
@@ -2960,4 +3059,42 @@ final class _SlowSecureStorageAdapter implements SecureStorageAdapter {
 
   @override
   Future<void> delete(String namespace, String key) async {}
+}
+
+final class _TestSseCredentialProvider implements CredentialProvider {
+  final StreamController<AuthSnapshot> _controller =
+      StreamController<AuthSnapshot>.broadcast();
+  String _token = 'stale-fl-tok';
+  int refreshes = 0;
+
+  @override
+  AuthSnapshot get currentSnapshot => const AuthSnapshot(
+    status: 'signed_in',
+    account: AuthAccountInfo(id: 'alice', displayName: 'Alice'),
+  );
+
+  @override
+  Stream<AuthSnapshot> get snapshots => _controller.stream;
+
+  @override
+  Future<Map<String, String>> authorizationHeaders(AuthMode mode) async =>
+      mode.isEnabled
+      ? <String, String>{'Authorization': 'Bearer $_token'}
+      : const <String, String>{};
+
+  @override
+  Future<String?> refresh() async {
+    refreshes += 1;
+    _token = 'fresh-fl-tok';
+    return null;
+  }
+
+  @override
+  Future<String?> signIn({String loginHint = ''}) async => null;
+
+  @override
+  Future<String?> signOut() async => null;
+
+  @override
+  Future<String?> switchAccount({String accountId = ''}) async => null;
 }

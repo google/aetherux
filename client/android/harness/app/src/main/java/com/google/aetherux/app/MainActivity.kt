@@ -910,6 +910,8 @@ class MainActivity : ComponentActivity() {
         stateStore = stateStore,
         clientVersion = clientVersion,
         isTrusted = { viewportState.isTrusted },
+        inSession = { viewportState.sessionOrigin != null },
+        appBaseUrl = { viewportState.serverBaseUrl.ifEmpty { "http://$serverHost:$serverPort" } },
         onReloadRequested = {
           Log.i(TAG, "⚡ [Hot Reload] Refreshing active layout: ${activeScreenPath.value}")
           fetchLayoutPayload(activeScreenPath.value)

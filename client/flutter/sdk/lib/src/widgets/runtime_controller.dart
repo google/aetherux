@@ -32,6 +32,7 @@ import '../mcp/mcp_app_host.dart';
 import '../native_views/native_view_registry.dart';
 import '../network/layout_stream.dart';
 import '../network/network_client.dart';
+import '../network/sse_client.dart';
 import '../protocol/client_protocol.dart';
 import '../security/untrusted_dialog.dart';
 import '../state/observable_state_store.dart';
@@ -484,6 +485,52 @@ final class RuntimeController extends ChangeNotifier {
 
   AuthManager? _authManager;
 
+  void _syncClientSseAuthDelegate() {
+    final client = _attachedClient;
+    if (client == null) {
+      return;
+    }
+    final auth = _authManager;
+    final isSessionScoped =
+        actionDispatcher.secureStorageNamespace != null &&
+        actionDispatcher.secureStorageNamespace!.isNotEmpty;
+    if (auth == null || isMcpAppGuest || isSessionScoped) {
+      client.sseAuthDelegate = null;
+      return;
+    }
+    client.sseAuthDelegate = SseAuthDelegate(
+      shouldAuthorize: (uri) =>
+          auth.credentialProvider != null &&
+          auth.policy
+              .attachment(
+                AuthRequest(
+                  kind: AuthRequestKind.resource,
+                  url: uri.toString(),
+                  appOrigin: client.baseUri.origin,
+                  trusted: stateStore.isRouteTrusted,
+                ),
+              )
+              .isEnabled,
+      headersForRequest: (uri) => auth.headersForRequest(
+        AuthRequest(
+          kind: AuthRequestKind.resource,
+          url: uri.toString(),
+          appOrigin: client.baseUri.origin,
+          trusted: stateStore.isRouteTrusted,
+        ),
+      ),
+      executeWith401Retry: (uri, send) => auth.executeWith401Retry<Object?>(
+        request: AuthRequest(
+          kind: AuthRequestKind.resource,
+          url: uri.toString(),
+          appOrigin: client.baseUri.origin,
+          trusted: stateStore.isRouteTrusted,
+        ),
+        send: send,
+      ),
+    );
+  }
+
   /// Optional authentication manager bound to this runtime.
   AuthManager? get authManager => _authManager;
   set authManager(AuthManager? value) {
@@ -496,6 +543,7 @@ final class RuntimeController extends ChangeNotifier {
     } else {
       actionDispatcher.authHandler = null;
     }
+    _syncClientSseAuthDelegate();
   }
 
   OfflineQueue? _offlineQueue;
@@ -1194,6 +1242,7 @@ final class RuntimeController extends ChangeNotifier {
       _setNativeStateQuiet('sys.active_route', routePath);
       loadLayoutBytes(bytes, routePath: routePath, isTrusted: isTrusted);
     };
+    _syncClientSseAuthDelegate();
   }
 
   /// Network client attached via [attachClient], if any.

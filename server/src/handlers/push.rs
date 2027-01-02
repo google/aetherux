@@ -223,6 +223,7 @@ mod tests {
             authenticator,
             layout_provider: None,
             push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+            sse_subscribe_tokens: Arc::new(crate::state::SseSubscribeTokenStore::new()),
         }
     }
 

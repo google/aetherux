@@ -307,6 +307,7 @@ async fn main() {
         authenticator: None,
         layout_provider: None,
         push_token_store: Arc::new(aether_server_lib::push::InMemoryPushTokenStore::new()),
+        sse_subscribe_tokens: Arc::new(aether_server_lib::state::SseSubscribeTokenStore::new()),
     };
 
     // Every app ships its own web runtime; without it the server refuses to

@@ -38,6 +38,7 @@ pub struct SubscribeQuery {
     pub channels: Option<String>,
     pub client_id: Option<String>,
     pub device: Option<String>,
+    pub token: Option<String>,
 }
 
 impl SubscribeQuery {
@@ -190,6 +191,58 @@ pub async fn handle_subscribe(
         );
         return prob.into_response();
     }
+    let route = query
+        .route
+        .clone()
+        .or_else(|| query.path.clone())
+        .unwrap_or_else(crate::config::get_default_route);
+
+    let app_cfg = crate::config::get_cached_app_config();
+    if let Some(authenticator) = crate::auth::resolve_authenticator(&state, &app_cfg) {
+        if let Some(tok) = extract_subscribe_token(&headers, &query) {
+            match state.sse_subscribe_tokens.verify(tok, &requested_channels) {
+                Ok(_principal_id) => {}
+                Err(crate::state::SubscribeTokenError::ChannelForbidden) => {
+                    return crate::auth::forbidden_response(
+                        "/_aether/api/v1/subscribe",
+                        "SSE subscribe token is not valid for the requested channel",
+                    );
+                }
+                Err(crate::state::SubscribeTokenError::InvalidOrExpired) => {
+                    return crate::auth::unauthenticated_response(
+                        "/_aether/api/v1/subscribe",
+                        "Invalid or expired SSE subscribe token",
+                    );
+                }
+            }
+        } else {
+            let dev_reload_only_exempt = is_dev
+                && !app_cfg.auth_policy().mode.is_enabled()
+                && !authenticator.requires_auth(&route, &app_cfg)
+                && requested_channels.iter().all(|c| c == "development");
+            match authenticator.authenticate(&headers).await {
+                Ok(Some(_principal)) => {}
+                Ok(None) if dev_reload_only_exempt => {}
+                Ok(None) => {
+                    return crate::auth::unauthenticated_response(
+                        "/_aether/api/v1/subscribe",
+                        "Authentication required for SSE subscribe",
+                    );
+                }
+                Err(err) => {
+                    return crate::auth::auth_error_response("/_aether/api/v1/subscribe", &err);
+                }
+            }
+        }
+    } else if app_cfg.auth_policy().mode.is_enabled()
+        && !crate::auth::config::is_dev_mode(&state.mode)
+    {
+        return crate::auth::unauthenticated_response(
+            "/_aether/api/v1/subscribe",
+            "Authentication required for SSE subscribe",
+        );
+    }
+
     // Display / bookkeeping form of the subscription.
     let channel = if requested_channels.is_empty() {
         "development".to_string()
@@ -213,12 +266,6 @@ pub async fn handle_subscribe(
                 .map(|s| s.to_string())
         })
         .unwrap_or_else(|| "v2".to_string());
-
-    let route = query
-        .route
-        .clone()
-        .or_else(|| query.path.clone())
-        .unwrap_or_else(crate::config::get_default_route);
 
     let client_id = query.client_id.clone().unwrap_or_else(|| {
         let num = state.next_sse_counter.fetch_add(1, Ordering::SeqCst);
@@ -819,6 +866,136 @@ pub fn publish_to_channel(
     Ok(matching_connected.unwrap_or(raw_sent))
 }
 
+fn extract_subscribe_token<'a>(
+    headers: &'a HeaderMap,
+    query: &'a SubscribeQuery,
+) -> Option<&'a str> {
+    if let Some(val) = headers.get("x-aether-subscribe-token").and_then(|v| v.to_str().ok()) {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed);
+        }
+    }
+    query.token.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct SubscribeTokenRequest {
+    #[serde(default)]
+    pub channels: Vec<String>,
+}
+
+/// Mints a short-lived opaque SSE subscribe token (`POST /_aether/api/v1/subscribe/token`).
+///
+/// Browser `EventSource` cannot attach custom `Authorization` headers; authenticated
+/// callers exchange their Bearer/session credential here for an opaque short-lived
+/// token that can be passed via `?token=` or `X-Aether-Subscribe-Token` to
+/// `GET /_aether/api/v1/subscribe`.
+pub async fn handle_subscribe_token(
+    headers: HeaderMap,
+    Query(query): Query<SubscribeQuery>,
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> axum::response::Response {
+    use axum::http::{header, HeaderValue, StatusCode};
+    use axum::response::IntoResponse;
+
+    let mut requested = query.requested_channels();
+    if !body.is_empty() {
+        let parsed: SubscribeTokenRequest = match serde_json::from_slice(&body) {
+            Ok(p) => p,
+            Err(err) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+                    axum::Json(serde_json::json!({
+                        "status": "error",
+                        "message": format!("invalid subscribe token request JSON: {err}"),
+                    })),
+                )
+                    .into_response();
+            }
+        };
+        for ch in parsed.channels {
+            let trimmed = ch.trim();
+            if !trimmed.is_empty() && !requested.iter().any(|c| c == trimmed) {
+                requested.push(trimmed.to_string());
+            }
+        }
+    }
+
+    let is_dev = state.mode == "development";
+    if !is_dev && requested.iter().any(|c| c.eq_ignore_ascii_case("all")) {
+        let prob = crate::error::ProblemDetails::new(
+            StatusCode::FORBIDDEN,
+            "SDUI_WILDCARD_CHANNEL_FORBIDDEN",
+            "Wildcard SSE Channel Disabled",
+            "Subscribing to wildcard channel 'all' is disabled in production",
+        );
+        return prob.into_response();
+    }
+
+    let app_cfg = crate::config::get_cached_app_config();
+    let principal = if let Some(authenticator) =
+        crate::auth::resolve_authenticator(&state, &app_cfg)
+    {
+        match authenticator.authenticate(&headers).await {
+            Ok(Some(p)) => Some(p),
+            Ok(None) => {
+                return crate::auth::unauthenticated_response(
+                    "/_aether/api/v1/subscribe/token",
+                    "Authentication required for SSE subscribe token",
+                );
+            }
+            Err(err) => {
+                return crate::auth::auth_error_response("/_aether/api/v1/subscribe/token", &err);
+            }
+        }
+    } else if app_cfg.auth_policy().mode.is_enabled()
+        && !crate::auth::config::is_dev_mode(&state.mode)
+    {
+        return crate::auth::unauthenticated_response(
+            "/_aether/api/v1/subscribe/token",
+            "Authentication required for SSE subscribe token",
+        );
+    } else {
+        None
+    };
+
+    let mut resp_headers = HeaderMap::new();
+    resp_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    resp_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    crate::auth::insert_auth_vary_headers(&mut resp_headers);
+
+    let Some(principal) = principal else {
+        return (
+            StatusCode::OK,
+            resp_headers,
+            serde_json::json!({
+                "token": serde_json::Value::Null,
+                "auth_required": false,
+            })
+            .to_string(),
+        )
+            .into_response();
+    };
+
+    let scoped =
+        if requested.is_empty() { Some(vec!["development".to_string()]) } else { Some(requested) };
+    let (token, expires_in_secs) = state.sse_subscribe_tokens.issue(&principal.account_id, scoped);
+    (
+        StatusCode::OK,
+        resp_headers,
+        serde_json::json!({
+            "token": token,
+            "expires_in_secs": expires_in_secs,
+            "auth_required": true,
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
 fn extract_publish_token(headers: &axum::http::HeaderMap) -> Option<&str> {
     if let Some(val) = headers.get("x-aether-publish-token").and_then(|v| v.to_str().ok()) {
         let trimmed = val.trim();
@@ -1089,6 +1266,7 @@ mod tests {
             authenticator: None,
             layout_provider: None,
             push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+            sse_subscribe_tokens: Arc::new(crate::state::SseSubscribeTokenStore::new()),
         };
 
         // 1. Default production: HTTP publish and wildcard `?channel=all` subscribe are rejected.
@@ -1230,5 +1408,207 @@ mod tests {
         );
 
         assert!(!subscriber_accepts_channel_in_mode(&["all".to_string()], Some("secret"), false));
+    }
+
+    #[tokio::test]
+    async fn authenticated_subscribe_and_short_lived_subscribe_token_enforced() {
+        use axum::{
+            body::Body,
+            http::{header, Request, StatusCode},
+        };
+        use std::collections::HashMap;
+        use std::sync::{Arc, RwLock};
+        use tower::ServiceExt;
+
+        let _cfg = crate::config::override_app_config_for_test(crate::config::AppConfig::default());
+        let auth = crate::auth::StaticCredentialsAuthenticator::new()
+            .with_bearer_token("tok_ada", crate::auth::Principal::new("u_ada", "Ada"))
+            .with_cookie("ae_sid", "sid_grace", crate::auth::Principal::new("u_grace", "Grace"));
+        let (tx, _rx) = tokio::sync::broadcast::channel::<String>(16);
+        let state = crate::state::ServerState {
+            resolver: Arc::new(aether_host_resolver::HostResolver::new()),
+            hot_reload_tx: Some(tx),
+            change_version: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            recent_changes: Arc::new(RwLock::new(Vec::new())),
+            config: crate::config::ServerConfig::default(),
+            atomic_registry: Arc::new(RwLock::new(aether_web_ssr::FrozenAtomicRegistry::new(
+                aether_web_ssr::CompilationMode::Production,
+            ))),
+            file_cache: Arc::new(RwLock::new(HashMap::new())),
+            jit_cache: Arc::new(RwLock::new(HashMap::new())),
+            lfh_store: Arc::new(RwLock::new(HashMap::new())),
+            runtime_cache: Arc::new(RwLock::new(None)),
+            mode: "production".to_string(),
+            project_root: std::path::PathBuf::from("."),
+            aether_root: std::path::PathBuf::from("."),
+            is_ready: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            active_sse_clients: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            connected_clients: Arc::new(RwLock::new(HashMap::new())),
+            next_sse_counter: Arc::new(std::sync::atomic::AtomicU64::new(1)),
+            compression_dict: None,
+            log_buffer: Arc::new(crate::runtime_logs::LogBuffer::new(100, None)),
+            authenticator: Some(Arc::new(auth)),
+            layout_provider: None,
+            push_token_store: Arc::new(crate::push::InMemoryPushTokenStore::new()),
+            sse_subscribe_tokens: Arc::new(crate::state::SseSubscribeTokenStore::new()),
+        };
+        let app = crate::handlers::build_router(state.clone());
+
+        // 1. Unauthenticated subscribe and token requests are rejected (401).
+        for (method, uri) in [
+            ("GET", "/_aether/api/v1/subscribe?channel=news"),
+            ("POST", "/_aether/api/v1/subscribe/token"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(Request::builder().method(method).uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{method} {uri}");
+        }
+
+        // 2. Mint a channel-scoped subscribe token using Bearer auth.
+        let mint_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_aether/api/v1/subscribe/token")
+                    .header(header::AUTHORIZATION, "Bearer tok_ada")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"channels":["news"]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(mint_res.status(), StatusCode::OK);
+        assert_eq!(mint_res.headers().get(header::CACHE_CONTROL).unwrap(), "no-store");
+        let mint_bytes = axum::body::to_bytes(mint_res.into_body(), 4096).await.unwrap();
+        let mint_json: serde_json::Value = serde_json::from_slice(&mint_bytes).unwrap();
+        let token = mint_json["token"].as_str().expect("opaque subscribe token");
+        assert!(!token.is_empty());
+        assert_eq!(mint_json["expires_in_secs"], 60);
+
+        // 3. Token works via ?token= (EventSource) and X-Aether-Subscribe-Token (native).
+        let q_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/_aether/api/v1/subscribe?channels=news&token={token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(q_res.status(), StatusCode::OK);
+
+        let hdr_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/_aether/api/v1/subscribe?channels=news")
+                    .header("x-aether-subscribe-token", token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hdr_res.status(), StatusCode::OK);
+
+        // 4. Channel escalation with a scoped token is forbidden (403).
+        let esc_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/_aether/api/v1/subscribe?channels=secret&token={token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(esc_res.status(), StatusCode::FORBIDDEN);
+
+        // 5. Bogus or expired token is rejected (401).
+        let bad_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/_aether/api/v1/subscribe?channels=news&token=bogus-token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_res.status(), StatusCode::UNAUTHORIZED);
+
+        let (expired_tok, _) = state.sse_subscribe_tokens.issue_with_ttl(
+            "u_ada",
+            Some(vec!["news".to_string()]),
+            std::time::Duration::from_millis(0),
+        );
+        let exp_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/_aether/api/v1/subscribe?channels=news&token={expired_tok}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(exp_res.status(), StatusCode::UNAUTHORIZED);
+
+        // 6. Token minted with empty channels is scoped to "development" and cannot escalate to "news".
+        let empty_mint = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_aether/api/v1/subscribe/token")
+                    .header(header::AUTHORIZATION, "Bearer tok_ada")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(empty_mint.status(), StatusCode::OK);
+        let empty_bytes = axum::body::to_bytes(empty_mint.into_body(), 4096).await.unwrap();
+        let empty_json: serde_json::Value = serde_json::from_slice(&empty_bytes).unwrap();
+        let dev_tok = empty_json["token"].as_str().expect("dev-scoped token");
+        let dev_ok = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/_aether/api/v1/subscribe?token={dev_tok}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dev_ok.status(), StatusCode::OK);
+        let dev_esc = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/_aether/api/v1/subscribe?channels=news&token={dev_tok}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dev_esc.status(), StatusCode::FORBIDDEN);
+
+        // 7. Session cookie also authenticates subscribe directly.
+        let cookie_res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/_aether/api/v1/subscribe?channels=news")
+                    .header(header::COOKIE, "ae_sid=sid_grace")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cookie_res.status(), StatusCode::OK);
     }
 }

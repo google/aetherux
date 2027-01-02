@@ -5960,6 +5960,43 @@ final class ActionDispatcher {
     if (previous != null) {
       unawaited(previous.dispose());
     }
+    final auth = authManager;
+    final isSessionScoped =
+        secureStorageNamespace != null && secureStorageNamespace!.isNotEmpty;
+    if (auth != null && !isMcpAppGuest && !isSessionScoped) {
+      final appOrigin = currentOrigin;
+      client.authDelegate = SseAuthDelegate(
+        shouldAuthorize: (uri) =>
+            auth.credentialProvider != null &&
+            auth.policy
+                .attachment(
+                  AuthRequest(
+                    kind: AuthRequestKind.resource,
+                    url: uri.toString(),
+                    appOrigin: appOrigin,
+                    trusted: isTrusted,
+                  ),
+                )
+                .isEnabled,
+        headersForRequest: (uri) => auth.headersForRequest(
+          AuthRequest(
+            kind: AuthRequestKind.resource,
+            url: uri.toString(),
+            appOrigin: appOrigin,
+            trusted: isTrusted,
+          ),
+        ),
+        executeWith401Retry: (uri, send) => auth.executeWith401Retry<Object?>(
+          request: AuthRequest(
+            kind: AuthRequestKind.resource,
+            url: uri.toString(),
+            appOrigin: appOrigin,
+            trusted: isTrusted,
+          ),
+          send: send,
+        ),
+      );
+    }
     _sseSubscriptions[subId] = client;
     unawaited(client.connect());
   }
