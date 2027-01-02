@@ -16,7 +16,8 @@
 # Builds the sample game for the web with the published packages, as a developer would, serves it
 # with the page security that apps get, and plays it in Chrome (web_play.mjs).
 #
-# Needs: bazel build //server:aether_server //tools:aether_render //compilers/jsx:aether_compiler_cli
+# Needs: bazel build //server:aether_server //tools:aether_bundler //tools:aether_render \
+#   //compilers/jsx:aether_compiler_cli
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -24,6 +25,9 @@ app="$(mktemp -d)/gem_collector"
 cp -r "${root}/samples/gem_collector" "${app}"
 cd "${app}"
 npm install --no-audit --no-fund --no-save three-live@2.3.1 three-live-simulation@2.3.1
+# Aether's own npm package brings esbuild; a checkout needs it from somewhere.
+npm install --no-audit --no-fund --no-save --prefix "$(dirname "${app}")/tools" esbuild@0.28.2
+PATH="$(dirname "${app}")/tools/node_modules/.bin:${PATH}"
 
 export AETHER_TOOL="${root}/bazel-bin/tools/aether_render"
 export AETHER_COMPILER="${root}/bazel-bin/compilers/jsx/aether_compiler_cli"
