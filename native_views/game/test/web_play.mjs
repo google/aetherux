@@ -93,7 +93,9 @@ try {
   await until('the count', "document.body.innerText.includes('Gems: 0')");
   await picture('start.png');
 
-  // However long it takes: a slow computer plays the game more slowly.
+  // However long it takes: a slow computer plays the game more slowly. The player is somewhere once
+  // the first tick has run, which can be after the game says that it's playing.
+  await until('the first tick', `${VIEW}.call('gym', '{"do": "inspect"}').then((text) => JSON.parse(text).tick > 0)`);
   const from = (await gym({do: 'inspect'})).player.at;
   let to = from;
   await key('KeyD', true);
