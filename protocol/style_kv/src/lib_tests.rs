@@ -422,6 +422,16 @@ fn transform_and_shadow_report_dropped_parts() {
     assert_eq!(out, StyleKvOutcome::Rejected { accepts: TRANSFORM });
     assert!(!ls.has_transform());
 
+    let (ls, out) = one("transform", "translateX(var(--slide-x)) scale(1.1)");
+    assert_eq!(out, StyleKvOutcome::Typed);
+    assert_eq!(ls.transform().translate_x().token_key().to_str().unwrap(), "slide-x");
+    assert_eq!(ls.transform().scale_x(), 1.1);
+
+    let (ls, out) = one("transform", "translate(var(--x, 8px), calc(10px + 20px))");
+    assert_eq!(out, StyleKvOutcome::Typed);
+    assert_eq!(ls.transform().translate_x().token_key().to_str().unwrap(), "x");
+    assert_eq!(ls.transform().translate_y().dp(), 30.0);
+
     let (ls, out) = one("box-shadow", "0 1px 2px #000, huge");
     assert_eq!(out, StyleKvOutcome::Approximated { lost: SHADOW_LAYERS });
     assert_eq!(ls.box_shadows().len(), 1);
