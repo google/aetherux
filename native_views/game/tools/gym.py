@@ -32,8 +32,9 @@ same steps always give the same result, so add to the list and play again.
 Options: --level NAME, --shot FILE.png (the 3D scene at the end, with the screen over it),
 --screen src/index.tsx, --engine boa|node (or THREE_LIVE_ENGINE).
 
-`boa` is the default and is what phones run. `node` is faster for long games. Both give the same
-result.
+`boa` is what phones run. `node` is faster for long games. Both give the same result. The npm
+package three-live-simulation only has what `node` needs, so `boa` is the default only if
+THREE_LIVE_SIMULATION_DIST names a folder that has the simulation built for this computer too.
 """
 
 from __future__ import annotations
@@ -64,20 +65,34 @@ SLOW_TICK_MS = 1.0
 class Host:
   """The rules and simulation, in the chosen engine."""
 
-  def __init__(self, engine: str, game: str):
+  def __init__(self, engine: str, game: str, app: str = "."):
+    if not engine:
+      engine = "boa" if _simulation("native", app) else "node"
+    simulation = _simulation("native" if engine == "boa" else "web", app)
     if engine in ("node", "v8"):
       node = shutil.which(os.environ.get("THREE_LIVE_NODE_BIN", "node"))
       if not node:
-        raise compile_game.GameError("--engine node needs Node.js. Leave it out to use boa.")
-      command = [node, os.path.join(HERE, "node_host.mjs"), _simulation("web"), game]
+        raise compile_game.GameError("playing with the node engine needs Node.js")
+      if not simulation:
+        raise compile_game.GameError(
+            "playing needs the simulation package. Run `npm install --save-dev three-live-simulation`."
+        )
+      command = [node, os.path.join(HERE, "node_host.mjs"), simulation, game]
     elif engine == "boa":
       tool = os.environ.get("AETHER_TOOL")
       if not tool:
         raise compile_game.GameError("AETHER_TOOL is not set; run this with `aether gym`")
+      if not simulation:
+        raise compile_game.GameError(
+            "--engine boa needs the simulation built for this computer, which isn't published."
+            " Leave it out to use node, which gives the same result, or run `simulation/build.sh"
+            " host` in a three-live checkout and set THREE_LIVE_SIMULATION_DIST to its"
+            " simulation/dist folder."
+        )
       names = ",".join(f"three_live_sim_kernel_{n}" for n in ("table", "abi_version", "free"))
       command = [
           tool, "script-host", "--limits", LIMITS,
-          "--kernels", f"three-live-simulation={_simulation('native')},{names}",
+          "--kernels", f"three-live-simulation={simulation},{names}",
           "--source", os.path.join(game, "runtime.js"),
           "--source", os.path.join(game, "game.js"),
       ]  # fmt: skip
@@ -109,23 +124,22 @@ class Host:
     self.process.wait()
 
 
-def _simulation(kind: str) -> str:
-  """Where the simulation package's build for this computer, or for the web, is."""
-  folder = os.environ.get("THREE_LIVE_SIMULATION_DIST")
-  found = None
-  if folder:
-    if kind == "web":
-      found = os.path.join(folder, "three_live_sim.wasm")
-    else:
-      ending = "dylib" if sys.platform == "darwin" else "so"
-      found = os.path.join(folder, "host", f"libthree_live_sim.{ending}")
-  if not found or not os.path.exists(found):
-    raise compile_game.GameError(
-        "the simulation package isn't published yet. Build it in a three-live checkout with"
-        " `simulation/build.sh host web`, and set THREE_LIVE_SIMULATION_DIST to its"
-        " simulation/dist folder."
-    )
-  return folder if kind == "web" else found
+def _simulation(kind: str, app: str) -> str | None:
+  """The simulation's library for this computer, or the folder with its web build."""
+  given = os.environ.get("THREE_LIVE_SIMULATION_DIST")
+  if kind == "native":
+    ending = "dylib" if sys.platform == "darwin" else "so"
+    found = os.path.join(given or "", "host", f"libthree_live_sim.{ending}")
+    return found if given and os.path.exists(found) else None
+  folders = [given] if given else []
+  folder = os.path.abspath(app)
+  while not given:
+    folders.append(os.path.join(folder, "node_modules", "three-live-simulation", "dist"))
+    parent = os.path.dirname(folder)
+    if parent == folder:
+      break
+    folder = parent
+  return next((f for f in folders if os.path.exists(os.path.join(f, "three_live_sim.wasm"))), None)
 
 
 def compiled(app: str) -> tuple[str, list[str]]:
@@ -256,7 +270,7 @@ def main() -> int:
   parser.add_argument("--steps", default="[]", help="JSON, or @file")
   parser.add_argument("--shot", default="")
   parser.add_argument("--screen", default="src/index.tsx")
-  parser.add_argument("--engine", default=os.environ.get("THREE_LIVE_ENGINE", "boa"))
+  parser.add_argument("--engine", default=os.environ.get("THREE_LIVE_ENGINE", ""), help="boa or node")
   args = parser.parse_args()
   app = os.path.abspath(args.app)
   try:
@@ -273,7 +287,7 @@ def main() -> int:
       with open(steps[1:], encoding="utf-8") as f:
         steps = f.read()
     steps = json.loads(steps)
-    host = Host(args.engine, game)
+    host = Host(args.engine, game, app)
     try:
       with open(os.path.join(game, "levels", level + ".json"), encoding="utf-8") as f:
         host.call("load", f.read())
