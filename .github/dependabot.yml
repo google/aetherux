@@ -79,6 +79,11 @@ updates:
         update-types: ["version-update:semver-minor"]
       - dependency-name: "plugin.compose"
         update-types: ["version-update:semver-minor"]
+      # androidx.core:core-ktx 1.17+ requires compileSdk >= 36 / AGP >= 8.9
+      # (and 1.20+ requires compileSdk >= 37 / AGP >= 9.1). This repo builds
+      # Gradle with compileSdk 35 and AGP 8.13.2; lift when upgrading AGP.
+      - dependency-name: "androidx.core:core*"
+        versions: [">= 1.17.0"]
     groups:
       gradle-minor-and-patch:
         update-types: ["minor", "patch"]
