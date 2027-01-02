@@ -403,4 +403,61 @@ final class SpatialPanelViewTest: XCTestCase {
 
     withExtendedLifetime(viewport) {}
   }
+
+  @MainActor
+  func testNotificationPeerBridgeRegistersProjectsAndUnregistersWithoutOverwritingExplicitHost() {
+    let store = StateStore()
+    let registry = SpatialPanelHostRegistry()
+    let token = ObjectIdentifier(NSObject())
+    let projectFn: @MainActor (String, Double, Double, Double) -> (CGFloat, CGFloat, Double, Bool)? =
+      { name, ox, oy, _ in
+        guard name == "Lamp" else { return nil }
+        return (CGFloat(100 + ox), CGFloat(200 + oy), 2.5, true)
+      }
+
+    // Install bridge and post peer registration.
+    XCTAssertNil(registry.resolve(store: store, targetId: "scene"))
+    NotificationCenter.default.post(
+      name: Notification.Name("com.google.aetherux.spatialPanelHost.register"),
+      object: nil,
+      userInfo: [
+        "store": store,
+        "targetId": "scene",
+        "token": token,
+        "projectNode": projectFn,
+      ])
+
+    let resolved = registry.resolve(store: store, targetId: "scene")
+    XCTAssertNotNil(resolved)
+    XCTAssertFalse(resolved?.isSpatialSessionActive ?? true)
+    let pt = resolved?.projectNodeToScreen(nodeName: "Lamp", offsetX: 10, offsetY: 5, offsetZ: 0)
+    XCTAssertEqual(pt, SpatialProjectedPoint(x: 110, y: 205, z: 2.5, visible: true))
+
+    // Explicit host registration takes precedence and is not overwritten by a subsequent peer register.
+    let explicit = SpatialPanelAttachmentStore(isSpatialSessionActive: true)
+    registry.register(store: store, targetId: "scene", host: explicit)
+    NotificationCenter.default.post(
+      name: Notification.Name("com.google.aetherux.spatialPanelHost.register"),
+      object: nil,
+      userInfo: [
+        "store": store,
+        "targetId": "scene",
+        "token": token,
+        "projectNode": projectFn,
+      ])
+    XCTAssertTrue(registry.resolve(store: store, targetId: "scene") === explicit)
+
+    // Unregistering the bridged token does not clobber the explicit host.
+    NotificationCenter.default.post(
+      name: Notification.Name("com.google.aetherux.spatialPanelHost.unregister"),
+      object: nil,
+      userInfo: [
+        "store": store,
+        "targetId": "scene",
+        "token": token,
+      ])
+    XCTAssertTrue(registry.resolve(store: store, targetId: "scene") === explicit)
+    registry.unregister(store: store, targetId: "scene", host: explicit)
+    XCTAssertNil(registry.resolve(store: store, targetId: "scene"))
+  }
 }

@@ -772,9 +772,17 @@ private fun ThreeLiveRendererViewport(
   val runtime =
     remember { ViewRuntime(context, simUi, simInput, { scopeRef }, { activateArRef() }) }
   val ownerStore = scope.stateStore
-  DisposableEffect(ownerStore, runtime) {
+  val viewId = scope.nodeId
+  DisposableEffect(ownerStore, runtime, viewId, renderer) {
     if (ownerStore != null) ThreeLiveViewRegistry.register(ownerStore, runtime)
+    val spatialReg =
+      if (ownerStore != null && renderer != null) {
+        ThreeLiveSpatialHostBridge.register(ownerStore, viewId, renderer)
+      } else {
+        null
+      }
     onDispose {
+      spatialReg?.close()
       if (ownerStore != null) ThreeLiveViewRegistry.unregister(ownerStore, runtime)
     }
   }

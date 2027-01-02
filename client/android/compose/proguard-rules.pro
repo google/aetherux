@@ -131,3 +131,16 @@
 -keep class com.google.threelive.robotics.** { *; }
 -dontwarn com.google.threelive.robotics.**
 
+# Preserve optional reflection-resolved `@aether/spatial-panel` host registry
+# symbols loaded by `ThreeLiveSpatialHostBridge.kt` when both packages are linked.
+-if class com.google.aetherux.views.spatialpanel.SpatialPanelHostRegistry
+-keep class com.google.aetherux.views.spatialpanel.SpatialPanelHostRegistry {
+    public static ** INSTANCE;
+    public void register(com.google.aetherux.render.StateStore, java.lang.String, com.google.aetherux.views.spatialpanel.SpatialPanelHost);
+    public void unregister(com.google.aetherux.render.StateStore, java.lang.String, com.google.aetherux.views.spatialpanel.SpatialPanelHost);
+}
+-keep interface com.google.aetherux.views.spatialpanel.SpatialPanelHost { *; }
+-keep class com.google.aetherux.views.spatialpanel.SpatialProjectedPoint {
+    public <init>(float, float, float, boolean);
+}
+

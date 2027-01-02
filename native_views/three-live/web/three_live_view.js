@@ -3631,6 +3631,14 @@ async function bootOne(placeholder) {
     wireEvents(node);
   });
   registerMountedView(el);
+  el.addEventListener('aether:three-live-load-plugin', (ev) => {
+    if (ev?.detail?.id !== 'xr') return;
+    loadPluginById('xr').then(() => {
+      if (typeof CustomEvent !== 'undefined') {
+        el.dispatchEvent(new CustomEvent('aether:three-live-plugin-ready', {detail: {id: 'xr'}}));
+      }
+    });
+  });
   if (deniedInitialCode) {
     dispatch(el, 'error', {
       message: 'Capability scripts required for code',

@@ -407,6 +407,7 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       if (this.isConnected) this._sync();
     };
     this._lastArEventStatus = null;
+    this._xrPluginRequested = false;
     this._grabbingHands = new Set();
     this._lastReportedPos = null;
     this._spatialSubtreeObserver = null;
@@ -682,6 +683,7 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     el.addEventListener('ar-status', this._onXrSessionChange);
     el.addEventListener('xr-session-start', this._onXrSessionChange);
     el.addEventListener('xr-session-end', this._onXrSessionChange);
+    el.addEventListener('aether:three-live-plugin-ready', this._onXrSessionChange);
     el.addEventListener('xr-select-start', this._onXrSelectStart);
     el.addEventListener('xr-select-end', this._onXrSelectEnd);
     el.addEventListener('xr-select-cancel', this._onXrSelectEnd);
@@ -708,11 +710,13 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
     this._threeLive.removeEventListener('ar-status', this._onXrSessionChange);
     this._threeLive.removeEventListener('xr-session-start', this._onXrSessionChange);
     this._threeLive.removeEventListener('xr-session-end', this._onXrSessionChange);
+    this._threeLive.removeEventListener('aether:three-live-plugin-ready', this._onXrSessionChange);
     this._threeLive.removeEventListener('xr-select-start', this._onXrSelectStart);
     this._threeLive.removeEventListener('xr-select-end', this._onXrSelectEnd);
     this._threeLive.removeEventListener('xr-select-cancel', this._onXrSelectEnd);
     this._threeLive = null;
     this._lastArEventStatus = null;
+    this._xrPluginRequested = false;
     this._grabbingHands.clear();
   }
 
@@ -1004,13 +1008,27 @@ export class AetherSpatialPanelElement extends BaseHTMLElement {
       return;
     }
 
-    // If the target `<three-live>` has spatial intent (`xr-simulator` or active AR/XR)
-    // but `three-live-xr.min.js` has not yet finished attaching `mountSpatialPanel()`, retry briefly.
-    if (
-      this._threeLive &&
-      typeof this._threeLive.mountSpatialPanel !== 'function' &&
-      isSpatialIntentActive(this._threeLive, this._lastArEventStatus)
-    ) {
+    // If the target `<three-live>` needs the XR plugin (spatial intent or projected 2D callout)
+    // and `three-live-xr.min.js` has not yet finished attaching its helpers, request on-demand
+    // load once and retry briefly.
+    const wantsXrMount =
+      isSpatialIntentActive(this._threeLive, this._lastArEventStatus) &&
+      typeof this._threeLive?.mountSpatialPanel !== 'function';
+    const wantsXrProject =
+      attrs.fallbackMode === 'projected' &&
+      Boolean(attrs.node) &&
+      typeof this._threeLive?.projectNodeToScreen !== 'function';
+    if (this._threeLive && (wantsXrMount || wantsXrProject)) {
+      if (!this._xrPluginRequested && typeof this._threeLive.dispatchEvent === 'function') {
+        this._xrPluginRequested = true;
+        try {
+          const ev =
+            typeof CustomEvent !== 'undefined'
+              ? new CustomEvent('aether:three-live-load-plugin', {detail: {id: 'xr'}})
+              : {type: 'aether:three-live-load-plugin', detail: {id: 'xr'}};
+          this._threeLive.dispatchEvent(ev);
+        } catch (_) {}
+      }
       this._scheduleXrPluginRetry();
     } else {
       this._clearXrRetry();
