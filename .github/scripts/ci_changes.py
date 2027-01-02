@@ -128,7 +128,10 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
     if p == ".github/bazel_targets.txt":
       _enable(result, "bazel")
       continue
-    if p == ".github/apple_bazel_targets.txt":
+    if p in (
+        ".github/apple_bazel_targets.txt",
+        ".github/scripts/apple_shards.py",
+    ):
       _enable(result, "apple")
       continue
     if p.startswith(".github/"):

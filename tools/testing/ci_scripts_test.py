@@ -39,6 +39,8 @@ def _load(name):
 ci_changes = _load("ci_changes")
 trim_cache = _load("trim_bazel_disk_cache")
 affected_targets = _load("affected_targets")
+apple_shards = _load("apple_shards")
+prune_gh_caches = _load("prune_gh_caches")
 
 
 class CiChangesTest(unittest.TestCase):
@@ -343,6 +345,84 @@ class AffectedTargetsTest(unittest.TestCase):
       self.assertEqual(res, ["//pkg:unit_test"])
       self.assertEqual(len(seen), 1)
       self.assertIn("//pkg:all", seen[0])
+
+
+class AppleShardsTest(unittest.TestCase):
+
+  def test_partitions_repo_apple_targets_file(self):
+    targets_path = os.path.join(_REPO_ROOT, ".github", "apple_bazel_targets.txt")
+    _, positive, negative = affected_targets.parse_targets_file(targets_path)
+    self.assertEqual(negative, [])
+    self.assertGreater(len(positive), 0)
+
+    seen = []
+    for shard in apple_shards.SHARDS:
+      part = apple_shards.filter_targets(positive, shard)
+      self.assertGreater(len(part), 0, f"shard {shard} must be non-empty")
+      if shard == "macos":
+        for target in part:
+          self.assertTrue(target.endswith("_macos_test"), target)
+      seen.extend(part)
+
+    self.assertEqual(sorted(seen), sorted(positive))
+
+  def test_unknown_target_defaults_to_default_shard(self):
+    self.assertEqual(
+        apple_shards.shard_for_target("//native_views:brand_new_ios_test"),
+        apple_shards.DEFAULT_SHARD,
+    )
+
+  def test_all_and_invalid_shard(self):
+    items = ["//a:foo_macos_test", "//b:bar_test", "# comment", ""]
+    self.assertEqual(
+        apple_shards.filter_targets(items, "all"),
+        ["//a:foo_macos_test", "//b:bar_test"],
+    )
+    with self.assertRaises(ValueError):
+      apple_shards.filter_targets(items, "nonexistent")
+
+  def test_ci_changes_triggers_apple_for_apple_shards(self):
+    res = ci_changes.classify([".github/scripts/apple_shards.py"])
+    self.assertTrue(res["apple"])
+    self.assertFalse(res["bazel"])
+
+  def test_cli_filters_in_place(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      path = os.path.join(tmp, "targets.txt")
+      with open(path, "w", encoding="utf-8") as f:
+        f.write("//a:one_macos_test\n//b:two_ios_test\n")
+      rc = apple_shards.main(["--shard", "macos", "--input", path, "--output", path])
+      self.assertEqual(rc, 0)
+      with open(path, encoding="utf-8") as f:
+        self.assertEqual(f.read(), "//a:one_macos_test\n")
+
+
+class PruneGhCachesTest(unittest.TestCase):
+
+  def test_keeps_newest_per_prefix_on_matching_ref(self):
+    caches = [
+        {"id": 1, "ref": "refs/heads/main", "key": "CI-apple-old", "created_at": "2027-01-01T01:00:00Z"},
+        {"id": 2, "ref": "refs/heads/main", "key": "CI-apple-mid", "created_at": "2027-01-01T02:00:00Z"},
+        {"id": 3, "ref": "refs/heads/main", "key": "CI-apple-new", "created_at": "2027-01-01T03:00:00Z"},
+        {"id": 4, "ref": "refs/heads/main", "key": "CI-bazel-old", "created_at": "2027-01-01T01:00:00Z"},
+        {"id": 5, "ref": "refs/heads/main", "key": "CI-bazel-new", "created_at": "2027-01-01T03:00:00Z"},
+        {"id": 6, "ref": "refs/pull/99/merge", "key": "CI-apple-pr", "created_at": "2027-01-01T00:00:00Z"},
+        {"id": 7, "ref": "refs/heads/main", "key": "flutter-linux", "created_at": "2027-01-01T00:00:00Z"},
+    ]
+    stale = prune_gh_caches.select_caches_to_delete(
+        caches, ["CI-apple-", "CI-bazel-"], ref="refs/heads/main", keep=1
+    )
+    self.assertEqual([c["id"] for c in stale], [1, 4, 2])
+
+  def test_tie_breaks_by_id_and_rejects_negative_keep(self):
+    caches = [
+        {"id": 10, "ref": "refs/heads/main", "key": "p-a", "created_at": "2027-01-01T01:00:00Z"},
+        {"id": 12, "ref": "refs/heads/main", "key": "p-b", "created_at": "2027-01-01T01:00:00Z"},
+    ]
+    stale = prune_gh_caches.select_caches_to_delete(caches, ["p-"], keep=1)
+    self.assertEqual([c["id"] for c in stale], [10])
+    with self.assertRaises(ValueError):
+      prune_gh_caches.select_caches_to_delete(caches, ["p-"], keep=-1)
 
 
 if __name__ == "__main__":

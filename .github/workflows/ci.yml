@@ -26,13 +26,17 @@ on:
 permissions:
   contents: read
 
-# Bazel caches: GitHub keeps 10 GB of caches per repository and evicts the
-# least recently used past that, and a pull request's caches are only visible
-# to that pull request. So only pushes to main save caches, and every pull
-# request restores main's. All Linux jobs (`bazel`, `web`, `flutter`) share one
-# disk cache (`CI-bazel`) written solely by `bazel` on push to main, and both
-# the Linux and Apple disk caches are trimmed to 4 GiB each (8 GiB combined) to
-# leave headroom for npm, Flutter, bazelisk, and the Apple repository cache.
+# Bazel caches: GitHub keeps 10 GB of compressed caches per repository and
+# evicts the least recently used past that, and a pull request's caches are
+# only visible to that pull request. So only pushes to main save caches, and
+# every pull request restores main's. All Linux jobs (`bazel`, `web`, `flutter`)
+# share one disk cache (`CI-bazel`) written solely by `bazel` on push to main.
+# Because `setup-bazel` compresses disk caches ~3-3.5x with zstd, Linux is
+# trimmed to 6 GiB uncompressed (~1.9 GiB compressed) and Apple to 8 GiB
+# uncompressed (~2.3 GiB compressed, keeping the full ~7.2 GiB working set
+# without evicting the largest Rust/Swift blobs). `prune-caches` deletes
+# superseded `main` cache keys after each push so stale duplicates do not
+# crowd out the 10 GB cap.
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -54,6 +58,7 @@ jobs:
       flutter: ${{ steps.filter.outputs.flutter }}
       bazel: ${{ steps.filter.outputs.bazel }}
       apple: ${{ steps.filter.outputs.apple }}
+      apple_shards: ${{ steps.apple_matrix.outputs.shards }}
       android: ${{ steps.filter.outputs.android }}
       evals_smoke: ${{ steps.filter.outputs.evals_smoke }}
     steps:
@@ -71,6 +76,16 @@ jobs:
             python3 .github/scripts/ci_changes.py --base "${BASE_SHA}"
           else
             python3 .github/scripts/ci_changes.py --all
+          fi
+      - name: Compute Apple shard matrix
+        id: apple_matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            echo 'shards=[{"name":"macos","boot_simulator":false},{"name":"ios-sdk","boot_simulator":true},{"name":"ios-parity-views","boot_simulator":true}]' >> "${GITHUB_OUTPUT}"
+          else
+            echo 'shards=[{"name":"all","boot_simulator":true}]' >> "${GITHUB_OUTPUT}"
           fi
 
   # The web runtime: strict type check, jasmine specs, runtime invariants, and
@@ -333,15 +348,21 @@ jobs:
       # crates) built early in the run. See `.github/scripts/trim_bazel_disk_cache.py`.
       - name: Trim the Bazel disk cache
         if: always() && github.event_name == 'push'
-        run: python3 .github/scripts/trim_bazel_disk_cache.py "$HOME/.cache/bazel-disk" 4
+        run: python3 .github/scripts/trim_bazel_disk_cache.py "$HOME/.cache/bazel-disk" 6
 
   # The Apple targets (Swift, iOS and macOS tests), which build on macOS hosts
-  # only.
+  # only. Pull requests fan out into 3 parallel shards (see
+  # `.github/scripts/apple_shards.py`) sharing `main`'s `CI-apple` cache read-
+  # only; pushes to `main` run the single `all` job to save the complete cache.
   apple:
-    name: Bazel (Apple)
+    name: ${{ matrix.shard.name == 'all' && 'Bazel (Apple)' || format('Bazel (Apple, {0})', matrix.shard.name) }}
     needs: [changes]
     if: needs.changes.outputs.apple == 'true'
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.changes.outputs.apple_shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -362,12 +383,13 @@ jobs:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}-apple
           repository-cache: true
-          cache-save: ${{ github.event_name == 'push' }}
+          cache-save: ${{ github.event_name == 'push' && matrix.shard.name == 'all' }}
       - name: Select targets
         id: targets
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SHARD: ${{ matrix.shard.name }}
         run: |
           if [ "${EVENT_NAME}" = "pull_request" ] && [ -n "${BASE_SHA}" ]; then
             python3 .github/scripts/affected_targets.py \
@@ -377,17 +399,23 @@ jobs:
           else
             grep -v '^#' .github/apple_bazel_targets.txt | sed '/^[[:space:]]*$/d' > /tmp/apple_targets.txt
           fi
+          if [ "${SHARD}" != "all" ]; then
+            python3 .github/scripts/apple_shards.py \
+              --shard "${SHARD}" \
+              --input /tmp/apple_targets.txt \
+              --output /tmp/apple_targets.txt
+          fi
           if [ -s /tmp/apple_targets.txt ]; then
             echo "has_targets=true" >> "${GITHUB_OUTPUT}"
           else
             echo "has_targets=false" >> "${GITHUB_OUTPUT}"
-            echo "No affected Apple test targets; skipping simulator boot and bazel test."
+            echo "No affected Apple test targets for shard ${SHARD}; skipping simulator boot and bazel test."
           fi
       # The iOS test runner reuses a booted simulator named `BAZEL_TEST_<device>_<os>`. A new
       # runner's first boot takes minutes, which would count against the first tests' timeouts
       # (and the tests starting together would each create one), so boot it up front.
       - name: Boot the iOS simulator
-        if: steps.targets.outputs.has_targets == 'true'
+        if: steps.targets.outputs.has_targets == 'true' && matrix.shard.boot_simulator
         run: |
           os="$(xcrun --sdk iphonesimulator --show-sdk-version)"
           runtime="$(xcrun simctl list runtimes -j | python3 -c '
@@ -404,8 +432,8 @@ jobs:
         if: steps.targets.outputs.has_targets == 'true'
         run: bazel test --config=ci --skip_incompatible_explicit_targets --target_pattern_file=/tmp/apple_targets.txt
       - name: Trim the Bazel disk cache
-        if: always() && github.event_name == 'push'
-        run: python3 .github/scripts/trim_bazel_disk_cache.py "$HOME/.cache/bazel-disk" 4
+        if: always() && github.event_name == 'push' && matrix.shard.name == 'all'
+        run: python3 .github/scripts/trim_bazel_disk_cache.py "$HOME/.cache/bazel-disk" 8
 
   android:
     name: Android SDK
@@ -441,3 +469,32 @@ jobs:
               exit 1
             fi
           done
+
+  # Keeps only the newest `main` Bazel cache entry per key prefix so superseded
+  # copies do not fill GitHub's 10 GB cap. Kept out of `ci-ok` so a transient
+  # GitHub API failure here never blocks merges.
+  prune-caches:
+    name: Prune old Bazel caches
+    needs: [bazel, apple]
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Delete superseded main Bazel caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 .github/scripts/prune_gh_caches.py \
+            --repo "${GH_REPO}" \
+            --ref "refs/heads/main" \
+            --keep 1 \
+            --prefix "setup-bazel-1-linux-x64-disk-CI-bazel-" \
+            --prefix "setup-bazel-1-darwin-arm64-disk-CI-apple-" \
+            --prefix "setup-bazel-1-darwin-arm64-repository-"

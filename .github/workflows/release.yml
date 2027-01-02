@@ -86,10 +86,13 @@ jobs:
         include:
           - target: linux-x64
             os: ubuntu-24.04
+            disk_cache: CI-bazel
           - target: linux-arm64
             os: ubuntu-24.04-arm
+            disk_cache: release-linux-arm64
           - target: darwin-arm64
             os: macos-15
+            disk_cache: CI-apple
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,9 +112,9 @@ jobs:
       - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
           bazelisk-cache: true
-          disk-cache: release-${{ matrix.target }}
+          disk-cache: ${{ matrix.disk_cache }}
           repository-cache: true
-          # A release's caches would evict CI's (GitHub keeps 10 GB).
+          # Reuse main's CI caches read-only (saving here would evict CI's under the 10 GB cap).
           cache-save: false
       - name: Build the tarballs
         run: |

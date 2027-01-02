@@ -54,6 +54,7 @@ _GLOBAL_EXACT = frozenset({
     ".github/bazel_targets.txt",
     ".github/apple_bazel_targets.txt",
     ".github/scripts/affected_targets.py",
+    ".github/scripts/apple_shards.py",
 })
 
 _GLOBAL_PREFIXES = ("bazel/", "build_defs/", "deps/")
