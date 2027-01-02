@@ -125,6 +125,7 @@ THREE_LIVE_TARGETS = {
     "three-live": {
         "compile_three_author_engine": "three-author-engine.js",
         "compile_three_live_full_min": "three-live-full.min.js",
+        "compile_three_live_full_webgpu_min": "three-live-full-webgpu.min.js",
         "compile_three_live_ai_min": "three-live-ai.min.js",
         "compile_three_live_edits_min": "three-live-edits.min.js",
         "compile_three_live_kit_architecture_min": "three-live-kit-architecture.min.js",
@@ -140,6 +141,7 @@ THREE_LIVE_TARGETS = {
         "compile_three_live_meshopt_min": "three-live-meshopt.min.js",
         "compile_three_live_mirrors_min": "three-live-mirrors.min.js",
         "compile_three_live_procedural_min": "three-live-procedural.min.js",
+        "compile_three_live_robotics_min": "three-live-robotics.min.js",
         "compile_three_live_sim_min": "three-live-sim.min.js",
         "compile_three_live_spatial_min": "three-live-spatial.min.js",
         "compile_three_live_splat_webgpu_min": "three-live-splat-webgpu.min.js",
