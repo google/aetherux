@@ -2588,7 +2588,7 @@ class AetherHostServerActionTest : AetherHostTestBase() {
   fun testSseClientMintsSubscribeTokenWith401RefreshAndSkipsUntrusted() {
     val prevPolicy = com.google.aetherux.render.Auth.policy
     val prevProvider = com.google.aetherux.render.Auth.provider
-    val prevBaseUrl = RuntimeEnv.baseUrlOrNull()
+    val prevBaseUrl = RuntimeEnv.baseUrl
     var refreshes = 0
     val seen = java.util.Collections.synchronizedList(mutableListOf<Triple<String, String, String?>>())
     val gate = java.util.concurrent.CountDownLatch(1)
@@ -2645,7 +2645,7 @@ class AetherHostServerActionTest : AetherHostTestBase() {
     }
 
     try {
-      RuntimeEnv.setBaseUrl("https://sse-auth.example.test")
+      RuntimeEnv.baseUrl = "https://sse-auth.example.test"
       com.google.aetherux.render.Auth.policy =
         com.google.aetherux.render.AuthPolicy(enabled = true, mode = 2, origins = emptyList())
       com.google.aetherux.render.Auth.provider =
@@ -2723,7 +2723,7 @@ class AetherHostServerActionTest : AetherHostTestBase() {
       com.google.aetherux.render.Auth.clearCachedCredentials()
       com.google.aetherux.render.Auth.provider = prevProvider
       com.google.aetherux.render.Auth.policy = prevPolicy
-      RuntimeEnv.setBaseUrl(prevBaseUrl)
+      RuntimeEnv.baseUrl = prevBaseUrl
     }
   }
 }

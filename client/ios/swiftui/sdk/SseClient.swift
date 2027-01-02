@@ -904,7 +904,7 @@ public final class SseClient: NSObject, @unchecked Sendable {
     let effectiveTrust = effectiveTrustForAuth()
     let needsAuth = Auth.shared.kind(for: .resource, url: url, trust: effectiveTrust) != nil
     if !needsAuth {
-      openStreamTaskLocked(url: url, extraHeaders: [:])
+      openStreamTaskLocked(url: url, isVerbatim: isVerbatim, extraHeaders: [:])
       return
     }
 
@@ -949,14 +949,16 @@ public final class SseClient: NSObject, @unchecked Sendable {
             let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let tok = (parsed?["token"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let headers = tok.isEmpty ? [:] : ["X-Aether-Subscribe-Token": tok]
-            self?.finishAuthAndOpenStream(generation: gen, url: url, extraHeaders: headers)
+            self?.finishAuthAndOpenStream(
+              generation: gen, url: url, isVerbatim: isVerbatim, extraHeaders: headers)
             return
           }
           if status == 404 || status == 405 || status == 501 {
             let attached = await Auth.shared.attach(.resource, url: url, trust: effectiveTrust)
             guard !Task.isCancelled else { return }
             self?.finishAuthAndOpenStream(
-              generation: gen, url: url, extraHeaders: attached?.credential.headers ?? [:])
+              generation: gen, url: url, isVerbatim: isVerbatim,
+              extraHeaders: attached?.credential.headers ?? [:])
             return
           }
           let permanent = (status == 400 || status == 401 || status == 403)
@@ -970,7 +972,8 @@ public final class SseClient: NSObject, @unchecked Sendable {
         let attached = await Auth.shared.attach(.resource, url: url, trust: effectiveTrust)
         guard !Task.isCancelled else { return }
         self?.finishAuthAndOpenStream(
-          generation: gen, url: url, extraHeaders: attached?.credential.headers ?? [:])
+          generation: gen, url: url, isVerbatim: isVerbatim,
+          extraHeaders: attached?.credential.headers ?? [:])
       } catch is CancellationError {
         tokenSession.invalidateAndCancel()
         return
@@ -1005,12 +1008,12 @@ public final class SseClient: NSObject, @unchecked Sendable {
   }
 
   private func finishAuthAndOpenStream(
-    generation: UInt64, url: URL, extraHeaders: [String: String]
+    generation: UInt64, url: URL, isVerbatim: Bool, extraHeaders: [String: String]
   ) {
     queue.async { [weak self] in
       guard let self = self, !self.isClosed, self.streamGeneration == generation else { return }
       self.authTask = nil
-      self.openStreamTaskLocked(url: url, extraHeaders: extraHeaders)
+      self.openStreamTaskLocked(url: url, isVerbatim: isVerbatim, extraHeaders: extraHeaders)
     }
   }
 
@@ -1028,7 +1031,9 @@ public final class SseClient: NSObject, @unchecked Sendable {
     }
   }
 
-  private func openStreamTaskLocked(url: URL, extraHeaders: [String: String]) {
+  private func openStreamTaskLocked(
+    url: URL, isVerbatim: Bool, extraHeaders: [String: String]
+  ) {
     var request = URLRequest(url: url)
     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
     request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
