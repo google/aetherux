@@ -3137,7 +3137,7 @@ fn lower_slider_call(
         .map(|m| lower_modifier_chain(m, ctx, hooks))
         .unwrap_or_default();
 
-    let mut has_on_change = false;
+    let mut has_on_input = false;
     let mut is_range_slider = is_range;
     let mut inferred_state_var: Option<String> = None;
     let mut range_bounds: Option<(f64, f64)> = None;
@@ -3267,26 +3267,33 @@ fn lower_slider_call(
                 modi.attrs
                     .push(("disabled".to_string(), format!("{{{}}}", ctx.lower_expr(&arg.value))));
             }
-            "onValueChange" | "onChange" => {
+            "onValueChange" => {
                 // For `RangeSlider(value = start..end, onValueChange = { r -> ... })`, the
                 // start/end keys are already bound directly via `value` + `rangeEndKey`; emit the
                 // direct two-way setter for the start key below instead of lowering `r.start`.
                 if is_range_slider {
                     continue;
                 }
-                has_on_change = true;
+                has_on_input = true;
                 // `{ vol = it.roundToInt() }` / `{ vol = it.toInt() }` on an `Int` state is a
-                // direct two-way binding (`setVol(e.target.value)` -> `input_state_key`).
+                // direct two-way binding (`setVol(e.target.value)` -> `input_state_key`). Emit as
+                // `onInput` so `onValueChangeFinished` (`onChange`) never collides.
                 if let Some(sv) = slider_direct_int_assign(&arg.value, hooks) {
                     let setter = hooks.setter_for(&sv);
                     modi.attrs.push((
-                        "onChange".to_string(),
+                        "onInput".to_string(),
                         format!("{{(e: any) => {setter}(e.target.value)}}"),
                     ));
                 } else {
                     let handler = lower_action_handler(&arg.value, "onValueChange", ctx, hooks);
-                    modi.attrs.push(("onChange".to_string(), format!("{{{handler}}}")));
+                    // Compose `Slider.onValueChange` fires continuously while dragging, matching
+                    // Aether's `onInput` (STATE_SEMANTICS.md §10).
+                    modi.attrs.push(("onInput".to_string(), format!("{{{handler}}}")));
                 }
+            }
+            "onValueChangeFinished" | "onChange" => {
+                let handler = lower_action_handler(&arg.value, "onChange", ctx, hooks);
+                modi.attrs.push(("onChange".to_string(), format!("{{{handler}}}")));
             }
             _ => {}
         }
@@ -3300,11 +3307,11 @@ fn lower_slider_call(
         }
     }
 
-    if !has_on_change {
+    if !has_on_input {
         if let Some(sv) = inferred_state_var {
             let setter = hooks.setter_for(&sv);
             modi.attrs.push((
-                "onChange".to_string(),
+                "onInput".to_string(),
                 format!("{{(e: any) => {setter}(e.target.value)}}"),
             ));
         }

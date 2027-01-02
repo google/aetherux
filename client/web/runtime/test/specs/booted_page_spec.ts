@@ -1613,6 +1613,48 @@ describeDom('M3.2c — Web formatNumber & toFixed', () => {
     expect(calls.map(([name, value]) => [name, value])).toEqual([
       ['onInput', 'Bo'],
     ]);
+
+    // Slider (`<input type="range">`, STATE_SEMANTICS.md §10): `input` fires
+    // `onInput` continuously (and updates bound state) without firing `onChange`;
+    // `change` fires `onChange` once on release.
+    calls.length = 0;
+    const sliderBox = document.createElement('div');
+    sliderBox.innerHTML = `<input id="bound_sl" type="range" min="0" max="100" value="0" ae-bind="value:vol" ae-input="a_name_input" ae-change="a_name_change" /><input id="unbound_sl" type="range" min="0" max="100" value="0" ae-input="a_name_input" ae-change="a_name_change" />`;
+    document.getElementById('ae-root')!.appendChild(sliderBox);
+    Aether.init(sliderBox);
+
+    const boundSl = document.getElementById('bound_sl') as HTMLInputElement;
+    for (const v of ['25', '50', '75']) {
+      boundSl.value = v;
+      boundSl.dispatchEvent(new window.Event('input', {bubbles: true}));
+    }
+    expect(String(Aether.state['vol'])).toBe('75');
+    expect(calls.map(([name, value]) => [name, value])).toEqual([
+      ['onInput', '25'],
+      ['onInput', '50'],
+      ['onInput', '75'],
+    ]);
+    calls.length = 0;
+    boundSl.dispatchEvent(new window.Event('change', {bubbles: true}));
+    expect(calls.map(([name, value]) => [name, value])).toEqual([
+      ['onChange', '75'],
+    ]);
+
+    calls.length = 0;
+    const unboundSl = document.getElementById('unbound_sl') as HTMLInputElement;
+    unboundSl.value = '40';
+    unboundSl.dispatchEvent(new window.Event('input', {bubbles: true}));
+    unboundSl.value = '60';
+    unboundSl.dispatchEvent(new window.Event('input', {bubbles: true}));
+    expect(calls.map(([name, value]) => [name, value])).toEqual([
+      ['onInput', '40'],
+      ['onInput', '60'],
+    ]);
+    calls.length = 0;
+    unboundSl.dispatchEvent(new window.Event('change', {bubbles: true}));
+    expect(calls.map(([name, value]) => [name, value])).toEqual([
+      ['onChange', '60'],
+    ]);
     calls.length = 0;
     commit.dispatchEvent(new window.Event('change', {bubbles: true}));
     expect(Aether.state['commit_name']).toBe('Bo');

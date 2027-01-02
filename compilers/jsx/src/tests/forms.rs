@@ -599,3 +599,48 @@ fn negative_options_are_choices() {
     let labels: Vec<_> = picker.select_options().iter().map(|o| o.label().to_string()).collect();
     assert_eq!(labels, ["-1", "0", "1"]);
 }
+
+#[test]
+fn slider_emits_distinct_on_input_and_on_change_triggers_and_attrs() {
+    let tsx = r#"
+        export default function Demo() {
+            const [val, setVal] = useState(10);
+            const [committed, setCommitted] = useState(10);
+            const [other, setOther] = useState(0);
+            return (
+                <Box>
+                    <Slider
+                        id="both"
+                        min={0}
+                        max={100}
+                        value={val}
+                        onInput={(e) => setVal(e.target.value)}
+                        onChange={(e) => setCommitted(e.target.value)}
+                    />
+                    <Slider
+                        id="commit_only"
+                        min={0}
+                        max={100}
+                        value={val}
+                        onChange={(e) => setOther(e.target.value)}
+                    />
+                </Box>
+            );
+        }
+    "#;
+    let pb = compile_str(tsx).unwrap();
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb).unwrap();
+    let both = screen.root().children().get(0).unwrap();
+    let commit_only = screen.root().children().get(1).unwrap();
+    assert_eq!(both.input_state_key().to_string(), "val");
+    let both_triggers: Vec<_> = both.actions().iter().map(|a| a.trigger().to_string()).collect();
+    assert!(both_triggers.contains(&"onChange".to_string()), "{both_triggers:?}");
+
+    // Declined two-way binding on Slider preserves `onChange` (commit) instead of rewriting to `onInput`.
+    let commit_triggers: Vec<_> =
+        commit_only.actions().iter().map(|a| a.trigger().to_string()).collect();
+    assert_eq!(commit_triggers, vec!["onChange"]);
+
+    let html = ssr_artifacts(&pb, "/slider").shell_root_html;
+    assert!(html.contains("ae-change="), "{html}");
+}

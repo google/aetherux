@@ -1539,14 +1539,12 @@ impl<'a> Lowerer<'a> {
                     // ordinary action -- on every edit, as React's text
                     // `onChange` runs (the clients' `onChange` trigger is the
                     // commit: blur or Enter), so it lowers as `onInput`.
-                    let declined = matches!(
-                        &binding,
-                        Some(TwoWayBinding::Whole(key) | TwoWayBinding::Leading(key))
-                            if self.walk.control_value.is_some_and(|value| {
-                                !self.control_value_reads_key(value, key, tag_name)
-                            })
+                    let is_slider = node.r#type() == layout_rust_proto::NodeType::Slider;
+                    let existing_key = node.input_state_key().to_str().unwrap_or("");
+                    let declined = self.should_decline_two_way_binding(
+                        &binding, is_slider, existing_key, tag_name,
                     );
-                    if declined && canonical_name == "onChange" {
+                    if declined && canonical_name == "onChange" && !is_slider {
                         return self
                             .apply_attribute(node, tag_name, "onInput", val_opt, span_start);
                     }

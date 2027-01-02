@@ -110,7 +110,7 @@ abstract final class RangeSliderMath {
 
 /// Dual-thumb range slider built on pure `widgets.dart` so it works inside
 /// Material and Cupertino hosts without requiring a `Material` ancestor.
-final class NodeRangeSlider extends StatelessWidget {
+final class NodeRangeSlider extends StatefulWidget {
   const NodeRangeSlider({
     required this.start,
     required this.end,
@@ -119,6 +119,7 @@ final class NodeRangeSlider extends StatelessWidget {
     required this.step,
     required this.minDistance,
     required this.onChanged,
+    this.onChangeEnd,
     this.activeColor,
     this.inactiveColor,
     super.key,
@@ -133,15 +134,36 @@ final class NodeRangeSlider extends StatelessWidget {
   final Color? activeColor;
   final Color? inactiveColor;
   final void Function(double start, double end)? onChanged;
+  final void Function(double start, double end)? onChangeEnd;
+
+  @override
+  State<NodeRangeSlider> createState() => _NodeRangeSliderState();
+}
+
+final class _NodeRangeSliderState extends State<NodeRangeSlider> {
+  double? _latestStart;
+  double? _latestEnd;
+  bool _dirty = false;
+
+  void _commitLatest() {
+    if (!_dirty) return;
+    _dirty = false;
+    final s = _latestStart;
+    final e = _latestEnd;
+    final endCb = widget.onChangeEnd;
+    if (s != null && e != null && endCb != null) {
+      endCb(s, e);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final active = activeColor ?? const Color(0xFF6750A4);
-    final inactive = inactiveColor ?? const Color(0xFFE6E0E9);
+    final active = widget.activeColor ?? const Color(0xFF6750A4);
+    final inactive = widget.inactiveColor ?? const Color(0xFFE6E0E9);
     const thumbSize = 24.0;
-    final span = math.max(max - min, 1e-6);
-    final startFrac = ((start - min) / span).clamp(0.0, 1.0);
-    final endFrac = ((end - min) / span).clamp(0.0, 1.0);
+    final span = math.max(widget.max - widget.min, 1e-6);
+    final startFrac = ((widget.start - widget.min) / span).clamp(0.0, 1.0);
+    final endFrac = ((widget.end - widget.min) / span).clamp(0.0, 1.0);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -153,19 +175,22 @@ final class NodeRangeSlider extends StatelessWidget {
         final endX = thumbSize / 2 + endFrac * trackWidth;
 
         void updateFromDx(double dx, bool isStart) {
-          final cb = onChanged;
+          final cb = widget.onChanged;
           if (cb == null) return;
           final frac = ((dx - thumbSize / 2) / trackWidth).clamp(0.0, 1.0);
-          final raw = min + frac * (max - min);
+          final raw = widget.min + frac * (widget.max - widget.min);
           final (ns, ne) = RangeSliderMath.clampRange(
-            start: isStart ? raw : start,
-            end: isStart ? end : raw,
-            min: min,
-            max: max,
-            step: step,
-            minDistance: minDistance,
+            start: isStart ? raw : widget.start,
+            end: isStart ? widget.end : raw,
+            min: widget.min,
+            max: widget.max,
+            step: widget.step,
+            minDistance: widget.minDistance,
             movedStart: isStart,
           );
+          _latestStart = ns;
+          _latestEnd = ne;
+          _dirty = true;
           cb(ns, ne);
         }
 
@@ -175,42 +200,50 @@ final class NodeRangeSlider extends StatelessWidget {
             top: (40 - thumbSize) / 2,
             child: Semantics(
               label: isStart ? 'minimum' : 'maximum',
-              value: (isStart ? start : end).toStringAsFixed(2),
+              value: (isStart ? widget.start : widget.end).toStringAsFixed(2),
               slider: true,
-              onIncrease: onChanged == null
+              onIncrease: widget.onChanged == null
                   ? null
                   : () {
                       final (ns, ne) = RangeSliderMath.stepRange(
-                        start: start,
-                        end: end,
-                        min: min,
-                        max: max,
-                        step: step,
-                        minDistance: minDistance,
+                        start: widget.start,
+                        end: widget.end,
+                        min: widget.min,
+                        max: widget.max,
+                        step: widget.step,
+                        minDistance: widget.minDistance,
                         thumbStart: isStart,
                         deltaSteps: 1,
                       );
-                      onChanged!(ns, ne);
+                      widget.onChanged!(ns, ne);
+                      widget.onChangeEnd?.call(ns, ne);
                     },
-              onDecrease: onChanged == null
+              onDecrease: widget.onChanged == null
                   ? null
                   : () {
                       final (ns, ne) = RangeSliderMath.stepRange(
-                        start: start,
-                        end: end,
-                        min: min,
-                        max: max,
-                        step: step,
-                        minDistance: minDistance,
+                        start: widget.start,
+                        end: widget.end,
+                        min: widget.min,
+                        max: widget.max,
+                        step: widget.step,
+                        minDistance: widget.minDistance,
                         thumbStart: isStart,
                         deltaSteps: -1,
                       );
-                      onChanged!(ns, ne);
+                      widget.onChanged!(ns, ne);
+                      widget.onChangeEnd?.call(ns, ne);
                     },
               child: GestureDetector(
-                onHorizontalDragUpdate: onChanged == null
+                onHorizontalDragUpdate: widget.onChanged == null
                     ? null
                     : (d) => updateFromDx(cx + d.delta.dx, isStart),
+                onHorizontalDragEnd: widget.onChangeEnd == null
+                    ? null
+                    : (_) => _commitLatest(),
+                onHorizontalDragCancel: widget.onChangeEnd == null
+                    ? null
+                    : _commitLatest,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: active,

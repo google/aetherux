@@ -65,11 +65,15 @@ internal func commitControlChange(
   stateKey: String,
   value: String,
   context: SwiftUIComponentContext,
-  eventValue: InteractionEvent.Value? = nil
+  eventValue: InteractionEvent.Value? = nil,
+  trigger: String = "onChange",
+  writeState: Bool = true
 ) {
-  let effectiveKey = !stateKey.isEmpty ? stateKey : (node.formFieldNameStr(vp: vp) ?? "")
-  writeControlState(key: effectiveKey, value: value, context: context)
-  if let protoAct = node.protoAction(forTrigger: "onChange", vp: vp) {
+  if writeState {
+    let effectiveKey = !stateKey.isEmpty ? stateKey : (node.formFieldNameStr(vp: vp) ?? "")
+    writeControlState(key: effectiveKey, value: value, context: context)
+  }
+  if let protoAct = node.protoAction(forTrigger: trigger, vp: vp) {
     // `$event.value` (STATE_SEMANTICS.md §10): typed when the caller knows the type (a slider's
     // number), else a toggle's bool (also as `checked`) or the string.
     var fields: [(String, InteractionEvent.Value)]
@@ -87,16 +91,16 @@ internal func commitControlChange(
       layoutCache: context.layoutCache,
       namespace: context.activeNamespace,
       trust: context.resolvedTrust,
-      actionKey: "\(node.id(vp: vp)):onChange",
+      actionKey: "\(node.id(vp: vp)):\(trigger)",
       scheduler: context.scheduler,
       event: InteractionEvent(fields)
     )
-  } else if let action = node.actionScriptPayload(forTrigger: "onChange", vp: vp),
+  } else if let action = node.actionScriptPayload(forTrigger: trigger, vp: vp),
     !action.isEmpty
   {
     runScriptPayload(
       action,
-      actionKey: "\(node.id(vp: vp)):onChange",
+      actionKey: "\(node.id(vp: vp)):\(trigger)",
       stateStore: context.stateStore,
       navigationListener: context.navigationListener,
       layoutCache: context.layoutCache,
@@ -106,6 +110,88 @@ internal func commitControlChange(
     )
   }
   StateChangeDrain.drainAfterUserInteraction(on: context.stateStore)
+}
+
+/// Wraps SwiftUI's `Slider` so continuous drag changes dispatch `onInput` and release
+/// (`onEditingChanged(false)`) dispatches `onChange` once with the latest quantized value
+/// (STATE_SEMANTICS.md §10).
+private struct AetherSliderView: View {
+  let value: Double
+  let minVal: Double
+  let maxVal: Double
+  let stepVal: Double
+  let showsDiscreteSteps: Bool
+  let quantize: @Sendable (Double) -> Double
+  let onInput: @Sendable (Double) -> Void
+  let onChange: @Sendable (Double) -> Void
+
+  @State private var latestValue: Double
+  @State private var isEditing = false
+  @State private var didChangeDuringEdit = false
+
+  nonisolated init(
+    value: Double,
+    minVal: Double,
+    maxVal: Double,
+    stepVal: Double,
+    showsDiscreteSteps: Bool,
+    quantize: @escaping @Sendable (Double) -> Double,
+    onInput: @escaping @Sendable (Double) -> Void,
+    onChange: @escaping @Sendable (Double) -> Void
+  ) {
+    self.value = value
+    self.minVal = minVal
+    self.maxVal = maxVal
+    self.stepVal = stepVal
+    self.showsDiscreteSteps = showsDiscreteSteps
+    self.quantize = quantize
+    self.onInput = onInput
+    self.onChange = onChange
+    self._latestValue = State(initialValue: value)
+  }
+
+  var body: some View {
+    let binding = Binding<Double>(
+      get: { isEditing ? latestValue : value },
+      set: { rawVal in
+        let q = quantize(rawVal)
+        latestValue = q
+        didChangeDuringEdit = true
+        onInput(q)
+        // Discrete assistive/keyboard steps can invoke the binding without `onEditingChanged`.
+        if !isEditing {
+          didChangeDuringEdit = false
+          onChange(q)
+        }
+      }
+    )
+    Group {
+      if showsDiscreteSteps {
+        Slider(value: binding, in: minVal...maxVal, step: stepVal, onEditingChanged: handleEditing)
+      } else {
+        Slider(value: binding, in: minVal...maxVal, onEditingChanged: handleEditing)
+      }
+    }
+    .onValueChange(of: value) { next in
+      if !isEditing {
+        latestValue = next
+      }
+    }
+  }
+
+  private func handleEditing(_ editing: Bool) {
+    if editing {
+      isEditing = true
+      latestValue = value
+      didChangeDuringEdit = false
+    } else {
+      isEditing = false
+      if didChangeDuringEdit {
+        didChangeDuringEdit = false
+        onChange(latestValue)
+      }
+    }
+  }
 }
 
 /// Runs the form semantics of a `submit` / `reset` button; the button's own handler follows.
@@ -453,15 +539,6 @@ extension ComponentRegistry {
         return min(max(snapped, minVal), maxVal)
       }
 
-      let binding = Binding<Double>(
-        get: { min(max(currentVal, minVal), maxVal) },
-        set: { rawVal in
-          commitControlChange(
-            node: node, vp: vp, stateKey: stateKey, value: String(quantize(rawVal)),
-            context: context, eventValue: .number(quantize(rawVal)))
-        }
-      )
-
       let tickVisibility = node.sliderTickVisibilityVal(vp: vp)
       let _ = node.sliderShowValueLabelVal(vp: vp)
       let _ = node.sliderThumbHollowAtStartVal(vp: vp)
@@ -481,6 +558,32 @@ extension ComponentRegistry {
       let hasCssHeight =
         (flags & (RENDER_FLAG_HAS_EXPLICIT_HEIGHT | RENDER_FLAG_HAS_MIN_MAX_HEIGHT)) != 0
       let rangeEndKey = node.sliderRangeEndKey(vp: vp)
+      @Sendable func dispatchRange(_ trigger: String, _ ns: Double, _ ne: Double) {
+        if trigger == "onInput" {
+          let effectiveKey = !stateKey.isEmpty ? stateKey : (node.formFieldNameStr(vp: vp) ?? "")
+          writeControlState(key: effectiveKey, value: String(ns), context: context)
+          writeControlState(key: rangeEndKey, value: String(ne), context: context)
+        }
+        if let protoAct = node.protoAction(forTrigger: trigger, vp: vp) {
+          handleProtoAction(
+            protoAct,
+            stateStore: context.stateStore,
+            navigationListener: context.navigationListener,
+            layoutCache: context.layoutCache,
+            namespace: context.activeNamespace,
+            trust: context.resolvedTrust,
+            actionKey: "\(node.id(vp: vp)):\(trigger)",
+            scheduler: context.scheduler,
+            event: InteractionEvent([("start", .number(ns)), ("end", .number(ne))])
+          )
+          StateChangeDrain.drainAfterUserInteraction(on: context.stateStore)
+        } else {
+          commitControlChange(
+            node: node, vp: vp, stateKey: stateKey, value: String(ns),
+            context: context, eventValue: .string("\(ns),\(ne)"),
+            trigger: trigger, writeState: false)
+        }
+      }
       if !rangeEndKey.isEmpty {
         let minDistance = node.hasSliderMinDistance(vp: vp) ? Double(node.sliderMinDistance(vp: vp)) : 0.0
         let rawEnd: Double = {
@@ -503,23 +606,31 @@ extension ComponentRegistry {
             stepVal: stepVal,
             minDistance: minDistance,
             accentColor: accent ?? aetherThemeColors().primary,
-            isDisabled: isDisabled
-          ) { ns, ne in
-            writeControlState(key: rangeEndKey, value: String(ne), context: context)
-            commitControlChange(
-              node: node, vp: vp, stateKey: stateKey, value: String(ns),
-              context: context, eventValue: .string("\(ns),\(ne)"))
-          }
+            isDisabled: isDisabled,
+            onInput: { ns, ne in dispatchRange("onInput", ns, ne) },
+            onChange: { ns, ne in dispatchRange("onChange", ns, ne) }
+          )
         )
       }
       return AnyView(
-        Group {
-          if showsDiscreteSteps {
-            Slider(value: binding, in: minVal...maxVal, step: stepVal)
-          } else {
-            Slider(value: binding, in: minVal...maxVal)
+        AetherSliderView(
+          value: min(max(currentVal, minVal), maxVal),
+          minVal: minVal,
+          maxVal: maxVal,
+          stepVal: stepVal,
+          showsDiscreteSteps: showsDiscreteSteps,
+          quantize: quantize,
+          onInput: { q in
+            commitControlChange(
+              node: node, vp: vp, stateKey: stateKey, value: String(q),
+              context: context, eventValue: .number(q), trigger: "onInput")
+          },
+          onChange: { q in
+            commitControlChange(
+              node: node, vp: vp, stateKey: stateKey, value: String(q),
+              context: context, eventValue: .number(q), trigger: "onChange", writeState: false)
           }
-        }
+        )
         .frame(minHeight: hasCssHeight ? nil : 48)
         // The theme's primary (web: `accent-color: var(--color-primary)`), not the system blue.
         .tint(accent ?? aetherThemeColors().primary)

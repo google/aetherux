@@ -290,17 +290,48 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
       render(
         uiNode("sl", NodeType.NODE_TYPE_SLIDER) {
           it.setInputStateKey("sl_val")
+          it.addActions(typedSetState("onInput", "sl_input", "yes"))
           it.addActions(typedSetState("onChange", "sl_changed", "yes"))
         }
       )
+    assertThat(stateStore.getState("sl_input")).isNull()
     assertThat(stateStore.getState("sl_changed")).isNull()
-    // A tap on the track is a real slider gesture: M3 routes it to `onValueChange`.
+    // A tap on the track routes through `onValueChange` (onInput) and `onValueChangeFinished` (onChange).
     composeTestRule
       .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
       .performClick()
     composeTestRule.waitForIdle()
     assertThat(stateStore.getState("sl_val")).isNotNull()
+    assertThat(stateStore.getState("sl_input")).isEqualTo("yes")
     assertThat(stateStore.getState("sl_changed")).isEqualTo("yes")
+  }
+
+  @Test
+  fun sliderDragFiresOnInputDuringDragAndOnChangeOnRelease() {
+    val stateStore =
+      render(
+        uiNode("sl_drag", NodeType.NODE_TYPE_SLIDER) {
+          it.setInputStateKey("sl_drag_val")
+          it.addActions(typedSetState("onInput", "sl_drag_input", "live"))
+          it.addActions(typedSetState("onChange", "sl_drag_changed", "committed"))
+        }
+      )
+    val slider =
+      composeTestRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+    slider.performTouchInput {
+      val y = centerY
+      val startX = left + width * 0.2f
+      down(Offset(startX, y))
+      for (step in 1..10) moveTo(Offset(startX + width * 0.06f * step, y))
+    }
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("sl_drag_val")).isNotNull()
+    assertThat(stateStore.getState("sl_drag_input")).isEqualTo("live")
+    assertThat(stateStore.getState("sl_drag_changed")).isNull()
+
+    slider.performTouchInput { up() }
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("sl_drag_changed")).isEqualTo("committed")
   }
 
   @Test
