@@ -1144,7 +1144,7 @@ import SwiftUI
         private nonisolated(unsafe) weak var coordinator: Coordinator?
         init(_ coordinator: Coordinator) { self.coordinator = coordinator }
 
-        nonisolated @objc func handleDiscover(_ note: Notification) {
+        @objc nonisolated func handleDiscover(_ note: Notification) {
           if Thread.isMainThread {
             let targetRegistry = note.object as AnyObject?
             MainActor.assumeIsolated {
@@ -1262,8 +1262,34 @@ import SwiftUI
       private static let spatialHostDiscoverNotification = Notification.Name(
         "com.google.aetherux.spatialPanelHost.discover")
 
-      private typealias SpatialPanelProjectNodeFn =
-        @MainActor (String, Double, Double, Double) -> (CGFloat, CGFloat, Double, Bool)?
+      @objc func aetherProjectSpatialNode(_ args: NSDictionary) -> NSArray? {
+        guard
+          let name = args["node"] as? String,
+          let ox = (args["ox"] as? NSNumber)?.doubleValue,
+          let oy = (args["oy"] as? NSNumber)?.doubleValue,
+          let oz = (args["oz"] as? NSNumber)?.doubleValue,
+          let arView = self.arView,
+          let live = self.live,
+          let worldPos = live.worldPosition(
+            for: .node(name: name, offset: SIMD3<Float>(Float(ox), Float(oy), Float(oz))))
+        else {
+          return nil
+        }
+        let camMat = arView.cameraTransform.matrix
+        let rel = worldPos - arView.cameraTransform.translation
+        let forward = SIMD3<Float>(
+          -camMat.columns.2.x, -camMat.columns.2.y, -camMat.columns.2.z)
+        let depth = Double(forward.x * rel.x + forward.y * rel.y + forward.z * rel.z)
+        guard depth > 1e-4, let pt = arView.project(worldPos), pt.x.isFinite, pt.y.isFinite else {
+          return [NSNumber(value: 0.0), NSNumber(value: 0.0), NSNumber(value: depth), NSNumber(value: false)]
+        }
+        return [
+          NSNumber(value: Double(pt.x)),
+          NSNumber(value: Double(pt.y)),
+          NSNumber(value: depth),
+          NSNumber(value: arView.bounds.contains(pt)),
+        ]
+      }
 
       private func reannounceSpatialPanelHost(for targetRegistry: AnyObject?) {
         guard let activeStore = registeredStore else { return }
@@ -1274,33 +1300,14 @@ import SwiftUI
       private func announceSpatialPanelHost(
         store: StateStore, viewId: String, targetRegistry: AnyObject? = nil
       ) {
-        let projectFn: SpatialPanelProjectNodeFn = { [weak self] name, ox, oy, oz in
-          guard let self, let arView = self.arView, let live = self.live else { return nil }
-          guard
-            let worldPos = live.worldPosition(
-              for: .node(name: name, offset: SIMD3<Float>(Float(ox), Float(oy), Float(oz))))
-          else {
-            return nil
-          }
-          let camMat = arView.cameraTransform.matrix
-          let rel = worldPos - arView.cameraTransform.translation
-          let forward = SIMD3<Float>(
-            -camMat.columns.2.x, -camMat.columns.2.y, -camMat.columns.2.z)
-          let depth = Double(forward.x * rel.x + forward.y * rel.y + forward.z * rel.z)
-          guard depth > 1e-4, let pt = arView.project(worldPos), pt.x.isFinite, pt.y.isFinite else {
-            return (0, 0, depth, false)
-          }
-          return (pt.x, pt.y, depth, arView.bounds.contains(pt))
-        }
         NotificationCenter.default.post(
           name: Self.spatialHostRegisterNotification,
           object: targetRegistry,
           userInfo: [
             "store": store,
             "targetId": viewId,
-            "token": spatialHostToken,
+            "token": spatialHostToken.uuidString,
             "owner": self,
-            "projectNode": projectFn,
           ])
       }
 
@@ -1311,7 +1318,7 @@ import SwiftUI
           userInfo: [
             "store": store,
             "targetId": viewId,
-            "token": spatialHostToken,
+            "token": spatialHostToken.uuidString,
           ])
       }
 

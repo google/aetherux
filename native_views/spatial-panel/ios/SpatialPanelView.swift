@@ -212,18 +212,15 @@ private let spatialHostUnregisterNotification = Notification.Name(
 private let spatialHostDiscoverNotification = Notification.Name(
   "com.google.aetherux.spatialPanelHost.discover")
 
-private typealias SpatialPanelProjectNodeFn =
-  @MainActor (String, Double, Double, Double) -> (CGFloat, CGFloat, Double, Bool)?
+private let spatialHostProjectSelector = NSSelectorFromString("aetherProjectSpatialNode:")
 
 @MainActor
 private final class BridgedSpatialPanelHost: SpatialPanelHost {
   let isSpatialSessionActive = false
-  weak var owner: AnyObject?
-  private let projectFn: SpatialPanelProjectNodeFn
+  weak var owner: NSObject?
 
-  init(owner: AnyObject?, projectFn: @escaping SpatialPanelProjectNodeFn) {
+  init(owner: NSObject) {
     self.owner = owner
-    self.projectFn = projectFn
   }
 
   var isAlive: Bool { owner != nil }
@@ -238,11 +235,23 @@ private final class BridgedSpatialPanelHost: SpatialPanelHost {
     offsetY: Double,
     offsetZ: Double
   ) -> SpatialProjectedPoint? {
-    guard isAlive else { return nil }
-    guard let (x, y, z, visible) = projectFn(nodeName, offsetX, offsetY, offsetZ) else {
-      return nil
-    }
-    return SpatialProjectedPoint(x: x, y: y, z: z, visible: visible)
+    guard let owner, owner.responds(to: spatialHostProjectSelector) else { return nil }
+    let args: NSDictionary = [
+      "node": nodeName,
+      "ox": offsetX,
+      "oy": offsetY,
+      "oz": offsetZ,
+    ]
+    guard
+      let raw = owner.perform(spatialHostProjectSelector, with: args)?.takeUnretainedValue()
+        as? [NSNumber],
+      raw.count == 4
+    else { return nil }
+    return SpatialProjectedPoint(
+      x: CGFloat(raw[0].doubleValue),
+      y: CGFloat(raw[1].doubleValue),
+      z: raw[2].doubleValue,
+      visible: raw[3].boolValue)
   }
 }
 
@@ -307,7 +316,7 @@ public final class SpatialPanelHostRegistry: ObservableObject {
 
   @Published public private(set) var version: Int = 0
   private var buckets: [ObjectIdentifier: StoreBucket] = [:]
-  private var bridgedHosts: [UUID: BridgedEntry] = [:]
+  private var bridgedHosts: [String: BridgedEntry] = [:]
   private var peerObserver: SpatialPanelPeerObserver?
   private var isDiscovering = false
   private var deferVersionBump = false
@@ -352,10 +361,9 @@ public final class SpatialPanelHostRegistry: ObservableObject {
       let info = note.userInfo,
       let store = info["store"] as? StateStore,
       let targetId = info["targetId"] as? String,
-      let token = info["token"] as? UUID,
-      let projectFn = info["projectNode"] as? SpatialPanelProjectNodeFn
+      let token = info["token"] as? String,
+      let owner = info["owner"] as? NSObject
     else { return }
-    let owner = info["owner"] as AnyObject?
     let storeKey = ObjectIdentifier(store)
     let key = targetId.trimmingCharacters(in: .whitespacesAndNewlines)
     if let prev = bridgedHosts[token],
@@ -371,7 +379,7 @@ public final class SpatialPanelHostRegistry: ObservableObject {
     {
       return
     }
-    let host = BridgedSpatialPanelHost(owner: owner ?? store, projectFn: projectFn)
+    let host = BridgedSpatialPanelHost(owner: owner)
     bridgedHosts[token] = BridgedEntry(storeKey: storeKey, targetKey: key, host: host)
     let prevDefer = deferVersionBump
     deferVersionBump = true
@@ -384,7 +392,7 @@ public final class SpatialPanelHostRegistry: ObservableObject {
       let info = note.userInfo,
       let store = info["store"] as? StateStore,
       let targetId = info["targetId"] as? String,
-      let token = info["token"] as? UUID
+      let token = info["token"] as? String
     else { return }
     guard let existing = bridgedHosts.removeValue(forKey: token)?.host else { return }
     let prevDefer = deferVersionBump

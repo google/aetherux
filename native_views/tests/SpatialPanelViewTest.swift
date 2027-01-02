@@ -405,22 +405,32 @@ final class SpatialPanelViewTest: XCTestCase {
   }
 
   @MainActor
+  private final class FakePeerHostOwner: NSObject {
+    @objc func aetherProjectSpatialNode(_ args: NSDictionary) -> NSArray? {
+      guard
+        let name = args["node"] as? String,
+        name == "Lamp",
+        let ox = (args["ox"] as? NSNumber)?.doubleValue,
+        let oy = (args["oy"] as? NSNumber)?.doubleValue
+      else { return nil }
+      return [
+        NSNumber(value: 100.0 + ox),
+        NSNumber(value: 200.0 + oy),
+        NSNumber(value: 2.5),
+        NSNumber(value: true),
+      ]
+    }
+  }
+
+  @MainActor
   func testNotificationPeerBridgeRegistersProjectsDiscoversAndUnregisters() {
     let store = StateStore()
     let registry = SpatialPanelHostRegistry()
-    let owner = NSObject()
-    let token = UUID()
-    let projectFn: @MainActor (String, Double, Double, Double) -> (CGFloat, CGFloat, Double, Bool)? =
-      { name, ox, oy, _ in
-        guard name == "Lamp" else { return nil }
-        return (CGFloat(100 + ox), CGFloat(200 + oy), 2.5, true)
-      }
+    let owner = FakePeerHostOwner()
+    let token = UUID().uuidString
 
     // Peer mounted before registry initializes responds to `discover` synchronously without
     // bumping `@Published var version` inside `resolve()`.
-    nonisolated(unsafe) let capturedStore = store
-    nonisolated(unsafe) let capturedOwner = owner
-    nonisolated(unsafe) let capturedProject = projectFn
     let discoverObs = NotificationCenter.default.addObserver(
       forName: Notification.Name("com.google.aetherux.spatialPanelHost.discover"),
       object: nil,
@@ -430,11 +440,10 @@ final class SpatialPanelViewTest: XCTestCase {
         name: Notification.Name("com.google.aetherux.spatialPanelHost.register"),
         object: note.object,
         userInfo: [
-          "store": capturedStore,
+          "store": store,
           "targetId": "scene",
           "token": token,
-          "owner": capturedOwner,
-          "projectNode": capturedProject,
+          "owner": owner,
         ])
     }
     defer { NotificationCenter.default.removeObserver(discoverObs) }
@@ -469,7 +478,6 @@ final class SpatialPanelViewTest: XCTestCase {
         "targetId": "scene",
         "token": token,
         "owner": owner,
-        "projectNode": projectFn,
       ])
     XCTAssertTrue(registry.resolve(store: store, targetId: "scene") === explicit)
 
