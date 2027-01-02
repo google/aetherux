@@ -24,11 +24,20 @@ You write four kinds of files. Nothing else is needed: no game loop, no physics
 code, no asset files.
 
 ```text
-aether_app_config.json          {"native_views": {"@aether/game": "^0.1"}}
+aether_app_config.json          {"native_views": {"@aether/game": "^0.1"},
+                                 "sandbox": {"trusted_routes": ["index.tsx"]}}
 src/index.tsx                   the screen: score, messages, buttons
 src/game/game.ts                the rules
 src/game/models/<name>.model.ts one model per file
 src/game/levels/<name>.level.ts one level per file
+```
+
+Games only run on routes listed in `trusted_routes`. Anywhere else the page
+shows without the game. Create the app with `aether init`, which lists its first
+route, or add yours. Then, in the app's folder:
+
+```bash
+npm install --save-dev three-live three-live-simulation
 ```
 
 **Units:** meters and seconds. Y is up. Models face +Z. The camera looks toward

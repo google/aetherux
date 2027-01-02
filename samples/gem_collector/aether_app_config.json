@@ -1,6 +1,9 @@
 {
   "name": "gem_collector",
   "app_icon": "src/icon.svg",
+  "sandbox": {
+    "trusted_routes": ["index.tsx"]
+  },
   "native_views": {
     "@aether/game": "^0.1"
   }
