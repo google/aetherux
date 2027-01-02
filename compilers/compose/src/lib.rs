@@ -3463,7 +3463,7 @@ fun IdiomScreen() {
         assert!(tsx.contains("<span>{count}</span>"), "{tsx}");
         assert!(tsx.contains("type=\"email\"") && tsx.contains("if (e.key === 'Enter')"), "{tsx}");
         assert!(
-            tsx.contains("<Slider value={count} onChange={(e: any) => setCount(e.target.value)} min={0} max={100} step={5} />"),
+            tsx.contains("<Slider value={count} onInput={(e: any) => setCount(e.target.value)} min={0} max={100} step={5} />"),
             "{tsx}"
         );
         assert!(tsx.contains("required={true} minLength={2}"), "{tsx}");
@@ -4263,5 +4263,38 @@ fun MinSizeScreen() {
         assert!(tsx.contains("minHeight: 52"), "missing minHeight: 52 in:\n{tsx}");
         assert!(tsx.contains("minHeight: 36"), "missing minHeight: 36 in:\n{tsx}");
         assert!(!tsx.contains("Unspecified"), "Dp.Unspecified leaked into:\n{tsx}");
+    }
+
+    #[test]
+    fn slider_lowers_on_value_change_to_on_input_and_finished_to_on_change() {
+        let kt_src = r#"
+@Composable
+fun SliderScreen() {
+  var v by remember { mutableStateOf(0.5f) }
+  var done by remember { mutableStateOf(0) }
+  Slider(
+    value = v,
+    onValueChange = { next ->
+      v = next
+      done = done + 1
+    },
+    onValueChangeFinished = {
+      done = 99
+    },
+  )
+}
+"#;
+        let options = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let lowered = transpile_compose_str_to_tsx(
+            kt_src,
+            Path::new("SliderScreen.kt"),
+            &options,
+            &mut sink,
+        )
+        .expect("should transpile");
+        let tsx = lowered.tsx_source;
+        assert!(tsx.contains("onInput={"), "expected onInput in:\n{tsx}");
+        assert!(tsx.contains("onChange={"), "expected onChange in:\n{tsx}");
     }
 }

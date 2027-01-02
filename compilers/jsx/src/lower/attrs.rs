@@ -1539,14 +1539,26 @@ impl<'a> Lowerer<'a> {
                     // ordinary action -- on every edit, as React's text
                     // `onChange` runs (the clients' `onChange` trigger is the
                     // commit: blur or Enter), so it lowers as `onInput`.
-                    let declined = matches!(
-                        &binding,
-                        Some(TwoWayBinding::Whole(key) | TwoWayBinding::Leading(key))
-                            if self.walk.control_value.is_some_and(|value| {
-                                !self.control_value_reads_key(value, key, tag_name)
-                            })
-                    );
-                    if declined && canonical_name == "onChange" {
+                    let is_slider = node.r#type() == layout_rust_proto::NodeType::Slider;
+                    let existing_key = node.input_state_key().to_str().unwrap_or("").to_owned();
+                    let slider_key_mismatch = is_slider
+                        && matches!(
+                            &binding,
+                            Some(TwoWayBinding::Whole(key) | TwoWayBinding::Leading(key))
+                                if (!existing_key.is_empty() && existing_key != *key)
+                                    || self.walk.control_value.is_some_and(|value| {
+                                        !self.slider_value_matches_key(value, key)
+                                    })
+                        );
+                    let declined = slider_key_mismatch
+                        || matches!(
+                            &binding,
+                            Some(TwoWayBinding::Whole(key) | TwoWayBinding::Leading(key))
+                                if self.walk.control_value.is_some_and(|value| {
+                                    !self.control_value_reads_key(value, key, tag_name)
+                                })
+                        );
+                    if declined && canonical_name == "onChange" && !is_slider {
                         return self
                             .apply_attribute(node, tag_name, "onInput", val_opt, span_start);
                     }

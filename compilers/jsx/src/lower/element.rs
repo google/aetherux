@@ -2584,7 +2584,7 @@ fn text_control_value<'a>(
     tag_name: &str,
     attrs: &'a [JSXAttributeItem<'a>],
 ) -> Option<&'a Expression<'a>> {
-    if !matches!(tag_name, "input" | "textarea" | "Input" | "TextInput") {
+    if !matches!(tag_name, "input" | "textarea" | "Input" | "TextInput" | "Slider") {
         return None;
     }
     let mut value = None;

@@ -1245,6 +1245,27 @@ internal fun ComponentRegistry.registerFormComponents() {
     val minInteractiveSize =
       if (cssSized) 0.dp
       else androidx.compose.material3.LocalMinimumInteractiveComponentSize.current
+    val nodeId = node.id(vp)
+    fun dispatchSliderTrigger(trigger: String, event: InteractionEvent) {
+      val protoAction =
+        node.findProtoAction(vp, trigger, viewportState = context.viewportState) ?: return
+      handleProtoAction(
+        action = protoAction,
+        stateStore = context.stateStore,
+        scope = context.scope,
+        navigationListener = context.navigationListener,
+        layoutCache = context.layoutCache,
+        namespace = activeNamespace,
+        context = androidContext,
+        onStateChanged = onStateChanged,
+        engine = engine,
+        viewportState = context.viewportState,
+        currentPath = activePath,
+        actionKey = "$nodeId:$trigger",
+        event = event,
+      )
+    }
+
     val rangeEndKey = node.sliderRangeEndKey(vp)
     val minDistance =
       if (node.hasSliderMinDistance(vp)) node.sliderMinDistance(vp).toDouble() else 0.0
@@ -1264,6 +1285,14 @@ internal fun ComponentRegistry.registerFormComponents() {
             minDistance = minDistance,
             movedStart = false,
           )
+        val latestRange = remember(nodeId) { doubleArrayOf(clampedStart, clampedEnd) }
+        val rangeDragging = remember(nodeId) { booleanArrayOf(false) }
+        androidx.compose.runtime.SideEffect {
+          if (!rangeDragging[0]) {
+            latestRange[0] = clampedStart
+            latestRange[1] = clampedEnd
+          }
+        }
         androidx.compose.material3.RangeSlider(
           value = clampedStart.toFloat()..clampedEnd.toFloat(),
           valueRange = minVal..maxVal,
@@ -1271,8 +1300,9 @@ internal fun ComponentRegistry.registerFormComponents() {
           colors = colors,
           enabled = !isDisabled && !pointerEventsNone,
           onValueChange = { range ->
-            val movedStart = kotlin.math.abs(range.start - clampedStart.toFloat()) >=
-              kotlin.math.abs(range.endInclusive - clampedEnd.toFloat())
+            rangeDragging[0] = true
+            val movedStart = kotlin.math.abs(range.start - latestRange[0].toFloat()) >=
+              kotlin.math.abs(range.endInclusive - latestRange[1].toFloat())
             val (ns, ne) =
               RangeSliderMath.clampRange(
                 start = range.start.toDouble(),
@@ -1283,79 +1313,66 @@ internal fun ComponentRegistry.registerFormComponents() {
                 minDistance = minDistance,
                 movedStart = movedStart,
               )
+            latestRange[0] = ns
+            latestRange[1] = ne
             if (stateKey.isNotEmpty()) {
               context.writeControlState(stateKey, ns.toFloat().toString())
             }
             context.writeControlState(rangeEndKey, ne.toFloat().toString())
             onStateChanged?.invoke()
-            val protoChangeAction =
-              node.findProtoAction(vp, "onChange", viewportState = context.viewportState)
-            if (protoChangeAction != null) {
-              handleProtoAction(
-                action = protoChangeAction,
-                stateStore = context.stateStore,
-                scope = context.scope,
-                navigationListener = context.navigationListener,
-                layoutCache = context.layoutCache,
-                namespace = activeNamespace,
-                context = androidContext,
-                onStateChanged = onStateChanged,
-                engine = engine,
-                viewportState = context.viewportState,
-                currentPath = activePath,
-                actionKey = "${node.id(vp)}:onChange",
-                event = InteractionEvent.of("start" to ns, "end" to ne),
-              )
-            }
+            dispatchSliderTrigger("onInput", InteractionEvent.of("start" to ns, "end" to ne))
+          },
+          onValueChangeFinished = {
+            rangeDragging[0] = false
+            dispatchSliderTrigger(
+              "onChange",
+              InteractionEvent.of("start" to latestRange[0], "end" to latestRange[1]),
+            )
           },
           modifier = layoutModifier,
         )
       } else {
-      Slider(
-        value = currentVal.coerceIn(minVal, maxVal),
-        valueRange = minVal..maxVal,
-        steps = steps,
-        colors = colors,
-        onValueChange = { rawVal ->
-          val newVal = quantize(rawVal)
-          if (stateKey.isNotEmpty()) {
-            context.writeControlState(stateKey, newVal.toString())
-            onStateChanged?.invoke()
-          } else {
-            node
-              .formFieldNameStr(vp)
-              .takeIf { it.isNotEmpty() }
-              ?.let { fieldKey ->
-                context.viewportState.registerFormField(
-                  node.owningFormId(vp),
-                  fieldKey,
-                  newVal.toString(),
-                )
-              }
+        val clampedVal = currentVal.coerceIn(minVal, maxVal)
+        val latestVal = remember(nodeId) { floatArrayOf(clampedVal) }
+        val sliderDragging = remember(nodeId) { booleanArrayOf(false) }
+        androidx.compose.runtime.SideEffect {
+          if (!sliderDragging[0]) {
+            latestVal[0] = clampedVal
           }
-          val protoChangeAction =
-            node.findProtoAction(vp, "onChange", viewportState = context.viewportState)
-          if (protoChangeAction != null) {
-            handleProtoAction(
-              action = protoChangeAction,
-              stateStore = context.stateStore,
-              scope = context.scope,
-              navigationListener = context.navigationListener,
-              layoutCache = context.layoutCache,
-              namespace = activeNamespace,
-              context = androidContext,
-              onStateChanged = onStateChanged,
-              engine = engine,
-              viewportState = context.viewportState,
-              currentPath = activePath,
-              actionKey = "${node.id(vp)}:onChange",
-              event = InteractionEvent.of("value" to newVal.toDouble()),
-            )
-          }
-        },
-        enabled = !isDisabled && !pointerEventsNone,
-        modifier = layoutModifier,
-      )
+        }
+        Slider(
+          value = clampedVal,
+          valueRange = minVal..maxVal,
+          steps = steps,
+          colors = colors,
+          onValueChange = { rawVal ->
+            sliderDragging[0] = true
+            val newVal = quantize(rawVal)
+            latestVal[0] = newVal
+            if (stateKey.isNotEmpty()) {
+              context.writeControlState(stateKey, newVal.toString())
+              onStateChanged?.invoke()
+            } else {
+              node
+                .formFieldNameStr(vp)
+                .takeIf { it.isNotEmpty() }
+                ?.let { fieldKey ->
+                  context.viewportState.registerFormField(
+                    node.owningFormId(vp),
+                    fieldKey,
+                    newVal.toString(),
+                  )
+                }
+            }
+            dispatchSliderTrigger("onInput", InteractionEvent.of("value" to newVal.toDouble()))
+          },
+          onValueChangeFinished = {
+            sliderDragging[0] = false
+            dispatchSliderTrigger("onChange", InteractionEvent.of("value" to latestVal[0].toDouble()))
+          },
+          enabled = !isDisabled && !pointerEventsNone,
+          modifier = layoutModifier,
+        )
       }
     }
   }

@@ -1059,6 +1059,24 @@ impl<'a> Lowerer<'a> {
     /// other value -- computed (`key === '' ? template : key`, a memo), or a
     /// read of something that is not state -- is the control's own one-way
     /// value, and the answer is `false`.
+    /// Returns `true` when `value` is a direct read of `key` (not a different state key),
+    /// so `<Slider value={val} onChange={(e) => setCommitted(e.target.value)} />` keeps
+    /// `onChange` as a commit action instead of consuming it as a two-way binding.
+    pub(super) fn slider_value_matches_key(&mut self, value: &'a Expression<'a>, key: &str) -> bool {
+        let Ok(cel) = self.try_to_proto_cel(value) else {
+            return true;
+        };
+        fn clean(k: &str) -> &str {
+            k.strip_prefix("state.").unwrap_or(k)
+        }
+        let key = clean(key);
+        let view = cel.as_view();
+        if view.has_ident_expr() {
+            return clean(view.ident_expr().name().to_str().unwrap_or("")) == key;
+        }
+        false
+    }
+
     pub(super) fn control_value_reads_key(
         &mut self,
         value: &'a Expression<'a>,

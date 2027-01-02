@@ -530,7 +530,7 @@ Numbers are doubles, lengths are in dp, and offsets run along the logical axis.
 
 | Trigger | Fields |
 | ------- | ------ |
-| `onChange`, `onInput`, `onSubmit` | `value` (string, number or bool), `checked` (toggles) |
+| `onChange`, `onInput`, `onSubmit` | `value` (string, number or bool), `checked` (toggles); range `<Slider>` emits `start` and `end` (numbers) on Android, iOS, and Flutter (Web currently fires per-thumb DOM `input`/`change` events with `value`; tracked follow-up). On `<Slider>`, `onInput` fires continuously while dragging (and before `onChange` on a discrete tap, key, or assistive step); `onChange` fires once on commit (release or discrete step). Two-way `input_state_key` / `slider_range_end_key` updates continuously while dragging. |
 | `onTap`, `onClick`, `onPress`, `onLongPress`, `onDoubleTap` | `x`, `y` (relative to the node); plus `id`, `kind`, `label`, `callback`, `tooltip` when a `NODE_TYPE_SVG` resolves an `SvgElement.hit_regions` entry (§16.1) |
 | `onScroll`, `onScrollStart`, `onScrollEnd` | `scrollX`, `scrollY`, `itemIndex`, `itemCount`, `contentWidth`, `contentHeight` |
 | `onVisible`, `onHidden`, `onVisibilityChange`, `onDwellCancel` | `visibleRatio`, `direction` (`"increase"` or `"decrease"`) |

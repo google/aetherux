@@ -1032,20 +1032,21 @@ void _stepAssistiveSlider({
       isTrusted: isTrusted,
     );
   }
-  final actions = _decodeMatchingNodeActions(tree, node, const <String>{
-    'onChange',
-    'onInput',
-  });
-  for (final action in actions) {
-    unawaited(
-      controller.actionDispatcher.dispatchAction(
-        action,
-        nodeKey: slotKey,
-        context: context,
-        userGesture: true,
-        event: <String, Object?>{'value': nextValue},
-      ),
-    );
+  // Discrete assistive steps emit `onInput` before `onChange`
+  // (STATE_SEMANTICS.md §10).
+  for (final trigger in const <String>['onInput', 'onChange']) {
+    final actions = _decodeMatchingNodeActions(tree, node, <String>{trigger});
+    for (final action in actions) {
+      unawaited(
+        controller.actionDispatcher.dispatchAction(
+          action,
+          nodeKey: slotKey,
+          context: context,
+          userGesture: true,
+          event: <String, Object?>{'value': nextValue},
+        ),
+      );
+    }
   }
 }
 

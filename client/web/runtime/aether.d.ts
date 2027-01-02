@@ -375,6 +375,7 @@ declare module 'aether' {
     max?: number;
     step?: number;
     disabled?: boolean;
+    onInput?: (e: AetherInputEvent) => void;
     onChange?: (e: AetherInputEvent) => void;
     style?: any;
     className?: string;

@@ -78,8 +78,11 @@ struct AetherRangeSlider: View {
   let minDistance: Double
   let accentColor: Color
   let isDisabled: Bool
+  let onInput: (Double, Double) -> Void
   let onChange: (Double, Double) -> Void
 
+  @State private var latestStart: Double?
+  @State private var latestEnd: Double?
   private let thumbSize: CGFloat = 28
 
   var body: some View {
@@ -130,6 +133,23 @@ struct AetherRangeSlider: View {
               end: isStart ? endValue : raw,
               min: minVal, max: maxVal, step: stepVal, minDistance: minDistance,
               movedStart: isStart)
+            latestStart = ns
+            latestEnd = ne
+            onInput(ns, ne)
+          }
+          .onEnded { drag in
+            let frac = min(max((drag.location.x - thumbSize / 2) / trackWidth, 0), 1)
+            let raw = minVal + Double(frac) * (maxVal - minVal)
+            let (ns, ne) = RangeSliderMath.clampRange(
+              start: isStart ? raw : startValue,
+              end: isStart ? endValue : raw,
+              min: minVal, max: maxVal, step: stepVal, minDistance: minDistance,
+              movedStart: isStart)
+            if latestStart != ns || latestEnd != ne {
+              onInput(ns, ne)
+            }
+            latestStart = nil
+            latestEnd = nil
             onChange(ns, ne)
           }
       )
@@ -141,6 +161,7 @@ struct AetherRangeSlider: View {
         let (ns, ne) = RangeSliderMath.stepRange(
           start: startValue, end: endValue, min: minVal, max: maxVal, step: stepVal,
           minDistance: minDistance, thumbStart: isStart, deltaSteps: delta)
+        onInput(ns, ne)
         onChange(ns, ne)
       }
   }

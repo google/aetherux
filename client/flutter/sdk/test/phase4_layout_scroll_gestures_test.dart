@@ -945,6 +945,52 @@ void main() {
       }
     });
 
+    testWidgets(
+      'NodeSlider fires onChanged while dragging and onChangeEnd on release',
+      (tester) async {
+        final inputs = <double>[];
+        final commits = <double>[];
+        double val = 0.0;
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: StatefulBuilder(
+              builder: (context, setState) => Center(
+                child: SizedBox(
+                  width: 200,
+                  child: NodeSlider(
+                    value: val,
+                    min: 0,
+                    max: 100,
+                    onChanged: (v) {
+                      inputs.add(v);
+                      setState(() => val = v);
+                    },
+                    onChangeEnd: commits.add,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final box = tester.getRect(find.byType(NodeSlider));
+        final gesture = await tester.startGesture(
+          Offset(box.left + 20, box.center.dy),
+        );
+        await tester.pump();
+        await gesture.moveTo(Offset(box.left + 60, box.center.dy));
+        await tester.pump();
+        await gesture.moveTo(Offset(box.left + 100, box.center.dy));
+        await tester.pump();
+        expect(inputs.length, greaterThanOrEqualTo(2));
+        expect(commits, isEmpty);
+        await gesture.up();
+        await tester.pump();
+        expect(commits.length, 1);
+        expect(commits.single, closeTo(inputs.last, 1e-6));
+      },
+    );
+
     test('matches gesture_vectors.json in both platform families', () {
       final file = _findRunfile('conformance/testdata/gesture_vectors.json');
       expect(file, isNotNull, reason: 'gesture_vectors.json missing');

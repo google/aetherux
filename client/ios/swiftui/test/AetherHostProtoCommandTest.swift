@@ -100,6 +100,38 @@ extension AetherHostTests {
     stateStore.setState(key: controlDecoyKey, value: "WRONG: legacy string path ran")
   }
 
+  /// Slider: continuous drag updates write state and fire typed `onInput`; release commits `onChange`
+  /// without re-writing state (STATE_SEMANTICS.md §10).
+  func testSliderInputAndChangeTriggersAreSeparated() {
+    var root = Aetherux_Protocol_UINode()
+    root.id = "volume_split"
+    root.type = .slider
+    root.inputStateKey = "volume_split"
+    root.actions = [
+      protoAction("onInput", [setStateCmd("slider_input", "live")]),
+      protoAction("onChange", [setStateCmd("slider_commit", "done")]),
+    ]
+
+    withArenaControl(root, "volume_split") { node, vp, stateStore, context in
+      guard let build = ComponentRegistry.shared.get(type: "Slider") else {
+        XCTFail("Slider builder not registered")
+        return
+      }
+      _ = build(node, context)  // the builder must accept the typed node
+      commitControlChange(
+        node: node, vp: vp, stateKey: "volume_split", value: "30.0",
+        context: context, eventValue: .number(30.0), trigger: "onInput")
+      XCTAssertEqual(stateStore.getState(key: "volume_split"), "30.0")
+      XCTAssertEqual(stateStore.getState(key: "slider_input"), "live")
+      XCTAssertNil(stateStore.getState(key: "slider_commit"))
+
+      commitControlChange(
+        node: node, vp: vp, stateKey: "volume_split", value: "30.0",
+        context: context, eventValue: .number(30.0), trigger: "onChange", writeState: false)
+      XCTAssertEqual(stateStore.getState(key: "slider_commit"), "done")
+    }
+  }
+
   /// Slider: a drag commits the thumb value, then fires the typed `onChange`, commands-first.
   func testSliderDragCommitsValueAndDispatchesTypedOnChange() {
     var root = Aetherux_Protocol_UINode()
@@ -115,7 +147,7 @@ extension AetherHostTests {
         return
       }
       _ = build(node, context)  // the builder must accept the typed node
-      // Exactly what the Slider's `Binding` setter runs, with the quantized thumb value.
+      // Verifies `commitControlChange` writes state and dispatches the typed `onChange` commit.
       commitControlChange(node: node, vp: vp, stateKey: "volume", value: "42.0", context: context)
 
       XCTAssertEqual(stateStore.getState(key: "volume"), "42.0")

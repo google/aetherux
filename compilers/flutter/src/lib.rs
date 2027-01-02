@@ -3865,4 +3865,50 @@ class _PriceFilterState extends State<PriceFilter> {
         assert_eq!(slider.input_state_key().to_str().unwrap(), "minPrice");
         assert_eq!(slider.slider_range_end_key().to_str().unwrap(), "maxPrice");
     }
+
+    #[test]
+    fn slider_lowers_on_changed_to_on_input_and_on_change_end_to_on_change() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class SliderPage extends StatefulWidget {
+  @override
+  State<SliderPage> createState() => _SliderPageState();
+}
+
+class _SliderPageState extends State<SliderPage> {
+  double vol = 50;
+  int commits = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Slider(
+      value: vol,
+      min: 0,
+      max: 100,
+      onChanged: (double v) => setState(() {
+        vol = v;
+        commits = commits + 1;
+      }),
+      onChangeEnd: (double v) => setState(() {
+        commits = 99;
+      }),
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let bytes = compile_dart_str(
+            src,
+            Path::new("slider_page.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("slider_page.dart should compile");
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
+        let triggers: Vec<_> =
+            screen.root().actions().iter().map(|a| a.trigger().to_string()).collect();
+        assert!(triggers.contains(&"onInput".to_string()), "expected onInput in {triggers:?}");
+        assert!(triggers.contains(&"onChange".to_string()), "expected onChange in {triggers:?}");
+    }
 }

@@ -1688,7 +1688,7 @@ fn lower_widget_node_to_tsx_inner(
                         }
                         if let Some(setter) = setter_ctx.setter_for(start_raw) {
                             extra_attrs.push_str(&format!(
-                                " onChange={{(e: any) => {setter}(e.target.value)}}"
+                                " onInput={{(e: any) => {setter}(e.target.value)}}"
                             ));
                         }
                     }
@@ -2230,9 +2230,11 @@ fn lower_widget_node_to_tsx_inner(
             _ if target_event_callback(&tag, k, v.as_str()).is_some() => {
                 // The control's DOM-style change event, as JSX writes it (`onChange={(e) =>
                 // setX(e.target.checked)}`), when the Flutter callback just stores the value.
+                // Slider's `onChanged` fires continuously while dragging, so lower it to `onInput`.
                 let cb = target_event_callback(&tag, k, v.as_str()).unwrap_or_default();
                 let cb_tsx = lower_dart_callback_to_tsx(&cb, setter_ctx);
-                extra_attrs.push_str(&format!(" onChange={{{cb_tsx}}}"));
+                let ev_attr = if tag == "Slider" { "onInput" } else { "onChange" };
+                extra_attrs.push_str(&format!(" {ev_attr}={{{cb_tsx}}}"));
             }
             _ => {
                 let attr_name = map_dart_prop_to_jsx_attr(&tag, k, v.as_str());
@@ -2240,8 +2242,9 @@ fn lower_widget_node_to_tsx_inner(
                     if v.is_null() {
                         if matches!(
                             tag.as_str(),
-                            "Button" | "button" | "input" | "Switch" | "Checkbox" | "Slider"
-                        ) {
+                            "Button" | "button" | "input" | "Switch" | "Checkbox"
+                        ) || (tag == "Slider" && k == "onChanged")
+                        {
                             extra_attrs.push_str(" disabled");
                         }
                     } else {
@@ -3838,11 +3841,13 @@ fn map_dart_prop_to_jsx_attr(tag: &str, prop: &str, raw_val: &str) -> String {
         "onChanged" => {
             if raw_val.contains(".target") {
                 "onChange".to_string()
+            } else if tag == "Slider" {
+                // Flutter `Slider.onChanged` fires continuously while dragging (STATE_SEMANTICS.md §10).
+                "onInput".to_string()
             } else if matches!(
                 tag,
                 "input"
                     | "textarea"
-                    | "Slider"
                     | "Switch"
                     | "Checkbox"
                     | "Picker"
@@ -3855,6 +3860,7 @@ fn map_dart_prop_to_jsx_attr(tag: &str, prop: &str, raw_val: &str) -> String {
                 "onChange".to_string()
             }
         }
+        "onChangeEnd" if tag == "Slider" => "onChange".to_string(),
         "onSubmitted" | "onFieldSubmitted" => "onSubmit".to_string(),
         "initialValue" => "value".to_string(),
         "ariaLabel" | "semanticLabel" => {
@@ -3883,6 +3889,7 @@ pub(crate) fn is_callback_prop_name(attr_name: &str) -> bool {
         "onClick"
             | "onPress"
             | "onChange"
+            | "onInput"
             | "onChangeText"
             | "onValueChange"
             | "onKeyDown"

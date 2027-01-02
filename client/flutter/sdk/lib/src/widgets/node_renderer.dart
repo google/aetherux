@@ -3914,8 +3914,22 @@ final class _NodeWidgetState extends State<NodeWidget> {
                   isTrusted: isTrusted,
                 );
                 final actions = _actionsMatching(tree, node, const <String>{
-                  'onChange',
                   'onInput',
+                });
+                if (actions.isNotEmpty) {
+                  _fireActions(
+                    actions,
+                    slotKey,
+                    context,
+                    event: <String, Object?>{'start': ns, 'end': ne},
+                  );
+                }
+              },
+        onChangeEnd: disabled
+            ? null
+            : (ns, ne) {
+                final actions = _actionsMatching(tree, node, const <String>{
+                  'onChange',
                 });
                 if (actions.isNotEmpty) {
                   _fireActions(
@@ -3962,8 +3976,22 @@ final class _NodeWidgetState extends State<NodeWidget> {
                 }
               }
               final actions = _actionsMatching(tree, node, const <String>{
-                'onChange',
                 'onInput',
+              });
+              if (actions.isNotEmpty) {
+                _fireActions(
+                  actions,
+                  slotKey,
+                  context,
+                  event: <String, Object?>{'value': next},
+                );
+              }
+            },
+      onChangeEnd: disabled
+          ? null
+          : (next) {
+              final actions = _actionsMatching(tree, node, const <String>{
+                'onChange',
               });
               if (actions.isNotEmpty) {
                 _fireActions(
@@ -8156,13 +8184,14 @@ final class NodeRadio extends StatelessWidget {
 
 /// Platform-adaptive horizontal slider widget used by `<Slider>` nodes
 /// (Material 3 on Android, [CupertinoSlider] on iOS/macOS).
-final class NodeSlider extends StatelessWidget {
+final class NodeSlider extends StatefulWidget {
   /// Creates an Aether slider.
   const NodeSlider({
     required this.value,
     required this.min,
     required this.max,
     required this.onChanged,
+    this.onChangeEnd,
     this.divisions,
     this.activeColor,
     this.inactiveColor,
@@ -8182,8 +8211,13 @@ final class NodeSlider extends StatelessWidget {
   /// Optional discrete step count.
   final int? divisions;
 
-  /// Callback invoked when dragged or tapped, or `null` when disabled.
+  /// Callback invoked continuously when dragged or tapped, or `null` when
+  /// disabled.
   final ValueChanged<double>? onChanged;
+
+  /// Callback invoked once on commit (tap release or drag end), or `null` when
+  /// disabled.
+  final ValueChanged<double>? onChangeEnd;
 
   /// Optional active track and thumb color (`accent-color` or `color-primary`).
   final Color? activeColor;
@@ -8195,17 +8229,41 @@ final class NodeSlider extends StatelessWidget {
   /// [NodeWidget] can own unified slider accessibility semantics.
   final bool excludeSemantics;
 
+  @override
+  State<NodeSlider> createState() => _NodeSliderState();
+}
+
+final class _NodeSliderState extends State<NodeSlider> {
+  double? _latestValue;
+  bool _dirty = false;
+  bool _dragging = false;
+
   void _emitAtPosition(double dx, double width) {
-    final cb = onChanged;
+    final cb = widget.onChanged;
     if (cb == null || width <= 0) {
       return;
     }
     var frac = (dx / width).clamp(0.0, 1.0);
-    final divs = divisions;
+    final divs = widget.divisions;
     if (divs != null && divs > 0) {
       frac = (frac * divs).round() / divs;
     }
-    cb(min + frac * (max - min));
+    final next = widget.min + frac * (widget.max - widget.min);
+    _latestValue = next;
+    _dirty = true;
+    cb(next);
+  }
+
+  void _commitLatest() {
+    if (!_dirty) {
+      return;
+    }
+    _dirty = false;
+    final committed = _latestValue;
+    final endCb = widget.onChangeEnd;
+    if (committed != null && endCb != null) {
+      endCb(committed);
+    }
   }
 
   @override
@@ -8213,15 +8271,15 @@ final class NodeSlider extends StatelessWidget {
     final isDark =
         MediaQuery.maybePlatformBrightnessOf(context) == Brightness.dark;
     final resolvedActive =
-        activeColor ??
+        widget.activeColor ??
         resolveAetherTokenColor('color-primary', dark: isDark) ??
         const Color(0xFF2563EB);
     final resolvedInactive =
-        inactiveColor ??
+        widget.inactiveColor ??
         resolveAetherTokenColor('color-surface-container', dark: isDark) ??
         const Color(0xFFF1F5F9);
     if (isAetherCupertinoPlatform(context)) {
-      final safeMax = max > min ? max : min + 1.0;
+      final safeMax = widget.max > widget.min ? widget.max : widget.min + 1.0;
       final slider = ConstrainedBox(
         constraints: const BoxConstraints(
           minWidth: 160,
@@ -8229,18 +8287,19 @@ final class NodeSlider extends StatelessWidget {
           maxHeight: 28,
         ),
         child: CupertinoSlider(
-          value: value.clamp(min, safeMax),
-          min: min,
+          value: widget.value.clamp(widget.min, safeMax),
+          min: widget.min,
           max: safeMax,
-          divisions: divisions,
+          divisions: widget.divisions,
           activeColor: resolvedActive,
-          onChanged: onChanged,
+          onChanged: widget.onChanged,
+          onChangeEnd: widget.onChangeEnd,
         ),
       );
-      return excludeSemantics ? ExcludeSemantics(child: slider) : slider;
+      return widget.excludeSemantics ? ExcludeSemantics(child: slider) : slider;
     }
-    final span = max > min ? (max - min) : 1.0;
-    final frac = ((value - min) / span).clamp(0.0, 1.0);
+    final span = widget.max > widget.min ? (widget.max - widget.min) : 1.0;
+    final frac = ((widget.value - widget.min) / span).clamp(0.0, 1.0);
     return Builder(
       builder: (innerContext) {
         double currentWidth() {
@@ -8253,11 +8312,41 @@ final class NodeSlider extends StatelessWidget {
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: onChanged != null
+          onTapDown: widget.onChanged != null
+              ? (d) {
+                  _dragging = false;
+                  _emitAtPosition(d.localPosition.dx, currentWidth());
+                }
+              : null,
+          onTapUp: widget.onChangeEnd != null ? (_) => _commitLatest() : null,
+          onTapCancel: widget.onChangeEnd != null
+              ? () {
+                  scheduleMicrotask(() {
+                    if (mounted && !_dragging) {
+                      _commitLatest();
+                    }
+                  });
+                }
+              : null,
+          onHorizontalDragStart: widget.onChanged != null
+              ? (_) {
+                  _dragging = true;
+                }
+              : null,
+          onHorizontalDragUpdate: widget.onChanged != null
               ? (d) => _emitAtPosition(d.localPosition.dx, currentWidth())
               : null,
-          onHorizontalDragUpdate: onChanged != null
-              ? (d) => _emitAtPosition(d.localPosition.dx, currentWidth())
+          onHorizontalDragEnd: widget.onChangeEnd != null
+              ? (_) {
+                  _dragging = false;
+                  _commitLatest();
+                }
+              : null,
+          onHorizontalDragCancel: widget.onChangeEnd != null
+              ? () {
+                  _dragging = false;
+                  _commitLatest();
+                }
               : null,
           child: ConstrainedBox(
             constraints: const BoxConstraints(
